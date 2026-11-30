@@ -324,6 +324,12 @@ class ToolkitDialog(BaseDialog):
         from ..typography import BODY_PT, apply as apply_font, apply_control_fonts
 
         for label in self.findChildren(Text):
+            # A host that stated a variant (the dialog title is `group-title`,
+            # 13 px/bold) owns its size and weight: a blanket BODY_PT pass used
+            # to overwrite both, so the title rendered like ordinary body text
+            # (investigation inv-toolkit-text-contract-2026-12-01, D8).
+            if label.variant() != "body":
+                continue
             apply_font(label, BODY_PT)
         apply_control_fonts(self)
 
@@ -345,9 +351,10 @@ class ConsoleSurface(ConsoleView):  # type: ignore[misc,valid-type]
         return self.text()
 
     def setHtml(self, markup: str) -> None:
-        # The toolkit has no rich-text surface; HTML is only ever produced by `ansi_to_html` here, so a tag strip is
-        # the honest fallback rather than pretending a stock rich-text widget came back.
-        self.setPlainText(html.unescape(re.sub(r"<[^>]+>", "", str(markup))))
+        # One conversion owner: the toolkit flattens HTML with QTextDocument,
+        # which also resolves entities. A local regex strip lost `&amp;` and
+        # any formatting the markup carried (D9 in the text-contract research).
+        super().setHtml(markup)
 
     def setAcceptRichText(self, accept: bool) -> None:  # noqa: N802 - Qt spelling kept on purpose
         del accept
@@ -666,7 +673,10 @@ class DisplayCommandOutputPopup(ToolkitDialog):
             if self.totalCommandOutput.count("Collecting") > self.totalIters:
                 self.totalIters = self.totalCommandOutput.count("Collecting")
             self.progressBar.setValue(self.totalIters)
-        self.plainTextEdit.setPlainText(self.totalCommandOutput)
+        # One line at a time: rebuilding the whole accumulated log on every
+        # worker signal re-wrapped the entire console and froze the GUI (the
+        # render log fixed the same class incrementally in 64bcd575; D10).
+        self.plainTextEdit.append(value)
 
 
 # --------------------------------------------------------------------------------------------------------------------
