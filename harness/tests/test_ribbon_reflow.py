@@ -328,6 +328,61 @@ def test_a_splitter_drag_rebuilds_once_per_column_boundary(language, qapp):
     assert _arrow_cells(page) == _arrow_cells(fresh)
 
 
+# --- 4b. the pinned-size drag: the CARD narrows while the host keeps its box ------------------------
+
+
+def test_a_card_resize_reflows_even_when_the_ribbon_host_width_is_pinned(language, qapp):
+    """A card that narrows under a pinned host must still stack - the host's Resize is not the only trigger.
+
+    Red before: `_RibbonReflowFilter` watched `infoRibbonHost` alone, so pinning that host's width and narrowing the
+    card left the cached `(columns, minimum)` untouched: the ribbon kept five cells in a row that the card could no
+    longer show, and the four names were elided into slivers. The pinned-size splitter gesture (`13fb148a`) produces
+    exactly this state - the host is fixed at the press, the column's contents are narrowed/clipped for the gesture.
+    """
+    page = _page(qapp)
+    _at(page, qapp, SHIPPED_PX)
+    assert page._ribbon_columns == len(INFO_STAGE_ORDER)
+
+    # The gesture's pin: the host keeps its box while the card below it is narrowed.
+    host = page.infoRibbonHost
+    pinned_width = host.width()
+    host.setFixedWidth(pinned_width)
+    _at(page, qapp, NARROW_PX)
+
+    assert host.width() == pinned_width, "the host was not pinned - the test would prove the old trigger"
+    assert page.infoPipelineCard.width() == NARROW_PX
+    assert page.videoInfoPane.width() == NARROW_PX
+    assert _bands(page) == [["Interpolate", "Decompress", "Denoise"], ["Deblur", "Upscale"]], (
+        "the card narrowed but the ribbon still uses the pinned host's width")
+    assert page._ribbon_columns == 3
+    for key, _share in INFO_STAGE_ORDER:
+        name = page.infoStages[key]["name"]
+        assert not name.isHidden()
+        assert name.width() >= name.sizeHint().width(), f"{key} is squeezed: {name.width()} < {name.sizeHint().width()}"
+        assert _text(name) == name.text(), f"{key} is painted elided: {name.text()!r}"
+
+
+# --- 4c. the actual card at a narrow splitter: three rows' worth of names, none elided -------------
+
+
+def test_the_narrow_card_keeps_every_name_whole(language, qapp):
+    """At the card width a narrow splitter leaves (~301 px) the 3+2 stack must not elide a caption.
+
+    The shipped 4+1 at 448 px has 97 px cells, but a 301 px card gives a 3-column row only ~84 px per slot - and
+    "Decompress" needs 86 px. Equal slot weights are what squeeze it into "Decompre…": a reflowed row has to keep the
+    design's per-stage shares so the longest name always gets its width.
+    """
+    page = _page(qapp)
+    _at(page, qapp, 300)   # 301 px card after the pane's own insets - the narrow-splitter case
+    assert page._ribbon_columns == 3
+    assert _bands(page) == [["Interpolate", "Decompress", "Denoise"], ["Deblur", "Upscale"]]
+    for key, _share in INFO_STAGE_ORDER:
+        name = page.infoStages[key]["name"]
+        assert name.width() >= name.sizeHint().width(), (
+            f"{key}'s caption needs {name.sizeHint().width()} px and its card gave it {name.width()} px")
+        assert _text(name) == name.text(), f"{key} is painted elided at the narrow card: {name.text()!r}"
+
+
 # --- 5. a language switch repaints the text, not the grid ------------------------------------------
 
 

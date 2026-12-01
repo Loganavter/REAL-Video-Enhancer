@@ -1073,6 +1073,12 @@ class ProcPagePage:
         self._applied_column = column
         for container in (self.bottomMenuSubContainer, self.widget_13):
             container.setFixedWidth(column)
+        # The strips ARE the card's effective width during a pinned drag: the tab host keeps its old box, so neither
+        # it nor the ribbon host emits Resize for this new width. State the ribbon's arrangement through the same
+        # cached decision the resize events use; general_settings reads the applied strip width from the widget chain.
+        general = getattr(self, "generalSettings_page", None)
+        if general is not None:
+            general.reflow_ribbon()
 
     def _flush_column_width(self) -> None:
         """State the width the last move asked for - once per turn (or once per gesture), never per pixel."""
@@ -1093,6 +1099,9 @@ class ProcPagePage:
         if self._split_drag:
             return
         self._split_drag = True
+        general = getattr(self, "generalSettings_page", None)
+        if general is not None:
+            general.set_ribbon_pin(True)
         host = self.processSettingsContainer
         self._split_host_size = host.size()
         host.setFixedSize(self._split_host_size)
@@ -1125,6 +1134,11 @@ class ProcPagePage:
             self.processInfoContainer.setUpdatesEnabled(True)
             self.processInfoContainer.update()
         self._flush_column_width()
+        general = getattr(self, "generalSettings_page", None)
+        if general is not None:
+            # The pending width is now in the strips; re-decide from the real card geometry before card Resize events
+            # are trusted again (they still carry the press-size box at this instant).
+            general.set_ribbon_pin(False)
 
     # -- the split's persistence ------------------------------------------------------------------------------
 

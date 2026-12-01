@@ -106,6 +106,83 @@ def test_the_pane_fits_the_column_with_a_real_plan(qapp, factor_state, factor):
         window.close()
 
 
+def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, factor_state):
+    """At a narrow splitter the pipeline CARD stacks, and every stage name on it stays whole.
+
+    This is the case the scrollbar/empty-pane gates missed. The pinned-size gesture (`13fb148a`) fixes the tab host at
+    its press width: while the boundary moves, the card's *effective* width is the column's 320 px while its geometry
+    (and the ribbon host's) is still the 500 px design box. A filter on the host's Resize alone cannot see that, so the
+    ribbon keeps five elided cells. The gate measures the actual card (`infoPipelineCard`) and its ribbon cells at the
+    narrow splitter, both while the host is pinned and after it is released.
+
+    Red before: the host-only filter never fires during the pin, and even once released a 3-column row gives
+    "Decompress" 85 px for an 86 px name, so it is painted "Decompre…".
+    """
+    from PySide6.QtWidgets import QSizePolicy
+
+    from src.ui import i18n
+    from src.ui.pages.general_settings import (INFO_ARROW_COLUMN_PX, INFO_STAGE_MIN_PX,
+                                               INFO_STAGE_ORDER, ribbon_columns_for)
+
+    shell, window, page = _shell(qapp, 1.0)
+    try:
+        # The owner's screenshot is the English caption set (the Russian one is longer than the 82 px floor).
+        i18n.emit_language_changed("en")
+        _settle(qapp)
+        general = page.generalSettings_page
+        splitter = page.preview_splitter
+        assert splitter is not None
+        assert general.infoPipelineCard.width() == 448
+        assert general._ribbon_columns == 4       # shipped host: ~424 usable, 4+1 with whole names
+
+        # The policy's 500 px floor is the General tab's content floor; this gate deliberately drives the splitter to
+        # 320 px (the narrow card the owner screenshotted), which a live drag can reach with a wider content floor.
+        page.processContainer.setMinimumSize(0, 0)
+        policy = page.processContainer.sizePolicy()
+        policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
+        page.processContainer.setSizePolicy(policy)
+
+        column = 350        # ~331 px card after the column's insets - the owner's narrow-ribbon screenshot
+        page._begin_split_drag()
+        splitter.setSizes([column, splitter.width() - column - splitter.handleWidth()])
+        _settle(qapp)
+        page._on_split_moved(column, 0)
+        page._flush_column_width()
+        _settle(qapp)
+        # The host is pinned at its press width; only the column (and therefore the card's visible width) narrowed.
+        assert page.processSettingsContainer.width() == 500
+        assert general.infoPipelineCard.width() == 448
+        assert page.bottomMenuSubContainer.width() == column
+
+        expected = ribbon_columns_for(column - 24, INFO_STAGE_MIN_PX, INFO_ARROW_COLUMN_PX, len(INFO_STAGE_ORDER))
+        assert expected == 3
+        assert general._ribbon_columns == expected, (
+            f"the card is {column} px wide but the ribbon still lays out {general._ribbon_columns} stages per row")
+        assert general.infoStages["Deblur"]["name"].parentWidget() is general.infoRibbonHost
+        layout = general.infoRibbonLayout
+        second_band_row = 2 + 8
+        assert layout.indexOf(general.infoStages["Deblur"]["name"]) >= 0
+        assert layout.getItemPosition(layout.indexOf(general.infoStages["Deblur"]["name"]))[0] == second_band_row
+
+        page._end_split_drag()
+        _settle(qapp)
+        card_px = general.infoPipelineCard.width()
+        assert card_px < 448, f"the card kept the pinned width after the release: {card_px}"
+        assert general._ribbon_columns == ribbon_columns_for(
+            card_px - 24, INFO_STAGE_MIN_PX, INFO_ARROW_COLUMN_PX, len(INFO_STAGE_ORDER)), (
+            f"the {card_px} px card kept the {general._ribbon_columns}-stage row")
+        assert general._ribbon_columns == expected, "the release lost the reflow"
+        for key, _share in INFO_STAGE_ORDER:
+            name = general.infoStages[key]["name"]
+            original = getattr(name, "get_original_text", None)
+            painted = original() if callable(original) else name.text()
+            assert name.width() >= name.sizeHint().width(), (
+                f"{key}'s caption needs {name.sizeHint().width()} px, its card cell is {name.width()} px")
+            assert painted == name.text(), f"{key} is elided at the narrow splitter: {name.text()!r}"
+    finally:
+        window.close()
+
+
 def test_the_pane_does_not_vote_on_the_columns_width(qapp, factor_state):
     """The property behind the fix, measured: with a full plan the pane still has a SMALL minimum width.
 

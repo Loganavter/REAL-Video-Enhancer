@@ -305,11 +305,13 @@ def ribbon_row_spans(count: int, slots: int) -> tuple[tuple[int, int], ...]:
 
 
 class _RibbonReflowFilter(QObject):
-    """Re-arrange the ribbon when the column it lives in changes width.
+    """Re-arrange the ribbon when the CARD it lives in changes width.
 
     `ScaleFollower` covers the interface factor; a splitter drag or a window resize changes the ribbon's width without
-    one, and that is the case the ribbon reflows for. Watched on the ribbon's own host (the widget the grid fills), the
-    same shape `proc_page` uses for its page: the host's Resize is the exact event that says "the column moved".
+    one, and that is the case the ribbon reflows for. The ribbon's host is NOT a sufficient watch point: the pinned-size
+    splitter gesture (`13fb148a`) fixes the tab host at its press size while the column - and therefore the card's
+    visible width - narrows, so the host keeps its box and gets no Resize at all. Watching the card and the pane as well
+    makes the card's own resize (and the strip widths `proc_page` applies after a drag) trigger the same reflow path.
     """
 
     def __init__(self, page: "GeneralSettingsPage") -> None:
@@ -318,9 +320,14 @@ class _RibbonReflowFilter(QObject):
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
         if event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
-            if watched.width() > 0:
+            width = watched.width()
+            if width > 0:
                 self._page._ribbon_width_known = True
-            self._page._reflow_ribbon()
+            # Pass the event's own width: mid-layout an ancestor's constraint can still be the OLD one, so reading the
+            # chain from here would cache a stale decision (the restore from a narrow card then never reflows).
+            # During a pinned splitter drag the card retains its press-size box; its Resize is the stale one, so use the
+            # chain (which includes the strip widths the drag applies) instead.
+            self._page._reflow_ribbon(None if self._page._ribbon_pinned or width <= 0 else width)
         return False
 
 
@@ -335,6 +342,9 @@ class GeneralSettingsPage:
     #: The language the pane was last painted in: a late `set_encoder_command` re-renders in the SAME one instead of
     #: guessing from the app's current language (they differ for the moment a language switch is in flight).
     _info_language: str | None = None
+    #: The splitter's pinned-size gesture keeps the tab host at its press width. Its card Resize events then describe a
+    #: box nobody sees, so the ribbon's trigger must read the applied column (the ancestor chain) until the release.
+    _ribbon_pinned = False
 
     def build(self):
         """Build the widget tree and return the page root."""
@@ -1027,7 +1037,8 @@ class GeneralSettingsPage:
         # hold five (a page built in a narrow window starts stacked instead of flashing five slivers).
         self._rebuild_ribbon(self._ribbon_columns)
         self._ribbon_filter = _RibbonReflowFilter(self)
-        ribbon_host.installEventFilter(self._ribbon_filter)
+        for watched in (ribbon_host, self.infoPipelineCard, self.videoInfoPane):
+            watched.installEventFilter(self._ribbon_filter)
         pipeline_layout.addWidget(ribbon_host)
 
         self.infoPipelineRule = SurfacePanel(self.infoPipelineCard, background_token="separator.color")
@@ -1539,32 +1550,83 @@ class GeneralSettingsPage:
         """The width class: the narrowest a stage may average before the ribbon takes another row, at the live factor."""
         return max(1, scaled_px(INFO_STAGE_MIN_PX))
 
-    def _reflow_ribbon(self) -> bool:
+    def _ribbon_effective_width(self) -> int:
+        """The width the ribbon can ACTUALLY paint in, including ancestors that clip it.
+
+        A pinned tab host keeps its geometry while the splitter narrows the column: the card and the grid keep their
+        old boxes, and only the strips `proc_page._apply_column_widths` fixes to the column width (ABOVE this page)
+        say how much of the card is visible. Taking the smallest box/constrained width from the grid host up through
+        the page and the tab host therefore answers "how wide is the card now?" in both the ordinary resize and the
+        pinned gesture. An unresolved width (0) stays 0 so `_reflow_ribbon` keeps the shipped arrangement until the
+        first real layout pass.
+        """
+        widths: list[int] = []
+        widget = self.infoRibbonHost
+        while widget is not None:
+            if widget.width() > 0:
+                widths.append(widget.width())
+            cap = widget.maximumWidth()
+            if 0 < cap < 16777215:
+                widths.append(cap)
+            widget = widget.parentWidget()
+        return min(widths) if widths else 0
+
+    def set_ribbon_pin(self, pinned: bool) -> None:
+        """Tell the ribbon that the splitter holds the tab host pinned, so card Resize events are stale.
+
+        Called by `proc_page` at the two edges of the gesture. The release re-runs the decision from the final widths.
+        """
+        self._ribbon_pinned = bool(pinned)
+        if not self._ribbon_pinned:
+            self._reflow_ribbon()
+
+    def reflow_ribbon(self) -> bool:
+        """Re-arrange the ribbon now - the trigger `proc_page` calls when it applies a pending column width.
+
+        A pending width is applied to the column's strips after a drag, possibly while the tab host is still pinned, so
+        no widget on the card's own chain needs to emit Resize for the card's effective width to have changed. This is
+        that explicit trigger; it goes through the same cheap cached decision as the resize events.
+        """
+        return self._reflow_ribbon()
+
+    def _reflow_ribbon(self, width: int | None = None) -> bool:
         """Re-arrange the ribbon only when the number of stages a row can hold changed.
 
-        This is what the host's Resize calls, so it must be cheap: two subtractions, one division, one tuple compare.
-        A splitter drag changes the available width on every pixel but the column count only at its boundaries, so a
-        whole drag costs a rebuild per boundary instead of one per pixel. The cached key is `(stages per row, width
-        class)`; the class is the per-stage minimum at the live factor, which a factor change moves on its own (and the
-        scale pass re-states every design number anyway).
+        This is what the host's, card's and pane's Resize call, so it must be cheap: two subtractions, one division, one
+        tuple compare. A splitter drag changes the available width on every pixel but the column count only at its
+        boundaries, so a whole drag costs a rebuild per boundary instead of one per pixel. The cached key is `(stages
+        per row, width class)`; the class is the per-stage minimum at the live factor, which a factor change moves on
+        its own (and the scale pass re-states every design number anyway).
+
+        The width comes from the card's own Resize (``width``), or from the effective box (`_ribbon_effective_width`)
+        when an explicit trigger such as a pending column width has no event to carry one - not from the grid host
+        alone. That is the difference between stacking a narrowed card and eliding five names into the pinned host's
+        old width.
 
         A language switch also lands here (through `_render_pipeline`): the stage names can change width, but the
         minimum is a design number, so the count is recomputed and normally is the same - the grid is left alone and
         only the text is repainted.
         """
         margins = self.infoRibbonLayout.contentsMargins()
-        available = self.infoRibbonHost.width() - margins.left() - margins.right()
-        if not self._ribbon_width_known or available <= 0:
-            # No width has been resolved yet: keep the shipped one-row design rather than stacking five slivers.
-            return False
+        effective = self._ribbon_effective_width() if width is None else width
+        available = effective - margins.left() - margins.right()
         minimum = self._ribbon_minimum_px()
+        if not self._ribbon_width_known or available < minimum:
+            # No real width has been resolved yet: a freshly built child answers a ~100 px placeholder, which would
+            # otherwise stack five stages one per row before the first layout. Keep the shipped design instead.
+            return False
         columns = ribbon_columns_for(available, minimum, scaled_px(INFO_ARROW_COLUMN_PX), len(INFO_STAGE_ORDER))
         if (columns, minimum) == self._ribbon_reflow_key:
             return False
-        self._ribbon_reflow_key = (columns, minimum)
         if columns == self._ribbon_columns:
+            self._ribbon_reflow_key = (columns, minimum)
+            return False
+        if self._ribbon_rebuilding:
+            # A rebuild is laying out the grid right now and may itself deliver a Resize. Do not cache a key whose
+            # arrangement was never written - the next call recomputes it from the finished layout.
             return False
         self._rebuild_ribbon(columns)
+        self._ribbon_reflow_key = (columns, minimum)
         return True
 
     def _rebuild_ribbon(self, columns: int) -> None:
@@ -1579,11 +1641,12 @@ class GeneralSettingsPage:
         Chevrons separate neighbours on the same row only: the chevron after stage ``i`` is placed only while stage
         ``i + 1`` is on the same band, so a row end has none and the first stage of a row starts flush.
 
-        The column WEIGHTS are part of the arrangement too. The shipped one-row ribbon keeps the design's per-stage
-        shares (13/13/9/9/14, which follow the caption widths). A reflowed ribbon gives every slot the same weight:
-        the shares say how much of the SHIPPED width a stage deserves, and once the slots are regrouped they would be
-        paid twice - a stage on a 2-slot span would take its own 13/58 of the row plus a neighbour's 13/58 while the
-        next stage took 9/58. Equal slots make the row's partition alone decide a stage's width.
+        The column WEIGHTS are part of the arrangement too: every slot keeps the design's per-stage share
+        (13/14/10/9/12, measured off the caption widths), at the shipped width AND after a reflow. Equal slots used to
+        make a 3-stage row at a ~301 px card give "Decompress" 84 px for an 86 px name - the squeeze the owner
+        reported. A stage spanning leftover slots takes those slots' shares, which is what the wider TAIL stage wants.
+        The 82 px floor stays an average: at 422 px the five whole names fit by 6 px; below it, regrouping plus the
+        measured shares keeps every name whole instead of buying one more column with elision.
         """
         if self._ribbon_rebuilding:
             return
@@ -1648,15 +1711,13 @@ class GeneralSettingsPage:
         # Every column the grid has ever held is reset first: Qt never shrinks a QGridLayout's column count, so a grid
         # that has been through a 5-stage arrangement still carries its columns 8 and 9 - and a leftover 14/58 stretch
         # there would eat the width of a 4-stage row it no longer belongs to.
-        shipped = self._ribbon_columns >= len(self.infoStages)
         for column in range(layout.columnCount()):
             layout.setColumnMinimumWidth(column, 0)
             layout.setColumnStretch(column, 0)
         for slot in range(max(1, self._ribbon_columns)):
-            # The shipped one-row ribbon keeps the design's per-stage shares (they follow the caption widths); a
-            # reflowed one gives every slot the same weight, because the shares already say how much of the SHIPPED
-            # width a stage deserves and a span would pay them twice.
-            layout.setColumnStretch(2 * slot, INFO_STAGE_ORDER[slot][1] if shipped else 1)
+            # The shares follow the caption widths, so they are kept at EVERY width, not just in the shipped row.
+            # Equal weights in a reflowed 3-stage row cut "Decompress" to 84 px for an 86 px name.
+            layout.setColumnStretch(2 * slot, INFO_STAGE_ORDER[slot][1])
         for column in range(1, 2 * max(1, self._ribbon_columns) - 1, 2):
             layout.setColumnMinimumWidth(column, arrow_px)
 
