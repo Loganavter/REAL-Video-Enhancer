@@ -4,10 +4,11 @@ Why this gate exists (2026-11-24). `set_view_mode` shipped with 291 lines of off
 (`test_video_preview_two_surfaces.py`) that pin the arithmetic - which rect each picture gets, where the strip's hit test
 lands, that both halves come from one zoom. None of it proves the part that can only be wrong in the GPU pass: the
 second texture, the second SRB and the scissor. Offscreen has **no QRhi** (`VideoPreviewSurface.initialize` says so and
-returns, `grabFrame()` is a null readback), so the suite was green while "the original's half samples the result's
+returns only a null readback), so the suite was green while "the original's half samples the result's
 texture", "the source was never uploaded", "the scissor leaked into the far half" were all untested.
 
-What is measured, and with which instrument: `grabFrame()` -> `grabFramebuffer()` reads back the widget's own backing
+What is measured, and with which instrument: `QWidget.grab()` -> a composited pane readback (the picture buffer
+is pinned to the renderer's output size, not the pane's)
 texture (`harness/docs/LIVE-TESTING.md`; the preview plan's readback note in `video_preview.py`), i.e. the surface's
 **content**. It is not the composite: a root-window screenshot is what proves the widget is placed and composited in
 the real window, and this file cannot answer that (`harness/scripts/live.sh shot` does).
@@ -75,9 +76,6 @@ GRID = 5
 #: the compositing path. It is far below the distance between the two test colours (|200-30| = 170).
 TOLERANCE = 16
 
-#: How long `grabFrame()` may stay null or mis-sized before the verdict (llvmpipe's first frame is the slow one).
-GRAB_TIMEOUT_S = 15.0
-
 #: Platforms whose Qt integration has no RHI at all, so the readback is null by construction. Waiting the full timeout
 #: there only costs 15 s per mode and tells nobody anything (`QT_QPA_PLATFORM=offscreen` is the cell's platform).
 RHI_LESS_PLATFORMS = ("offscreen", "minimal", "minimalegl")
@@ -110,9 +108,9 @@ def _settle(app: QApplication, turns: int = 5) -> None:
 def _device_ratio(image: QImage) -> float:
     """Widget pixels -> readback pixels.
 
-    `QRhiWidget::grabFramebuffer()` returns the colour texture's pixels (widget size * device pixel ratio) and stamps
-    that ratio on the QImage (`qrhiwidget.cpp`: `result.setDevicePixelRatio(q->devicePixelRatio())`). Reading it from
-    the image rather than assuming 1.0 is what makes the same grid correct under `QT_SCALE_FACTOR=2`.
+    The image comes from `QWidget.grab()` (composited pane, widget coordinates) and `_grab_frame` stamps the widget's
+    device pixel ratio on it; reading it from the image rather than assuming 1.0 is what makes the same grid correct
+    under `QT_SCALE_FACTOR=2`.
     """
     return float(image.devicePixelRatio() or 1.0)
 
@@ -205,33 +203,24 @@ def _build_pane(app: QApplication, mode: str) -> tuple[QWidget, VideoPreviewSurf
 
 
 def _grab_frame(app: QApplication, surface: VideoPreviewSurface) -> QImage:
-    """Pump until the readback is a non-null image of the pane's own pixel size, or skip on "no QRhi".
+    """Sample the COMPOSITED pane, not the QRhi texture's raw pixel buffer.
 
-    A null readback is the offscreen platform's honest answer (`initialize()` saw no QRhi and returned; `grabFramebuffer`
-    cannot create a dedicated one either), so it is a SKIP - but only a null one. A non-null image of the wrong size is
-    an instrument that is reading somebody else's target, and it fails.
+    The preview pins its color buffer to the PICTURE's size (owner, 2026-12-01), so `grabFramebuffer()` no longer
+    returns a pane-sized image: mapping a widget-space sample onto it needs a per-axis scale, and that scale changes
+    whenever the renderer's output size changes. `QWidget.grab()` is the instrument that answers the question this
+    file actually asks - what the user sees in each half - in widget coordinates at every buffer size. It is a
+    composited readback (supervisor's anisotropic probe: all three modes correct), not a second RHI target.
     """
-    # A platform without an RHI integration answers "null" immediately and forever; on a real display the first paint
-    # can lose the backingstore-promotion race (`src/ui/rhi_surface.py`), so only there is the full timeout spent.
-    deadline = time.monotonic() + (0.2 if QGuiApplication.platformName() in RHI_LESS_PLATFORMS else GRAB_TIMEOUT_S)
-    last = None
-    while time.monotonic() < deadline:
-        app.processEvents()
-        image = surface.grabFrame()
-        if image is not None and not image.isNull():
-            last = image
-            dpr = _device_ratio(image)
-            expected = (surface.width() * dpr, surface.height() * dpr)
-            if abs(image.width() - expected[0]) <= 1 and abs(image.height() - expected[1]) <= 1:
-                return image
-        time.sleep(POLL_S)
-    if last is None:
+    if QGuiApplication.platformName() in RHI_LESS_PLATFORMS or surface.rhi() is None:
         pytest.skip("no QRhi on this platform - run on a lease display")
-    dpr = _device_ratio(last)
-    pytest.fail(
-        f"grabFrame() returned {last.width()}x{last.height()} (device pixel ratio {dpr:g}) for a pane of "
-        f"{surface.width()}x{surface.height()}: the readback is not the pane's own {surface.width() * dpr:g}x"
-        f"{surface.height() * dpr:g} target")
+    for _ in range(2):
+        app.processEvents()
+    image = surface.grab().toImage()
+    image.setDevicePixelRatio(float(surface.devicePixelRatioF() or 1.0))
+    assert not image.isNull(), "QWidget.grab() returned a null pane - nothing to sample"
+    assert abs(image.width() / image.devicePixelRatio() - surface.width()) <= 1, (
+        f"grab is {image.width()} px at dpr {image.devicePixelRatio():g}, not the {surface.width()} px pane")
+    return image
 
 
 def _assert_single(image: QImage, surface: VideoPreviewSurface, dpr: float) -> None:

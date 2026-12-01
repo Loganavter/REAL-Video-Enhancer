@@ -248,7 +248,8 @@ def test_a_drag_moves_the_boundary_and_never_changes_the_mode(qapp, process_stat
         assert page.processInfoContainer.width() == body - PANE_GAP_PX - 520
         # The column's two inner strips follow the column: one number, stated at every site.
         assert page.bottomMenuSubContainer.width() == 520
-        assert page.renderRow.width() == 520
+        # The transport plate keeps one scaled pad clear of the splitter (owner, 2026-12-01).
+        assert page.renderRow.width() == 520 - page._transport_plate_pad_px()
     finally:
         window.close()
 

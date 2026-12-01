@@ -116,10 +116,16 @@ def test_the_column_follows_the_layout_policy_at_each_factor(qapp, process_state
         try:
             page = shell.procPage_page
             assert expected == round(PROCESS_COLUMN_PX * factor) or factor == 1.5
-            for container in _column(page):
+            for container in (page.processContainer, page.bottomMenuSubContainer):
                 assert container.width() == expected, (
                     f"at factor {factor} {container.objectName()} is {container.width()} px, not {expected}: "
                     "the column must be one number, stated at every site, not capped twice")
+            # The transport plate stops one scaled pad short of the splitter (owner, 2026-12-01); it is the
+            # only member of the column that is NOT the full column width.
+            pad = page._transport_plate_pad_px()
+            assert pad > 0
+            assert page.widget_13.width() == expected - pad, (
+                f"at factor {factor} the plate is {page.widget_13.width()} px, expected {expected} - {pad}")
         finally:
             window.close()
 
@@ -129,9 +135,11 @@ def test_the_column_follows_the_layout_policy_at_each_factor(qapp, process_state
         assert page.layout_mode == "stack"
         full = page.pageScroll.viewport().width() - 18
         assert full == round(PROCESS_COLUMN_PX * 2.0) - 9, "991 px: the 1000 px column minus the body's 18 px frame"
-        for container in _column(page):
+        for container in (page.processContainer, page.bottomMenuSubContainer):
             assert container.width() == full, (
                 f"a stacked {container.objectName()} is {container.width()} px, not the body's {full}")
+        assert page.widget_13.width() == full - page._transport_plate_pad_px(), (
+            "the transport plate keeps its splitter pad in stack mode too")
     finally:
         window.close()
 

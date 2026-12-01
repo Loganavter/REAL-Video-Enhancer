@@ -2,8 +2,8 @@
 
 The owner's report (2026-11-28): the General tab has a dozen render options and the pane knew exactly one of them (the
 `2x upscale` tag). The chosen mockup states the pipeline as a left-to-right chain - Interpolate, Decompress, Denoise,
-Deblur, Upscale - each stage carrying its own switch and its own parameter, plus a footer naming the backend, the
-quality preset and the frame-reuse facts.
+Deblur, Upscale - each stage carrying its own switch and its own parameter, plus a footer naming the backend;
+the preset/reuse facts were retired from the card in 2026-12-01 and remain in settings and the command.
 
 The contracts pinned here, and why each one is a behaviour rather than a shape:
 
@@ -11,8 +11,8 @@ The contracts pinned here, and why each one is a behaviour rather than a shape:
   with their parameters, the rest muted as `off` so the reader sees the whole path. Nothing here parses a label.
 * switching a stage off removes its parameter from the screen in the same call. A stage that keeps its old model under
   `off` is the bug this test exists for: it is how a plan starts lying about what the render will do.
-* the footer is the SETTINGS' answer (`settings['quality_preset']`, `settings['temporal_reuse']`,
-  `settings['temporal_reuse_statistic']`), which is the same store `build_command` reads; a fact that is not
+* the footer is the SETTINGS' answer for the BACKEND only - preset/reuse are no longer painted here; the
+  values still come from the store `build_command` reads; a fact that is not
   on/selected is not painted at all.
 * the idle state (no clip loaded) still shows the plan: it is a configuration, not a measurement. The three filled
   blocks stay hidden exactly as before, so the owner's "no labelled skeleton" rule is intact.
@@ -195,34 +195,28 @@ def test_switching_a_stage_off_drops_its_parameter(language, qapp):
     assert page.infoStages["Upscale"]["rail"].background_token() == "separator.color"
 
 
-# --- 2. the footer: backend, preset, reuse, by cel ------------------------------------------------
+# --- 2. the footer: backend only (owner, 2026-12-01) --------------------------------------------
 
 
-def test_the_footer_states_backend_preset_reuse_and_by_cel(language, qapp):
+def test_the_footer_states_only_the_backend(language, qapp):
     page = _page(qapp)
     page.set_pipeline(CONFIGURED)
     _settle(qapp)
 
     values, visible = _footer(page)
-    assert values == {
-        "Backend": ("Backend", "tensorrt"),
-        "Preset": ("Preset", "Fast"),
-        "Reuse": ("Reuse", "on · by cel"),
-    }
+    # Owner 2026-12-01: the ribbon states ONLY the backend. The preset and reuse facts still live in the
+    # Quality Preset row / settings and in the command, not as a second summary line on this card.
+    assert values == {"Backend": ("Backend", "tensorrt")}
     assert all(visible.values())
-    # The preset is the SETTINGS value painted through the catalogue the Quality Preset row already uses.
     page.set_pipeline(PipelineFacts(backend="pytorch", preset="best", reuse=True))
     _settle(qapp)
-    assert _footer(page)[0]["Preset"] == ("Preset", "Best quality")
-    assert _footer(page)[0]["Reuse"] == ("Reuse", "on")
+    assert _footer(page)[0] == {"Backend": ("Backend", "pytorch")}
 
-    # A fact that is not on is not painted: reuse off drops the whole pair (and `by cel` with it, as the command does -
-    # it passes no statistic at all once reuse is off).
+    # Preset and reuse are no longer footer facts (owner, 2026-12-01) - the switch and the command still read them.
     page.set_pipeline(PipelineFacts(backend="pytorch", preset="best", reuse=False, by_cel=False))
     _settle(qapp)
-    _values, visible = _footer(page)
-    assert visible["Reuse"] is False
-    assert visible["Backend"] is True and visible["Preset"] is True
+    values, visible = _footer(page)
+    assert set(values) == {"Backend"} and visible["Backend"] is True
 
 
 # --- 3. idle: the plan is the page, the measurement is not ----------------------------------------
@@ -277,9 +271,7 @@ def test_a_language_switch_repaints_the_ribbon(language, qapp):
     assert ribbon["Deblur"][1] == "выкл"
     assert ribbon["Upscale"][2] == "масштаб ×2"
     footer, _visible = _footer(page)
-    assert footer["Backend"] == ("Бэкенд", "tensorrt")
-    assert footer["Preset"] == ("Пресет", "Быстрое")
-    assert footer["Reuse"] == ("Переиспользование", "вкл · по целлу")
+    assert footer == {"Backend": ("Бэкенд", "tensorrt")}, "only the backend remains in the footer"
     assert page.infoIdleNote.text().startswith("Видео не загружено"), "the note follows the catalogue too"
 
     # The pipeline itself did not move: a parameter is a DATA value (a model file name, a multiplier), so it survives
@@ -292,7 +284,7 @@ def test_a_language_switch_repaints_the_ribbon(language, qapp):
     language.emit_language_changed("en")
     _settle(qapp)
     assert _ribbon(page)["Interpolate"][0] == "Interpolate"
-    assert _footer(page)[0]["Preset"] == ("Preset", "Fast")
+    assert _footer(page)[0] == {"Backend": ("Backend", "tensorrt")}
 
 
 # --- 5. the feed: ProcessTab reads the settings the command reads ---------------------------------
