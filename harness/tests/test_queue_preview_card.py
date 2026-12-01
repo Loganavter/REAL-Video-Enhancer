@@ -66,6 +66,7 @@ from src.ui import i18n  # noqa: E402
 from src.ui.RenderQueue import RenderQueue  # noqa: E402
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_QUEUE_EMPTY,
+    INFO_QUEUE_PIN_LABEL,
     INFO_QUEUE_PIN_TOOLTIP,
     INFO_QUEUE_ROWS,
     GeneralSettingsPage,
@@ -90,12 +91,12 @@ def _settle(qapp, rounds: int = 8) -> None:
         qapp.processEvents()
 
 
-def _page(qapp) -> GeneralSettingsPage:
-    """A real General Settings page at factor 1.0, shown, with the translator installed on its root."""
+def _page(qapp, factor: float = 1.0) -> GeneralSettingsPage:
+    """A real General Settings page at `factor`, shown, with the translator installed on its root."""
     from src.ui import toolkit_boot, toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
-    UiScale.get_instance().set_factor(1.0)
+    UiScale.get_instance().set_factor(factor)
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)
     page = GeneralSettingsPage()
@@ -339,3 +340,61 @@ def test_the_card_text_follows_the_language_and_keeps_its_list(qapp, language):
     _settle(qapp)
     assert page.infoQueueEmpty.text() == i18n.translate(INFO_QUEUE_EMPTY, "en")
     assert page.infoQueueList is panel_before
+
+
+# --- 6. the map-pin became a normal "all" button (owner, 2026-12-01) --------------------------------
+
+
+@pytest.fixture()
+def factor_state():
+    """Leave the process-wide factor where it was: the singleton outlives the test and its window."""
+    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+
+    scale = UiScale.get_instance()
+    before = scale.factor()
+    yield scale
+    scale.set_factor(before)
+
+
+def _button_label(button) -> str:
+    """The toolkit `Button` has no public getter; `setText` writes the `_text` it paints."""
+    return button._text
+
+
+@pytest.mark.parametrize("factor", (1.0, 1.5, 2.0))
+def test_the_all_button_uses_the_shared_control_height(qapp, language, factor_state, factor):
+    """The owner's "normal size" is the app's control height, not a new 16 px literal."""
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+    from src.ui.widgets.combo_height import COMBO_HEIGHT_PX
+
+    page = _page(qapp, factor)
+    pin = page.infoQueuePin
+    assert _button_label(pin) == i18n.translate(INFO_QUEUE_PIN_LABEL, "en") == "all"
+    assert pin.objectName() == "videoInfoQueuePin"
+    assert pin.height() == scaled_px(COMBO_HEIGHT_PX), (
+        f"{pin.height()} px at factor {factor}, the shared control height is {scaled_px(COMBO_HEIGHT_PX)} px")
+    # `size=(0, ...)` takes the width from the content: the word is never elided at any factor
+    assert pin.width() >= pin.sizeHint().width()
+    assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP, "en") in pin.toolTip()
+
+
+def test_the_all_button_follows_language_and_still_opens_the_tab(qapp, language):
+    """The visible label is a catalogue key, and replacing the icon did not change the click path."""
+    wired = _wired(qapp)
+    host, queue_page, pin = wired.host, wired.queue_page, wired.page.infoQueuePin
+
+    assert _button_label(pin) == "all"
+    assert i18n.translate(INFO_QUEUE_PIN_LABEL, "ru") != "all"
+    language.emit_language_changed("ru")
+    _settle(qapp)
+    assert _button_label(pin) == i18n.translate(INFO_QUEUE_PIN_LABEL, "ru")
+    assert _button_label(pin) != "all", "the Russian locale must not leave the English word on screen"
+    assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP, "ru") in pin.toolTip()
+
+    language.emit_language_changed("en")
+    _settle(qapp)
+    wired.tab._queue_tab_index = host.indexOf(queue_page)
+    host.setCurrentIndex(0)
+    pin.click()
+    _settle(qapp)
+    assert host.currentIndex() == host.indexOf(queue_page)
