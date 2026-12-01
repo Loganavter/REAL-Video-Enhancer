@@ -1322,6 +1322,10 @@ class ProcPagePage:
             # The geometry/pending-width bookkeeping, timed around the real work and emitted on every exit path.
             if geometry_start is not None:
                 prof.emit("splitter_geometry", geometry_start)
+            # The slot's own clock: how much of a drag step is OUR code at all. The driver's wall clock is a
+            # different population (it includes xdotool pacing and Qt's event loop) and must not be mixed in.
+            if event_start is not None:
+                prof.emit("step_total", event_start)
 
     def _remember_split(self, key: str, actual_px: int) -> None:
         """Store `actual_px` as `key`'s DESIGN length; the file write coalesces with the rest of the drag."""

@@ -40,6 +40,7 @@ from src.ui.settings_store import PREVIEW_SPLIT_SIDE_KEY  # noqa: E402
 
 #: Fixture stages - deliberately the five the app writes, without the driver's total/repaint (not a measurement).
 PART_STAGES = ("event_delivery", "splitter_geometry", "column_width_write", "ribbon_reflow", "settings_write")
+ALL_STAGES = PART_STAGES + ("step_total",)  # the slot clock is emitted at the end of every move
 ROUND = 2
 WIDTH = 600
 PAD = 6
@@ -263,7 +264,7 @@ def test_each_site_emits_one_exact_line_and_the_corpus_parses(tmp_path, monkeypa
     profile.close()
 
     raw = _lines(path)
-    assert len(raw) == len(PART_STAGES), raw
+    assert len(raw) == len(ALL_STAGES), raw
     for line in raw:
         match = splitter_profile._LINE.match(line)
         assert match is not None, line
@@ -272,8 +273,8 @@ def test_each_site_emits_one_exact_line_and_the_corpus_parses(tmp_path, monkeypa
         assert float(match.group("ms")) >= 0.0
         assert match.group("arm") is None
     stages = _stages_at(path, 0)
-    assert set(stages) == set(PART_STAGES)
-    assert "step_total" not in stages and "repaint" not in stages  # the driver supplies those
+    assert set(stages) == set(ALL_STAGES)
+    assert "repaint" not in stages  # derived by subtraction; the app supplies step_total
 
     # The offline tool accepts the exact format the app writes (the driver adds totals before build_report).
     assert _parsed(path) == {("default", ROUND, 0): stages}
@@ -300,8 +301,8 @@ def test_round_step_and_release_tail_never_double_log(tmp_path, monkeypatch):
     assert set(parsed) == {("default", 7, step) for step in (0, 1, 2)}
     assert profile.step == 2, "release/tail work must not increment the step counter"
     for step in (0, 1):
-        assert set(parsed[("default", 7, step)]) == {"event_delivery", "splitter_geometry"}
-    assert set(parsed[("default", 7, 2)]) == set(PART_STAGES)
+        assert set(parsed[("default", 7, step)]) == {"event_delivery", "splitter_geometry", "step_total"}
+    assert set(parsed[("default", 7, 2)]) == set(ALL_STAGES)
     for line in _lines(path):
         assert "round=7" in line
         assert "step=-1" not in line
@@ -317,5 +318,5 @@ def test_a_no_op_width_write_emits_no_line_and_writes_nothing(tmp_path, monkeypa
     assert page.bottomMenuSubContainer.fixed_width is None
     assert page.widget_13.fixed_width is None
     assert page.generalSettings_page.rebuilt == []
-    assert set(_stages_at(path, 0)) == {"event_delivery", "splitter_geometry"}
+    assert set(_stages_at(path, 0)) == {"event_delivery", "splitter_geometry", "step_total"}
     assert all("stage=column_width_write" not in line for line in _lines(path))

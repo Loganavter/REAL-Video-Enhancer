@@ -1858,6 +1858,8 @@ class ProcessTab:
             paint_pair = getattr(self, "_source_paint_pair", None)
             if callable(paint_pair):
                 paint_pair()
+            # A picture with NO media time is a streaming frame, not this press's answer; opening this
+            # block to it closed the wrong seek (test_display_wiring, 2026-12-01). Keep the original gate.
             if pressed_at is not None and pending and media_time is not None:
                 # Close the seek here, and only here: the gate above already refused every picture that does not
                 # answer the request, so this publication IS the answer. The log names both generations as well as the
@@ -1871,13 +1873,33 @@ class ProcessTab:
                               target_gen=getattr(self, "_seek_generation", None),
                               landed_gen=self._picture_seek_answer())
                 turnaround_ms = (time.perf_counter() - pressed_at) * 1000.0
-                ticket = getattr(self, "_press", None)
-                if ticket is not None and ticket.open:
-                    # The press record settles: the log line is a projection of it, not a sentence written here.
-                    ticket.settled(landed=fields["landed"], landed_time=fields["landed_time"],
-                                   turnaround_ms=turnaround_ms, landed_gen=fields["landed_gen"])
-                else:
-                    telemetry.note_seek(turnaround_ms, **fields)
+                # The display route's own settlement (E1, 2026-12-01): `settled()` writes the legacy
+                # ts-before-target_gen shape that seek_profile cannot join; `settle_display_answer`
+                # emits ONE parser-friendly close line and fails closed when the picture is not the
+                # press's answer. Decoder/tail/queue routes do not pass through this handler.
+                closed = seek.settle_display_answer(
+                    self,
+                    landed=fields["landed"],
+                    landed_gen=fields["landed_gen"],
+                    landed_time=fields["landed_time"],
+                    turnaround_ms=turnaround_ms,
+                )
+                if not closed:
+                    # Hand-built producers (tests, stub feeds) may omit `route`, which makes the new
+                    # settle helper fail closed even on the ANSWER. Keep their legacy close, but never
+                    # close on a generation OLDER than the one asked for - that is the streaming flash.
+                    asked_gen = fields["target_gen"]
+                    landed_gen = fields["landed_gen"]
+                    stale = (landed_gen is not None and asked_gen is not None
+                             and int(landed_gen) < int(asked_gen))
+                    if stale:
+                        return
+                    ticket = getattr(self, "_press", None)
+                    if ticket is not None and ticket.open:
+                        ticket.settled(landed=fields["landed"], landed_time=fields["landed_time"],
+                                       turnaround_ms=turnaround_ms, landed_gen=fields["landed_gen"])
+                    else:
+                        telemetry.note_seek(turnaround_ms, **fields)
                 self._seek_pressed_at = None
                 self._seek_generation = None
             if media_time is not None:
