@@ -9,6 +9,8 @@ counts that gate records.
 
 from __future__ import annotations
 
+import os
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
@@ -305,6 +307,81 @@ class TabStripHost(QObject):
             button.set_override_bg_color(QColor(colour) if (selected and colour is not None) else None)
 
 
+# --- opt-in splitter stage logging -------------------------------------------------------------------------------
+#
+# Off by default. One app boot per round writes these lines with the exact format `harness/scripts/splitter_profile.py`
+# parses; the supervisor's driver adds `step_total` and `repaint` and feeds the result to --log. The gesture's own path
+# stays free of file I/O and clock calls unless the flag is on: every site is one `prof is not None` check against a
+# cached attribute, and the file is opened on the first emitted line, never at import.
+
+_SPLIT_PROFILE_ENV = "RVE_SPLITTER_PROFILE"
+_SPLIT_PROFILE_ROUND_ENV = "RVE_SPLITTER_PROFILE_ROUND"
+_SPLIT_PROFILE_FILE_ENV = "RVE_SPLITTER_PROFILE_FILE"
+_SPLIT_PROFILE_FILE_NAME = "splitter-profile.txt"
+
+
+class _SplitterProfile:
+    """Append-only stage logger, shared by this page and its General tab.
+
+    `step` starts at -1 so the pre-gesture layout/reflow churn never writes a line: the profiler's regex only accepts a
+    non-negative step, and a stage line without the supervisor's `step_total` would be an unmatched step. At most one
+    line per (step, stage): Qt can deliver several ribbon Resize events in one step, and the profiler rejects a repeated
+    stage for the same step. The timing is the real work of each site, not a guessed wrapper around the gesture.
+    """
+
+    def __init__(self, round_id: int, path: str) -> None:
+        self.round = round_id
+        self.path = path
+        self.step = -1
+        self._handle = None
+        self._written: set[tuple[int, str]] = set()
+
+    def begin_step(self) -> int:
+        """One step per move slot entered while the handle is held; returns the new index."""
+        self.step += 1
+        return self.step
+
+    @staticmethod
+    def mark() -> float:
+        """A monotonic timestamp; a test can pin the logger without touching the process clock."""
+        return time.perf_counter()
+
+    def emit(self, stage: str, started: float) -> bool:
+        """Append and flush one line, or skip when off-step or already written at this step."""
+        if self.step < 0:
+            return False
+        key = (self.step, stage)
+        if key in self._written:
+            return False
+        self._written.add(key)
+        if self._handle is None:
+            self._handle = open(self.path, "a", encoding="utf-8")   # first use, never at import
+        ms = max(0.0, (time.perf_counter() - started) * 1000.0)
+        self._handle.write(f"splitter: round={self.round} step={self.step} stage={stage} ms={ms:.6f}\n")
+        self._handle.flush()
+        return True
+
+    def close(self) -> None:
+        """Flush and release the append handle (tests and a clean app shutdown)."""
+        if self._handle is not None:
+            self._handle.close()
+            self._handle = None
+
+
+def _splitter_profile_for_page() -> "_SplitterProfile | None":
+    """Read the env at first use (page build); exact '1' opts in, with a positive round id."""
+    if os.environ.get(_SPLIT_PROFILE_ENV) != "1":
+        return None
+    try:
+        round_id = int(os.environ.get(_SPLIT_PROFILE_ROUND_ENV, ""))
+    except (TypeError, ValueError):
+        return None                      # no valid round: stay silent rather than write an unparseable line
+    if round_id < 1:
+        return None
+    path = os.environ.get(_SPLIT_PROFILE_FILE_ENV) or os.path.join(os.getcwd(), _SPLIT_PROFILE_FILE_NAME)
+    return _SplitterProfile(round_id, path)
+
+
 class _SplitterDragFilter(QObject):
     """See the boundary's gesture: the press that starts a drag, and the release that ends it.
 
@@ -332,6 +409,8 @@ class ProcPagePage:
     """`procPage` - placed by its parent with `addWidget`."""
 
     page_id = "procPage"
+    #: Shared with the General tab by `build()`; None makes every logging site a single boolean check.
+    _split_profile = None
 
     def build(self, settings=None):
         """Build the widget tree and return the page root.
@@ -341,6 +420,9 @@ class ProcPagePage:
         own (a test, the capture walker) passes nothing and keeps the design split without persisting anything.
         """
         self._settings = settings
+        # Resolved once, here: the flag is read at first use (a built page) and cached on the instance. No file is
+        # opened until a measured gesture actually emits a line.
+        self._split_profile = _splitter_profile_for_page()
         sizePolicy1 = QSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.MinimumExpanding)
         sizePolicy1.setHorizontalStretch(0)
         sizePolicy1.setVerticalStretch(0)
@@ -587,6 +669,9 @@ class ProcPagePage:
         self.processSettingsContainer.setMinimumSize(QSize(0, 0))
         self.processSettingsContainer.setMaximumSize(QSize(16777215, 16777215))
         self.generalSettings_page = GeneralSettingsPage()
+        # The same logger instance: the General tab's ribbon reflow is one of the gesture's stages, and the step
+        # counter must be shared so its lines land on the same step as this page's move-slot stages.
+        self.generalSettings_page._split_profile = self._split_profile
         self.generalSettings = self.generalSettings_page.build()
         self.processSettingsContainer.addTab(self.generalSettings, "")
         self.tab_6_page = Tab6Page()
@@ -1090,7 +1175,9 @@ class ProcPagePage:
         column = max(0, int(column))
         pad = self._transport_plate_pad_px()
         if column == self._applied_column and pad == self._applied_pad:
-            return
+            return                          # a no-op write is not a stage: nothing is timed and no line is emitted
+        prof = self._split_profile
+        started = prof.mark() if (prof is not None and prof.step >= 0) else None
         self._applied_column = column
         self._applied_pad = pad
         self.bottomMenuSubContainer.setFixedWidth(column)
@@ -1104,6 +1191,8 @@ class ProcPagePage:
         general = getattr(self, "generalSettings_page", None)
         if general is not None:
             general.reflow_ribbon()
+        if started is not None:
+            prof.emit("column_width_write", started)
 
     def _flush_column_width(self) -> None:
         """State the width the last move asked for - once per turn (or once per gesture), never per pixel."""
@@ -1200,25 +1289,39 @@ class ProcPagePage:
         the width is recorded as pending and stated once - at the end of the turn (`_split_apply`) or, while the handle
         is under the mouse, once on release (`_end_split_drag`).
         """
-        if self._applying_split or self._split is None:
-            return
-        if self._layout_mode == SIDE:
-            column = self.processContainer.width()
-            # The property states the width IN FORCE, and a drag is the one writer that can move it off the policy's
-            # answer without a new policy pass.
-            self._policy_column = column
-            self._remember_split(PREVIEW_SPLIT_SIDE_KEY, column)
-            if column == self._applied_column:
-                # The strips already carry it (a drag that came back to where it started, or a move held at a floor):
-                # nothing left to state, and a repeat would only be a layout request.
-                self._pending_column = None
-                self._split_apply.stop()
+        prof = self._split_profile
+        # The first measurable point inside the slot. Only a held handle creates a step; the policy's own
+        # `setSizes` and app-startup moves pass through untimed and uncounted.
+        event_start = prof.mark() if (prof is not None and self._split_drag) else None
+        geometry_start = None
+        try:
+            if self._applying_split or self._split is None:
                 return
-            self._pending_column = column
-            if not self._split_drag:
-                self._split_apply.start()
-            return
-        self._remember_split(PREVIEW_SPLIT_STACK_KEY, self.processInfoContainer.height())
+            step = prof.begin_step() if event_start is not None else None
+            if step is not None:
+                prof.emit("event_delivery", event_start)
+                geometry_start = prof.mark()
+            if self._layout_mode == SIDE:
+                column = self.processContainer.width()
+                # The property states the width IN FORCE, and a drag is the one writer that can move it off the policy's
+                # answer without a new policy pass.
+                self._policy_column = column
+                self._remember_split(PREVIEW_SPLIT_SIDE_KEY, column)
+                if column == self._applied_column:
+                    # The strips already carry it (a drag that came back to where it started, or a move held at a
+                    # floor): nothing left to state, and a repeat would only be a layout request.
+                    self._pending_column = None
+                    self._split_apply.stop()
+                    return
+                self._pending_column = column
+                if not self._split_drag:
+                    self._split_apply.start()
+                return
+            self._remember_split(PREVIEW_SPLIT_STACK_KEY, self.processInfoContainer.height())
+        finally:
+            # The geometry/pending-width bookkeeping, timed around the real work and emitted on every exit path.
+            if geometry_start is not None:
+                prof.emit("splitter_geometry", geometry_start)
 
     def _remember_split(self, key: str, actual_px: int) -> None:
         """Store `actual_px` as `key`'s DESIGN length; the file write coalesces with the rest of the drag."""
@@ -1230,6 +1333,8 @@ class ProcPagePage:
 
     def _flush_split(self) -> None:
         """Write the drag's final split(s) through the settings owner - one write per drag, not one per pixel."""
+        prof = self._split_profile
+        started = prof.mark() if (prof is not None and prof.step >= 0) else None
         # The save debounce is also the safety net for a release this page never saw (the window switched away
         # mid-drag): a gesture still marked live here, with no button held, is ended - never left frozen.
         if self._split_drag and not (QApplication.mouseButtons() & Qt.MouseButton.LeftButton):
@@ -1241,6 +1346,8 @@ class ProcPagePage:
         for key, value in pending:
             settings.writeSetting(key, value)
             self._pending_split.pop(key, None)
+        if started is not None and pending:
+            prof.emit("settings_write", started)
 
     def _apply_preview_band(self, mode: str, column: int) -> None:
         """In stacked mode the preview's height is 16:9 of its width; in side mode it is the pane's own hint."""
