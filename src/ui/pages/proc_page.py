@@ -58,6 +58,12 @@ PROCESS_COLUMN_PX = COLUMN_DESIGN_PX
 #: one family of surfaces instead of cards plus a square band.
 TRANSPORT_PLATE_RADIUS_PX = 10
 
+#: The plate's gap to the splitter in DESIGN px (owner, 2026-12-01): the same six the layout policy already reserves
+#: between the two panes, so the plate stops one pane-gap short of the handle instead of painting flush against it.
+#: Resolved through `scaled_px` at apply time and subtracted from the LIVE column by `_apply_column_widths`, so a
+#: narrow drag shrinks the plate too instead of leaving it overflowing the strip. No second panel and no band return.
+TRANSPORT_PLATE_PAD_PX = PANE_GAP_PX
+
 #: The floating collapse toggle's inset from the page viewport's top-right corner, in DESIGN px.
 OVERLAY_INSET_PX = 8
 
@@ -555,6 +561,8 @@ class ProcPagePage:
         self.verticalLayout_21 = QVBoxLayout(self.bottomMenuSubContainer)
         self.verticalLayout_21.setSpacing(0)
         self.verticalLayout_21.setObjectName(u"verticalLayout_21")
+        # Margins stay zero: the gap belongs to the plate alone (its fixed width is one pad short of the strip), not
+        # to the tab host above it, which must keep the strip's full column width for the ribbon's reflow arithmetic.
         self.verticalLayout_21.setContentsMargins(0, 0, 0, 0)
         self.widget_2 = SurfacePanel(self.bottomMenuSubContainer, background_token="surface.page")
         self.widget_2.setObjectName(u"widget_2")
@@ -608,7 +616,7 @@ class ProcPagePage:
                                       radius=scaled_px(TRANSPORT_PLATE_RADIUS_PX))
         self.widget_13.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
         self.widget_13.setObjectName(u"widget_13")
-        self.widget_13.setFixedWidth(scaled_px(PROCESS_COLUMN_PX))
+        self.widget_13.setFixedWidth(max(0, scaled_px(PROCESS_COLUMN_PX) - self._transport_plate_pad_px()))
         #: The typed name for the render row (Start/progress row): in stacked mode it moves into the sticky
         #: footer, in side mode it stays in the column's flow.
         self.renderRow = self.widget_13
@@ -740,6 +748,8 @@ class ProcPagePage:
         #: The column width the strips were last STATED at (`_apply_column_widths`). A drag asks for a new one every
         #: pixel; this is what lets a repeat be recognised as a no-op instead of a layout request.
         self._applied_column: int | None = None
+        #: The plate's splitter-side pad at the last statement. It is factor-dependent, so it is part of the no-op test.
+        self._applied_pad: int = self._transport_plate_pad_px()
         #: The width the live drag last asked for, waiting for `_split_apply` (or the release) to state it.
         self._pending_column: int | None = None
         #: The boundary's gesture: the handle is under the mouse, and the settings host is frozen for its duration.
@@ -1056,23 +1066,38 @@ class ProcPagePage:
         finally:
             self._applying_split = False
 
+    def _transport_plate_pad_px(self) -> int:
+        """The plate's gap to the splitter in pixels at the factor in force now.
+
+        A DESIGN number resolved on every pass, never an import-time snapshot: the pad has to move with the column the
+        splitter writes and with the UI factor, or a raised factor would paint the plate flush again.
+        """
+        return scaled_px(TRANSPORT_PLATE_PAD_PX)
+
     def _apply_column_widths(self, column: int) -> None:
         """State the column's width on the two strips inside it.
 
         The column itself is sized by the splitter - that is what a drag moves - but its two inner strips state their
         width explicitly: their content hints (the tab strip's five labels, the render row's controls) are wider than
         the column at 1.0, and a `Minimum`/`MinimumExpanding` policy would answer that hint instead of the column.
+        The plate is one scaled pane-gap NARROWER than the strip, which is the visible gap to the splitter.
 
         A write of the width already in force is skipped: every one of them is a layout request, and the tab strip's
         reflow it starts costs real time (measured 2.8 ms per write at 1.0, `rve-splitter-drag-cost-2026-11-28`) even
-        though nothing on screen can change.
+        though nothing on screen can change. The pad takes part in that decision: a factor change can move it while the
+        rounded column happens to stay the same.
         """
         column = max(0, int(column))
-        if column == self._applied_column:
+        pad = self._transport_plate_pad_px()
+        if column == self._applied_column and pad == self._applied_pad:
             return
         self._applied_column = column
-        for container in (self.bottomMenuSubContainer, self.widget_13):
-            container.setFixedWidth(column)
+        self._applied_pad = pad
+        self.bottomMenuSubContainer.setFixedWidth(column)
+        # The plate keeps the strip's left edge and stops one scaled gap short of the splitter. Only the plate loses
+        # the pad; the tab host above it keeps the full column. A narrow column therefore shrinks the plate (floor at
+        # zero) instead of leaving it overflowing the strip.
+        self.widget_13.setFixedWidth(max(0, column - pad))
         # The strips ARE the card's effective width during a pinned drag: the tab host keeps its old box, so neither
         # it nor the ribbon host emits Resize for this new width. State the ribbon's arrangement through the same
         # cached decision the resize events use; general_settings reads the applied strip width from the widget chain.

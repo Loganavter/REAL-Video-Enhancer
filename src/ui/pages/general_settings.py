@@ -102,12 +102,16 @@ INFO_BAR_HEIGHT_PX = 6
 #: heights plus the list's own padding plus the card's insets (`_queue_rows_height`), so a scale change moves both.
 INFO_QUEUE_ROWS = 4
 INFO_QUEUE_ROW_HEIGHT_PX = 20
-INFO_QUEUE_PIN_SIZE_PX = 16
-INFO_QUEUE_PIN_ICON_PX = 12
 
 #: The card's two sentences, as catalogue KEYS (translated at build/retranslate time, never stored translated).
 INFO_QUEUE_EMPTY = "The render queue is empty."
 INFO_QUEUE_PIN_TOOLTIP = "Open the Render Queue tab"
+
+#: The card's action is a normal text button ("all"), not a 16 px map-pin icon (owner, 2026-12-01). Its height is the
+#: app's shared control height (`ROW_HEIGHT_PX` == `COMBO_HEIGHT_PX`), and its width comes from its text via
+#: `size=(0, ...)` - the same convention `addToRenderQueueButton` uses, so the label is never elided at any factor.
+#: "all" is a catalogue KEY, not the painted word: the Russian locale states its own text for it.
+INFO_QUEUE_PIN_LABEL = "all"
 
 #: The pipeline ribbon's own DESIGN geometry (variant A), read off the mockup's own rules: `::before{margin-bottom:8px}`
 #: under the rail, `.s-val{margin-top:4px}`, `.s-sub{margin-top:2px}`, and the 12 px column the chevron sits in.
@@ -163,12 +167,13 @@ INFO_ROW_GAP_PX = 10
 #: "Decompress" a 83 px cell: it painted "Decompr…" on the shipped window, the cut the owner's screenshot shows.
 INFO_STAGE_ORDER = (("Interpolate", 13), ("Decompress", 14), ("Denoise", 10), ("Deblur", 9), ("Upscale", 12))
 
-#: The catalogue key a stored quality preset paints itself from: `settings['quality_preset']` ("best"/"fast") is the
-#: VALUE the backend is handed; the two keys are the labels the Quality Preset row shows.
-INFO_PRESET_LABELS = {"best": "Best quality", "fast": "Fast"}
+#: The ribbon footer's one fact (owner, 2026-12-01): the preset and reuse switches stay on the settings rows, but their
+#: duplicated summary is gone from the footer. The key is a catalogue entry, like the stage names.
+INFO_FOOTER_LABELS = ("Backend",)
 
-#: The footer's three facts, in the mockup's order. The keys are catalogue entries.
-INFO_FOOTER_LABELS = ("Backend", "Preset", "Reuse")
+#: A model file name is a fact, not a prose line: a long filename would paint a wall of text in a hover tooltip. Cap the
+#: name at this many characters (48) with an ellipsis; the full name is still the one in the combo and the render command.
+INFO_STAGE_TOOLTIP_MODEL_CHARS = 48
 
 #: The pane's one sentence for the idle state (the mockup's). The plan is true with no video loaded; the three filled
 #: blocks are not, so this line is what the reader gets instead of a labelled skeleton.
@@ -1234,10 +1239,12 @@ class GeneralSettingsPage:
         self.infoQueueHeaderLayout = QHBoxLayout()
         self.infoQueueHeaderLayout.setContentsMargins(0, 0, 0, 0)
         self.infoQueueHeaderLayout.addStretch(1)
-        pin_icon = QIcon()
-        pin_icon.addFile(u":/icons/icons/map-pin.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.infoQueuePin = Button(pin_icon, size=(INFO_QUEUE_PIN_SIZE_PX, INFO_QUEUE_PIN_SIZE_PX),
-                                   icon_size=INFO_QUEUE_PIN_ICON_PX, parent=self.infoQueueCard)
+        self.infoQueuePin = Button(parent=self.infoQueueCard,
+                                   text=QCoreApplication.translate("MainWindow", u"all", None),
+                                   variant="surface",
+                                   content_align=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
+                                   content_padding=(10, 5, 10, 5), corner_radius=10,
+                                   size=(0, ROW_HEIGHT_PX))
         self.infoQueuePin.setObjectName("videoInfoQueuePin")
         self.infoQueueHeaderLayout.addWidget(self.infoQueuePin)
         self.infoQueueLayout.addLayout(self.infoQueueHeaderLayout)
@@ -1534,6 +1541,12 @@ class GeneralSettingsPage:
             widgets["value"].setText(value)
             widgets["sub"].setText(sub)
             widgets["sub"].setVisible(bool(sub))
+            # Hovering any of the three painted lines tells what THIS stage is set to. `_stage_tooltip` reads the same
+            # `PipelineStage` (and the same `_stage_state`) the lines came from, so a tooltip can never disagree with
+            # the ribbon; a language switch re-runs this pass and re-states every tooltip too.
+            tooltip = self._stage_tooltip(stage, language)
+            for widget in (widgets["name"], widgets["value"], widgets["sub"]):
+                widget.setToolTip(tooltip)
             for widget in (widgets["name"], widgets["value"]):
                 widget.setColorToken(None if stage.enabled else "label.text.muted")
 
@@ -1737,19 +1750,28 @@ class GeneralSettingsPage:
         return (i18n.translate("on", language), "")
 
     @staticmethod
+    def _stage_tooltip(stage: PipelineStage, language: str | None) -> str:
+        """The hover text for one stage: its translated name, its state, then the facts the ribbon paints.
+
+        `_stage_state` is the single source for an enabled stage's parameter - the tooltip reuses it instead of
+        re-deriving a model/factor, so it cannot report a value the cell does not show. A disabled stage says only
+        "off" (no stale model or factor). The model is capped for hover readability; the caption's own elision and its
+        tooltip stay independent. There is no per-stage "how it is used" copy in the catalogue, so none is invented.
+        """
+        name = i18n.translate(stage.key, language)
+        if not stage.enabled:
+            return f"{name}\n{i18n.translate('off', language)}"
+        value, sub = GeneralSettingsPage._stage_state(stage, language)
+        if stage.model and value == stage.model and len(value) > INFO_STAGE_TOOLTIP_MODEL_CHARS:
+            value = value[:INFO_STAGE_TOOLTIP_MODEL_CHARS - 1] + "\u2026"
+        return "\n".join(part for part in (name, i18n.translate("on", language), value, sub) if part)
+
+    @staticmethod
     def _footer_state(facts: PipelineFacts, key: str, language: str | None) -> tuple[str, bool]:
-        """`(value, visible)` for one footer fact - a fact that is not on/selected is not painted at all."""
+        """`(value, visible)` for the footer's one fact - a backend that was not chosen is not painted at all."""
         if key == "Backend":
             return (facts.backend, bool(facts.backend))
-        if key == "Preset":
-            label = INFO_PRESET_LABELS.get(facts.preset, facts.preset)
-            return (i18n.translate(label, language) if label else "", bool(label))
-        # "Reuse": the switch, plus `by cel` only while that is the statistic the render compares on (the command's
-        # own rule: `--temporal_reuse_statistic coarse` is passed only while reuse is on).
-        value = i18n.translate("on", language)
-        if facts.by_cel:
-            value = f"{value} · {i18n.translate('by cel', language)}"
-        return (value, facts.reuse)
+        return ("", False)
 
     def _render_run_status(self, language: str | None = None) -> None:
         """Paint the run card: frame counter and ETA on one line, the bar, then fps/status/elapsed."""
@@ -1904,7 +1926,8 @@ class GeneralSettingsPage:
         self.frameReuse.setText(QCoreApplication.translate("MainWindow", u"Reuse unchanged frames", None))
         self.celReuse.setText(QCoreApplication.translate("MainWindow", u"By cel (ignore grain, dust and scan wobble)", None))
         self.addToRenderQueueButton.setText(QCoreApplication.translate("MainWindow", u" Add to Render Queue", None))
-        # The queue card's pin states one catalogue key; the four-row list below it is data, not text.
+        # The queue card's button states two catalogue keys; the four-row list below it is data, not text.
+        self.infoQueuePin.setText(QCoreApplication.translate("MainWindow", u"all", None))
         self.infoQueuePin.setToolTip(i18n.tooltip(INFO_QUEUE_PIN_TOOLTIP))
         # Last: the pane re-renders from its STORED values, so the nine row names follow the catalogue while the
         # values a loaded video put there stay byte-identical.

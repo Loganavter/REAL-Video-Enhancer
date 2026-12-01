@@ -69,6 +69,7 @@ from src.ui.pages.general_settings import (  # noqa: E402
     INFO_ROW_GAP_PX,
     INFO_STAGE_MIN_PX,
     INFO_STAGE_ORDER,
+    INFO_STAGE_TOOLTIP_MODEL_CHARS,
     GeneralSettingsPage,
     PipelineFacts,
     PipelineStage,
@@ -454,3 +455,78 @@ def test_the_column_arithmetic_reflows_at_the_stated_minimum():
     # A short last band lets its tail stage take the leftover slots (nothing sits flush-left with dead space right).
     assert ribbon_row_spans(2, 3) == ((0, 0), (2, 4))
     assert ribbon_row_spans(1, 5) == ((0, 8),)
+
+
+# --- 7. the footer facts and per-stage hover (supervisor steer, owner 2026-12-01) ------------------
+
+
+def test_the_footer_states_only_the_backend(language, qapp):
+    """Preset and reuse are settings-row controls, not a second summary line under the ribbon."""
+    page = _page(qapp)
+    assert tuple(page.infoFooterValues) == ("Backend",)
+    label, value, host = page.infoFooterValues["Backend"]
+    assert host.isVisible()
+    assert _text(value) == CONFIGURED.backend
+    assert "Preset" not in page.infoFooterValues and "Reuse" not in page.infoFooterValues
+    # The controls themselves are untouched.
+    assert page.qualityPresetComboBox.objectName() == "qualityPresetComboBox"
+    assert page.qualityPresetComboBox.count() == 2
+    assert page.celReuse.objectName() == "celReuse"
+
+
+def test_every_stage_hovers_its_own_state(language, qapp):
+    """All five stages carry a tooltip; each one states the facts the cell actually paints."""
+    page = _page(qapp)
+    for key, _share in INFO_STAGE_ORDER:
+        widgets = page.infoStages[key]
+        tips = {widgets[part].toolTip() for part in ("name", "value", "sub")}
+        assert len(tips) == 1, f"{key}'s three painted lines disagree about the stage"
+        tip = tips.pop()
+        assert tip, f"{key} has no hover text"
+        assert i18n.translate(key, "en") in tip
+        assert "\n" in tip
+        assert "<" not in tip and ">" not in tip, "the hover text is plain text, not raw markup"
+        configured = next((stage for stage in CONFIGURED.stages if stage.key == key), None)
+        if configured is None or not configured.enabled:
+            assert i18n.translate("off", "en") in tip
+        else:
+            assert i18n.translate("on", "en") in tip
+
+    assert "drunet_color.pth" in page.infoStages["Denoise"]["name"].toolTip()
+    upscale = page.infoStages["Upscale"]["name"].toolTip()
+    assert "2x-Futsuu-Anime(1).pth" in upscale
+    assert "scale ×2" in upscale
+
+
+def test_a_long_model_name_is_capped_in_the_hover_text(language, qapp):
+    """A wall of text in a tooltip is worse than the elided caption it explains."""
+    model = "a-very-long-model-filename-that-goes-on-and-on-" * 2 + ".pth"
+    page = _page(qapp)
+    page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, model, 2),), backend="tensorrt"))
+    _settle(qapp)
+    tip = page.infoStages["Upscale"]["value"].toolTip()
+    assert model not in tip
+    assert "\u2026" in tip
+    assert max(len(line) for line in tip.splitlines()) <= INFO_STAGE_TOOLTIP_MODEL_CHARS
+
+
+def test_stage_hover_follows_the_language_switch(language, qapp):
+    """The hover text is catalogue-backed: a switch re-states the words, never the model or factor data."""
+    page = _page(qapp)
+    before = {key: page.infoStages[key]["name"].toolTip() for key, _share in INFO_STAGE_ORDER}
+    assert i18n.translate("off", "en") in before["Deblur"]
+
+    language.emit_language_changed("ru")
+    _settle(qapp)
+    after = {key: page.infoStages[key]["name"].toolTip() for key, _share in INFO_STAGE_ORDER}
+    assert after != before
+    assert i18n.translate("Decompress", "ru") in after["Decompress"]
+    assert i18n.translate("off", "ru") in after["Decompress"]
+    assert i18n.translate("on", "ru") in after["Upscale"]
+    assert "2x-Futsuu-Anime(1).pth" in after["Upscale"], "a language switch must not rewrite a model filename"
+    assert "scale ×2" not in after["Upscale"], "the Russian sub line is translated, not the English source"
+    assert "<" not in after["Upscale"]
+
+    language.emit_language_changed("en")
+    _settle(qapp)
+    assert page.infoStages["Upscale"]["name"].toolTip() == before["Upscale"]
