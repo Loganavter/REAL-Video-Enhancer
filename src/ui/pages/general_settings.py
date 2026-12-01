@@ -175,6 +175,12 @@ INFO_FOOTER_LABELS = ("Backend",)
 #: name at this many characters (48) with an ellipsis; the full name is still the one in the combo and the render command.
 INFO_STAGE_TOOLTIP_MODEL_CHARS = 48
 
+#: The preset VALUES the render reads, mapped to the catalogue key the General tab's combo paints. A hover states the
+#: word the user selected ("Fast"), never the raw `--quality_preset` token; an unknown value states nothing at all
+#: rather than guessing a default. The map is the display half of `SettingsTab.QUALITY_PRESET_LABELS` (which maps the
+#: other way, from the combo's label to the stored value).
+INFO_PRESET_LABELS = {"best": "Best quality", "fast": "Fast"}
+
 #: The pane's one sentence for the idle state (the mockup's). The plan is true with no video loaded; the three filled
 #: blocks are not, so this line is what the reader gets instead of a labelled skeleton.
 INFO_IDLE_NOTE = "No video loaded. Nothing will run until a stage is on and an input file is chosen."
@@ -1544,10 +1550,10 @@ class GeneralSettingsPage:
             widgets["value"].setText(value)
             widgets["sub"].setText(sub)
             widgets["sub"].setVisible(bool(sub))
-            # Hovering any of the three painted lines tells what THIS stage is set to. `_stage_tooltip` reads the same
-            # `PipelineStage` (and the same `_stage_state`) the lines came from, so a tooltip can never disagree with
-            # the ribbon; a language switch re-runs this pass and re-states every tooltip too.
-            tooltip = self._stage_tooltip(stage, language)
+            # Hovering any of the three painted lines tells what THIS stage is set to, plus the shared settings the
+            # render reads. `_stage_tooltip` gets the SAME `facts` and `PipelineStage` the lines came from, so a tooltip
+            # can never disagree with the ribbon; a language switch or a plan change re-runs this pass and restates it.
+            tooltip = self._stage_tooltip(facts, stage, language)
             for widget in (widgets["name"], widgets["value"], widgets["sub"]):
                 widget.setToolTip(tooltip)
             for widget in (widgets["name"], widgets["value"]):
@@ -1761,21 +1767,41 @@ class GeneralSettingsPage:
         return (i18n.translate("on", language), "")
 
     @staticmethod
-    def _stage_tooltip(stage: PipelineStage, language: str | None) -> str:
-        """The hover text for one stage: its translated name, its state, then the facts the ribbon paints.
+    def _stage_tooltip(facts: PipelineFacts, stage: PipelineStage, language: str | None) -> str:
+        """The hover text for one stage: its stage parameter, then the SETTINGS the render actually reads.
 
-        `_stage_state` is the single source for an enabled stage's parameter - the tooltip reuses it instead of
-        re-deriving a model/factor, so it cannot report a value the cell does not show. A disabled stage says only
-        "off" (no stale model or factor). The model is capped for hover readability; the caption's own elision and its
-        tooltip stay independent. There is no per-stage "how it is used" copy in the catalogue, so none is invented.
+        One fact per line, in the order the General tab states them: the translated stage name, the parameter
+        `_stage_state` painted in the ribbon (model capped for readability, scale/factor under it), then backend,
+        quality preset, reuse and - only while reuse is on - `by cel`. The parameter comes from `_stage_state`, the
+        single source, so a hover can never name a model or factor the ribbon does not show; the shared facts come from
+        the same `PipelineFacts` the footer reads. An enabled stage does NOT say `on` (the caption already says it is
+        running); a disabled stage says only `off`, with no stale parameter. An unknown fact is omitted, never guessed.
+        No per-stage prose and no raw command flags are invented, and the caption's own elision tooltip is untouched.
         """
-        name = i18n.translate(stage.key, language)
         if not stage.enabled:
-            return f"{name}\n{i18n.translate('off', language)}"
+            return i18n.translate("off", language)
+
+        lines = [i18n.translate(stage.key, language)]
         value, sub = GeneralSettingsPage._stage_state(stage, language)
         if stage.model and value == stage.model and len(value) > INFO_STAGE_TOOLTIP_MODEL_CHARS:
             value = value[:INFO_STAGE_TOOLTIP_MODEL_CHARS - 1] + "\u2026"
-        return "\n".join(part for part in (name, i18n.translate("on", language), value, sub) if part)
+        # `_stage_state`'s `on` is the no-parameter fallback: an enabled stage with no model and no factor has no
+        # parameter line to state, so it is dropped rather than restating what the accent rail already says.
+        if (stage.model or stage.factor is not None) and value:
+            lines.append(value)
+        if sub:
+            lines.append(sub)
+
+        if facts.backend:
+            lines.append(f"{i18n.translate('Backend', language)}: {facts.backend}")
+        preset_key = INFO_PRESET_LABELS.get(facts.preset)
+        if preset_key:
+            lines.append(f"{i18n.translate('Quality Preset', language)}: {i18n.translate(preset_key, language)}")
+        if facts.reuse:
+            lines.append(i18n.translate("Reuse unchanged frames", language))
+            if facts.by_cel:
+                lines.append(i18n.translate("by cel", language))
+        return "\n".join(lines)
 
     @staticmethod
     def _footer_state(facts: PipelineFacts, key: str, language: str | None) -> tuple[str, bool]:

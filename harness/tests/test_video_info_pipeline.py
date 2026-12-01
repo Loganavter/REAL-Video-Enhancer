@@ -287,6 +287,36 @@ def test_a_language_switch_repaints_the_ribbon(language, qapp):
     assert _footer(page)[0] == {"Backend": ("Backend", "tensorrt")}
 
 
+# --- 4b. the hover mirrors the LIVE settings, not a snapshot taken at build time --------------------
+
+
+def test_stage_hovers_follow_a_pipeline_change(language, qapp):
+    """A changed backend/preset/reuse setting restates every stage's tooltip on the same tick as the ribbon."""
+    page = _page(qapp)
+    page.set_pipeline(CONFIGURED)
+    _settle(qapp)
+    before = page.infoStages["Upscale"]["name"].toolTip()
+    assert "Backend: tensorrt" in before
+    assert "Quality Preset: Fast" in before
+    assert "Reuse unchanged frames" in before and "by cel" in before
+    # Every painted line shares the same hover, so no line can hold a stale copy of it.
+    assert len({page.infoStages["Upscale"][part].toolTip() for part in ("name", "value", "sub")}) == 1
+
+    page.set_pipeline(PipelineFacts(
+        stages=(PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 3),),
+        backend="pytorch", preset="best", reuse=False, by_cel=False,
+    ))
+    _settle(qapp)
+    after = page.infoStages["Upscale"]["name"].toolTip()
+    assert "Backend: pytorch" in after and "tensorrt" not in after
+    assert "Quality Preset: Best quality" in after and "Fast" not in after
+    assert "Reuse unchanged frames" not in after and "by cel" not in after
+    assert "scale ×3" in after
+    assert i18n.translate("on", "en") not in after.splitlines()
+    # A stage missing from the new facts is off: its stale model and settings lines are gone.
+    assert page.infoStages["Denoise"]["name"].toolTip() == i18n.translate("off", "en")
+
+
 # --- 5. the feed: ProcessTab reads the settings the command reads ---------------------------------
 
 
