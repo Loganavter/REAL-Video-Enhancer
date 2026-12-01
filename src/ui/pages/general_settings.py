@@ -350,6 +350,9 @@ class GeneralSettingsPage:
     #: The splitter's pinned-size gesture keeps the tab host at its press width. Its card Resize events then describe a
     #: box nobody sees, so the ribbon's trigger must read the applied column (the ancestor chain) until the release.
     _ribbon_pinned = False
+    #: Proc page's build hands this page the SAME opt-in logger, so ribbon lines share the gesture's step counter.
+    #: None (the standalone-page default) makes the site a single boolean check with no clock or file work.
+    _split_profile = None
 
     def build(self):
         """Build the widget tree and return the page root."""
@@ -1620,27 +1623,35 @@ class GeneralSettingsPage:
         minimum is a design number, so the count is recomputed and normally is the same - the grid is left alone and
         only the text is repainted.
         """
-        margins = self.infoRibbonLayout.contentsMargins()
-        effective = self._ribbon_effective_width() if width is None else width
-        available = effective - margins.left() - margins.right()
-        minimum = self._ribbon_minimum_px()
-        if not self._ribbon_width_known or available < minimum:
-            # No real width has been resolved yet: a freshly built child answers a ~100 px placeholder, which would
-            # otherwise stack five stages one per row before the first layout. Keep the shipped design instead.
-            return False
-        columns = ribbon_columns_for(available, minimum, scaled_px(INFO_ARROW_COLUMN_PX), len(INFO_STAGE_ORDER))
-        if (columns, minimum) == self._ribbon_reflow_key:
-            return False
-        if columns == self._ribbon_columns:
+        prof = self._split_profile
+        started = prof.mark() if (prof is not None and prof.step >= 0) else None
+        try:
+            margins = self.infoRibbonLayout.contentsMargins()
+            effective = self._ribbon_effective_width() if width is None else width
+            available = effective - margins.left() - margins.right()
+            minimum = self._ribbon_minimum_px()
+            if not self._ribbon_width_known or available < minimum:
+                # No real width has been resolved yet: a freshly built child answers a ~100 px placeholder, which would
+                # otherwise stack five stages one per row before the first layout. Keep the shipped design instead.
+                return False
+            columns = ribbon_columns_for(available, minimum, scaled_px(INFO_ARROW_COLUMN_PX), len(INFO_STAGE_ORDER))
+            if (columns, minimum) == self._ribbon_reflow_key:
+                return False
+            if columns == self._ribbon_columns:
+                self._ribbon_reflow_key = (columns, minimum)
+                return False
+            if self._ribbon_rebuilding:
+                # A rebuild is laying out the grid right now and may itself deliver a Resize. Do not cache a key whose
+                # arrangement was never written - the next call recomputes it from the finished layout.
+                return False
+            self._rebuild_ribbon(columns)
             self._ribbon_reflow_key = (columns, minimum)
-            return False
-        if self._ribbon_rebuilding:
-            # A rebuild is laying out the grid right now and may itself deliver a Resize. Do not cache a key whose
-            # arrangement was never written - the next call recomputes it from the finished layout.
-            return False
-        self._rebuild_ribbon(columns)
-        self._ribbon_reflow_key = (columns, minimum)
-        return True
+            return True
+        finally:
+            # One `ribbon_reflow` line per step at most: a rebuild's own Resize, the pin release and the strip's
+            # explicit trigger can all land on the same step, and the profiler rejects a duplicate stage.
+            if started is not None:
+                prof.emit("ribbon_reflow", started)
 
     def _rebuild_ribbon(self, columns: int) -> None:
         """Place the five stages ``columns`` per ribbon row - the arrangement's ONE writer.
