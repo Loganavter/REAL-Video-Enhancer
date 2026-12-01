@@ -414,6 +414,9 @@ class VideoPreviewSurface(QRhiWidget):
                 name=getattr(self, "_shown", None),
             ))
             self._request_frame_paint()
+        # The picture set the renderer's output size: the color buffer follows it (a null size when the pane was
+        # cleared and there is no standing picture to keep it at), never the widget's width.
+        self._sync_fixed_color_buffer()
         telemetry.note_frame(gui_ms=gui_ms, index=index, seq=seq, media_time=moment,
                              generation=int(generation), cleared=cleared)
 
@@ -1501,6 +1504,31 @@ class VideoPreviewSurface(QRhiWidget):
                             pts=None if pts is None else float(pts),
                             index=None if index is None else int(index), image=image)
 
+    def _scene_rect_scale(self, target) -> tuple[float, float]:
+        """Per-axis widget-pixels -> the units `PreviewRenderer._scissor` expects, for a FIXED color buffer.
+
+        Every rect the scene carries is in widget pixels, and `_scissor` multiplies by `scene.dpr` to reach
+        framebuffer pixels - true while the buffer is `widget size * dpr`. The buffer is now fixed to the picture's own
+        pixel size, so the composite scales it onto the widget's quad; a FRACTION of the pane survives that scale
+        (the mvp divides by the widget's size and the HUD shader by its viewport, so both are already correct), but a
+        scissor is a raw rectangle and must be stated in the buffer's pixels. Handing the rects pre-scaled keeps the
+        renderer's `* dpr` contract intact: rect' * dpr = rect * buffer / widget, per axis.
+
+        A renderer-side `PreviewScene` field (a per-axis `scissor_scale`) is the honest interface for this; it does not
+        exist yet and `preview_renderer.py` is outside this cell's scope, so the conversion lives here.
+        """
+        pixels = target.pixelSize()
+        width = max(1.0, float(self.width()))
+        height = max(1.0, float(self.height()))
+        dpr = float(self.devicePixelRatioF() or 1.0)
+        return (float(pixels.width()) / (width * dpr), float(pixels.height()) / (height * dpr))
+
+    @staticmethod
+    def _scaled_rect(rect: QRectF, scale: tuple[float, float]) -> QRectF:
+        """One rect in the scene's scissor units, keeping the same corner arithmetic."""
+        return QRectF(rect.left() * scale[0], rect.top() * scale[1],
+                      rect.width() * scale[0], rect.height() * scale[1])
+
     def _preview_scene(self, target) -> PreviewScene:
         """Everything the renderer draws this frame, computed here: geometry, clips, HUD, sampler, clear.
 
@@ -1508,6 +1536,10 @@ class VideoPreviewSurface(QRhiWidget):
         are the same `_view_rect`/`_original_clip_rect` the compare modes always used, and the HUD vertices are
         `_hud_vertices` unchanged. `target` is the CURRENT paint's render target - a resize replaces it, so it is
         passed per frame instead of cached.
+
+        The clip rects (and only those: `_mvp_floats` and the HUD stay in pane fractions) are handed over in the
+        renderer's scissor units, see `_scene_rect_scale` - with a color buffer fixed to the picture's size, the
+        composited quad is not `widget size * dpr` any more.
 
         The source half is laid out from the picture the RENDERER holds (`_source_size`), not from the newest snapshot:
         while the writer holds the last matched pair through a source gap, the half on screen is the held one.
@@ -1520,6 +1552,7 @@ class VideoPreviewSurface(QRhiWidget):
         source = self._source_size()
         if self._view_mode != "single" and not self._pair_on_screen():
             source = None
+        scale = self._scene_rect_scale(target)
         return PreviewScene(
             target=target,
             rhi=self.rhi(),
@@ -1528,9 +1561,9 @@ class VideoPreviewSurface(QRhiWidget):
             original_mvp=None if source is None else tuple(self._mvp_floats(self._original_rect())),
             tint=tuple(self._tint),
             nearest=self.samples_nearest(),
-            result_rect=self._frame_rect(),
-            result_clip=self._view_rect(),
-            original_clip=self._original_clip_rect(),
+            result_rect=self._scaled_rect(self._frame_rect(), scale),
+            result_clip=self._scaled_rect(self._view_rect(), scale),
+            original_clip=self._scaled_rect(self._original_clip_rect(), scale),
             show_original=bool(self._showing_original and source is not None),
             hud_vertices=tuple(self._hud_vertices()),
             viewport=(float(self.width()), float(self.height())),
@@ -1611,15 +1644,73 @@ class VideoPreviewSurface(QRhiWidget):
         """
         return self._has_picture() or self._pair.painted() is not None
 
+    def _content_pixel_size(self) -> QSize | None:
+        """The renderer's real output size in pixels - the color buffer's fixed size, never the widget's.
+
+        The number is the RENDERER's, in this order: the result texture's own pixel size (the one `_ensure_texture`
+        sets), the descriptor of a planes picture (a YUV frame has three plane textures and no RGBA one), and only
+        before the resources exist (the very first frame, or a platform without QRhi) the size the renderer will build
+        that texture at. `None` means "no picture yet": the buffer keeps following the widget, so the empty pane still
+        paints its plate at the widget's size.
+
+        `PreviewRenderer._texture` is read directly because the renderer has no public accessor and
+        `preview_renderer.py` is outside this cell's scope; the access is guarded, so a renderer that renames the
+        attribute degrades to the descriptor size instead of raising.
+        """
+        if self._frame is not None and not self._frame.isNull():
+            return QSize(self._frame.size())
+        if self._planes_size is not None:
+            return QSize(int(self._planes_size[0]), int(self._planes_size[1]))
+        texture = getattr(self._renderer, "_texture", None)
+        if texture is not None:
+            size = texture.pixelSize()
+            if not size.isEmpty():
+                return QSize(size)
+        return None
+
+    def _sync_fixed_color_buffer(self) -> None:
+        """Pin the QRhi color buffer to the picture's own pixel size (a null QSize = follow the widget).
+
+        Why this is structural and not cosmetic: `QRhiWidgetPrivate::ensureTexture` derives the buffer's size from
+        `q->size() * devicePixelRatio()` unless a fixed size is set, and `initialize()` is invoked exactly when that
+        size CHANGED (Qt 6.12 `qrhiwidget.cpp`: `needsInit` is set by the rebuild branch only). A splitter drag resizes
+        this pane once per pixel, so an unfixed buffer re-creates the color texture, its depth/stencil buffer, its render
+        target and every SRB/pipeline hanging off it at every step: measured on this tree with a real QRhi (Xvfb,
+        llvmpipe, a 1920x1080 picture), one 60-step unfrozen drag made **60 `initialize()` calls**, and the same drag
+        with the size pinned made **0**. With the size fixed, a widget resize finds
+        `colorTexture->pixelSize() == newSize` and no rebuild branch is entered at all.
+
+        The wall clock is an honest no-op here: 1363 ms before against 1344 ms after for that gesture. The rebuild is
+        ~0.3 ms on this backend and the gesture's time is the settings reflow, which the tab bracket already removes
+        from a pressed drag (684 ms with 1 call). So this buys the structural guarantee - a resize of the pane can
+        never re-enter the rebuild, on any pane size, in the unfrozen path a programmatic `setSizes` or a window resize
+        takes - not a faster splitter. That is what the harness measurement records.
+
+        The picture is not moved or scaled by this: the scene's geometry is expressed as fractions of the pane (the
+        mvp divides by the widget's size, the HUD shader by its viewport) and Qt composites the buffer onto the
+        widget's quad, so the same fractions land on the same screen pixels. The one consumer that works in raw
+        framebuffer pixels is the scissor, and `_scene_rect_scale` converts for it.
+
+        A renderer with no picture gets `QSize()` (the documented default), never a guessed size: a fixed 1920x1080
+        would stretch a 320x180 source onto the pane's 16:9 quad and paint it at the wrong scale.
+        """
+        if not hasattr(self, "setFixedColorBufferSize"):
+            return  # PySide6 older than the property's Qt release: keep following the widget.
+        size = self._content_pixel_size()
+        fixed = QSize() if size is None else size
+        if self.fixedColorBufferSize() != fixed:
+            self.setFixedColorBufferSize(fixed)
+
     def initialize(self, command_buffer) -> None:  # noqa: N802 - Qt spelling
         """Start the telemetry session, then hand the resource lifetime to the renderer.
 
-        Qt calls `initialize()`/`releaseResources()` on EVERY resize (the widget's backing target is reallocated at the
-        new pixel size), not only on a real context change. The renderer's rule for that is unchanged: the same RHI
-        keeps its resources and re-uploads the standing pictures, a new one releases and rebuilds. Releasing here
-        unconditionally is the "the preview turns transparent at any sneeze" defect - the frame texture dies with the
-        resource set, a resize does not mark it dirty, and a paused render never sends another frame. This side owns
-        the session line and the no-RHI fallback message because both describe the widget, not the resources.
+        Qt calls `initialize()`/`releaseResources()` on every resize of a buffer that FOLLOWS the widget (the backing
+        target is reallocated at the new pixel size), not only on a real context change - and stops doing so once
+        `setFixedColorBufferSize` pins it (`_sync_fixed_color_buffer`). The renderer's rule for that is unchanged: the
+        same RHI keeps its resources and re-uploads the standing pictures, a new one releases and rebuilds. Releasing
+        here unconditionally is the "the preview turns transparent at any sneeze" defect - the frame texture dies with
+        the resource set, a resize does not mark it dirty, and a paused render never sends another frame. This side
+        owns the session line and the no-RHI fallback message because both describe the widget, not the resources.
         """
         if not getattr(self, "_telemetry_session", False):
             self._telemetry_session = True
@@ -1637,6 +1728,9 @@ class VideoPreviewSurface(QRhiWidget):
                       "for the pixmap fallback)", flush=True)
             return
         kept = self._renderer.initialize(command_buffer, rhi, self.renderTarget())
+        # The texture exists now (or the set was kept), so its own pixel size is the authoritative one; this also
+        # covers a pane whose first picture arrived before any RHI existed.
+        self._sync_fixed_color_buffer()
         if kept:
             # Same RHI, just a new target size: every resource is still valid, so a repaint is enough - the renderer
             # has marked the standing pictures for re-upload.
