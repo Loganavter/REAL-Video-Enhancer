@@ -81,3 +81,33 @@ def test_nothing_to_join_fails_instead_of_printing_an_empty_table(tmp_path):
     pane = tmp_path / "preview-log.txt"
     pane.write_text("preview: stats frames=0 paints=10\n", encoding="utf-8")
     assert seek_profile.main(["--pane", str(pane), "--backend", str(pane)]) == 1
+
+
+def test_the_real_display_line_with_frame_pts_joins(tmp_path):
+    """A fixture shaped like the REAL on-demand line seen in E1 (2026-12-01).
+
+    This is a synthetic line for the parser, not a measurement. The renderer prints
+    "(frame pts X)" between the requested time and the generation on a live display;
+    the older fixture omitted it and the join silently found nothing.
+    """
+    pane = tmp_path / "preview-log.txt"
+    backend = tmp_path / "log.txt"
+    pane.write_text(
+        "preview: seek decide ts=1000.000 press=1 route=display target_s=62.831 "
+        "target_frame=1885 produced=0.4764 edge_s=36.067 answerable=1 ahead=1 "
+        "why=decoded-on-demand generation=1\n",
+        encoding="utf-8",
+    )
+    backend.write_text(
+        "BACKEND: seek: displayed the frame at 62.831s (frame pts 62.833s) (generation 1, not written to the "
+        "export); stages reader=0.1ms decode=121.5ms bytes=0.0ms model=17.9ms publish=0.0ms "
+        "backend_total=139.5ms pickup_wall=1000.100\n",
+        encoding="utf-8",
+    )
+    joined = seek_profile.join(seek_profile.parse_pane(pane.read_text().splitlines())[0],
+                               seek_profile.parse_pane(pane.read_text().splitlines())[1],
+                               seek_profile.parse_backend(backend.read_text().splitlines()))
+    assert len(joined) == 1
+    assert joined[0]["decode"] == pytest.approx(121.5)
+    assert joined[0]["model"] == pytest.approx(17.9)
+    assert joined[0]["unmatched"] == ["close"], "this route has no pane turnaround line - say so, do not drop it"

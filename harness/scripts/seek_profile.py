@@ -35,7 +35,9 @@ _PANE_DECIDE = re.compile(r"^preview: seek decide .*?press=(?P<press>\d+).*?gene
 _PANE_CLOSE = re.compile(r"^preview: seek turnaround_ms=(?P<ms>[\d.]+).*?press=(?P<press>\d+)"
                          r".*?target_gen=(?P<gen>\d+)(?:.*?ts=(?P<ts>[\d.]+))?")
 #: `seek: displayed the frame at 5.972s (generation 1, not written to the export); stages reader=… decode=…`
-_BACKEND = re.compile(r"seek: displayed the frame at (?P<at>[\d.]+)s \(generation (?P<gen>\d+)[^)]*\); stages "
+# The on-demand renderer prints "(frame pts X)" between the requested time and the generation on a REAL display
+# (measured 2026-12-01 E1); the old fixture omitted it. Accept both spellings instead of mislabelling the live line.
+_BACKEND = re.compile(r"seek: displayed the frame at (?P<at>[\d.]+)s(?: \(frame pts [\d.]+s\))? \(generation (?P<gen>\d+)[^)]*\); stages "
                       r"(?P<stages>.*?)pickup_wall=(?P<wall>[\d.]+)")
 
 _STAGE = re.compile(r"(?P<name>[a-z_]+)=(?P<value>[\d.]+)ms")
