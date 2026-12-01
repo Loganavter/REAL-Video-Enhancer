@@ -1,42 +1,30 @@
-"""What one drag of the preview splitter costs (owner, 2026-11-28).
+"""What one LIVE drag of the preview splitter costs (owner, 2026-12-01).
 
-*"оптимизировать обновление контроллов при движении сплиттера, а то сейчас это прям очень медленный процесс пока он
-для этих двух десятков геометрии её каждый тик пересчитает паровозиком"* - make the controls cheap to update while the
-splitter moves: today every `splitterMoved` (one per pixel) re-states the column's width on its two strips, and each
-write reflows the whole General tab - rows, combos, spin boxes, the ribbon grid - to a width the user never rests on.
+The owner saw the freeze build and decided: "нужно убрать подход фриза и обновлять постоянно" - remove the freeze
+approach and update constantly. The old cut froze the preview's updates and pinned the tab host and ribbon for the
+gesture: it measured 1.96x faster, but the frozen QRhi pane died mid-drag and the column blanked. Speed bought that way
+is not a usable drag, so the freeze is gone. The two strips that carry the fixed width are unpinned for the gesture,
+Qt resizes them with the pane on every pixel, and their Resize events reflow the General tab and its ribbon live; the
+explicit width statement is still deferred to release, so the final geometry is unchanged.
 
-**Measured on this tree, offscreen, the real `MainWindowShell` at 1.0/1163x900 with the General tab current and the
+**Recorded on this tree, offscreen, the real `MainWindowShell` at 1.0/1163x900 with the General tab current and the
 upscale section open, the splitter dragged over its whole range in 60 steps (`moveSplitter` + `processEvents` per
-step), medians of 3 rounds, this host:**
+step), medians of 3 rounds, this host (fixture, not a claim about another machine):**
 
-* one reflow per pixel (the old slot): **13.56 ms/step, 804 ms per gesture**;
-* of that, one `setFixedWidth` of the column's settings strip is **2.80 ms** by itself (the render row's own write is
-  0.02 ms), and the deferred paint of the reflowed controls is the rest;
-* the same gesture as a real one - press on the handle, 60 moves, release - with the phase's cost removed from the
-  per-pixel path: **398 ms per gesture against 780 ms** (median of rounds), i.e. ~1.96x, on exactly the geometry a single
-  `moveSplitter` to the end position produces.
+* one reflow per pixel (no handle pressed): **738 ms per gesture (~12.3 ms/step)**;
+* the same 60 moves with the handle held, live: **720 ms per gesture (~12.0 ms/step)** - ratio 0.97, i.e. the same
+  work. The earlier freeze reached ~487 ms only by not doing the reflow at all; that is the behaviour being removed.
 
-The first cut of this optimisation froze the TAB HOST's updates for the gesture and measured 186 ms (4.2x) - and the
-owner saw the price of it: "при движении сплиттера весь контент таба скрывается", because a frozen widget that is also
-resized loses its backing store and paints nothing. A blank column is not a faster drag, so the freeze moved to the
-PREVIEW (the expensive QRhi surface per step) and the tab host is merely pinned in size: it keeps its last painted
-pixels, is clipped by the column while the handle moves, and is reflowed once on release. 1.96x with a visible tab is
-the trade this file pins.
-
-So the budget this file pins is **under 2x the measured gesture and under half the per-pixel path on the same run**;
-the ratio is the primary criterion (it travels between machines), the absolute ceiling is the floor under it.
-
-What the frozen frame looks like: the splitter's panes (and so the preview's edge, the handle) follow the pointer, while
-the column's two strips keep the width the press landed on until the release. Both the card's fill and the page behind
-it are the `surface.page` token (`widget_2` and `procPage` in `proc_page.py`), so the frozen frame reads as extra
-padding on the column's right, not as a hole - and the release states the one width the gesture ended on. `stack` drags
-are untouched: they move heights, so no width is written per pixel there, and nothing is frozen.
+There is therefore no speedup to pin any more. This file records the cost with an absolute ceiling (a runaway reflow
+loop would blow it) and checks the thing that actually matters: **the strips follow the applied width during the
+drag**, the preview keeps painting, and the gesture lands on exactly the geometry a single `moveSplitter` produces.
+The per-pixel path is still measured on the same run and reported in the failure message so the comparison stays
+honest; it is not used as a gate. `stack` drags move heights, so no width is written per pixel there.
 
 What each pin proves:
 
-* **a gesture costs less than a reflow per pixel** - the same 60 moves with the handle pressed are at least twice as
-  cheap as the same 60 moves without it (which is the old, immediate path), and the strips do not chase the handle
-  while the mouse is down (`bottomMenuSubContainer` keeps the width it had when the press landed);
+* **the live gesture is recorded under `GESTURE_COST_CEILING_MS` and its strips track the pane** -
+  `bottomMenuSubContainer` equals `processContainer` mid-gesture, and the tab host keeps its updates enabled;
 * **the gesture lands on the geometry a single move produces** - the classic deferred-reflow bug is a page left at an
   intermediate width, so the split, the strips, the tab host and the General tab's scroll content are compared against
   a fresh single `moveSplitter` to the same position;
@@ -77,12 +65,9 @@ STEPS = 60
 #: Rounds per path; the comparison uses the medians, so one scheduling hiccup cannot fail the pin.
 ROUNDS = 3
 
-#: Measured after the change: 186 ms per gesture (3.07 ms/step, median of 5 rounds). ~2.7x headroom; the per-pixel path
-#: it replaces costs 804 ms on the same host, so the ceiling stays under that even on a machine twice as fast.
-GESTURE_BUDGET_MS = 550.0
-
-#: The gesture must be at least this much cheaper than one reflow per pixel, measured on the SAME run.
-MIN_SPEEDUP = 1.9
+#: Recorded live cost: 720 ms for 60 moves (median of 3 rounds, this host). The ceiling is ~1.7x that figure - it
+#: catches a runaway reflow loop, not a speedup: the owner chose constant updates over the frozen, faster drag.
+GESTURE_COST_CEILING_MS = 1200.0
 
 
 @pytest.fixture()
@@ -198,18 +183,13 @@ def _reset(page, qapp) -> None:
 # --- the cost ----------------------------------------------------------------------------------------------------
 
 
-def test_a_gesture_costs_less_than_a_reflow_per_pixel(qapp, process_state):
-    """A whole drag under the mouse is at least `MIN_SPEEDUP`x cheaper than the same drag reflowing every pixel.
+def test_a_live_gesture_records_its_cost_and_follows_the_handle(qapp, process_state):
+    """A held drag is recorded under `GESTURE_COST_CEILING_MS` and its strips follow the applied pane width.
 
-    Before: `_on_split_moved` called `_apply_column_widths` unconditionally, so each of the 60 moves re-stated the
-    column's width on its two strips and reflowed the General tab (13.56 ms/step, 804 ms per gesture, measured - the
-    docstring at the top of this file carries the split of that cost). After: a move only records the width, the
-    settings host is frozen while the handle is under the mouse, and the width is stated once on release.
-
-    The per-pixel path is still reachable (a programmatic `setSizes` does not press the handle), and it is measured on
-    the SAME run, so the ratio is not a claim about this host's absolute speed. The strips must also not chase the
-    handle mid-gesture - that is what the optimisation IS, and asserting it stops the test from passing when the
-    freeze silently stops happening.
+    There is no speedup to claim: the owner removed the freeze (2026-12-01), so the held handle does the same reflow
+    work as the per-pixel path (recorded 720 ms vs 738 ms on this host, medians of 3 rounds). The ceiling catches a
+    runaway loop; the correctness check is the live strip width, which would stay at the press width if the freeze
+    came back. The per-pixel path is still measured on the SAME run and reported in the failure message, not gated.
     """
     shell, window, page = _shell(qapp, 1.0)
     try:
@@ -230,15 +210,13 @@ def test_a_gesture_costs_less_than_a_reflow_per_pixel(qapp, process_state):
 
         baseline = statistics.median(per_pixel)
         after = statistics.median(gesture)
-        assert after < GESTURE_BUDGET_MS, (
-            f"a 60-step gesture took {after:.0f} ms (budget {GESTURE_BUDGET_MS:.0f} ms); "
-            f"per pixel it is {baseline:.0f} ms")
-        assert after * MIN_SPEEDUP <= baseline, (
-            f"the gesture is {after:.0f} ms against {baseline:.0f} ms for one reflow per pixel "
-            f"({baseline / max(after, 1e-9):.2f}x, needs {MIN_SPEEDUP:.1f}x): the contents are not being frozen for it")
+        assert after < GESTURE_COST_CEILING_MS, (
+            f"a live 60-step gesture took {after:.0f} ms (ceiling {GESTURE_COST_CEILING_MS:.0f} ms); "
+            f"the per-pixel path on the same run is {baseline:.0f} ms - live updates cost about the same, "
+            f"the ceiling only catches a runaway reflow loop")
 
-        # The freeze itself: mid-gesture the column's settings strip keeps the width the press landed on, and the
-        # page's own splitter is the only thing following the handle.
+        # The live truth: mid-gesture the column's settings strip FOLLOWS the pane the splitter just applied, and the
+        # tab host is still painted. A strip left at the press width means the fixed-width freeze came back.
         handle = page.preview_splitter.handle(1)
         QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=handle.rect().center())
         _settle(qapp)
@@ -250,9 +228,9 @@ def test_a_gesture_costs_less_than_a_reflow_per_pixel(qapp, process_state):
             "the tab host must stay PAINTED during a drag: freezing its updates blanks the column (owner, 2026-11-28: "
             "\"при движении сплиттера весь контент таба скрывается\")")
         mid = (page.processContainer.width(), page.bottomMenuSubContainer.width())
-        assert mid == (hi, frozen_start), (
-            f"mid-gesture the column is {mid[0]} px and its strip {mid[1]} px; expected the pane at {hi} and the strip "
-            f"frozen at {frozen_start} - the contents are reflowing per pixel again")
+        assert mid == (hi, hi), (
+            f"mid-gesture the pane is {mid[0]} px but its strip is {mid[1]} px (press width {frozen_start}); a live "
+            f"drag reflows both to {hi} px - a strip stuck at the press width is the removed freeze")
         QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=handle.rect().center())
         _settle(qapp)
     finally:
@@ -263,10 +241,11 @@ def test_a_gesture_costs_less_than_a_reflow_per_pixel(qapp, process_state):
 
 
 def test_the_gesture_lands_on_the_geometry_a_single_move_produces(qapp, process_state):
-    """A frozen drag must not leave the page at an intermediate width - the classic deferred-reflow bug.
+    """A live drag must not leave the page at an intermediate width - the classic deferred-reflow bug.
 
-    The gesture ends with the mouse released; the width is stated then, once. The same position reached with one
-    programmatic `moveSplitter` must give the identical page: the split, both strips, the tab host, the General tab and
+    The gesture repaints every pixel; the explicit width is still stated once, on release. The same position reached
+    with one programmatic `moveSplitter` must give the identical page: the split, both strips, the tab host, the
+    General tab and
     its scroll content (the last one is the settings reflow's own answer - the value that would stay stale if the
     release forgot to flush).
     """

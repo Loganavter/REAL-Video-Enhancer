@@ -837,12 +837,10 @@ class ProcPagePage:
         self._applied_pad: int = self._transport_plate_pad_px()
         #: The width the live drag last asked for, waiting for `_split_apply` (or the release) to state it.
         self._pending_column: int | None = None
-        #: The boundary's gesture: the handle is under the mouse, and the settings host is frozen for its duration.
+        #: The boundary's gesture: the handle is under the mouse. The contents are never frozen or pinned - both panes
+        #: and the settings tab repaint and reflow on every `splitterMoved` (owner, 2026-12-01). The bracket only guards
+        #: the deferred settings write and the single width statement on release.
         self._split_drag = False
-        self._split_frozen = False
-        #: The tab host's size while the handle is under the mouse (`_begin_split_drag` pins it, `_end_split_drag`
-        #: releases it): a pinned host is not laid out per pixel and is not invalidated, so it stays PAINTED.
-        self._split_host_size = None
         self._pending_split: dict[str, str] = {}
         self._split_cache: dict[str, tuple[str, int | None]] = {}
         self._split_flush = QTimer(self.procPage)
@@ -1202,57 +1200,42 @@ class ProcPagePage:
             self._apply_column_widths(column)
 
     def _begin_split_drag(self) -> None:
-        """The handle is under the mouse: freeze the column's contents until it is released.
+        """The handle is under the mouse: keep the contents live for the whole gesture.
 
-        A drag asks for a new column width every pixel, and every write of it reflows the whole settings tab - dozens
-        of rows, combos, spin boxes and the ribbon grid, measured 13.6 ms per step at 1.0. None of those intermediate
-        widths is ever a state the user rests on, so the contents are frozen for the gesture (`updates` off, no width
-        writes) and stated once, on release. The panes keep following the handle: that is `QSplitter`'s own resize of
-        its children, which this page does not drive.
+        Owner, 2026-12-01: "нужно убрать подход фриза и обновлять постоянно". The earlier cut froze the preview's
+        updates and pinned the tab host's size for the gesture; both are gone. A frozen widget that is also resized
+        loses its backing store, and the QRhi preview pane died mid-drag. Now every pane keeps its updates enabled and
+        its size unpinned, so the splitter's own per-pixel resize repaints the preview and reflows the settings tab and
+        its ribbon continuously. The bracket is kept only for persistence safety: the save debounce and the single
+        width statement on release.
         """
         if self._split_drag:
             return
         self._split_drag = True
-        general = getattr(self, "generalSettings_page", None)
-        if general is not None:
-            general.set_ribbon_pin(True)
-        host = self.processSettingsContainer
-        self._split_host_size = host.size()
-        host.setFixedSize(self._split_host_size)
-        # The PREVIEW is the expensive child per step (a QRhi surface being resized and repainted); the tab is what the
-        # owner wants to keep seeing, so the preview is the one frozen - its last frame stays on screen.
-        if self.processInfoContainer.updatesEnabled():
-            self._split_frozen = True
-            self.processInfoContainer.setUpdatesEnabled(False)
+        if self._layout_mode == SIDE:
+            # The two strips inside the column carry a fixed width (`_apply_column_widths`). Release it for the
+            # gesture: the splitter resizes its pane on every pixel and Qt then lays out the strips, the tab host and
+            # the card at that width, so their Resize events reflow the General tab and its ribbon LIVE. Releasing the
+            # constraint is what makes the reflow real - removing only the host's size pin leaves the strip, and
+            # therefore everything inside it, stuck at the press width. `_flush_column_width` re-states the fixed
+            # widths on release, so the final geometry is exactly what a single `moveSplitter` produces.
+            for strip in (self.bottomMenuSubContainer, self.widget_13):
+                strip.setMinimumWidth(0)
+                strip.setMaximumWidth(16777215)
         # The save debounce doubles as the gesture's safety net: if the release never arrives (the window is switched
         # away mid-drag), `_flush_split` ends the gesture.
         self._split_flush.start()
-        # The tab host keeps its SIZE for the gesture, not its paint. An earlier cut disabled its updates
-        # (`setUpdatesEnabled(False)`) and the owner saw exactly that: "при движении сплиттера весь контент таба
-        # скрывается" - a frozen widget that is also RESIZED loses its backing store and paints nothing, so the column
-        # read as empty while the handle moved. Pinning the size instead means Qt has no reason to lay the host out or
-        # invalidate it: it keeps its last painted pixels, moves with the column (and is clipped by it), and is stated
-        # once at the new width on release.
 
     def _end_split_drag(self) -> None:
-        """The gesture is over: state the one width it ended on, then let the contents paint again."""
+        """The gesture is over: state the one width it ended on and close the persistence bracket."""
         if not self._split_drag:
             return
         self._split_drag = False
-        # Release the pinned size FIRST, so the width below reflows the host into the column it ended on.
-        host = self.processSettingsContainer
-        host.setMinimumSize(QSize(0, 0))
-        host.setMaximumSize(QSize(16777215, 16777215))
-        if self._split_frozen:
-            self._split_frozen = False
-            self.processInfoContainer.setUpdatesEnabled(True)
-            self.processInfoContainer.update()
         self._flush_column_width()
-        general = getattr(self, "generalSettings_page", None)
-        if general is not None:
-            # The pending width is now in the strips; re-decide from the real card geometry before card Resize events
-            # are trusted again (they still carry the press-size box at this instant).
-            general.set_ribbon_pin(False)
+        if self._layout_mode == SIDE:
+            # A drag that came back to the press width leaves no pending width for the flush to re-pin; state the width
+            # in force so the strips are fixed again. On the normal path the flush already did it and this is a no-op.
+            self._apply_column_widths(self.processContainer.width())
 
     # -- the split's persistence ------------------------------------------------------------------------------
 
@@ -1285,9 +1268,11 @@ class ProcPagePage:
         A programmatic `setSizes` emits this signal too, so the policy's own passes are filtered out - only a move the
         user made is a choice worth storing.
 
-        The strips are NOT written here. A move fires per pixel, and each write reflows the settings tab from scratch;
-        the width is recorded as pending and stated once - at the end of the turn (`_split_apply`) or, while the handle
-        is under the mouse, once on release (`_end_split_drag`).
+        The strips are NOT explicitly written here. A move fires per pixel: during a held drag the strips were
+        unpinned by `_begin_split_drag`, so Qt lays them out with the pane and the tab and ribbon reflow LIVE from the
+        resulting Resize events. The explicit width statement is still coalesced - at the end of the turn
+        (`_split_apply`) or, while the handle is under the mouse, once on release (`_end_split_drag`) - which keeps the
+        final geometry and the profiler's stage accounting unchanged.
         """
         prof = self._split_profile
         # The first measurable point inside the slot. Only a held handle creates a step; the policy's own
