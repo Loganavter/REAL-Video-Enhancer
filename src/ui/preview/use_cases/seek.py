@@ -26,7 +26,7 @@ from ...video import telemetry
 from ..owner import owner_of
 from ..state import PreviewBackendKind
 
-__all__ = ["on_preview_seek", "request_display_seek"]
+__all__ = ["on_preview_seek", "request_display_seek", "settle_display_answer"]
 
 
 def ping_source_half(tab, seconds: float) -> None:
@@ -293,3 +293,43 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
         tab._preview_playhead = float(target)
     _log(f"seek: requested {target:.3f}s (generation {generation}) from the running render")
     return True
+
+
+def settle_display_answer(tab, *, landed_gen: int | None, landed=None,
+                          landed_time: float | None = None,
+                          turnaround_ms: float | None = None, now: float | None = None) -> bool:
+    """Close an open display press on the picture it ACTUALLY painted, named by that picture's generation.
+
+    The on-demand route used to leave its press open after the renderer published the answer: its decide line existed
+    and the backend's stage line existed, but the pane had no close line for `seek_profile` to join (E1, 2026-12-01).
+    This is that route's settlement entry point, called with the frame the painter handed to the pane and the seek
+    generation that frame answers - never with a frame or generation reconstructed from the tab's current state.
+
+    Fails closed: no line for a press that is already closed (refused, superseded, abandoned, or settled), none when
+    the frame cannot name its generation (a streaming picture, not an answer), and none when the generation is OLDER
+    than the one the press asked for (a stale picture). The known fields are written; unknown ones stay absent.
+    """
+    spot = getattr(tab, "_press", None)
+    if spot is None or not spot.open or getattr(spot, "route", None) != "display":
+        return False
+    asked = getattr(spot, "generation", None)
+    if asked is None or landed_gen is None:
+        return False
+    try:
+        answered = int(landed_gen)
+        if answered < int(asked):
+            return False                     # a picture for an older request cannot answer this press
+    except (TypeError, ValueError):
+        return False
+    if turnaround_ms is None:
+        pressed_at = getattr(tab, "_seek_pressed_at", None)
+        if pressed_at is None:
+            return False                     # no honest start: never invent a turnaround
+        moment = time.perf_counter() if now is None else float(now)
+        turnaround_ms = max(0.0, (moment - float(pressed_at)) * 1000.0)
+    closed = spot.close_display(landed=landed, landed_gen=answered, landed_time=landed_time,
+                                turnaround_ms=turnaround_ms)
+    if closed:
+        tab._seek_pressed_at = None
+        tab._seek_generation = None
+    return bool(closed)
