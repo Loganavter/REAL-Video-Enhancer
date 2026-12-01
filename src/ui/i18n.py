@@ -82,9 +82,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "fps": "к/с",
         "frames": "кадров",
         "upscale": "увеличение",
-        # The video-info pane's compact queue card (`src/ui/pages/general_settings.py`): its empty line and the pin's
-        # tooltip. Both are catalogue keys the pane translates at build/retranslate time; the four rows are data.
+        # The video-info pane's compact queue card (`src/ui/pages/general_settings.py`): its empty line, the button's
+        # visible label and its tooltip. All three are catalogue keys the pane states at build/retranslate time; the
+        # four rows are data. "all" is the button that opens the full queue, not a bare word in the data path.
         "The render queue is empty.": "Очередь рендера пуста.",
+        "all": "все",
         "Open the Render Queue tab": "Открыть вкладку очереди рендера",
         # The five inner tab labels of the process page (`processSettingsContainer`).
         "General": "Общие",
