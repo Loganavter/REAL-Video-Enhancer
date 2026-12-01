@@ -188,10 +188,13 @@ def test_the_old_file_count_is_caught(checker):
 def test_the_old_record_count_is_caught(checker):
     """The defect this gate was built for: `1525 records` where the files hold 1569."""
     ledger = (_ROOT / checker.DEFAULT_LEDGER).read_text(encoding="utf-8")
-    old = ledger.replace("Index: 1569 records", "Index: 1525 records")
+    # Derive the live count: hardcoding 1569 made this gate fail whenever the
+    # evidence registry legitimately grew (E1 added three records on 2026-12-01).
+    actual = str(checker.count_records(_ROOT))
+    old = ledger.replace(f"Index: {actual} records", "Index: 1525 records")
     claims = checker.check_counts(_ROOT, "", old)
     records = next(c for c in claims if c.what == "ledger records")
-    assert not records.ok and records.claimed == "1525" and records.actual == "1569"
+    assert not records.ok and records.claimed == "1525" and records.actual == actual
 
 
 def test_counts_are_rewritten_from_the_files(checker, tmp_path):
@@ -204,5 +207,5 @@ def test_counts_are_rewritten_from_the_files(checker, tmp_path):
         _ROOT, readme.read_text(encoding="utf-8"), ledger.read_text(encoding="utf-8"))
     files_now, _ = checker.count_test_files(_ROOT)
     assert f"the suite: {files_now} files" in real_readme
-    assert "Index: 1569 records" in real_ledger
+    assert f"Index: {checker.count_records(_ROOT)} records" in real_ledger
     assert len(changes) == 2
