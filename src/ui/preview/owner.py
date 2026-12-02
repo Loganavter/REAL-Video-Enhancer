@@ -91,6 +91,13 @@ def owner_of(page) -> Owner:
     `_queue_pane_owns` stays the only producer of "the queue is the pane's owner".
     """
     queue_owns = bool(getattr(page, "_queue_pane_owns", False))
+    queue_path = str(getattr(page, "_queue_pane_path", None) or "")
+    queue_decoder = getattr(page, "_queue_pane_decoder", None)
+    #: The queue tab owns the pane but shows NOTHING there (no path, no item player). That field is empty on
+    #: purpose - unless a render is live: then the only thing there is to show IS the render, and its feed/tail
+    #: must paint rather than the empty field swallowing every frame (owner, 2026-12-02: "превью не поехало" on the
+    #: Render Queue tab at 80 % - a live render behind an empty field).
+    queue_empty = queue_owns and not queue_path and queue_decoder is None
     queue_decoder = getattr(page, "_queue_pane_decoder", None)
     tail = getattr(page, "_live_tail", None)
     decoder = getattr(page, "_preview_decoder", None)
@@ -102,8 +109,10 @@ def owner_of(page) -> Owner:
     process = getattr(page, "renderProcess", None)
     rendering = process is not None and process.poll() is None
 
-    if queue_owns:
+    if queue_owns and not (queue_empty and rendering):
         # The queue item is the pane's one owner there: the feed stages nothing, the tail's frames are dropped.
+        # An EMPTY field while a render is live is the exception (the render is what there is to show), so that
+        # page falls through to the ordinary selection below.
         kind = PreviewBackendKind.QUEUE_FILE
     elif decoder is not None:
         kind = PreviewBackendKind.FINISHED_FILE

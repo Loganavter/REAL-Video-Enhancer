@@ -388,13 +388,22 @@ def _queue_field_is_empty(page) -> bool:
 
     Two facts the page already owns answer it, and neither asserts anything about a picture: the tab owns the pane
     (`_queue_pane_owns`, written only in `_enter_queue_pane`/`_leave_queue_pane`) and the tab has no item to show
-    (`_queue_pane_path`, `None` for the empty field). `harness/docs/CODE_PATTERNS.md` §12: telling the pane to be empty
-    must also take away the right to paint a leftover picture back - a decoder the tab closed can still deliver a
+    (`_queue_pane_path`, `None` for the empty field). `harness/docs/CODE_PATTERNS.md` §12: telling the pane to be
+    empty must also take away the right to paint a leftover picture back - a decoder the tab closed can still deliver a
     frame it emitted before the close, and a seek it asked for before the switch can land after it.
+
+    A LIVE RENDER is the exception (owner, 2026-12-02: "превью не поехало" on the Render Queue tab at 80 %): an
+    empty field with a render running shows the render, so the feed's frames must reach the pane.
     """
     if not bool(getattr(page, "_queue_pane_owns", False)):
         return False
-    return not str(getattr(page, "_queue_pane_path", None) or "")
+    if str(getattr(page, "_queue_pane_path", None) or ""):
+        return False
+    if getattr(page, "_queue_pane_decoder", None) is not None:
+        return False                # an item is shown even when the path was not recorded (a double, a requeue)
+    process = getattr(page, "renderProcess", None)
+    rendering = process is not None and process.poll() is None
+    return not rendering
 
 
 def _pane_result(page, pane, moment, image, *, index: int | None = None,
@@ -800,6 +809,7 @@ class ProcessTab:
         page = self._general_settings_page()
         if page is None:
             return
+        self._adopt_live_job_into_queue_field()
         if self._render_started_mono is None and getattr(self, "_run_card_final", None) is not None:
             rows = self._queue_rows()
             if rows is not None and not rows:
@@ -3032,14 +3042,41 @@ class ProcessTab:
         render's share (owner, 2026-12-02). Compares the two paths, not the row index: a requeue/reorder must not turn
         the answer into "some other item".
         """
-        shown = str(getattr(self, "_queue_pane_path", None) or "")
+        shown = [str(getattr(self, "_queue_pane_path", None) or ""),
+                 str(getattr(self, "_queue_pane_input", None) or "")]
         source = str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
-        if not shown or not source:
+        if not source or not any(shown):
             return False
+        # The pane shows the job's OUTPUT once it exists (`_show_queue_item` resolves input -> output), so the
+        # identity is the job's INPUT, which the show path records beside it.
         try:
-            return os.path.realpath(shown) == os.path.realpath(source)
+            wanted = os.path.realpath(source)
+            return any(os.path.realpath(path) == wanted for path in shown if path)
         except Exception:
-            return shown == source
+            return source in shown
+
+    def _adopt_live_job_into_queue_field(self) -> None:
+        """The Render Queue tab with an EMPTY field shows the job being rendered (owner, 2026-12-02).
+
+        "превью не поехало": at 80 % the queue tab's empty field held the pane, so nothing was shown at all. The
+        job is what there is to show - its source file, decoded locally at the pane's box (no backend round-trip,
+        so this works at any resolution), held where the queue decoder stands. Runs on the 100 ms tick (the GUI
+        thread); it fires once, because showing the item records its path.
+        """
+        if not bool(getattr(self, "_queue_pane_owns", False)):
+            return
+        if str(getattr(self, "_queue_pane_path", None) or ""):
+            return
+        if getattr(self, "_queue_pane_decoder", None) is not None:
+            return
+        process = getattr(self, "renderProcess", None)
+        if process is None or process.poll() is not None:
+            return
+        source = str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
+        if not source:
+            return
+        self._show_queue_item(source)
+        self._follow_queue_source()
 
     def _push_preview_state(self) -> None:
         """Feed the controller the facts it cannot see: the pane's numbers, its owners, the probe's frame counts.

@@ -207,6 +207,26 @@ def test_the_queue_items_decoder_is_its_clock_and_its_pane_is_the_surface():
     assert owner_of(_page(_queue_pane_owns=True)).clock is None, "an empty field has no clock but still owns the pane"
 
 
+def test_an_empty_queue_field_with_a_live_render_is_the_feed_and_paints():
+    """The owner's "превью не поехало" (2026-12-02): Render Queue tab, 80 %, an EMPTY field holding every frame.
+
+    The queue tab owns the pane and shows no item - but a render is running, so the only thing there is to show IS
+    the render. Falling through to the ordinary selection makes the export's feed the painter (and, for a preview,
+    its tail), while the idle empty field keeps owning the pane so nothing may paint there.
+    """
+    reader = _Reader()
+    page = _page(_queue_pane_owns=True, _display=reader, renderProcess=_Process(alive=True), isPreview=False)
+    owner = owner_of(page)
+    assert owner.kind is PreviewBackendKind.DISPLAY_FEED, (
+        f"an empty queue field swallowed the live render (kind={owner.kind})")
+    assert owner.may_paint is True, "the render's feed must be allowed to paint the empty field"
+    assert owner.clock is reader
+
+    idle = owner_of(_page(_queue_pane_owns=True, _display=reader, renderProcess=None, isPreview=False))
+    assert idle.kind is PreviewBackendKind.QUEUE_FILE, "an idle empty field still owns the pane"
+    assert idle.may_paint is False
+
+
 def test_the_clock_is_the_object_that_answers_the_transport():
     """`clock` is the transport's own object for the kind it named - not a second adapter built here."""
     tail, decoder, reader = object(), object(), _Reader()

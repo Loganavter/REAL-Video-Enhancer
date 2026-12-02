@@ -141,14 +141,62 @@ def test_the_page_names_the_live_job_by_path_not_by_row():
     from src.ui.ProcessTab import ProcessTab
 
     tab = SimpleNamespace(
-        _queue_pane_path="/in/clip.mkv",
+        _queue_pane_path="/out/clip.mkv",          # the pane shows the job's OUTPUT once it exists
+        _queue_pane_input="/in/clip.mkv",
         currentRenderOptions=SimpleNamespace(inputFile="/in/clip.mkv"),
     )
     assert ProcessTab._queue_item_is_the_job(tab) is True
     tab.currentRenderOptions = SimpleNamespace(inputFile="/in/other.mkv")
     assert ProcessTab._queue_item_is_the_job(tab) is False
     tab._queue_pane_path = ""
+    tab._queue_pane_input = ""
     assert ProcessTab._queue_item_is_the_job(tab) is False
+
+
+def test_an_empty_queue_field_adopts_the_live_job_on_the_tick():
+    """The owner's "превью не поехало": the queue tab's empty field adopts the job being rendered.
+
+    Nothing is shown on the queue tab (no path, no item decoder) while a render runs - the pane stays empty. The
+    tick shows the job's source through the queue decoder, which decodes locally and works at any resolution (the
+    backend's forced seek publish is a separate defect). Once shown, the path is recorded and it does not fire again.
+    """
+    import sys
+    import types
+    from types import SimpleNamespace
+
+    try:  # pragma: no cover - the branch depends on the interpreter
+        import pypresence  # noqa: F401
+    except ModuleNotFoundError:  # pragma: no cover
+        _presence = types.ModuleType("pypresence")
+        _presence.Presence = object
+        sys.modules["pypresence"] = _presence
+
+    from src.ui.ProcessTab import ProcessTab
+
+    calls = []
+    tab = SimpleNamespace(
+        _queue_pane_owns=True,
+        _queue_pane_path=None,
+        _queue_pane_decoder=None,
+        renderProcess=SimpleNamespace(poll=lambda: None),
+        currentRenderOptions=SimpleNamespace(inputFile="/in/clip.mkv"),
+        _show_queue_item=lambda path: calls.append(("show", path)),
+        _follow_queue_source=lambda: calls.append("follow"),
+    )
+    ProcessTab._adopt_live_job_into_queue_field(tab)
+    assert calls == [("show", "/in/clip.mkv"), "follow"], f"the live job was not adopted: {calls}"
+
+    # Shown: the field is not empty any more, so a later tick must not re-open it.
+    tab._queue_pane_path = "/out/clip.mkv"
+    calls.clear()
+    ProcessTab._adopt_live_job_into_queue_field(tab)
+    assert calls == []
+
+    # No live render: the idle empty field stays empty.
+    tab._queue_pane_path = None
+    tab.renderProcess = SimpleNamespace(poll=lambda: 0)
+    ProcessTab._adopt_live_job_into_queue_field(tab)
+    assert calls == []
 
 
 def test_a_preview_tails_band_is_its_progress():
