@@ -11,6 +11,9 @@ hosts build `RenderQueueTable` now. What this file pins:
   same row height - a table that went back to a painted list, or a second table class, fails here;
 * **a row states the job.** Title, resolution/frame rate, the pipeline and its container, the status column - from the
   queue's own fields, not from a string that happens to be on screen;
+* **one plate per row.** Selection and the common hover are ONE full-row region behind the content - not one capsule per
+  column (the owner's "а нахер оно всё выделяется когда контекстное меню открыто?") - and the way out of a selection is
+  the list's own `clearSelection()`, reached by a press below the rows;
 * **selecting a row reaches the MODEL.** `queue.selectedRows()` answers for a click on the tab's row (that is what the
   context menu's Properties/Pause/Cancel/Remove read), and extended mode takes Ctrl and Shift;
 * **`refresh()`/`update()` restate a live row** without rebuilding it (progress is a model change, not a row edit);
@@ -399,7 +402,7 @@ def test_a_click_on_the_current_row_is_not_a_new_selection(qapp):
         table.deleteLater()
 
 
-# --- 9. the owner's hover rule for a row: nothing except the two sub-controls --------------------
+# --- 9. the row's ONE plate: selection, the common hover, and what clears it ---------------------
 
 
 def _layers(states, variant_name, tm, **kwargs):
@@ -425,46 +428,164 @@ def _one_row(qapp):
     return table, queue, row
 
 
-def test_a_row_paints_nothing_on_hover_except_the_two_sub_controls(qapp):
-    """The row body lights NOTHING; only the "..." and the folder glyph get a plate under the pointer.
+def _region_layers(row, region, tm, states=frozenset()):
+    """The background layers ONE region resolves, from the live colours the row carries right now.
 
-    Owner, 2026-12-02, on the queue screenshot: *"вот тут ... оставить непрозрачным только три точки и кнопку папки"*.
-    The row is the table's surface, so a ghost hover washed a plate over the title, the properties and the status. The
-    two pressable sub-controls keep one, because they are separate actions and nothing else announces them.
-
-    Red before: with `variant="ghost"` the row's own resolution paints a hover layer, and no region carries a
-    `hover_color` at all (the assertion on the title region is the half that fails even if the variant were right).
+    This is the toolkit's own resolver (`resolve_button_background`), fed the two fallbacks the paint pipeline applies
+    (`DrawContext.effective_override_bg` / `effective_hover_color`: the region's own value, else the button's). It is the
+    seam the old fragmentation lived in, so a test that reads it sees what a paint pass would.
     """
+    override = region.override_bg_color
+    if override is None:
+        override = getattr(row, "_override_bg_color", None)
+    hover = region.hover_color
+    if hover is None:
+        hover = getattr(row, "_hover_color", None)
+    layers, _border = _layers(states, region.variant or row._variant, tm,
+                              override_bg=override, hover_color=hover)
+    return layers
+
+
+def _plate_of(row):
+    from src.ui.queue_rows import QUEUE_REGION_PLATE
+
+    return next(region for region in row.regions() if region.id == QUEUE_REGION_PLATE)
+
+
+def _edge_run(row):
+    """The row's bottom edge as painted, from inside the rounded corners - ONE colour when the cell is one plate.
+
+    Read off `grab()`, which renders the toolkit's pipeline on the offscreen platform (the QRhi preview is the thing
+    that goes black, not this). `y = height - 2` is below the thumbnail (36 px tall, centred), the badge (18 px) and
+    every text baseline, so the only thing that can paint there is a row-wide background. Per-region plates leave the
+    column GAPS at their natural colour, which splits this run.
+    """
+    from src.ui.queue_rows import QUEUE_ROW_RADIUS_PX
+
+    image = row.grab().toImage()
+    y = row.height() - 2
+    run = []
+    for x in range(QUEUE_ROW_RADIUS_PX + 2, row.width() - QUEUE_ROW_RADIUS_PX - 2):
+        colour = image.pixelColor(x, y)
+        run.append((colour.red(), colour.green(), colour.blue(), colour.alpha()))
+    return run
+
+
+def test_a_hover_anywhere_in_the_row_lights_the_same_one_plate(qapp):
+    """One common hover: the title and the status light the SAME full-row rect, not a plate each.
+
+    Owner, 2026-12-02: *"Лучше чтобы вся ячейка уж тогда имела общий ховер."* The row's regions share one `group`, so
+    the toolkit mirrors HOVERED across all of them and the one plate (the only region with a `hover_color`) is what
+    paints. Red before: every region was ungrouped and carried its own hover, so two positions resolved two rects and
+    the bottom edge of the row was split by the column gaps.
+    """
+    from PySide6.QtCore import QPointF
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
 
+    from src.ui.queue_rows import QUEUE_REGION_PLATE, QUEUE_REGION_STATUS, QUEUE_REGION_TITLE, QueueRowColors
+
+    table, _queue, row = _one_row(qapp)
+    hover = QColor("#4a4a4a")
+    table.set_colors(QueueRowColors(selected=QColor("#2f5f8f"), hover=hover))
+    _settle(qapp)
+    tm = ThemeManager.get_instance()
+    plate = _plate_of(row)
+    assert plate.hover_color is not None, "the row's plate lost the common hover"
+
+    painted = []
+    for region_id in (QUEUE_REGION_TITLE, QUEUE_REGION_STATUS):
+        row._update_hover_region(QPointF(row.region_rect(region_id).center()))
+        _settle(qapp)
+        assert row._hovered_region == region_id, "the pointer was not over the region the test aimed at"
+        assert ButtonState.HOVERED in row.region_states(QUEUE_REGION_PLATE), (
+            "a pointer on the " + region_id + " region did not light the row's plate")
+        assert _region_layers(row, plate, tm, frozenset({ButtonState.HOVERED})) == [hover]
+        painted.append(_edge_run(row))
+
+    assert len(set(painted[0])) == 1, f"the hovered row's bottom edge is split: {sorted(set(painted[0]))[:4]}"
+    assert painted[0][0] == (hover.red(), hover.green(), hover.blue(), 255)
+    assert painted[0] == painted[1], "the title and the status painted two different hover rects"
+
+
+def test_the_sub_controls_carry_no_hover_plate_and_still_do_their_jobs(qapp, monkeypatch):
+    """The "..." and the folder glyph are presses INSIDE the cell, not cells of their own.
+
+    They keep their jobs (queue menu / reveal the file) and lose the per-region `hover_color` they had: the pointer
+    lights the row's one plate, and neither sub-control paints a background of its own under it. Red before: both
+    carried `hover_color=colors.hover`, so hovering them painted a small rounded plate on top of the row.
+    """
+    from PySide6.QtCore import QPointF
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+
+    from src.ui import queue_rows
     from src.ui.queue_rows import (
-        QUEUE_ICON_PLATE_RADIUS_PX,
+        QUEUE_REGION_MENU,
         QUEUE_REGION_PATH_ICON,
-        QUEUE_REGION_TITLE,
+        QUEUE_REGION_PLATE,
+        QueueRowColors,
     )
 
-    _table, _queue, row = _one_row(qapp)
+    table, _queue, row = _one_row(qapp)
+    table.set_colors(QueueRowColors(selected=QColor("#2f5f8f"), hover=QColor("#4a4a4a")))
+    _settle(qapp)
     tm = ThemeManager.get_instance()
-
-    # The row's own plate: no base at rest, and nothing added by the pointer.
-    for state in (frozenset(), frozenset({ButtonState.HOVERED})):
-        layers, _border = _layers(state, row._variant, tm)
-        assert layers == [], f"the row painted a plate in {sorted(s.name for s in state)}: {layers}"
-
     by_id = {region.id: region for region in row.regions()}
+
     for region_id in (QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON):
         region = by_id[region_id]
-        assert region.hover_color is not None, f"{region_id} lost its hover plate"
-        assert tuple(region.corner_radii or ()) == (QUEUE_ICON_PLATE_RADIUS_PX,) * 4
-        layers, _border = _layers(
-            frozenset({ButtonState.HOVERED}), row._variant, tm, hover_color=region.hover_color
-        )
-        assert layers, f"{region_id} would paint nothing on hover"
+        assert region.hover_color is None, f"{region_id} kept a hover plate of its own"
+        row._update_hover_region(QPointF(row.region_rect(region_id).center()))
+        _settle(qapp)
+        assert ButtonState.HOVERED in row.region_states(QUEUE_REGION_PLATE), (
+            f"hovering {region_id} did not light the row's common plate")
+        assert _region_layers(row, region, tm, frozenset({ButtonState.HOVERED})) == [], (
+            f"{region_id} still paints a plate on hover")
 
-    assert by_id[QUEUE_REGION_TITLE].hover_color is None, (
-        "the title region took a hover plate: only the two sub-controls may paint on hover"
-    )
+    asked: list[tuple] = []
+    monkeypatch.setattr(queue_rows.QueueRowSource, "open_menu",
+                        lambda self, index, anchor: asked.append((index, anchor)))
+    opened: list[int] = []
+    monkeypatch.setattr(queue_rows.QueueRowSource, "open_folder",
+                        lambda self, index: opened.append(index) or True)
+
+    row._on_region(QUEUE_REGION_MENU)
+    assert asked and asked[0][0] == row._index, "the \"...\" region stopped asking for the queue's menu"
+    assert asked[0][1] is row, "the menu was anchored somewhere other than the row that was pressed"
+    row._on_region(QUEUE_REGION_PATH_ICON)
+    assert opened == [row._index], "the folder glyph stopped revealing the row's folder"
+
+
+def test_an_idle_row_paints_no_plate_at_all(qapp):
+    """Unselected and unhovered, the row is the card's own surface: no plate, no hover wash, no tint.
+
+    The plate exists in the row's region list, but with no selection override and no HOVERED it resolves to nothing -
+    the same rule the `bare` variant states for the row itself. Red before: with a selected row the button-level
+    override made this row paint, and an idle row with a `hover_color` per region was one pointer move from it.
+    """
+    from sli_ui_toolkit.theme import ThemeManager
+
+    from src.ui.queue_rows import QueueRowColors
+
+    table, _queue, row = _one_row(qapp)
+    chosen, hover = QColor("#2f5f8f"), QColor("#4a4a4a")
+    table.set_colors(QueueRowColors(selected=chosen, hover=hover))
+    _settle(qapp)
+    assert not row.row_text().selected and row._hovered_region is None
+    tm = ThemeManager.get_instance()
+
+    plate = _plate_of(row)
+    assert plate.override_bg_color is None, "an unselected row's plate still carries a selection colour"
+    assert _region_layers(row, plate, tm) == []
+    for region in row.regions():
+        layers = _region_layers(row, region, tm)
+        assert chosen not in layers and hover not in layers, f"{region.id} paints the row's plate at rest"
+
+    run = _edge_run(row)
+    assert len(set(run)) == 1, f"an idle row's bottom edge is not one surface: {sorted(set(run))[:4]}"
+    assert run[0] not in ((chosen.red(), chosen.green(), chosen.blue(), 255),
+                          (hover.red(), hover.green(), hover.blue(), 255)), "an idle row painted a plate"
 
 
 def test_the_folder_glyph_reveals_the_videos_folder(qapp, tmp_path, monkeypatch):
@@ -518,18 +639,20 @@ def test_the_other_regions_still_select_and_open_the_menu(qapp, monkeypatch):
     assert asked and asked[0][0] == 1, "the \"...\" region stopped asking for the queue's menu"
 
 
-def test_a_selected_row_paints_an_exact_plate_not_a_tint(qapp):
-    """Selection is an EXACT plate; the hover tint never comes back through the custom-colour path.
+def test_a_selected_row_paints_exactly_one_plate_the_size_of_the_row(qapp):
+    """Selection is ONE rect: the row's full box, in the exact colour - not one capsule per region.
 
-    `set_background_color` re-derives a palette BY VARIANT NAME, and `bare` has no deriver, so the fallback made the
-    selection 18 % of its own colour and put a 30 % hover wash on top (measured 2026-12-02, before this fix: the plate
-    came out (47,95,143,45) at rest and (47,95,143,76) hovered). The row states its selection as an override, which the
-    painter takes pixel-exact.
+    Owner, 2026-12-02, with the context menu open: *"а нахер оно всё выделяется когда контекстное меню открыто?"* The
+    row stated its selection with `set_override_bg_color`, and a BUTTON-level override is inherited by EVERY region
+    (`DrawContext.effective_override_bg`), so the thumb, title, props, path, status, badge and "..." each painted a
+    rounded capsule and the gaps between them read as "everything is highlighted".
+
+    Red before: `row._override_bg_color` is set and every region resolves `[chosen]`; the bottom edge is split by the
+    column gaps. Now the plate is the only region carrying it, and the edge is one unbroken run.
     """
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
 
-    from src.ui.queue_rows import QueueRowColors
+    from src.ui.queue_rows import QUEUE_REGION_PLATE, QueueRowColors
 
     tab_page, table, queue = _wired_tab(qapp)
     chosen = QColor("#2f5f8f")
@@ -542,6 +665,119 @@ def test_a_selected_row_paints_an_exact_plate_not_a_tint(qapp):
     assert row is not None and row.row_text().selected, "the row did not take the selection"
 
     tm = ThemeManager.get_instance()
-    for state in (frozenset(), frozenset({ButtonState.HOVERED})):
-        layers, _border = _layers(state, row._variant, tm, override_bg=row._override_bg_color)
-        assert layers == [chosen], f"the selected row's plate in {sorted(s.name for s in state)} was {layers}"
+    assert getattr(row, "_override_bg_color", None) is None, (
+        "the ROW still carries a button-level override - every region inherits it")
+    painting = {region.id: _region_layers(row, region, tm) for region in row.regions()}
+    with_colour = {region_id for region_id, layers in painting.items() if chosen in layers}
+    assert with_colour == {QUEUE_REGION_PLATE}, f"the selection colour is painted by {sorted(with_colour)}"
+    assert painting[QUEUE_REGION_PLATE] == [chosen], (
+        f"the selected plate is not pixel-exact: {painting[QUEUE_REGION_PLATE]}")
+
+    plate = _plate_of(row)
+    rect = row.region_rect(QUEUE_REGION_PLATE)
+    assert (rect.x(), rect.y(), rect.width(), rect.height()) == (0.0, 0.0, float(row.width()),
+                                                                 float(row.height())), (
+        f"the plate is {rect}, not the row's whole box")
+    assert plate.z_index < min(other.z_index for other in row.regions()
+                               if other.id != QUEUE_REGION_PLATE), "the plate does not paint BEHIND the content"
+    assert tuple(plate.corner_radii or ()) == (6, 6, 6, 6), "the plate lost the row's corner radius"
+
+    run = _edge_run(row)
+    assert len(set(run)) == 1, f"the selected row's bottom edge is split into plates: {sorted(set(run))[:4]}"
+    assert run[0] == (chosen.red(), chosen.green(), chosen.blue(), 255)
+
+
+def test_a_press_between_the_columns_selects_the_row(qapp):
+    """A press in a GAP between the regions lands on the plate, and the plate is the row's select gesture.
+
+    The row is one cell: the 8 px gaps between the title, the properties column and the status are the plate's, not
+    dead space. Red before: an ungrouped, plate-less row answered no region there (`_region_at` -> None), so the press
+    was swallowed and the model never heard it.
+    """
+    from PySide6.QtCore import QPointF
+    from PySide6.QtTest import QTest
+
+    from src.ui.queue_rows import QUEUE_REGION_PLATE
+
+    tab_page, table, queue = _wired_tab(qapp)
+    for index in range(2):
+        queue.add(_job(f"D:/videos/gap_{index}.mkv"))
+    table.refresh()
+    _settle(qapp)
+
+    row = table.row_at(1)
+    columns = row.columns()
+    gap = QPointF(columns.status.x() - 1, row.height() - 2)   # between the middle column and the status block
+    assert row._region_at(gap) == QUEUE_REGION_PLATE, "the gap between two columns is not the row's plate"
+
+    QTest.mouseClick(row, Qt.MouseButton.LeftButton, pos=gap.toPoint())
+    _settle(qapp)
+    assert queue.selectedRows() == [1], "a press in the row's gap did not select the row in the model"
+    assert table.row_at(1).row_text().selected
+
+    row._on_region(QUEUE_REGION_PLATE)  # the same gesture as the region's own signal, stated in the row's terms
+    assert queue.selectedRows() == [1], "the plate region stopped selecting its row"
+
+
+def test_a_press_below_the_rows_clears_the_selection(qapp):
+    """The selection is the MODEL's fact; the way out of it is the list's own `clearSelection()`.
+
+    Owner, 2026-12-02: *"также есть проблема что это голубое выделение не пропадает никогда."* A selected row stays
+    selected after the context menu closes (that is the model, not paint), so the question is what MOVES it: a press on
+    the empty area below the rows does, exactly like the list this table replaced. Red before: the press fell through
+    the event filter and the plate stayed.
+    """
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+
+    from src.ui.queue_rows import QUEUE_REGION_PLATE
+
+    tab_page, table, queue = _wired_tab(qapp)
+    for index in range(2):
+        queue.add(_job(f"D:/videos/clear_{index}.mkv"))
+    table.refresh()
+    _settle(qapp)
+    table.select(0)
+    _settle(qapp)
+    assert queue.selectedRows() == [0] and table.row_at(0).row_text().selected
+
+    body = table.body().widget()
+    assert body.height() >= table.rows_height() + 5, "the body has no empty area below the rows to press on"
+    QTest.mouseClick(body, Qt.MouseButton.LeftButton, pos=QPoint(10, table.rows_height() + 5))
+    _settle(qapp)
+
+    assert queue.selectedRows() == [], "a press below the rows did not clear the model's selection"
+    assert not table.row_at(0).row_text().selected, "the row still paints its selected plate"
+    assert _plate_of(table.row_at(0)).override_bg_color is None, "the plate kept the selection colour"
+    assert _edge_run(table.row_at(0))[0] != (47, 95, 143, 255), "the cleared plate is still painted"
+
+
+def test_remove_and_clear_leave_no_plate_behind(qapp):
+    """The two destructive queue actions drop their rows, so no plate of a gone row survives.
+
+    `removeSelected()` rebuilds the visible rows from the model and `clear()` empties the list - the selection goes
+    with the rows (this is the model's own bookkeeping, not a paint leftover).
+    """
+    from src.ui.queue_rows import QueueRowColors
+
+    tab_page, table, queue = _wired_tab(qapp)
+    table.set_colors(QueueRowColors(selected=QColor("#2f5f8f"), hover=QColor("#4a4a4a")))
+    for index in range(2):
+        queue.add(_job(f"D:/videos/gone_{index}.mkv"))
+    table.refresh()
+    _settle(qapp)
+    table.select(0)
+    _settle(qapp)
+    assert queue.selectedRows() == [0]
+
+    queue.removeSelected()
+    _settle(qapp)
+    assert queue.selectedRows() == [], "a removed row kept the model's selection"
+    assert table.count() == 1
+    assert [row.row_text().selected for row in table.rows()] == [False]
+    assert [_plate_of(row).override_bg_color for row in table.rows()] == [None]
+
+    queue.clear()
+    _settle(qapp)
+    assert queue.selectedRows() == []
+    assert table.count() == 0 and table.rows() == [], "a cleared queue still has rows to paint a plate on"

@@ -22,6 +22,9 @@ What is pinned, and why no assertion is a snapshot:
   (`ProcessTab.refreshQueueRows`), not through a build-time copy;
 * **selection is the model's.** A press on a row selects that row in `RenderQueue`, which is what `selectedRows()` -
   the queue menu's Properties/Pause/Cancel/Remove - reads; a press on "..." asks the tab's list for ITS menu.
+* **the row is ONE plate.** Selection and hover are a single full-row region behind the content (the owner: "Лучше
+  чтобы вся ячейка уж тогда имела общий ховер"), and the empty area below the four rows clears the model's selection
+  through the tab's own `clearSelection()`;
 * **the catalogue follows a language switch without rebuilding the rows.** The row widget object and its title are
   asserted identical before and after the switch.
 
@@ -493,3 +496,94 @@ def test_the_menu_region_asks_the_tab_for_its_menu(qapp, language):
 
     assert seen, "the row's '...' did not ask the tab's list for its context menu"
     assert queue.selectedRows() == [0], "the menu must open for the row the card picked"
+
+
+# --- 8. the card's row plate: ONE rect, and the card clears the MODEL's selection ----------------
+
+def _edge_run(row):
+    """The card row's bottom edge as painted, inside the rounded corners - one colour when it is one plate.
+
+    `y = height - 2` is below the thumbnail, the badge and the text baselines, so only a row-wide background can paint
+    there; per-region plates leave the column gaps at the surface colour and split the run.
+    """
+    from src.ui.queue_rows import QUEUE_ROW_RADIUS_PX
+
+    image = row.grab().toImage()
+    y = row.height() - 2
+    run = []
+    for x in range(QUEUE_ROW_RADIUS_PX + 2, row.width() - QUEUE_ROW_RADIUS_PX - 2):
+        colour = image.pixelColor(x, y)
+        run.append((colour.red(), colour.green(), colour.blue(), colour.alpha()))
+    return run
+
+
+def test_the_card_row_paints_one_full_row_plate(qapp, language):
+    """The card's selected row is ONE rounded plate over the whole cell - the same renderer as the tab.
+
+    Owner, 2026-12-02, on the card with the context menu open: *"а нахер оно всё выделяется когда контекстное меню
+    открыто?"* - the selection override sat on the BUTTON, so every region inherited it and the row painted one capsule
+    per column. The plate is a full-row region now, and it is the only region that carries the selection colour.
+    Red before: this row had no plate region at all, and `_override_bg_color` was set on the button.
+    """
+    from PySide6.QtGui import QColor
+
+    from src.ui.queue_rows import QUEUE_REGION_PLATE, QueueRowColors
+
+    wired = _wired(qapp)
+    page, queue, tab = wired.page, wired.queue, wired.tab
+    for index in range(2):
+        queue.add(_option(f"/videos/plate_{index}.mkv"))
+    tab.refreshQueueRows()
+    _settle(qapp)
+    view = page.infoQueueRows
+    chosen = QColor("#2f5f8f")
+    view.set_colors(QueueRowColors(selected=chosen, hover=QColor("#4a4a4a")))
+
+    wired.tab_list.select(0)          # the model's selection: what every menu action reads
+    _settle(qapp)
+    row = view.row_widget(0)
+    assert row is not None and row.row_text().selected, "the card's plate did not follow the model's selection"
+    assert getattr(row, "_override_bg_color", None) is None, "the ROW still carries the inherited override"
+
+    with_colour = [region.id for region in row.regions() if region.override_bg_color == chosen]
+    assert with_colour == [QUEUE_REGION_PLATE], f"the card's selection colour is painted by {with_colour}"
+    rect = row.region_rect(QUEUE_REGION_PLATE)
+    assert (rect.x(), rect.y(), rect.width(), rect.height()) == (0.0, 0.0, float(row.width()),
+                                                                 float(row.height()))
+
+    run = _edge_run(row)
+    assert len(set(run)) == 1, f"the card's selected row is painted as several plates: {sorted(set(run))[:4]}"
+    assert run[0] == (chosen.red(), chosen.green(), chosen.blue(), 255)
+
+
+def test_a_press_below_the_cards_rows_clears_the_model_selection(qapp, language):
+    """The empty area under the card's rows clears the MODEL's selection, so no plate can survive the click.
+
+    The card mirrors the model (`QueueRowSource.selected()`), so clearing only the card's own `_selected` would leave
+    the plate on screen - the "голубое выделение не пропадает никогда" complaint in its other form. The press goes
+    through the same `clearSelection()` the tab's Escape uses; this is not a second selection mechanism.
+    """
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+
+    wired = _wired(qapp)
+    page, queue, tab, tab_list = wired.page, wired.queue, wired.tab, wired.tab_list
+    for index in range(3):
+        queue.add(_option(f"/videos/clear_{index}.mkv"))
+    tab.refreshQueueRows()
+    _settle(qapp)
+    view = page.infoQueueRows
+
+    view.row_widget(1)._on_region("main")
+    _settle(qapp)
+    assert queue.selectedRows() == [1] and tab_list.currentRow() == 1
+    assert view.row_widget(1).row_text().selected
+
+    body = view.body().widget()
+    assert body.height() >= view.rows_height() + 5, "the card has no empty area below its rows to press on"
+    QTest.mouseClick(body, Qt.MouseButton.LeftButton, pos=QPoint(10, view.rows_height() + 5))
+    _settle(qapp)
+
+    assert queue.selectedRows() == [], "a press below the card's rows did not clear the MODEL's selection"
+    assert tab_list.selectedRows() == [], "the model's own list kept the selection"
+    assert not view.row_widget(1).row_text().selected, "the card still paints the cleared row's plate"
