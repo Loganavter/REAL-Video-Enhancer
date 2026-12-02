@@ -1,0 +1,158 @@
+"""A headless dump of the live widget tree: geometry, size policy, font, palette, text.
+
+RVE had no in-app answer to "what is that rectangle": the inspector shows one widget at a time and a screenshot shows
+pixels without names. The sibling app ships a Dump widget / Dump window pair in its inspector and this is RVE's analogue
+(owner, 2026-12-02: "добавь в меню инспектора дампы аналогично blinktable"), minus the parts RVE does not have (there is
+no action registry here, so no action binding per node).
+
+Shape, and why each field is there:
+
+* ``geometry`` is ``QWidget.geometry()`` - PARENT-local for children, screen-relative for a top-level. The root states
+  ``geometry_space`` so a reader never mistakes a child's offset for a screen position.
+* ``size_hint`` / ``minimum_size_hint`` / ``policy``: the numbers a layout argues with - the answer to "why is this row
+  clipped" is usually that the hint exceeds the box.
+* ``font``: family, pixel size, bold - the face that actually resolved, which is what a mono/proportional question needs
+  (`QFont.family()` is the REQUEST, so the resolved family comes from `QFontInfo`).
+* ``palette``: window/text/base hex plus alpha - the colour half of "what is this painted like".
+* ``text``: read through a ``text()`` callable when the widget has one (labels, buttons, line edits), clipped, never a
+  ``getattr`` that could trigger side effects.
+
+Best-effort per field: a widget that raises on any read contributes the rest, because a dump that dies on one exotic
+widget is useless exactly when it is needed.
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtGui import QFontInfo
+from PySide6.QtWidgets import QWidget
+
+#: Geometry coordinate space declared on the dump root (see the module docstring).
+GEOMETRY_SPACE = "parent-local; the root's own geometry is screen-relative"
+
+#: How much of a widget's text the dump keeps - enough to identify it, never enough to paste a document in.
+TEXT_LIMIT = 300
+
+
+def _hex(color) -> str:
+    """``#rrggbb`` or ``#rrggbb@<alpha>`` - the same convention the sibling app's dump uses."""
+    try:
+        name = color.name()
+    except Exception:
+        return ""
+    try:
+        alpha = int(color.alpha())
+    except Exception:
+        return name
+    return name if alpha >= 255 else f"{name}@{alpha}"
+
+
+def _read_text(widget: QWidget) -> str:
+    read = getattr(widget, "text", None)
+    if not callable(read):
+        return ""
+    try:
+        value = read()
+    except Exception:
+        return ""
+    if not isinstance(value, str):
+        return ""
+    return value if len(value) <= TEXT_LIMIT else value[:TEXT_LIMIT] + "\u2026"
+
+
+def _font_of(widget: QWidget) -> dict:
+    font = widget.font()
+    try:
+        resolved = QFontInfo(font).family()
+    except Exception:
+        resolved = ""
+    return {"family": resolved, "requested": font.family(), "pixel_size": font.pixelSize(),
+            "point_size": round(font.pointSizeF(), 2), "bold": font.bold(), "italic": font.italic()}
+
+
+#: palette role -> the Qt enum member it names (the enum's members are Window/Text/... - not upper-case lookups).
+_PALETTE_ROLES = (("window", "Window"), ("text", "Text"), ("base", "Base"),
+                  ("button", "Button"), ("highlight", "Highlight"))
+
+
+def _palette_of(widget: QWidget) -> dict:
+    from PySide6.QtGui import QPalette
+
+    try:
+        palette = widget.palette()
+    except Exception:
+        return {}
+    out = {}
+    for name, member in _PALETTE_ROLES:
+        try:
+            out[name] = _hex(palette.color(getattr(QPalette.ColorRole, member)))
+        except Exception:
+            continue
+    return out
+
+
+def _policy_of(widget: QWidget) -> dict:
+    try:
+        policy = widget.sizePolicy()
+        return {"horizontal": str(policy.horizontalPolicy()).rsplit(".", 1)[-1],
+                "vertical": str(policy.verticalPolicy()).rsplit(".", 1)[-1]}
+    except Exception:
+        return {}
+
+
+def node(widget: QWidget, *, depth: int = 0) -> dict:
+    """One widget and its children, as plain data. `depth` is kept only so a truncated tree can say where it stopped."""
+    geometry = widget.geometry()
+    out = {
+        "class": type(widget).__name__,
+        "object_name": widget.objectName(),
+        "geometry": [geometry.x(), geometry.y(), geometry.width(), geometry.height()],
+        "visible": widget.isVisible(),
+        "enabled": widget.isEnabled(),
+        "size_hint": [widget.sizeHint().width(), widget.sizeHint().height()],
+        "minimum_size_hint": [widget.minimumSizeHint().width(), widget.minimumSizeHint().height()],
+        "policy": _policy_of(widget),
+        "font": _font_of(widget),
+        "palette": _palette_of(widget),
+    }
+    text = _read_text(widget)
+    if text:
+        out["text"] = text
+    tooltip = widget.toolTip()
+    if tooltip:
+        out["tooltip"] = tooltip[:TEXT_LIMIT]
+    children = widget.children()
+    kids = [child for child in children if isinstance(child, QWidget)]
+    if kids:
+        out["children"] = [node(child, depth=depth + 1) for child in kids]
+    return out
+
+
+def dump_widget_tree(root: QWidget | None) -> dict:
+    """The dump for `root` (None answers a dump that says so instead of raising)."""
+    if root is None:
+        return {"stamp": _stamp(), "error": "no widget to dump", "geometry_space": GEOMETRY_SPACE}
+    return {
+        "stamp": _stamp(),
+        "geometry_space": GEOMETRY_SPACE,
+        "app": "REAL-Video-Enhancer",
+        "root": node(root),
+    }
+
+
+def _stamp() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+
+
+def write_dump(root: QWidget | None, *, prefix: str = "rve_ui_dump", directory: Path | None = None) -> Path:
+    """Write the dump next to the temp dir and answer its path: `<prefix>_<Class>_<stamp>.json`."""
+    name = type(root).__name__ if root is not None else "none"
+    folder = Path(directory) if directory is not None else Path(tempfile.gettempdir())
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{prefix}_{name}_{_stamp()}.json"
+    path.write_text(json.dumps(dump_widget_tree(root), indent=2, ensure_ascii=False), encoding="utf-8")
+    return path
