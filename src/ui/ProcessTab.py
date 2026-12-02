@@ -950,19 +950,48 @@ class ProcessTab:
             panel.set_row_tooltip_provider(tip)
         self._sync_queue_preview()
 
-    def _show_render_queue_tab(self) -> None:
-        """The pane's pin: select the Render Queue inner tab.
+    def _select_render_queue_tab(self) -> bool:
+        """Select the Render Queue inner tab; answer whether the tab actually changed.
 
         The index is resolved by identity (`_queue_tab_index`, set in `QConnect`; `indexOf` here for a tab host
         built after this wiring), never written as a literal: inserting a tab must not make the pin open another
-        page. A host that does not carry the tab (`-1`) makes the press a no-op, not an exception.
+        page. A host that does not carry the tab (`-1`) makes the press a no-op, not an exception - and a tab that is
+        already current is a no-op too, so a caller that only wants the state can say so without re-emitting
+        `currentChanged`.
         """
         host = self.page_handles.proc.processSettingsContainer
         index = getattr(self, "_queue_tab_index", None)
         if index is None:
             index = host.indexOf(self.page_handles.proc.renderQueueTab)
-        if index >= 0:
-            host.setCurrentIndex(index)
+        if index < 0 or host.currentIndex() == index:
+            return False
+        host.setCurrentIndex(index)
+        return True
+
+    def _show_render_queue_tab(self) -> None:
+        """The pane's pin: select the Render Queue inner tab (a press while it is current is a no-op)."""
+        self._select_render_queue_tab()
+
+    def _open_render_queue_tab_on_start(self, renderQueue) -> bool:
+        """A QUEUE render opens on the Render Queue tab; a preview render and a row being added do not.
+
+        Owner (2026-12-02): *"при запуске очереди открывать вкладку очереди рендера автоматически"*. The decision lives
+        here and is called from the ONE place a render starts (`run`), so the three cases the owner separated stay
+        separate:
+
+        * **a row added is not a start** - `addToRenderQueue` never calls this;
+        * **a preview is not the queue** - `renderPreview` clears the list, adds one `isPreview` job and calls `run`
+          too; taking the tab for a one-job preview would hide the picture the preview exists to show. A queue that
+          carries a preview job is a preview, not a queue render;
+        * **once, at the start** - nothing re-asserts the tab afterwards, so a person who picks another inner tab
+          during the same render keeps it (no manual-choice detection is needed: the start is the only write).
+
+        Answers whether the tab actually changed.
+        """
+        jobs = renderQueue.getQueue() if renderQueue is not None else ()
+        if any(bool(getattr(job, "isPreview", False)) for job in jobs):
+            return False
+        return self._select_render_queue_tab()
 
     def _on_gui_thread(self) -> bool:
         """Whether the caller may touch widgets (the render pass calls `refreshQueueRows` from its worker thread)."""
@@ -1354,6 +1383,11 @@ class ProcessTab:
         # to undo a state nobody had asked for (and the window's own path had already disabled the page).
         if confirm_overwrite and not self.checkForOverwrite(renderQueue):
             return
+
+        # OWNER (2026-12-02): a queue render opens on the Render Queue tab. It sits AFTER the question - a "No" leaves
+        # the window exactly as it was, tab included - and BEFORE any state change, so the list is the first thing the
+        # start shows. A preview render and a row added are not this path (`_open_render_queue_tab_on_start`).
+        self._open_render_queue_tab_on_start(renderQueue)
 
         self.return_codes = [] # reset return codes
         self.userKilled = False # reset userkilled
