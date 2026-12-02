@@ -102,26 +102,10 @@ class Tab2Page:
         # not a design length the interface honours (`raw-chrome-px` in `harness/scripts/ui_gates.py`).
         self.verticalLayout_25 = QVBoxLayout(self.scrollAreaWidgetContents_3)
         self.verticalLayout_25.setObjectName(u"verticalLayout_25")
-        self.outputFileLocationContianer = QWidget(self.scrollAreaWidgetContents_3)
-        self.outputFileLocationContianer.setObjectName(u"outputFileLocationContianer")
-        self.horizontalLayout_19 = QHBoxLayout(self.outputFileLocationContianer)
-        self.horizontalLayout_19.setObjectName(u"horizontalLayout_19")
-        self.horizontalLayout_19.setContentsMargins(0, 0, 0, 0)
-        self.encoderLabel_3 = Text(parent=self.outputFileLocationContianer)
-        self.encoderLabel_3.setObjectName(u"encoderLabel_3")
-        apply(self.encoderLabel_3, BODY_PT)
-        self.horizontalLayout_19.addWidget(self.encoderLabel_3)
-        self.horizontalSpacer_11 = QSpacerItem(20, 20, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Minimum)
-        self.horizontalLayout_19.addItem(self.horizontalSpacer_11)
-        self.output_folder_location = CustomLineEdit(self.outputFileLocationContianer)
-        self.output_folder_location.setObjectName(u"output_folder_location")
-        # A READ-ONLY MIRROR of the General page's output path (`src/ui/output_path.py::mirror_directory` writes it).
-        # It used to be a second, persisted way to set the folder - and the one whose option handler overwrote the path
-        # the user had chosen, which is the owner's report of 2026-11-26. A second editor here is the defect this row
-        # no longer has, so the picker beside it is gone too.
-        self.output_folder_location.setReadOnly(True)
-        self.horizontalLayout_19.addWidget(self.output_folder_location)
-        self.verticalLayout_25.addWidget(self.outputFileLocationContianer)
+        # The Encoder page used to carry an "Output folder directory" row: a read-only mirror of the path field.
+        # Removed on the owner's order (2026-12-02): the folder is not a setting there at all - the next export goes
+        # to the LAST export folder, maintained by `src/ui/output_path.py::record_export`. A row that only mirrors
+        # one number is a second place for it to be read from, and the owner wants exactly one.
         self.sceneChangeDetectionSettingContainer = QWidget(self.scrollAreaWidgetContents_3)
         self.sceneChangeDetectionSettingContainer.setObjectName(u"sceneChangeDetectionSettingContainer")
         self.horizontalLayout_17 = QHBoxLayout(self.sceneChangeDetectionSettingContainer)
@@ -209,7 +193,6 @@ class Tab2Page:
         self.verticalLayout_19.addWidget(self.scrollArea_3)
         self.verticalLayout_17.addWidget(self.VideoSettingsContainer)
         self._handles = OutputSettingsHandles(
-            output_folder_location=self.output_folder_location,
             scene_change_detection_enabled=self.scene_change_detection_enabled,
             scene_change_detection_method=self.scene_change_detection_method,
             scene_change_detection_threshold=self.scene_change_detection_threshold,
@@ -226,18 +209,16 @@ class Tab2Page:
 
     def _apply_scale(self) -> None:
         """Resolve this page's design numbers at the factor in force now (never at import)."""
-        self.output_folder_location.setMinimumSize(QSize(0, scaled_px(ROW_MIN_HEIGHT_PX)))
         self.scene_change_detection_threshold.setMinimumSize(
             QSize(scaled_px(FIELD_WIDTH_PX), scaled_px(ROW_HEIGHT_PX)))
 
         gap = scaled_px(ROW_GAP_PX)
-        for layout in (self.horizontalLayout_19, self.horizontalLayout_17,
+        for layout in (self.horizontalLayout_17,
                        self.horizontalLayout_27, self.horizontalLayout_14):
             layout.setSpacing(gap)
         self.horizontalLayout_25.setSpacing(scaled_px(TIGHT_GAP_PX))
 
     def retranslate(self, language: str | None = None) -> None:
-        self.encoderLabel_3.setText(QCoreApplication.translate("MainWindow", u"Output folder directory", None))
         self.label_20.setText(QCoreApplication.translate("MainWindow", u"Scene Change Detection Enabled", None))
         self.scene_change_detection_enabled.setText("")
         self.label_37.setText(QCoreApplication.translate("MainWindow", u"Scene Change Detection Method", None))

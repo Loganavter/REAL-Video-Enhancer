@@ -24,10 +24,10 @@ The rules this module enforces:
 3. **An explicit choice may replace it.** The Select Output Folder button is the user speaking, so it may replace even
    a user's path (`apply_chosen`); it then hands the file NAME back to the derivation, because naming a file is a
    choice the app makes from the options, while naming a DIRECTORY is the choice the user just made.
-4. **The old directory key stays read.** `output_folder_location` is no longer a second way to set the path; it is the
-   directory fallback an existing `settings.txt` already carries, so a returning user's folder does not vanish. A
-   stored path's own directory wins over it - including a record this module no longer trusts as a name (rule 6), so
-   an upgraded installation keeps its folder while its file NAME is derived again.
+4. **The directory is the LAST EXPORT FOLDER.** The Encoder page's "Output folder directory" row is gone (owner,
+   2026-12-02): the directory a new export defaults to is where the last export went, written by `record_export`
+   when a job ends. A stored path's own directory still wins for its input - including a record this module no longer
+   trusts as a name (rule 6) - so an upgraded installation keeps its folder while its file NAME is derived again.
 5. **An existing file never renames anything.** `derive` answers the collision with its own `_(n)` suffix, MONOTONIC
    past the highest one on disk; a path the app derived is re-derived before it is queued rather than shown again.
 6. **The value records WHO the choice was made for.** A stored path is trusted only when it names the input it was
@@ -38,7 +38,7 @@ The rules this module enforces:
    string, a hand-edited bare path degrades to rule 6's third case, and no second key is needed.
 
 The keys are `output_file_path` (the choice record; empty means "derive one") and `output_folder_location` (the
-directory fallback). `harness/tests/test_output_path_owner.py` pins each rule above, red before the change.
+LAST EXPORT FOLDER - the directory fallback, maintained by `record_export`, never edited by a control). `harness/tests/test_output_path_owner.py` pins each rule above, red before the change.
 
 Qt-free on purpose: the rules are string arithmetic over a settings dict, so they are testable without a window, and
 the window, the settings tab and the field all read the same functions.
@@ -197,11 +197,26 @@ def store_directory(settings, folder: str) -> str:
     return folder
 
 
-def stored_directory(settings, home: str | None = None) -> str:
-    """The directory a render goes into when nothing else names one: the stored path's, else the old key, else home.
+def record_export(settings, path: str) -> str:
+    """The LAST EXPORT FOLDER: where the newest export wrote.
 
-    The middle term is the migration: a `settings.txt` written before `output_file_path` existed carries only
-    `output_folder_location`, and that folder must survive the upgrade.
+    The owner's rule (2026-12-02): the Encoder page's "Output folder directory" row is gone, and a new export
+    defaults to the folder the LAST export went to - not to a setting a person maintains by hand. Only a real
+    export records this (a preview writes into `temp/` and must not move the user's folder), and an empty path
+    changes nothing.
+    """
+    folder = os.path.dirname((path or "").strip())
+    if folder:
+        settings.writeSetting(KEY_DIRECTORY, folder)
+    return folder
+
+
+def stored_directory(settings, home: str | None = None) -> str:
+    """The directory a render goes into when nothing else names one: the stored path's, else the last export's.
+
+    The middle term is the LAST EXPORT FOLDER (`record_export` writes it when an export finishes), and it is also
+    the migration: a `settings.txt` written before `output_file_path` existed carries its folder there, so a
+    returning user's folder does not vanish.
     """
     folder = os.path.dirname(stored_path(settings))
     if folder:
@@ -304,12 +319,3 @@ def reset_path(general, settings) -> None:
     show_path(general, "")
 
 
-def mirror_directory(general, mirror, settings) -> str:
-    """Write the READ-ONLY mirror (the Encoder page's row) with the directory a render writes into.
-
-    The mirror is one fact with one owner: it is the path field's directory, refreshed whenever the field changes. It
-    cannot be edited into a second answer, which is what it was before this module.
-    """
-    folder = directory_for(general.outputFileText.text(), stored_directory(settings))
-    mirror.setText(folder)
-    return folder

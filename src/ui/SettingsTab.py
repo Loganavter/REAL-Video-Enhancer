@@ -405,11 +405,8 @@ class SettingsTab:
                 str(self.page_handles.encoder.video_quality.currentData()),
             )
         )
-        # The Encoder page's "Output folder directory" row is a READ-ONLY mirror of the path field
-        # (`src/ui/output_path.py::mirror_directory`), refreshed here because the field is the only owner. It used to be
-        # a second, persisted way to set the folder - and the one that silently overwrote the path on every option
-        # change, which is the owner's report of 2026-11-26.
-        self.page_handles.general.outputFileText.textChanged.connect(self.refreshOutputDirectory)
+        # The output folder is not a setting on this page (owner, 2026-12-02: the "Output folder directory" row is
+        # gone): the next export goes to the LAST export folder, recorded by `src/ui/output_path.py::record_export`.
         # `textEdited`, not `textChanged`: only a real user edit makes the path theirs. A programmatic `setText`
         # (a derived default, a restore, the reset button) must never claim ownership - the same distinction the
         # encoder command line above makes, for the same reason.
@@ -555,18 +552,6 @@ class SettingsTab:
         """
         output_path.store_user_path(self.settings, text)
 
-    def refreshOutputDirectory(self, *_args) -> None:
-        """Keep the Encoder page's READ-ONLY row equal to the path field's directory.
-
-        The row's own `textChanged` handler is gone, so nothing can be typed or written into it to become a second
-        answer; this is the only writer, and the path field is the only source.
-        """
-        output_path.mirror_directory(
-            self.page_handles.general,
-            self.page_handles.output.output_folder_location,
-            self.settings,
-        )
-
     def resetSettings(self):
         """Reset once, in one defined order: the file, then the dict, then the controls.
 
@@ -586,7 +571,6 @@ class SettingsTab:
         # The reset dropped the stored path; the field must drop it too, or the page keeps showing a choice the
         # settings file no longer has and the next option change would be refused by a path nobody chose.
         output_path.reset_path(self.page_handles.general, self.settings)
-        self.refreshOutputDirectory()
         # The command line is a stored setting too. It used to survive a reset in the FIELD only: the file held "",
         # `encoder_command_user` stayed True and the field kept the old command, so the reset left a third answer.
         self.encoder_command_user = False
@@ -714,9 +698,6 @@ class SettingsTab:
         self.page_handles.encoder.video_quality.setCurrentIndex(
             max(0, self.page_handles.encoder.video_quality.findData(self.settings.settings["video_quality"]))
         )
-        # The Encoder row follows the PATH, never the other way round (`output_folder_location` is only the fallback
-        # for a user with no stored path - it is not a control any more).
-        self.refreshOutputDirectory()
         self.page_handles.render_settings.uhd_mode.setChecked(self.settings.settings["uhd_mode"] == "True")
         self.page_handles.render_settings.ncnn_gpu_id.setValue(int(self.settings.settings["ncnn_gpu_id"]))
         self.page_handles.render_settings.pytorch_gpu_id.setValue(

@@ -17,8 +17,7 @@ What this file pins, in the order the acceptance names them:
 2. an empty field is filled from the directory default - and only an empty one;
 3. the path persists and restores across a settings round-trip, while an OLD `settings.txt` (no path key) still feeds
    the directory fallback;
-4. the Encoder row is a READ-ONLY mirror (asserted exactly: the field cannot be edited, its picker button is gone, and
-   the mirror follows the path's directory);
+4. the Encoder folder row is GONE (the owner removed it, 2026-12-02) and the default directory is the LAST EXPORT's;
 5. the path's directory is what the open-folder button opens, not the legacy key's.
 
 Red-before (`harness/docs/CODE_PATTERNS.md` §9 - a test that cannot go red pins nothing): removing the `chosen_for`
@@ -446,11 +445,15 @@ def test_clearing_the_field_hands_the_name_back_to_the_derivation(tmp_path):
     assert window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos").startswith("/fixed/Videos/")
 
 
-# --- 5. the Encoder row: a read-only mirror, asserted exactly --------------------------------------------------
+# --- 5. the Encoder row is GONE, and the folder is the last export's -------------------------------------------
 
 
-def test_the_encoder_row_cannot_be_edited(qapp):
-    """Asserted exactly: the field is read-only, its picker is gone, and no handle describes a second control."""
+def test_the_encoder_folder_row_and_its_handle_are_gone(qapp):
+    """The owner's order (2026-12-02): remove the "Output folder directory" control entirely.
+
+    No widget, no handle, no picker: the folder is not a setting on that page, so there is nothing to mirror and no
+    second place for the value to be read from.
+    """
     pytest.importorskip("PySide6")
     pytest.importorskip("sli_ui_toolkit")
     if "resources_rc" not in sys.modules:
@@ -465,36 +468,27 @@ def test_the_encoder_row_cannot_be_edited(qapp):
     page = Tab2Page()
     page.build()
 
-    assert page.output_folder_location.isReadOnly(), (
-        "the Encoder page can still set the output folder - that is the second control the owner reported")
-    assert not hasattr(page, "select_output_folder_location_btn"), (
-        "the Encoder page's own folder picker survived the merge: it is a second way to the same fact")
+    assert not hasattr(page, "output_folder_location"), (
+        "the Encoder page still builds the output-folder row the owner asked to remove")
     names = {field.name for field in dataclasses.fields(OutputSettingsHandles)}
-    assert "output_folder_location" in names
-    assert "select_output_folder_location_btn" not in names
+    assert "output_folder_location" not in names
 
 
-def test_the_encoder_row_follows_the_path_s_directory(qapp, tmp_path):
-    """The mirror is the path's directory - and the legacy key only while the field names nothing."""
-    pytest.importorskip("PySide6")
-    pytest.importorskip("sli_ui_toolkit")
-    if "resources_rc" not in sys.modules:
-        sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+def test_the_last_export_folder_becomes_the_default_directory(tmp_path):
+    """`record_export` stores the finished export's folder; an empty path changes nothing.
 
-    from PySide6.QtWidgets import QLineEdit
-
+    The page decides WHICH jobs count: `ProcessTab.guiChangesOnRenderCompletion` calls this for exports only (a
+    preview writes into `temp/` and must not move the user's folder). Here the module's own arithmetic is pinned.
+    """
     settings = _settings(tmp_path, output_folder_location="/old/place/Videos")
-    general = _page("/mine/movies/clip_upscaled.mkv")
-    mirror = QLineEdit()
 
-    folder = output_path.mirror_directory(general, mirror, settings)
-    assert folder == "/mine/movies"
-    assert mirror.text() == "/mine/movies"
-    assert mirror.isReadOnly() is False, "the mirror widget itself is generic; the PAGE makes it read-only"
+    assert output_path.record_export(settings, "/mine/exports/clip.mkv") == "/mine/exports"
+    assert settings.settings["output_folder_location"] == "/mine/exports"
+    assert output_path.stored_directory(settings) == "/mine/exports"
 
-    general.outputFileText = _Field("")
-    assert output_path.mirror_directory(general, mirror, settings) == "/old/place/Videos"
-    assert mirror.text() == "/old/place/Videos"
+    before = settings.settings["output_folder_location"]
+    output_path.record_export(settings, "")
+    assert settings.settings["output_folder_location"] == before, "an empty path moved the folder"
 
 
 # --- 6. the open-folder buttons go to the path's directory -----------------------------------------------------

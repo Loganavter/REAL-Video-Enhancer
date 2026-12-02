@@ -148,10 +148,8 @@ def test_at_factor_one_the_pages_state_todays_numbers(qapp):
     assert general.verticalLayout_39.spacing() == 6
     assert general.horizontalLayout_50.spacing() == 6
 
-    assert tab2.output_folder_location.minimumHeight() == 25
     assert (tab2.scene_change_detection_threshold.minimumWidth(),
             tab2.scene_change_detection_threshold.minimumHeight()) == (75, 30)
-    assert tab2.horizontalLayout_19.spacing() == 10
     assert tab2.horizontalLayout_25.spacing() == 6
 
     assert tab3.precisionSettingsContainer.spacing() == 10
@@ -206,11 +204,9 @@ def test_general_settings_gaps_follow_the_factor(qapp, factor):
 def test_tab_2_rows_and_gaps_follow_the_factor(qapp, factor):
     tab2 = _tab2(qapp, factor)
 
-    assert tab2.output_folder_location.minimumHeight() == ROW_MIN_HEIGHT[factor]
     assert (tab2.scene_change_detection_threshold.minimumWidth(),
             tab2.scene_change_detection_threshold.minimumHeight()) == (FIELD_WIDTH[factor], TAB2_THRESHOLD_ROW[factor])
-    for layout in (tab2.horizontalLayout_19, tab2.horizontalLayout_17, tab2.horizontalLayout_27,
-                   tab2.horizontalLayout_14):
+    for layout in (tab2.horizontalLayout_17, tab2.horizontalLayout_27, tab2.horizontalLayout_14):
         assert layout.spacing() == ROW_GAP[factor]
     assert tab2.horizontalLayout_25.spacing() == TIGHT_GAP[factor]
 

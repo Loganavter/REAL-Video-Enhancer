@@ -186,7 +186,6 @@ class SettingsPageHandles:
 class OutputSettingsHandles:
     """The Output Settings tab (`src/ui/pages/tab_2.py`)."""
 
-    output_folder_location: "CustomLineEdit"
     scene_change_detection_enabled: "CheckBox"
     scene_change_detection_method: "ComboBox"
     scene_change_detection_threshold: "DoubleSpinBox"
