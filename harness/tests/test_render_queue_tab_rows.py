@@ -372,3 +372,27 @@ def test_set_rows_keeps_the_rows_when_the_names_do_not_move(qapp):
     table.set_rows([job.inputFile])
     _settle(qapp)
     assert table.row_at(0) is row_before, "an unchanged mirror rebuilt the card's rows"
+
+
+def test_a_click_on_the_current_row_is_not_a_new_selection(qapp):
+    """A press on the row that is already current must NOT re-emit `currentRowChanged`.
+
+    The pane follows that signal by seeking its decoder, so a re-emit on every click advanced the picture a frame or
+    two on any left click, the "..." included (measured live 2026-12-02). Selection is a MOVE, not a press.
+    """
+    from src.ui.queue_rows import RenderQueueTable
+
+    table = RenderQueueTable()
+    try:
+        table.setItems(["a.mp4", "b.mp4"])
+        seen: list[int] = []
+        table.currentRowChanged.connect(seen.append)
+
+        table.select(0)
+        assert seen == [0], "the first selection is a move"
+        table.select(0)
+        assert seen == [0], f"a press on the current row re-emitted the selection: {seen}"
+        table.select(1)
+        assert seen == [0, 1], "moving to another row is still a selection"
+    finally:
+        table.deleteLater()

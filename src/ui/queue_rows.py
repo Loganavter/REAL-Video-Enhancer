@@ -1543,6 +1543,7 @@ class RenderQueueTable(QWidget):
         additive = bool(mods & Qt.KeyboardModifier.ControlModifier) and self._selection_mode != "single"
         extend = (bool(mods & Qt.KeyboardModifier.ShiftModifier)
                   and self._anchor is not None and self._selection_mode != "single")
+        previous = self._current
         self._current = index
         if additive:
             toggled = set(self._selected)
@@ -1556,8 +1557,12 @@ class RenderQueueTable(QWidget):
             self._set_selected({index})
             self._anchor = index
         self._body.scroll_to(index)
-        self.currentRowChanged.emit(index)
-        self.selection_changed.emit(index)
+        # A press on the row that is already current changes NOTHING, and the pane follows currentRowChanged by seeking
+        # its decoder: re-emitting here made every left click on a row - the "..." included - advance the picture a
+        # frame or two (measured live 2026-12-02). Only a real move is a selection.
+        if index != previous:
+            self.currentRowChanged.emit(index)
+            self.selection_changed.emit(index)
 
     def selection(self) -> list[int]:
         """The selected rows, ascending - the same answer the model's `selectedRows()` gives."""
@@ -1698,6 +1703,7 @@ class RenderQueueTable(QWidget):
         index = int(index)
         if index < -1 or index >= len(self._items):
             return
+        previous_current = self._current
         self._current = index
         if index >= 0:
             self._set_selected({index})
@@ -1707,7 +1713,8 @@ class RenderQueueTable(QWidget):
             self._set_selected(set())
             self._anchor = None
         self._body.restate()
-        self.currentRowChanged.emit(index)
+        if index != previous_current:
+            self.currentRowChanged.emit(index)
 
     def selectedRows(self) -> list[int]:  # noqa: N802 - QListWidget spelling
         if self._model_list is not None and self._model_list is not self and self._source is not None:
