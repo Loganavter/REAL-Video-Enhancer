@@ -1,17 +1,551 @@
-"""The painted queue row and its hover line (Qt half of `src/render_jobs.py`)."""
+"""One queue row = one toolkit `Button` (and the tab's painted row, which stays a painter).
+
+`RenderQueue` is the one owner of the rows, their job states and the render lock. This module is the VIEW half, and
+it holds the two views of one model:
+
+* `queue_row_painter` / `queue_tooltip` - the Render Queue TAB's list. `TextListWidget` stays a text list; the painter
+  draws the name, the thin progress bar and the percentage, and the tooltip provider spells a row's state out.
+* `QueueRowsView` - the video-info pane's compact card. The owner (2026-12-02, two screenshots): *"в виджете queue
+  нужно тоже всё переделать на кнопки"* - every row there is a `Button` in a three-column table (Exports /
+  Properties / Status), not a painted list row. It is the SAME model and the SAME painter object: the painter carries
+  the model it paints (`QueueRowPainter.source`), and the card binds to that handle, so the two views cannot end up
+  reading two different queues (and the tab's list keeps its painted rows - that is not this change).
+
+The card's own geometry is the point of the exercise, because the pane is ~480 px at 1.0 and narrower after a splitter
+drag. So the NARROW case is defined first and the wide case is what happens when there is room left over:
+
+* the thumbnail is fixed (it never shrinks - it is what makes a row a row at a glance);
+* the title block (title over "1944 × 2160px, 60 FPS") is the flexible column;
+* the properties column (the pipeline line over the source path, with the folder glyph) is a FIXED share and is
+  dropped when it cannot keep a readable title beside it;
+* the status (ETA over fps), the percentage badge and the "..." are fixed: they never shrink and never elide.
+
+`queue_row_columns()` is that decision as plain arithmetic, and it is what the row's regions, the header captions and
+the tests all read - one answer for one question.
+"""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor
+import os
+from dataclasses import dataclass
+from types import SimpleNamespace
+from typing import Any, Callable
 
-from ..render_jobs import percentage, state_text
+from PySide6.QtCore import QRect, QRectF, Qt, QThread, Signal
+from PySide6.QtGui import QColor, QIcon
+from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
+from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea, Text
+
+from ..render_jobs import percentage, short_duration, state_text
+
+# -- the row's design geometry (DESIGN px; resolved through `scaled_px` at build/scale time) ---------------------
+#: The row: two text lines and a thumbnail, so the height is the thumb plus the row's own 4 px air top and bottom.
+QUEUE_ROW_HEIGHT_PX = 44
+#: The page's name for the same number (`general_settings.INFO_QUEUE_ROW_HEIGHT_PX` re-exports it): one row is one
+#: Button, and how tall it is belongs to the row, not to the card that shows four of them.
+INFO_QUEUE_ROW_HEIGHT_PX = QUEUE_ROW_HEIGHT_PX
+#: The thumbnail ("a ~64 px rounded thumbnail", owner 2026-12-02), a 16:9 crop of that width.
+QUEUE_THUMB_W_PX = 64
+QUEUE_THUMB_H_PX = 36
+QUEUE_THUMB_RADIUS_PX = 6
+QUEUE_THUMB_ICON_PX = 16
+#: The row's own left/right inset, and the gap between the fixed columns.
+QUEUE_ROW_INSET_PX = 5
+QUEUE_COLUMN_GAP_PX = 8
+QUEUE_TITLE_FONT_PX = 12
+QUEUE_META_FONT_PX = 10
+#: The status is TWO rows in ONE column (the estimate over the rate). One line of "1h55m 3.0fps" cost ~90 px of a
+#: 448 px row; stacked, the widest row it can state ("12h34m" / "999.9fps") is ~46 px, and the title - the column that
+#: has to identify the job - gets those ~44 px back. The mockup draws it on one line because the mockup is ~1400 px
+#: wide; at the pane's real width the same two numbers cost half the space stacked.
+QUEUE_STATUS_FONT_PX = 10
+QUEUE_STATUS_W_PX = 46
+QUEUE_STATUS_GAP_PX = 6
+QUEUE_BADGE_FONT_PX = 10
+QUEUE_BADGE_W_PX = 38
+QUEUE_BADGE_H_PX = 18
+QUEUE_BADGE_PAD_PX = 6
+QUEUE_BADGE_GAP_PX = 6
+QUEUE_BADGE_RADIUS_PX = 9
+QUEUE_MENU_W_PX = 22
+QUEUE_MENU_ICON_PX = 12
+#: The properties column: a fixed share of the flexible middle, kept between these two widths.
+QUEUE_PROPS_SHARE = 0.45
+QUEUE_PROPS_MIN_PX = 88
+QUEUE_PROPS_MAX_PX = 120
+#: The source-path line's folder glyph and the text it must keep to be worth painting.
+QUEUE_PATH_ICON_PX = 12
+QUEUE_PATH_GAP_PX = 4
+QUEUE_PATH_MIN_PX = 56
+#: The title column's floor: below it the properties column is not worth taking space from the title.
+QUEUE_TITLE_MIN_PX = 96
+#: The card's own scrollbar: thin, and RESERVED (an overlay bar would float over the row's "..." button).
+QUEUE_SCROLLBAR_W_PX = 6
+#: The row plate's radius (the card's own 6 px, so a selected row nests inside the card's corners).
+QUEUE_ROW_RADIUS_PX = 6
+
+#: The glyphs a row paints. `resources_rc` is loaded by the page that builds the card (`general_settings.py`).
+QUEUE_THUMB_ICON = ":/icons/icons/film.svg"
+QUEUE_FOLDER_ICON = ":/icons/icons/folder.svg"
+QUEUE_MENU_ICON = ":/icons/icons/more-horizontal.svg"
+
+#: Region ids: one row is one Button, so every painted part is a region of it.
+QUEUE_REGION_THUMB = "thumb"
+QUEUE_REGION_TITLE = "main"
+QUEUE_REGION_PROPS = "props"
+QUEUE_REGION_PATH_ICON = "path.icon"
+QUEUE_REGION_PATH = "path"
+QUEUE_REGION_STATUS = "status"
+QUEUE_REGION_BADGE = "badge"
+QUEUE_REGION_MENU = "menu"
+
+#: The three column captions (catalogue keys, resolved by the page).
+QUEUE_CAPTION_EXPORTS = "Exports"
+QUEUE_CAPTION_PROPERTIES = "Properties"
+QUEUE_CAPTION_STATUS = "Status"
+#: The row's title when the job has no name at all.
+QUEUE_UNTITLED = "Untitled"
 
 
-def queue_row_painter(queue):
-    """A `TextListWidget` row painter that draws the file name, a thin progress bar and the percentage."""
+# =====================================================================================================================
+# geometry: one answer for "where is every column", read by the rows, the header and the tests
+# =====================================================================================================================
 
-    def paint(painter, index, rect: QRectF, metrics, text: str, selected: bool, hovered: bool) -> None:
+
+@dataclass(frozen=True)
+class QueueRowMetrics:
+    """The row's geometry at the factor in force, in PIXELS.
+
+    `resolve()` is the only builder that matters: it reads the factor through `scaled_px` and measures the status
+    column in the face it is painted in, so a bigger UI or a wider font moves the whole row instead of clipping the
+    numbers. The defaults are the 1.0 numbers, so a test can state its own without touching the theme.
+    """
+
+    height: int = QUEUE_ROW_HEIGHT_PX
+    inset: int = QUEUE_ROW_INSET_PX
+    gap: int = QUEUE_COLUMN_GAP_PX
+    thumb_w: int = QUEUE_THUMB_W_PX
+    thumb_h: int = QUEUE_THUMB_H_PX
+    thumb_radius: int = QUEUE_THUMB_RADIUS_PX
+    thumb_icon: int = QUEUE_THUMB_ICON_PX
+    title_font: int = QUEUE_TITLE_FONT_PX
+    meta_font: int = QUEUE_META_FONT_PX
+    status_font: int = QUEUE_STATUS_FONT_PX
+    status_w: int = QUEUE_STATUS_W_PX
+    status_gap: int = QUEUE_STATUS_GAP_PX
+    badge_font: int = QUEUE_BADGE_FONT_PX
+    badge_w: int = QUEUE_BADGE_W_PX
+    badge_h: int = QUEUE_BADGE_H_PX
+    badge_gap: int = QUEUE_BADGE_GAP_PX
+    badge_radius: int = QUEUE_BADGE_RADIUS_PX
+    menu_w: int = QUEUE_MENU_W_PX
+    menu_icon: int = QUEUE_MENU_ICON_PX
+    props_share: float = QUEUE_PROPS_SHARE
+    props_min: int = QUEUE_PROPS_MIN_PX
+    props_max: int = QUEUE_PROPS_MAX_PX
+    path_icon: int = QUEUE_PATH_ICON_PX
+    path_gap: int = QUEUE_PATH_GAP_PX
+    path_min: int = QUEUE_PATH_MIN_PX
+    title_min: int = QUEUE_TITLE_MIN_PX
+
+    @property
+    def fixed_w(self) -> int:
+        """Everything the flexible columns can never have, gaps included: the middle is `width - fixed_w`.
+
+        inset + thumb + gap + [gap] + status + status_gap + badge + badge_gap + menu + inset - stated as one number so
+        a reader can check any width by hand (`480 - 212 = 268` of middle) and the thresholds read as arithmetic.
+        """
+        return (self.inset + self.thumb_w + 2 * self.gap + self.status_w + self.status_gap
+                + self.badge_w + self.badge_gap + self.menu_w + self.inset)
+
+    @classmethod
+    def resolve(cls) -> "QueueRowMetrics":
+        """The live metrics: design px through `scaled_px`, the status column measured in the mono face."""
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+        def scaled(value: int) -> int:
+            try:
+                return max(1, int(scaled_px(value)))
+            except Exception:  # pragma: no cover - a scale manager that is not up yet
+                return max(1, int(value))
+
+        status_w = max(scaled(QUEUE_STATUS_W_PX), _advance("999.9fps", QUEUE_STATUS_FONT_PX) + 2)
+        badge_w = max(scaled(QUEUE_BADGE_W_PX),
+                      _advance("100%", QUEUE_BADGE_FONT_PX) + 2 * scaled(QUEUE_BADGE_PAD_PX))
+        return cls(
+            height=scaled(QUEUE_ROW_HEIGHT_PX),
+            inset=scaled(QUEUE_ROW_INSET_PX),
+            gap=scaled(QUEUE_COLUMN_GAP_PX),
+            thumb_w=scaled(QUEUE_THUMB_W_PX),
+            thumb_h=scaled(QUEUE_THUMB_H_PX),
+            thumb_radius=scaled(QUEUE_THUMB_RADIUS_PX),
+            thumb_icon=scaled(QUEUE_THUMB_ICON_PX),
+            title_font=QUEUE_TITLE_FONT_PX,
+            meta_font=QUEUE_META_FONT_PX,
+            status_font=QUEUE_STATUS_FONT_PX,
+            status_w=status_w,
+            status_gap=scaled(QUEUE_STATUS_GAP_PX),
+            badge_font=QUEUE_BADGE_FONT_PX,
+            badge_w=badge_w,
+            badge_h=scaled(QUEUE_BADGE_H_PX),
+            badge_gap=scaled(QUEUE_BADGE_GAP_PX),
+            badge_radius=scaled(QUEUE_BADGE_RADIUS_PX),
+            menu_w=scaled(QUEUE_MENU_W_PX),
+            menu_icon=scaled(QUEUE_MENU_ICON_PX),
+            props_min=scaled(QUEUE_PROPS_MIN_PX),
+            props_max=scaled(QUEUE_PROPS_MAX_PX),
+            path_icon=scaled(QUEUE_PATH_ICON_PX),
+            path_gap=scaled(QUEUE_PATH_GAP_PX),
+            path_min=scaled(QUEUE_PATH_MIN_PX),
+            title_min=scaled(QUEUE_TITLE_MIN_PX),
+        )
+
+
+def _advance(text: str, font_px: int) -> int:
+    """How wide `text` is in the mono face a row's numbers are painted in (0 when no font can be resolved)."""
+    try:
+        from PySide6.QtGui import QFontMetrics
+        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+
+        from .toolkit_boot import MONO_ROLE
+
+        return int(QFontMetrics(ui_font(pixel_size=font_px, family=MONO_ROLE)).horizontalAdvance(text))
+    except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
+        return 0
+
+
+@dataclass(frozen=True)
+class QueueRowColumns:
+    """Where one row's parts sit, and whether the properties column and its path line are drawn at all.
+
+    An EMPTY `QRectF` means "not drawn": the row's region still exists (the layout is one list of regions) but has no
+    area, so it paints nothing. `properties` is the pipeline line, `source` the path line - the path survives one step
+    longer than the properties line, because it says WHERE the job reads from and the properties line only repeats the
+    plan the card already shows above it.
+    """
+
+    thumb: QRectF
+    title: QRectF
+    props: QRectF
+    path_icon: QRectF
+    path: QRectF
+    status: QRectF
+    badge: QRectF
+    menu: QRectF
+    properties: bool
+    source: bool
+
+    def rect(self, region_id: str) -> QRectF:
+        return {
+            QUEUE_REGION_THUMB: self.thumb,
+            QUEUE_REGION_TITLE: self.title,
+            QUEUE_REGION_PROPS: self.props,
+            QUEUE_REGION_PATH_ICON: self.path_icon,
+            QUEUE_REGION_PATH: self.path,
+            QUEUE_REGION_STATUS: self.status,
+            QUEUE_REGION_BADGE: self.badge,
+            QUEUE_REGION_MENU: self.menu,
+        }[region_id]
+
+
+def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics) -> QueueRowColumns:
+    """The row's column geometry at `width` x `height`, narrow case first.
+
+    The order of the decisions is the design: the fixed parts are placed first (thumbnail, then the right block
+    status/badge/menu, which never shrink), the middle is whatever is left, and the properties column is granted a
+    fixed share of that middle only while the title keeps `title_min` beside it; below that it is dropped, and the
+    title takes the whole middle. The path line inside the column needs less, so it is kept down to `path_min`.
+
+    At 1.0 (metrics resolved from the shipped font: 212 px of fixed parts, both gaps included) the ROW's thresholds are:
+
+    * ``>= 408 px``  - title + properties line + path line;
+    * ``372..407 px`` - title + path line (the properties line is dropped);
+    * ``< 372 px``   - title only, beside the fixed thumbnail, status, badge and "...".
+
+    The shipped card's row is 428 px wide with its scrollbar reserved and 444 without it, so the normal case is the
+    widest one; 400 px is the first width that loses the properties line and 340 px the first that loses the path.
+    """
+    width = max(0, int(width))
+    height = max(0, int(height))
+    empty = QRectF()
+    if width <= 0 or height <= 0:
+        return QueueRowColumns(empty, empty, empty, empty, empty, empty, empty, empty, False, False)
+
+    inset, gap = metrics.inset, metrics.gap
+    thumb_y = max(0, (height - metrics.thumb_h) // 2)
+    thumb = QRectF(inset, thumb_y, min(metrics.thumb_w, width), min(metrics.thumb_h, height))
+
+    right = (metrics.status_w + metrics.status_gap + metrics.badge_w + metrics.badge_gap + metrics.menu_w)
+    right_x = max(0, width - inset - right)
+    status = QRectF(right_x, 0, metrics.status_w, height)
+    badge = QRectF(right_x + metrics.status_w + metrics.status_gap,
+                   max(0, (height - metrics.badge_h) // 2), metrics.badge_w, metrics.badge_h)
+    menu_x = right_x + metrics.status_w + metrics.status_gap + metrics.badge_w + metrics.badge_gap
+    menu = QRectF(menu_x, 0, metrics.menu_w, height)
+
+    left = inset + metrics.thumb_w + gap
+    middle = max(0, right_x - gap - left)
+    title = QRectF(left, 0, middle, height)
+    props = empty
+    path_icon = empty
+    path = empty
+    properties = False
+    source = False
+
+    # The properties column needs a readable title beside it AND, inside itself, a path line it can paint.
+    if middle - gap - metrics.title_min >= metrics.path_min:
+        room = min(metrics.props_max, middle - gap - metrics.title_min)
+        column_w = max(metrics.path_min, min(room, int(round(metrics.props_share * middle))))
+        title = QRectF(left, 0, max(0, middle - gap - column_w), height)
+        column_x = left + title.width() + gap
+        half = height / 2.0
+        props = QRectF(column_x, 0, column_w, half)
+        properties = column_w >= metrics.props_min
+        if not properties:
+            props = empty
+        path_icon = QRectF(column_x, half, metrics.path_icon, half)
+        path = QRectF(column_x + metrics.path_icon + metrics.path_gap, half,
+                      max(0, column_w - metrics.path_icon - metrics.path_gap), half)
+        source = True
+
+    return QueueRowColumns(thumb=thumb, title=title, props=props, path_icon=path_icon, path=path,
+                           status=status, badge=badge, menu=menu, properties=properties, source=source)
+
+
+# =====================================================================================================================
+# the row's text: every string a row paints, derived from the job (and its state) - no widget, no queue
+# =====================================================================================================================
+
+
+@dataclass(frozen=True)
+class QueueRowText:
+    """What one row says. Immutable on purpose: a refresh compares two of these and restates only what moved."""
+
+    title: str = ""
+    meta: str = ""
+    props: str = ""
+    path: str = ""
+    status_top: str = ""
+    status_bottom: str = ""
+    percent: str = ""
+    tooltip: str = ""
+    selected: bool = False
+    key: str = ""
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _number(value: Any) -> str:
+    """`24`, `23.976` - a rate as short as it is, never `24.000` and never `24.0` twice."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return ""
+    text = f"{number:.3f}".rstrip("0").rstrip(".")
+    return text if text not in ("", "-") else ""
+
+
+def _rate(value: Any) -> str:
+    """A frames-per-second readout for the row: one decimal, two integer digits at most (the column's budget)."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return ""
+    if number <= 0:
+        return ""
+    return f"{min(number, 99.9):.1f}fps"
+
+
+def _estimate(seconds: float) -> str:
+    """An ETA as short as the unit allows, capped at two digits of hours (`12h34m`) - the status column's budget."""
+    seconds = max(1.0, float(seconds))
+    if seconds < 60:
+        return f"{int(round(seconds))}s"
+    minutes, rest = divmod(int(round(seconds)), 60)
+    if minutes < 60:
+        return f"{minutes}m{rest}s" if rest else f"{minutes}m"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h{minutes:02d}m"
+
+
+def queue_row_title(job: Any, untitled: str = QUEUE_UNTITLED) -> str:
+    """The job's name without its folder and extension - "Untitled" when the job carries no name at all."""
+    path = str(getattr(job, "inputFile", "") or "")
+    stem = os.path.splitext(os.path.basename(path.replace("\\", "/")))[0].strip()
+    return stem or untitled
+
+
+def queue_row_meta(job: Any) -> str:
+    """`1944 × 2160px, 60 FPS` - only the parts the job actually states (a placeholder job states few)."""
+    width = _as_int(getattr(job, "videoWidth", 0))
+    height = _as_int(getattr(job, "videoHeight", 0))
+    rate = _number(getattr(job, "videoFps", 0))
+    parts = []
+    if width > 0 and height > 0:
+        parts.append(f"{width} × {height}px")
+    if rate:
+        parts.append(f"{rate} FPS")
+    return ", ".join(parts)
+
+
+def queue_row_properties(job: Any, translate: Callable[[str], str] | None = None) -> str:
+    """The pipeline the job will run plus its output container - `Upscale 2x, Interpolate 2x, MKV`.
+
+    Every word is a catalogue key the ribbon already uses (`Upscale`, `Interpolate`, ...), so the row cannot invent a
+    vocabulary of its own; the container is the outcome file's own suffix, uppercased, and is simply absent when the
+    job's output path has none.
+    """
+    tr = translate or (lambda text: text)
+    words: list[str] = []
+    if getattr(job, "decompressModelFile", None):
+        words.append(tr("Decompress"))
+    if getattr(job, "denoiseModelFile", None):
+        words.append(tr("Denoise"))
+    if getattr(job, "deblurModelFile", None):
+        words.append(tr("Deblur"))
+    times = max(1, _as_int(getattr(job, "interpolateTimes", 1)) or 1)
+    if getattr(job, "interpolateModelFile", None):
+        words.append(f"{tr('Interpolate')} {times}x")
+    scale = max(1, _as_int(getattr(job, "modelScale", 1)) or 1)
+    if getattr(job, "upscaleModelFile", None):
+        words.append(f"{tr('Upscale')} {scale}x")
+    suffix = os.path.splitext(str(getattr(job, "outputPath", "") or ""))[1].lstrip(".").upper()
+    if suffix:
+        words.append(suffix)
+    return ", ".join(words)
+
+
+def queue_row_status(job: Any, state: Any) -> tuple[str, str]:
+    """`(estimate, rate)` for the status column - the two numbers a render actually states.
+
+    Pending says `—` (nothing to estimate yet), a finished row states how long it took, and a running row states the
+    estimate over the rate. Both numbers come from the job's own state and frame count; below a second of elapsed time
+    (or before any progress) the estimate is noise, so the row states the elapsed time instead of a fabricated ETA.
+    """
+    if state is None or getattr(state, "status", "pending") == "pending":
+        return ("\u2014", "")
+    elapsed = float(state.elapsed()) if hasattr(state, "elapsed") else 0.0
+    status = getattr(state, "status", "pending")
+    if status in ("done", "failed"):
+        return (short_duration(elapsed), "")
+    progress = float(getattr(state, "progress", 0.0) or 0.0)
+    frames = _as_int(getattr(job, "videoFrameCount", 0)) * max(1, _as_int(getattr(job, "interpolateTimes", 1)) or 1)
+    if progress <= 0.0 or elapsed < 1.0:
+        return (short_duration(elapsed), _rate(frames / elapsed) if elapsed > 0 and frames else "")
+    return (_estimate(elapsed * (1.0 - progress) / max(progress, 1e-6)), _rate(progress * frames / elapsed))
+
+
+def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Callable[[str], str] | None = None,
+                   selected: bool = False, tooltip: str | None = None) -> QueueRowText:
+    """One row's whole text, from the job and its own state.
+
+    `tooltip` is the caller's state line when it has one (the card reads the tab's ONE tooltip provider); omitted, the
+    row spells the state out itself, which is what a card built without the glue has.
+    """
+    path = str(getattr(job, "inputFile", "") or "")
+    state = getattr(job, "state", None)
+    top, bottom = queue_row_status(job, state)
+    percent = ""
+    if state is not None and getattr(state, "status", "pending") != "pending":
+        percent = f"{percentage(state)}%"
+    return QueueRowText(
+        title=queue_row_title(job, untitled),
+        meta=queue_row_meta(job),
+        props=queue_row_properties(job, translate),
+        path=path,
+        status_top=top,
+        status_bottom=bottom,
+        percent=percent,
+        tooltip=state_text(state) if tooltip is None else str(tooltip),
+        selected=bool(selected),
+        key=path,
+    )
+
+
+# =====================================================================================================================
+# the painter pair: the tab's rows (unchanged) and the handle on the model both views share
+# =====================================================================================================================
+
+
+@dataclass(frozen=True)
+class QueueRowSource:
+    """The glue's one handle on the queue: the model the painter paints, handed to the card as well.
+
+    The card used to be a second `TextListWidget` fed by the SAME painter factory. Rows are toolkit Buttons now, so
+    the card needs the model itself rather than a paint function - and re-reading the tab's painted text would be a
+    second source of truth. `QueueRowPainter.source` carries exactly the queue the painter draws from, so
+    `installQueueRows` (which already builds one painter and gives it to both views) wires both without a second
+    entry point.
+    """
+
+    queue: Any
+
+    def jobs(self) -> list[Any]:
+        queue = self.queue
+        if queue is None:
+            return []
+        try:
+            return list(queue.getQueue())
+        except Exception:  # pragma: no cover - a model double without the accessor
+            return []
+
+    def selected(self) -> set[int]:
+        queue = self.queue
+        if queue is None:
+            return set()
+        try:
+            return {int(row) for row in queue.selectedRows()}
+        except Exception:  # pragma: no cover
+            return set()
+
+    def list_widget(self):
+        return getattr(self.queue, "qlistwidget", None)
+
+    def select(self, row: int) -> None:
+        """Select `row` in the MODEL's own list, which is what every context-menu action reads."""
+        widget = self.list_widget()
+        if widget is None:
+            return
+        try:
+            widget.setCurrentRow(int(row))
+        except Exception:  # pragma: no cover - a list double without selection
+            pass
+
+    def open_menu(self, row: int, anchor: QWidget) -> None:
+        """Ask the tab's list for its context menu AT this row: one menu implementation, not a second one.
+
+        The card does not know the queue menu (that is `ProcessTab.installQueueMenu`'s); it selects the row and emits
+        the list's own `customContextMenuRequested` at the point the list would have reported, so the existing handler
+        builds the existing menu at the same screen position - and every entry applies to the row the card picked.
+        """
+        self.select(row)
+        widget = self.list_widget()
+        if widget is None:
+            return
+        try:
+            point = widget.mapFromGlobal(anchor.mapToGlobal(anchor.rect().center()))
+            widget.customContextMenuRequested.emit(point)
+        except Exception:  # pragma: no cover - a list double without the signal
+            pass
+
+
+class QueueRowPainter:
+    """The tab's row painter (a `TextListWidget` callback) that also carries the model it paints.
+
+    Called exactly like the plain function it replaced - `paint(painter, index, rect, metrics, text, selected,
+    hovered)` - so the list's contract does not move; `source` is the extra the card binds to.
+    """
+
+    def __init__(self, queue: Any):
+        self.source = QueueRowSource(queue)
+
+    def __call__(self, painter, index: int, rect: QRectF, metrics, text: str, selected: bool,
+                 hovered: bool) -> None:
         from sli_ui_toolkit.theme import ThemeManager
 
         manager = ThemeManager.get_instance()
@@ -23,7 +557,7 @@ def queue_row_painter(queue):
                 colour = QColor()
             return colour if colour.isValid() else QColor(fallback)
 
-        jobs = queue.getQueue()
+        jobs = self.source.jobs()
         state = getattr(jobs[index], "state", None) if 0 <= index < len(jobs) else None
         text_colour = token("dialog.text", "#ffffff")
         painter.setPen(text_colour)
@@ -58,7 +592,14 @@ def queue_row_painter(queue):
                 accent = token("BrightText", "#ff0000")
             painter.fillRect(QRectF(track.x(), track.y(), track.width() * fraction, thickness), accent)
 
-    return paint
+
+def queue_row_painter(queue) -> QueueRowPainter:
+    """The tab's row painter, and (through `source`) the model handle the compact card binds to.
+
+    `TextListWidget` row painters stay QUIET widgets painting from the model on `update()`, which is why the tab keeps
+    this one: it is called from the render thread too, and a painter that only reads the model is safe there.
+    """
+    return QueueRowPainter(queue)
 
 
 def queue_tooltip(queue):
@@ -71,3 +612,567 @@ def queue_tooltip(queue):
         return state_text(getattr(jobs[int(index)], "state", None))
 
     return tip
+
+
+# =====================================================================================================================
+# the row widget: one Button, every painted part a region of it
+# =====================================================================================================================
+
+
+@dataclass(frozen=True)
+class QueueRowColors:
+    """The QColors a row paints with.
+
+    A `ButtonRow.color` is a QColor taken once (a `Text(color_token=...)` would follow the theme by itself, a row does
+    not), so the page resolves these from the palette and restates them when the theme or the scale moves.
+    """
+
+    label: QColor | None = None
+    muted: QColor | None = None
+    accent: QColor | None = None
+    selected: QColor | None = None
+    thumb_bg: QColor | None = None
+    badge_bg: QColor | None = None
+
+
+def _row(region_id: str, metrics: QueueRowMetrics) -> Callable[[QRectF], QRectF]:
+    """The `rect_fn` that puts `region_id` where `queue_row_columns()` says, for the row's CURRENT size."""
+
+    def rect_fn(rect: QRectF) -> QRectF:
+        return queue_row_columns(int(rect.width()), int(rect.height()), metrics).rect(region_id)
+
+    return rect_fn
+
+
+def _title_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
+    """The job's name - the row's identity, and the only column that takes whatever width is left."""
+    return [ButtonRow(text=text.title, size=metrics.title_font, elide=True,
+                      h_align=Qt.AlignmentFlag.AlignLeft, color=colors.label)]
+
+
+def _meta_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
+    """`1944 × 2160px, 60 FPS` under the name."""
+    if not text.meta:
+        return []
+    return [ButtonRow(text=text.meta, size=metrics.meta_font, elide=True,
+                      h_align=Qt.AlignmentFlag.AlignLeft, color=colors.muted)]
+
+
+def _props_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
+    """The pipeline line, over the path inside the properties column."""
+    if not text.props:
+        return []
+    return [ButtonRow(text=text.props, size=metrics.meta_font, elide=True,
+                      h_align=Qt.AlignmentFlag.AlignLeft, color=colors.muted)]
+
+
+def _path_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
+    """The source path, under the folder glyph - elided right, as the mockup draws it ("D:/vIDEOS/...")."""
+    if not text.path:
+        return []
+    return [ButtonRow(text=text.path, size=metrics.meta_font, elide=True,
+                      h_align=Qt.AlignmentFlag.AlignLeft, color=colors.muted)]
+
+
+def _status_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
+    """The estimate over the rate, right-aligned in the status column - two short rows, one narrow column."""
+    from .toolkit_boot import MONO_ROLE
+
+    rows = [ButtonRow(text=text.status_top, size=metrics.status_font, elide=False,
+                      h_align=Qt.AlignmentFlag.AlignRight, color=colors.label, family=MONO_ROLE)]
+    if text.status_bottom:
+        rows.append(ButtonRow(text=text.status_bottom, size=metrics.status_font, elide=False,
+                              h_align=Qt.AlignmentFlag.AlignRight, color=colors.muted, family=MONO_ROLE))
+    return rows
+
+
+def _badge_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
+    """The percentage pill's own text - empty (and unpainted) while the job has nothing to report."""
+    from .toolkit_boot import MONO_ROLE
+
+    if not text.percent:
+        return []
+    return [ButtonRow(text=text.percent, size=metrics.badge_font, elide=False,
+                      h_align=Qt.AlignmentFlag.AlignHCenter, color=colors.accent, family=MONO_ROLE)]
+
+
+class QueueRowButton(Button):
+    """ONE job as a toolkit `Button`: thumbnail, title block, properties column, status, badge, "...".
+
+    Why a Button and not a painted row (owner, 2026-12-02): the row is a control - it selects, it opens the queue's
+    menu, it hovers - and every part of it is a REGION of that one control, so the plate the pointer lights is the row
+    and not a list's painted band. The geometry is `queue_row_columns()`; this class only states what each region
+    paints, and re-states it when the text, the palette or the width moved.
+    """
+
+    def __init__(self, parent: QWidget, *, index: int, metrics: QueueRowMetrics, text: QueueRowText,
+                 colors: QueueRowColors, source: QueueRowSource | None):
+        # The regions are built from the ARGUMENTS (not from `self`): the base constructor already asks the rect
+        # functions for a rect, so nothing here may depend on state that only exists after it returns.
+        regions = [
+            ButtonRegion(id=QUEUE_REGION_THUMB, rect_fn=_row(QUEUE_REGION_THUMB, metrics),
+                         icon=QIcon(QUEUE_THUMB_ICON), icon_size_px=QUEUE_THUMB_ICON_PX,
+                         override_bg_color=colors.thumb_bg, corner_radii=(QUEUE_THUMB_RADIUS_PX,) * 4,
+                         clip_content=True),
+            ButtonRegion(id=QUEUE_REGION_TITLE, rect_fn=_row(QUEUE_REGION_TITLE, metrics),
+                         rows=_title_rows(text, metrics, colors) + _meta_rows(text, metrics, colors)),
+            ButtonRegion(id=QUEUE_REGION_PROPS, rect_fn=_row(QUEUE_REGION_PROPS, metrics),
+                         rows=_props_rows(text, metrics, colors)),
+            ButtonRegion(id=QUEUE_REGION_PATH_ICON, rect_fn=_row(QUEUE_REGION_PATH_ICON, metrics),
+                         icon=QIcon(QUEUE_FOLDER_ICON), icon_size_px=QUEUE_PATH_ICON_PX),
+            ButtonRegion(id=QUEUE_REGION_PATH, rect_fn=_row(QUEUE_REGION_PATH, metrics),
+                         rows=_path_rows(text, metrics, colors)),
+            ButtonRegion(id=QUEUE_REGION_STATUS, rect_fn=_row(QUEUE_REGION_STATUS, metrics),
+                         rows=_status_rows(text, metrics, colors)),
+            ButtonRegion(id=QUEUE_REGION_BADGE, rect_fn=_row(QUEUE_REGION_BADGE, metrics),
+                         rows=_badge_rows(text, metrics, colors),
+                         override_bg_color=colors.badge_bg if text.percent else None,
+                         corner_radii=(QUEUE_BADGE_RADIUS_PX,) * 4, clip_content=True),
+            ButtonRegion(id=QUEUE_REGION_MENU, rect_fn=_row(QUEUE_REGION_MENU, metrics),
+                         icon=QIcon(QUEUE_MENU_ICON), icon_size_px=QUEUE_MENU_ICON_PX),
+        ]
+        super().__init__(parent=parent, variant="ghost", size=(0, metrics.height), content_padding=0.0,
+                         content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         corner_radius=QUEUE_ROW_RADIUS_PX, regions=regions)
+        self._metrics = metrics
+        self._text = text
+        self._colors = colors
+        self._source = source
+        self._index = int(index)
+        #: Which of the two optional columns were painted last: a dropped column's rows are cleared, because Qt
+        #: answers a zero-width elide with an ellipsis - a stray glyph in a column the row does not show.
+        self._shown = (True, True)
+        # `Ignored` horizontally: a title is long and the row must take the width the card gives it, never vote on it
+        # (`test_general_settings_info` / `test_pipeline_pane_fit` both measure the column's minimum width).
+        self.setSizePolicy(QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed))
+        self.setMinimumWidth(0)
+        self.setFixedHeight(metrics.height)
+        self.regionClicked.connect(self._on_region)
+        self.setToolTip(text.tooltip)
+        self._restate(force=True)
+
+    # -- what the regions paint (module-level builders, so the pre-constructor build and a repaint agree) ---------
+
+    def _rows_for(self, region_id: str):
+        text, metrics, colors = self._text, self._metrics, self._colors
+        return {
+            QUEUE_REGION_TITLE: lambda: _title_rows(text, metrics, colors) + _meta_rows(text, metrics, colors),
+            QUEUE_REGION_PROPS: lambda: _props_rows(text, metrics, colors),
+            QUEUE_REGION_PATH: lambda: _path_rows(text, metrics, colors),
+            QUEUE_REGION_STATUS: lambda: _status_rows(text, metrics, colors),
+            QUEUE_REGION_BADGE: lambda: _badge_rows(text, metrics, colors),
+        }[region_id]()
+
+    # -- state ------------------------------------------------------------------------------------
+
+    def columns(self) -> QueueRowColumns:
+        """The live column geometry of this row (what a test reads instead of re-deriving it)."""
+        return queue_row_columns(self.width(), self.height(), self._metrics)
+
+    def row_text(self) -> QueueRowText:
+        """The text this row currently paints ("Untitled" and the state line included, unelided)."""
+        return self._text
+
+    def set_row_text(self, text: QueueRowText) -> None:
+        """Restate the row from a new `QueueRowText` - only the parts that moved are rebuilt."""
+        previous = self._text
+        if text == previous:
+            return
+        self._text = text
+        if (previous.title, previous.meta) != (text.title, text.meta):
+            self.update_region(QUEUE_REGION_TITLE, rows=self._rows_for(QUEUE_REGION_TITLE))
+        if previous.props != text.props:
+            self.update_region(QUEUE_REGION_PROPS, rows=self._rows_for(QUEUE_REGION_PROPS))
+        if previous.path != text.path:
+            self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH))
+        if (previous.status_top, previous.status_bottom) != (text.status_top, text.status_bottom):
+            self.update_region(QUEUE_REGION_STATUS, rows=self._rows_for(QUEUE_REGION_STATUS))
+        if previous.percent != text.percent:
+            self.update_region(QUEUE_REGION_BADGE, rows=self._rows_for(QUEUE_REGION_BADGE),
+                               override_bg_color=self._colors.badge_bg if text.percent else None)
+        if previous.selected != text.selected:
+            self.set_background_color(self._colors.selected if text.selected else None)
+        if previous.tooltip != text.tooltip:
+            self.setToolTip(text.tooltip)
+        self._restate()
+
+    def set_row_colors(self, colors: QueueRowColors) -> None:
+        """Re-resolve the palette: the rows carry QColors, so a theme switch has to restate them."""
+        self._colors = colors
+        self.update_region(QUEUE_REGION_TITLE, rows=self._rows_for(QUEUE_REGION_TITLE))
+        self.update_region(QUEUE_REGION_PROPS, rows=self._rows_for(QUEUE_REGION_PROPS))
+        self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH))
+        self.update_region(QUEUE_REGION_STATUS, rows=self._rows_for(QUEUE_REGION_STATUS))
+        self.update_region(QUEUE_REGION_BADGE, rows=self._rows_for(QUEUE_REGION_BADGE),
+                           override_bg_color=colors.badge_bg if self._text.percent else None)
+        self.update_region(QUEUE_REGION_THUMB, override_bg_color=colors.thumb_bg)
+        self.set_background_color(colors.selected if self._text.selected else None)
+
+    def set_metrics(self, metrics: QueueRowMetrics) -> None:
+        """A scale change: the row's height moves, and every column with it."""
+        self._metrics = metrics
+        self.setFixedHeight(metrics.height)
+        self.set_row_colors(self._colors)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._restate()
+
+    def _restate(self, force: bool = False) -> None:
+        """Re-state what the CURRENT width decides: a dropped column must not paint into its empty rect."""
+        try:
+            columns = self.columns()
+        except Exception:  # pragma: no cover - a row before its first layout
+            return
+        shown = (columns.properties, columns.source)
+        if shown != self._shown or force:
+            self._shown = shown
+            self.update_region(QUEUE_REGION_PROPS, rows=self._rows_for(QUEUE_REGION_PROPS) if shown[0] else [])
+            self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH) if shown[1] else [])
+
+    def _on_region(self, region_id: str) -> None:
+        """A press on a region: the row's job is selection, except "..." which asks for the queue's menu."""
+        if self._source is None:
+            return
+        if region_id == QUEUE_REGION_MENU:
+            self._source.open_menu(self._index, self)
+        else:
+            self._source.select(self._index)
+
+class QueueRowsView(SurfaceScrollArea):
+    """The compact card's body: every queued job as a `QueueRowButton`, scrolling inside a fixed-height box.
+
+    Three things are worth stating because they are what the card must not lose:
+
+    * **the model is the owner.** Rows are built from `QueueRowSource.jobs()` and refreshed from it; nothing is parsed
+      back out of a painted line, and no row stores a status of its own.
+    * **selection goes through the model.** A press selects the row in `RenderQueue`'s own list, so `selectedRows()` -
+      what the context menu's Properties/Pause/Cancel/Remove read - answers for a click on the card too.
+    * **the render thread never writes a widget.** `refresh()` may arrive from the render pass (`refreshQueueRows`);
+      off the GUI thread it only posts `refresh_requested`, and the queued slot does the restating.
+    """
+
+    refresh_requested = Signal()
+
+    def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None):
+        super().__init__(parent, surface_token="dialog.background", reserve_scrollbar_space=True,
+                         scrollbar_width=QUEUE_SCROLLBAR_W_PX, widget_resizable=True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._metrics = metrics or QueueRowMetrics.resolve()
+        self._colors = QueueRowColors()
+        self._source: QueueRowSource | None = None
+        self._jobs: list[Any] = []
+        self._keys: list[str] = []
+        self._language: str | None = None
+        self._rows: list[QueueRowButton] = []
+        self._body = QWidget()
+        self._layout = QVBoxLayout(self._body)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
+        self._layout.addStretch(1)
+        self.setWidget(self._body)
+        self.refresh_requested.connect(self._apply)
+        self.setSizePolicy(QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed))
+
+    # -- wiring ------------------------------------------------------------------------------------
+
+    def set_row_painter(self, painter) -> None:
+        """The glue's ONE painter (built for the tab's list) is this card's handle on the model as well.
+
+        `ProcessTab.installQueueRows` builds one painter and hands it to both views of the queue. The tab still calls
+        it to paint its rows; the card does not paint with it - its rows are toolkit Buttons - but the painter carries
+        the queue it draws from (`QueueRowPainter.source`), and binding to that handle is what makes the card a view
+        of the SAME model instead of a second reader of the tab's painted text.
+        """
+        self._row_painter = painter
+        source = getattr(painter, "source", None)
+        if source is not None:
+            self.attach(source)
+
+    def row_painter(self):
+        """The painter object the glue handed over (one factory call feeds both views)."""
+        return getattr(self, "_row_painter", None)
+
+    def set_row_tooltip_provider(self, provider) -> None:
+        """The tab's tooltip provider - one provider for both views, like the painter."""
+        self._tooltip_provider = provider
+        self._apply()
+
+    def row_tooltip(self, index: int) -> str:
+        """The state line the tab's provider states for `index` (empty when the glue did not hand one over)."""
+        provider = getattr(self, "_tooltip_provider", None)
+        if provider is None:
+            return ""
+        try:
+            return provider(int(index))
+        except Exception:  # pragma: no cover - a provider double
+            return ""
+
+    def attach(self, source: QueueRowSource | None, *, selected_handler: bool = True) -> None:
+        """Bind (or unbind) the model: the SAME `QueueRowSource` the tab's painter carries."""
+        if source is self._source:
+            return
+        self._source = source
+        widget = source.list_widget() if source is not None else None
+        if selected_handler and widget is not None:
+            signal = getattr(widget, "currentRowChanged", None)
+            if signal is not None:
+                try:
+                    signal.connect(self._on_model_selection)
+                except Exception:  # pragma: no cover - a list double without the signal
+                    pass
+        self.set_names([str(getattr(job, "inputFile", "") or "") for job in (source.jobs() if source else [])])
+
+    def set_colors(self, colors: QueueRowColors) -> None:
+        self._colors = colors
+        for row in self._rows:
+            row.set_row_colors(colors)
+
+    def set_metrics(self, metrics: QueueRowMetrics) -> None:
+        self._metrics = metrics
+        for row in self._rows:
+            row.set_metrics(metrics)
+        self._body.setMinimumHeight(self.content_height())
+
+    def set_language(self, language: str | None) -> None:
+        self._language = language
+        self._apply(force=True)
+
+    # -- the model ---------------------------------------------------------------------------------
+
+    def set_names(self, names) -> None:
+        """The glue's one content writer: the model's names, in order.
+
+        The names are what the caller has (they are the tab's rows too); the JOBS come from the attached model, so a
+        row's resolution, properties and status are the queue's own fields and not a re-parse of a painted line. With
+        no model attached (a card built alone) the names are all there is, and a row states its title and path.
+        """
+        names = [str(name) for name in (names or ())]
+        in_gui = self._on_gui_thread()
+        if not in_gui:
+            self.refresh_requested.emit()
+            return
+        if names == list(self._keys):
+            self._apply()
+            return
+        jobs = self._source.jobs() if self._source is not None else []
+        if [str(getattr(job, "inputFile", "") or "") for job in jobs] != names:
+            jobs = [SimpleNamespace(inputFile=name) for name in names]
+        self._set_jobs(jobs)
+
+    def refresh(self) -> None:
+        """Repaint the card's rows from the model - GUI thread applies now, anything else posts."""
+        if not self._on_gui_thread():
+            self.refresh_requested.emit()
+            return
+        if self._source is not None:
+            jobs = self._source.jobs()
+            if [str(getattr(job, "inputFile", "") or "") for job in jobs] != list(self._keys):
+                self._set_jobs(jobs)
+                return
+            self._jobs = jobs
+        self._apply()
+
+    def count(self) -> int:
+        return len(self._rows)
+
+    def row_widget(self, index: int) -> QueueRowButton | None:
+        return self._rows[index] if 0 <= index < len(self._rows) else None
+
+    def row_height(self) -> int:
+        return int(self._metrics.height)
+
+    def content_height(self) -> int:
+        return len(self._rows) * self.row_height()
+
+    def visible_rows(self) -> int:
+        """How many whole rows the card's box holds - FOUR unless the card is laid out smaller."""
+        height = self.viewport().height()
+        return max(0, height // self.row_height()) if height > 0 else 0
+
+    def scroll_maximum(self) -> int:
+        return int(self.verticalScrollBar().maximum())
+
+    def selected_rows(self) -> set[int]:
+        return self._source.selected() if self._source is not None else set()
+
+    # -- internals ---------------------------------------------------------------------------------
+
+    def _set_jobs(self, jobs: list[Any]) -> None:
+        self._jobs = list(jobs)
+        self._keys = [str(getattr(job, "inputFile", "") or "") for job in self._jobs]
+        while self._rows:
+            row = self._rows.pop()
+            self._layout.removeWidget(row)
+            row.setParent(None)
+            row.deleteLater()
+        for index in range(len(self._jobs)):
+            row = QueueRowButton(self._body, index=index, metrics=self._metrics,
+                                 text=self._row_text(index, self._jobs[index], index in self.selected_rows()),
+                                 colors=self._colors, source=self._source)
+            self._layout.insertWidget(index, row)
+            self._rows.append(row)
+        self._body.setMinimumHeight(self.content_height())
+        self._apply()
+
+    def _apply(self, force: bool = False) -> None:
+        if not self._on_gui_thread():
+            self.refresh_requested.emit()
+            return
+        if self._source is not None and not self._jobs:
+            self._jobs = self._source.jobs()
+        selected = self.selected_rows()
+        for index, row in enumerate(self._rows):
+            job = self._jobs[index] if index < len(self._jobs) else SimpleNamespace(inputFile=self._keys[index])
+            row.set_row_text(self._row_text(index, job, index in selected))
+        if force:
+            for row in self._rows:
+                row.set_row_colors(self._colors)
+
+    def _on_model_selection(self, _row: int = -1) -> None:
+        """The model's own list moved its cursor: restate the card's plates (cheap - only `selected` differs)."""
+        if not self._on_gui_thread():
+            self.refresh_requested.emit()
+            return
+        self._apply()
+
+    def _on_gui_thread(self) -> bool:
+        try:
+            return QThread.currentThread() is self.thread()
+        except Exception:  # pragma: no cover - a widget whose C++ object is gone
+            return False
+
+    def _row_text(self, index: int, job: Any, selected: bool) -> QueueRowText:
+        """One row's text with the tab's own tooltip line - one provider, so the two views cannot disagree."""
+        provider = getattr(self, "_tooltip_provider", None)
+        tooltip = None
+        if provider is not None:
+            try:
+                tooltip = provider(int(index))
+            except Exception:  # pragma: no cover - a provider double
+                tooltip = None
+        return queue_row_text(job, untitled=self._translate(QUEUE_UNTITLED), translate=self._translate,
+                              selected=selected, tooltip=tooltip)
+
+    def _untitled(self) -> str:
+        return self._translate(QUEUE_UNTITLED)
+
+    def _translate(self, key: str) -> str:
+        from . import i18n
+
+        return i18n.translate(key, self._language)
+
+
+class QueueHeaderStrip(QWidget):
+    """The card's column captions, on the SAME columns as the rows, with the card's one action at the band's right.
+
+    The three names are what the owner's mockup heads the table with (Exports / Properties / Status). They are placed
+    by `queue_row_columns()` at the band's own width - the band spans the card and the rows span the card, so a caption
+    cannot drift off its column. The action widget (the page's "all" button) is a CHILD of the band: it is positioned
+    at the right edge, which is also why no caption is right-aligned past the badge column.
+    """
+
+    def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None):
+        super().__init__(parent)
+        self._metrics = metrics or QueueRowMetrics.resolve()
+        self._captions: dict[str, Any] = {}
+        self._language: str | None = None
+        self._action: QWidget | None = None
+        self._captions_visible = False
+        from .typography import CAPTION_PT, apply
+        from sli_ui_toolkit.widgets import Text
+
+        for key in (QUEUE_CAPTION_EXPORTS, QUEUE_CAPTION_PROPERTIES, QUEUE_CAPTION_STATUS):
+            label = Text(parent=self, color_token="label.text.muted")
+            apply(label, CAPTION_PT)
+            label.setVisible(False)
+            self._captions[key] = label
+        self.setSizePolicy(QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed))
+        self.set_captions_visible(False)
+        self.setFixedHeight(self.heightHint())
+        self._place()
+
+    def set_action(self, action: QWidget | None) -> None:
+        """Hand the band its action (the page's "all" button): it is placed at the right edge, above the menu column."""
+        self._action = action
+        if action is not None:
+            action.setParent(self)
+            action.show()
+        self.setFixedHeight(self.heightHint())
+        self._place()
+
+    def set_metrics(self, metrics: QueueRowMetrics) -> None:
+        self._metrics = metrics
+        self.updateGeometry()
+        self.setFixedHeight(self.heightHint())
+        self._place()
+
+    def set_language(self, language: str | None) -> None:
+        self._language = language
+        for key, label in self._captions.items():
+            label.setText(self._translate(key))
+
+    def set_captions_visible(self, visible: bool) -> None:
+        for label in self._captions.values():
+            label.setVisible(bool(visible))
+        self._captions_visible = bool(visible)
+        self._place()
+
+    def captions_visible(self) -> bool:
+        """Whether the band states the three column names (it does not while the queue is empty)."""
+        return bool(getattr(self, "_captions_visible", False))
+
+    def caption_labels(self) -> dict[str, Any]:
+        """The three caption widgets by catalogue key - what a test reads instead of poking at children."""
+        return dict(self._captions)
+
+    def heightHint(self) -> int:
+        """The band's height: the captions' line, or the action's own height when that is taller."""
+        line = 0
+        label = self._captions[QUEUE_CAPTION_EXPORTS]
+        try:
+            line = label.fontMetrics().lineSpacing() + 2 * self._metrics.inset
+        except Exception:  # pragma: no cover
+            line = self._metrics.height
+        action = 0
+        if self._action is not None:
+            # The action's own height, not its hint: the pin is built with the shared control height, and a hint is
+            # allowed to be taller than the button the layout will actually get.
+            action = max(self._action.height(), self._action.minimumHeight())
+        return max(line, action, self._metrics.inset * 2)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._place()
+
+    def _place(self) -> None:
+        height = max(1, self.height())
+        columns = queue_row_columns(self.width(), height, self._metrics)
+        exported = self._captions[QUEUE_CAPTION_EXPORTS]
+        self._place_label(exported, columns.title)
+        self._place_label(self._captions[QUEUE_CAPTION_PROPERTIES], columns.props)
+        status = columns.status
+        badge_right = columns.badge.right() if not columns.badge.isEmpty() else status.right()
+        self._place_label(self._captions[QUEUE_CAPTION_STATUS],
+                          QRectF(status.x(), 0, max(0.0, badge_right - status.x()), height))
+        if self._action is not None:
+            width = self._action.width() or self._action.sizeHint().width()
+            width = max(width, self._action.sizeHint().width())
+            self._action.setFixedWidth(width)
+            band = columns.menu
+            x = max(int(band.right()) - width, 0) if not band.isEmpty() else max(self.width() - width, 0)
+            self._action.move(x, max(0, (height - self._action.height()) // 2))
+
+    def _place_label(self, label, rect: QRectF) -> None:
+        if rect.isEmpty() or not self._captions_visible:
+            label.setGeometry(0, 0, 0, 0)
+            return
+        label.setGeometry(QRect(int(rect.x()), 0, max(0, int(rect.width())), self.height()))
+
+    def _translate(self, key: str) -> str:
+        from . import i18n
+
+        return i18n.translate(key, self._language)
