@@ -48,7 +48,10 @@ KNOWN_GENERATED_NAMES: dict[str, int] = {
     "proc_page.py": 18,
     "render_queue_tab.py": 3,
     "settings_page.py": 4,
-    "tab_2.py": 19,
+    # 19 -> 17 (2026-12-02): the Output Settings page's "Output folder directory" row is removed on the owner's
+    # order; `encoderLabel_3`, `output_folder_location`, `outputFileLocationContianer` and `horizontalLayout_19` go
+    # with it. Deliberate lowering measured on the source, nothing replaced the names.
+    "tab_2.py": 17,
     "tab_3.py": 15,
     "tab_4.py": 9,
     "tab_5.py": 2,
@@ -65,7 +68,8 @@ KNOWN_BARE_WRAPPERS: dict[str, int] = {
     "proc_page.py": 3,
     "render_queue_tab.py": 1,
     "settings_page.py": 1,
-    "tab_2.py": 6,
+    # 6 -> 5 (2026-12-02): `outputFileLocationContianer` was the wrapper of the removed folder row.
+    "tab_2.py": 5,
     "tab_3.py": 1,
     "tab_4.py": 4,
     "tab_6.py": 8,
@@ -79,7 +83,8 @@ KNOWN_SPACERS: dict[str, int] = {
     "general_settings.py": 8,
     "home_page.py": 1,
     "settings_page.py": 1,
-    "tab_2.py": 6,
+    # 6 -> 5 (2026-12-02): `horizontalSpacer_11` belonged to the removed folder row.
+    "tab_2.py": 5,
     "tab_3.py": 4,
     "tab_4.py": 3,
     "tab_6.py": 6,
