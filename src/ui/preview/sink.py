@@ -103,6 +103,15 @@ class PreviewSink(QObject):
         except Exception:
             return None
 
+    def accepts(self, source: str) -> bool:
+        """Whether the policy names `source` right now (the ONE gate a frame path asks).
+
+        `present` asks the same question when it paints; a producer that has non-paint work to do (side effects that
+        belong to a picture, like a playhead) asks this first instead of re-deriving the owner table.
+        """
+        active = self.active_source()
+        return active is not None and source == active
+
     def present(self, source: str, *, moment: float | None, generation: int = 0,
                 commit: Callable[[], None] | None = None) -> bool:
         """Hand one picture over; True when it was painted.
@@ -110,8 +119,7 @@ class PreviewSink(QObject):
         A picture from a source the policy did not name is REFUSED (and counted): that is the "sixth painter" guard -
         a producer cannot paint around the decision by existing.
         """
-        active = self.active_source()
-        if active is None or source != active:
+        if not self.accepts(source):
             self._dropped[source] = self._dropped.get(source, 0) + 1
             return False
         (commit or (lambda: self._commit(moment, None, generation)))()

@@ -2252,7 +2252,11 @@ class ProcessTab:
             image = feed.image()
         if image is None:
             return
-        if not owner_of(self).may_paint:
+        sink = getattr(self, "_sink", None)
+        if sink is not None:
+            if not sink.accepts(FEED):
+                return
+        elif not owner_of(self).may_paint:
             return
         holding = bool(getattr(self, "_preview_paused", True))
         pending = bool(getattr(self, "_display_seek_pending", False))
@@ -3877,7 +3881,11 @@ class ProcessTab:
         The raw ownership flag is the right read HERE and only here: this is a FRAME gate (does the picture that just
         arrived still have a painter), while every decision about the pane reads the owner's `QUEUE_FILE` kind.
         """
-        if not self._queue_owns_pane():
+        sink = getattr(self, "_sink", None)
+        if sink is not None:
+            if not sink.accepts(QUEUE_SOURCE):
+                return
+        elif not self._queue_owns_pane():
             return
         if frame is None:
             return
@@ -4658,20 +4666,30 @@ class ProcessTab:
         from PySide6.QtGui import QImage
 
         owner = owner_of(self)
+        source = TAIL if getattr(self, "_live_tail", None) is not None else FILE
         stats = getattr(self, "_pane_frame_stats", None)
         if stats is None:
             stats = self._pane_frame_stats = {"got": 0, "may": 0, "kind": 0, "painted": 0, "at": time.monotonic()}
         stats["got"] += 1
-        if owner.may_paint:
-            stats["may"] += 1
-            self._pane_frame_report(stats)
-            return
-        if owner.kind in (PreviewBackendKind.NONE, PreviewBackendKind.QUEUE_FILE):
-            stats["kind"] += 1
-            self._pane_frame_report(stats)
-            # `QUEUE_FILE`: the queue item's own decoder is the pane's one painter while its tab is current; a render
-            # frame arriving here is the second painter the owner's kind exists to rule out.
-            return
+        sink = getattr(self, "_sink", None)
+        if sink is not None:
+            # ONE gate: the sink's policy (the owner table, mapped). A frame the policy did not name is dropped here,
+            # before its side effects (the playhead, the pair) could run for a picture nobody shows.
+            if not sink.accepts(source):
+                stats["kind"] += 1
+                self._pane_frame_report(stats)
+                return
+        else:
+            if owner.may_paint:
+                stats["may"] += 1
+                self._pane_frame_report(stats)
+                return
+            if owner.kind in (PreviewBackendKind.NONE, PreviewBackendKind.QUEUE_FILE):
+                stats["kind"] += 1
+                self._pane_frame_report(stats)
+                # `QUEUE_FILE`: the queue item's own decoder is the pane's one painter while its tab is current; a render
+                # frame arriving here is the second painter the owner's kind exists to rule out.
+                return
         path_started = time.perf_counter()
         # The file's own clock, once: the writer's `make_zero` muxes a content-zero frame at the encoder's B-frame
         # delay, and the tail subtracts that origin from every name (measured 2026-11-25: 0.083 s, two frames).
@@ -4690,7 +4708,7 @@ class ProcessTab:
                 # No QImage, no `to_ndarray`/`tobytes`, no RGBA conversion - the short path of direction 2.
                 _pane_result_planes(
                     self, pane, frame.planes, frame.strides, frame.width, frame.height,
-                    source=(TAIL if getattr(self, "_live_tail", None) is not None else FILE),
+                    source=source,
                     index=getattr(frame, "index", None), pts=getattr(frame, "pts", None),
                     format=str(frame.format),
                     color_space=getattr(frame, "color_space", None),
@@ -4700,7 +4718,7 @@ class ProcessTab:
                 image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
                                QImage.Format.Format_RGB888).copy()
                 _pane_result(self, pane, getattr(frame, "pts", None), image,
-                                  source=(TAIL if getattr(self, "_live_tail", None) is not None else FILE),
+                                  source=source,
                                   index=getattr(frame, "index", None),
                                   gui_ms=(time.perf_counter() - path_started) * 1000.0)
             self._preview_playhead = float(getattr(frame, "pts", 0.0) or 0.0)
