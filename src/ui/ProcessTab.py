@@ -56,7 +56,8 @@ from .preview.source_register import ResultPicture, SourceRegister
 from .preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
-from .preview.engine import Cleared, FrameArrived, JobFinished, JobStarted, PauseToggled, Press, TabChanged
+from .preview.engine import (Cleared, FrameArrived, JobFinished, JobStarted, PauseToggled, Press, SerialMinted,
+                             Source, SourceOpened, TabChanged)
 from .preview.shadow import MismatchView, ShadowEngine, source_of
 from .preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL, PreviewSink
 from .preview.use_cases import job, present, seek, supply, transport
@@ -964,14 +965,21 @@ class ProcessTab:
             pass                      # a diagnostic beside the page must never change the page
 
     def _shadow_observe_frame(self, source: str) -> None:
-        """Observe ONE frame at each of the page's frame exits, including its refusals."""
+        """Observe ONE frame at each of the page's frame exits, including its refusals.
+
+        The seek answer is a fact of the display route only: it names every picture it publishes, and `None` there
+        means "a streamed frame". The decoder/tail/queue routes name no display generation, so they pass `None`.
+        """
         if getattr(self, "_shadow", None) is None:
             self._shadow_frame_admitted = False
             return
         admitted = bool(getattr(self, "_shadow_frame_admitted", False))
         self._shadow_frame_admitted = False
         view = self._shadow_view(admitted=admitted)
-        self._shadow_observe(FrameArrived(source=source_of(source), serial=int(view.serial or 0)), view)
+        named = source_of(source)
+        seek_answer = self._picture_seek_answer() if named is Source.FEED else None
+        self._shadow_observe(
+            FrameArrived(source=named, serial=int(view.serial or 0), seek_answer=seek_answer), view)
 
     def _owner(self):
         """The page-side name for the ONE owner read: a typed snapshot, then the pure policy.
@@ -2677,8 +2685,19 @@ class ProcessTab:
         self._supply_compare_source()
 
     def _next_result_generation(self) -> int:
-        """The ONE result token, minted where a job/file/seek actually changed. Logic: `job`."""
-        return job.next_result_generation(self)
+        """The ONE result token, minted where a job/file/seek actually changed. Logic: `job`.
+
+        Plan P3d: this is also the ONE place the page MINTS for the shadow - the engine cannot see a hand-over's
+        generation otherwise, and its frames would arrive one epoch ahead and be refused as strangers'. The mint is
+        announced, never compared, so it writes no line.
+        """
+        serial = job.next_result_generation(self)
+        if self._on_gui_thread():
+            # The shadow lives on the GUI thread (plan P3b: it was created there for exactly this reason). The job
+            # start mints from the render's WORKER thread - that number is announced by the hold that follows it on
+            # the GUI thread (`_hold_pane_at_the_start`), so nothing is lost and no second thread touches the state.
+            self._shadow_observe(SerialMinted(serial=int(serial)), MismatchView())
+        return serial
 
     def _sync_compare_source(self) -> None:
         """The pane's own moment -> the register -> `pane.set_source`. Logic: `preview.use_cases.present`."""
@@ -3044,7 +3063,6 @@ class ProcessTab:
         # Plan P3b: a job is a new epoch for the shadow too. A FRESH engine, so the previous job's serial and loan
         # cannot colour this job's lines. The page keeps deciding; the engine only watches and speaks.
         self._shadow = ShadowEngine()
-        self._shadow_seek_serial = int(getattr(self, "_result_generation", 0))
         display = getattr(self, "_display", None)
         process = getattr(self, "renderProcess", None)
         self._shadow_observe(
@@ -3053,6 +3071,9 @@ class ProcessTab:
                        rendering=process is not None and process.poll() is None),
             self._shadow_view(source=None),   # a start has not named a sink source yet: nothing to compare
         )
+        # Plan P3d: a FRESH engine numbers its own start at 1, while the page's generation is the job's (it was minted
+        # before this hold). The mint is what puts the engine's epoch on the page's number, before any frame of it.
+        self._shadow_observe(SerialMinted(serial=int(getattr(self, "_result_generation", 0))), MismatchView())
         self._sync_preview_transport()
         if display_fed:
             # Nothing is asked when the block is absent, the process is gone or the clip length is unknown - the
@@ -3189,6 +3210,9 @@ class ProcessTab:
             self._wire_preview_strip()
             self._live_tail = tail
             self._live_tail_wanted = False
+            # Plan P3d: the tail's first picture is a newly opened decoder's own frame - the one a held pane admits
+            # without an ask.
+            self._shadow_observe(SourceOpened(Source.TAIL), MismatchView())
             # Playback continues where the picture stands - but only where FRAMES EXIST. A seek past the produced edge is
             # answered on demand by the renderer's display channel (it decodes one frame), which does NOT write that
             # frame to the output; the file therefore holds nothing after the edge, and a tail asked to start there
@@ -3633,6 +3657,9 @@ class ProcessTab:
                 log(f"preview decoder: cannot open {path}")
                 return
             self._preview_decoder = decoder
+            # Plan P3d: this decoder publishes ITS OWN first picture (the seek/play below), and a held pane admits
+            # that one - the engine buys exactly one frame for the open (`why=paused` in the 2026-12-03 session).
+            self._shadow_observe(SourceOpened(Source.FILE), MismatchView())
             # The file this playback plays, kept because the queue tab may CLOSE it to take the pane and the hand-back
             # has to know what to re-open (`_queue_pane_released_playback`).
             self._preview_playback_path = str(path)
@@ -4074,6 +4101,8 @@ class ProcessTab:
             self._queue_compare_no_result_for = None
             # A queue item is a different file: its frames are a new result generation.
             self._next_result_generation()
+            # Plan P3d: the seek below publishes this decoder's own held picture; the engine admits that one open.
+            self._shadow_observe(SourceOpened(Source.QUEUE), MismatchView())
         decoder = self._queue_pane_decoder
         try:
             decoder.pause()
@@ -4455,13 +4484,12 @@ class ProcessTab:
         before = int(getattr(self, "_result_generation", 0))
         served = bool(seek.on_preview_seek(self, fraction))
         after = int(getattr(self, "_result_generation", before))
-        # A local mirror of the page's mint, incremented only when the page actually minted. It is an input to the
-        # shadow's event, never a second writer of the generation (CODE_PATTERNS §2).
-        mirrored = int(getattr(self, "_shadow_seek_serial", before))
-        if after > mirrored:
-            mirrored = after
-        self._shadow_seek_serial = mirrored
-        self._shadow_observe(Press(serial=mirrored, served=served),
+        # The press is made under the epoch it was made in; the page's mint inside the route has already been
+        # announced to the engine (`SerialMinted`, from `_next_result_generation`), so the engine's own press-mint
+        # cannot run ahead of the page's. `_seek_generation` is the generation the ask went out with - the fact a
+        # held pane's answer is judged by - and it is read AFTER the route, like the mint.
+        self._shadow_observe(Press(serial=before, served=served,
+                                   seek=getattr(self, "_seek_generation", None)),
                              self._shadow_view(minted=after != before))
         return served
 
