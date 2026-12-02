@@ -708,13 +708,9 @@ class VideoPreviewSurface(QRhiWidget):
         decision = (why, snap_moment, snap_generation, self._result_generation, self.shown_moment())
         if decision != getattr(self, "_source_decision", None):
             self._source_decision = decision
-            try:
-                from ..video import telemetry as _t
-
-                _t.event("source decision", why=why, moment=decision[4], pane_gen=int(self._result_generation),
-                         snap=snap_moment, snap_gen=snap_generation, cleared=bool(self._pair.cleared))
-            except Exception:
-                pass
+            telemetry.event("source decision", why=why, moment=decision[4],
+                            pane_gen=int(self._result_generation), snap=snap_moment,
+                            snap_gen=snap_generation, cleared=bool(self._pair.cleared))
         self._apply_source_picture(snapshot)
 
     def set_original(self, image: QImage | None, *, media_time: float | None = None,
