@@ -51,7 +51,9 @@ from src.ui.preview.engine import (  # noqa: E402
     JobStarted,
     PauseToggled,
     Press,
+    SerialMinted,
     Source,
+    SourceOpened,
     TabChanged,
     Cleared,
 )
@@ -96,12 +98,12 @@ def test_a_scripted_sequence_reports_only_real_disagreements():
     script = (
         (JobStarted(preview=False, display_attached=True, rendering=True), MismatchView(paused=True)),
         # The loan's one frame: the engine admits, the page dropped it. This is the only lie in the script.
-        (FrameArrived(source=Source.FEED, serial=1), MismatchView(admitted=False)),
-        (FrameArrived(source=Source.FEED, serial=1), MismatchView(admitted=False)),
+        (FrameArrived(source=Source.FEED, serial=1, seek_answer=1), MismatchView(admitted=False)),
+        (FrameArrived(source=Source.FEED, serial=1, seek_answer=1), MismatchView(admitted=False)),
         (FrameArrived(source=Source.FEED, serial=0), MismatchView(admitted=False)),
-        (Press(serial=2, served=True), MismatchView(minted=True)),
+        (Press(serial=1, served=True), MismatchView(minted=True)),
         (Press(serial=2, served=False), MismatchView(minted=False)),
-        (FrameArrived(source=Source.FEED, serial=2), MismatchView(admitted=True)),
+        (FrameArrived(source=Source.FEED, serial=2, seek_answer=1), MismatchView(admitted=True)),
         (PauseToggled(paused=False), MismatchView(paused=False)),
         (TabChanged(queue_shows_item=True), MismatchView(source="queue")),
         (JobFinished(readable=True), MismatchView(source="queue")),
@@ -122,7 +124,7 @@ def test_a_frame_refused_by_the_page_but_admitted_by_the_engine_logs_exactly_one
     shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
 
     for _ in range(3):
-        shadow.observe(FrameArrived(source=Source.FEED, serial=1), page=MismatchView(admitted=False))
+        shadow.observe(FrameArrived(source=Source.FEED, serial=1, seek_answer=1), page=MismatchView(admitted=False))
 
     assert rows == [_line("frame", "admit", "refuse", "loan")], f"60 frames are one fact: {rows}"
 
@@ -164,6 +166,102 @@ def test_each_named_event_kind_has_its_own_comparison():
         _line("tab", "queue", "feed", "owner"),
         _line("clear", "queue", "tail", "source"),
     ], f"each event kind names one comparison: {rows}"
+
+
+# --- the four keys the live session (2026-12-03) reported, one rule each ---------------------------------
+
+
+def test_a_mint_the_page_makes_is_announced_and_never_compared():
+    """Key `why=serial`: the page mints where the engine cannot see it, so its frames arrived one epoch ahead.
+
+    Red before: `SerialMinted` did not exist and the frame of the page's own epoch was refused by the engine
+    while the page admitted it. A mint has nothing to compare: it moves the engine's serial and says nothing.
+    """
+    rows, clock = [], _Clock()
+    shadow = ShadowEngine(rows.append, clock=clock)
+    shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    shadow.observe(SerialMinted(serial=9), page=MismatchView())
+    assert rows == [], f"a mint is not a disagreement: {rows}"
+    assert shadow.state.serial == 9
+
+    shadow.observe(FrameArrived(source=Source.FEED, serial=9, seek_answer=2),
+                   page=MismatchView(admitted=True))
+    assert rows == [], f"the page's epoch is the engine's now: {rows}"
+
+
+def test_the_open_frame_of_a_newly_opened_decoder_is_the_only_frame_a_held_pane_takes():
+    """Key `why=paused`: the first picture a decoder publishes is admitted on a held pane, the second is not.
+
+    Red before: the engine refused the open frame (`engine=refuse page=admit why=paused`), because a held pane
+    admitted nothing without an outstanding ask.
+    """
+    rows, clock = [], _Clock()
+    shadow = ShadowEngine(rows.append, clock=clock)
+    shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    shadow.observe(FrameArrived(source=Source.FEED, serial=1, seek_answer=1),
+                   page=MismatchView(admitted=True))
+    shadow.observe(JobFinished(readable=True), page=MismatchView(source="feed", paused=True))
+    shadow.observe(FrameArrived(source=Source.FILE, serial=1), page=MismatchView(admitted=True))
+
+    # A decoder opens on the same pane with no ask outstanding: its own first picture is admitted ...
+    shadow.observe(SourceOpened(Source.FILE), page=MismatchView())
+    shadow.observe(FrameArrived(source=Source.FILE, serial=1), page=MismatchView(admitted=True))
+    assert rows == [], f"the open frame is not a disagreement: {rows}"
+    assert shadow.state.open_frame is None and shadow.state.has_picture is True
+
+    # ... and the pane is held again for everything after it.
+    clock.advance(10.0)
+    shadow.observe(FrameArrived(source=Source.FILE, serial=1), page=MismatchView(admitted=True))
+    assert rows == [_line("frame", "refuse", "admit", "paused")], f"one frame, not two: {rows}"
+
+
+def test_a_loan_is_paid_only_by_the_seek_answer_the_page_names():
+    """Key `why=loan`: a held pane admits the frame whose seek answer is the one its ask went out with.
+
+    Red before: the engine admitted ANY frame while a loan was pending, so the answer to an older ask closed it
+    (`engine=admit page=refuse`) and the answer the page was waiting for found no ask left.
+    """
+    rows, clock = [], _Clock()
+    shadow = ShadowEngine(rows.append, clock=clock)
+    shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    shadow.observe(Press(serial=1, served=True, seek=5), page=MismatchView(minted=True))
+    assert shadow.state.serial == 2 and shadow.state.loan_seek == 5
+
+    shadow.observe(FrameArrived(source=Source.FEED, serial=2, seek_answer=4),
+                   page=MismatchView(admitted=True))
+    assert rows == [_line("frame", "refuse", "admit", "loan")], f"an older answer is not the ask: {rows}"
+    assert shadow.state.loan_pending is True, "the ask survives the picture that was not its answer"
+
+    clock.advance(10.0)
+    shadow.observe(FrameArrived(source=Source.FEED, serial=2, seek_answer=5),
+                   page=MismatchView(admitted=True))
+    assert rows == [_line("frame", "refuse", "admit", "loan")], f"the ask's own answer is silent: {rows}"
+    assert shadow.state.loan_pending is False
+
+
+def test_a_finish_compares_only_the_hold_and_the_next_frame_compares_the_source():
+    """Key `why=source` on `finish`: the comparison runs before the hand-over paints, so the sink still says `feed`.
+
+    Red before: every readable finish wrote `finish/engine=file/page=feed/why=source`. The page names only the
+    hold at a finish; the new source is the next frame's fact, and that frame already compares its own source.
+    """
+    rows, clock = [], _Clock()
+    shadow = ShadowEngine(rows.append, clock=clock)
+    shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+
+    shadow.observe(JobFinished(readable=True), page=MismatchView(source="feed", paused=True))
+    assert rows == [], f"a finish does not compare the sink's source: {rows}"
+    assert shadow.state.source is Source.FILE
+    assert shadow.state.loan_pending is True and shadow.state.loan_source is Source.FILE
+
+    shadow.observe(SourceOpened(Source.FILE), page=MismatchView())
+    shadow.observe(FrameArrived(source=Source.FILE, serial=1), page=MismatchView(admitted=True))
+    assert rows == [] and shadow.state.has_picture is True, "the file's own first frame is the new epoch's proof"
+
+    # The frame comparison still covers the source: a stranger the page admitted is a disagreement.
+    clock.advance(10.0)
+    shadow.observe(FrameArrived(source=Source.FEED, serial=1), page=MismatchView(admitted=True))
+    assert rows == [_line("frame", "refuse", "admit", "source")], f"the frame still names its source: {rows}"
 
 
 def test_the_five_second_dedupe_is_per_mismatch_key():
@@ -223,25 +321,32 @@ def test_source_names_map_once_and_only_to_a_real_source():
 
 
 def _primed_tab(pane, rows, *, accepting: bool):
-    """A real page double with one job's epoch, primed so the engine would admit the FEED frame it is shown."""
-    tab = _tab(pane, preview=False, paused=True, alive=True)
+    """A real page double with one job's epoch and the hold the page itself will apply.
+
+    `accepting` is whether the pane takes the FEED frame: playing it does; held it does not, and the engine is
+    told the same hold so the two describe one pane.
+    """
+    tab = _tab(pane, preview=False, paused=not accepting, alive=True)
     tab._shadow = ShadowEngine(rows.append)
-    tab._display = tab._display if accepting else None   # no block: the sink's policy refuses FEED
-    tab._preview_paused = not accepting                  # a held pane refuses the stream before the sink sees it
     tab._result_generation = 1
     tab._shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    tab._shadow.observe(PauseToggled(paused=bool(tab._preview_paused)),
+                        page=MismatchView(paused=bool(tab._preview_paused)))
     return tab
 
 
 def test_a_refused_display_frame_is_the_only_line_and_the_page_fact_never_moves(qapp):
-    """One display frame the sink refused: one `frame/admit/refuse` line, and no picture/counter changed."""
+    """One display frame the page held back: one `frame/admit/refuse` line, and no picture/counter changed."""
     pane = _RecordingPane()
     rows = []
     tab = _primed_tab(pane, rows, accepting=False)
     sink = tab._sink
+    # The picture names the seek generation it answers, so it IS an answer - the page's own hold gate is what
+    # refuses it (nothing asked), and the engine's outstanding ask admits it.
+    tab._display.seek_answer = 1
     before = (list(pane.painted), list(pane.refusals), sink.dropped(FEED), sink.current_source(),
               tab._result_generation, tab._preview_paused)
-    assert sink.accepts(FEED) is False
+    assert sink.accepts(FEED) is True
 
     tab._on_display_frame(_picture("#203040"))
 
@@ -277,7 +382,7 @@ def test_the_pane_and_the_sink_are_identical_with_and_without_the_shadow(qapp):
 
 
 def test_a_fresh_engine_starts_each_job_and_a_press_is_reported_after_the_route(qapp):
-    """The job start replaces the engine; the press's `served` and mint are read AFTER the route ran."""
+    """The job start replaces the engine and hands it the page's epoch; the press's mint is read AFTER the route."""
     pane = _RecordingPane()
     rows = []
     tab = _tab(pane, preview=False, paused=True, alive=True)
@@ -287,13 +392,49 @@ def test_a_fresh_engine_starts_each_job_and_a_press_is_reported_after_the_route(
     tab._hold_pane_at_the_start(display_fed=True)
 
     assert tab._shadow is not stale, "a job starts a fresh shadow engine"
-    assert tab._shadow.state.serial == 1 and tab._shadow.state.source is Source.FEED
+    assert tab._shadow.state.source is Source.FEED
+    assert tab._shadow.state.serial == 3, "the fresh engine is told the page's own epoch (P3d)"
     assert rows == [], f"the page's start hold agrees with the engine: {rows}"
 
     # The route serves this press and mints the next generation: both sides say "mint".
     assert tab._on_preview_seek(0.5) is True
     assert rows == []
-    assert tab._shadow.state.serial == 2 and tab._result_generation == 4
+    assert tab._shadow.state.serial == 4 and tab._result_generation == 4
+
+
+def test_the_page_announces_its_mint_to_the_shadow(qapp):
+    """`_next_result_generation` is the page's ONE mint, so it is where the engine hears about it (P3d)."""
+    rows = []
+    tab = _tab(_RecordingPane(), preview=False, paused=True, alive=True)
+    tab._shadow = ShadowEngine(rows.append)
+    tab._shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+
+    minted = tab._next_result_generation()
+
+    assert rows == [], f"a mint is announced, never compared: {rows}"
+    assert minted == 1 and tab._shadow.state.serial == 1
+
+
+def test_the_press_gives_the_shadow_the_seek_generation_its_ask_went_out_with(qapp):
+    """The display ask's generation is the fact the loan is judged by, and the page reads it after the route."""
+    pane = _RecordingPane()
+    rows = []
+    tab = _primed_tab(pane, rows, accepting=False)
+
+    assert tab._on_preview_seek(0.5) is True
+    assert rows == [], f"a served press that minted on both sides is silent: {rows}"
+    assert tab._seek_generation is not None
+    assert tab._shadow.state.loan_seek == int(tab._seek_generation), "the loan names the ask's generation"
+
+    # The answer names the generation the ask went out with: the engine admits it, the page paints it.
+    tab._display.seek_answer = int(tab._seek_generation)
+    tab._display.media_time = 0.0
+    tab._display.seq = 4
+    pane.offer(FEED, 0.0, tab._result_generation,
+               lambda: tab._on_display_frame(_picture("#306090")))
+
+    assert rows == [], f"the ask and its answer agree: {rows}"
+    assert tab._shadow.state.loan_pending is False and pane.painted
 
 
 def test_the_pause_wiring_feeds_the_shadow_the_page_hold_after_the_event(qapp):
