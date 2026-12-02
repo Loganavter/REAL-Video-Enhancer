@@ -15,7 +15,10 @@ What is pinned here, offscreen with fakes (no GPU, no `av`, no window):
 4. a selection change A -> B while the decoder is open on A stops it and reopens on B's input;
 5. `_show_queue_item` opens the OUTPUT of a `done` job that produced a file, and the INPUT of a pending one;
 6. the crop accessor answers the last render's `BORDERS` box only for the file whose render reported it, and `None`
-   for any other row (a stranger's rectangle must never crop the source).
+   for any other row (a stranger's rectangle must never crop the source);
+7. an arrival that does not answer the pane's moment is re-asked in EVERY mode - the `single` flash included, whose
+   cold decoder publishes the file's first frame before the seek lands (owner, 2026-12-02) - and the retry is bounded
+   per target, so a decoder that keeps answering the wrong moment stops being asked.
 
 The tab is built with `object.__new__` (the house style of `test_queue_pane.py` / `test_display_wiring.py`), so the
 shipped methods are under test and only the decoder is faked.
@@ -168,6 +171,8 @@ class _Pane:
     def __init__(self, mode: str = "single", moment: float = 1.0) -> None:
         self._mode = mode
         self._moment = moment
+        #: Every `set_source` payload, in order. `None` is the gap the pane paints when nothing answers its moment.
+        self.sources: list = []
 
     def view_mode(self) -> str:
         return self._mode
@@ -175,11 +180,15 @@ class _Pane:
     def shown_time(self) -> float:
         return self._moment
 
+    def shown_moment(self) -> float:
+        """The moment the RESULT picture shows - the one lookup `present` makes."""
+        return self._moment
+
     def shown(self) -> str:
         return "result"
 
     def set_source(self, image) -> None:
-        pass
+        self.sources.append(image)
 
     def set_result(self, image, **_kwargs) -> None:
         pass
@@ -189,6 +198,12 @@ class _Pane:
 
     def isVisible(self) -> bool:          # noqa: N802 - Qt spelling
         return True
+
+
+def _frame(pts: float, *, width: int = 4, height: int = 2, index: int = 0):
+    """One decoder frame as `transport.on_original_frame` reads it: RGB888 bytes, a size, a stride and its moment."""
+    return SimpleNamespace(buffer=bytes(width * height * 3), width=width, height=height,
+                           stride=width * 3, pts=float(pts), index=index)
 
 
 def _job(input_path: str, *, output: str = "", status: str = "pending"):
@@ -222,6 +237,8 @@ def _tab(*, pane=None, jobs=None, owns=True, input_path="", output_path="", show
     tab._source_thread = None
     tab._source_register = SourceRegister(24)
     tab._source_fill_pending = None
+    tab._source_fill_tries = (None, 0)
+    tab._source_fill_gave_up = None
     tab._source_warm_tried = False
     tab._result_generation = 0
     tab._preview_playhead = 0.0
@@ -442,6 +459,102 @@ def test_a_done_job_whose_output_is_missing_still_shows_its_input(tmp_path, fake
 
     assert fake_decoder.instances[-1].path == str(input_path)
     assert tab._queue_pane_output is None
+
+
+# --- (7) an arrival that misses the pane's moment must be re-asked, in EVERY mode --------------------
+
+
+def test_a_single_mode_arrival_that_misses_the_pane_moment_re_asks_and_presents_the_answer(fake_decoder):
+    """The owner's case: a cold decoder answers 0.000 for a press at 0.200, and `single` must ask again.
+
+    `sbs`/`split` re-asked on the arrival and filled; `single` asked once and the pane stayed on the gap. The register
+    holds nothing for 0.200 when the file's first frame lands, the pane's moment guard rightly refuses that frame, and
+    the TAB has to ask a second time - then the answer IS the pane's picture, and no third ask goes out.
+    """
+    pane = _Pane(mode="single", moment=0.200)
+    tab = _tab(pane=pane, input_path="/queue/job.mkv", output_path="/queue/job.out.mkv",
+               shown_path="/queue/job.out.mkv")
+    tab._log_source_crop_unknown = lambda reason: None
+
+    tab._on_original_requested(0.200)          # the press: one ask at the pane's own moment, on a cold decoder
+    source = fake_decoder.sources()[-1]
+    assert [request[0] for request in source.requests] == [pytest.approx(0.200)]
+
+    tab._on_original_frame(_frame(0.000))      # the cold open's first frame: not the moment the pane shows
+
+    assert pane.sources == [None], (
+        "the file's first frame was presented for a pane standing on 0.200 - the moment guard must hold")
+    assert [request[0] for request in source.requests] == [pytest.approx(0.200), pytest.approx(0.200)], (
+        f"single asked once and stopped; the decoder was asked {[r[0] for r in source.requests]}")
+    assert tab._compare_fill_stats["asks"] == 1, "the re-ask did not go through the fill"
+
+    tab._on_original_frame(_frame(0.200))      # the seek's answer
+
+    assert pane.sources[-1] is not None, "the answered moment was presented as a gap"
+    assert pane.sources[-1].moment == pytest.approx(0.200), (
+        f"the pane was handed {pane.sources[-1].moment}s for a moment of 0.200s")
+    assert len(source.requests) == 2, (
+        f"an answered moment kept asking: {[r[0] for r in source.requests]}")
+
+
+def test_a_pair_mode_still_re_asks_once_per_arrival_and_not_twice_for_one_target(fake_decoder, monkeypatch):
+    """The pair path is unchanged: each arrival is one chance to ask, and the fill's window refuses a second ask.
+
+    The window is the fill's own (`COMPARE_FILL_WINDOW_S`); past it an unanswered target may be asked again. The clock
+    is injected so the assertion is about the rule, not about how fast the test machine is.
+    """
+    pane = _Pane(mode="sbs", moment=0.200)
+    tab = _tab(pane=pane, input_path="/queue/job.mkv", output_path="/queue/job.out.mkv",
+               shown_path="/queue/job.out.mkv")
+    tab._log_source_crop_unknown = lambda reason: None
+    clock = [100.0]
+    monkeypatch.setattr(supply, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    tab._on_original_frame(_frame(0.000))
+    assert tab._compare_fill_stats["asks"] == 1, "a pair mode stopped re-asking on the arrival"
+
+    tab._on_original_frame(_frame(0.000))
+    assert tab._compare_fill_stats["asks"] == 1, (
+        "a second ask went out for the same target inside the one-in-flight window")
+
+    clock[0] += 0.5                            # the window has lapsed: an unanswered target may be asked again
+    tab._on_original_frame(_frame(0.000))
+    assert tab._compare_fill_stats["asks"] == 2, "the lapsed window did not let the fill ask its retry"
+
+    tab._on_original_frame(_frame(0.000))
+    assert tab._compare_fill_stats["asks"] == 2, "the re-ask doubled inside the same window"
+
+
+def test_a_decoder_that_keeps_answering_the_wrong_moment_stops_being_asked(fake_decoder, monkeypatch):
+    """The retry is bounded: a moment the decoder cannot reach is asked for `COMPARE_FILL_MAX_TRIES` times, then not.
+
+    Without a budget the arrival re-asks for as long as the button is held (one ask per fill window, ~12 a second) on
+    a decoder that can never answer - the loop this test forbids. The clock is injected, so the count is the rule's.
+    """
+    pane = _Pane(mode="single", moment=0.200)
+    tab = _tab(pane=pane, input_path="/queue/job.mkv", output_path="/queue/job.out.mkv",
+               shown_path="/queue/job.out.mkv")
+    tab._log_source_crop_unknown = lambda reason: None
+    clock = [500.0]
+    monkeypatch.setattr(supply, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    tab._on_original_requested(0.200)          # the press asks once
+    source = fake_decoder.sources()[-1]
+
+    def _wrong_answers(count: int) -> None:
+        for _ in range(count):
+            clock[0] += supply.COMPARE_FILL_WINDOW_S     # every arrival lands a full window later
+            tab._on_original_frame(_frame(0.000))        # and answers a moment nobody asked for
+
+    _wrong_answers(40)
+    asked = len(source.requests)
+    assert asked == 1 + supply.COMPARE_FILL_MAX_TRIES, (
+        f"the retry budget did not bound the asks: {asked} requests for one unreachable moment")
+    assert tab._source_fill_gave_up == pytest.approx(0.200), "the abandoned moment was not recorded"
+
+    _wrong_answers(200)
+    assert len(source.requests) == asked, (
+        f"a decoder that cannot reach the moment was asked again: {len(source.requests)} requests")
 
 
 # --- (6) the crop applies only to the file whose render reported it ---------------------------------

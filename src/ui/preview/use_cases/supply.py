@@ -13,7 +13,8 @@ the pane, the form's field otherwise), `_queue_pane_input` (for a bare owner), `
 `_source_warm_tried`, `_source_register`, `_source_fill_pending`, `_result_generation`, `_preview_paused`,
 `_compare_fill_stats`, `_compare_from_tick`, and the methods `_compare_playhead()`, `_compare_fps()`,
 `_compare_lead()`, `_on_original_requested()`, `_open_source_decoder()`. It writes exactly what the tab already wrote:
-`_source_fill_pending`, `_source_warm_tried`, `_compare_fill_stats["asks"/"target"/"span"/"newest"]`, `_compare_from_tick`.
+`_source_fill_pending`, `_source_warm_tried`, `_compare_fill_stats["asks"/"target"/"span"/"newest"]`, `_compare_from_tick`,
+plus the retry budget that bounds the arrival re-ask (`_source_fill_tries`, `_source_fill_gave_up`).
 """
 
 from __future__ import annotations
@@ -23,8 +24,8 @@ import time
 from ..owner import owner_of
 from ..state import PreviewBackendKind
 
-__all__ = ["COMPARE_FILL_WINDOW_S", "source_fill", "source_tolerance", "supply_compare_source",
-           "warm_source_decoder"]
+__all__ = ["COMPARE_FILL_WINDOW_S", "COMPARE_FILL_MAX_TRIES", "source_fill", "source_tolerance",
+           "supply_compare_source", "warm_source_decoder"]
 
 #: How long one source ask counts as "in flight". A span of `COMPARE_LEAD_FRAMES` costs ~40 ms of decode, so this is a
 #: retry deadline, not a throttle: an ask nothing answers is re-sent on the next tick after it, which keeps a paused
@@ -35,6 +36,18 @@ __all__ = ["COMPARE_FILL_WINDOW_S", "source_fill", "source_tolerance", "supply_c
 #: Moved here with `source_fill` (the only reader). `ProcessTab.COMPARE_FILL_WINDOW_S` is the same number and becomes
 #: an alias of this one when the tab's body is deleted - one fact, one owner.
 COMPARE_FILL_WINDOW_S = 0.08
+
+#: How many asks ONE target gets before the fill gives up on it.
+#:
+#: The arrival re-asks when the pane's moment is still unanswered (`transport.on_original_frame`), which is what a cold
+#: decoder needs: the press asks at the pane's moment, the freshly opened file publishes its FIRST frame, the pane's
+#: moment guard refuses it, and one more ask reaches the seek (owner, 2026-12-02). `COMPARE_FILL_WINDOW_S` paces that
+#: retry but does not end it: a decoder that can never reach the target (a seek its container refuses, a moment past
+#: the file's end) would be asked for ~12 times a second for as long as the button is held. Three covers the cold open
+#: (open -> first frame -> seek) plus one retry; after that silence is the honest answer, and the gap line already says
+#: which filter refused the picture. A DIFFERENT target starts a fresh budget, so playback and the next press are not
+#: starved.
+COMPARE_FILL_MAX_TRIES = 3
 
 
 def _pane_source_path(tab) -> str:
@@ -266,6 +279,26 @@ def source_fill(tab, playhead: float) -> None:
         # and with a two-frame step the edge is held almost every tick, which made the fill stand down in silence
         # (`compare gap wanted=16.600`, no offer of 16.600 by any producer, measured 2026-11-27).
         return
+    # ONE TARGET, A BOUNDED NUMBER OF ASKS (see `COMPARE_FILL_MAX_TRIES`): the arrival re-asks whenever the pane's
+    # moment is still unanswered, so a decoder that keeps answering a moment nobody asked for would be asked for as
+    # long as the button is held. Past the budget the fill stands down; the target changing (the playhead moved, a
+    # press elsewhere) resets it.
+    key = round(float(target), 3)
+    tried_for, tries = getattr(tab, "_source_fill_tries", (None, 0))
+    if tried_for is None or abs(key - float(tried_for)) > 1e-6:
+        tries = 0
+    if int(tries) >= COMPARE_FILL_MAX_TRIES:
+        if getattr(tab, "_source_fill_gave_up", None) != key:
+            tab._source_fill_gave_up = key
+            try:
+                from ...video import telemetry
+
+                # One line per abandoned moment: "asked and never answered" must not read as "never asked".
+                telemetry.event("compare fill gave up", target=key, tries=int(tries))
+            except Exception:
+                pass
+        return
+    tab._source_fill_tries = (key, int(tries) + 1)
     tab._source_fill_pending = (float(target), time.monotonic())
     #: When the source side was last ASKED: an ask outlives its 80 ms pending window when the decoder has to rewind to a
     #: keyframe (it emits nothing until the walk reaches the target), so the pair writer's hard limit must not read that
