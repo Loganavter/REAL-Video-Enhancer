@@ -332,6 +332,19 @@ def on_original_frame(tab, frame) -> None:
         # the pane's own moment is asked for again.
         asked_in = getattr(tab, "_compare_ask_generation", None)
         generation = (int(getattr(tab, "_result_generation", 0)) if asked_in is None else int(asked_in))
+        # THE PANE'S OWN MOMENT IS THE IDENTITY. A finished-file hand-over mints a new result generation while the
+        # SAME moment stays on screen (the output's first frame), so the ask's frame arrives one generation late and
+        # the pane's same-generation rule refused it - the LMB flash painted nothing after the render ended (owner,
+        # 2026-12-02: "лог врёт - ничего не переключается"; the log showed the source frame arriving at 0.000 s).
+        # Re-stamp ONLY an arrival that is the pane's current moment, so a picture of another moment still cannot
+        # answer in the new generation.
+        try:
+            pane_moment = pane.shown_moment() if callable(getattr(pane, "shown_moment", None)) else None
+            tolerance = float(tab._source_tolerance())
+        except Exception:
+            pane_moment, tolerance = None, 0.0
+        if pane_moment is not None and abs(float(pts) - float(pane_moment)) <= tolerance + 1e-9:
+            generation = int(getattr(tab, "_result_generation", 0))
         arrived = register.offer(pts, image, "decoder", generation=generation)
         if arrived is not None:
             tab._compare_fill_note_arrival()
