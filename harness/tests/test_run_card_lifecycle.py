@@ -628,7 +628,7 @@ def test_a_paused_pane_asks_its_own_moment_again_in_a_new_generation():
         f"an exhausted budget asked again inside its own generation: {tab._asked}")
 
     tab._result_generation = 2                             # the seek's bump; the register is still empty
-    supply.source_fill(tab, 3.003)
+    supply.supply_compare_source(tab)                      # the WHOLE entry path: mode, source, playhead, fill
 
     assert len(tab._asked) == supply.COMPARE_FILL_MAX_TRIES + 1, (
         f"a paused pane with an empty register asked nothing in its new generation: {tab._asked}")
