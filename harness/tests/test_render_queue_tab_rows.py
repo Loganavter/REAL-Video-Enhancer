@@ -545,7 +545,7 @@ def test_the_sub_controls_carry_no_hover_plate_and_still_do_their_jobs(qapp, mon
 
     asked: list[tuple] = []
     monkeypatch.setattr(queue_rows.QueueRowSource, "open_menu",
-                        lambda self, index, anchor: asked.append((index, anchor)))
+                        lambda self, index, anchor, point=None: asked.append((index, anchor)))
     opened: list[int] = []
     monkeypatch.setattr(queue_rows.QueueRowSource, "open_folder",
                         lambda self, index: opened.append(index) or True)
@@ -629,7 +629,8 @@ def test_the_other_regions_still_select_and_open_the_menu(qapp, monkeypatch):
     row = table.row_at(1)
 
     asked: list[tuple] = []
-    monkeypatch.setattr(queue_rows.QueueRowSource, "open_menu", lambda self, index, anchor: asked.append((index, anchor)))
+    monkeypatch.setattr(queue_rows.QueueRowSource, "open_menu",
+                        lambda self, index, anchor, point=None: asked.append((index, anchor)))
 
     row._on_region(queue_rows.QUEUE_REGION_TITLE)
     _settle(qapp)
@@ -781,3 +782,41 @@ def test_remove_and_clear_leave_no_plate_behind(qapp):
     _settle(qapp)
     assert queue.selectedRows() == []
     assert table.count() == 0 and table.rows() == [], "a cleared queue still has rows to paint a plate on"
+
+
+def test_the_menu_opens_from_the_pressed_region_not_the_rows_centre(qapp):
+    """A press on the "..." must emit the signal AT that region, so the menu opens to its right.
+
+    Owner, 2026-12-02, third report: "нужно таки разобраться почему контесктное меню не хочет открываться вправо поверх
+    превью". Measured live: a press on the "..." at global (572,136) emitted (356,135) - the ROW's centre - and the menu
+    landed at (358,137), inside the 500 px column. The toolkit placed it correctly; the anchor was wrong. The region's
+    centre is right of the row's centre and, mapped through the list, puts the menu's left edge at/after the press.
+    """
+    from src.ui.queue_rows import QUEUE_REGION_MENU, QUEUE_REGION_TITLE
+
+    _tab_page, table, queue = _wired_tab(qapp)
+    queue.add(_job())
+    table.refresh()
+    _settle(qapp)
+    row = table.row_at(0)
+    assert row is not None
+    seen: list = []
+    table.customContextMenuRequested.connect(lambda point: seen.append(point))
+
+    row._on_region(QUEUE_REGION_MENU)
+    _settle(qapp)
+    assert seen, "the menu region emitted nothing"
+    menu_point = seen[-1]
+    menu_rect = row.region_rect(QUEUE_REGION_MENU)
+    row_centre = row.rect().center()
+    assert menu_point.x() > row_centre.x(), (
+        f"the menu anchored at {menu_point.x()}: that is the row's centre, not the pressed region "
+        f"({menu_rect.center().x()})"
+    )
+    assert abs(menu_point.x() - menu_rect.center().x()) <= 2, (
+        f"the menu anchored at {menu_point.x()} instead of the region's own x ({menu_rect.center().x()})"
+    )
+    # ... and a press elsewhere still selects: the anchor change did not move the row's other jobs.
+    row._on_region(QUEUE_REGION_TITLE)
+    _settle(qapp)
+    assert queue.selectedRows() == [0]

@@ -597,20 +597,28 @@ class QueueRowSource:
         except Exception:  # pragma: no cover - a list double without selection
             pass
 
-    def open_menu(self, row: int, anchor: QWidget) -> None:
+    def open_menu(self, row: int, anchor: QWidget, point=None) -> None:
         """Ask the tab's list for its context menu AT this row: one menu implementation, not a second one.
 
         The card does not know the queue menu (that is `ProcessTab.installQueueMenu`'s); it selects the row and emits
         the list's own `customContextMenuRequested` at the point the list would have reported, so the existing handler
         builds the existing menu at the same screen position - and every entry applies to the row the card picked.
+
+        `point` is the press, in the ANCHOR's own coordinates. It matters: the menu opens from this point, so an anchor
+        that says "the row's centre" opened the menu from the middle of the 500 px column - inside it, never over the
+        preview (measured live 2026-12-02: a click on the row's "..." at global 572,136 emitted 356,135, and the menu
+        landed at 358,137). The row passes the pressed REGION's centre; a caller with no point (a synthetic open) keeps
+        the row's centre, which is the answer it always had.
         """
         self.select(row)
         widget = self.list_widget()
         if widget is None:
             return
         try:
-            point = widget.mapFromGlobal(anchor.mapToGlobal(anchor.rect().center()))
-            widget.customContextMenuRequested.emit(point)
+            if point is None:
+                point = anchor.rect().center()
+            global_point = anchor.mapToGlobal(QPoint(int(point.x()), int(point.y())))
+            widget.customContextMenuRequested.emit(widget.mapFromGlobal(global_point))
         except Exception:  # pragma: no cover - a list double without the signal
             pass
 
@@ -1068,7 +1076,8 @@ class QueueRowButton(Button):
         if self._source is None:
             return
         if region_id == QUEUE_REGION_MENU:
-            self._source.open_menu(self._index, self)
+            # The REGION is the anchor: its centre is where the menu must open from (see `open_menu`).
+            self._source.open_menu(self._index, self, self.region_rect(QUEUE_REGION_MENU).center())
         elif region_id == QUEUE_REGION_PATH_ICON:
             self._source.open_folder(self._index)
         else:
