@@ -1387,6 +1387,42 @@ def _phase_cost_section(report) -> PropertySection | None:
     return PropertySection("Per-phase cost (ms/frame)", rows) if rows else None
 
 
+def _speed_caption_section(report) -> PropertySection | None:
+    """What the chart's curve IS, in numbers the reader can check - the rate the series reports, and its own frames.
+
+    The curve is a WINDOW rate (frames/seconds between two samples), so it is not the run's throughput; and until the
+    sampler's frame counter is made to agree with the run's (row rve-fps-series-counter), the series can carry more
+    frames than the run produced. Printing both numbers here is what keeps the chart honest: the owner's own run read
+    "135 fps" on an axis while its report said 493 frames over 22.17 s (22.2 fps) - and the series' own last frame was
+    628. A reader who sees "628 frames / 22.17 s = 28.3 fps (window rate)" can tell that the peak is a window, not the
+    model's speed.
+    """
+    series = _report_fps_series(report)
+    if series is None or len(series.seconds) < 2:
+        return None
+    frames = int(series.frames[-1])
+    seconds = float(series.seconds[-1])
+    if seconds <= 0.0:
+        return None
+    rate = frames / seconds
+    rows = (
+        PropertyRow("Processing speed",
+                    f"{frames} frames / {seconds:.2f} s = {rate:.1f} fps (window rate)"),
+        PropertyRow("Note", "each point is frames/seconds between two samples, not the model's throughput"),
+    )
+    run_frames = (report or {}).get("run", {}).get("frames") if isinstance(report, dict) else None
+    try:
+        run_frames = int(run_frames) if run_frames is not None else None
+    except (TypeError, ValueError):
+        run_frames = None
+    if run_frames is not None and run_frames > 0 and run_frames != frames:
+        rows = rows + (PropertyRow(
+            "Discrepancy",
+            f"the run reports {run_frames} frames, the series {frames} - the series counts a different counter"),
+        )
+    return PropertySection("Processing speed", rows)
+
+
 def _report_section(report, report_path: str, reason: str) -> PropertySection:
     """What the run report says a finished run used and cost - labelled with the report's own file name.
 
@@ -1417,6 +1453,7 @@ def _rve_sections(job, row: int, row_count: int, report, report_path: str, repor
     """
     return tuple(section for section in (
         _phase_cost_section(report),
+        _speed_caption_section(report),
         _queue_section(row, row_count),
         _result_section(job),
         _timestamps_section(job, report),
