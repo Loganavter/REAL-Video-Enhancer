@@ -1379,11 +1379,30 @@ def install(window) -> None:
             _finish(report)
             return
         point = widget.mapTo(window, QPoint(x, y))
-        QTest.mousePress(window.windowHandle(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+        # WHO GOT THE PRESS: the same event-filter tap `click:` carries. Without it a hold that lands nowhere looks
+        # exactly like a hold the app ignored, and the two need opposite fixes (measured 2026-12-02: `hold:` on the
+        # preview pane reported success while the pane's own `mousePressEvent` never ran).
+        from PySide6.QtCore import QEvent, QObject
+
+        delivered: list = []
+
+        class _Tap(QObject):
+            def eventFilter(self, obj, event):
+                if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
+                    delivered.append((event.type().name, type(obj).__name__, obj.objectName()))
+                return False
+
+        tap = _Tap()
+        QApplication.instance().installEventFilter(tap)
+        try:
+            QTest.mousePress(window.windowHandle(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+            for _ in range(6):
+                QApplication.processEvents()
+        finally:
+            QApplication.instance().removeEventFilter(tap)
         state["held_point"] = point
-        for _ in range(4):
-            QApplication.processEvents()
         report["point"] = [point.x(), point.y()]
+        report["delivered"] = delivered[:6]
         _finish(report)
         print(f"capture-server: hold {target.strip()}@({x},{y})", flush=True)
 
