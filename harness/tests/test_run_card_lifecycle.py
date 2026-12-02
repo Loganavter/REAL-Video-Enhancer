@@ -202,6 +202,47 @@ def test_a_finished_job_leaves_its_last_numbers_on_the_card(language, qapp):
     assert page.infoStatus.text() == "Preparing", page.infoStatus.text()
 
 
+def test_the_completion_path_keeps_the_final_rate_for_the_card(language, qapp):
+    """`onRenderCompletion` runs BEFORE the freeze (it stops the thread whose signal calls it) - it must not eat the rate.
+
+    Breaks it: the pre-fix body, which zeroed `self.eta`/`self.fps` as its first two statements. The freeze then found a
+    rate of 0 and the card read `493 / 493, 100 %` with no rate - the owner's "the final rate" was the one number of
+    the three that never survived. The counters are the job's last write; only `_start_run_card` states the next one.
+    """
+    page = _page(qapp)
+    tab = _card_tab(page, jobs=[SimpleNamespace(inputFile="/in/clip.mkv", outputPath="/out/clip.mkv")])
+    tab._render_started_mono = time.monotonic() - RUN_SECONDS
+    tab.currentFrame = TOTAL_FRAMES
+    tab.max_value = TOTAL_FRAMES
+    tab.fps = 24
+    tab.eta = "0:00:00"
+    tab.status = "Rendering"
+    # The shipped teardown the render thread runs at the end of a pass, with only its process/thread edges stubbed.
+    tab.settings = SimpleNamespace(settings={"discord_rich_presence": "False"})
+    tab.renderProcess = _Process(False)
+    tab.workerThread = SimpleNamespace(stop=lambda: None, quit=lambda: None, wait=lambda: None)
+    tab.discordRPC = None
+
+    tab.onRenderCompletion()
+    assert tab.fps == 24, "the completion path threw the final rate away before the card could freeze it"
+
+    tab._freeze_run_card("Idle")
+    assert page.infoFps.text() == "24", f"the finished card lost the final rate: {page.infoFps.text()!r}"
+    assert page.infoFrameLine.text().endswith(f"{TOTAL_FRAMES} / {TOTAL_FRAMES}")
+    assert "100%" in page.infoRemainingLine.text()
+
+    # The NEXT render starts at zero again: the kept rate is the finished job's, not a standing one.
+    tab._start_run_card()
+    tab.setStatus("Preparing")
+    tab._update_run_card()
+    assert f"{TOTAL_FRAMES} / {TOTAL_FRAMES}" not in page.infoFrameLine.text(), (
+        f"the previous job's card survived the next render's start: {page.infoFrameLine.text()!r}")
+    assert "0 / " in page.infoFrameLine.text(), page.infoFrameLine.text()
+    assert "0%" in page.infoRemainingLine.text(), page.infoRemainingLine.text()
+    assert "0:12:34" not in page.infoElapsed.text(), page.infoElapsed.text()
+    assert page.infoStatus.text() == "Preparing", page.infoStatus.text()
+
+
 def test_the_finished_card_is_reset_only_by_a_cleared_queue_or_a_new_clip(language, qapp):
     """The reset is the EXCEPTION: those two events, and nothing else, return the plate to idle.
 
@@ -537,7 +578,7 @@ def _fill_tab(pane, register, *, generation: int = 2, paused: bool = True) -> Pr
     tab._queue_pane_output = None
     tab._compare_fill_stats = {"asks": 0, "arrivals": 0, "at": 0.0}
     tab._source_register = register
-    tab._source_decoder = SimpleNamespace(fps=lambda: 24.0)
+    tab._source_decoder = SimpleNamespace(fps=24.0)
     tab._source_crop_for_pane = lambda: None
     tab._compare_watch = None
     tab._compare_watch_at = None
@@ -559,29 +600,43 @@ def _fill_tab(pane, register, *, generation: int = 2, paused: bool = True) -> Pr
 
 
 def test_a_paused_pane_asks_its_own_moment_again_in_a_new_generation():
-    """The owner's log line: an EMPTY register at 3.003, paused, and a budget spent in the previous generation.
+    """The owner's log line, reproduced from the ASKS: an EMPTY register at 3.003, paused, budget spent in generation 1.
 
     `compare fill asks=0 arrivals=0 held=0 playhead=3.003 held_newest=- target=3.003 span=0` repeating, with
     `generation=2` on the pane - the three asks at 3.003 belonged to generation 1 (the cold source open), the seek
     minted generation 2 and emptied the register, and the old give-up refused every ask from then on. A budget is a
     statement about a picture; a new generation is a new picture, so it gets its own.
 
+    The budget is spent through the SHIPPED path (three real asks in generation 1, each with its pending window closed
+    by "nothing arrived"), not by seeding a tuple - the tuple is an implementation detail, the asks are the contract.
+
     Breaks it: the pre-fix `_source_fill_tries` keyed to the moment alone - the fill stands down on a paused pane whose
     own moment is exactly the gap it exists to fill.
     """
     register = SourceRegister(capacity=48)                 # EMPTY: the seek's generation bump cleared it
     pane = _ComparePane(3.003)
-    tab = _fill_tab(pane, register, generation=2, paused=True)
-    tab._source_fill_tries = (3.003, supply.COMPARE_FILL_MAX_TRIES, 1)     # spent in generation 1
-    tab._source_fill_gave_up = 3.003
+    tab = _fill_tab(pane, register, generation=1, paused=True)
 
+    for _ in range(supply.COMPARE_FILL_MAX_TRIES):
+        supply.source_fill(tab, 3.003)
+        tab._source_fill_pending = None                    # the ask was answered by a different moment: nothing held
+    assert len(tab._asked) == supply.COMPARE_FILL_MAX_TRIES, (
+        f"the budget was not spent in generation 1: {tab._asked}")
+
+    supply.source_fill(tab, 3.003)                         # SAME generation: the give-up holds (the bound is real)
+    assert len(tab._asked) == supply.COMPARE_FILL_MAX_TRIES, (
+        f"an exhausted budget asked again inside its own generation: {tab._asked}")
+
+    tab._result_generation = 2                             # the seek's bump; the register is still empty
     supply.source_fill(tab, 3.003)
 
-    assert tab._asked == [(pytest.approx(3.003), False)], (
+    assert len(tab._asked) == supply.COMPARE_FILL_MAX_TRIES + 1, (
         f"a paused pane with an empty register asked nothing in its new generation: {tab._asked}")
+    assert tab._asked[-1] == (pytest.approx(3.003), False), f"the ask went somewhere else: {tab._asked[-1]}"
     assert tab._source_fill_pending is not None, "the ask was not left in flight"
     assert tab._source_fill_pending[0] == pytest.approx(3.003)
-    assert tab._compare_fill_stats["asks"] == 1, "the ask did not go through the fill's counter"
+    assert tab._compare_fill_stats["asks"] == supply.COMPARE_FILL_MAX_TRIES + 1, (
+        "the ask did not go through the fill's counter")
     assert tab._source_fill_tries[2] == 2, "the new budget was not recorded against the new generation"
 
 
@@ -590,18 +645,20 @@ def test_the_budget_still_bounds_the_asks_inside_one_generation():
 
     `COMPARE_FILL_MAX_TRIES` exists because the arrival re-asks (once per window, ~12 a second) and a decoder that
     keeps answering a different moment would be asked for as long as the button is held. Re-arming per generation does
-    not remove that bound - this row is the guard against "fixing" the stale budget by deleting the budget.
+    not remove that bound - this row is the guard against "fixing" the stale budget by deleting the budget. It drives
+    the same asks the fill itself makes, so a deleted budget shows up as a fourth ask.
     """
     register = SourceRegister(capacity=48)
     pane = _ComparePane(3.003)
     tab = _fill_tab(pane, register, generation=2, paused=True)
-    tab._source_fill_tries = (3.003, supply.COMPARE_FILL_MAX_TRIES, 2)     # spent in THIS generation
-    tab._source_fill_gave_up = 3.003
 
-    supply.source_fill(tab, 3.003)
+    for _ in range(supply.COMPARE_FILL_MAX_TRIES + 2):
+        supply.source_fill(tab, 3.003)
+        tab._source_fill_pending = None
 
-    assert tab._asked == [], f"the per-target budget stopped bounding the asks: {tab._asked}"
-    assert tab._compare_fill_stats["asks"] == 0
+    assert len(tab._asked) == supply.COMPARE_FILL_MAX_TRIES, (
+        f"the per-target budget stopped bounding the asks: {tab._asked}")
+    assert tab._compare_fill_stats["asks"] == supply.COMPARE_FILL_MAX_TRIES
 
 
 # --- 4. the legitimate stand-down: a queue item with no produced output -----------------------------
