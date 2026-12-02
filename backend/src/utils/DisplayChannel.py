@@ -5,23 +5,42 @@ render starts, and the renderer publishes into it only while the pane says it wa
 (``wanted != 0``) - a run with no viewer attached pays one byte read per frame and nothing else.
 
 Layout (little-endian, the invariant both sides copy verbatim; the reader's copy lives in
-``src/ui/QTcustom.py``, the writer's here)::
+``src/ui/video/channel.py``, the writer's here)::
 
     offset  size  field
     0       4     seq      uint32   bumped AFTER the payload is in place; the newest complete
                                     slot is ``(seq - 1) & 1``
-    4       2     width    uint16   width of the payload in the newest slot (box fit, aspect kept)
+    4       2     width    uint16   width of ONE picture in the newest slot (box fit, aspect kept)
     6       2     height   uint16
     8       1     fmt      uint8    1 = interleaved RGB888
     9       1     wanted   uint8    0 = the viewer is not asking; the writer publishes nothing
-    10      1     flags    uint8    bit 0 = this picture ANSWERS a seek request (see `DISPLAY_FLAG_SEEK_ANSWER`)
+    10      1     flags    uint8    bit 0 = this picture ANSWERS a seek request (see `DISPLAY_FLAG_SEEK_ANSWER`);
+                                    bit 1 = the slot ALSO holds the original this picture came from
+                                    (see `DISPLAY_FLAG_HAS_ORIGINAL`)
     11      4     reserved uint32   the seek generation this picture answers, 0 when it answers none
     15      8     time     double   media time of the picture in the newest slot, seconds;
                                     ``TIME_UNSET`` (-1) when the writer cannot name it
-    23      ...   two payload slots, each ``box_w * box_h * 3`` bytes
+    23      4     original_index uint32  which source frame the ORIGINAL half is, in the render's own
+                                    frame count; 0 when the slot holds no original
+    27      ...   two payload slots, each ``2 * box_w * box_h * 3`` bytes
 
-(``struct.Struct("<IHHBBBI")``: four-byte seq, two shorts, three bytes, then the reserved word - 15
-bytes. ``wanted`` is the byte at 9, which is the one offset both sides must agree on by name.)
+(``struct.Struct("<IHHBBBI d I")``: four-byte seq, two shorts, three bytes, the reserved word, the media
+time, then the pair's index - 27 bytes. ``wanted`` is the byte at 9, which is the one offset both sides
+must agree on by name.)
+
+**One slot carries a pair.** The renderer holds both pictures of a compare at the same moment - the
+composite it produced (``result``) and the input frame it came from (``original``) - and a slot holds
+``result || original``, each ``width * height * 3`` bytes of RGB888. The result comes FIRST on purpose: a
+reader that predates the pair (or one that never looks at the flag) copies the first picture and still
+draws exactly what it drew before, so growing the slot is compatible with both sides. ``flags`` bit 1 says
+whether the second half is there at all, and ``original_index`` names the source frame it is; with the bit
+clear both halves-readers answer "none" and the slot is one picture, as it always was. A single picture
+(the forced seek frame, which has no pair) therefore costs nothing: its slot is the same buffer, half used.
+
+Before this layout the block was two slots of one picture each and the pair travelled in a SECOND segment
+(``/image_source<pid>``), published one call after the result - two blocks, no way to tell that the halves
+belonged to the same moment. The pane still reads that source block during this wave (phase 4b moves it to
+the pair); the display block is the one that now holds both.
 
 The writer fills slot ``seq & 1``, then writes the header with ``seq + 1``. Two slots exist so the
 reader can read the slot the writer is not filling; the reader validates by reading ``seq`` before and
@@ -60,12 +79,21 @@ import threading
 #: frame at 4.046 s, +2.158 s off, because that frame carried a time too).
 DISPLAY_FLAG_SEEK_ANSWER = 0x01
 
-#: The header. `<` = little-endian, standard sizes, no padding - 23 bytes. The `I` is the reserved word
-#: (4 bytes) and the trailing `d` is the frame's media time, so a reader that assumed a 15-byte header
-#: would read the slots 8 bytes early; both sides must derive `HEADER_SIZE` from this struct, never
-#: hard-code it. The time exists because a sequence number alone cannot answer "is this the frame the
-#: seek asked for" (owner, 2026-11-24: the pane's log could name the publication but not its content).
-HEADER = struct.Struct("<IHHBBBI d")
+#: `flags` bit 1: the slot holds the ORIGINAL picture after the result. The renderer has both halves at the
+#: same moment (`frame` and the `source_frame` it came from), and one publication is the only way to promise the
+#: pane that the halves belong to the same moment: published separately, a poll could pair a result with a
+#: different frame's original. The bit is off for a single picture (a forced seek frame has no pair) and for a
+#: block too small to hold two pictures - the result is still the first half, so it always survives.
+DISPLAY_FLAG_HAS_ORIGINAL = 0x02
+
+#: How many pictures one slot can hold: the result, then the original. One, not two, when the flag is off.
+PICTURES_PER_SLOT = 2
+
+#: The header. `<` = little-endian, standard sizes, no padding - 27 bytes. The first `I` is the reserved word
+#: (4 bytes), the trailing `d` is the frame's media time and the last `I` is the original's frame index, so a
+#: reader that assumed a 15-byte header would read the slots 12 bytes early; both sides must derive
+#: `HEADER_SIZE` from this struct, never hard-code it.
+HEADER = struct.Struct("<IHHBBBI d I")
 HEADER_SIZE = HEADER.size
 
 OFFSET_SEQ = 0
@@ -76,6 +104,7 @@ OFFSET_WANTED = 9
 OFFSET_FLAGS = 10
 OFFSET_RESERVED = 11
 OFFSET_TIME = 15
+OFFSET_ORIGINAL_INDEX = 23
 
 #: `time` value meaning "the writer cannot name this picture". Media times are >= 0, so -1 is free.
 TIME_UNSET = -1.0
@@ -190,6 +219,11 @@ def _open_block(name: str, size: int):
         return create(name, size), True
 
 
+def slot_bytes(width: int, height: int) -> int:
+    """How many bytes one slot needs for a PAIR of `width`x`height` pictures (result then original)."""
+    return PICTURES_PER_SLOT * int(width) * int(height) * RGB_BYTES_PER_PIXEL
+
+
 class DisplayChannel:
     """The writer's end of the composited-frame block.
 
@@ -204,10 +238,11 @@ class DisplayChannel:
         self.created = False
         self._shm = None
         self._size_warned = False
+        self._pair_warned = False
         if name:
             try:
                 self._shm, self.created = _open_block(
-                    name, HEADER_SIZE + 2 * (self.box[0] * self.box[1] * RGB_BYTES_PER_PIXEL))
+                    name, HEADER_SIZE + 2 * slot_bytes(self.box[0], self.box[1]))
             except Exception:
                 # A display that cannot be attached must never take a render down: the export is the
                 # job, the pane is the courtesy.
@@ -239,7 +274,11 @@ class DisplayChannel:
         """
         want_w = max(2, int(width))
         want_h = max(2, int(height))
-        area = (self.slot_size // 3) if self.slot_size else 0
+        # One PICTURE's area: a slot holds the result AND the original (PICTURES_PER_SLOT), so the box the pane can
+        # have is the slot divided by both pictures. Fitting to the whole slot would produce a result that cannot be
+        # paired with its own original - the two halves would have to be published apart, which is the moment-mixing
+        # this layout exists to remove.
+        area = (self.slot_size // (PICTURES_PER_SLOT * RGB_BYTES_PER_PIXEL)) if self.slot_size else 0
         if area <= 0 or want_w * want_h <= area:
             return want_w - (want_w & 1), want_h - (want_h & 1)
         scale = math.sqrt(area / float(want_w * want_h))
@@ -255,8 +294,9 @@ class DisplayChannel:
         return None if stamp < 0 else float(stamp)
 
     def publish(self, payload, width: int, height: int, fmt: int = FMT_RGB888,
-                time_s: float | None = None, seek_generation: int | None = None) -> bool:
-        """Copy one composited frame into the free slot. False when nobody asked or it does not fit.
+                time_s: float | None = None, seek_generation: int | None = None,
+                original=None, original_index: int | None = None) -> bool:
+        """Copy one composited frame into the free slot - and, when given, the original that produced it.
 
         `time_s` is the media time of THIS picture: the seek path knows it exactly (it decoded that frame), a
         streaming frame derives it from the export's counter (or cannot name it at all), and the header says which
@@ -265,6 +305,12 @@ class DisplayChannel:
         `seek_generation` is set by the ONE publish that answers a seek request - the renderer passes the generation
         it acted on. The pane closes a seek only on a picture that carries the generation it asked for; without it the
         only available rule was "the first named picture", which the streaming path now satisfies first.
+
+        `original` is the SOURCE picture of this same moment (`width * height * 3` bytes as well) and
+        `original_index` is its frame number in the render. Both halves go into one slot, the result first: a reader
+        that does not know the flag copies the first picture and is exactly as correct as before. A block too small
+        for two pictures (an older pane's block) gets the result alone and a one-time log line - the original is the
+        extra, never the price of the picture.
 
         The payload is `width * height * 3` bytes of interleaved RGB888 (so it may be smaller than the
         slot: a box fit keeps the picture's aspect, and the header says what the payload really is).
@@ -278,6 +324,7 @@ class DisplayChannel:
             return False
         needed = width * height * RGB_BYTES_PER_PIXEL
         if needed > self.slot_size:
+            # Not even one picture fits: nothing to publish, and the pane's own box is the reason.
             if not self._size_warned:
                 self._size_warned = True
                 from .Util import log
@@ -287,18 +334,39 @@ class DisplayChannel:
         view = memoryview(payload).cast("B")
         if len(view) != needed:
             return False
+        extra = None
+        index = 0
+        if original is not None:
+            extra = memoryview(original).cast("B")
+            if len(extra) != needed:
+                # The caller promised a picture of this geometry; half of it is a bug, not a degradation.
+                return False
+            if needed * PICTURES_PER_SLOT > self.slot_size:
+                if not self._pair_warned:
+                    self._pair_warned = True
+                    from .Util import log
+                    log(f"display: the slot holds {self.slot_size} bytes - one {width}x{height} picture but not its "
+                        f"original (needs {needed * PICTURES_PER_SLOT}); publishing the result alone")
+                extra = None
+            else:
+                index = int(original_index or 0) & UINT32_MAX
         buf = self._shm.buf
         seq = HEADER.unpack_from(buf, 0)[0]
         slot = seq & 1
         start = HEADER_SIZE + slot * self.slot_size
         buf[start:start + needed] = view
+        if extra is not None:
+            # The result is already in place: the original follows it, in the same slot, before the header says so.
+            buf[start + needed:start + 2 * needed] = extra
         # Read `wanted` again rather than reusing the check above: the pane may have gone away while the
         # payload was copied, and its byte must survive this header write untouched either way.
         wanted = buf[OFFSET_WANTED]
         stamp = TIME_UNSET if time_s is None else float(time_s)
         answers = int(seek_generation or 0) & UINT32_MAX
+        flags = (DISPLAY_FLAG_SEEK_ANSWER if answers else 0) | \
+                (DISPLAY_FLAG_HAS_ORIGINAL if extra is not None else 0)
         HEADER.pack_into(buf, 0, (seq + 1) & UINT32_MAX, width, height, FMT_RGB888,
-                         wanted, DISPLAY_FLAG_SEEK_ANSWER if answers else 0, answers, stamp)
+                         wanted, flags, answers, stamp, index)
         return True
 
     def published_seek_generation(self) -> int:
@@ -309,6 +377,19 @@ class DisplayChannel:
         if not int(flags) & DISPLAY_FLAG_SEEK_ANSWER:
             return 0
         return int(HEADER.unpack_from(self._shm.buf, 0)[6])
+
+    def published_original_index(self) -> int | None:
+        """The source frame the newest picture's original half came from, or None when the slot holds no original.
+
+        Read beside :meth:`published_seek_generation` so the writer's own tests ask the block, not a local
+        variable: the flag is the promise, and a block that says "no original" is the single-picture case.
+        """
+        if not self.attached:
+            return None
+        fields = HEADER.unpack_from(self._shm.buf, 0)
+        if not int(fields[5]) & DISPLAY_FLAG_HAS_ORIGINAL:
+            return None
+        return int(fields[8])
 
     def close(self) -> None:
         """Release the block. Unlink only when this process created it (the GUI owns its own names)."""

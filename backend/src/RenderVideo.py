@@ -49,6 +49,31 @@ from .utils.DisplayChannel import (
 import numpy as np
 
 
+def _staged_picture(staged):
+    """Split a stager's `take()` answer into `(result, original, fmt, width, height, time_s, index)`.
+
+    The stager hands ONE payload: the result, and - when `has_original` - the original right after it. The
+    channel takes them as two arguments because it writes the slot itself (result first), and only the caller
+    knows the geometry to split at. `original` is None when the slot holds one picture.
+
+    A five-field answer is read as a single picture: a stager (or a test stub) that predates the pair.
+    """
+    payload, fmt, width, height, stamp = staged[:5]
+    width, height = int(width), int(height)
+    has_original = bool(staged[5]) if len(staged) > 5 else False
+    index = staged[6] if len(staged) > 6 else None
+    original = None
+    if has_original:
+        split = width * height * 3
+        if len(payload) >= 2 * split:
+            original = payload[split:2 * split]
+            payload = payload[:split]
+        else:
+            # A half that is not there is no original: the result alone still reaches the pane.
+            index = None
+    return payload, original, int(fmt), width, height, stamp, index
+
+
 def remove_shared_memory_block(name):
     try:
         from .utils.shm import attach as _attach
@@ -1340,12 +1365,19 @@ class Render:
             pass
 
     def _publish_display(self, frame, force: bool = False, time_s: float | None = None,
-                         seek_generation: int | None = None) -> bool:
-        """Offer this composited frame to the pane; returns whether a publish actually happened.
+                         seek_generation: int | None = None, source_frame=None,
+                         original_index: int | None = None) -> bool:
+        """Offer this composited frame to the pane - with its original, when the loop has one; True when published.
 
         Bounded on purpose: at most one staged frame is in flight, and a normal render publishes at most
         every `RVE_DISPLAY_EVERY`-th rendered frame (default 1). `force` is the seek path - a requested
         frame is what the pane asked for, so it goes out even between the N-th frames.
+
+        `source_frame` is the input frame this composite came from. The loop already holds both on the same
+        iteration, so both are staged as ONE pair (`DisplayStager.submit_pair`) and published into ONE slot:
+        the pane never has to decode the left half itself, and the two halves cannot come from different
+        moments. A forced frame NEVER pairs - it was decoded outside the stream, so it has no source of its
+        own moment to show, and pairing it with the newest streaming frame would be a lie.
         """
         channel, stager = self.displayChannel, self.displayStager
         if channel is None or stager is None or not channel.attached:
@@ -1373,7 +1405,9 @@ class Render:
             previous = stager.take(force=True)
             if previous is None:
                 return False
-            payload, fmt, width, height, stamp = previous
+            # The result alone: a forced frame answers the seek, and a pair drained from the in-flight slot belongs to
+            # the streaming moment this frame replaced, so it is dropped rather than shown as this frame's partner.
+            payload, _original, fmt, width, height, stamp, _index = _staged_picture(previous)
             # The generation this picture answers rides in the header: only the seek path has one, and the pane closes
             # the request on that identity, not on "the first picture with a media time".
             return channel.publish(payload, width, height, fmt=fmt, time_s=stamp,
@@ -1381,10 +1415,14 @@ class Render:
         published = False
         previous = stager.take()
         if previous is not None:
-            payload, fmt, width, height, stamp = previous
-            published = channel.publish(payload, width, height, fmt=fmt, time_s=stamp)
+            payload, original, fmt, width, height, stamp, index = _staged_picture(previous)
+            published = channel.publish(payload, width, height, fmt=fmt, time_s=stamp,
+                                        original=original, original_index=index)
         if not stager.busy():
-            stager.submit(frame, getattr(frame, "width", None), getattr(frame, "height", None), time_s=time_s)
+            if source_frame is not None and hasattr(stager, "submit_pair"):
+                stager.submit_pair(frame, source_frame, time_s=time_s, original_index=original_index)
+            else:
+                stager.submit(frame, getattr(frame, "width", None), getattr(frame, "height", None), time_s=time_s)
         return published
 
     def _publish_source(self, frame, time_s: float | None) -> None:
@@ -1404,7 +1442,8 @@ class Render:
         try:
             previous = stager.take()
             if previous is not None:
-                payload, fmt, width, height, stamp = previous
+                # One picture: this half is published alone until the pane reads the pair instead (phase 4b).
+                payload, _original, fmt, width, height, stamp, _index = _staged_picture(previous)
                 channel.publish(payload, width, height, fmt=fmt, time_s=stamp)
             if not stager.busy():
                 stager.submit(frame, time_s=time_s)
@@ -1800,7 +1839,8 @@ class Render:
                 if self._displayCounter % 24 == 1:
                     log(f"display: drew source frame {frames_rendered} named {named:.3f}s"
                         f"{'' if source_pts is None else f' (pts {source_pts:.3f}s)'}")
-                self._publish_display(frame, time_s=named)
+                self._publish_display(frame, time_s=named, source_frame=source_frame,
+                                      original_index=frames_rendered)
                 if source_frame is not None:
                     self._publish_source(source_frame, named)
 

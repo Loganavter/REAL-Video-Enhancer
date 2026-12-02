@@ -79,6 +79,8 @@ class PreviewFeed(QObject):
         self._shown: tuple[str, int] | None = None
         self._shown_time: float | None = None
         self._shown_seek: int | None = None
+        self._original: QImage | None = None
+        self._original_index: int | None = None
         self._latest_seq: int | None = None
         self._dropped = 0
         #: A picture counts as taken once `image()` was read for it; only an untaken one is a drop when replaced.
@@ -120,6 +122,8 @@ class PreviewFeed(QObject):
         self._shown = None
         self._shown_time = None
         self._shown_seek = None
+        self._original = None
+        self._original_index = None
         self._latest_seq = None
         self._taken = True
         if reader is not None:
@@ -206,6 +210,17 @@ class PreviewFeed(QObject):
             self._shown_seek = None if answer is None else int(answer)
         except Exception:
             self._shown_seek = None
+        # The pair, when the publication carried one: the ORIGINAL half of exactly this picture and the source frame
+        # it came from. Read here, with the rest of the identity, so a publication that arrives before the pane paints
+        # cannot swap one half for another's - and None for both when the writer published the result alone.
+        self._original = getattr(self._reader, "original_image", None)
+        index = getattr(self._reader, "original_index", None)
+        try:
+            self._original_index = None if index is None else int(index)
+        except Exception:
+            self._original_index = None
+        if self._original is None:
+            self._original_index = None
         self.picture_changed.emit()
 
     def image(self) -> QImage | None:
@@ -245,6 +260,24 @@ class PreviewFeed(QObject):
         the streaming path names every frame it draws.
         """
         return self._shown_seek
+
+    def original(self) -> QImage | None:
+        """The ORIGINAL half of the picture `image()` returns, or None when this publication carried none.
+
+        One publication carries both halves of a compare (`DISPLAY_FLAG_HAS_ORIGINAL`), so the pane can draw the
+        source beside the result without decoding it - and the two cannot come from different moments. None is the
+        ordinary answer for a single picture: a forced seek frame, a writer with no source frame that iteration, or a
+        producer that predates the flag.
+        """
+        return self._original
+
+    def original_index(self) -> int | None:
+        """The source frame `original()` came from (the render's own counter), or None when there is no original.
+
+        Captured with the picture when it was accepted, exactly like `shown()`: a publication that lands after the
+        copy never renames the pair the feed is holding.
+        """
+        return self._original_index
 
     def dropped(self) -> int:
         """How many accepted pictures were replaced before anyone took them (latest-wins, no queue)."""
