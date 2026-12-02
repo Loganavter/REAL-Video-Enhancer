@@ -90,6 +90,11 @@ INFO_CELL_INSET_PX = 7
 INFO_HAIRLINE_PX = 1
 INFO_COLUMN_GAP_PX = 12
 INFO_RUN_GAP_PX = 7
+#: The horizontal rhythm INSIDE one row of the run card (counter line, transport line), and the gap between the
+#: transport's own two buttons. Both are the numbers the card shipped with (the transport row's 10/6), stated here as
+#: design lengths so a factor change re-resolves them instead of leaving them at 1.0.
+INFO_RUN_ITEM_GAP_PX = 10
+INFO_ACTION_GAP_PX = 6
 INFO_TAG_RADIUS_PX = 3
 INFO_TAG_INSET_X_PX = 6
 INFO_TAG_INSET_Y_PX = 3
@@ -359,6 +364,19 @@ class GeneralSettingsPage:
     #: Proc page's build hands this page the SAME opt-in logger, so ribbon lines share the gesture's step counter.
     #: None (the standalone-page default) makes the site a single boolean check with no clock or file work.
     _split_profile = None
+
+    def __init__(self, *, run_card: QWidget | None = None) -> None:
+        """`run_card` is the plate the run's three lines are painted in, when its host owns that plate.
+
+        The page owns the card's CONTENT - its numbers, its texts and its bar; `_render_run_status` is the one writer of
+        all of them. The host owns the plate and where it stands: `ProcPagePage` hands its transport plate
+        (`widget_13`, at the column's bottom) in because play/kill must stay pressable with no clip loaded and on every
+        settings tab, and a card built inside `infoFilled` would vanish with both (owner, 2026-12-02: the run card and
+        the transport are ONE card). A page built without a host (the standalone-page tests, a page whose host has no
+        transport) creates the same card itself and appends it to the pane, so the two shapes never disagree about what
+        the card contains.
+        """
+        self._run_card_host = run_card
 
     def build(self):
         """Build the widget tree and return the page root."""
@@ -947,16 +965,17 @@ class GeneralSettingsPage:
     # -- video-info pane (variant A: transition headline, facts grid, run card) ----------------------
 
     def _build_video_info_pane(self) -> None:
-        """Build the pane once: the pipeline plan (a card of its own), then the three filled blocks.
+        """Build the pane once: the pipeline plan (a card of its own), the facts card, then the run card.
 
         Everything here is a toolkit control (`SurfacePanel`, `Text`, `ProgressBar`) in plain box layouts - no QSS, no
         custom paint, no hand-drawn rectangle. The states are built together and toggled by `set_video_info` /
         `set_pipeline`, so a language switch or a scale change only re-states text and design numbers, never rebuilds
         the tree.
 
-        The PLAN card is separate from the three filled blocks because the two answer different questions: the pipeline
-        is what the user configured (true before any video exists - the mockup's idle state), while the headline, the
-        facts table and the run card describe a loaded clip and a run.
+        The PLAN card is separate from the rest because the two answer different questions: the pipeline is what the
+        user configured (true before any video exists - the mockup's idle state), while the headline, the facts table
+        and the run card describe a loaded clip and a run. The run card is separate again: it is the transport's plate
+        (see the block that builds it), so it stays on screen when the clip-dependent blocks go.
         """
         self._video_values: dict[str, tuple[str, str]] | None = None
         self._pipeline: PipelineFacts | None = None
@@ -1079,7 +1098,9 @@ class GeneralSettingsPage:
         pipeline_layout.addWidget(foot_host)
         self.videoInfoLayout.addWidget(self.infoPipelineCard)
 
-        # -- the filled state: three stacked blocks -------------------------------------------------
+        # -- the filled state: the facts card, which describes a clip ---------------------------------
+        # (the run card is NOT in here: it is the transport's plate at the column's bottom and paints in both states -
+        # see the block below.)
         self.infoFilled = QWidget(self.videoInfoPane)
         self.infoFilled.setObjectName("videoInfoFilled")
         filled_layout = QVBoxLayout(self.infoFilled)
@@ -1177,39 +1198,84 @@ class GeneralSettingsPage:
                 add_hairline()
         filled_layout.addWidget(self.infoFactsCard)
 
-        # Block 3: the run card - the counters, the toolkit bar, then fps/status/elapsed.
-        self.infoRunCard = SurfacePanel(self.infoFilled, background_token="surface.list",
-                                        radius=scaled_px(INFO_CARD_RADIUS_PX))
-        self.infoRunCard.setObjectName("videoInfoRunCard")
+        # Block 3: the run card - the counters, the toolkit bar, then the transport itself with fps/status/elapsed.
+        #
+        # ONE card (owner, 2026-12-02, mockup `design/mockups/panel-2026-12-02/panel.html`): this block used to be a card
+        # of its own inside `infoFilled`, while the play/kill buttons and a second bar stood in the transport row at the
+        # column's bottom. Two plates said the same thing and two bars could disagree about the same render. The host
+        # now hands its plate in (`_run_card_host`, `proc_page.widget_13`) and this page fills it with the three rows
+        # the mockup draws: the counters, the ONE bar, then the transport on the left and the readouts on the right.
+        #
+        # Why the card lives at the column's bottom and not inside `infoFilled`: the transport is what STARTS a render,
+        # so its buttons must stay pressable with no clip loaded and while another settings tab is open. `infoFilled`
+        # disappears on both (its early return in `_render_video_info` is unchanged and still hides the facts), so a
+        # card built there would take the only render control off screen. The card therefore paints in both states: with
+        # no clip it states the idle numbers (`frame 0 / -`, `0% - - left`, `- fps`, `Idle`, `0:00:00 elapsed`).
+        if self._run_card_host is not None:
+            self.infoRunCard = self._run_card_host
+        else:
+            # No host: the same card, its own plate. Keep the shape identical, so a standalone page measures what the
+            # real page shows (the card is NOT a child of `infoFilled` in either case, and it is added BELOW the facts
+            # - where the transport stands on the real page - just after them).
+            self.infoRunCard = SurfacePanel(self.videoInfoPane, background_token="surface.list",
+                                            radius=scaled_px(INFO_CARD_RADIUS_PX))
+            self.infoRunCard.setObjectName("videoInfoRunCard")
         self.infoRunLayout = QVBoxLayout(self.infoRunCard)
         self.infoRunLayout.setSpacing(scaled_px(INFO_RUN_GAP_PX))
 
-        run_line = QWidget(self.infoRunCard)
-        run_line_layout = QHBoxLayout(run_line)
-        run_line_layout.setContentsMargins(0, 0, 0, 0)
-        run_line_layout.setSpacing(10)
-        self.infoFrameLine = Text(parent=run_line)
+        # Row 1: the frame counter and the percent/remaining caption. One shrinkable group, so neither line's text can
+        # become the card's minimum width (see `_shrinkable`).
+        self.infoRunCounters = QWidget(self.infoRunCard)
+        self.infoRunCounters.setObjectName("videoInfoRunCounters")
+        self.infoRunCounters.setSizePolicy(self._shrinkable(self.infoRunCounters.sizePolicy()))
+        self.infoRunCountersLayout = QHBoxLayout(self.infoRunCounters)
+        self.infoRunCountersLayout.setContentsMargins(0, 0, 0, 0)
+        self.infoRunCountersLayout.setSpacing(scaled_px(INFO_RUN_ITEM_GAP_PX))
+        self.infoFrameLine = Text(parent=self.infoRunCounters)
         apply(self.infoFrameLine, CAPTION_PT, family=INFO_MONO_FAMILY)
-        self.infoRemainingLine = Text(parent=run_line, color_token="label.text.muted",
+        self.infoRemainingLine = Text(parent=self.infoRunCounters, color_token="label.text.muted",
                                       alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         # Named for the control surface and for the typography test: this is the caption-scale text the shell builds
         # (the transport row's own caption line was removed 2026-11-28, so the run card is the surviving example).
         self.infoRemainingLine.setObjectName("videoInfoRemaining")
         apply(self.infoRemainingLine, CAPTION_PT, family=INFO_MONO_FAMILY)
-        run_line_layout.addWidget(self.infoFrameLine)
-        run_line_layout.addStretch(1)
-        run_line_layout.addWidget(self.infoRemainingLine)
-        self.infoRunLayout.addWidget(run_line)
+        self.infoRunCountersLayout.addWidget(self.infoFrameLine)
+        self.infoRunCountersLayout.addStretch(1)
+        self.infoRunCountersLayout.addWidget(self.infoRemainingLine)
+        self.infoRunLayout.addWidget(self.infoRunCounters)
 
+        # Row 2: the ONE bar. `_render_run_status` is its only writer (`setRange`/`setValue` from the same frame/total
+        # pair the counters are painted from), so no second bar and no second source can exist.
         self.infoProgress = ProgressBar(self.infoRunCard, height=INFO_BAR_HEIGHT_PX)
         self.infoProgress.setObjectName("videoInfoProgress")
         self.infoRunLayout.addWidget(self.infoProgress)
 
-        run_foot = QWidget(self.infoRunCard)
-        run_foot_layout = QHBoxLayout(run_foot)
-        run_foot_layout.setContentsMargins(0, 0, 0, 0)
-        run_foot_layout.setSpacing(10)
-        self.infoFpsPlate = SurfacePanel(run_foot, background_token="list_item.background.focused",
+        # Row 3: the transport's two buttons on the left (the host inserts them into `infoRunActions`), then the
+        # readouts: the fps pill, the state, and the elapsed clock at the card's right edge.
+        self.infoRunFoot = QWidget(self.infoRunCard)
+        self.infoRunFoot.setObjectName("videoInfoRunFoot")
+        # A row of controls is as tall as its controls (the toolkit buttons are exactly their hint); the card itself is
+        # `Fixed` too, so the height never becomes a share of the column's leftover space.
+        self.infoRunFoot.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.infoRunFootLayout = QHBoxLayout(self.infoRunFoot)
+        self.infoRunFootLayout.setContentsMargins(0, 0, 0, 0)
+        self.infoRunFootLayout.setSpacing(scaled_px(INFO_RUN_ITEM_GAP_PX))
+        #: The slot the transport's controls stand in - `ProcPagePage` adds the play button and the kill layout here, so
+        #: the controls stay the transport's (`page_handles.proc`) while their plate is the run card.
+        self.infoRunActions = QHBoxLayout()
+        self.infoRunActions.setSpacing(scaled_px(INFO_ACTION_GAP_PX))
+        self.infoRunFootLayout.addLayout(self.infoRunActions)
+        # The readouts travel as ONE group that takes no vote on the card's width (`Ignored`, see `_shrinkable`): the
+        # splitter can drag the column narrow, and four labels' full text as a minimum would overflow the plate before
+        # the two buttons ever elided. The group is where the leftover row width goes, so the pill/state cluster is
+        # centred between the buttons and the clock, as the mockup draws it.
+        self.infoRunReadouts = QWidget(self.infoRunFoot)
+        self.infoRunReadouts.setObjectName("videoInfoRunReadouts")
+        self.infoRunReadouts.setSizePolicy(self._shrinkable(self.infoRunReadouts.sizePolicy()))
+        self.infoRunReadoutsLayout = QHBoxLayout(self.infoRunReadouts)
+        self.infoRunReadoutsLayout.setContentsMargins(0, 0, 0, 0)
+        self.infoRunReadoutsLayout.setSpacing(scaled_px(INFO_RUN_ITEM_GAP_PX))
+        self.infoFpsPlate = SurfacePanel(self.infoRunReadouts, background_token="list_item.background.focused",
                                          radius=scaled_px(INFO_PILL_RADIUS_PX))
         self.infoFpsPlate.setObjectName("videoInfoFpsPlate")
         self.infoFpsLayout = QHBoxLayout(self.infoFpsPlate)
@@ -1217,19 +1283,23 @@ class GeneralSettingsPage:
         self.infoFps = Text(parent=self.infoFpsPlate, color_token="accent")
         apply(self.infoFps, CAPTION_PT, family=INFO_MONO_FAMILY)
         self.infoFpsLayout.addWidget(self.infoFps)
-        self.infoStatus = Text(parent=run_foot, color_token="label.text.muted")
+        self.infoStatus = Text(parent=self.infoRunReadouts, color_token="label.text.muted")
         apply(self.infoStatus, CAPTION_PT)
-        self.infoElapsed = Text(parent=run_foot, color_token="label.text.muted",
-                                alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.infoElapsed = Text(parent=self.infoRunReadouts, color_token="label.text.muted",
+                                alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, elide=True)
         apply(self.infoElapsed, CAPTION_PT, family=INFO_MONO_FAMILY)
-        run_foot_layout.addWidget(self.infoFpsPlate)
-        run_foot_layout.addWidget(self.infoStatus)
-        run_foot_layout.addStretch(1)
-        run_foot_layout.addWidget(self.infoElapsed)
-        self.infoRunLayout.addWidget(run_foot)
-        filled_layout.addWidget(self.infoRunCard)
+        self.infoRunReadoutsLayout.addStretch(1)
+        self.infoRunReadoutsLayout.addWidget(self.infoFpsPlate)
+        self.infoRunReadoutsLayout.addWidget(self.infoStatus)
+        self.infoRunReadoutsLayout.addStretch(1)
+        self.infoRunReadoutsLayout.addWidget(self.infoElapsed)
+        self.infoRunFootLayout.addWidget(self.infoRunReadouts)
+        self.infoRunLayout.addWidget(self.infoRunFoot)
 
         self.videoInfoLayout.addWidget(self.infoFilled)
+        if self._run_card_host is None:
+            # The standalone page's card sits where the transport stands on the real page: under the facts.
+            self.videoInfoLayout.addWidget(self.infoRunCard)
 
         # -- the compact Render Queue card: the tab's rows, four of them, under the run card -----------------
         # The SAME list: `TextListWidget` with the tab's painter and tooltip (`src/ui/queue_rows.py`), bound by the
@@ -1283,6 +1353,29 @@ class GeneralSettingsPage:
         apply(self.infoIdleNote, CAPTION_PT)
         self.infoIdleNote.setVisible(False)
         self.videoInfoLayout.addWidget(self.infoIdleNote)
+
+    @staticmethod
+    def _shrinkable(policy: QSizePolicy) -> QSizePolicy:
+        """A readout GROUP's policy with the horizontal vote removed: it takes the width its row has left.
+
+        A `Text`'s minimum is its full text, and a run card is three rows of strings that can be long ("frame 1000 /
+        1000", "100% · 1:23:45 left", "0:00:08 elapsed"). The splitter can drag the column narrow, and `qSmartMinSize`
+        would add every one of those widths up as the card's MINIMUM - the plate would then be wider than its strip and
+        clip at the splitter (the overflow `test_transport_plate_padding` measures at a narrow column).
+
+        The policy goes on the GROUP, never on the labels: the toolkit's `Text` re-states its own policy inside
+        `_apply_style` (a font/colour change, i.e. every UI factor), so a policy set on a label survives only until the
+        next style pass - measured while this card was being built: the labels were 0 px wide at 1.0 and their full hint
+        at 1.5, because the factor change had re-stated `Preferred` over the `Ignored`. A plain `QWidget` has no style
+        path of its own, so its `Ignored` holds: the group takes whatever width its row has left and its labels keep
+        their natural hints inside that width.
+
+        Returned rather than applied, so the caller states it on the widget itself
+        (`self.group.setSizePolicy(self._shrinkable(...))`) and a reader can see which widget carries it.
+        """
+        relaxed = QSizePolicy(policy)
+        relaxed.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
+        return relaxed
 
     def set_pipeline(self, facts: PipelineFacts | None) -> None:
         """State the configured pipeline - the ribbon's ONE input, fed by `ProcessTab` from the settings the run reads.
@@ -1386,13 +1479,12 @@ class GeneralSettingsPage:
     def reset_run_status(self) -> None:
         """Return the run card to its idle state - the tick's "no render is live" branch.
 
-        `_reset_run_status` clears the stored counters; without a repaint the last job's numbers would stay frozen on
-        screen after the render ends. Nothing is painted while the video-info placeholder is up (there is no card to
-        paint), which also keeps an idle page from re-stating a hidden tree on every tick.
+        `_reset_run_status` clears the stored counters; the repaint is unconditional because the card is the
+        transport's plate: it is on screen with no clip loaded too, and a hidden-tree guard here would leave the last
+        job's numbers frozen on the one card the user can still press.
         """
         self._reset_run_status()
-        if self._video_values is not None:
-            self._render_run_status()
+        self._render_run_status()
 
     def _reset_run_status(self) -> None:
         self._run_frame = 0
@@ -1483,11 +1575,16 @@ class GeneralSettingsPage:
         self.infoIdleNote.setText(i18n.translate(INFO_IDLE_NOTE, language))
         # The queue card's one sentence follows the same rule (a language switch must not touch its list).
         self._render_queue_preview_text(language)
+        # The run card paints in BOTH states: it is the transport's plate too, so it stays on screen with no clip (idle
+        # numbers) - unlike the facts below it, which describe a clip and are hidden with one absent (`infoFilled`'s
+        # early return, unchanged). It is the only writer of the card, so a language switch and the tick agree.
+        self._render_run_status(language)
         if self._video_values is None:
-            # Nothing to describe: the three filled blocks are invisible rather than a labelled skeleton (owner,
+            # Nothing to describe: the facts card is invisible rather than a labelled skeleton (owner,
             # 2026-11-26: "зачем мы это рисуем пока не выбрано ни одно видео? Какой-то рудимент"). The host paints
             # nothing of its own, so a hidden card collapses the block completely. The PLAN stays: it is what the user
-            # configured, and with no clip loaded it is the whole answer.
+            # configured, and with no clip loaded it is the whole answer. The RUN card stays too (painted above), and
+            # that is deliberate: it carries the transport that starts a render.
             self.infoFilled.setVisible(False)
             self.infoIdleNote.setVisible(self._pipeline is not None)
             return
@@ -1523,7 +1620,6 @@ class GeneralSettingsPage:
         factor = _upscale_tag(resolution_in, resolution_out)
         self.infoTag.setText(f"{factor}x {i18n.translate('upscale', language)}" if factor else "")
         self.infoTagPlate.setVisible(bool(factor))
-        self._render_run_status(language)
 
     def _render_pipeline(self, language: str | None = None) -> None:
         """Paint the ribbon and its footer from the stored facts - the only writer of the plan's text.
@@ -1811,7 +1907,13 @@ class GeneralSettingsPage:
         return ("", False)
 
     def _render_run_status(self, language: str | None = None) -> None:
-        """Paint the run card: frame counter and ETA on one line, the bar, then fps/status/elapsed."""
+        """Paint the run card: the counter line, the ONE bar, then fps/status/elapsed.
+
+        The card is the transport's plate as well (`_run_card_host`), so this is the single writer of the bar the
+        control surface reads (`page_handles.proc.progressBar` IS this widget) and of every number on the card. Called
+        from `_render_video_info` in both states - with no clip it paints the idle row - and from `reset_run_status`
+        when the tick sees no live render.
+        """
         total = self._run_total or _as_int(self._video_values.get("Frame Count:", ("", ""))[1]
                                            if self._video_values else "")
         frame = min(self._run_frame, total) if total else self._run_frame
@@ -1837,8 +1939,13 @@ class GeneralSettingsPage:
         tag_y = scaled_px(INFO_TAG_INSET_Y_PX)
 
         self.videoInfoLayout.setSpacing(gap)
-        for card in (self.infoFactsCard, self.infoRunCard, self.infoPipelineCard):
+        # The run card's plate belongs to its HOST when one handed it in (`proc_page.widget_13`, whose radius is the
+        # transport plate's own design 10): restating it here would repaint the transport's plate in the info card's
+        # radius. Only a card this page built is its to round.
+        for card in (self.infoFactsCard, self.infoPipelineCard):
             card.set_radius(radius)
+        if self._run_card_host is None:
+            self.infoRunCard.set_radius(radius)
         self.infoTransitionLayout.setContentsMargins(inset, inset, inset, inset)
         self.infoTransitionLayout.setSpacing(scaled_px(INFO_COLUMN_GAP_PX))
         self.infoTagLayout.setContentsMargins(tag_x, tag_y, tag_x, tag_y)
@@ -1853,6 +1960,11 @@ class GeneralSettingsPage:
             line.setFixedWidth(hairline)
         self.infoRunLayout.setContentsMargins(inset, inset, inset, inset)
         self.infoRunLayout.setSpacing(scaled_px(INFO_RUN_GAP_PX))
+        item_gap = scaled_px(INFO_RUN_ITEM_GAP_PX)
+        self.infoRunCountersLayout.setSpacing(item_gap)
+        self.infoRunFootLayout.setSpacing(item_gap)
+        self.infoRunReadoutsLayout.setSpacing(item_gap)
+        self.infoRunActions.setSpacing(scaled_px(INFO_ACTION_GAP_PX))
 
         # The queue card: the four-row body is derived from the list's own row height, and the pin's band is a layout
         # row above it, so a scale change moves the whole card by re-running this one pass.
