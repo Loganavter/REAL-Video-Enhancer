@@ -1,0 +1,127 @@
+"""The pane's sink: one presenter, one policy, and the fallback that makes "empty" impossible by accident.
+
+The owner's question (2026-12-02) is the requirement: the pane is one system - "show a picture on the screen" - so a
+producer may hand a picture over, but only the sink decides whether it paints. These rows pin the three behaviours the
+five-painter design could not give:
+
+1. a source the policy did not name is REFUSED (the sixth painter cannot exist);
+2. an accepted picture becomes the current one, and a refusal never empties the pane;
+3. the poster fallback decodes frame 0 locally when nothing painted, once per path, and stops the moment a real source
+   paints.
+
+Offscreen: the poster provider is a stub, so no ffmpeg and no window.
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+
+import pytest
+
+try:  # pragma: no cover - the branch depends on the interpreter
+    import pypresence  # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    _presence = types.ModuleType("pypresence")
+    _presence.Presence = object
+    sys.modules["pypresence"] = _presence
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtGui import QImage  # noqa: E402
+
+from src.ui.preview.sink import FEED, POSTER, QUEUE, TAIL, PreviewSink  # noqa: E402
+
+
+def _image(colour: str = "#a03060") -> QImage:
+    image = QImage(4, 4, QImage.Format.Format_RGB888)
+    image.fill(colour)
+    return image
+
+
+def _sink(active, *, poster=None):
+    painted: list[tuple] = []
+    posters: list[int] = []
+
+    def commit(moment, image, generation):
+        painted.append(("commit", moment, generation))
+
+    sink = PreviewSink(
+        active_source=lambda: active[0],
+        commit=commit,
+        poster_commit=lambda image, generation: posters.append(int(generation)),
+        poster_provider=poster,
+    )
+    return sink, painted, posters
+
+
+def test_a_source_the_policy_did_not_name_is_refused():
+    """The sixth-painter guard: existing is not permission."""
+    active = [FEED]
+    sink, painted, _ = _sink(active)
+    calls: list[str] = []
+
+    assert sink.present(FEED, moment=1.0, commit=lambda: calls.append("feed")) is True
+    assert sink.present(TAIL, moment=2.0, commit=lambda: calls.append("tail")) is False
+    assert calls == ["feed"], f"a non-active source painted: {calls}"
+    assert sink.dropped(TAIL) == 1
+    assert sink.current_source() == FEED
+
+
+def test_nobody_may_present_while_the_policy_names_none():
+    active = [None]
+    sink, _, _ = _sink(active)
+    calls: list[str] = []
+    assert sink.present(QUEUE, moment=0.0, commit=lambda: calls.append("queue")) is False
+    assert calls == []
+    assert sink.current_source() is None
+
+
+def test_an_explicit_clear_is_the_only_emptying():
+    active = [FEED]
+    sink, _, _ = _sink(active)
+    sink.present(FEED, moment=1.0, commit=lambda: None)
+    sink.clear()
+    assert sink.current_source() is None
+
+
+def test_the_poster_fills_an_empty_pane_once_and_only_while_empty():
+    """The invalid case that made the pane empty: no source painted - the sink shows frame 0 locally."""
+    calls: list[str] = []
+    posters: list[int] = []
+    sink = PreviewSink(
+        active_source=lambda: FEED,
+        commit=lambda moment, image, generation: calls.append("commit"),
+        poster_commit=lambda image, generation: posters.append(int(generation)),
+        poster_provider=lambda path: _image(),
+    )
+
+    # Inside the patience window nothing is decoded: a fast source must not flash a poster.
+    sink.ensure_poster("/in/clip.mkv", generation=3)
+    assert posters == []
+
+    # Past it, one decode is requested; its answer arrives on the GUI thread through the queued signal.
+    sink._poster_at -= sink.POSTER_AFTER_S + 0.1
+    sink.ensure_poster("/in/clip.mkv", generation=3)
+    assert sink._poster_pending is True
+    sink._on_poster(_image())
+    assert posters == [3], f"the poster never reached the pane: {posters}"
+    assert sink.current_source() == POSTER
+
+    # A second route (another tick) must not re-decode or re-present.
+    sink.ensure_poster("/in/clip.mkv", generation=3)
+    assert posters == [3]
+
+
+def test_a_painted_source_stops_the_poster():
+    """A real picture means the fallback was not needed: the provider is never called."""
+    asked: list[str] = []
+    sink = PreviewSink(
+        active_source=lambda: FEED,
+        commit=lambda moment, image, generation: None,
+        poster_commit=lambda image, generation: None,
+        poster_provider=lambda path: asked.append(path) or _image(),
+    )
+    sink.present(FEED, moment=0.5, commit=lambda: None)
+    sink.ensure_poster("/in/clip.mkv")
+    assert asked == [], "the poster was decoded although a source had painted"

@@ -1,0 +1,181 @@
+"""One picture, one presenter: the pane's sink.
+
+Why this module exists (owner, 2026-12-02: *"Так это всё элементы одной системы - показать на экране изображение,
+почему мы не сделаем нормальную архитектуру и ебёмся с какими-то таблицами?"*). The pane grew five producers - the
+render's display feed, the preview's live tail, the queue item's decoder, the finished file's decoder - and each of them
+decided for itself whether it may paint. Every wave of fixes added a flag to that decision, and the failure mode when no
+flag agreed was the worst one: an EMPTY pane with a render running.
+
+This module is the one place a picture reaches the pane. A producer does not decide: it hands over a picture and names
+itself. The sink:
+
+* **asks the policy once** (`active_source`) - the page maps its owner decision (`preview.owner.owner_of`) onto the four
+  source names, so the table stops being consulted by every painter;
+* **refuses a non-active source** and counts the refusal, so a late production is visible in a log line instead of a
+  mystery flash;
+* **never empties the pane by accident** - it holds the last picture; `clear()` is the only emptying, and only the page's
+  explicit "nothing to show" calls it;
+* **guarantees a fallback**: when the active source has produced nothing yet (the engine is still loading, the seek
+  publish failed, a block never attached), `ensure_poster()` decodes frame 0 of the source locally, off the GUI thread,
+  and shows it. A picture, or the last picture - never nothing, while a render is alive.
+
+The sink is deliberately small and belongs to `src/ui/preview/` (PREVIEWER_RULES.md §9: a new function that decides what
+to show goes here, not into `ProcessTab`); the page passes the pane-API commit callable, so the QImage path and the YUV
+planes path both flow through the same decision without duplicating it.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Callable
+
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
+from PySide6.QtGui import QImage
+
+#: The four real producers, plus the local poster the sink itself supplies.
+FEED = "feed"
+TAIL = "tail"
+QUEUE = "queue"
+FILE = "file"
+POSTER = "poster"
+
+SOURCES = (FEED, TAIL, QUEUE, FILE)
+
+
+class _PosterSignals(QObject):
+    """The decode worker's hop back to the GUI thread: one signal, emitted from the pool thread."""
+
+    ready = Signal(object)
+
+
+class _PosterDecode(QRunnable):
+    """One frame-0 decode on the pool: never on the GUI thread that paints."""
+
+    def __init__(self, provider, path: str, signals: _PosterSignals) -> None:
+        super().__init__()
+        self._provider = provider
+        self._path = path
+        self._signals = signals
+
+    def run(self) -> None:  # pragma: no cover - the provider is the glue's, exercised live
+        try:
+            frame = self._provider(self._path)
+        except Exception:
+            frame = None
+        self._signals.ready.emit(frame)
+
+
+class PreviewSink(QObject):
+    """The pane's only presenter: policy, hold, and the poster fallback.
+
+    ``active_source`` is a callable returning one of :data:`SOURCES` or ``None`` ("nobody may present now"). The page
+    maps `owner_of(page).kind` onto it. ``commit`` is the pane-API callable for one picture: ``commit(moment, image,
+    generation)``. It is the page's, so the sink never learns about result registers or plane layouts.
+    """
+
+    #: How long the active source may produce nothing before the local poster is decoded.
+    POSTER_AFTER_S = 1.0
+
+    def __init__(self, *, active_source: Callable[[], str | None], commit: Callable[..., None],
+                 poster_commit: Callable[[QImage, int], None] | None = None,
+                 poster_provider: Callable[[str], QImage | None] | None = None,
+                 parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._active_source = active_source
+        self._commit = commit
+        self._poster_commit = poster_commit
+        self._poster_provider = poster_provider
+        self._current_source: str | None = None
+        self._generation = 0
+        self._dropped: dict[str, int] = {}
+        self._poster_path: str | None = None
+        self._poster_at = 0.0
+        self._poster_frame: QImage | None = None
+        self._poster_pending = False
+        self._poster_signals = _PosterSignals()
+        self._poster_signals.ready.connect(self._on_poster)
+
+    # -- the decision -------------------------------------------------------------------------------
+
+    def active_source(self) -> str | None:
+        try:
+            return self._active_source()
+        except Exception:
+            return None
+
+    def present(self, source: str, *, moment: float | None, generation: int = 0,
+                commit: Callable[[], None] | None = None) -> bool:
+        """Hand one picture over; True when it was painted.
+
+        A picture from a source the policy did not name is REFUSED (and counted): that is the "sixth painter" guard -
+        a producer cannot paint around the decision by existing.
+        """
+        active = self.active_source()
+        if active is None or source != active:
+            self._dropped[source] = self._dropped.get(source, 0) + 1
+            return False
+        (commit or (lambda: self._commit(moment, None, generation)))()
+        self._current_source = source
+        self._generation = int(generation)
+        return True
+
+    def current_source(self) -> str | None:
+        return self._current_source
+
+    def dropped(self, source: str) -> int:
+        """How many pictures this source offered while it was not the active one (diagnostics)."""
+        return int(self._dropped.get(source, 0))
+
+    def clear(self) -> None:
+        """The page's explicit "nothing to show": the ONLY way the sink drops the held picture."""
+        self._current_source = None
+        self._poster_frame = None
+        self._poster_path = None
+        self._poster_pending = False
+
+    def hold(self) -> None:
+        """Keep the last picture. Present for symmetry: the pane already refuses-to-clear on a bad picture."""
+        return
+
+    # -- the fallback -------------------------------------------------------------------------------
+
+    def ensure_poster(self, path: str, *, generation: int = 0) -> None:
+        """When nothing has painted yet, decode frame 0 of ``path`` locally and show it.
+
+        Called from the page's GUI tick while a render is alive. One decode per path: the answer is cached, a missing
+        path is asked once, and a picture that arrives from the active source later simply replaces the poster.
+        """
+        if not path or self._poster_commit is None or self._poster_provider is None:
+            return
+        if self._current_source is not None:
+            return                      # the real source already painted: no fallback needed
+        self._generation = int(generation)
+        now = time.monotonic()
+        if path != self._poster_path:
+            self._poster_path = path
+            self._poster_at = now
+            self._poster_frame = None
+            self._poster_pending = False
+        if self._poster_frame is not None:
+            self._show_poster(generation)
+            return
+        if self._poster_pending or now - self._poster_at < self.POSTER_AFTER_S:
+            return
+        self._poster_pending = True
+        QThreadPool.globalInstance().start(_PosterDecode(self._poster_provider, path, self._poster_signals))
+
+    def _on_poster(self, frame) -> None:
+        """The worker's answer lands on the GUI thread (the signal is queued)."""
+        self._poster_pending = False
+        if not isinstance(frame, QImage) or frame.isNull():
+            self._poster_frame = None
+            return
+        self._poster_frame = frame
+        self._show_poster(self._generation)
+
+    def _show_poster(self, generation: int) -> None:
+        frame = self._poster_frame
+        if frame is None or self._current_source is not None or self._poster_commit is None:
+            return
+        self._poster_commit(frame, int(generation))
+        self._current_source = POSTER

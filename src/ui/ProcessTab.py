@@ -7,7 +7,7 @@ from time import sleep
 from multiprocessing import shared_memory
 
 from PySide6 import QtGui
-from PySide6.QtGui import QPixmap, QPainter, QPainterPath, QColor
+from PySide6.QtGui import QImage, QPixmap, QPainter, QPainterPath, QColor
 from PySide6.QtCore import QObject, QPoint, QSize, Qt, QThread, QUrl, Slot
 
 from .RenderQueue import RenderQueue
@@ -52,6 +52,7 @@ from .video.feed import PreviewFeed
 from .preview.owner import owner_of
 from .preview.session import SEEK_WATCH_TIMEOUT_S as SESSION_SEEK_WATCH_TIMEOUT_S
 from .preview.source_register import ResultPicture, SourceRegister
+from .preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL, PreviewSink
 from .preview.use_cases import job, present, seek, supply, transport
 from .preview.state import PreviewBackendKind
 from ..constants import (
@@ -407,7 +408,7 @@ def _queue_field_is_empty(page) -> bool:
     return not rendering
 
 
-def _pane_result(page, pane, moment, image, *, index: int | None = None,
+def _pane_result(page, pane, moment, image, *, source: str | None = None, index: int | None = None,
                  seq: int | None = None, gui_ms: float | None = None) -> None:
     """Hand one RESULT picture to the pane, stamped with the page's generation.
 
@@ -423,6 +424,17 @@ def _pane_result(page, pane, moment, image, *, index: int | None = None,
     if _queue_field_is_empty(page):
         return
     generation = int(getattr(page, "_result_generation", 0))
+    sink = getattr(page, "_preview_sink", None) if callable(getattr(page, "_preview_sink", None)) else None
+    commit = getattr(page, "_commit_result", None)
+    if sink is not None and source is not None and callable(commit):
+        # ONE presenter: the sink asks the policy (the owner table) who may paint, refuses a non-active source,
+        # holds the last picture and supplies the poster fallback. The pane call is the commit below.
+        try:
+            sink().present(source, moment=moment, generation=generation,
+                           commit=lambda: commit(moment, image, generation))
+        except Exception:
+            pass
+        return
     setter = getattr(pane, "set_result", None)
     if callable(setter):
         setter(ResultPicture(moment=moment, picture=image, generation=generation))
@@ -432,12 +444,25 @@ def _pane_result(page, pane, moment, image, *, index: int | None = None,
         legacy(image, gui_ms=gui_ms, index=index, seq=seq, media_time=moment, generation=generation)
 
 
-def _pane_result_planes(page, pane, planes, strides, width, height, *, index=None, pts=None,
-                        format="yuv420p10le", color_space=None, color_range=None, gui_ms=None) -> None:
+def _pane_result_planes(page, pane, planes, strides, width, height, *, source: str | None = None,
+                        index=None, pts=None, format="yuv420p10le", color_space=None,
+                        color_range=None, gui_ms=None) -> None:
     """Hand one YUV result to the pane, stamped with the page's generation (the pane shares the guards)."""
     if _queue_field_is_empty(page):
         # The playback/decoder route (planes, not QImage) passes through this helper too: the empty queue field
         # refuses it for the same reason `_pane_result` does (see there).
+        return
+    generation = int(getattr(page, "_result_generation", 0))
+    sink = getattr(page, "_preview_sink", None) if callable(getattr(page, "_preview_sink", None)) else None
+    commit_planes = getattr(page, "_commit_result_planes", None)
+    if sink is not None and source is not None and callable(commit_planes):
+        try:
+            sink().present(source, moment=pts, generation=generation,
+                           commit=lambda: commit_planes(planes, strides, width, height, index=index, pts=pts,
+                                                        format=format, color_space=color_space,
+                                                        color_range=color_range, gui_ms=gui_ms))
+        except Exception:
+            pass
         return
     setter = getattr(pane, "set_frame_planes", None)
     if not callable(setter):
@@ -799,6 +824,112 @@ class ProcessTab:
         except Exception:
             return None
 
+    # -- the pane's sink: one presenter, one policy, a guaranteed picture ---------------------------
+
+    def _preview_sink(self):
+        """The pane's ONE presenter (`preview.sink`), created lazily once the page handles exist.
+
+        Every picture route (`_pane_result`, `_pane_result_planes`) hands the sink a `source` name; the sink asks
+        `_active_picture_source` (the owner table, mapped) and refuses a source it did not name. That is the guard
+        the owner asked for (2026-12-02): a producer cannot paint around the decision by existing.
+        """
+        sink = getattr(self, "_sink", None)
+        if sink is None:
+            sink = PreviewSink(
+                active_source=self._active_picture_source,
+                commit=self._commit_result,
+                poster_commit=lambda image, generation: self._commit_result(0.0, image, generation),
+                poster_provider=self._decode_poster_frame,
+            )
+            self._sink = sink
+        return sink
+
+    def _active_picture_source(self):
+        """The owner table's decision as the sink's source name (`None` = nobody may present now)."""
+        kind = owner_of(self).kind
+        return {
+            PreviewBackendKind.DISPLAY_FEED: FEED,
+            PreviewBackendKind.LIVE_TAIL: TAIL,
+            PreviewBackendKind.FINISHED_FILE: FILE,
+            PreviewBackendKind.QUEUE_FILE: QUEUE_SOURCE,
+        }.get(kind)
+
+    def _commit_result(self, moment, image, generation) -> None:
+        """One QImage picture into the pane's result API - the sink's only commit for that half."""
+        pane = getattr(getattr(self, "page_handles", None), "proc", None)
+        pane = getattr(pane, "previewLabel", None)
+        if pane is None or image is None:
+            return
+        setter = getattr(pane, "set_result", None)
+        try:
+            if callable(setter):
+                setter(ResultPicture(moment=moment, picture=image, generation=int(generation)))
+                return
+            legacy = getattr(pane, "set_frame", None)
+            if callable(legacy):
+                legacy(image, media_time=moment, generation=int(generation))
+        except Exception:
+            pass
+
+    def _commit_result_planes(self, planes, strides, width, height, *, index=None, pts=None,
+                              format="yuv420p10le", color_space=None, color_range=None,
+                              gui_ms=None) -> None:
+        """One YUV picture into the pane's result API - the sink's only commit for that half."""
+        pane = getattr(getattr(self, "page_handles", None), "proc", None)
+        pane = getattr(pane, "previewLabel", None)
+        setter = getattr(pane, "set_frame_planes", None)
+        if pane is None or not callable(setter):
+            return
+        try:
+            setter(planes, strides, width, height, index=index, pts=pts, format=format,
+                   color_space=color_space, color_range=color_range, gui_ms=gui_ms,
+                   result_generation=int(getattr(self, "_result_generation", 0)))
+        except TypeError:
+            try:
+                setter(planes, strides, width, height, index=index, pts=pts, format=format,
+                       color_space=color_space, color_range=color_range, gui_ms=gui_ms)
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    def _decode_poster_frame(self, path: str):
+        """Frame 0 of `path` as a QImage, decoded locally by the shipped ffmpeg (runs on a pool thread).
+
+        The sink's fallback: when the active source has painted nothing yet (engine load, a failed seek publish, no
+        block), the pane shows the source's first frame instead of nothing. The pane's own fit handles the aspect, so
+        the poster is capped at the pane box and never decodes a 4K frame to fill a 300 px plate.
+        """
+        options = getattr(self, "currentRenderOptions", None)
+        try:
+            video_w = int(getattr(options, "videoWidth", 0) or 0)
+            video_h = int(getattr(options, "videoHeight", 0) or 0)
+        except (TypeError, ValueError):
+            video_w = video_h = 0
+        box = self._pane_display_box()
+        cap_w = max(2, min(960, int(box[0] or 2)))
+        cap_h = max(2, min(960, int(box[1] or 2)))
+        if video_w > 0 and video_h > 0:
+            scale = min(cap_w / float(video_w), cap_h / float(video_h), 1.0)
+            width = max(2, int(round(video_w * scale)))
+            height = max(2, int(round(video_h * scale)))
+        else:
+            width, height = cap_w, cap_h
+        try:
+            finished = subprocess.run(
+                [FFMPEG_PATH, "-v", "error", "-ss", "0", "-i", str(path), "-frames:v", "1",
+                 "-vf", f"scale={width}:{height}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20,
+            )
+        except Exception:
+            return None
+        raw = finished.stdout or b""
+        if len(raw) < width * height * 3:
+            return None
+        image = QImage(raw[: width * height * 3], width, height, width * 3,
+                       QImage.Format.Format_RGB888)
+        return image.copy()
+
     def _update_run_card(self) -> None:
         """Hand the pane its run card ONCE per change - the tick runs ten times a second.
 
@@ -811,6 +942,18 @@ class ProcessTab:
         if page is None:
             return
         self._adopt_live_job_into_queue_field()
+        # THE FALLBACK (owner, 2026-12-02): a live render must never leave the pane empty. When no source has
+        # painted yet (the engine is loading, a seek publish failed, a block never attached) the sink decodes
+        # frame 0 of the input locally and shows it. It stops asking the moment a real source paints.
+        process = getattr(self, "renderProcess", None)
+        if process is not None and process.poll() is None:
+            source = str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
+            if source:
+                try:
+                    self._preview_sink().ensure_poster(
+                        source, generation=int(getattr(self, "_result_generation", 0)))
+                except Exception:
+                    pass
         if self._render_started_mono is None and getattr(self, "_run_card_final", None) is not None:
             rows = self._queue_rows()
             if rows is not None and not rows:
@@ -2148,7 +2291,7 @@ class ProcessTab:
                 reader = getattr(self, "_display", None)
                 seq = getattr(reader, "seq", None)
                 media_time = getattr(reader, "media_time", None)
-            _pane_result(self, pane, media_time, image, seq=seq)
+            _pane_result(self, pane, media_time, image, source=FEED, seq=seq)
             if media_time is not None:
                 # ASK on the RESULT's clock, from the result's own arrival: the 10 Hz tick samples the pane's moment
                 # between two results, so it asked for the PREVIOUS picture and the register never held the one on
@@ -3742,7 +3885,7 @@ class ProcessTab:
         image = QImage(raw, frame.width, frame.height, frame.stride, QImage.Format.Format_RGB888)
         pane = self.page_handles.proc.previewLabel
         if hasattr(pane, "set_frame") or hasattr(pane, "set_result"):
-            _pane_result(self, pane, getattr(frame, "pts", None), image,
+            _pane_result(self, pane, getattr(frame, "pts", None), image, source=QUEUE_SOURCE,
                               index=getattr(frame, "index", None),
                               gui_ms=(time.perf_counter() - path_started) * 1000.0)
         elif hasattr(pane, "setPixmap"):
@@ -3856,6 +3999,9 @@ class ProcessTab:
             # The pane's PUBLIC clear, first: `set_result(None)` empties the picture, drops the pair AND refuses a
             # source offered for a moment from before the clear (CODE_PATTERNS §12). The rest are adapters for panes
             # that predate that API (a harness double, the raster `ImageLabel`).
+            sink = getattr(self, "_sink", None)
+            if sink is not None:
+                sink.clear()          # the explicit empty: the sink drops its held picture too
             clearer = getattr(pane, "set_result", None)
             if callable(clearer):
                 clearer(None)
@@ -4538,6 +4684,7 @@ class ProcessTab:
                 # No QImage, no `to_ndarray`/`tobytes`, no RGBA conversion - the short path of direction 2.
                 _pane_result_planes(
                     self, pane, frame.planes, frame.strides, frame.width, frame.height,
+                    source=(TAIL if getattr(self, "_live_tail", None) is not None else FILE),
                     index=getattr(frame, "index", None), pts=getattr(frame, "pts", None),
                     format=str(frame.format),
                     color_space=getattr(frame, "color_space", None),
@@ -4547,6 +4694,7 @@ class ProcessTab:
                 image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
                                QImage.Format.Format_RGB888).copy()
                 _pane_result(self, pane, getattr(frame, "pts", None), image,
+                                  source=(TAIL if getattr(self, "_live_tail", None) is not None else FILE),
                                   index=getattr(frame, "index", None),
                                   gui_ms=(time.perf_counter() - path_started) * 1000.0)
             self._preview_playhead = float(getattr(frame, "pts", 0.0) or 0.0)
