@@ -332,11 +332,14 @@ def ribbon_row_spans(count: int, slots: int) -> tuple[tuple[int, int], ...]:
 class _RibbonReflowFilter(QObject):
     """Re-arrange the ribbon when the CARD it lives in changes width.
 
-    `ScaleFollower` covers the interface factor; a splitter drag or a window resize changes the ribbon's width without
-    one, and that is the case the ribbon reflows for. The ribbon's host is NOT a sufficient watch point: the pinned-size
-    splitter gesture (`13fb148a`) fixes the tab host at its press size while the column - and therefore the card's
-    visible width - narrows, so the host keeps its box and gets no Resize at all. Watching the card and the pane as well
-    makes the card's own resize (and the strip widths `proc_page` applies after a drag) trigger the same reflow path.
+    The card is the ribbon's width source, and its own Resize is the ONE trigger: the ribbon is a grid inside it, so a
+    card that got a new box can paint in it and a card that did not, cannot. `ScaleFollower` covers the interface
+    factor; a splitter drag or a window resize changes the card's width without one, and lands here.
+
+    What used to be here and is not any more: a pin flag (`_ribbon_pinned`) and an ancestor-chain read
+    (`_ribbon_effective_width`) that took the smallest width from the host up through the page, because the pinned-size
+    splitter gesture kept the tab host at its press box while the column narrowed. Nothing pins a strip any more, so
+    the card's Resize carries the truth and a chain could only add a second, disagreeing answer.
     """
 
     def __init__(self, page: "GeneralSettingsPage") -> None:
@@ -348,11 +351,7 @@ class _RibbonReflowFilter(QObject):
             width = watched.width()
             if width > 0:
                 self._page._ribbon_width_known = True
-            # Pass the event's own width: mid-layout an ancestor's constraint can still be the OLD one, so reading the
-            # chain from here would cache a stale decision (the restore from a narrow card then never reflows).
-            # During a pinned splitter drag the card retains its press-size box; its Resize is the stale one, so use the
-            # chain (which includes the strip widths the drag applies) instead.
-            self._page._reflow_ribbon(None if self._page._ribbon_pinned or width <= 0 else width)
+            self._page._reflow_ribbon(width)
         return False
 
 
@@ -367,9 +366,6 @@ class GeneralSettingsPage:
     #: The language the pane was last painted in: a late `set_encoder_command` re-renders in the SAME one instead of
     #: guessing from the app's current language (they differ for the moment a language switch is in flight).
     _info_language: str | None = None
-    #: The splitter's pinned-size gesture keeps the tab host at its press width. Its card Resize events then describe a
-    #: box nobody sees, so the ribbon's trigger must read the applied column (the ancestor chain) until the release.
-    _ribbon_pinned = False
     #: Proc page's build hands this page the SAME opt-in logger, so ribbon lines share the gesture's step counter.
     #: None (the standalone-page default) makes the site a single boolean check with no clock or file work.
     _split_profile = None
@@ -1086,8 +1082,9 @@ class GeneralSettingsPage:
         # hold five (a page built in a narrow window starts stacked instead of flashing five slivers).
         self._rebuild_ribbon(self._ribbon_columns)
         self._ribbon_filter = _RibbonReflowFilter(self)
-        for watched in (ribbon_host, self.infoPipelineCard, self.videoInfoPane):
-            watched.installEventFilter(self._ribbon_filter)
+        # ONE watch point: the card the ribbon paints in. It is the ribbon's width source, so its Resize is the trigger;
+        # watching the host and the pane as well only made the same question arrive two or three times per layout.
+        self.infoPipelineCard.installEventFilter(self._ribbon_filter)
         pipeline_layout.addWidget(ribbon_host)
 
         self.infoPipelineRule = SurfacePanel(self.infoPipelineCard, background_token="separator.color")
@@ -1688,58 +1685,31 @@ class GeneralSettingsPage:
         """The width class: the narrowest a stage may average before the ribbon takes another row, at the live factor."""
         return max(1, scaled_px(INFO_STAGE_MIN_PX))
 
-    def _ribbon_effective_width(self) -> int:
-        """The width the ribbon can ACTUALLY paint in, including ancestors that clip it.
+    def _ribbon_width_px(self) -> int:
+        """The width the ribbon can paint in: the card's own box, and nothing above it.
 
-        A pinned tab host keeps its geometry while the splitter narrows the column: the card and the grid keep their
-        old boxes, and only the strips `proc_page._apply_column_widths` fixes to the column width (ABOVE this page)
-        say how much of the card is visible. Taking the smallest box/constrained width from the grid host up through
-        the page and the tab host therefore answers "how wide is the card now?" in both the ordinary resize and the
-        pinned gesture. An unresolved width (0) stays 0 so `_reflow_ribbon` keeps the shipped arrangement until the
-        first real layout pass.
+        The ribbon is a grid inside `infoPipelineCard`, whose layout margins are zero, so the card's width IS the
+        ribbon's width. This used to walk the ancestor chain and take the smallest width/cap it found, because the
+        pinned-size splitter gesture kept the tab host at its press box while the column narrowed - a second answer for
+        a question the card's own Resize already answers. No strip is pinned any more, so the walk has no job: what the
+        card says is what the ribbon gets, and a zero width (a card that never had a box) stays zero so the shipped
+        arrangement is kept until the first real layout pass.
         """
-        widths: list[int] = []
-        widget = self.infoRibbonHost
-        while widget is not None:
-            if widget.width() > 0:
-                widths.append(widget.width())
-            cap = widget.maximumWidth()
-            if 0 < cap < 16777215:
-                widths.append(cap)
-            widget = widget.parentWidget()
-        return min(widths) if widths else 0
-
-    def set_ribbon_pin(self, pinned: bool) -> None:
-        """Tell the ribbon that the splitter holds the tab host pinned, so card Resize events are stale.
-
-        Called by `proc_page` at the two edges of the gesture. The release re-runs the decision from the final widths.
-        """
-        self._ribbon_pinned = bool(pinned)
-        if not self._ribbon_pinned:
-            self._reflow_ribbon()
-
-    def reflow_ribbon(self) -> bool:
-        """Re-arrange the ribbon now - the trigger `proc_page` calls when it applies a pending column width.
-
-        A pending width is applied to the column's strips after a drag, possibly while the tab host is still pinned, so
-        no widget on the card's own chain needs to emit Resize for the card's effective width to have changed. This is
-        that explicit trigger; it goes through the same cheap cached decision as the resize events.
-        """
-        return self._reflow_ribbon()
+        return max(0, self.infoPipelineCard.width())
 
     def _reflow_ribbon(self, width: int | None = None) -> bool:
         """Re-arrange the ribbon only when the number of stages a row can hold changed.
 
-        This is what the host's, card's and pane's Resize call, so it must be cheap: two subtractions, one division, one
-        tuple compare. A splitter drag changes the available width on every pixel but the column count only at its
-        boundaries, so a whole drag costs a rebuild per boundary instead of one per pixel. The cached key is `(stages
-        per row, width class)`; the class is the per-stage minimum at the live factor, which a factor change moves on
-        its own (and the scale pass re-states every design number anyway).
+        This is what the card's Resize calls, so it must be cheap: two subtractions, one division, one tuple compare. A
+        splitter drag changes the available width on every pixel but the column count only at its boundaries, so a whole
+        drag costs a rebuild per boundary instead of one per pixel. The cached key is `(stages per row, width class)`;
+        the class is the per-stage minimum at the live factor, which a factor change moves on its own (and the scale
+        pass re-states every design number anyway).
 
-        The width comes from the card's own Resize (``width``), or from the effective box (`_ribbon_effective_width`)
-        when an explicit trigger such as a pending column width has no event to carry one - not from the grid host
-        alone. That is the difference between stacking a narrowed card and eliding five names into the pinned host's
-        old width.
+        The width is the CARD's own - passed by its Resize, or read from `infoPipelineCard` when a caller that has no
+        event to hand (a language switch repainting the stage names) asks for a fresh decision. There is no third
+        answer: the old code could fall back to the smallest width on the ancestor chain, which was the same question
+        asked of widgets that had not resized yet.
 
         A language switch also lands here (through `_render_pipeline`): the stage names can change width, but the
         minimum is a design number, so the count is recomputed and normally is the same - the grid is left alone and
@@ -1749,7 +1719,7 @@ class GeneralSettingsPage:
         started = prof.mark() if (prof is not None and prof.step >= 0) else None
         try:
             margins = self.infoRibbonLayout.contentsMargins()
-            effective = self._ribbon_effective_width() if width is None else width
+            effective = self._ribbon_width_px() if width is None else width
             available = effective - margins.left() - margins.right()
             minimum = self._ribbon_minimum_px()
             if not self._ribbon_width_known or available < minimum:
