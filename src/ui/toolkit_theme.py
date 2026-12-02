@@ -206,11 +206,44 @@ def palette() -> dict[str, QColor]:
     return resolved
 
 
+#: RVE's own button variant: a control that paints NO background plate in ANY state - idle, hover, pressed and
+#: checked alike. The toolkit's `ghost` is transparent at rest but tints on hover/pressed, which is the right feedback
+#: for a title-bar control or a menu trigger, and the wrong one for a cell that already sits on a card or a row inside a
+#: table: hovering it washes a plate over what the control is made of.
+#:
+#: It has to be a VARIANT, not a per-button colour. Two things stop the obvious shortcuts, both measured in the
+#: toolkit (2026-12-02): `set_hover_color(transparent)` still paints the ghost tint on a CHECKED button, because
+#: `background.py` returns the resolver's full-state plate before `hover_color` is consulted; and changing `ghost`
+#: itself is a toolkit contract - `tests/test_button_bg_resolve.py::test_ghost_idle_has_no_opaque_base` asserts a
+#: hovered ghost DOES paint (menustrip triggers and window controls rely on it). The registry is the sanctioned way out
+#: (`buttons/variants.py`'s own docstring says so), a variant is resolved at PAINT time, and an app-level variant keeps
+#: the other hosts' ghost as it is.
+#:
+#: Nothing is lost from a checkable control: its active state is the checked RING (`CheckedOutlineLayer`, wired in
+#: `ui/preview/actions.py`), which is a layer of its own, not a background fill.
+BARE_VARIANT = "bare"
+
+
+def _bare_background(states, theme) -> QColor:
+    """No plate, whatever the state - the content IS the control."""
+    return QColor(0, 0, 0, 0)
+
+
+def register_variants() -> None:
+    """Register RVE's own button variants. Idempotent (the registry is a dict keyed by name)."""
+    from sli_ui_toolkit.ui.widgets.buttons.variants import VariantSpec, register_variant
+
+    register_variant(VariantSpec(BARE_VARIANT, "button.toggle", resolve_bg=_bare_background))
+
+
 def install(app) -> list[str]:
     """Register RVE's palette, apply it, and return the applied lines (provenance -> token = value)."""
     from sli_ui_toolkit.palettes import FLUENT_LIGHT
     from sli_ui_toolkit.theme import ThemeManager
 
+    # Before any page exists: `main()` and the live harness both call this ahead of `MainWindow`, and a variant is read
+    # when a button PAINTS, so the registration has to be in place before the ribbon's cells are built.
+    register_variants()
     theme = ThemeManager.get_instance()
     theme.register_palettes(FLUENT_LIGHT, palette())
     theme.set_theme("dark", app, await_ripples=False)

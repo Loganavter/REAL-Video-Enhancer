@@ -48,6 +48,7 @@ from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, 
 from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea, Text
 
 from ..render_jobs import percentage, short_duration, state_text
+from .toolkit_theme import BARE_VARIANT
 
 # -- the row's design geometry (DESIGN px; resolved through `scaled_px` at build/scale time) ---------------------
 #: The row: two text lines and a thumbnail, so the height is the thumb plus the row's own 4 px air top and bottom.
@@ -92,6 +93,10 @@ QUEUE_PATH_MIN_PX = 56
 QUEUE_TITLE_MIN_PX = 96
 #: The card's own scrollbar: thin, and RESERVED (an overlay bar would float over the row's "..." button).
 QUEUE_SCROLLBAR_W_PX = 6
+#: The radius of the two small hover plates (the "..." and the folder glyph). Half the row's own 6 px: a
+#: 3 px box on a 16 px glyph reads as a pressed-key, not as a second card.
+QUEUE_ICON_PLATE_RADIUS_PX = 3
+
 #: The row plate's radius (the card's own 6 px, so a selected row nests inside the card's corners).
 QUEUE_ROW_RADIUS_PX = 6
 
@@ -483,6 +488,13 @@ def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Calla
 # =====================================================================================================================
 
 
+def _reveal_folder(directory: str) -> None:
+    """Open `directory` in the platform's file manager - the app's one opener, behind a replaceable hook."""
+    from ..Util import open_folder
+
+    open_folder(directory)
+
+
 @dataclass(frozen=True)
 class QueueRowSource:
     """The glue's one handle on the queue: the model the painter paints, handed to the card as well.
@@ -513,6 +525,43 @@ class QueueRowSource:
             return {int(row) for row in queue.selectedRows()}
         except Exception:  # pragma: no cover
             return set()
+
+    def row_path(self, row: int) -> str:
+        """The file a row stands for, as the row itself names it (`inputFile`), or ``""``.
+
+        One reader for the queued file, so the folder reveal and anything else that needs the path do not each grow
+        their own idea of which attribute holds it.
+        """
+        jobs = self.jobs()
+        try:
+            index = int(row)
+        except (TypeError, ValueError):
+            return ""
+        if not 0 <= index < len(jobs):
+            return ""
+        return str(getattr(jobs[index], "inputFile", "") or "")
+
+    def open_folder(self, row: int) -> bool:
+        """Reveal the row's own file in the file manager; answer whether a folder was opened.
+
+        The folder glyph is the row's second sub-control. It opens the DIRECTORY of the queued file - the path the row
+        prints under its properties - and it is a no-op when there is no path or the directory is gone (a queued file on
+        a disconnected drive must not launch a file manager at a path that does not exist).
+
+        The platform call is `_reveal_folder`, which defers to `Util.open_folder` - the app's one opener
+        (`ProcessTab.openOutputFolderInExplorer` had its own copy of the same three-way branch). It is behind a module
+        function because `Util` drags the runtime's optional imports (`requests`, `psutil`, `cpuinfo`, `distro`) and this
+        module is imported by widget tests that stub only some of them: a test replaces `_reveal_folder`, the app calls
+        the real one.
+        """
+        path = self.row_path(row)
+        if not path:
+            return False
+        directory = os.path.dirname(path)
+        if not directory or not os.path.isdir(directory):
+            return False
+        _reveal_folder(directory)
+        return True
 
     def list_widget(self):
         return getattr(self.queue, "qlistwidget", None)
@@ -653,6 +702,48 @@ class QueueRowColors:
     selected: QColor | None = None
     thumb_bg: QColor | None = None
     badge_bg: QColor | None = None
+    #: The plate ONLY the two pressable sub-controls light up under the pointer - the "..." and the folder glyph
+    #: (owner, 2026-12-02: "оставить непрозрачным только три точки и кнопку папки"). The rest of the row paints nothing
+    #: on hover: the row is the card's surface, not a button that washes a plate over itself.
+    hover: QColor | None = None
+
+
+def queue_row_colors() -> "QueueRowColors":
+    """The app's palette for a queue row, read from the toolkit tokens - ONE mapping for both hosts.
+
+    A `ButtonRow.color` is a QColor taken once (a `Text(color_token=...)` would follow the theme by itself, a row cannot),
+    so the palette has to be resolved somewhere and restated when the theme moves. It used to be the General page's
+    private call, which meant the CARD had colours and the TAB did not - the same widget in two hosts with two looks.
+    Both hosts call this now, and `RenderQueueTable` re-resolves it on `theme_changed` (it is a QObject, so the
+    connection dies with it).
+
+    Absent toolkit (a bare unit test) or an uninstalled palette answers the plain defaults: a row paints in the
+    theme's own text colour instead of failing to build.
+    """
+    try:
+        from sli_ui_toolkit.theme import ThemeManager
+    except Exception:  # pragma: no cover - the toolkit is a hard dependency in the app; a double may lack it
+        return QueueRowColors()
+    manager = ThemeManager.get_instance()
+
+    def token(name: str) -> QColor | None:
+        try:
+            colour = manager.try_get_color(name)
+        except Exception:  # pragma: no cover - a manager without a theme installed
+            return None
+        return QColor(colour) if colour is not None else None
+
+    return QueueRowColors(
+        label=token("dialog.text"),
+        muted=token("label.text.muted"),
+        accent=token("accent"),
+        selected=token("list_item.background.focused") or token("button.toggle.background.checked"),
+        thumb_bg=token("dialog.background"),
+        badge_bg=token("list_item.background.focused") or token("dialog.background"),
+        # The plate the "..." and the folder glyph light up under the pointer (`button.toggle.background.hover` is
+        # the toolkit's own hover fill) - the only two parts of a row that paint anything on hover.
+        hover=token("button.toggle.background.hover"),
+    )
 
 
 def _thumb_pixmap(metrics: "QueueRowMetrics", colors: "QueueRowColors"):
@@ -759,9 +850,16 @@ class QueueRowButton(Button):
     """ONE job as a toolkit `Button`: thumbnail, title block, properties column, status, badge, "...".
 
     Why a Button and not a painted row (owner, 2026-12-02): the row is a control - it selects, it opens the queue's
-    menu, it hovers - and every part of it is a REGION of that one control, so the plate the pointer lights is the row
-    and not a list's painted band. The geometry is `queue_row_columns()`; this class only states what each region
-    paints, and re-states it when the text, the palette or the width moved.
+    menu, its "..." and folder open things - and every part of it is a REGION of that one control. The geometry is
+    `queue_row_columns()`; this class only states what each region paints, and re-states it when the text, the palette
+    or the width moved.
+
+    The row wears RVE's `bare` variant, not the toolkit's `ghost` (owner, 2026-12-02, on the queue screenshot: "вот тут
+    ... оставить непрозрачным только три точки и кнопку папки"). A ghost hover washes a plate over the whole control;
+    a row IS the table's surface, so the plate covered the title, the properties and the status for as long as the
+    pointer was over it. Two sub-controls keep a plate because they are pressable on their own and do nothing else:
+    the "..." (the queue menu) and the folder glyph (reveal the file). Everything else paints exactly one thing on
+    selection - the row's plate, an exact override, never a tint.
     """
 
     def __init__(self, parent: QWidget, *, index: int, metrics: QueueRowMetrics, text: QueueRowText,
@@ -783,7 +881,11 @@ class QueueRowButton(Button):
             ButtonRegion(id=QUEUE_REGION_PROPS, rect_fn=_row(QUEUE_REGION_PROPS, metrics),
                          rows=_props_rows(text, metrics, colors)),
             ButtonRegion(id=QUEUE_REGION_PATH_ICON, rect_fn=_row(QUEUE_REGION_PATH_ICON, metrics),
-                         icon=QIcon(QUEUE_FOLDER_ICON), icon_size_px=QUEUE_PATH_ICON_PX),
+                         icon=QIcon(QUEUE_FOLDER_ICON), icon_size_px=QUEUE_PATH_ICON_PX,
+                         # A pressable sub-control (reveal the file): the only two parts of the row that keep a
+                         # hover plate (owner, 2026-12-02). `hover_color` is per REGION, so the plate is the glyph's
+                         # own box, not the row.
+                         hover_color=colors.hover, corner_radii=(QUEUE_ICON_PLATE_RADIUS_PX,) * 4),
             ButtonRegion(id=QUEUE_REGION_PATH, rect_fn=_row(QUEUE_REGION_PATH, metrics),
                          rows=_path_rows(text, metrics, colors)),
             ButtonRegion(id=QUEUE_REGION_STATUS, rect_fn=_row(QUEUE_REGION_STATUS, metrics),
@@ -793,9 +895,10 @@ class QueueRowButton(Button):
                          override_bg_color=colors.badge_bg if text.percent else None,
                          corner_radii=(QUEUE_BADGE_RADIUS_PX,) * 4, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_MENU, rect_fn=_row(QUEUE_REGION_MENU, metrics),
-                         icon=QIcon(QUEUE_MENU_ICON), icon_size_px=QUEUE_MENU_ICON_PX),
+                         icon=QIcon(QUEUE_MENU_ICON), icon_size_px=QUEUE_MENU_ICON_PX,
+                         hover_color=colors.hover, corner_radii=(QUEUE_ICON_PLATE_RADIUS_PX,) * 4),
         ]
-        super().__init__(parent=parent, variant="ghost", size=(0, metrics.height), content_padding=0.0,
+        super().__init__(parent=parent, variant=BARE_VARIANT, size=(0, metrics.height), content_padding=0.0,
                          content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          corner_radius=QUEUE_ROW_RADIUS_PX, regions=regions)
         self._metrics = metrics
@@ -855,7 +958,7 @@ class QueueRowButton(Button):
             self.update_region(QUEUE_REGION_BADGE, rows=self._rows_for(QUEUE_REGION_BADGE),
                                override_bg_color=self._colors.badge_bg if text.percent else None)
         if previous.selected != text.selected:
-            self.set_background_color(self._colors.selected if text.selected else None)
+            self.set_override_bg_color(self._colors.selected if text.selected else None)
         if previous.tooltip != text.tooltip:
             self.setToolTip(text.tooltip)
         self._restate()
@@ -870,7 +973,11 @@ class QueueRowButton(Button):
         self.update_region(QUEUE_REGION_BADGE, rows=self._rows_for(QUEUE_REGION_BADGE),
                            override_bg_color=colors.badge_bg if self._text.percent else None)
         self.update_region(QUEUE_REGION_THUMB, override_bg_color=colors.thumb_bg)
-        self.set_background_color(colors.selected if self._text.selected else None)
+        # The two pressable sub-controls own the only hover plates the row has; a theme switch restates them with the
+        # other QColors (`ButtonRow.color` and `hover_color` are taken once, not read from tokens at paint time).
+        for region_id in (QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON):
+            self.update_region(region_id, hover_color=colors.hover)
+        self.set_override_bg_color(colors.selected if self._text.selected else None)
 
     def set_metrics(self, metrics: QueueRowMetrics) -> None:
         """A scale change: the row's height moves, and every column with it."""
@@ -895,11 +1002,18 @@ class QueueRowButton(Button):
             self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH) if shown[1] else [])
 
     def _on_region(self, region_id: str) -> None:
-        """A press on a region: the row's job is selection, except "..." which asks for the queue's menu."""
+        """A press on a region: the row's job is selection, except the two sub-controls it carries.
+
+        The "..." asks the queue for its menu and the folder glyph reveals the file's folder (owner, 2026-12-02: "кнопку
+        папки (её надо будет настроить чтобы по клику отправляло в папку с видео)"). Both are presses on the ROW, which is
+        one control: the sub-control's job is decided here, by its region, not by a second widget.
+        """
         if self._source is None:
             return
         if region_id == QUEUE_REGION_MENU:
             self._source.open_menu(self._index, self)
+        elif region_id == QUEUE_REGION_PATH_ICON:
+            self._source.open_folder(self._index)
         else:
             self._source.select(self._index)
 
@@ -932,7 +1046,9 @@ class QueueRowsView(SurfaceScrollArea):
         #: Called whenever the row widgets were rebuilt - the table hooks its own event filters there.
         self.row_hook: Callable[[], None] | None = None
         self._metrics = metrics or QueueRowMetrics.resolve()
-        self._colors = QueueRowColors()
+        # A body built on its own (a probe or a test) resolves the app's palette too; the table overrides it through
+        # `set_colors` with the same answer.
+        self._colors = queue_row_colors()
         self._source: QueueRowSource | None = None
         self._jobs: list[Any] = []
         self._keys: list[str] = []
@@ -1335,7 +1451,9 @@ class RenderQueueTable(QWidget):
                  surface_token: str = "dialog.background"):
         super().__init__(parent)
         self._metrics = metrics or QueueRowMetrics.resolve()
-        self._colors = QueueRowColors()
+        # Resolved here, not by the host: the tab and the card are the same widget and must not depend on one of them
+        # remembering to hand the palette over. A host may still `set_colors(...)` an explicit snapshot.
+        self._colors = queue_row_colors()
         self._items: list[str] = []
         self._current = -1
         self._selected: set[int] = set()
@@ -1370,6 +1488,14 @@ class RenderQueueTable(QWidget):
         if self._header is not None:
             self._layout.addWidget(self._header)
         self._body = QueueRowsView(self, metrics=self._metrics, surface_token=surface_token)
+        # A QObject receiver: the connection is dropped with the widget, so a test that builds tables in a loop does not
+        # accumulate callbacks on the theme singleton. A theme switch re-resolves the tokens the rows took as QColors.
+        try:
+            from sli_ui_toolkit.theme import ThemeManager
+
+            ThemeManager.get_instance().theme_changed.connect(self._on_theme_changed)
+        except Exception:  # pragma: no cover - a double without a theme
+            pass
         self._layout.addWidget(self._body, 1)
         self._body.selection_provider = self._rows_selection
         self._body.row_hook = self._on_rows_rebuilt
@@ -1382,6 +1508,11 @@ class RenderQueueTable(QWidget):
         self._band = MarqueeBandWidget(self._body.viewport())
         self._band.hide()
 
+        # The BODY keeps its own palette and builds every row from it, so the table's palette has to reach it before the
+        # first row exists - a row built from the body's defaults wore no colours at all (measured 2026-12-02: the tab's
+        # rows had no `hover` plate on the "..." and the folder while the card's did). After the band exists, because
+        # `set_colors` restates the band's accent too.
+        self.set_colors(self._colors)
         self._install_filters()
         self.setSelectionMode(selection_mode)
         self.set_visible_rows(visible_rows)
@@ -1573,6 +1704,10 @@ class RenderQueueTable(QWidget):
         self.setSelectionMode(mode)
 
     # -- the palette / the scale / the catalogue -------------------------------------------------------
+
+    def _on_theme_changed(self, *_args) -> None:
+        """Restate the row palette from the new tokens (the rows carry QColors, not token names)."""
+        self.set_colors(queue_row_colors())
 
     def set_colors(self, colors: QueueRowColors) -> None:
         self._colors = colors

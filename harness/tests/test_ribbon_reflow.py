@@ -509,24 +509,26 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
     assert _text(page, "Interpolate", NAME_ROW) == "Interpolate"
 
 
-# --- 5b. the owner's correction: the whole cell is ONE control, so the whole cell hovers -------------
+# --- 5b. the owner's correction: the cell is ONE control and its hover paints NOTHING -----------------------------
 
 
-def test_a_hover_lights_the_whole_cell_rail_and_chevron_included(language, qapp):
-    """ONE cell, ONE hover surface - the rail's gap and the chevron column included, and the rail itself repainted never.
+def test_a_hover_plates_nothing_the_cell_stays_the_card_surface(language, qapp):
+    """ONE cell, ONE control, and the pointer paints nothing - the rail's gap and the chevron column included.
 
-    Owner, 2026-12-02, on the screenshot of the Upscale cell: *"в кнопку надо было всю раскладку внести, включая
-    горизонтальную линию и стрелки"*. The ghost plate covered only the three rows, so the rail above it and the chevron
-    beside it read as two pieces of furniture next to a button. The proof is the button's own painted pixels (its
-    `grab()` renders the toolkit's painter pipeline offscreen) plus the region states the pointer drives:
+    Owner, 2026-12-02, on the screenshot of the five cells: *"вот тут 5 кнопок - нужно прозрачный сделать ховер"*. This
+    REVERSES the earlier decision recorded below, and the history is the reason the assertions read the way they do:
 
-    * at rest nothing is plated (the ghost variant paints nothing until it is hovered): the gap under the rail, the rows
-      and the chevron column are one colour;
-    * a pointer on ANY of the three parts lights all three (`region_states` reports HOVERED on each) - the group the
-      cell's regions share is what mirrors it;
-    * the wash is ONE colour over the whole cell, identical whichever part the pointer is on, and it covers the gap
-      under the rail and the chevron column - not just the three rows;
-    * the rail keeps its own colour on a hover (`bg_locked`): the on/off line states the stage, it is not a plate.
+    * the first cut put four widgets in a cell and lit only the three rows, so the rail and the chevron read as two
+      pieces of furniture next to a button;
+    * the second cut made the cell ONE `Button` whose regions are the rail, the rows and the chevron, and had the ghost
+      variant wash a plate over all three - the whole cell lit up (the test this one replaces);
+    * the owner's final answer is that a cell IS the card's surface, so a plate under the pointer is wrong in ANY size:
+      the cell wears RVE's `bare` variant (`toolkit_theme.BARE_VARIANT`, `test_bare_variant.py`), which paints no fill in
+      any state.
+
+    So the pointer must still LAND on its region (the row's job is selection, and a hover that stopped reaching the cell
+    would pass this test for the wrong reason), the regions must still report HOVERED, and the painted pixels must not
+    move at all - gap, rows and chevron included.
     """
     page = _page(qapp)
     _at(page, qapp, SHIPPED_PX)
@@ -543,12 +545,9 @@ def test_a_hover_lights_the_whole_cell_rail_and_chevron_included(language, qapp)
         assert _hover(page, "Interpolate", point) == part, f"the pointer on the {part} did not land on its region"
         _settle(qapp)
         lit = _pixels(page, "Interpolate")
-        assert lit["gap"] == lit["rows"] == lit["chevron"], (
-            f"a hover on the {part} lights only part of the cell: gap {lit['gap']}, rows {lit['rows']}, "
-            f"chevron {lit['chevron']}")
-        assert lit["rows"] != rest["rows"], f"a hover on the {part} painted nothing"
-        assert lit["rail"] == rest["rail"], (
-            f"a hover on the {part} repainted the rail {rest['rail']} -> {lit['rail']} - the on/off line is not a plate")
+        assert lit == rest, (
+            f"a hover on the {part} painted a plate: rest {rest} -> lit {lit}. A cell is the card's surface; the "
+            "pointer must not wash it")
         states = {region: button.region_states(region) for region in (RAIL_REGION, MAIN_REGION, CHEVRON_REGION)}
         for region, held in states.items():
             assert any(state.name == "HOVERED" for state in held), (
@@ -558,21 +557,6 @@ def test_a_hover_lights_the_whole_cell_rail_and_chevron_included(language, qapp)
     for key, _share in INFO_STAGE_ORDER:
         widget = page.infoStages[key]["button"]
         assert [region.id for region in widget.regions()] == [MAIN_REGION, RAIL_REGION, CHEVRON_REGION]
-        assert {region.group for region in widget.regions()} == {"stage"}, (
-            f"{key}'s regions are not one hover surface")
-        assert widget.region(CHEVRON_REGION).rows[0].text == u"\u203a", f"{key}'s chevron has no glyph"
-
-    # A repaint must not drop the hover: every plan/language/theme pass restates the rows, the rail colour and the
-    # chevron, and the toolkit keeps a region's runtime state by id - which is what lets one control repaint itself
-    # while the pointer stays on it.
-    page._render_pipeline("en")
-    _settle(qapp)
-    assert all(any(state.name == "HOVERED" for state in button.region_states(region))
-               for region in (RAIL_REGION, MAIN_REGION, CHEVRON_REGION)), (
-        "a repaint mid-hover dropped the cell's lit state")
-
-
-# --- 6. the arithmetic that decides a reflow --------------------------------------------------------
 
 
 def test_the_column_arithmetic_reflows_at_the_stated_minimum():

@@ -47,6 +47,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 ROOT = str(Path(__file__).resolve().parents[2])
 
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
 
 from src.ui import i18n  # noqa: E402
 from src.ui.RenderQueue import RenderQueue  # noqa: E402
@@ -396,3 +397,151 @@ def test_a_click_on_the_current_row_is_not_a_new_selection(qapp):
         assert seen == [0, 1], "moving to another row is still a selection"
     finally:
         table.deleteLater()
+
+
+# --- 9. the owner's hover rule for a row: nothing except the two sub-controls --------------------
+
+
+def _layers(states, variant_name, tm, **kwargs):
+    from sli_ui_toolkit.ui.widgets.buttons.layers.background import (
+        BgResolveParams,
+        resolve_button_background,
+    )
+    from sli_ui_toolkit.ui.widgets.buttons.variants import get_variant
+
+    return resolve_button_background(
+        BgResolveParams(states=frozenset(states), variant=get_variant(variant_name), **kwargs), tm
+    )
+
+
+def _one_row(qapp):
+    """The production wiring with one queued job: the tab's table, the model and the row widget."""
+    tab_page, table, queue = _wired_tab(qapp)
+    queue.add(_job())
+    table.refresh()
+    _settle(qapp)
+    row = table.row_at(0)
+    assert row is not None, "the row was not built"
+    return table, queue, row
+
+
+def test_a_row_paints_nothing_on_hover_except_the_two_sub_controls(qapp):
+    """The row body lights NOTHING; only the "..." and the folder glyph get a plate under the pointer.
+
+    Owner, 2026-12-02, on the queue screenshot: *"вот тут ... оставить непрозрачным только три точки и кнопку папки"*.
+    The row is the table's surface, so a ghost hover washed a plate over the title, the properties and the status. The
+    two pressable sub-controls keep one, because they are separate actions and nothing else announces them.
+
+    Red before: with `variant="ghost"` the row's own resolution paints a hover layer, and no region carries a
+    `hover_color` at all (the assertion on the title region is the half that fails even if the variant were right).
+    """
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+
+    from src.ui.queue_rows import (
+        QUEUE_ICON_PLATE_RADIUS_PX,
+        QUEUE_REGION_PATH_ICON,
+        QUEUE_REGION_TITLE,
+    )
+
+    _table, _queue, row = _one_row(qapp)
+    tm = ThemeManager.get_instance()
+
+    # The row's own plate: no base at rest, and nothing added by the pointer.
+    for state in (frozenset(), frozenset({ButtonState.HOVERED})):
+        layers, _border = _layers(state, row._variant, tm)
+        assert layers == [], f"the row painted a plate in {sorted(s.name for s in state)}: {layers}"
+
+    by_id = {region.id: region for region in row.regions()}
+    for region_id in (QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON):
+        region = by_id[region_id]
+        assert region.hover_color is not None, f"{region_id} lost its hover plate"
+        assert tuple(region.corner_radii or ()) == (QUEUE_ICON_PLATE_RADIUS_PX,) * 4
+        layers, _border = _layers(
+            frozenset({ButtonState.HOVERED}), row._variant, tm, hover_color=region.hover_color
+        )
+        assert layers, f"{region_id} would paint nothing on hover"
+
+    assert by_id[QUEUE_REGION_TITLE].hover_color is None, (
+        "the title region took a hover plate: only the two sub-controls may paint on hover"
+    )
+
+
+def test_the_folder_glyph_reveals_the_videos_folder(qapp, tmp_path, monkeypatch):
+    """A press on the folder glyph opens the DIRECTORY of the queued file - the row's second sub-control.
+
+    Owner, 2026-12-02: *"кнопку папки (её надо будет настроить чтобы по клику отправляло в папку с видео)"*. The opener
+    is the app's own `Util.open_folder` behind `queue_rows._reveal_folder`, and a directory that is gone is a no-op: a
+    queue points at files on disks that get unmounted.
+    """
+    from src.ui import queue_rows
+
+    video = tmp_path / "native1440_20s.mkv"
+    video.write_bytes(b"")
+    tab_page, table, queue = _wired_tab(qapp)
+    queue.add(_job(str(video)))
+    table.refresh()
+    _settle(qapp)
+
+    opened: list[str] = []
+    monkeypatch.setattr(queue_rows, "_reveal_folder", opened.append)
+
+    table.row_at(0)._on_region(queue_rows.QUEUE_REGION_PATH_ICON)
+    assert opened == [str(tmp_path)], f"the folder glyph opened {opened} instead of the video's folder"
+
+    queue.add(_job(str(tmp_path / "removed" / "clip.mkv")))
+    table.refresh()
+    _settle(qapp)
+    table.row_at(1)._on_region(queue_rows.QUEUE_REGION_PATH_ICON)
+    assert opened == [str(tmp_path)], "a missing directory still opened something"
+
+
+def test_the_other_regions_still_select_and_open_the_menu(qapp, monkeypatch):
+    """The two sub-controls did not swallow the row's own jobs: a press on the body selects, "..." asks the menu."""
+    from src.ui import queue_rows
+
+    tab_page, table, queue = _wired_tab(qapp)
+    for index in range(2):
+        queue.add(_job(f"D:/videos/clip_{index}.mkv"))
+    table.refresh()
+    _settle(qapp)
+    row = table.row_at(1)
+
+    asked: list[tuple] = []
+    monkeypatch.setattr(queue_rows.QueueRowSource, "open_menu", lambda self, index, anchor: asked.append((index, anchor)))
+
+    row._on_region(queue_rows.QUEUE_REGION_TITLE)
+    _settle(qapp)
+    assert queue.selectedRows() == [1], "a press on the row's body stopped reaching the model"
+
+    row._on_region(queue_rows.QUEUE_REGION_MENU)
+    assert asked and asked[0][0] == 1, "the \"...\" region stopped asking for the queue's menu"
+
+
+def test_a_selected_row_paints_an_exact_plate_not_a_tint(qapp):
+    """Selection is an EXACT plate; the hover tint never comes back through the custom-colour path.
+
+    `set_background_color` re-derives a palette BY VARIANT NAME, and `bare` has no deriver, so the fallback made the
+    selection 18 % of its own colour and put a 30 % hover wash on top (measured 2026-12-02, before this fix: the plate
+    came out (47,95,143,45) at rest and (47,95,143,76) hovered). The row states its selection as an override, which the
+    painter takes pixel-exact.
+    """
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+
+    from src.ui.queue_rows import QueueRowColors
+
+    tab_page, table, queue = _wired_tab(qapp)
+    chosen = QColor("#2f5f8f")
+    table.set_colors(QueueRowColors(selected=chosen, hover=QColor("#4a4a4a")))
+    queue.add(_job())
+    table.refresh()
+    table.select(0)
+    _settle(qapp)
+    row = table.row_at(0)
+    assert row is not None and row.row_text().selected, "the row did not take the selection"
+
+    tm = ThemeManager.get_instance()
+    for state in (frozenset(), frozenset({ButtonState.HOVERED})):
+        layers, _border = _layers(state, row._variant, tm, override_bg=row._override_bg_color)
+        assert layers == [chosen], f"the selected row's plate in {sorted(s.name for s in state)} was {layers}"

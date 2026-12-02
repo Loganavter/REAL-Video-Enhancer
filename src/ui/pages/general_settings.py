@@ -27,11 +27,12 @@ from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.typography import apply, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
 from src.ui.queue_rows import (INFO_QUEUE_ROW_HEIGHT_PX as _QUEUE_ROW_HEIGHT_PX, QueueRowColors,
-                              QueueRowMetrics, RenderQueueTable)
+                              QueueRowMetrics, RenderQueueTable, queue_row_colors)
 from src.ui.pages.handles import GeneralSettingsHandles
 from src.ui.scale_follower import ScaleFollower
 from src.ui import i18n
 from src.ui.toolkit_boot import MONO_ROLE
+from src.ui.toolkit_theme import BARE_VARIANT
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
 #: not the toolkit's default 10: measured on these settings rows, the 2 px difference narrowed every row.
@@ -1165,7 +1166,11 @@ class GeneralSettingsPage:
             # (`test_general_tab_fit`). `Fixed` vertically because `_apply_ribbon_rows` states the height the cell needs
             # (the rail, its gap and the rows).
             narrow = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            button = Button(parent=ribbon_host, variant="ghost", size=(0, 0),
+            # `bare`, not `ghost` (owner, 2026-12-02, screenshot of the five cells: "вот тут 5 кнопок - нужно прозрачный
+            # сделать ховер"). A cell IS the card's surface - the rail, the rows and the chevron are painted regions of
+            # it - so a ghost hover washed a plate over all five cells under the pointer. `bare` paints no fill in any
+            # state; the toolkit's ghost keeps its own hover for the controls it was written for.
+            button = Button(parent=ribbon_host, variant=BARE_VARIANT, size=(0, 0),
                             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                             regions=self._stage_regions())
             button.setObjectName(f"videoInfoStage{stage_key}")
@@ -1663,23 +1668,13 @@ class GeneralSettingsPage:
         self.infoQueueRows.refresh()
 
     def _apply_queue_row_colors(self) -> None:
-        """Resolve the row palette once and hand it to the view (restated on a theme or scale pass)."""
-        from sli_ui_toolkit.theme import ThemeManager
+        """Hand the card the row palette (restated on a theme or scale pass).
 
-        manager = ThemeManager.get_instance()
-
-        def token(name: str) -> QColor | None:
-            colour = manager.try_get_color(name)
-            return QColor(colour) if colour is not None else None
-
-        self.infoQueueRows.set_colors(QueueRowColors(
-            label=token("dialog.text"),
-            muted=token("label.text.muted"),
-            accent=token("accent"),
-            selected=token("list_item.background.focused") or token("button.toggle.background.checked"),
-            thumb_bg=token("dialog.background"),
-            badge_bg=token("list_item.background.focused") or token("dialog.background"),
-        ))
+        The mapping itself lives in `queue_rows.queue_row_colors()`: the Render Queue TAB is the same table widget and
+        was resolving nothing at all, so one host had colours and the other did not. One mapping, and the table
+        re-resolves it on `theme_changed` by itself - this call keeps the card's own scale/theme pass explicit.
+        """
+        self.infoQueueRows.set_colors(queue_row_colors())
 
     def _render_queue_preview_text(self, language: str | None = None) -> None:
         """The card's one sentence and its column captions, from the catalogue - restated on every pane pass."""
