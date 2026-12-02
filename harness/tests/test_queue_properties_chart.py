@@ -287,3 +287,34 @@ def test_the_chart_has_no_tooltip_and_the_phase_averages_are_document_content(tm
         assert "State: Finished" in text
     finally:
         dialog.close()
+
+
+def test_the_document_states_the_rate_the_series_reports_and_its_own_frame_count():
+    """The chart's caption: what the curve IS, in numbers a reader can check against the run.
+
+    Owner, 2026-12-02: the axis read 135 fps on a run whose own report says 493 frames over 22.17 s (22.2 fps), and
+    asked where such a number comes from. The curve is a WINDOW rate and - until the sampler counter is fixed - the
+    series can count more frames than the run produced (628 vs 493 in his report). The document must print the series'
+    own numbers and name the discrepancy, so a peak reads as a window, not as the model's throughput.
+    """
+    from src.ui.dialogs.queue_properties import _speed_caption_section
+
+    report = {
+        "run": {"frames": 493},
+        "fps_series": {
+            "frames": [0, 180, 187, 628],
+            "seconds": [0.0, 6.775, 6.89, 22.17],
+            "fps": [0.0, 43.5, 135.135, 117.6],
+        },
+    }
+    section = _speed_caption_section(report)
+    assert section is not None, "a report with a series must state its own numbers"
+    text = " | ".join(f"{row.label}: {row.value}" for row in section.rows)
+    assert "628 frames / 22.17 s" in text, text
+    assert "window rate" in text, text
+    assert "the run reports 493 frames, the series 628" in text, (
+        f"the discrepancy is the whole point - it must be printed: {text}"
+    )
+
+    # A report without a series has nothing to state (the chart is not built either).
+    assert _speed_caption_section({"run": {"frames": 493}}) is None
