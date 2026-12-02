@@ -157,7 +157,10 @@ def owner_of(page) -> Owner:
         # A held pane costs the renderer nothing: the transport asked for one frame, or nobody is watching. This is
         # the whole reason the request byte exists.
         may_want = bool(may_paint and (not paused or pending) and rendering)
-        may_seek_any = bool(attached)
+        # ONE authority for "how far can a press reach": `facts.reach_seconds` already answers the whole clip for a
+        # finished file (its own decoder seeks it) and for a queue item. `may_seek_any` said only "the block is
+        # attached", so a finished preview with no block reported False while reach said duration (2026-12-03 review).
+        may_seek_any = bool(attached or decoder is not None)
 
     if kind is PreviewBackendKind.QUEUE_FILE:
         clock = queue_decoder

@@ -232,9 +232,12 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # the pane. Refusing keeps the pane honest - it also clears the pending flag, because a parked pane that
     # waits forever for a picture is the "video became unavailable after the render" the owner reported
     # (2026-11-25). Reported instead of silent: the press was logged as decided and then vanished.
+    # A REFUSAL DOES NOT TOUCH A LOAN IT DID NOT ASK FOR. This branch used to clear `_display_seek_pending` and
+    # re-assert `wanted`, so a press nothing could answer cancelled the one-frame loan an EARLIER press had in
+    # flight - the answer then arrived with its pending flag gone and was refused (2026-12-03 review). The loan is
+    # cleared by its own answer (`_on_display_frame`) or by the pause toggle; `_request_display_seek` returns False
+    # without setting it when there is nobody to answer.
     ticket.refused("no-render-and-no-file-decoder")
-    tab._display_seek_pending = False
-    tab._update_display_wanted()
     return False
 
 
