@@ -116,6 +116,27 @@ def test_the_poster_fills_an_empty_pane_once_and_only_while_empty():
     assert posters == [3]
 
 
+def test_an_explicit_clear_beats_a_decode_already_in_flight():
+    """The empty field must stay empty: a poster decoded while the pane was cleared may not paint it back."""
+    posters: list[int] = []
+    sink = PreviewSink(
+        active_source=lambda: FEED,
+        commit=lambda moment, image, generation: None,
+        poster_commit=lambda image, generation: posters.append(int(generation)),
+        poster_provider=lambda path: _image(),
+        decode_runner=lambda runnable: None,
+    )
+    sink.clear()
+    sink._on_poster(_image())          # the worker's answer, after the clear
+    assert posters == [] and sink.current_source() is None
+
+    # The page asks for the fallback again (a new render): the decode is allowed and paints.
+    sink._poster_frame = _image()
+    sink._poster_path = "/in/clip.mkv"
+    sink.ensure_poster("/in/clip.mkv", generation=5)
+    assert posters == [5]
+
+
 def test_a_painted_source_stops_the_poster():
     """A real picture means the fallback was not needed: the provider is never called."""
     asked: list[str] = []
