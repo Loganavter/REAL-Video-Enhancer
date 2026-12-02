@@ -1,0 +1,465 @@
+"""After a render STARTS the pane holds frame 0; a finished job opens HELD; the single-mode flash paints.
+
+Owner, 2026-12-02: "нужно ещё исправить логику включения превью после старта инференса - не включать автоматическое
+воспроизведение. Просто сик на 0 секунде." Two autoplay paths died here and one picture path was settled:
+
+* **the start** (`ProcessTab._hold_pane_at_the_start`): the transport is PAUSED at 0 s for BOTH job kinds. An EXPORT
+  used to turn itself to "playing" so its pane followed the display feed at the render's pace; a PREVIEW's tail used to
+  run at the media rate. Now the pane is a still at 0 s, the strip scrubs it, and the ONLY thing that starts the player
+  is a press on Play (`transport.on_preview_pause_toggled` -> `decoder.play()`);
+* **the job end** (`preview.use_cases.job.on_job_finished`): the finished file opens HELD at 0 s - a decoder exists,
+  it is paused, its position is 0 - for a preview and for an export alike;
+* **the single-mode LMB flash** (`present.sync_compare_source` -> `pane.set_source` -> `_apply_source_picture` ->
+  `PairWriter._flash` -> `renderer.set_original`): the path was already complete, which is why these rows assert on the
+  RENDERER'S SOURCE HALF (`set_original`), not on a flag. What broke the live capture was the pane's clock: the queue
+  pane's decoder named its first frame 0.083 s (the output container's raw PTS, the encoder's two-frame B-delay) while
+  the compare's source decoder names content time (0.000 s), so the half-frame guard refused the picture of the SAME
+  moment and `single` never painted it. `_new_queue_decoder` now opens with `content_time=True`, like the finished-file
+  playback and the compare source; the guard is NOT loosened - a neighbour is still refused (test 6).
+
+Offscreen, no GPU, no decoder: the pane is the REAL `VideoPreviewSurface` in the two flash rows (the path that paints is
+its renderer), the tab is built with `object.__new__` (the house style of `test_queue_pane_compare.py`), and the
+playback decoder is a recorder.
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+_ROOT = str(Path(__file__).resolve().parents[2])
+# The app and the backend both live in a `src` namespace package: the suite's conftest puts the backend first, so the
+# app root goes first for this module (the same preamble as `test_display_wiring.py` / `test_queue_pane_compare.py`).
+_ORIGINAL_SYS_PATH = list(sys.path)
+if _ROOT in sys.path:
+    sys.path.remove(_ROOT)
+sys.path.insert(0, _ROOT)
+sys.modules.pop("src.constants", None)
+
+# The app's optional runtime imports: stub them ONLY when the interpreter does not have them.
+try:  # pragma: no cover - the branch taken depends on the interpreter
+    import cpuinfo  # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    _cpuinfo = types.ModuleType("cpuinfo")
+    _cpuinfo.get_cpu_info = lambda *args, **kwargs: {}
+    sys.modules["cpuinfo"] = _cpuinfo
+try:  # pragma: no cover
+    import pypresence  # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    _presence = types.ModuleType("pypresence")
+    _presence.Presence = object
+    sys.modules["pypresence"] = _presence
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtGui import QColor, QImage  # noqa: E402
+
+from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
+from src.ui.preview.use_cases import job, present  # noqa: E402
+from src.ui.preview.use_cases import transport  # noqa: E402
+from src.ui.video.frames import FrameRef  # noqa: E402
+from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
+
+sys.path[:] = _ORIGINAL_SYS_PATH
+
+_FRAME_S = 1.0 / 24.0
+
+
+# --- fakes ------------------------------------------------------------------------------------------
+
+
+class _Signal:
+    """A Qt signal's connect/disconnect for the decoder recorder."""
+
+    def __init__(self) -> None:
+        self.slots = []
+
+    def connect(self, slot) -> None:
+        self.slots.append(slot)
+
+    def disconnect(self, *args) -> None:
+        self.slots = []
+
+    def emit(self, *args) -> None:
+        for slot in list(self.slots):
+            slot(*args)
+
+
+class _Process:
+    def __init__(self, alive: bool = True) -> None:
+        self.alive = bool(alive)
+
+    def poll(self):
+        return None if self.alive else 0
+
+
+class _Pane:
+    """The pane's API as the TAB uses it (`set_result`/`set_progress`/`shown_time`), with what it was handed."""
+
+    def __init__(self) -> None:
+        self.moments: list[float | None] = []
+        self.progress: list[dict] = []
+
+    def width(self) -> int:
+        return 320
+
+    def height(self) -> int:
+        return 180
+
+    def devicePixelRatioF(self) -> float:
+        return 1.0
+
+    def set_result(self, result) -> None:
+        if result is None:
+            self.moments.append(None)
+            return
+        self.moments.append(None if result.moment is None else float(result.moment))
+
+    def set_progress(self, **values) -> None:
+        self.progress.append(values)
+
+    def shown_time(self) -> float | None:
+        return self.moments[-1] if self.moments else None
+
+
+class _Reader:
+    """The display block's seek/wanted side (`DisplayReader` minus the bytes)."""
+
+    attached = True
+
+    def __init__(self) -> None:
+        self.seeks: list[float] = []
+        self.wants: list[bool] = []
+        self.generation = 0
+
+    def request_seek(self, seconds: float) -> int:
+        self.seeks.append(float(seconds))
+        self.generation += 1
+        return self.generation
+
+    def set_wanted(self, wanted: bool) -> None:
+        self.wants.append(bool(wanted))
+
+    def seek_generation(self) -> int:
+        return self.generation
+
+
+class _Decoder:
+    """`VideoDecoder` as `_start_preview_playback` drives it, recording what a hand-over asks for."""
+
+    made: list["_Decoder"] = []
+
+    def __init__(self, **kwargs) -> None:
+        self.kwargs = dict(kwargs)
+        self.plays = 0
+        self.pauses = 0
+        self.seeks: list[float] = []
+        self.closed = False
+        self.opened_path: str | None = None
+        self.frame_ready = _Signal()
+        self.opened = _Signal()
+        self.error = _Signal()
+        _Decoder.made.append(self)
+
+    def open(self, path: str) -> bool:
+        self.opened_path = str(path)
+        return True
+
+    def seek(self, seconds: float) -> bool:
+        self.seeks.append(float(seconds))
+        return True
+
+    def play(self) -> None:
+        self.plays += 1
+
+    def pause(self) -> None:
+        self.pauses += 1
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _picture(colour: str = "#204060", size: tuple[int, int] = (8, 8)) -> QImage:
+    image = QImage(size[0], size[1], QImage.Format.Format_RGBA8888)
+    image.fill(QColor(colour))
+    return image
+
+
+def _tab(*, pane=None, preview: bool = False, paused: bool = False, alive: bool = True,
+         reader=None) -> ProcessTab:
+    """The tab's fields, with the shipped methods (only the widget/thread edges are stubbed)."""
+    tab = object.__new__(ProcessTab)
+    tab.page_handles = SimpleNamespace(proc=SimpleNamespace(previewLabel=pane or _Pane()))
+    tab.isPreview = bool(preview)
+    tab._preview_paused = bool(paused)
+    tab.renderProcess = _Process(alive)
+    tab._display = reader
+    tab._feed = None
+    tab._live_tail = None
+    tab._preview_decoder = None
+    tab._queue_pane_decoder = None
+    tab._queue_pane_owns = False
+    tab._playback_tail = False
+    tab._display_seek_pending = False
+    tab._preview_playhead = 0.0
+    tab._preview_duration = 0.0
+    tab.currentFrame = 0
+    tab.max_value = 0
+    tab._source_register = SourceRegister(8)
+    tab._result_generation = 0
+    tab._source_fill_pending = None
+    tab._compare_ask_seen = set()
+    tab.currentRenderOptions = SimpleNamespace(videoFrameCount=100, videoFps=10, inputFile="/in/clip.mkv",
+                                               isPreview=bool(preview), outputPath="/out/clip.mkv")
+    tab._pane_display_box = lambda: (320, 180)
+    tab._sync_preview_transport = lambda: None
+    tab._push_preview_state = lambda: None
+    tab._source_paint_pair = lambda *args, **kwargs: None
+    return tab
+
+
+# --- row 1: the START holds at 0 s, and nothing plays -------------------------------------------------
+
+
+def test_a_render_start_pauses_the_transport_at_zero_and_starts_nothing():
+    """`_hold_pane_at_the_start`: PAUSED at 0 s. The old export path turned the transport to playing here.
+
+    Breaks it: the deleted `if not self.isPreview and self._preview_paused: self._preview_paused = False` block (an
+    export autoplayed its own feed), and any start path that opens a player instead of standing on frame 0.
+    """
+    pane = _Pane()
+    tab = _tab(pane=pane, preview=False, paused=False, alive=True, reader=_Reader())
+    # A previous job's player must not be started (or kept playing) by the next job's start.
+    leftover = _Decoder()
+    tab._preview_decoder = leftover
+    tab._preview_playhead = 12.5
+    tab._display_seek_pending = True
+
+    tab._hold_pane_at_the_start()
+
+    assert tab._preview_paused is True, "a start must leave the transport PAUSED"
+    assert tab._preview_playhead == 0.0, "a start stands on 0 s"
+    assert tab._display_seek_pending is False, "a held pane starts with no frame loan outstanding"
+    assert leftover.plays == 0, "a start must not call play() on any decoder"
+
+
+def test_the_still_at_zero_is_the_previews_tail_first_frame():
+    """The PREVIEW half of the still: a tail built while paused reads until its first frame, then holds it.
+
+    Breaks it: a start that resumes the tail (media-rate autoplay) or a hold that leaves the pane showing nothing -
+    the first picture must name 0.0 s, because the file's own names are content times (the tail subtracts the
+    container's start, `tail.py`).
+    """
+    pane = _Pane()
+    tab = _tab(pane=pane, preview=True, alive=True, reader=_Reader())
+    tab._live_tail = SimpleNamespace(produced_seconds=0.0)
+    tab.max_value = 200
+    tab._hold_pane_at_the_start()
+
+    frame = FrameRef(buffer=bytes(2 * 2 * 3), width=2, height=2, format="rgb24", stride=6, pts=0.0, index=0)
+    tab._on_preview_frame(frame)
+
+    assert pane.moments == [0.0], f"the held pane's first picture must name 0 s, got {pane.moments}"
+    assert tab._preview_paused is True, "the first picture does not start the transport"
+
+
+def test_a_display_fed_export_asks_the_renderer_for_frame_zero():
+    """The EXPORT half of the still: a held pane paints only the frame it ASKED for, so it asks for frame 0.
+
+    Breaks it: a start that leaves the export's feed following the renderer (`wanted` 0 with no request), which shows
+    nothing at all while held.
+    """
+    reader = _Reader()
+    tab = _tab(preview=False, alive=True, reader=reader)
+
+    tab._hold_pane_at_the_start(display_fed=True)
+
+    assert reader.seeks == [0.0], f"the still at 0 s must be ASKED for, got {reader.seeks}"
+    assert reader.wants == [True], "the one-frame loan is what makes the renderer publish it"
+    assert tab._display_seek_pending is True, "the pane is waiting for exactly that frame"
+    assert tab._preview_paused is True and tab._preview_playhead == 0.0
+
+
+# --- row 2: the JOB END hand-over opens the file HELD, and Play is the only start ----------------------
+
+
+@pytest.mark.parametrize("preview", [True, False], ids=["preview", "export"])
+def test_the_job_end_hand_over_opens_the_finished_file_held_at_zero(monkeypatch, tmp_path, preview):
+    """`on_job_finished` opens the output HELD at 0 s; a Play is the only thing that starts it.
+
+    Breaks it: the pre-fix preview branch (`_start_preview_playback` with the transport still playing) and an export
+    hand-over that keeps the render's position (the owner's rule is "seek to 0 seconds").
+    """
+    output = tmp_path / "finished.mkv"
+    output.write_bytes(b"not empty")
+    _Decoder.made.clear()
+    monkeypatch.setattr("src.ui.video.decode.VideoDecoder", _Decoder)
+
+    tab = _tab(preview=preview, paused=False, alive=False)
+    tab.currentRenderOptions = SimpleNamespace(isPreview=bool(preview), outputPath=str(output))
+    tab.return_codes = [0]
+    tab.userKilled = False
+    tab._preview_playhead = 7.5                      # where the render stood; the hand-over must seek to 0
+    tab._restoreQueueAfterPreview = lambda: None
+
+    job.on_job_finished(tab)
+
+    assert len(_Decoder.made) == 1, "the finished file is opened exactly once"
+    decoder = _Decoder.made[0]
+    assert decoder.opened_path == str(output)
+    assert decoder.plays == 0, "the hand-over must NOT start the media-rate player"
+    assert decoder.seeks == [0.0], f"the finished file opens HELD at 0 s, got seeks {decoder.seeks}"
+    assert tab._preview_paused is True
+
+    # The one thing that starts it: the transport's Play.
+    tab._on_preview_pause_toggled(False)
+    assert decoder.plays == 1, "a press on Play is the only thing that starts the playback"
+
+
+def test_the_finished_file_keeps_the_decoder_it_opened_and_a_release_still_clears_it():
+    """A held hand-over is a real decoder, not a paused flag: it exists, and it is what a release stops."""
+    tab = _tab(preview=True, paused=True, alive=False)
+    tab._preview_playhead = 0.0
+    playback = _Decoder()
+    tab._preview_decoder = playback
+    tab._preview_playback_path = "/out/old.mkv"
+
+    tab._stop_preview_playback()
+
+    assert playback.closed is True, "the hand-over's decoder is the object a release closes"
+    assert tab._preview_decoder is None and tab._preview_playback_path is None
+
+
+# --- rows 3/4: the single-mode flash paints through the pane's source half -----------------------------
+
+
+def _flash_tab(pane: VideoPreviewSurface, *, generation: int = 0, playhead: float | None = None) -> SimpleNamespace:
+    """The presenter's owner: the pane's own moment is the clock, and the register is real."""
+    moment = pane.shown_moment()
+    return SimpleNamespace(
+        page_handles=SimpleNamespace(proc=SimpleNamespace(previewLabel=pane)),
+        _source_register=SourceRegister(8),
+        _result_generation=int(generation),
+        _source_tolerance=lambda: pane.source_half_frame_s(),
+        _compare_playhead=lambda: float(moment if playhead is None else playhead),
+        _preview_playhead=float(moment if playhead is None else playhead),
+        _compare_ask_seen=set(),
+    )
+
+
+class _SourceHalf:
+    """What the RENDERER was handed for the source half, in order - the path that PAINTS, not a pane flag."""
+
+    def __init__(self, pane: VideoPreviewSurface) -> None:
+        self.calls: list[float | None] = []
+        self._setter = pane._renderer.set_original
+        pane._renderer.set_original = self._record
+
+    def _record(self, frame) -> None:
+        self.calls.append(None if frame is None else float(getattr(frame, "pts", 0.0) or 0.0))
+        self._setter(frame)
+
+
+def test_the_single_mode_flash_paints_through_the_panes_source_half(qapp):
+    """A register picture for the pane's own moment reaches `renderer.set_original`; a gap leaves the result painted.
+
+    This is which path paints in `single`, settled with file:line: `present.sync_compare_source` -> `pane.set_source`
+    (`present.py:101`) -> `_apply_source_picture` (`video_preview.py:723`) -> `PairWriter.offer_source` stores
+    `_flash` (`pair.py:243`) -> `paint()` -> `_paint_single` (`pair.py:389`) -> `_paint` -> `sink.set_original`
+    (`pair.py:429`). The `set_original` fallback in `present.py:107` is for a pane WITHOUT `set_source` and never runs
+    on the shipped pane - the flash already rides the `set_source` path.
+
+    Breaks it: a presenter that hands the picture only on a mode/picture branch, and any change that drops the flash
+    when a result repaints.
+    """
+    pane = VideoPreviewSurface()
+    pane.resize(128, 96)
+    pane.set_view_mode("single")
+    moment = 0.0
+    pane.set_result(ResultPicture(moment=moment, picture=_picture("#204060"), generation=0))
+    source = _SourceHalf(pane)
+    tab = _flash_tab(pane, generation=0)
+    tab._source_register.offer(moment, _picture("#402060", (4, 4)), "decoder", generation=0)
+
+    present.sync_compare_source(tab)
+
+    assert source.calls == [moment], f"the flash must reach the renderer's source half, got {source.calls}"
+    painted = pane._pair.painted()
+    assert painted is not None and painted.source is not None, "the flash is the committed source half"
+    assert pane._original is not None, "the pane holds the source picture"
+
+    # A GAP is a gap: the result stays on screen, the source half goes.
+    tab._source_register.clear()
+    present.sync_compare_source(tab)
+
+    assert source.calls[-1] is None, "a gap hands None to the source half"
+    assert pane._original is None
+    assert pane.has_frame() and pane.shown_time() == moment, "a gap never clears the RESULT picture"
+
+
+def test_the_queue_panes_flash_rides_the_same_call_and_the_moment_guard_refuses_a_neighbour(qapp):
+    """The queue pane's flash uses the same hand-over; a picture two frames off is refused (the live 0.083/0.000 gap).
+
+    Breaks it: a "fix" that widens `set_source`'s half-frame guard (a neighbour is not a match), or a queue path that
+    bypasses the presenter and writes the pane itself.
+    """
+    pane = VideoPreviewSurface()
+    pane.resize(128, 96)
+    pane.set_view_mode("single")
+    result_moment = 0.083                      # the output container's raw first-frame time (two frames late)
+    pane.set_result(ResultPicture(moment=result_moment, picture=_picture("#204060"), generation=0))
+    source = _SourceHalf(pane)
+    tab = _flash_tab(pane, generation=0)
+    tab._queue_pane_owns = True                # the queue tab's item is the pane's picture
+    tab._queue_pane_path = "/out/clip.mkv"
+
+    # The SAME picture named by the compare's content-time decoder: 0.000 s. It must not paint as 0.083 s's source.
+    tab._source_register.offer(0.0, _picture("#402060", (4, 4)), "decoder", generation=0)
+    present.sync_compare_source(tab)
+    assert [moment for moment in source.calls if moment is not None] == [], (
+        f"a two-frame neighbour is refused, never drawn as this moment's source: {source.calls}")
+    assert pane._original is None
+
+    # Its own moment does paint, through the one call the host uses for an arrival.
+    tab._source_register.offer(result_moment, _picture("#402060", (4, 4)), "decoder", generation=0)
+    present.sync_compare_source(tab)
+    assert source.calls[-1] == result_moment, f"the matched picture must paint, got {source.calls}"
+    painted = pane._pair.painted()
+    assert painted is not None and painted.source is not None
+    assert pane.shown_time() == result_moment, "the result half is untouched by the source hand-over"
+
+
+def test_the_queue_panes_decoder_names_content_time_like_the_compare_source(monkeypatch):
+    """`_new_queue_decoder` opens CONTENT time, so the pane's moment and the source's answer share one grid.
+
+    The live capture (`asked 0.083 s` -> `the source frame is 0.000 s idx=0 -> gap`) is a clock disagreement: the
+    render's output container starts at the encoder's B-frame delay while its first frame is the source's first. The
+    finished-file playback already opens `content_time=True` for exactly this reason (`_start_preview_playback`); the
+    queue pane's decoder did not, so it named its first frame 0.083 s and asked the compare for the source's THIRD
+    frame. `decode._pack` also derives the `.srcpts` ordinal from that same subtraction, so without it a file WITH a
+    sidecar names every picture two frames ahead.
+
+    Breaks it: `VideoDecoder(pixel_format="rgb24", max_size=...)` without `content_time=True`.
+    """
+    seen: dict = {}
+
+    class _Recorder:
+        def __init__(self, **kwargs) -> None:
+            seen.update(kwargs)
+            self.frame_ready = _Signal()
+            self.opened = _Signal()
+            self.error = _Signal()
+
+    monkeypatch.setattr("src.ui.video.decode.VideoDecoder", _Recorder)
+    tab = _tab(preview=False, alive=True, reader=_Reader())
+
+    decoder = tab._new_queue_decoder()
+
+    assert isinstance(decoder, _Recorder)
+    assert seen.get("content_time") is True, f"the queue pane must name content time, got {seen}"
+    assert seen.get("pixel_format") == "rgb24"

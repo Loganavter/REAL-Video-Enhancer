@@ -695,7 +695,10 @@ def test_render_end_opens_a_new_generation_whose_first_pair_is_whole(monkeypatch
     decoder = tab._preview_decoder
     assert isinstance(decoder, _FakeDecoder) and decoder.path == "/tmp/out.mkv", (
         "the finished file became the pane's own player")
-    assert decoder.seeks == [pytest.approx(12.0)], "a paused handover stands where the render stood"
+    # The hand-over's POSITION is the owner's rule, not this row's subject: 0 s, held (owner 2026-12-02, "просто сик
+    # на 0 секунде" - the finished file opens at the start, paused, and Play is the only thing that plays it). What
+    # this row pins at the seam is the new GENERATION and a whole first pair, below.
+    assert decoder.seeks == [pytest.approx(0.0)], "a held handover opens the finished file at 0 s"
     assert pane.shown_moment() == pytest.approx(9.0), "the last painted frame is kept through the job's end"
     assert pane._original is not None, "and so is its source half: the pane does not blank at the seam"
 
