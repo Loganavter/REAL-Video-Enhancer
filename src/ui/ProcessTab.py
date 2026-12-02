@@ -3021,7 +3021,25 @@ class ProcessTab:
         """
         from .preview.facts import produced_seconds
 
-        return produced_seconds(kind, fraction=fraction, duration=duration, rendering=rendering)
+        return produced_seconds(kind, fraction=fraction, duration=duration, rendering=rendering,
+                                queue_rendering=self._queue_item_is_the_job())
+
+    def _queue_item_is_the_job(self) -> bool:
+        """Whether the item the Render Queue tab shows on the pane is the job being rendered.
+
+        The queue item is a finished file, so its band is the whole clip - right for a file nobody is rendering, and a
+        lie while that same item is the live job: the pane then shows the render's output, and the band must be the
+        render's share (owner, 2026-12-02). Compares the two paths, not the row index: a requeue/reorder must not turn
+        the answer into "some other item".
+        """
+        shown = str(getattr(self, "_queue_pane_path", None) or "")
+        source = str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
+        if not shown or not source:
+            return False
+        try:
+            return os.path.realpath(shown) == os.path.realpath(source)
+        except Exception:
+            return shown == source
 
     def _push_preview_state(self) -> None:
         """Feed the controller the facts it cannot see: the pane's numbers, its owners, the probe's frame counts.

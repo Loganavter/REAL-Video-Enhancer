@@ -101,6 +101,56 @@ def test_the_same_export_after_the_render_is_fully_produced():
                             rendering=False) == pytest.approx(20.0)
 
 
+def test_a_queue_item_that_is_the_live_job_shows_the_render_band_not_the_whole_file():
+    """The owner's 37 % screenshot: on the Render Queue tab the queue owns the pane, so `kind` is QUEUE_FILE.
+
+    A queue item is a finished file and its band is the whole clip - but while THAT item is the live render, the
+    pane is showing the render's output and a whole-clip band paints the blue line to the end at 37 % ("голубая
+    линия абсолютно до конца доходит, а пишется что у нас лишь 37 % готово", 2026-12-02). Measured live: the queue
+    tab was active for a 493-frame export, the band read 100 % from frame 182.
+    """
+    duration = 20.646
+    band = produced_seconds(PreviewBackendKind.QUEUE_FILE, fraction=182 / 493, duration=duration,
+                            rendering=True, queue_rendering=True)
+    assert band == pytest.approx(duration * 182 / 493)
+    assert band < duration - 1.0, "the live job's band must never read as the whole clip"
+
+
+def test_a_queue_item_nobody_is_rendering_is_fully_produced():
+    """The same rule that was right before the fix: a finished file the queue shows is fully readable."""
+    assert produced_seconds(PreviewBackendKind.QUEUE_FILE, fraction=0.0, duration=20.0,
+                            rendering=True, queue_rendering=False) == pytest.approx(20.0)
+    assert produced_seconds(PreviewBackendKind.QUEUE_FILE, fraction=0.0, duration=20.0,
+                            rendering=False, queue_rendering=True) == pytest.approx(20.0)
+
+
+def test_the_page_names_the_live_job_by_path_not_by_row():
+    """`_queue_item_is_the_job` compares the shown item's path with the render's input (requeue must not fool it)."""
+    import sys
+    import types
+    from types import SimpleNamespace
+
+    # `ProcessTab` imports `DiscordRPC` -> `pypresence`, optional on this interpreter (the house pattern).
+    try:  # pragma: no cover - the branch depends on the interpreter
+        import pypresence  # noqa: F401
+    except ModuleNotFoundError:  # pragma: no cover
+        _presence = types.ModuleType("pypresence")
+        _presence.Presence = object
+        sys.modules["pypresence"] = _presence
+
+    from src.ui.ProcessTab import ProcessTab
+
+    tab = SimpleNamespace(
+        _queue_pane_path="/in/clip.mkv",
+        currentRenderOptions=SimpleNamespace(inputFile="/in/clip.mkv"),
+    )
+    assert ProcessTab._queue_item_is_the_job(tab) is True
+    tab.currentRenderOptions = SimpleNamespace(inputFile="/in/other.mkv")
+    assert ProcessTab._queue_item_is_the_job(tab) is False
+    tab._queue_pane_path = ""
+    assert ProcessTab._queue_item_is_the_job(tab) is False
+
+
 def test_a_preview_tails_band_is_its_progress():
     assert produced_seconds(PreviewBackendKind.LIVE_TAIL, fraction=0.25, duration=20.0,
                             rendering=True) == pytest.approx(5.0)

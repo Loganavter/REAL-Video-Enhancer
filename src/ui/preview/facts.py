@@ -48,19 +48,25 @@ def clip_duration(options, decoder=None, queue_duration: float = 0.0) -> float:
 
 
 def produced_seconds(kind: PreviewBackendKind, *, fraction: float, duration: float,
-                     rendering: bool) -> float:
+                     rendering: bool, queue_rendering: bool = False) -> float:
     """What the strip's BLUE means: seconds the upscaler has produced.
 
     A finished file is fully produced - and so is a queue item, which is a finished file the queue owns (its whole
-    length exists the moment it opens). Everything else is a live render and the band is its progress - including an
-    EXPORT whose pane follows the display feed: that pane used to report the whole clip as produced, so a render at
-    14 % showed the whole bar blue and the grey "not upscaled yet" half never appeared (owner, 2026-11-26, screenshot
-    of an export at frame 67/493 with a fully blue strip). The feed can seek anywhere on demand, but that is the
-    CEILING (`reach_seconds`), not the produced share.
+    length exists the moment it opens). EXCEPT while that very item is the live render: then the pane is showing the
+    render's output, and the queue file's own length would paint the whole bar blue at 37 % (owner, 2026-12-02:
+    "голубая линия абсолютно до конца доходит, а пишется что у нас лишь 37 % готово" - on the Render Queue tab,
+    where the queue pane owns the surface and `kind` is QUEUE_FILE). `queue_rendering` is the page's answer to "is
+    the shown item the job?", and only then does the band fall back to the render's share. Everything else is a live
+    render and the band is its progress - including an EXPORT whose pane follows the display feed: that pane used to
+    report the whole clip as produced, so a render at 14 % showed the whole bar blue and the grey "not upscaled yet"
+    half never appeared (owner, 2026-11-26, screenshot of an export at frame 67/493 with a fully blue strip). The feed
+    can seek anywhere on demand, but that is the CEILING (`reach_seconds`), not the produced share.
     """
     if duration <= 0.0:
         return 0.0
     if kind in (PreviewBackendKind.FINISHED_FILE, PreviewBackendKind.QUEUE_FILE):
+        if kind is PreviewBackendKind.QUEUE_FILE and queue_rendering and rendering:
+            return max(0.0, min(1.0, float(fraction))) * duration
         return duration
     if kind is PreviewBackendKind.DISPLAY_FEED and not rendering:
         # The render is over and the feed is showing the finished file: there is nothing left to produce.
