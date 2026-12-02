@@ -289,11 +289,13 @@ def test_a_display_fed_export_asks_the_renderer_for_frame_zero():
 
 
 @pytest.mark.parametrize("preview", [True, False], ids=["preview", "export"])
-def test_the_job_end_hand_over_opens_the_finished_file_held_at_zero(monkeypatch, tmp_path, preview):
-    """`on_job_finished` opens the output HELD at 0 s; a Play is the only thing that starts it.
+def test_the_job_end_hand_over_opens_the_finished_file_held_and_only_play_starts_it(monkeypatch, tmp_path, preview):
+    """`on_job_finished` opens the output HELD; a Play is the only thing that starts it.
 
-    Breaks it: the pre-fix preview branch (`_start_preview_playback` with the transport still playing) and an export
-    hand-over that keeps the render's position (the owner's rule is "seek to 0 seconds").
+    The POSITION differs by job, and that is the owner's own rule: a PREVIEW's finished file opens at 0 s, while an
+    EXPORT is held WHERE THE RENDER STOOD (2026-11-25: "the finished file is the pane's source, held at the position the
+    render stood on") - today's request (2026-12-02: "не включать автоматическое воспроизведение") removes the PLAYBACK,
+    not that position. Breaks it: the pre-fix branch that started playing on the hand-over.
     """
     output = tmp_path / "finished.mkv"
     output.write_bytes(b"not empty")
@@ -304,7 +306,7 @@ def test_the_job_end_hand_over_opens_the_finished_file_held_at_zero(monkeypatch,
     tab.currentRenderOptions = SimpleNamespace(isPreview=bool(preview), outputPath=str(output))
     tab.return_codes = [0]
     tab.userKilled = False
-    tab._preview_playhead = 7.5                      # where the render stood; the hand-over must seek to 0
+    tab._preview_playhead = 7.5                      # where the render stood
     tab._restoreQueueAfterPreview = lambda: None
 
     job.on_job_finished(tab)
@@ -313,7 +315,10 @@ def test_the_job_end_hand_over_opens_the_finished_file_held_at_zero(monkeypatch,
     decoder = _Decoder.made[0]
     assert decoder.opened_path == str(output)
     assert decoder.plays == 0, "the hand-over must NOT start the media-rate player"
-    assert decoder.seeks == [0.0], f"the finished file opens HELD at 0 s, got seeks {decoder.seeks}"
+    expected = 0.0 if preview else 7.5
+    assert decoder.seeks == [expected], (
+        f"a {'preview' if preview else 'export'} hand-over must open HELD at {expected} s, got seeks {decoder.seeks}"
+    )
     assert tab._preview_paused is True
 
     # The one thing that starts it: the transport's Play.

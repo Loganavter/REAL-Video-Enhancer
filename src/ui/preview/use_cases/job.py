@@ -46,10 +46,10 @@ def on_job_finished(tab) -> None:
     """The render-end hand-over: decide what the finished job leaves on the pane.
 
     A PREVIEW job repaints from its own finished file a moment later: the queue it set aside is restored and the file
-    is opened HELD at 0 s. An EXPORT whose render succeeded hands the output file to the pane the same way - held at
-    0 s, a still picture the strip scrubs, Play running it at the media rate - rather than the last live frame (the
-    "the last seeks do nothing on a fully rendered file" report, owner 2026-11-25). An unreadable output keeps the last
-    painted frame.
+    is opened HELD at 0 s. An EXPORT whose render succeeded hands the output file to the pane HELD AT THE POSITION THE
+    RENDER STOOD ON - the owner's own earlier decision ("the finished file is the pane source, held at the position the
+    render stood on", 2026-11-25), which this change does NOT touch; what today's request removes is the PLAYBACK, not
+    the position. An unreadable output keeps the last painted frame.
 
     NOTHING here starts playback (owner, 2026-12-02: "не включать автоматическое воспроизведение. Просто сик на 0
     секунде"). A hand-over opens a decoder that STANDS at 0 (`_start_preview_playback` seeks when the transport is
@@ -73,8 +73,9 @@ def on_job_finished(tab) -> None:
     # The export is done, and its pane had NO source after this point: the display feed is released, the tail
     # was stopped, and `_request_display_seek` refuses a press because no process will answer it. That is why
     # "the last seeks do nothing on a fully rendered file" (owner, 2026-11-25). The finished file becomes the
-    # pane's source, HELD at 0 s: the strip scrubs it, Play runs it at the media rate (the decoder paces by PTS),
-    # and the picture is the real output rather than the last live frame.
+    # pane's source, HELD WHERE THE RENDER STOOD: the strip scrubs it, Play runs it at the media rate (the decoder
+    # paces by PTS), and the picture is the real output rather than the last live frame. The POSITION is the 2026-11-25
+    # decision and stays; only the playback is gone (owner, 2026-12-02).
     output = str(getattr(tab.currentRenderOptions, "outputPath", "") or "")
     try:
         import os as _os
@@ -83,10 +84,12 @@ def on_job_finished(tab) -> None:
     except Exception:
         readable = False
     if readable:
+        # The render's own position, NOT 0: a person who rendered to the end expects the finished file where the
+        # render stopped (owner, 2026-11-25). Today's request is the hold, not the position.
         tab._preview_paused = True
-        tab._preview_playhead = 0.0
         tab._start_preview_playback(output)
         tab._sync_preview_transport()
-        _log(f"preview: the finished file is the pane's source ({output}); held at 0 s, the strip scrubs it")
+        _log(f"preview: the finished file is the pane's source ({output}); held where the render stopped, "
+             f"the strip scrubs it")
     else:
         _log(f"preview: no finished file to hand the pane ({output!r}); the last painted frame stays")

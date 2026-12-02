@@ -698,7 +698,10 @@ def test_render_end_opens_a_new_generation_whose_first_pair_is_whole(monkeypatch
     # The hand-over's POSITION is the owner's rule, not this row's subject: 0 s, held (owner 2026-12-02, "просто сик
     # на 0 секунде" - the finished file opens at the start, paused, and Play is the only thing that plays it). What
     # this row pins at the seam is the new GENERATION and a whole first pair, below.
-    assert decoder.seeks == [pytest.approx(0.0)], "a held handover opens the finished file at 0 s"
+    # This is a PREVIEW hand-over, and a preview's finished file opens at 0 s, held (owner, 2026-12-02: "не включать
+    # автоматическое воспроизведение. Просто сик на 0 секунде"). An EXPORT keeps the render's position - pinned in
+    # test_preview_after_start.py. The new generation and the whole first pair are what this row pins.
+    assert decoder.seeks == [pytest.approx(0.0)], "a held preview handover opens its file at 0 s"
     assert pane.shown_moment() == pytest.approx(9.0), "the last painted frame is kept through the job's end"
     assert pane._original is not None, "and so is its source half: the pane does not blank at the seam"
 
