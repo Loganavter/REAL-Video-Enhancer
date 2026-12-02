@@ -99,4 +99,15 @@ class RenderQueueTabPage:
         return self.renderQueueTab
 
     def retranslate(self, language: str | None = None) -> None:
-        pass
+        """Hand the catalogue to the table: its band's three names are WORDS, and only the page has the language.
+
+        Measured 2026-12-02 (offscreen, the real page with one queued row) - this is what "the Render Queue tab has no
+        column names" actually was: the band was SHOWN (28 px tall, `captions_visible` True, the three labels already
+        on the rows' own columns at 77/623/751 px) and all three texts were `""`. `QueueHeaderStrip` starts with empty
+        labels because `set_language` is the only writer of their text, and this page had no `retranslate` body, so the
+        table was never told a language - while the video-info card's page hands it one on every pass
+        (`GeneralSettingsPage.retranslate` -> `infoQueueRows.set_language`). A 28 px strip of nothing reads exactly
+        like a missing column band; the band itself was never the break, so there is one header class and one place it
+        gets its words. `None` (the construction call) resolves the catalogue's current language.
+        """
+        self.renderQueueListWidget.set_language(language)
