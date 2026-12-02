@@ -1,0 +1,258 @@
+"""One display publication carries the result AND the original it came from [p4-pair].
+
+The render loop holds both pictures at the same moment: `frame` is the composite it just produced and
+`source_frame` is the input frame that produced it. Until this wave they reached the pane through two
+separate segments, published one after the other, so nothing tied one half to the other half's moment -
+the pane had to hold two blocks and hope they agreed.
+
+The protocol now says one slot holds ``result || original`` (each ``w * h * 3`` RGB888, the result FIRST so
+a reader that predates the flag still copies the picture), the header's ``flags`` bit 1 says the original is
+there, and the header's new word names the source frame (`original_index`).
+
+This wave changes the protocol only - the pane keeps painting the result exactly as before and nothing
+consumes the pair yet (phase 4b does). What is pinned here:
+
+* the renderer submits a PAIR (one stager call, one event) when it has a source frame, and publishes the
+  previous pair split back into result + original (the stager hands one payload, the channel wants two);
+* the header says what the slot holds: flag on plus the index for a pair, flag off and no index for a
+  single picture;
+* the forced seek frame stays SINGLE - it has no pair to belong to;
+* a block too small for a pair still shows its result: a courtesy must never cost the picture.
+
+This interpreter has no torch/cv2: the module is imported with bare stubs (the trick
+`backend/tests/test_source_publish_staging.py` uses) and the stubs are removed again at import time so
+later tests still skip rather than importing a fake.
+"""
+
+from __future__ import annotations
+
+import logging as _logging
+import sys
+import types
+
+import pytest
+
+_STUBBED = []
+for _name in ("torch", "cv2"):
+    try:
+        __import__(_name)
+    except ImportError:
+        sys.modules[_name] = types.ModuleType(_name)
+        _STUBBED.append(_name)
+
+_RVE_LOGGER = _logging.getLogger("RVE")
+_SAVED_HANDLERS = list(_RVE_LOGGER.handlers)
+_SAVED_PROPAGATE = _RVE_LOGGER.propagate
+
+_RENDER_VIDEO = pytest.importorskip("backend.src.RenderVideo")
+
+if _STUBBED:
+    for _name in _STUBBED:
+        sys.modules.pop(_name, None)
+    sys.modules.pop("backend.src.RenderVideo", None)
+
+_RVE_LOGGER.handlers[:] = _SAVED_HANDLERS
+_RVE_LOGGER.propagate = _SAVED_PROPAGATE
+
+from backend.src.utils import DisplayChannel as DC  # noqa: E402
+from backend.src.utils.shm import create as shm_create  # noqa: E402
+
+Render = _RENDER_VIDEO.Render
+
+WIDTH = HEIGHT = 2
+PICTURE = WIDTH * HEIGHT * 3
+RESULT = bytes((0x10 + i) & 0xFF for i in range(PICTURE))
+ORIGINAL = bytes((0x80 + i) & 0xFF for i in range(PICTURE))
+FRAME = object()                 # the stager, not this test, knows how to read a frame's tensor
+SOURCE = object()
+ORIGINAL_INDEX = 7
+
+_counter = 0
+
+
+def _name(slug: str) -> str:
+    global _counter
+    _counter += 1
+    return f"/rve-pair-test-{slug}-{__import__('os').getpid()}-{_counter}"
+
+
+class FakeChannel:
+    """Records publishes; `wanted()` is controllable; no shared memory."""
+
+    attached = True
+
+    def __init__(self, wanted: bool = True) -> None:
+        self._wanted = wanted
+        self.publishes: list[dict] = []
+
+    def wanted(self) -> bool:
+        return self._wanted
+
+    def publish(self, payload, width, height, fmt=1, time_s=None, seek_generation=None,
+                original=None, original_index=None):
+        self.publishes.append({"payload": payload, "width": width, "height": height, "fmt": fmt,
+                               "time_s": time_s, "seek_generation": seek_generation,
+                               "original": original, "original_index": original_index})
+        return True
+
+
+class FakeStager:
+    """Answers `take` from a script, records `submit`/`submit_pair`; no device, no page-locked buffer."""
+
+    def __init__(self, takes=None, busy: bool = False) -> None:
+        self._takes = list(takes or [])
+        self._busy = bool(busy)
+        self.submits: list[tuple] = []
+        self.pairs: list[tuple] = []
+
+    def take(self, force: bool = False):
+        return self._takes.pop(0) if self._takes else None
+
+    def busy(self) -> bool:
+        return self._busy
+
+    def submit(self, frame, width=None, height=None, fmt=1, time_s=None):
+        self.submits.append((frame, time_s))
+        return True
+
+    def submit_pair(self, result, source, time_s=None, original_index=None):
+        self.pairs.append((result, source, time_s, original_index))
+        return True
+
+
+def _render(channel, stager):
+    render = object.__new__(Render)
+    render.displayChannel = channel
+    render.displayStager = stager
+    render.displayEvery = 1
+    render._displayCounter = 0
+    render._displayHoldUntil = 0.0
+    return render
+
+
+# --- the renderer's side: one submit, then one split publication -------------------------------------
+
+
+def test_a_pair_is_published_as_the_result_and_its_original_side_by_side():
+    """The stager hands ONE payload (`result || original`); the channel is told which half is which.
+
+    The split happens here, not in the channel, because only the caller knows `w`/`h`: the slot is one
+    buffer by contract, so a pair of pictures is still two arguments at the publish boundary.
+    """
+    channel, stager = FakeChannel(), FakeStager([(RESULT + ORIGINAL, 1, WIDTH, HEIGHT, 1.25, True, ORIGINAL_INDEX)])
+    render = _render(channel, stager)
+
+    assert render._publish_display(FRAME, time_s=1.5, source_frame=SOURCE,
+                                   original_index=ORIGINAL_INDEX) is True
+
+    publish = channel.publishes[0]
+    assert publish["payload"] == RESULT, "the RESULT is the first half - an old reader copies exactly this"
+    assert publish["original"] == ORIGINAL, "the ORIGINAL is the second half"
+    assert publish["original_index"] == ORIGINAL_INDEX
+    assert (publish["width"], publish["height"]) == (WIDTH, HEIGHT)
+    assert publish["time_s"] == pytest.approx(1.25), "the staged picture keeps its own time, not this frame's"
+    assert stager.pairs == [(FRAME, SOURCE, 1.5, ORIGINAL_INDEX)], "both halves staged in one call"
+    assert stager.submits == [], "a pair is not two single submissions"
+
+
+def test_a_publication_without_an_original_publishes_the_result_alone():
+    """Flag off: the writer has no source frame this iteration and the pane reads it as it always did."""
+    channel, stager = FakeChannel(), FakeStager([(RESULT, 1, WIDTH, HEIGHT, 1.25, False, None)])
+    render = _render(channel, stager)
+
+    assert render._publish_display(FRAME, time_s=1.5) is True
+
+    publish = channel.publishes[0]
+    assert publish["payload"] == RESULT
+    assert publish["original"] is None and publish["original_index"] is None
+    assert stager.pairs == []
+    assert stager.submits == [(FRAME, 1.5)], "no source frame: one single-picture submission as before"
+
+
+def test_the_forced_seek_frame_stays_single_even_when_a_source_is_handed_over():
+    """A seek frame was decoded outside the render's stream: there is no source frame of the same moment.
+
+    The forced path stages synchronously (the pane is waiting on exactly this picture), so it must publish
+    the result and nothing else - a pair here would claim a partner that does not exist.
+    """
+    channel = FakeChannel()
+    stager = FakeStager([None, (RESULT, 1, WIDTH, HEIGHT, 1.888, False, None)])
+    render = _render(channel, stager)
+
+    assert render._publish_display(FRAME, force=True, time_s=1.888, seek_generation=3,
+                                   source_frame=SOURCE, original_index=ORIGINAL_INDEX) is True
+    assert stager.submits == [(FRAME, 1.888)], "the seek path stages one picture and waits for it"
+    assert stager.pairs == [], "a forced frame has no pair"
+    publish = channel.publishes[0]
+    assert publish["original"] is None and publish["original_index"] is None
+    assert publish["seek_generation"] == 3, "the seek identity is unchanged by this wave"
+
+
+# --- the header --------------------------------------------------------------------------------------
+
+
+def _channel(box=(WIDTH, HEIGHT), name: str | None = None) -> DC.DisplayChannel:
+    channel = DC.DisplayChannel(name or _name("ch"), box=box)
+    assert channel.attached
+    channel._shm.buf[DC.OFFSET_WANTED] = 1        # what the pane does when it starts watching
+    return channel
+
+
+def test_a_pair_publication_sets_the_flag_and_writes_the_index_after_the_time():
+    channel = _channel()
+    try:
+        assert channel.publish(RESULT, WIDTH, HEIGHT, original=ORIGINAL,
+                               original_index=ORIGINAL_INDEX) is True
+        seq, width, height, fmt, _wanted, flags, reserved, stamp, index = DC.HEADER.unpack_from(
+            channel._shm.buf, 0)
+        assert (width, height, fmt) == (WIDTH, HEIGHT, DC.FMT_RGB888)
+        assert flags == DC.DISPLAY_FLAG_HAS_ORIGINAL, "bit 1, and bit 0 (the seek answer) stays clear"
+        assert (reserved, index) == (0, ORIGINAL_INDEX)
+        assert channel.published_original_index() == ORIGINAL_INDEX
+        start = DC.HEADER_SIZE + ((int(seq) - 1) & 1) * channel.slot_size
+        assert bytes(channel._shm.buf[start:start + PICTURE]) == RESULT
+        assert bytes(channel._shm.buf[start + PICTURE:start + 2 * PICTURE]) == ORIGINAL
+        assert stamp == DC.TIME_UNSET
+    finally:
+        channel.close()
+
+
+def test_a_single_publication_keeps_the_flag_off_and_names_no_original():
+    channel = _channel()
+    try:
+        assert channel.publish(RESULT, WIDTH, HEIGHT, seek_generation=4) is True
+        flags, reserved, index = DC.HEADER.unpack_from(channel._shm.buf, 0)[5], \
+            DC.HEADER.unpack_from(channel._shm.buf, 0)[6], DC.HEADER.unpack_from(channel._shm.buf, 0)[8]
+        assert flags == DC.DISPLAY_FLAG_SEEK_ANSWER, "a seek answer, and no original"
+        assert (reserved, index) == (4, 0), "the pair word stays zero when there is no original"
+        assert channel.published_original_index() is None
+    finally:
+        channel.close()
+
+
+def test_a_block_too_small_for_a_pair_still_shows_its_result():
+    """An older pane's block holds one picture per slot; the pair degrades instead of losing the picture.
+
+    The result comes first, so "this slot cannot also hold the original" costs the original and nothing else.
+    """
+    name = _name("old-block")
+    segment = shm_create(name, DC.HEADER_SIZE + 2 * PICTURE)      # the layout before the pair
+    channel = None
+    try:
+        channel = DC.DisplayChannel(name, box=(WIDTH, HEIGHT))
+        assert channel.attached and not channel.created
+        assert channel.slot_size == PICTURE
+        channel._shm.buf[DC.OFFSET_WANTED] = 1
+        assert channel.publish(RESULT, WIDTH, HEIGHT, original=ORIGINAL,
+                               original_index=ORIGINAL_INDEX) is True
+        seq, *_rest = DC.HEADER.unpack_from(segment.buf, 0)
+        flags, index = DC.HEADER.unpack_from(segment.buf, 0)[5], DC.HEADER.unpack_from(segment.buf, 0)[8]
+        assert flags == 0 and index == 0, "no room for the original: say so, do not claim it"
+        assert channel.published_original_index() is None
+        start = DC.HEADER_SIZE + ((int(seq) - 1) & 1) * channel.slot_size
+        assert bytes(segment.buf[start:start + PICTURE]) == RESULT
+    finally:
+        if channel is not None:
+            channel.close()
+        segment.close()
+        segment.unlink()
