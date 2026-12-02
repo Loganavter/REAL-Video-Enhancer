@@ -411,6 +411,9 @@ class ProcPagePage:
     page_id = "procPage"
     #: Shared with the General tab by `build()`; None makes every logging site a single boolean check.
     _split_profile = None
+    #: Whether the two strips are currently FIXED at `_applied_column`. `_begin_split_drag` clears it, and the release
+    #: must re-pin even when the width it states equals the last one - a free strip answers its own size hint.
+    _strips_pinned = True
 
     def build(self, settings=None):
         """Build the widget tree and return the page root.
@@ -1129,8 +1132,14 @@ class ProcPagePage:
                     extent = splitter.width()
                 gap = splitter.handleWidth()
                 applied = self._side_column(column, extent, gap)
-                self._apply_column_widths(applied)
                 splitter.setSizes([applied, max(1, extent - gap - applied)])
+                # The strips are stated from the pane the splitter ACTUALLY settled on, never from the prediction:
+                # the two strips are ancestors of the General tab's card (see `_apply_column_widths`), so a strip
+                # pinned to a width the pane does not have lays the whole tab out at that width and the pane cuts its
+                # right edge. Reading the pane after `setSizes` also covers a clamped split (a narrower body); a page
+                # that is not laid out yet (pane 0) keeps the prediction.
+                pane = self.processContainer.width()
+                self._apply_column_widths(pane if pane > 0 else applied)
                 return applied
             self._apply_column_widths(column)
             natural_preview, natural_column = self._stack_natural_split()
@@ -1165,14 +1174,29 @@ class ProcPagePage:
         the column at 1.0, and a `Minimum`/`MinimumExpanding` policy would answer that hint instead of the column.
         The plate is one scaled pane-gap NARROWER than the strip, which is the visible gap to the splitter.
 
+        The strips are also ANCESTORS of the General tab's card (`bottomMenuSubContainer` -> `widget_2` ->
+        `TopTabHost` -> the stack -> the page), so this width is what the tab's whole layout gets. A statement that
+        outlives the pane therefore keeps the card and its rows at that width and the pane cuts their right edge (the
+        reported clipped Backend / Quality Preset rows), with the ribbon arranged for a width nobody can see. Two
+        rules bound it, and both read the LIVE state rather than the last number stated:
+
+        * the pane's own width is a ceiling - a statement made from a pending value or a policy answer can never pin
+          the strips wider than the column they live in;
+        * a strip that `_begin_split_drag` released is not "already at this width" even when the number matches, so
+          the release always re-pins. `_applied_column` alone could not tell the difference, and a gesture that came
+          back to its press width left both strips free - their own `sizeHint` then becomes the tab's box.
+
         A write of the width already in force is skipped: every one of them is a layout request, and the tab strip's
         reflow it starts costs real time (measured 2.8 ms per write at 1.0, `rve-splitter-drag-cost-2026-11-28`) even
         though nothing on screen can change. The pad takes part in that decision: a factor change can move it while the
         rounded column happens to stay the same.
         """
         column = max(0, int(column))
+        pane = self.processContainer.width()
+        if pane > 0 and column > pane:
+            column = pane
         pad = self._transport_plate_pad_px()
-        if column == self._applied_column and pad == self._applied_pad:
+        if (self._strips_pinned and column == self._applied_column and pad == self._applied_pad):
             return                          # a no-op write is not a stage: nothing is timed and no line is emitted
         prof = self._split_profile
         started = prof.mark() if (prof is not None and prof.step >= 0) else None
@@ -1183,9 +1207,10 @@ class ProcPagePage:
         # the pad; the tab host above it keeps the full column. A narrow column therefore shrinks the plate (floor at
         # zero) instead of leaving it overflowing the strip.
         self.widget_13.setFixedWidth(max(0, column - pad))
-        # The strips ARE the card's effective width during a pinned drag: the tab host keeps its old box, so neither
-        # it nor the ribbon host emits Resize for this new width. State the ribbon's arrangement through the same
-        # cached decision the resize events use; general_settings reads the applied strip width from the widget chain.
+        self._strips_pinned = True
+        # The strips ARE the card's effective width: `bottomMenuSubContainer` is an ancestor of the tab host, so a
+        # Resize carries the new width to the host, the card and the ribbon. State the arrangement through the same
+        # cached decision those events use, in case this call is the one that changed the width (a release).
         general = getattr(self, "generalSettings_page", None)
         if general is not None:
             general.reflow_ribbon()
@@ -1212,6 +1237,7 @@ class ProcPagePage:
         if self._split_drag:
             return
         self._split_drag = True
+        self._strips_pinned = False
         if self._layout_mode == SIDE:
             # The two strips inside the column carry a fixed width (`_apply_column_widths`). Release it for the
             # gesture: the splitter resizes its pane on every pixel and Qt then lays out the strips, the tab host and
@@ -1233,8 +1259,10 @@ class ProcPagePage:
         self._split_drag = False
         self._flush_column_width()
         if self._layout_mode == SIDE:
-            # A drag that came back to the press width leaves no pending width for the flush to re-pin; state the width
-            # in force so the strips are fixed again. On the normal path the flush already did it and this is a no-op.
+            # The statement the release owes, from the LIVE pane. It is not a fallback for a missing pending value
+            # only: a drag that came back to the press width leaves no pending width, and the strips are still free
+            # from `_begin_split_drag` - `_apply_column_widths` re-pins them because its no-op test reads the live
+            # constraint, not the last number stated.
             self._apply_column_widths(self.processContainer.width())
 
     # -- the split's persistence ------------------------------------------------------------------------------
