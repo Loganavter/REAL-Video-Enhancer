@@ -1090,8 +1090,12 @@ class ProcessTab:
             # opaque black, existing QRhiWidgets slow down" (blinktable docs/dev/investigations/
             # inv-2026-10-06-ql-rhi-menu-first.md, Root cause RESOLVED). The toolkit's default surface is the in-window
             # one, which is what every other menu in that app uses; the popup mode is opt-in and we opted in by accident.
-            menu = ContextMenu(widget, entries=queue_menu_entries(self.parent.renderQueue,
-                                                                  getattr(self, "_render_state", "idle")),
+            # Parented to the WINDOW, not to the list: the in-window surface clips at its parent, so a menu owned by
+            # the queue column could never open to the right over the preview (owner, 2026-12-02: "почему не
+            # открывается вправо поверх превью"). The anchor point is global, so the window is the right owner.
+            menu = ContextMenu(widget.window() or widget,
+                               entries=queue_menu_entries(self.parent.renderQueue,
+                                                          getattr(self, "_render_state", "idle")),
                                on_triggered=on_action)
             # `on_triggered` is constructor state (the toolkit keeps it as `_on_triggered`), so it is passed here and
             # not assigned afterwards - an attribute set after construction would never fire.
