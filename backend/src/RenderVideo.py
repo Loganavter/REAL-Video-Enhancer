@@ -600,9 +600,11 @@ class Render:
         #: "особенно когда два видео разом проигрываются"). Its own segment, same block contract; the pane allocates it
         #: and the renderer only attaches, so a run with no viewer pays one byte read per frame.
         self.sourceChannel = None
+        self.sourceStager = None
         if source_state_id:
             try:
                 from .utils.DisplayChannel import DisplayChannel
+                from .utils.DisplayStager import DisplayStager
 
                 box = tuple(display_size) if display_size else (640, 360)
                 self.sourceChannel = DisplayChannel(source_state_id, box=box)
@@ -610,10 +612,13 @@ class Render:
                     self.sourceChannel = None
                     log(f"source: block '{source_state_id}' is not usable; the pane decodes its own half")
                 else:
+                    # Same one-frame-late staging as the display half: the loop submits, never copies synchronously.
+                    self.sourceStager = DisplayStager(box[0], box[1])
                     log(f"source: publishing the compare's half to '{source_state_id}', box {box[0]}x{box[1]}")
             except Exception as _source_exc:   # a pane must never cost the export
                 log(f"source: channel setup failed ({_source_exc}); the pane decodes its own half")
                 self.sourceChannel = None
+                self.sourceStager = None
         # Newest-wins seek request. One slot: a newer request overwrites an older one, and an iteration
         # that finds nothing pays a 12-byte read before it blocks on the reader.
         self.seekState = None
@@ -1385,30 +1390,24 @@ class Render:
     def _publish_source(self, frame, time_s: float | None) -> None:
         """Offer this frame's SOURCE picture to the compare half; never touches the export's own path.
 
-        RGB888 fitted into the pane's box (the block's contract is one picture, and the pane draws both halves at the
-        result's scale). The conversion is the one the model path already does - a tensor resized on the device - so the
-        renderer pays a small interpolate plus a ~1.5 MB copy-back per published frame, and only while the pane asks. Any
-        failure falls back to the pane's own decoder: a courtesy must never break a render.
+        Same one-frame-late shape as the display half: the loop only submits, and publishes the PREVIOUS staged
+        payload. The device-side resize and the non-blocking copy-back live in the stager, so no rendered frame
+        pays a synchronous D2H here. The media time travels with the staged payload: a late picture keeps the
+        time of the frame it actually shows, so lateness never renames it to the newest frame's time. One frame
+        is in flight at a time; a busy stager keeps the previous one rather than dropping it.
+
+        A failure falls back to the pane's own decoder: a courtesy must never break a render.
         """
-        channel = getattr(self, "sourceChannel", None)
-        if channel is None or not channel.attached or not channel.wanted():
+        channel, stager = getattr(self, "sourceChannel", None), getattr(self, "sourceStager", None)
+        if channel is None or stager is None or not channel.attached or not channel.wanted():
             return
         try:
-            import torch
-            from .utils.DisplayStager import fit_box
-
-            tensor = frame.get_frame_tensor()
-            if tensor is None or getattr(tensor, "dim", None) is None or tensor.dim() != 4:
-                return
-            plane = tensor[0]
-            if int(plane.shape[0]) != 3:
-                return
-            height, width = int(plane.shape[1]), int(plane.shape[2])
-            box_w, box_h = fit_box(width, height, channel.box[0], channel.box[1])
-            small = torch.nn.functional.interpolate(plane.unsqueeze(0), size=(box_h, box_w),
-                                                    mode="bilinear", align_corners=False)[0]
-            rgb = (small.clamp(0.0, 1.0) * 255.0).round().to(torch.uint8).permute(1, 2, 0).contiguous()
-            channel.publish(rgb.cpu().numpy().tobytes(), box_w, box_h, time_s=time_s)
+            previous = stager.take()
+            if previous is not None:
+                payload, fmt, width, height, stamp = previous
+                channel.publish(payload, width, height, fmt=fmt, time_s=stamp)
+            if not stager.busy():
+                stager.submit(frame, time_s=time_s)
         except Exception as exc:
             if not getattr(self, "_sourcePublishWarned", False):
                 self._sourcePublishWarned = True
@@ -1434,6 +1433,11 @@ class Render:
         generation, want_w, want_h = announced
         real_w, real_h = channel.fit_announced_box(want_w, want_h)
         stager.set_box(real_w, real_h)
+        # The compare's half is fitted to the same announced box: one pane resize, both stagers reshaped at the
+        # frame boundary, with each staged frame still carrying its own geometry in the payload header.
+        source_stager = getattr(self, "sourceStager", None)
+        if source_stager is not None:
+            source_stager.set_box(real_w, real_h)
         box.answer(generation, want_w, want_h, real_w, real_h)
         if (real_w, real_h) == (want_w, want_h):
             log(f"display: pane announced {want_w}x{want_h}; fitting it (generation {generation})")
