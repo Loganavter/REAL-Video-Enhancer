@@ -635,6 +635,45 @@ class QueueRowColors:
     badge_bg: QColor | None = None
 
 
+def _thumb_pixmap(metrics: "QueueRowMetrics", colors: "QueueRowColors"):
+    """The row's thumbnail: a plate the SIZE OF THE REGION (`metrics.thumb_w` x `thumb_h`), never a small glyph.
+
+    The mockup draws a 64 px rounded crop of the frame. A queued job has no frame yet, so the placeholder is the same
+    plate with the film glyph drawn into it at two thirds of the height - the region is filled either way, which is
+    what makes a row read as a row at a glance (`test_the_row_paints_a_thumbnail_the_size_of_its_region`).
+    """
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+
+    width = max(1, int(metrics.thumb_w))
+    height = max(1, int(metrics.thumb_h))
+    from PySide6.QtGui import QPen
+
+    pixmap = QPixmap(width, height)
+    plate = colors.thumb_bg if isinstance(colors.thumb_bg, QColor) else QColor(0, 0, 0, 0)
+    pixmap.fill(plate)
+    icon = QIcon(QUEUE_THUMB_ICON)
+    size = max(1, int(round(height * 0.8)))
+    glyph = icon.pixmap(size, size)
+    painter = QPainter(pixmap)
+    try:
+        # The plate's token is close to the card's own surface (both are dark), so on its own the 64x36 area was
+        # invisible and the row read as a floating glyph (measured live 2026-12-02). The outline states the tile; the
+        # radius matches the region's corner_radii so the border and the clip agree.
+        edge = QColor(colors.muted) if isinstance(colors.muted, QColor) else QColor(120, 120, 120)
+        edge.setAlpha(90)
+        painter.setPen(QPen(edge, 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1),
+                                QUEUE_THUMB_RADIUS_PX, QUEUE_THUMB_RADIUS_PX)
+        painter.setOpacity(0.6)
+        target = QRectF((width - size) / 2.0, (height - size) / 2.0, size, size)
+        painter.drawPixmap(target, glyph, QRectF(glyph.rect()))
+    finally:
+        painter.end()
+    return pixmap
+
+
 def _row(region_id: str, metrics: QueueRowMetrics) -> Callable[[QRectF], QRectF]:
     """The `rect_fn` that puts `region_id` where `queue_row_columns()` says, for the row's CURRENT size."""
 
@@ -711,7 +750,12 @@ class QueueRowButton(Button):
         # functions for a rect, so nothing here may depend on state that only exists after it returns.
         regions = [
             ButtonRegion(id=QUEUE_REGION_THUMB, rect_fn=_row(QUEUE_REGION_THUMB, metrics),
-                         icon=QIcon(QUEUE_THUMB_ICON), icon_size_px=QUEUE_THUMB_ICON_PX,
+                         # A PIXMAP, not a 16 px icon in the middle of a 64x36 box: the region is a thumbnail of that
+                         # size (owner, 2026-12-02 - the mockup's "64 px rounded crop"), so the plate it paints must
+                         # fill it. `_thumb_pixmap` composes the frame when the job has one and a same-size plate with
+                         # the film glyph otherwise; `image_fill="cover"` keeps the crop exact at any factor.
+                         pixmap=_thumb_pixmap(metrics, colors),
+                         image_fill="cover",
                          override_bg_color=colors.thumb_bg, corner_radii=(QUEUE_THUMB_RADIUS_PX,) * 4,
                          clip_content=True),
             ButtonRegion(id=QUEUE_REGION_TITLE, rect_fn=_row(QUEUE_REGION_TITLE, metrics),

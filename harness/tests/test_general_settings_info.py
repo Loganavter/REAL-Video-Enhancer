@@ -468,3 +468,26 @@ def test_the_rows_on_screen_follow_that_decision(language, qapp, unit_factor):
     assert kept[480] == (True, True)
     assert kept[400] == (False, True)
     assert kept[340] == (False, False)
+
+
+def test_the_row_paints_a_thumbnail_the_size_of_its_region(language, qapp, unit_factor):
+    """The mockup's tile is a 64x36 rounded crop, so the region must be FILLED - not a 16 px glyph in its middle.
+
+    Owner 2026-12-02: the captured row showed a small placeholder glyph where the design draws a thumbnail. A queued job
+    has no frame yet, so the placeholder is a plate of the region's own size; the assertion is on the painted pixmap,
+    because a rect of the right size with a tiny glyph inside is exactly the failure that shipped.
+    """
+    from src.ui.queue_rows import QUEUE_REGION_THUMB, QueueRowMetrics
+
+    page, _queue = _queue_card_page(qapp)
+    view = page.infoQueueRows
+    row = view.row_widget(0)
+    assert row is not None
+    metrics = QueueRowMetrics.resolve()
+
+    region = next(r for r in row.regions() if r.id == QUEUE_REGION_THUMB)
+    assert region.pixmap is not None, "the thumbnail is a pixmap, not an icon small enough to leave the plate empty"
+    assert (region.pixmap.width(), region.pixmap.height()) == (metrics.thumb_w, metrics.thumb_h)
+    assert region.image_fill == "cover", "a crop, not a letterboxed icon"
+    live = row.region_rects()[QUEUE_REGION_THUMB]
+    assert (live.width(), live.height()) == (metrics.thumb_w, metrics.thumb_h)
