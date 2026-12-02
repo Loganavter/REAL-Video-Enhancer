@@ -489,6 +489,10 @@ class ProcessTab:
         #: The crop the CURRENT job's backend reported (`BORDERS w/h/x/y`), or ``None`` until a render says.
         #: The LMB compare decodes the source with this box, so it shows the same framing the renderer used.
         self._source_crop = None
+        #: The OUTPUT path this box was parsed from (`BORDERS` arrives while THIS job renders). A box is only valid for
+        #: the file whose render reported it: the queue tab can show another item's picture after a selection change,
+        #: and cropping that picture with a stranger's rectangle would read as a render bug. See `_source_crop_for_pane`.
+        self._source_crop_path: str | None = None
         #: True once "the box is unknown" was logged for this job - one line per render, not per LMB press.
         self._source_crop_unknown_logged = False
         #: The video pane whose strip signals are already wired. Wired once per pane object, because the live
@@ -521,12 +525,21 @@ class ProcessTab:
         #: and the one decoder that serves the queue tab. The pane has exactly one owner at a time - `render` (the
         #: live feed/tail/finished playback) or `queue-item` - and every switch between inner tabs hands it over.
         self._queue_pane_path: str | None = None
+        #: The selected JOB's own file, which is the compare's source of truth while the queue owns the pane - the
+        #: form's `currentRenderOptions.inputFile` is a different job (or none). Set from the row's job in
+        #: `_on_queue_row_changed` / `_show_queue_item`.
+        self._queue_pane_input: str | None = None
+        #: That job's OUTPUT, while it is `done` and the file exists: the pane then shows the job's RESULT (the picture
+        #: the compare is against) instead of its input. `None` when the job has produced nothing yet.
+        self._queue_pane_output: str | None = None
         self._queue_pane_positions: dict[str, float] = {}
         self._queue_pane_position = 0.0
         self._queue_pane_duration = 0.0
         self._queue_pane_decoder = None
         self._queue_pane_decoder_path: str | None = None
         self._queue_pane_owns = False
+        #: The queue picture for which "there is nothing to compare against yet" was logged, so one input asks once.
+        self._queue_compare_no_result_for: str | None = None
         #: The finished preview file the queue tab set ASIDE when it took the pane with nothing to show. Taking the
         #: pane means closing that playback (a decoder left running is a publisher), and the hand-back re-opens it at
         #: the render's own head. `None` when the tab released nothing.
@@ -554,6 +567,10 @@ class ProcessTab:
         #: `_sync_compare_source` is the only thing that hands one to the pane. The register is the pool: bounded, and a
         #: lookup outside the tolerance answers None instead of a neighbour.
         self._source_register = SourceRegister(COMPARE_POOL_FRAMES)
+        #: The file `_source_decoder` was opened on. A queue selection can change the pane's source while the compare
+        #: mode stays on: the decoder then belongs to the previous file, and the register must not hand its pictures
+        #: to the new picture (`_open_source_decoder` closes it and opens the new one).
+        self._source_decoder_path: str | None = None
         #: The generation of the pane's current result: a new render/file/seek starts the next one, and both pictures
         #: must belong to it. The pane enforces the rule; the page is the one that knows when the world changed.
         self._result_generation = 0
@@ -2214,6 +2231,7 @@ class ProcessTab:
             # A job's crop belongs to THAT job: the next render's box arrives in its own log, and until it
             # does the compare must not reuse the previous job's rectangle.
             self._source_crop = None
+            self._source_crop_path = None
             self._source_crop_unknown_logged = False
             # The previous job's playhead and duration say nothing about this clip, and the compare's clock must
             # start from this job's first picture rather than from a stale second.
@@ -2311,6 +2329,9 @@ class ProcessTab:
                         box = parse_borders_line(line)
                         if box is not None:
                             self._source_crop = box
+                            # Tagged with the file it describes: the box is only valid for THIS job's output, and
+                            # the queue tab can put another job's picture on the pane (see `_source_crop_for_pane`).
+                            self._source_crop_path = str(getattr(renderOptions, "outputPath", "") or "") or None
                     if "RENDER FAILED" in line:
                         # The backend's thread wrapper wrote its one summary line: this job is over,
                         # whatever else arrives belongs to a traceback the pane should show.
@@ -3049,6 +3070,39 @@ class ProcessTab:
         """
         return bool(getattr(self, "_queue_pane_owns", False))
 
+    def _compare_source_path(self) -> str:
+        """THE file this pane's compare decodes - one answer for the decoder open and the supply's file guard.
+
+        While the queue owns the pane the source is the selected JOB's input (a queue item is the result; its input is
+        what it was made from), never the form's `currentRenderOptions.inputFile`, which describes whichever job the
+        form was last filled with (possibly another file, or none). Outside the queue tab it is that form field, as
+        the render's compare has always used.
+        """
+        if self._queue_owns_pane():
+            return str(getattr(self, "_queue_pane_input", "") or "")
+        options = getattr(self, "currentRenderOptions", None)
+        return str(getattr(options, "inputFile", "") or "")
+
+    def _queue_pane_shows_result(self) -> bool:
+        """Whether the queue picture on the pane is a produced OUTPUT (the only queue picture with a compare).
+
+        The job's input shown while it is pending/rendering has nothing to be compared against: the source of that
+        compare would be the very file on the pane. The decision is about the file OPENED (`_queue_pane_path`), so a
+        job that finished after the row was selected does not claim a result the pane is not showing yet.
+        """
+        shown = str(getattr(self, "_queue_pane_path", None) or "")
+        produced = str(getattr(self, "_queue_pane_output", None) or "")
+        return bool(shown) and shown == produced
+
+    def _log_queue_compare_no_result(self) -> None:
+        """One line per queue picture: an input with no produced output has nothing to compare against yet."""
+        shown = str(getattr(self, "_queue_pane_path", None) or "")
+        if getattr(self, "_queue_compare_no_result_for", None) == shown:
+            return
+        self._queue_compare_no_result_for = shown
+        log(f"compare: the queue item {shown!r} has no produced output yet; "
+            f"there is nothing to compare against on this pane")
+
     def _queue_pane_playhead(self) -> float:
         """Where the QUEUE ITEM's picture stands, in ITS file's time - the playhead its bar must show.
 
@@ -3121,9 +3175,21 @@ class ProcessTab:
         path = self._queue_selection()
         if path:
             self._show_queue_item(path)
+            self._follow_queue_source()
         else:
             self._take_the_empty_field()
         self._sync_preview_transport()
+
+    def _queue_jobs(self) -> list:
+        """The queue's jobs, as a plain list; empty when a tab was wired by hand (no queue object)."""
+        queue = getattr(getattr(self, "parent", None), "renderQueue", None)
+        getter = getattr(queue, "getQueue", None)
+        if not callable(getter):
+            return []
+        try:
+            return list(getter() or [])
+        except Exception:
+            return []
 
     def _queue_selection(self) -> str | None:
         """The item the queue tab may show: the remembered path, while the queue still HOLDS that file.
@@ -3132,6 +3198,9 @@ class ProcessTab:
         that was cleared or rebuilt would otherwise re-open a file nobody queued any more: the tab painted a picture
         for an item that no longer exists, which read as "the empty field is not empty" (measured live 2026-11-27,
         row `cleared pane`). A tab wired by hand (no queue object) keeps the old answer - the memory is all it has.
+
+        The answer is the path to SHOW: a remembered input whose job has since produced its output is re-resolved to
+        that output here, so returning to the tab shows the result the compare belongs to (never a stale input).
         """
         path = str(getattr(self, "_queue_pane_path", None) or "")
         if not path:
@@ -3145,8 +3214,11 @@ class ProcessTab:
         except Exception:
             return path
         for job in items:
-            if str(getattr(job, "inputFile", "") or "") == path:
-                return path
+            input_path, shown_path = self._queue_job_paths(job)
+            if path in (input_path, shown_path):
+                self._queue_pane_input = input_path
+                self._queue_pane_output = shown_path if shown_path != input_path else None
+                return shown_path
         log(f"queue pane: the remembered selection {path!r} is no longer queued; the field stays EMPTY")
         return None
 
@@ -3211,13 +3283,66 @@ class ProcessTab:
             return
         if not 0 <= row < len(items):
             return
-        path = str(getattr(items[row], "inputFile", "") or "")
-        if not path:
+        job = items[row]
+        input_path, shown_path = self._queue_job_paths(job)
+        if not input_path:
             return
-        self._queue_pane_path = path
+        # BOTH paths for the selected row: the job's input is the compare's source, the shown path is what the pane
+        # opens (the job's result once it is produced, its input until then). `_queue_pane_path` stays the path ACTUALLY
+        # opened - it is the per-path playhead key (`_queue_pane_positions`).
+        self._queue_pane_input = input_path
+        self._queue_pane_output = shown_path if shown_path != input_path else None
+        self._queue_pane_path = shown_path
         if not self._queue_owns_pane():
             return
-        self._show_queue_item(path)
+        self._show_queue_item(input_path)
+        self._follow_queue_source()
+
+    def _follow_queue_source(self) -> None:
+        """Point the compare's own decoder at THIS picture's source; reopen when another file was open.
+
+        The compare mode can stay on across a selection change (the owner clicks row B while `split` is showing row A).
+        The decoder then still decodes A's input, and its pictures would be offered for B's moments: stop it, and open
+        the new source right away when a compare mode is on (a warm path for the picture actually on the pane).
+        """
+        if not self._queue_owns_pane():
+            return
+        wanted = self._compare_source_path()
+        if not wanted or getattr(self, "_source_decoder", None) is None:
+            return
+        if str(getattr(self, "_source_decoder_path", None) or "") == wanted:
+            return
+        self._stop_source_decoder()
+        if self._compare_mode_active():
+            self._open_source_decoder()
+
+    def _compare_mode_active(self) -> bool:
+        """Whether the pane is in a compare mode right now (the one question that makes a reopen worth its cost)."""
+        pane = getattr(getattr(self, "page_handles", None), "proc", None)
+        mode = getattr(getattr(pane, "previewLabel", None), "view_mode", None)
+        if not callable(mode):
+            return False
+        try:
+            return mode() != "single"
+        except Exception:
+            return False
+
+    def _queue_job_paths(self, job) -> tuple[str, str]:
+        """`(input, shown)` for a queue job: its OUTPUT when `done` and that file exists, else its INPUT.
+
+        The pane's picture for a finished job is the result that job produced - the one picture a compare can be
+        against. A pending/rendering/failed job has no result yet, so its input is what the tab has always shown.
+        """
+        input_path = str(getattr(job, "inputFile", "") or "")
+        output_path = str(getattr(job, "outputPath", "") or "")
+        done = str(getattr(getattr(job, "state", None), "status", "") or "") == "done"
+        if done and output_path:
+            try:
+                if os.path.isfile(output_path):
+                    return input_path, output_path
+            except OSError:
+                pass
+        return input_path, input_path
 
     def _show_queue_item(self, path: str) -> None:
         """One decoder on the selected file, held at its remembered playhead (`self._queue_pane_positions`).
@@ -3225,8 +3350,18 @@ class ProcessTab:
         Re-entering the same path reuses the open decoder; a different file closes the previous one first, so exactly
         one queue decoder exists. Decoding happens at the PANE's box (`_pane_display_box`), never at the file's own
         resolution - see `VideoDecoder(max_size=...)`.
+
+        `path` may be a job's INPUT: a finished job is shown as its OUTPUT (the result the pane's compare is against),
+        so the job is resolved here as well - `_on_queue_row_changed` and the hand-back both land on this one funnel.
         """
         path = str(path or "")
+        for job in self._queue_jobs():
+            input_path, shown_path = self._queue_job_paths(job)
+            if path and path == input_path:
+                self._queue_pane_input = input_path
+                self._queue_pane_output = shown_path if shown_path != input_path else None
+                path = shown_path
+                break
         if not path:
             self._queue_pane_path = None
             self._reset_press_for_job()
@@ -3258,6 +3393,10 @@ class ProcessTab:
                 return
             self._queue_pane_decoder = decoder
             self._queue_pane_decoder_path = path
+            # A different picture on the pane: the crop reason and the "nothing to compare" line are per picture, so
+            # a new job gets its own honest line instead of inheriting the previous job's silence.
+            self._source_crop_unknown_logged = False
+            self._queue_compare_no_result_for = None
             # A queue item is a different file: its frames are a new result generation.
             self._next_result_generation()
         decoder = self._queue_pane_decoder
@@ -3679,7 +3818,13 @@ class ProcessTab:
         arrivals=0`, live 2026-11-26).
         """
         if getattr(self, "_source_decoder", None) is not None:
-            return True
+            # Already open - but on WHICH file? A queue selection change repoints the pane's source while the compare
+            # mode stays on; a decoder still reading the previous job's input would offer ITS pictures for this
+            # picture's moments. The wrong file is closed (its register too) and the right one opened below.
+            wanted = self._compare_source_path()
+            if str(getattr(self, "_source_decoder_path", None) or "") == wanted:
+                return True
+            self._stop_source_decoder()
         from PySide6.QtCore import QThread
 
         from .video.decode import VideoDecoder
@@ -3711,12 +3856,16 @@ class ProcessTab:
         decoder.trace.connect(relay.report)          # queued: the pump runs on the decoder's thread
         decoder.set_trace(True)                       # `report` drops the line when telemetry is below level 2
         decoder.error.connect(lambda message: log(f"source decoder: {message}"))
-        path = getattr(self.currentRenderOptions, "inputFile", "") or ""
+        path = self._compare_source_path()
+        if not path:
+            log("source decoder: this pane names no source file")
+            return False
         if not decoder.open(str(path)):
             log(f"source decoder: cannot open {path}")
             return False
         log(f"source decoder: opened {path}")
         self._source_decoder = decoder
+        self._source_decoder_path = str(path)
         return True
 
     def _warm_source_decoder(self) -> None:
@@ -3749,10 +3898,13 @@ class ProcessTab:
                 self._source_fill(self._compare_playhead())
                 return
         if self._queue_owns_pane():
-            # A queue item IS the source: there is no render to compare it against, and decoding the last render's
-            # input file over it would show a picture of a different video. A FRAME gate (which picture the compare
-            # would decode), hence the raw flag; pane decisions read the owner's `QUEUE_FILE` kind.
-            return
+            # The queue tab's picture is the JOB's result; its input beside itself would not be a comparison. A job
+            # that has produced nothing yet has nothing to compare against, and this says so once instead of faking a
+            # second picture (the old body refused EVERY queue ask for this reason, even with a finished result on
+            # the pane - which threw away a correct source, the owner's "почему ... только одно без сравнения").
+            if not self._queue_pane_shows_result():
+                self._log_queue_compare_no_result()
+                return
         # The pane's own `originalRequested` (a compare mode's playhead moved) and the 100 ms tick both arrive here.
         # The one-decode-per-playhead marker is recorded when a frame ARRIVES (`_on_original_frame`), not here: an ask
         # that never lands (the decoder still opening, a dropped request) used to leave the marker on the asked time, so
@@ -3851,6 +4003,30 @@ class ProcessTab:
         """The decoder's source frame: OFFER it to the register, never write the pane. Logic: `transport`."""
         transport.on_original_frame(self, frame)
 
+    def _source_crop_for_pane(self):
+        """The `BORDERS` box valid for the picture ON THE PANE, or `None` when it belongs to another file.
+
+        The box is parsed from the render log and tagged with the output it was reported for (`_source_crop_path`).
+        The pane can show a different file: a queue item other than the one whose render reported the box, or a
+        finished playback re-opened by the hand-back. Cropping with a stranger's rectangle would shift the source
+        against the result and read as a render bug, so the answer is `None` - the compare then shows the source
+        uncropped (`_log_source_crop_unknown` says why once per picture).
+        """
+        box = getattr(self, "_source_crop", None)
+        if box is None:
+            return None
+        reported_for = str(getattr(self, "_source_crop_path", None) or "")
+        if not reported_for:
+            return None
+        if self._queue_owns_pane():
+            shown = str(getattr(self, "_queue_pane_path", None) or "")
+        else:
+            shown = str(getattr(self, "_preview_playback_path", None) or "")
+            if not shown:
+                options = getattr(self, "currentRenderOptions", None)
+                shown = str(getattr(options, "outputPath", "") or "")
+        return box if shown and shown == reported_for else None
+
     def _log_source_crop_unknown(self, reason: str) -> None:
         """One line per job when the compare cannot crop: the preview then shows the uncropped source."""
         if getattr(self, "_source_crop_unknown_logged", False):
@@ -3865,6 +4041,7 @@ class ProcessTab:
         if register is not None:
             register.clear()
         self._source_fill_pending = None
+        self._source_decoder_path = None
         thread = getattr(self, "_source_thread", None)
         if thread is not None:
             # Stop the loop FIRST: `close()` under a running pump would pull the container out from under a decode.

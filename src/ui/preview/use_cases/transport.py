@@ -182,7 +182,12 @@ def on_original_frame(tab, frame) -> None:
 
     image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
                    QImage.Format.Format_RGB888).copy()
-    box = getattr(tab, "_source_crop", None)
+    # The box the TAB says is valid for the picture on the pane (it tags each parsed `BORDERS` box with the output
+    # whose render reported it). A raw `_source_crop` read would apply a stranger's rectangle after a queue
+    # selection change; the accessor answers `None` for any other file, and this then shows the uncropped source.
+    crop_for_pane = getattr(tab, "_source_crop_for_pane", None)
+    box = crop_for_pane() if callable(crop_for_pane) else None
+    raw_box = getattr(tab, "_source_crop", None)
     if box is not None:
         # The box is written in SOURCE pixels; this decoder hands over a fitted picture, so it is scaled by the same
         # ratio (`stream_size` is the coded size, the one the render's BORDERS line describes).
@@ -202,7 +207,11 @@ def on_original_frame(tab, frame) -> None:
         # Today's picture (the whole source) is the fallback, and the log says once why: a silent
         # uncropped frame is indistinguishable from "crop detection found nothing".
         if box is None:
-            tab._log_source_crop_unknown("this render's output carried no readable BORDERS line")
+            if raw_box is None:
+                tab._log_source_crop_unknown("this render's output carried no readable BORDERS line")
+            else:
+                tab._log_source_crop_unknown(
+                    f"the BORDERS box {raw_box} belongs to another file than the picture on the pane")
         else:
             tab._log_source_crop_unknown(
                 f"the render reported {box} but the source frame is {image.width()}x{image.height()}")
