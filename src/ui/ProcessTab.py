@@ -745,20 +745,57 @@ class ProcessTab:
         reuse = str(stored.get("temporal_reuse", "True")) != "False"
         by_cel = reuse and str(stored.get("temporal_reuse_statistic", "mean_abs")) == "coarse"
 
+        # The interpolate model the ribbon never painted, the model's OWN factor, and the two Advanced switches: the
+        # three things a stage hover can state and the cell cannot.
+        backend_token = str(general.backendComboBox.currentText() or "")
+        native_upscale = self._model_native_scale(backend_token, upscale)
+        advanced = getattr(getattr(self, "page_handles", None), "advanced", None)
+        slomo = bool(getattr(getattr(general, "sloMoModeCheckBox", None), "isChecked", lambda: False)()) if interpolate else False
+        ensemble = bool(getattr(getattr(advanced, "ensembleCheckBox", None), "isChecked", lambda: False)()) if interpolate else False
+        dynamic_flow = bool(getattr(getattr(advanced, "dynamicScaledOpticalFlowCheckBox", None), "isChecked", lambda: False)()) if interpolate else False
+
         return PipelineFacts(
             stages=(
-                PipelineStage("Interpolate", bool(interpolate), "", times),
+                PipelineStage("Interpolate", bool(interpolate), interpolate, times),
                 PipelineStage("Decompress", bool(decompress), decompress),
                 PipelineStage("Denoise", bool(denoise), denoise),
                 PipelineStage("Deblur", bool(deblur), deblur),
-                PipelineStage("Upscale", bool(upscale), upscale, scale),
+                PipelineStage("Upscale", bool(upscale), upscale, scale, native_upscale),
             ),
             # The backend token `--backend` carries (`getModels` splits the same first word).
             backend=str(general.backendComboBox.currentText() or "").split(" ")[0].strip().lower(),
             preset=preset,
             reuse=reuse,
             by_cel=by_cel,
+            slomo=slomo,
+            ensemble=ensemble,
+            dynamic_flow=dynamic_flow,
         )
+
+    @staticmethod
+    def _model_native_scale(backend: str, model: str) -> int | None:
+        """The declared scale of the chosen upscale model (the table's third field), or None when it is unknown.
+
+        Declared, not measured: `RenderVideo` reads the real factor from the model file and refuses a disagreement, so
+        this number is what the UI was told the model would do - the same value that caps the Scale spin box
+        (`REAL-Video-Enhancer.py` sets its maximum from it). An unknown model (a custom file, a backend without a
+        table) answers None and the hover omits the line instead of guessing.
+        """
+        if not model:
+            return None
+        try:
+            from ..ModelHandler import getModels
+
+            _interpolate, upscale_models, _deblur, _denoise, _decompress, _scene = getModels(backend)
+            entry = upscale_models.get(model)
+        except Exception:                     # an unknown backend must not fail a ribbon repaint
+            return None
+        if not entry or len(entry) < 3:
+            return None
+        try:
+            return int(entry[2])
+        except (TypeError, ValueError):
+            return None
 
     def _update_pipeline_ribbon(self) -> None:
         """Hand the pane the configured pipeline ONCE per change (the same gate as the run card).

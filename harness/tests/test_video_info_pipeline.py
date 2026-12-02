@@ -291,30 +291,29 @@ def test_a_language_switch_repaints_the_ribbon(language, qapp):
 
 
 def test_stage_hovers_follow_a_pipeline_change(language, qapp):
-    """A changed backend/preset/reuse setting restates every stage's tooltip on the same tick as the ribbon."""
+    """A changed preset / reuse / scale restates the stage's tooltip on the same tick as the ribbon."""
     page = _page(qapp)
     page.set_pipeline(CONFIGURED)
     _settle(qapp)
     before = page.infoStages["Upscale"]["name"].toolTip()
-    assert "Backend: tensorrt" in before
-    assert "Quality Preset: Fast" in before
-    assert "Reuse unchanged frames" in before and "by cel" in before
+    assert "Quality Preset: Fast \u00b7 int8 body" in before
+    assert "Reuse: by cel" in before
+    assert "Scale" not in before, "requested == native, so the cell's scale is not repeated"
     # Every painted line shares the same hover, so no line can hold a stale copy of it.
     assert len({page.infoStages["Upscale"][part].toolTip() for part in ("name", "value", "sub")}) == 1
 
     page.set_pipeline(PipelineFacts(
-        stages=(PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 3),),
+        stages=(PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 3, 2),),
         backend="pytorch", preset="best", reuse=False, by_cel=False,
     ))
     _settle(qapp)
     after = page.infoStages["Upscale"]["name"].toolTip()
-    assert "Backend: pytorch" in after and "tensorrt" not in after
-    assert "Quality Preset: Best quality" in after and "Fast" not in after
-    assert "Reuse unchanged frames" not in after and "by cel" not in after
-    assert "scale ×3" in after
-    assert i18n.translate("on", "en") not in after.splitlines()
-    # A stage missing from the new facts is off: its stale model and settings lines are gone.
-    assert page.infoStages["Denoise"]["name"].toolTip() == i18n.translate("off", "en")
+    assert "Quality Preset: Best quality \u00b7 fp16 body" in after and "Fast" not in after
+    assert "Reuse: off" in after and "by cel" not in after
+    assert "Scale: \u00d73" in after, "3 differs from the model's native 2, so the row appears"
+    assert "Backend" not in after, "the backend is a settings row, not a stage fact"
+    # A stage missing from the new facts is off: it has no hover at all.
+    assert page.infoStages["Denoise"]["name"].toolTip() == ""
 
 
 # --- 5. the feed: ProcessTab reads the settings the command reads ---------------------------------

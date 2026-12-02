@@ -80,13 +80,14 @@ from src.ui.pages.general_settings import (  # noqa: E402
 #: The owner's own pipeline: a 2x interpolation, a denoiser and a 2x upscale model - the screenshot's ribbon.
 CONFIGURED = PipelineFacts(
     stages=(
-        PipelineStage("Interpolate", True, "", 2),
+        PipelineStage("Interpolate", True, "rife-v4.26", 2),
         PipelineStage("Decompress", False),
         PipelineStage("Denoise", True, "drunet_color.pth"),
         PipelineStage("Deblur", False),
-        PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 2),
+        PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 2, 2),
     ),
     backend="tensorrt", preset="fast", reuse=True, by_cel=True,
+    slomo=True, ensemble=True, dynamic_flow=False,
 )
 
 #: The card's width in the shipped column (the owner's screenshot): five stages, one band.
@@ -474,90 +475,102 @@ def test_the_footer_states_only_the_backend(language, qapp):
     assert page.celReuse.objectName() == "celReuse"
 
 
-def test_every_stage_hovers_its_own_state(language, qapp):
-    """All five stages hover a non-empty state: enabled ones mirror the settings, disabled ones only say `off`."""
+def test_a_hover_states_only_what_the_cell_cannot(language, qapp):
+    """Three rules the owner set on 2026-12-02, one per kind of stage.
+
+    * a stage whose only parameter is the model it paints gets NO hover - repeating the cell teaches the reader to
+      stop opening hovers;
+    * the shared render settings are not stage facts, and two of them are not even global (the Best/Fast body attaches
+      to the upscale object only; the reuse gate is never created while interpolation runs);
+    * Interpolate's model and its three switches live on two tabs and are painted nowhere in the ribbon.
+    """
     page = _page(qapp)
     for key, _share in INFO_STAGE_ORDER:
         widgets = page.infoStages[key]
         tips = {widgets[part].toolTip() for part in ("name", "value", "sub")}
         assert len(tips) == 1, f"{key}'s three painted lines disagree about the stage"
         tip = tips.pop()
-        assert tip, f"{key} has no hover text"
         assert "<" not in tip and ">" not in tip, "the hover text is plain text, not raw markup"
-        configured = next((stage for stage in CONFIGURED.stages if stage.key == key), None)
-        if configured is None or not configured.enabled:
-            assert tip == i18n.translate("off", "en"), f"{key}'s hover must say only 'off', got {tip!r}"
-        else:
-            assert tip.splitlines()[0] == i18n.translate(key, "en")
-            assert i18n.translate("on", "en") not in tip.splitlines(), "no redundant 'on' line"
-            assert f"{i18n.translate('Backend', 'en')}: {CONFIGURED.backend}" in tip
-            assert (f"{i18n.translate('Quality Preset', 'en')}: "
-                    f"{i18n.translate('Fast', 'en')}") in tip
-            assert i18n.translate("Reuse unchanged frames", "en") in tip.splitlines()
-            assert i18n.translate("by cel", "en") in tip.splitlines()
-            assert not any(line.startswith("--") for line in tip.splitlines()), "no raw command flags"
 
-    assert "drunet_color.pth" in page.infoStages["Denoise"]["name"].toolTip()
-    upscale = page.infoStages["Upscale"]["name"].toolTip()
-    assert "2x-Futsuu-Anime(1).pth" in upscale
-    assert "scale ×2" in upscale
-    assert "×2" in page.infoStages["Interpolate"]["name"].toolTip().splitlines()
+    # Off stages say nothing at all: `off` is painted in the cell, and the accent rail is off.
+    for key in ("Decompress", "Deblur"):
+        assert page.infoStages[key]["name"].toolTip() == "", f"{key} is off and has nothing to add"
+
+    # Restoration stages carry a model and nothing else - the cell already paints it.
+    assert page.infoStages["Denoise"]["name"].toolTip() == "", "Denoise has no fact beyond its model"
+
+    interp = page.infoStages["Interpolate"]["name"].toolTip().splitlines()
+    assert interp[0] == i18n.translate("Interpolate", "en")
+    assert interp[1:] == [
+        f"{i18n.translate('Model', 'en')}: rife-v4.26",
+        f"{i18n.translate('SloMo mode', 'en')}: {i18n.translate('on', 'en')}",
+        f"{i18n.translate('Ensemble', 'en')}: {i18n.translate('on', 'en')}",
+        f"{i18n.translate('Dynamic scaled flow', 'en')}: {i18n.translate('off', 'en')}",
+    ]
+
+    upscale = page.infoStages["Upscale"]["name"].toolTip().splitlines()
+    assert upscale[0] == i18n.translate("Upscale", "en")
+    assert upscale[1] == f"{i18n.translate('Model', 'en')}: 2\u00d7 {i18n.translate('native', 'en')}"
+    # requested == native, so the cell's `scale x2` is not repeated
+    assert not any(line.startswith(f"{i18n.translate('Scale', 'en')}:") for line in upscale)
+    assert (f"{i18n.translate('Quality Preset', 'en')}: {i18n.translate('Fast', 'en')} \u00b7 "
+            f"{i18n.translate('int8 body', 'en')}") in upscale
+    assert f"{i18n.translate('Reuse', 'en')}: {i18n.translate('by cel', 'en')}" in upscale
+    # The stage-shared settings never reach a stage that does not read them.
+    joined = "\n".join(upscale)
+    assert i18n.translate("Backend", "en") not in joined
+    assert interp and i18n.translate("Reuse", "en") not in "\n".join(interp)
 
 
-def test_an_enabled_switch_only_stage_has_no_on_line(language, qapp):
-    """`on` is obvious from the accent rail; a stage with no parameter states no parameter line."""
+def test_an_upscale_scale_row_appears_only_when_it_departs_from_native(language, qapp):
+    """A 4x model asked for x2: the cell reads `scale x2`, which is the ONE case where saying it again adds a fact."""
     page = _page(qapp)
-    page.set_pipeline(PipelineFacts(stages=(PipelineStage("Denoise", True),),
-                                    backend="pytorch", preset="best"))
+    page.set_pipeline(PipelineFacts(
+        stages=(PipelineStage("Upscale", True, "4xNomos8k_span_otf_medium", 2, 4),),
+        backend="tensorrt", preset="best", reuse=False))
     _settle(qapp)
-    tip = page.infoStages["Denoise"]["name"].toolTip()
-    assert i18n.translate("on", "en") not in tip.splitlines()
-    assert tip.splitlines() == ["Denoise", "Backend: pytorch", "Quality Preset: Best quality"]
+    lines = page.infoStages["Upscale"]["name"].toolTip().splitlines()
+    assert f"{i18n.translate('Scale', 'en')}: \u00d72" in lines
+    assert f"{i18n.translate('Model', 'en')}: 4\u00d7 {i18n.translate('native', 'en')}" in lines
+    assert f"{i18n.translate('Reuse', 'en')}: {i18n.translate('off', 'en')}" in lines
 
 
 def test_a_long_model_name_is_capped_in_the_hover_text(language, qapp):
     """A wall of text in a tooltip is worse than the elided caption it explains."""
     model = "a-very-long-model-filename-that-goes-on-and-on-" * 2 + ".pth"
     page = _page(qapp)
-    page.set_pipeline(PipelineFacts(stages=(PipelineStage("Upscale", True, model, 2),), backend="tensorrt"))
+    page.set_pipeline(PipelineFacts(stages=(PipelineStage("Interpolate", True, model, 2),), backend="tensorrt"))
     _settle(qapp)
-    tip = page.infoStages["Upscale"]["value"].toolTip()
+    tip = page.infoStages["Interpolate"]["value"].toolTip()
     assert model not in tip
     assert "\u2026" in tip
-    assert max(len(line) for line in tip.splitlines()) <= INFO_STAGE_TOOLTIP_MODEL_CHARS
-    assert tip.splitlines()[1] == model[:INFO_STAGE_TOOLTIP_MODEL_CHARS - 1] + "\u2026"
-    # Hover capping does not touch the caption's own stored text: that one still holds the whole file name.
-    assert _text(page.infoStages["Upscale"]["value"]) == model
-    # An unknown preset / reuse state is omitted, not guessed from a default.
-    assert not any(word in tip for word in ("Preset", "Reuse", "by cel"))
-    assert f"{i18n.translate('Backend', 'en')}: tensorrt" in tip
+    model_line = tip.splitlines()[1]
+    assert model_line.startswith(f"{i18n.translate('Model', 'en')}: ")
+    painted = model_line.split(": ", 1)[1]
+    assert len(painted) <= INFO_STAGE_TOOLTIP_MODEL_CHARS, "the MODEL is capped, the label is not"
+    assert painted == model[:INFO_STAGE_TOOLTIP_MODEL_CHARS - 1] + "\u2026"
+    # The cell paints the multiplier only - the model is a hover fact, so the caption never carries the long name.
+    assert _text(page.infoStages["Interpolate"]["value"]) == "\u00d72"
+    assert model not in _text(page.infoStages["Interpolate"]["value"])
 
 
 def test_stage_hover_follows_the_language_switch(language, qapp):
-    """The hover text is catalogue-backed: a switch re-states the words, never the model or backend values."""
+    """The hover text is catalogue-backed: a switch re-states the words, never the model or the numbers."""
     page = _page(qapp)
     before = {key: page.infoStages[key]["name"].toolTip() for key, _share in INFO_STAGE_ORDER}
-    assert before["Deblur"] == i18n.translate("off", "en")
-    assert f"{i18n.translate('Backend', 'en')}: tensorrt" in before["Upscale"]
-    assert f"{i18n.translate('Quality Preset', 'en')}: Fast" in before["Upscale"]
+    assert before["Deblur"] == "", "an off stage has no hover to translate"
 
     language.emit_language_changed("ru")
     _settle(qapp)
     after = {key: page.infoStages[key]["name"].toolTip() for key, _share in INFO_STAGE_ORDER}
     assert after != before
-    assert after["Decompress"] == i18n.translate("off", "ru")
-    upscale = after["Upscale"]
-    assert upscale.splitlines()[0] == i18n.translate("Upscale", "ru")
-    assert f"{i18n.translate('scale', 'ru')} ×2" in upscale
-    assert f"{i18n.translate('Backend', 'ru')}: tensorrt" in upscale
-    assert (f"{i18n.translate('Quality Preset', 'ru')}: "
-            f"{i18n.translate('Fast', 'ru')}") in upscale
-    assert i18n.translate("Reuse unchanged frames", "ru") in upscale.splitlines()
-    assert i18n.translate("by cel", "ru") in upscale.splitlines()
-    assert i18n.translate("on", "ru") not in upscale.splitlines()
-    assert "2x-Futsuu-Anime(1).pth" in upscale, "a language switch must not rewrite a model filename"
-    assert "scale ×2" not in upscale, "the Russian sub line is translated, not the English source"
-    assert "<" not in upscale
+    upscale = after["Upscale"].splitlines()
+    assert upscale[0] == i18n.translate("Upscale", "ru")
+    assert f"{i18n.translate('Model', 'ru')}: 2\u00d7 {i18n.translate('native', 'ru')}" in upscale
+    assert (f"{i18n.translate('Quality Preset', 'ru')}: {i18n.translate('Fast', 'ru')} \u00b7 "
+            f"{i18n.translate('int8 body', 'ru')}") in upscale
+    assert f"{i18n.translate('Reuse', 'ru')}: {i18n.translate('by cel', 'ru')}" in upscale
+    assert "rife-v4.26" in after["Interpolate"], "a language switch must not rewrite a model filename"
 
     language.emit_language_changed("en")
     _settle(qapp)
