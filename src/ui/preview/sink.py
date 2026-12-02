@@ -13,6 +13,9 @@ itself. The sink:
   source names, so the table stops being consulted by every painter;
 * **refuses a non-active source** and counts the refusal, so a late production is visible in a log line instead of a
   mystery flash;
+* **refuses a picture from another epoch** - the frame brings its own `FrameRef.serial`; the sink compares it with the
+  page's current serial through the callable the page passes in. The decision is the frame's number, not the pane's
+  memory of what it saw last;
 * **never empties the pane by accident** - it holds the last picture; `clear()` is the only emptying, and only the page's
   explicit "nothing to show" calls it;
 * **guarantees a fallback**: when the active source has produced nothing yet (the engine is still loading, the seek
@@ -34,6 +37,7 @@ from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 from PySide6.QtGui import QImage
 
 from ..video import telemetry
+from .frame import FrameRef
 
 #: The four real producers, plus the local poster the sink itself supplies.
 FEED = "feed"
@@ -72,7 +76,9 @@ class PreviewSink(QObject):
     """The pane's only presenter: policy, hold, and the poster fallback.
 
     ``active_source`` is a callable returning one of :data:`SOURCES` or ``None`` ("nobody may present now"). The page
-    maps `owner_of(page).kind` onto it. ``commit`` is the pane-API callable for one picture: ``commit(moment, image,
+    maps `owner_of(page).kind` onto it. ``current_serial`` is the page's current job/seek epoch, the callable the sink
+    compares each frame's passport against; a sink built without one keeps the pre-passport behaviour (duck-typed
+    harness hosts that have no epoch). ``commit`` is the pane-API callable for one picture: ``commit(moment, image,
     generation)``. It is the page's, so the sink never learns about result registers or plane layouts.
     """
 
@@ -80,12 +86,14 @@ class PreviewSink(QObject):
     POSTER_AFTER_S = 1.0
 
     def __init__(self, *, active_source: Callable[[], str | None], commit: Callable[..., None],
+                 current_serial: Callable[[], int] | None = None,
                  poster_commit: Callable[[QImage, int], None] | None = None,
                  poster_provider: Callable[[str], QImage | None] | None = None,
                  decode_runner: Callable[[object], None] | None = None,
                  parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._active_source = active_source
+        self._current_serial = current_serial
         self._commit = commit
         self._poster_commit = poster_commit
         self._poster_provider = poster_provider
@@ -133,12 +141,14 @@ class PreviewSink(QObject):
         active = self.active_source()
         return active is not None and source == active
 
-    def present(self, source: str, *, moment: float | None, generation: int = 0,
+    def present(self, source: str, *, frame: FrameRef,
                 commit: Callable[[], None] | None = None) -> bool:
         """Hand one picture over; True when it was painted.
 
-        A picture from a source the policy did not name is REFUSED (and counted): that is the "sixth painter" guard -
-        a producer cannot paint around the decision by existing.
+        Two gates, in this order: the policy must name ``source`` (the "sixth painter" guard - a producer cannot
+        paint around the decision by existing), and the picture's own ``frame.serial`` must be the page's current
+        epoch (a frame produced for a job/seek that has since moved cannot land here). Both refusals are counted and
+        keep the held picture: no refusal ever empties the pane.
         """
         if not self.accepts(source):
             self._dropped[source] = self._dropped.get(source, 0) + 1
@@ -147,11 +157,33 @@ class PreviewSink(QObject):
                 self._logged_drops.add(key)
                 telemetry.event("sink drop", source=source, active=key[1] or "-", total=self._dropped[source])
             return False
+        serial = int(frame.serial)
+        current = self._page_serial()
+        if current is not None and serial != current:
+            self._dropped[source] = self._dropped.get(source, 0) + 1
+            # One line per CHANGE of (source, frame serial, pane serial), never per frame: 24 fps of stale frames
+            # would otherwise drown the decision that matters in a flood of identical lines.
+            key = ("serial", source, serial, current)
+            if key not in self._logged_drops:
+                self._logged_drops.add(key)
+                if telemetry.level() >= 1:
+                    telemetry.event("source decision", why="serial", serial=serial, pane_serial=current)
+            return False
         self._cleared = False           # a real picture supersedes an earlier explicit clear
-        (commit or (lambda: self._commit(moment, None, generation)))()
+        (commit or (lambda: self._commit(frame.pts, None, serial)))()
         self._current_source = source
-        self._generation = int(generation)
+        self._generation = serial
         return True
+
+    def _page_serial(self) -> int | None:
+        """The page's epoch, read only through the callable it supplied (no import, no widget, no second clock)."""
+        if self._current_serial is None:
+            return None                 # a host with no epoch keeps the pre-passport behaviour
+        try:
+            value = self._current_serial()
+        except Exception:
+            return None
+        return None if value is None else int(value)
 
     def current_source(self) -> str | None:
         return self._current_source
@@ -221,9 +253,15 @@ class PreviewSink(QObject):
         self._show_poster(self._generation)
 
     def _show_poster(self, generation: int) -> None:
+        """Paint the fallback; its passport's serial IS the generation the page passed, never a second counter.
+
+        The poster keeps its own commit (the owner table never names POSTER, so `present`'s policy gate would refuse
+        it), but it is minted like every other picture: one identity, one source name, one epoch.
+        """
         frame = self._poster_frame
         if self._cleared or frame is None or self._current_source is not None or self._poster_commit is None:
             return
-        self._poster_commit(frame, int(generation))
-        self._current_source = POSTER
-        telemetry.event("sink poster", state="painted", generation=int(generation))
+        passport = FrameRef(source=POSTER, serial=generation, pts=0.0, index=0)
+        self._poster_commit(frame, passport.serial)
+        self._current_source = passport.source
+        telemetry.event("sink poster", state="painted", generation=passport.serial)
