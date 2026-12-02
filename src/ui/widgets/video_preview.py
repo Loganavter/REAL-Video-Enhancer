@@ -680,24 +680,41 @@ class VideoPreviewSurface(QRhiWidget):
         be EMPTY refuses a source outright, because there is no moment on it that a picture could belong to (audit
         2026-11-27 §6.1b).
         """
+        why = "gap"
+        snap_moment = snap_generation = None
         if snapshot is not None:
             moment = self.shown_moment()
+            snap_moment = round(float(snapshot.moment), 3)
+            snap_generation = int(snapshot.generation)
             if self._pair.cleared:
                 # The pane was told to be EMPTY and nothing has been published since: a late source for a moment
                 # before the clear must not re-key itself (`shown_moment()` is None, so the check below cannot see it)
                 # and paint half a picture onto an empty pane (CODE_PATTERNS §12).
                 snapshot = None
+                why = "cleared"
             same_generation = int(snapshot.generation) == int(self._result_generation) if snapshot is not None else False
             if snapshot is not None and not same_generation:
-                # THE PANE'S OWN MOMENT IS THE IDENTITY when it has one. The pane's result generation and the tab's
-                # token can diverge after a finished-file hand-over: the pane still shows the SAME moment, while the
-                # tab has minted new tokens, and the flash's answer was refused as "another generation" (owner,
-                # 2026-12-02: "лог врёт - ничего не переключается"; probe: snap_gen=3, pane_gen=1). The generation
-                # still guards an UNNAMED result, where no moment exists to match.
-                if moment is None or abs(float(snapshot.moment) - float(moment)) > self.source_half_frame_s() + 1e-9:
-                    snapshot = None
+                snapshot = None
+                why = "generation"
             elif snapshot is not None and moment is not None and abs(float(snapshot.moment) - float(moment)) > self.source_half_frame_s() + 1e-9:
                 snapshot = None
+                why = "moment"
+            elif snapshot is not None:
+                why = "accepted"
+        # PERMANENT DECISION LINE (owner, 2026-12-02: full logging, always on): one line per CHANGE of this answer,
+        # never per paint. It names the three numbers that decide whether an LMB flash can paint - what moment is on
+        # screen, what generation the pane holds, and what the producer offered - so "the flash did nothing" is
+        # answered from the file instead of a one-off probe.
+        decision = (why, snap_moment, snap_generation, self._result_generation, self.shown_moment())
+        if decision != getattr(self, "_source_decision", None):
+            self._source_decision = decision
+            try:
+                from ..video import telemetry as _t
+
+                _t.event("source decision", why=why, moment=decision[4], pane_gen=int(self._result_generation),
+                         snap=snap_moment, snap_gen=snap_generation, cleared=bool(self._pair.cleared))
+            except Exception:
+                pass
         self._apply_source_picture(snapshot)
 
     def set_original(self, image: QImage | None, *, media_time: float | None = None,

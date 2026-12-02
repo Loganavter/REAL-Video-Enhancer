@@ -39,29 +39,6 @@ def _picture(widget) -> None:
     widget.set_frame(image, index=1, media_time=0.0, generation=1)
 
 
-def test_a_source_for_the_moment_on_screen_survives_a_generation_bump(pane):
-    """The pane's own MOMENT is the source identity; the generation token guards only an UNNAMED result.
-
-    After a finished-file hand-over the pane still shows the same moment while the tab has minted new tokens; the
-    LMB flash's answer then arrived with an older token and was refused, so the flash painted nothing (owner,
-    2026-12-02: "лог врёт - ничего не переключается"; probe: snap_gen=3, pane_gen=1).
-    """
-    from src.ui.preview.source_register import ResultPicture, SourcePicture
-
-    result = QImage(64, 64, QImage.Format.Format_RGBA8888)
-    result.fill(Qt.GlobalColor.red)
-    pane.set_result(ResultPicture(moment=0.0, picture=result, generation=1))
-    source = QImage(64, 64, QImage.Format.Format_RGBA8888)
-    source.fill(Qt.GlobalColor.blue)
-
-    pane.set_source(SourcePicture(moment=0.0, picture=source, origin="decoder", generation=3))
-    assert pane._original is not None, "the flash's own answer was refused across the hand-over's generation bump"
-
-    # Another moment in the new generation is still a gap: the moment check is not weakened.
-    pane.set_source(SourcePicture(moment=0.5, picture=source, origin="decoder", generation=3))
-    assert pane._original is None, "a source for another moment painted beside the result"
-
-
 def test_an_unnamed_result_keeps_the_generation_guard(pane):
     """With no moment on screen there is nothing to match, so the generation still refuses a stranger's picture."""
     from src.ui.preview.source_register import SourcePicture
@@ -80,6 +57,34 @@ def test_an_empty_compare_pane_arms_no_pan_and_shows_no_hand(pane):
 
     assert pane._panning is False, "an empty pane armed a pan it cannot perform"
     assert pane.cursor().shape() != Qt.CursorShape.ClosedHandCursor, "the cursor claimed a picture that is not there"
+
+
+def test_the_source_decision_is_logged_once_per_change(pane):
+    """Permanent logging (owner, 2026-12-02): the pane names its source gate in the file, one line per CHANGE.
+
+    The three numbers that decide an LMB flash - the moment on screen, the pane's generation, the producer's offer -
+    are in `preview-log.txt` by default, so "the flash did nothing" is answered from the file.
+    """
+    from src.ui.preview.source_register import ResultPicture, SourcePicture
+    from src.ui.video import telemetry
+
+    lines: list[str] = []
+    telemetry.set_writer(lambda line, which: lines.append(line))
+    try:
+        result = QImage(64, 64, QImage.Format.Format_RGBA8888)
+        result.fill(Qt.GlobalColor.red)
+        pane.set_result(ResultPicture(moment=0.0, picture=result, generation=2))
+        source = QImage(64, 64, QImage.Format.Format_RGBA8888)
+        source.fill(Qt.GlobalColor.blue)
+        pane.set_source(SourcePicture(moment=0.0, picture=source, origin="decoder", generation=2))
+        pane.set_source(SourcePicture(moment=0.0, picture=source, origin="decoder", generation=2))
+        pane.set_source(SourcePicture(moment=0.5, picture=source, origin="decoder", generation=2))
+    finally:
+        telemetry.set_writer(None)
+    decisions = [line for line in lines if "source decision" in line]
+    assert len(decisions) == 2, f"a decision was logged per paint, not per change: {decisions}"
+    assert "why=accepted" in decisions[0] and "pane_gen=2" in decisions[0]
+    assert "why=moment" in decisions[1], decisions[1]
 
 
 def test_a_lost_release_ends_the_hold_when_the_pointer_leaves(pane):

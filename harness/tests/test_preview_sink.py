@@ -137,6 +137,38 @@ def test_an_explicit_clear_beats_a_decode_already_in_flight():
     assert posters == [5]
 
 
+def test_the_sink_logs_a_refusal_once_per_source_and_the_poster_states():
+    """Permanent logging: a refused source and every poster step reach the pane's file, without a per-frame flood."""
+    from src.ui.video import telemetry
+
+    lines: list[str] = []
+    telemetry.set_writer(lambda line, which: lines.append(line))
+    try:
+        sink, _, _ = _sink([FEED])
+        sink.present(TAIL, moment=1.0, commit=lambda: None)
+        sink.present(TAIL, moment=2.0, commit=lambda: None)
+        sinks = [line for line in lines if "sink drop" in line]
+        assert len(sinks) == 1, f"a refusal was logged per frame: {sinks}"
+        assert "source=tail" in sinks[0] and "active=feed" in sinks[0]
+
+        posters = []
+        sink2 = PreviewSink(
+            active_source=lambda: FEED,
+            commit=lambda moment, image, generation: None,
+            poster_commit=lambda image, generation: posters.append(generation),
+            poster_provider=lambda path: _image(),
+            decode_runner=lambda runnable: runnable.run(),
+        )
+        sink2.ensure_poster("/in/clip.mkv", generation=2)      # starts the window for this path
+        sink2._poster_at -= sink2.POSTER_AFTER_S + 0.1
+        sink2.ensure_poster("/in/clip.mkv", generation=2)
+    finally:
+        telemetry.set_writer(None)
+    poster_lines = [line for line in lines if "sink poster" in line]
+    assert any("state=request" in line for line in poster_lines)
+    assert any("state=painted" in line for line in poster_lines), poster_lines
+
+
 def test_a_painted_source_stops_the_poster():
     """A real picture means the fallback was not needed: the provider is never called."""
     asked: list[str] = []

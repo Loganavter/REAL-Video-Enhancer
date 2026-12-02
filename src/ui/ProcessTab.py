@@ -852,13 +852,32 @@ class ProcessTab:
         that frame the tail's own offers are `tail`/`file`; the queue item's decoder is `queue`.
         """
         owner = owner_of(self)
-        if owner.may_paint:
-            return FEED
-        return {
-            PreviewBackendKind.LIVE_TAIL: TAIL,
-            PreviewBackendKind.FINISHED_FILE: FILE,
-            PreviewBackendKind.QUEUE_FILE: QUEUE_SOURCE,
-        }.get(owner.kind)
+        process = getattr(self, "renderProcess", None)
+        rendering = process is not None and process.poll() is None
+        chosen = None
+        if owner.may_paint and rendering:
+            # `may_paint` is a PERMISSION, not a producer: after the job the block may still be attached and the
+            # owner still says the feed may paint, but the process that wrote it is gone. Handing the pane to the
+            # feed then left the finished file's decoder refused, so the pane kept the last feed frame and its
+            # generation never moved - the flash's answer looked like "another generation" (2026-12-02).
+            chosen = FEED
+        else:
+            chosen = {
+                PreviewBackendKind.LIVE_TAIL: TAIL,
+                PreviewBackendKind.FINISHED_FILE: FILE,
+                PreviewBackendKind.QUEUE_FILE: QUEUE_SOURCE,
+            }.get(owner.kind)
+        # PERMANENT: one line per CHANGE of who owns the pane (owner, 2026-12-02: full logging on, always).
+        if chosen != getattr(self, "_last_picture_source", "unset"):
+            self._last_picture_source = chosen
+            try:
+                from .video import telemetry as _telemetry
+
+                _telemetry.event("pane owner", source=chosen or "-", kind=str(owner.kind),
+                                 rendering=bool(rendering), may_paint=bool(owner.may_paint))
+            except Exception:
+                pass
+        return chosen
 
     def _commit_result(self, moment, image, generation) -> None:
         """One QImage picture into the pane's result API - the sink's only commit for that half."""

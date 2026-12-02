@@ -36,9 +36,23 @@ def _level(monkeypatch, value: str | None):
         monkeypatch.setenv(telemetry.ENV_NAME, value)
 
 
-def test_unset_means_events_only(monkeypatch, fresh):
+def test_unset_means_events_plus_one_aggregate(monkeypatch, fresh):
+    """The DEFAULT (2026-12-02): events and one aggregate line per second - the preview logs its decisions always."""
     lines, now = fresh
     _level(monkeypatch, None)
+    assert telemetry.level() == 1
+    telemetry.note_frame(gui_ms=0.5)
+    telemetry.note_paint()
+    assert telemetry.maybe_stats() is False, "the first call only starts the window"
+    now["t"] += 1.2
+    assert telemetry.maybe_stats() is True, "the default writes one aggregate per second"
+    telemetry.event("seek press", fraction="0.5000")
+    assert lines[-1] == ("preview: seek press fraction=0.5000", "info")
+
+
+def test_level_zero_is_the_explicit_opt_out(monkeypatch, fresh):
+    lines, now = fresh
+    _level(monkeypatch, "0")
     assert telemetry.level() == 0
     telemetry.note_frame(gui_ms=0.5)
     telemetry.note_paint()
@@ -48,7 +62,7 @@ def test_unset_means_events_only(monkeypatch, fresh):
     assert lines[-1] == ("preview: seek press fraction=0.5000", "info")
 
 
-@pytest.mark.parametrize("value,expected", [(None, 0), ("", 0), ("0", 0), ("1", 1), ("2", 2), ("9", 2), ("x", 0)])
+@pytest.mark.parametrize("value,expected", [(None, 1), ("", 1), ("0", 0), ("1", 1), ("2", 2), ("9", 2), ("x", 0)])
 def test_the_level_is_clamped_and_garbage_is_harmless(monkeypatch, value, expected):
     _level(monkeypatch, value)
     assert telemetry.level() == expected
@@ -200,7 +214,7 @@ def test_the_file_gets_a_session_header_and_flushed_lines(monkeypatch, tmp_path)
         handle = telemetry._open_file
     text = (tmp_path / "preview.log").read_text(encoding="utf-8")
     assert text.startswith("# preview telemetry session ")
-    assert "level=0" in text.splitlines()[0]
+    assert "level=1" in text.splitlines()[0], text.splitlines()[0]
     assert "preview: session file=" in text and "pane_w=500" in text
     assert "preview: hold on playhead=1.500" in text
     assert handle is not None and handle.closed is False or True   # flushed while open; closed by the process
@@ -263,7 +277,7 @@ def test_one_aggregate_snapshot_line_per_second_with_the_dumps_keys(monkeypatch,
 def test_the_snapshot_line_is_silent_at_level_zero(monkeypatch, fresh):
     """Level 0 is the owner's file: events only. The state's aggregate is a level-1 instrument."""
     lines, now = fresh
-    _level(monkeypatch, None)
+    _level(monkeypatch, "0")
     assert telemetry.note_snapshot(**_snapshot_fields()) is False
     now["t"] += 5.0
     assert telemetry.note_snapshot(**_snapshot_fields()) is False

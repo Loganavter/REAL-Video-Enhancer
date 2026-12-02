@@ -153,6 +153,40 @@ def test_the_page_names_the_live_job_by_path_not_by_row():
     assert ProcessTab._queue_item_is_the_job(tab) is False
 
 
+def test_a_finished_render_hands_the_pane_to_its_file_not_the_dead_feed():
+    """`may_paint` is a permission, not a producer: after the job the feed's process is gone.
+
+    The owner still says the feed may paint (the block is attached, the job was an export), and the sink handed the
+    pane to it - so the finished file's decoder was refused for ever, the pane kept the last feed frame and its result
+    generation never moved; the LMB flash's answer then looked like "another generation" and was thrown away
+    (2026-12-02). A live process is what makes the feed an owner.
+    """
+    import sys
+    import types
+    from types import SimpleNamespace
+
+    try:  # pragma: no cover - the branch depends on the interpreter
+        import pypresence  # noqa: F401
+    except ModuleNotFoundError:  # pragma: no cover
+        _presence = types.ModuleType("pypresence")
+        _presence.Presence = object
+        sys.modules["pypresence"] = _presence
+
+    from src.ui.ProcessTab import ProcessTab
+
+    def _page(process):
+        return SimpleNamespace(
+            _queue_pane_owns=False, _queue_pane_decoder=None, _live_tail=None,
+            _preview_decoder=object(), _display=SimpleNamespace(attached=True), isPreview=False,
+            _preview_paused=True, _display_seek_pending=False, renderProcess=process,
+            page_handles=SimpleNamespace(proc=SimpleNamespace(previewLabel=None)),
+        )
+
+    assert ProcessTab._active_picture_source(_page(SimpleNamespace(poll=lambda: 0))) == "file", (
+        "the dead feed kept the pane from the finished file")
+    assert ProcessTab._active_picture_source(_page(SimpleNamespace(poll=lambda: None))) == "feed"
+
+
 def test_the_compare_reads_the_sink_not_a_second_owner_answer():
     """Phase 2: the compare's "is this a result" answer is the SINK's current source, not a second derivation.
 
