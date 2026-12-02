@@ -210,3 +210,57 @@ def test_the_pane_does_not_vote_on_the_columns_width(qapp, factor_state):
             f"the host demands {host.minimumSizeHint().width()} px of a {viewport} px viewport")
     finally:
         window.close()
+
+
+def test_the_run_card_stays_with_the_transport_when_no_clip_is_loaded(qapp, factor_state):
+    """The merged card is the transport's PLATE, so it survives the state that hides the facts (owner, 2026-12-02).
+
+    Play/kill are the only way to start a render, and `infoFilled` hides with no clip loaded (`_render_video_info`'s
+    early return, unchanged). A card built inside that pane would take the controls off screen exactly when the user
+    needs them, so the card lives where the transport always was: `widget_13`, the column's bottom, outside the tab host
+    - where it also survives a switch to another settings tab. Nothing about the card is hidden here: it paints its idle
+    row from the same writer as a live run (`_render_run_status`), and the bar the control channel reads is its bar.
+    """
+    from src.ui import i18n
+
+    shell, window, page = _shell(qapp, 1.0)
+    try:
+        i18n.emit_language_changed("en")       # the fixture ships the longest (ru) labels
+        _settle(qapp)
+        general = page.generalSettings_page
+        card = page.widget_13
+
+        assert general._video_values is None, "this gate is about the no-clip state"
+        # where the card is: the column's plate, never the clip-dependent pane
+        assert page.bottomMenuSubContainer.isAncestorOf(card), (
+            "the run card is not in the column - the transport would live somewhere else than its plate")
+        assert not general.infoFilled.isAncestorOf(card), (
+            "the run card is inside infoFilled - it would vanish with the clip, taking play/kill with it")
+        assert card.parentWidget() is page.bottomMenuSubContainer
+        assert page.renderRow is card
+
+        # both states of the pane: the facts go, the card and its controls stay
+        assert not general.infoFilled.isVisible(), "no clip -> the facts card must be gone"
+        assert card.isVisible(), "no clip -> the run card must stay (it carries the transport)"
+        assert general.infoProgress.isVisible(), "no clip -> the one bar must stay"
+        for name in ("startRenderButton", "killRenderButton"):
+            assert getattr(page, name).isVisible(), f"{name} is not reachable with no clip loaded"
+
+        # the idle row, painted by the card's one writer
+        assert general.infoFrameLine.text() == "frame 0 / \u2014"
+        assert general.infoRemainingLine.text() == "0% · \u2014 left"
+        assert general.infoFps.text() == "\u2014 fps"
+        assert general.infoStatus.text() == "Idle"
+        assert general.infoElapsed.text() == "0:00:00 elapsed"
+        assert (general.infoProgress.minimum(), general.infoProgress.maximum()) == (0, 1)
+        assert general.infoProgress.value() == 0
+        # ONE bar: the handle the control surface samples IS the card's
+        assert page.progressBar is general.infoProgress
+
+        # and on another settings tab: the transport is not the General tab's
+        page.processSettingsContainer.setCurrentIndex(1)
+        _settle(qapp)
+        assert page.startRenderButton.isVisible() and page.killRenderButton.isVisible(), (
+            "switching settings tabs hid the transport - it belongs to the page, not to the General tab")
+    finally:
+        window.close()

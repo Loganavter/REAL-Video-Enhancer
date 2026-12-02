@@ -6,8 +6,13 @@ row, plus an empty `progressDetail` caption line that reserved a whole line of h
 fill on the column body, the row (`widget_13`) wears the rounded plate itself, it cannot stretch - and the caption line
 is GONE, not hidden: the run card already states those numbers (owner, 2026-11-28: "подписи надо убрать было").
 
-The numbers below are measured on the real shell, not chosen: the row's plate radius is the same 10 design px the
-video-info card uses, and the row's height is its layout hint (9 + 55 + 9 = 73 design px at 1.0).
+**2026-12-02 - the row IS the run card.** The owner merged the card and the transport (mockup
+`design/mockups/panel-2026-12-02/panel.html`): the plate now holds the frame counter and the remaining-time caption on
+one row, the ONE progress bar on the next, and the transport's play/kill buttons beside fps/status/elapsed on the third.
+The plate's own look did not change (same `dialog.background` token, same design radius, same column anchor); its height
+is still its content's, which is now three rows instead of one. The numbers below are measured on the real shell: the
+plate radius is the same 10 design px the video-info card uses, and the height is the card's own composition -
+`2 * inset + counters + gap + bar + gap + foot` (115 px at 1.0, where it was 9 + 55 + 9 = 73 before the merge).
 """
 
 from __future__ import annotations
@@ -111,15 +116,36 @@ def test_the_row_wears_the_rounded_plate_and_the_column_body_paints_nothing(qapp
 
 
 def test_the_row_cannot_stretch_to_swallow_the_columns_leftover_height(qapp):
-    """A stretched row is dead padding under a control; the trailing stretch takes that space instead."""
+    """A stretched row is dead padding under a control; the trailing stretch takes that space instead.
+
+    Since the 2026-12-02 merge the plate's height is THREE rows (counter line, bar, transport/readouts), so the pin is
+    the composition rather than the old "9 + 55 + 9": each part is measured on the live card, and the sum has to be the
+    hint. A fourth row, or a row that stopped hugging its content, breaks the sum; a plate that stretched would still
+    break the policy check above it.
+    """
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+    from src.ui.pages.general_settings import INFO_BAR_HEIGHT_PX, INFO_CARD_INSET_PX, INFO_RUN_GAP_PX
+
     shell, window = _shell(qapp)
     try:
-        row = shell.procPage_page.widget_13
+        page = shell.procPage_page
+        row = page.widget_13
+        general = page.generalSettings_page
         assert row.sizePolicy().verticalPolicy() == QSizePolicy.Policy.Fixed, (
             "the row's height is its controls' height, not the column's leftover space")
-        # The measured box: the layout's 9 px margins around the 55 px designer button.
-        assert row.sizeHint().height() <= 90, (
-            f"the row hint should hug its 55 px controls, got {row.sizeHint().height()}")
+        expected = (2 * scaled_px(INFO_CARD_INSET_PX) + general.infoRunCounters.sizeHint().height()
+                    + scaled_px(INFO_RUN_GAP_PX) + scaled_px(INFO_BAR_HEIGHT_PX)
+                    + scaled_px(INFO_RUN_GAP_PX) + general.infoRunFoot.sizeHint().height())
+        assert row.sizeHint().height() == expected, (
+            f"the merged card's hint is {row.sizeHint().height()} px, its three rows compose {expected} px "
+            f"(insets {2 * scaled_px(INFO_CARD_INSET_PX)} + counters {general.infoRunCounters.sizeHint().height()} "
+            f"+ gap {scaled_px(INFO_RUN_GAP_PX)} + bar {scaled_px(INFO_BAR_HEIGHT_PX)} "
+            f"+ gap {scaled_px(INFO_RUN_GAP_PX)} + transport row {general.infoRunFoot.sizeHint().height()})")
+        # A ceiling as well: the merge added exactly two rows, and a third one appearing under the controls would be a
+        # different card than the one the owner asked for.
+        assert row.sizeHint().height() <= 2 * scaled_px(INFO_CARD_INSET_PX) + 3 * scaled_px(40), (
+            f"the card hint grew to {row.sizeHint().height()} px - more rows than the mockup's three")
     finally:
         window.close()
 

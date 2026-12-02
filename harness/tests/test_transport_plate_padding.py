@@ -44,10 +44,6 @@ from src.ui import i18n  # noqa: E402
 from src.ui.layout_policy import PANE_GAP_PX, SIDE  # noqa: E402
 from src.ui.pages.proc_page import ProcPagePage, TRANSPORT_PLATE_PAD_PX  # noqa: E402
 
-#: Two live column widths, both wider than the plate's own minimum hint at every tested factor.
-WIDE_COLUMN_PX = 300
-NARROW_COLUMN_PX = 240
-
 
 @pytest.fixture()
 def process_state():
@@ -92,7 +88,13 @@ def _page(qapp, factor: float) -> ProcPagePage:
 
 @pytest.mark.parametrize("factor", (1.0, 1.5, 2.0))
 def test_the_plate_stops_a_scaled_pad_short_of_the_splitter(qapp, process_state, factor):
-    """The plate's right edge is separated from the strip by the scaled design pad, even on a narrow column."""
+    """The plate's right edge is separated from the strip by the scaled design pad, even on the narrowest column.
+
+    The driven widths are the product's OWN (2026-12-02): the column the policy gave at this factor and
+    `_column_floor_px()`, the narrowest column the splitter can produce. The retired pair was 300/240 at every factor -
+    a column the merged card cannot hold at 2.0 (its own minimum there is 270 px: the two 118/72 px buttons plus the
+    card's insets and one row gap), so the "narrow" case had stopped describing a state the product can reach.
+    """
     from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
     # The pad reuses the policy's own inter-pane gap instead of inventing a second design number.
@@ -100,16 +102,22 @@ def test_the_plate_stops_a_scaled_pad_short_of_the_splitter(qapp, process_state,
     page = _page(qapp, factor)
     pad = scaled_px(TRANSPORT_PLATE_PAD_PX)
     strip, plate = page.bottomMenuSubContainer, page.widget_13
+    floor = page._column_floor_px()
+    assert floor >= plate.minimumSizeHint().width(), (
+        f"the splitter's floor at {factor} is {floor} px but the merged card needs {plate.minimumSizeHint().width()} px "
+        "- the transport controls would be elided at the narrowest column the product can produce")
 
-    for column in (WIDE_COLUMN_PX, NARROW_COLUMN_PX):
+    for column in (page.policy_column, floor):
         page._apply_column_widths(column)
         _settle(qapp)
-        assert strip.width() == column, "the strip follows the live splitter column"
+        applied = strip.width()
+        assert applied == min(column, page.processContainer.width()), (
+            f"the strip does not follow the splitter column: asked {column}, applied {applied}")
         assert page.verticalLayout_21.contentsMargins().right() == 0, "the gap belongs to the plate, not the tab host"
         assert plate.pos().x() == 0, "the plate keeps the strip's left edge"
-        assert plate.width() == column - pad, "the plate is one scaled pad narrower than the strip"
-        assert strip.width() - (plate.pos().x() + plate.width()) == pad, "the splitter-side gap is real"
-        assert plate.width() <= strip.width(), "a narrow column must not leave an overflowing plate"
+        assert plate.width() == applied - pad, "the plate is one scaled pad narrower than the strip"
+        assert applied - (plate.pos().x() + plate.width()) == pad, "the splitter-side gap is real"
+        assert plate.width() <= applied, "a narrow column must not leave an overflowing plate"
         assert plate.width() >= plate.minimumSizeHint().width(), "the transport controls are elided"
 
     # No second background panel and no band under the controls: the strip still holds exactly its two original

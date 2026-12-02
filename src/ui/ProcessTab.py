@@ -4099,11 +4099,10 @@ class ProcessTab:
             # The curated once-a-second line rides the same tick and the numbers just read (see
             # `_append_status_line`): the pane answers "how fast, how long left" in one row a second.
             self._append_status_line()
-            self.page_handles.proc.progressBar.setRange(
-                0,
-                # only set the range to multiply the frame count if the method is interpolate
-                self.max_value
-            )
+            # The bar is NOT written here: it is the run card's bar and `_update_run_card` below is its only writer, so
+            # the two can never disagree (owner, 2026-12-02: one bar for one render). A direct write here would also
+            # survive the end of a job (`renderTextOutputList` does) and re-state a finished frame after the card has
+            # gone back to 0 - the exact stale bar this merge removes.
             self.syncRenderConsole()
             try:
                 options = getattr(self, "currentRenderOptions", None)
@@ -4112,7 +4111,6 @@ class ProcessTab:
                     self.refreshQueueRows()
             except Exception:
                 pass
-            self.page_handles.proc.progressBar.setValue(self.currentFrame)
 
         # The pane's run card takes the numbers `_sync_render_status` just wrote (`currentFrame`/`max_value`/`fps`/
         # `eta`/`status`), and is repainted only when one moved (see `_update_run_card`). It stands OUTSIDE the console
