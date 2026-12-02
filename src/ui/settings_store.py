@@ -224,8 +224,8 @@ class Settings:
             "language": DEFAULT_LANGUAGE,
             # The output path the USER chose (`src/ui/output_path.py` owns reading and writing it). Empty means
             # "nothing chosen": the General page then shows a path derived from the input file and the options, and a
-            # derived path is never written here. `output_folder_location` above stays as the DIRECTORY fallback an
-            # older `settings.txt` already carries, so an existing installation keeps its folder.
+            # derived path is never written here. `output_folder_location` above is the LAST EXPORT FOLDER
+            # (`output_path.record_export` writes it when a job ends; no control maintains it).
             "output_file_path": "",
             # The window's last NORMAL geometry (`src/ui/shell/window.py` reads it at build, the window's owner writes
             # it on close). Empty = never saved, i.e. the pre-2026-11-28 behaviour: the design size, placed by the
