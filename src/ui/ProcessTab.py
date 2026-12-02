@@ -483,6 +483,34 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
         legacy(image, gui_ms=gui_ms, index=index, seq=seq, media_time=moment, generation=generation)
 
 
+def _publication_pair(feed) -> tuple[object | None, int | None]:
+    """The ORIGINAL half a display publication carried, and its source frame index - `(None, None)` when it carried none.
+
+    One publication carries the result and the input frame it was composited from (`DISPLAY_FLAG_HAS_ORIGINAL`), read
+    together by the feed at accept time (`PreviewFeed.original` / `original_index`), so the two halves cannot name
+    different moments. A forced seek frame, a writer older than the flag and a render with no source frame that
+    iteration answer `None` - the caller then keeps the decoder/register path unchanged.
+    """
+    getter = getattr(feed, "original", None)
+    if not callable(getter):
+        return (None, None)
+    try:
+        picture = getter()
+    except Exception:
+        return (None, None)
+    if picture is None:
+        return (None, None)
+    index_of = getattr(feed, "original_index", None)
+    index = None
+    if callable(index_of):
+        try:
+            value = index_of()
+            index = None if value is None else int(value)
+        except Exception:
+            index = None
+    return (picture, index)
+
+
 def _pane_result_planes(page, pane, planes, strides, width, height, *, source: str | None = None,
                         index=None, pts=None, format="yuv420p10le", color_space=None,
                         color_range=None, gui_ms=None) -> None:
@@ -2471,7 +2499,20 @@ class ProcessTab:
                 seq = getattr(reader, "seq", None)
                 media_time = getattr(reader, "media_time", None)
             _pane_result(self, pane, media_time, image, source=FEED, seq=seq)
-            if media_time is not None:
+            # ONE publication, two halves (plan P4b): when the renderer sent the input frame it composited, this
+            # picture's source half comes from THAT picture - no register lookup, no second decode, no asking the
+            # source decoder for a moment the renderer has just handed over. The presentation rules (the pane's own
+            # moment, a GAP instead of a neighbour, nothing at all while the poster is up) are `present`'s, and a
+            # publication without an original (a forced seek frame, an old writer) falls through to today's path.
+            source_picture, source_index = _publication_pair(feed)
+            paired = False
+            if source_picture is not None:
+                try:
+                    paired = present.paint_publication_pair(self, pane, media_time, source_picture,
+                                                            index=source_index)
+                except Exception:
+                    paired = False
+            if media_time is not None and not paired:
                 # ASK on the RESULT's clock, from the result's own arrival: the 10 Hz tick samples the pane's moment
                 # between two results, so it asked for the PREVIOUS picture and the register never held the one on
                 # screen (`compare gap wanted=13.388`, with NO offer of 13.388 in the whole window - measured
@@ -2488,11 +2529,14 @@ class ProcessTab:
                 # 2026-11-25: an export at 21 % and a Play that replayed from 0.000 s).
                 self._preview_playhead = float(media_time)
             # The pair paints together: the source for this moment is already in the pool, so it is handed over in the
-            # same repaint instead of letting the source's own arrival repaint the picture a moment later - which is the
-            # "one drawn, then the other" the owner sees (2026-11-26).
-            paint_pair = getattr(self, "_source_paint_pair", None)
-            if callable(paint_pair):
-                paint_pair()
+            # same repaint instead of letting the source's own arrival repaint the picture a moment later - which is
+            # the "one drawn, then the other" the owner sees (2026-11-26). A publication that carried its own original
+            # has already painted both halves above; re-presenting the moment from the register there would replace
+            # the publication's picture with a second decode of the same moment (or blank it with a gap).
+            if not paired:
+                paint_pair = getattr(self, "_source_paint_pair", None)
+                if callable(paint_pair):
+                    paint_pair()
             # A picture with NO media time is a streaming frame, not this press's answer; opening this
             # block to it closed the wrong seek (test_display_wiring, 2026-12-01). Keep the original gate.
             if pressed_at is not None and pending and media_time is not None:
