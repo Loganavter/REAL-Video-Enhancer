@@ -54,6 +54,10 @@ from .preview.owner import owner_of
 from .preview.session import SEEK_WATCH_TIMEOUT_S as SESSION_SEEK_WATCH_TIMEOUT_S
 from .preview.source_register import ResultPicture, SourceRegister
 from .preview.frame import FrameRef
+# Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
+# engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
+from .preview.engine import Cleared, FrameArrived, JobFinished, JobStarted, PauseToggled, Press, TabChanged
+from .preview.shadow import MismatchView, ShadowEngine, source_of
 from .preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL, PreviewSink
 from .preview.use_cases import job, present, seek, supply, transport
 from .preview.state import PreviewBackendKind
@@ -460,10 +464,14 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
                          seq=(seq if seq is not None else index),
                          pts=moment, index=index, path_key=_frame_path_key(page, source))
         try:
-            sink().present(source, frame=frame,
-                           commit=lambda: commit(moment, image, generation))
+            admitted = sink().present(source, frame=frame,
+                                      commit=lambda: commit(moment, image, generation))
         except Exception:
-            pass
+            admitted = False
+        if admitted and getattr(page, "_shadow", None) is not None:
+            # The page's own verdict, recorded for the shadow only. `present`'s return was discarded before this wave;
+            # recording it writes no picture, no gate and no generation.
+            page._shadow_frame_admitted = True
         return
     setter = getattr(pane, "set_result", None)
     if callable(setter):
@@ -490,12 +498,14 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
         frame = FrameRef(source=source, serial=generation, seq=index,
                          pts=pts, index=index, path_key=_frame_path_key(page, source))
         try:
-            sink().present(source, frame=frame,
-                           commit=lambda: commit_planes(planes, strides, width, height, index=index, pts=pts,
-                                                        format=format, color_space=color_space,
-                                                        color_range=color_range, gui_ms=gui_ms))
+            admitted = sink().present(source, frame=frame,
+                                      commit=lambda: commit_planes(planes, strides, width, height, index=index,
+                                                                   pts=pts, format=format, color_space=color_space,
+                                                                   color_range=color_range, gui_ms=gui_ms))
         except Exception:
-            pass
+            admitted = False
+        if admitted and getattr(page, "_shadow", None) is not None:
+            page._shadow_frame_admitted = True
         return
     setter = getattr(pane, "set_frame_planes", None)
     if not callable(setter):
@@ -518,6 +528,28 @@ def _owner_of(tab):
     only on the class; `ProcessTab._owner` is the page-side name for the same read.
     """
     return owner_of(inputs_of(tab))
+
+
+#: "Fill this field from the sink after the page acted" for `_shadow_view`. An explicit `None` means the page did
+#: not report the field at all, which the shadow must skip (no speculation).
+_SHADOW_AUTO = object()
+
+
+def _shadow_frame(tab, source: str) -> None:
+    """Observe one frame at the page's exit, on a real page OR a hand-built harness tab.
+
+    Module-level for the same reason as `_pane_result`: frame slots are invoked unbound on `SimpleNamespace` tabs that
+    carry the page's FIELDS but not its methods. Such a tab has no shadow at all, so the pin is a no-op there; the
+    shipped page delegates to its own `_shadow_observe_frame`.
+    """
+    observer = getattr(tab, "_shadow_observe_frame", None)
+    if callable(observer):
+        observer(source)
+        return
+    try:
+        tab._shadow_frame_admitted = False
+    except Exception:
+        pass
 
 
 class ProcessTab:
@@ -658,6 +690,14 @@ class ProcessTab:
         #: The generation of the pane's current result: a new render/file/seek starts the next one, and both pictures
         #: must belong to it. The pane enforces the rule; the page is the one that knows when the world changed.
         self._result_generation = 0
+        #: The engine runs in SHADOW here (plan P3b): it has its own state and its own effects, and NOTHING it computes
+        #: is performed by this page. It is replaced by a fresh engine on every job start (see
+        #: `_hold_pane_at_the_start`), so one job's epoch cannot leak into the next one's log.
+        self._shadow = ShadowEngine()
+        #: Set by the ONE publication point (`_pane_result` / `_pane_result_planes`) when the sink committed a picture;
+        #: read and cleared by `_shadow_observe_frame` after the page's frame slot has decided. It is the page's own
+        #: verdict, not a second decision about the picture.
+        self._shadow_frame_admitted = False
         #: A paused pane may still be shown ONE frame - the one a strip press asked for. While this is set the request
         #: byte stays 1 and the next published frame paints even though the transport is holding.
         self._display_seek_pending = False
@@ -888,6 +928,50 @@ class ProcessTab:
             )
             self._sink = sink
         return sink
+
+    # -- the engine in shadow (plan P3b): OBSERVE, never perform ----------------------------------------
+
+    def _shadow_sink_source(self):
+        """The sink's current source AFTER the page acted. Fills a view only; no page decision reads this."""
+        sink = getattr(self, "_sink", None)
+        if sink is None or not callable(getattr(sink, "current_source", None)):
+            return None
+        try:
+            return sink.current_source()
+        except Exception:
+            return None
+
+    def _shadow_view(self, *, admitted=None, paused=None, minted=None, serial=None,
+                     source=_SHADOW_AUTO) -> MismatchView:
+        """The page's honest report for one event; `None` means the page did not report that field."""
+        if source is _SHADOW_AUTO:
+            source = self._shadow_sink_source()
+        if paused is None:
+            paused = bool(getattr(self, "_preview_paused", True))
+        if serial is None:
+            serial = int(getattr(self, "_result_generation", 0))
+        return MismatchView(admitted=admitted, source=source, paused=paused,
+                            serial=serial, minted=minted)
+
+    def _shadow_observe(self, event, view: MismatchView) -> None:
+        """Hand one event and the page's verdict to the shadow; its effects are discarded, never performed."""
+        shadow = getattr(self, "_shadow", None)
+        if shadow is None:
+            return
+        try:
+            shadow.observe(event, page=view)
+        except Exception:
+            pass                      # a diagnostic beside the page must never change the page
+
+    def _shadow_observe_frame(self, source: str) -> None:
+        """Observe ONE frame at each of the page's frame exits, including its refusals."""
+        if getattr(self, "_shadow", None) is None:
+            self._shadow_frame_admitted = False
+            return
+        admitted = bool(getattr(self, "_shadow_frame_admitted", False))
+        self._shadow_frame_admitted = False
+        view = self._shadow_view(admitted=admitted)
+        self._shadow_observe(FrameArrived(source=source_of(source), serial=int(view.serial or 0)), view)
 
     def _owner(self):
         """The page-side name for the ONE owner read: a typed snapshot, then the pure policy.
@@ -2319,12 +2403,15 @@ class ProcessTab:
         if image is None and feed is not None:
             image = feed.image()
         if image is None:
-            return
+            return                      # no picture arrived: no FrameArrived for the shadow either
+        self._shadow_frame_admitted = False
         sink = getattr(self, "_sink", None)
         if sink is not None:
             if not sink.accepts(FEED):
+                _shadow_frame(self, FEED)
                 return
         elif not _owner_of(self).may_paint:
+            _shadow_frame(self, FEED)
             return
         holding = bool(getattr(self, "_preview_paused", True))
         pending = bool(getattr(self, "_display_seek_pending", False))
@@ -2333,6 +2420,7 @@ class ProcessTab:
         # автоматическое воспроизведение. Просто сик на 0 секунде"), and a preview's tail is its painter anyway. What
         # may paint through this route while held is exactly the ONE frame a press asked for (`pending`).
         if holding and not pending:
+            _shadow_frame(self, FEED)
             return
         if pending and not self._picture_answers_seek():
             # A seek is pending and this is not its answer: paint NOTHING. A held pane waits for one picture, and
@@ -2353,6 +2441,7 @@ class ProcessTab:
                     ticket.note_stream(seq=getattr(reader_named, "seq", None),
                                        media_time=getattr(reader_named, "media_time", None),
                                        landed_gen=self._picture_seek_answer())
+            _shadow_frame(self, FEED)
             return
         pane = self.page_handles.proc.previewLabel
         if hasattr(pane, "set_frame"):
@@ -2431,6 +2520,7 @@ class ProcessTab:
                     stale = (landed_gen is not None and asked_gen is not None
                              and int(landed_gen) < int(asked_gen))
                     if stale:
+                        _shadow_frame(self, FEED)
                         return
                     ticket = getattr(self, "_press", None)
                     if ticket is not None and ticket.open:
@@ -2469,6 +2559,7 @@ class ProcessTab:
             self._display_loan_paid = True
             self._display_seek_pending = False
             self._update_display_wanted()
+        _shadow_frame(self, FEED)
 
     def _picture_seek_answer(self) -> int | None:
         """The seek generation the pane's current picture answers, or None when it is a streaming frame."""
@@ -2870,6 +2961,17 @@ class ProcessTab:
         # What the finished job leaves on the pane (queue restored, playback or output file). The logic - and the
         # success rule it re-derives - lives in `preview.use_cases.job`.
         job.on_job_finished(self)
+        self._shadow_observe(JobFinished(readable=self._shadow_job_readable()), self._shadow_view())
+
+    def _shadow_job_readable(self) -> bool:
+        """The finish's own fact, read the way the job use case reads it - no second file check drives the page."""
+        output = str(getattr(getattr(self, "currentRenderOptions", None), "outputPath", "") or "")
+        if not output:
+            return False
+        try:
+            return os.path.exists(output) and os.path.getsize(output) > 0
+        except OSError:
+            return False
 
     def _end_job_painters(self) -> None:
         """Stop whoever followed the finished job's file, then release the block the renderer published into.
@@ -2939,6 +3041,18 @@ class ProcessTab:
         self._display_loan_paid = False
         self._display_loan_asks = 0
         log("preview: the pane holds frame 0 after the start (paused); press Play to follow the render")
+        # Plan P3b: a job is a new epoch for the shadow too. A FRESH engine, so the previous job's serial and loan
+        # cannot colour this job's lines. The page keeps deciding; the engine only watches and speaks.
+        self._shadow = ShadowEngine()
+        self._shadow_seek_serial = int(getattr(self, "_result_generation", 0))
+        display = getattr(self, "_display", None)
+        process = getattr(self, "renderProcess", None)
+        self._shadow_observe(
+            JobStarted(preview=bool(getattr(self, "isPreview", False)),
+                       display_attached=display is not None and bool(getattr(display, "attached", False)),
+                       rendering=process is not None and process.poll() is None),
+            self._shadow_view(source=None),   # a start has not named a sink source yet: nothing to compare
+        )
         self._sync_preview_transport()
         if display_fed:
             # Nothing is asked when the block is absent, the process is gone or the clip length is unknown - the
@@ -3167,6 +3281,7 @@ class ProcessTab:
     def _on_preview_pause_toggled(self, paused: bool) -> None:
         """The user held or released the picture. Logic: `transport.on_preview_pause_toggled`."""
         transport.on_preview_pause_toggled(self, paused)
+        self._shadow_observe(PauseToggled(paused=bool(paused)), self._shadow_view())
 
     def _sync_preview_transport(self) -> None:
         """Paint the transport toggle's state and whether it can do anything. Logic: `transport`."""
@@ -3693,6 +3808,9 @@ class ProcessTab:
             self._enter_queue_pane()
         elif leaving:
             self._leave_queue_pane()
+        # The page's ownership AFTER the switch is the fact the shadow compares; it never asks the pane to change.
+        self._shadow_observe(TabChanged(queue_shows_item=bool(getattr(self, "_queue_pane_owns", entering))),
+                             self._shadow_view())
 
     def _pause_pane_transport(self) -> None:
         """Pause whoever paints: the tail, the finished-file playback and the queue decoder, in one place."""
@@ -4007,14 +4125,17 @@ class ProcessTab:
         The raw ownership flag is the right read HERE and only here: this is a FRAME gate (does the picture that just
         arrived still have a painter), while every decision about the pane reads the owner's `QUEUE_FILE` kind.
         """
+        self._shadow_frame_admitted = False
         sink = getattr(self, "_sink", None)
         if sink is not None:
             if not sink.accepts(QUEUE_SOURCE):
+                _shadow_frame(self, QUEUE_SOURCE)
                 return
         elif not self._queue_owns_pane():
+            _shadow_frame(self, QUEUE_SOURCE)
             return
         if frame is None:
-            return
+            return                      # no picture arrived: no FrameArrived for the shadow either
         from PySide6.QtGui import QImage
 
         path_started = time.perf_counter()
@@ -4050,6 +4171,7 @@ class ProcessTab:
         # `_push_preview_state`, so there is no queue-specific `set_progress` left to overwrite the preview's
         # `_progress` on the pane the next owner paints.
         self._push_preview_state()
+        _shadow_frame(self, QUEUE_SOURCE)
 
     def _remember_queue_position(self) -> None:
         path = getattr(self, "_queue_pane_path", None)
@@ -4134,6 +4256,7 @@ class ProcessTab:
         """
         pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
         if pane is None:
+            self._shadow_observe(Cleared(), self._shadow_view())
             return
         try:
             # The pane's PUBLIC clear, first: `set_result(None)` empties the picture, drops the pair AND refuses a
@@ -4161,6 +4284,7 @@ class ProcessTab:
                 pane.set_progress(rendered=0, total=0, playhead=0.0, duration=0.0)
         except Exception:
             pass
+        self._shadow_observe(Cleared(), self._shadow_view())
 
     def _preview_session(self):
         """The pane's press session: the controller's one, or a page-local one for a tab wired by hand.
@@ -4326,9 +4450,20 @@ class ProcessTab:
 
         Returns the ROUTE's answer (audit §6.4): True when a route took the press, False on every refusal path. The
         page is the host the adapter calls, so this value is what `PreviewSession.seek_to` and the controller read - a
-        refused press must not look accepted.
+        refused press must not look accepted. The shadow sees the same answer after the route ran; it never mints.
         """
-        return bool(seek.on_preview_seek(self, fraction))
+        before = int(getattr(self, "_result_generation", 0))
+        served = bool(seek.on_preview_seek(self, fraction))
+        after = int(getattr(self, "_result_generation", before))
+        # A local mirror of the page's mint, incremented only when the page actually minted. It is an input to the
+        # shadow's event, never a second writer of the generation (CODE_PATTERNS §2).
+        mirrored = int(getattr(self, "_shadow_seek_serial", before))
+        if after > mirrored:
+            mirrored = after
+        self._shadow_seek_serial = mirrored
+        self._shadow_observe(Press(serial=mirrored, served=served),
+                             self._shadow_view(minted=after != before))
+        return served
 
     def _request_display_seek(self, fraction: float, *, hold: bool) -> bool:
         """Ask the running render for one frame at `fraction`; True when the request went out. Logic: `seek`.
@@ -4807,6 +4942,7 @@ class ProcessTab:
         # tail frame look like a finished file once the tail stopped, so the hand-over could admit the previous
         # painter's picture. The signal connection supplies the name; the fallback is only for harness doubles.
         source = source or (TAIL if getattr(self, "_live_tail", None) is not None else FILE)
+        self._shadow_frame_admitted = False
         stats = getattr(self, "_pane_frame_stats", None)
         if stats is None:
             stats = self._pane_frame_stats = {"got": 0, "may": 0, "kind": 0, "painted": 0, "at": time.monotonic()}
@@ -4818,17 +4954,20 @@ class ProcessTab:
             if not sink.accepts(source):
                 stats["kind"] += 1
                 self._pane_frame_report(stats)
+                _shadow_frame(self, source)
                 return
         else:
             if owner.may_paint:
                 stats["may"] += 1
                 self._pane_frame_report(stats)
+                _shadow_frame(self, source)
                 return
             if owner.kind in (PreviewBackendKind.NONE, PreviewBackendKind.QUEUE_FILE):
                 stats["kind"] += 1
                 self._pane_frame_report(stats)
                 # `QUEUE_FILE`: the queue item's own decoder is the pane's one painter while its tab is current; a render
                 # frame arriving here is the second painter the owner's kind exists to rule out.
+                _shadow_frame(self, source)
                 return
         path_started = time.perf_counter()
         # The file's own clock, once: the writer's `make_zero` muxes a content-zero frame at the encoder's B-frame
@@ -4900,6 +5039,7 @@ class ProcessTab:
             pane.setPixmap(self.getRoundedPixmap(pixmap, corner_radius=10))
         # The frame names the playhead; the readout and the scrubber follow the picture, not a timer.
         self._push_preview_state()
+        _shadow_frame(self, source)
 
     def onRenderCompletion(self):
         # `eta`/`fps` are NOT zeroed here any more (owner, 2026-12-02: a finished job must leave its LAST numbers on the

@@ -1,0 +1,202 @@
+"""The previewer's engine, run in SHADOW beside the page's own decision (plan P3b).
+
+Why this module exists. `engine.step(state, event)` is now a pure answer to "given this happened, what may the pane
+show now?" - but a pure answer is only useful if somebody asks it at the moments the page decides. This module is that
+somebody, with one rule: **it watches and speaks, it never acts**. The page keeps painting, minting, holding and
+switching exactly as it did before this wave; the engine computes what IT would have done and writes one line to
+`preview-log.txt` where the two disagree. Phase 3d adopts the engine only after a real session shows no unexplained
+line here.
+
+There is no Qt, no page and no clock of the pane's in here: `observe` takes one frozen event and one frozen
+`MismatchView` - the facts the page actually realised, filled AFTER it acted - and returns the engine's effects to its
+caller. It never calls them. An effect that would have changed behaviour is a fact for the log, not a write to a
+widget, a sink, a generation or a transport. That is what makes this safe to run in a live session beside the page.
+
+The comparisons are deliberately only the ones the plan names; nothing speculative is logged:
+
+* `FrameArrived` - the engine admitted (a NEW state object, i.e. `has_picture`/`moment` moved) or refused (the SAME
+  state object) vs the page's `admitted` (did the sink commit this picture?). `why` names the gate that decided:
+  `serial` (epoch), `source` (producer), `paused` (held with no ask), or `loan` (the one frame a held pane asked for).
+* `Press` - `SetSerial` in the effects vs the page's `minted` (did the generation move?).
+* `PauseToggled` - the engine's hold vs the page's hold.
+* `TabChanged` - the engine's source vs the page's sink source name, mapped onto `Source`.
+* `JobStarted` / `JobFinished` / `Cleared` - the engine's source and hold vs the page's, but only for the fields the
+  page actually names; `None` means "not reported" and is silently skipped.
+
+Every disagreement is ONE line through the injected logger with the keys `event`, `engine`, `page`, `why` (the default
+writes `telemetry.event("engine mismatch", ...)`, which lands in `preview-log.txt`). A `(event, engine, page, why)`
+seen in the last five seconds is not written again: one mismatch per frame is one fact, not sixty identical lines.
+The clock is injectable so a test can cross that window without sleeping.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Callable
+
+from ..video import telemetry
+from .engine import (
+    Cleared,
+    Effect,
+    EngineState,
+    FrameArrived,
+    JobFinished,
+    JobStarted,
+    PauseToggled,
+    Press,
+    SetSerial,
+    Source,
+    TabChanged,
+    step,
+)
+
+__all__ = ["DEDUPE_WINDOW_S", "MismatchView", "ShadowEngine", "source_of"]
+
+#: One fact per five seconds, not one per frame at 24-60 fps.
+DEDUPE_WINDOW_S = 5.0
+
+#: The sink's source names (and `None`) as the engine's `Source`. POSTER is the sink's own fallback, not a producer
+#: the owner table names, so it reads as NONE here: the engine has no state in which the poster may paint.
+_SOURCE_NAMES = {name.value: name for name in Source}
+
+
+def source_of(name: str | Source | None) -> Source:
+    """Map a page/sink source name onto `Source`; anything unnamed or unknown is NONE, never a guess."""
+    if isinstance(name, Source):
+        return name
+    return _SOURCE_NAMES.get(str(name or ""), Source.NONE)
+
+
+@dataclass(frozen=True)
+class MismatchView:
+    """What the PAGE did for this event, filled by the page AFTER it decided.
+
+    Every field is `None` when the page has no honest answer: `None` is "not reported", not "False" and not a value to
+    guess. The shadow compares only the fields a rule names and skips the rest.
+    """
+
+    #: Frame events: did the sink commit this picture (`present()` returned True)?
+    admitted: bool | None = None
+    #: The sink's current source after the event (its `current_source()`, never read for a page decision).
+    source: str | None = None
+    #: The page's transport hold after the event (`_preview_paused`).
+    paused: bool | None = None
+    #: The page's result generation after the event (`_result_generation`).
+    serial: int | None = None
+    #: Press events: did the page bump its generation for this press?
+    minted: bool | None = None
+
+
+def _default_logger(fields: dict) -> None:
+    """The shipped seam: one `engine mismatch` line at level 1 or above, into the pane's own file."""
+    if telemetry.level() >= 1:
+        telemetry.event("engine mismatch", **fields)
+
+
+def _yes_no(value: bool) -> str:
+    return "yes" if value else "no"
+
+
+class ShadowEngine:
+    """`engine.step` beside the page, with a frozen state of its own and no way to touch the page.
+
+    `log_mismatch` is called with one dict per disagreement (`event`, `engine`, `page`, `why`). `clock` is injectable
+    for the five-second dedupe; with no clock the monotonic one is used.
+    """
+
+    def __init__(self, log_mismatch: Callable[[dict], None] | None = None, *,
+                 clock: Callable[[], float] | None = None) -> None:
+        self._state = EngineState()
+        self._log = log_mismatch or _default_logger
+        self._clock = clock or time.monotonic
+        self._seen: dict[tuple[str, str, str, str], float] = {}
+
+    @property
+    def state(self) -> EngineState:
+        """The engine's own next state; the page never reads it to decide anything."""
+        return self._state
+
+    def observe(self, event, *, page: MismatchView) -> tuple[Effect, ...]:
+        """Advance the engine by one event and report any disagreement with `page`. Return the effects, unperformed."""
+        before = self._state
+        new, effects = step(before, event)
+        self._state = new
+        self._compare(event, before, new, effects, page)
+        return effects
+
+    # -- the seven comparisons ------------------------------------------------------------------------
+
+    def _compare(self, event, before: EngineState, new: EngineState,
+                 effects: tuple[Effect, ...], page: MismatchView) -> None:
+        if isinstance(event, FrameArrived):
+            if page.admitted is None:
+                return
+            engine = "admit" if new is not before else "refuse"
+            observed = "admit" if page.admitted else "refuse"
+            if engine != observed:
+                self._mismatch("frame", engine, observed, self._frame_why(before, event))
+            return
+        if isinstance(event, Press):
+            if page.minted is None:
+                return
+            minted = any(isinstance(effect, SetSerial) for effect in effects)
+            if minted != bool(page.minted):
+                self._mismatch("press", _yes_no(minted), _yes_no(page.minted), "route")
+            return
+        if isinstance(event, PauseToggled):
+            if page.paused is None:
+                return
+            engine = _yes_no(new.paused)
+            observed = _yes_no(page.paused)
+            if engine != observed:
+                self._mismatch("pause", engine, observed, "hold")
+            return
+        if isinstance(event, TabChanged):
+            if page.source is None:
+                return
+            engine = new.source.value
+            observed = source_of(page.source).value
+            if engine != observed:
+                self._mismatch("tab", engine, observed, "owner")
+            return
+        if isinstance(event, (JobStarted, JobFinished, Cleared)):
+            # Only the fields the page named: a start with no sink source yet, or a clear whose hold was not pushed,
+            # is "nothing to compare" and must stay silent.
+            if page.source is not None:
+                engine, observed = new.source.value, source_of(page.source).value
+                if engine != observed:
+                    self._mismatch(_JOB_EVENT[type(event)], engine, observed, "source")
+            if page.paused is not None and new.paused != bool(page.paused):
+                self._mismatch(_JOB_EVENT[type(event)], _yes_no(new.paused), _yes_no(page.paused), "paused")
+
+    @staticmethod
+    def _frame_why(state: EngineState, event: FrameArrived) -> str:
+        """The gate that decided the engine's verdict on one frame (one of the plan's four reasons)."""
+        if event.serial != state.serial:
+            return "serial"
+        if event.source != state.source:
+            return "source"
+        if state.paused:
+            # A held pane admits only the one frame it asked for; without that ask it is simply held.
+            return "loan" if state.loan_pending else "paused"
+        # A playing pane admits on the passport: the epoch matched the painter that produced the picture.
+        return "serial"
+
+    # -- one line per fact ----------------------------------------------------------------------------
+
+    def _mismatch(self, event: str, engine: str, page: str, why: str) -> None:
+        key = (event, engine, page, why)
+        now = self._clock()
+        last = self._seen.get(key)
+        if last is not None and now - last < DEDUPE_WINDOW_S:
+            return
+        self._seen[key] = now
+        self._log({"event": event, "engine": engine, "page": page, "why": why})
+
+
+_JOB_EVENT = {
+    JobStarted: "start",
+    JobFinished: "finish",
+    Cleared: "clear",
+}
