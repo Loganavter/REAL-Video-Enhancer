@@ -53,6 +53,7 @@ from .preview.inputs import inputs_of
 from .preview.owner import owner_of
 from .preview.session import SEEK_WATCH_TIMEOUT_S as SESSION_SEEK_WATCH_TIMEOUT_S
 from .preview.source_register import ResultPicture, SourceRegister
+from .preview.frame import FrameRef
 from .preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL, PreviewSink
 from .preview.use_cases import job, present, seek, supply, transport
 from .preview.state import PreviewBackendKind
@@ -409,6 +410,29 @@ def _queue_field_is_empty(page) -> bool:
     return not rendering
 
 
+def _frame_path_key(page, source: str) -> str | None:
+    """The file-backed picture's identity: a realpath, never the raw path a producer happened to open.
+
+    Only the queue item and the finished file carry a file with the frame. The queue decoder's own path wins over
+    the selection's (a decoder can still deliver a frame for the item it opened after the selection moved); the
+    finished file's playback path wins over the render options' (the hand-back knows which file it re-opened).
+    """
+    if source not in (FILE, QUEUE_SOURCE):
+        return None
+    if source == QUEUE_SOURCE:
+        raw = (getattr(page, "_queue_pane_decoder_path", None)
+               or getattr(page, "_queue_pane_path", None))
+    else:
+        raw = (getattr(page, "_preview_playback_path", None)
+               or getattr(getattr(page, "currentRenderOptions", None), "outputPath", None))
+    if not raw:
+        return None
+    try:
+        return os.path.realpath(str(raw))
+    except Exception:
+        return None
+
+
 def _pane_result(page, pane, moment, image, *, source: str | None = None, index: int | None = None,
                  seq: int | None = None, gui_ms: float | None = None) -> None:
     """Hand one RESULT picture to the pane, stamped with the page's generation.
@@ -429,9 +453,14 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
     commit = getattr(page, "_commit_result", None)
     if sink is not None and source is not None and callable(commit):
         # ONE presenter: the sink asks the policy (the owner table) who may paint, refuses a non-active source,
-        # holds the last picture and supplies the poster fallback. The pane call is the commit below.
+        # holds the last picture and supplies the poster fallback. The pane call is the commit below. The picture
+        # now carries its own passport: the page's epoch, the producer's publication id and content time, and - for
+        # the file-backed sources - the realpath of the file it belongs to.
+        frame = FrameRef(source=source, serial=generation,
+                         seq=(seq if seq is not None else index),
+                         pts=moment, index=index, path_key=_frame_path_key(page, source))
         try:
-            sink().present(source, moment=moment, generation=generation,
+            sink().present(source, frame=frame,
                            commit=lambda: commit(moment, image, generation))
         except Exception:
             pass
@@ -457,8 +486,11 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
     sink = getattr(page, "_preview_sink", None) if callable(getattr(page, "_preview_sink", None)) else None
     commit_planes = getattr(page, "_commit_result_planes", None)
     if sink is not None and source is not None and callable(commit_planes):
+        # The decoder names its pictures by index; that is both the frame index and its publication id here.
+        frame = FrameRef(source=source, serial=generation, seq=index,
+                         pts=pts, index=index, path_key=_frame_path_key(page, source))
         try:
-            sink().present(source, moment=pts, generation=generation,
+            sink().present(source, frame=frame,
                            commit=lambda: commit_planes(planes, strides, width, height, index=index, pts=pts,
                                                         format=format, color_space=color_space,
                                                         color_range=color_range, gui_ms=gui_ms))
@@ -847,6 +879,9 @@ class ProcessTab:
         if sink is None:
             sink = PreviewSink(
                 active_source=self._active_picture_source,
+                # The sink compares each picture's passport against the page's epoch through this callable:
+                # it never imports the page, and there is no second generation counter to keep in step.
+                current_serial=lambda: int(getattr(self, "_result_generation", 0)),
                 commit=self._commit_result,
                 poster_commit=lambda image, generation: self._commit_result(0.0, image, generation),
                 poster_provider=self._decode_poster_frame,

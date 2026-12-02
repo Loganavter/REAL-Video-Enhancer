@@ -14,6 +14,7 @@ Offscreen: the poster provider is a stub, so no ffmpeg and no window.
 
 from __future__ import annotations
 
+import os
 import sys
 import types
 
@@ -30,7 +31,8 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtGui import QImage  # noqa: E402
 
-from src.ui.preview.sink import FEED, POSTER, QUEUE, TAIL, PreviewSink  # noqa: E402
+from src.ui.preview.frame import FrameRef  # noqa: E402
+from src.ui.preview.sink import FEED, FILE, POSTER, QUEUE, TAIL, PreviewSink  # noqa: E402
 
 
 def _image(colour: str = "#a03060") -> QImage:
@@ -39,7 +41,8 @@ def _image(colour: str = "#a03060") -> QImage:
     return image
 
 
-def _sink(active, *, poster=None):
+def _sink(active, *, poster=None, serial=None):
+    """A sink over the policy list; ``serial`` is the mutable [page epoch] the frame passport is checked against."""
     painted: list[tuple] = []
     posters: list[int] = []
 
@@ -48,6 +51,7 @@ def _sink(active, *, poster=None):
 
     sink = PreviewSink(
         active_source=lambda: active[0],
+        current_serial=(lambda: serial[0]) if serial is not None else None,
         commit=commit,
         poster_commit=lambda image, generation: posters.append(int(generation)),
         poster_provider=poster,
@@ -61,8 +65,10 @@ def test_a_source_the_policy_did_not_name_is_refused():
     sink, painted, _ = _sink(active)
     calls: list[str] = []
 
-    assert sink.present(FEED, moment=1.0, commit=lambda: calls.append("feed")) is True
-    assert sink.present(TAIL, moment=2.0, commit=lambda: calls.append("tail")) is False
+    assert sink.present(FEED, frame=FrameRef(FEED, 0, pts=1.0),
+                        commit=lambda: calls.append("feed")) is True
+    assert sink.present(TAIL, frame=FrameRef(TAIL, 0, pts=2.0),
+                        commit=lambda: calls.append("tail")) is False
     assert calls == ["feed"], f"a non-active source painted: {calls}"
     assert sink.dropped(TAIL) == 1
     assert sink.current_source() == FEED
@@ -72,7 +78,8 @@ def test_nobody_may_present_while_the_policy_names_none():
     active = [None]
     sink, _, _ = _sink(active)
     calls: list[str] = []
-    assert sink.present(QUEUE, moment=0.0, commit=lambda: calls.append("queue")) is False
+    assert sink.present(QUEUE, frame=FrameRef(QUEUE, 0, pts=0.0),
+                        commit=lambda: calls.append("queue")) is False
     assert calls == []
     assert sink.current_source() is None
 
@@ -80,7 +87,7 @@ def test_nobody_may_present_while_the_policy_names_none():
 def test_an_explicit_clear_is_the_only_emptying():
     active = [FEED]
     sink, _, _ = _sink(active)
-    sink.present(FEED, moment=1.0, commit=lambda: None)
+    sink.present(FEED, frame=FrameRef(FEED, 0, pts=1.0), commit=lambda: None)
     sink.clear()
     assert sink.current_source() is None
 
@@ -145,8 +152,8 @@ def test_the_sink_logs_a_refusal_once_per_source_and_the_poster_states():
     telemetry.set_writer(lambda line, which: lines.append(line))
     try:
         sink, _, _ = _sink([FEED])
-        sink.present(TAIL, moment=1.0, commit=lambda: None)
-        sink.present(TAIL, moment=2.0, commit=lambda: None)
+        sink.present(TAIL, frame=FrameRef(TAIL, 0, pts=1.0), commit=lambda: None)
+        sink.present(TAIL, frame=FrameRef(TAIL, 0, pts=2.0), commit=lambda: None)
         sinks = [line for line in lines if "sink drop" in line]
         assert len(sinks) == 1, f"a refusal was logged per frame: {sinks}"
         assert "source=tail" in sinks[0] and "active=feed" in sinks[0]
@@ -178,7 +185,7 @@ def test_a_painted_source_stops_the_poster():
         poster_commit=lambda image, generation: None,
         poster_provider=lambda path: asked.append(path) or _image(),
     )
-    sink.present(FEED, moment=0.5, commit=lambda: None)
+    sink.present(FEED, frame=FrameRef(FEED, 0, pts=0.5), commit=lambda: None)
     sink.ensure_poster("/in/clip.mkv")
     assert asked == [], "the poster was decoded although a source had painted"
 
@@ -225,4 +232,109 @@ def test_a_failed_poster_is_attempted_once_per_path():
         assert sink.current_source() is None
     finally:
         telemetry.set_writer(None)
+
+
+# --- the frame's passport: acceptance is decided by the number the picture brings ---------------------
+
+
+def test_a_stale_serial_is_refused_without_touching_the_held_picture():
+    """Red-before: reverting the serial gate (accept everything) makes the second commit happen here."""
+    serial = [1]
+    sink, painted, _ = _sink([FEED], serial=serial)
+
+    assert sink.present(FEED, frame=FrameRef(FEED, 1, pts=1.0)) is True
+    assert sink.present(FEED, frame=FrameRef(FEED, 0, pts=2.0)) is False
+    assert painted == [("commit", 1.0, 1)], f"a stale frame committed or changed the held picture: {painted}"
+    assert sink.current_source() == FEED
+    assert sink.dropped(FEED) == 1
+
+
+def test_the_current_serial_commits_with_the_frames_moment_and_generation():
+    """The passport's pts is the pane's moment and its serial is the pane's generation, as before."""
+    serial = [3]
+    sink, painted, _ = _sink([FEED], serial=serial)
+    frame = FrameRef(FEED, 3, seq=7, pts=2.5, index=11, path_key="/in/clip.mkv")
+
+    assert sink.present(FEED, frame=frame) is True
+    assert painted == [("commit", 2.5, 3)], painted
+    assert sink.current_source() == FEED
+    assert sink.dropped(FEED) == 0
+
+
+def test_a_clear_keeps_a_pre_clear_serial_from_repainting():
+    """After the explicit empty, a picture minted in the old epoch cannot put itself back on the pane."""
+    serial = [4]
+    sink, painted, _ = _sink([FEED], serial=serial)
+    assert sink.present(FEED, frame=FrameRef(FEED, 4, pts=1.0)) is True
+
+    sink.clear()
+    assert sink.current_source() is None
+    serial[0] = 5                                # the next job/seek minted a new epoch
+    assert sink.present(FEED, frame=FrameRef(FEED, 4, pts=1.0)) is False
+    assert painted == [("commit", 1.0, 4)], "a pre-clear frame repainted"
+    assert sink.current_source() is None, "a refused frame became the current source"
+
+    # A clear is not a permanent ban: a frame minted in the NEW epoch paints again.
+    assert sink.present(FEED, frame=FrameRef(FEED, 5, pts=2.0)) is True
+    assert painted == [("commit", 1.0, 4), ("commit", 2.0, 5)]
+
+
+def test_a_serial_refusal_is_logged_once_per_change():
+    """One `source decision why=serial` line per (frame serial, pane serial), never 24 lines a second."""
+    from src.ui.video import telemetry
+
+    lines: list[str] = []
+    telemetry.set_writer(lambda line, which: lines.append(line))
+    try:
+        serial = [7]
+        sink, _, _ = _sink([FEED], serial=serial)
+        for _ in range(4):
+            assert sink.present(FEED, frame=FrameRef(FEED, 6, pts=0.0), commit=lambda: None) is False
+        decisions = [line for line in lines if "source decision" in line]
+        assert len(decisions) == 1, f"a serial refusal was logged per frame: {decisions}"
+        assert ("why=serial" in decisions[0] and "serial=6" in decisions[0]
+                and "pane_serial=7" in decisions[0]), decisions
+
+        serial[0] = 8                            # a changed pane epoch is a new decision
+        sink.present(FEED, frame=FrameRef(FEED, 6, pts=0.0), commit=lambda: None)
+        decisions = [line for line in lines if "source decision" in line]
+        assert len(decisions) == 2, decisions
+    finally:
+        telemetry.set_writer(None)
+
+
+def test_the_two_result_helpers_mint_the_picture_passport():
+    """The only two `present` call sites build the passport from what the route already knows."""
+    from src.ui.ProcessTab import _pane_result, _pane_result_planes
+
+    seen: list[tuple] = []
+
+    class _Sink:
+        def present(self, source, *, frame, commit):
+            seen.append((source, frame))
+            commit()
+
+    page = types.SimpleNamespace(
+        _result_generation=4,
+        _preview_sink=lambda: _Sink(),
+        _commit_result=lambda moment, image, generation: seen.append(("commit", moment, generation)),
+        _commit_result_planes=lambda *args, **kwargs: seen.append(("planes",)),
+        _queue_pane_owns=False, _queue_pane_decoder=None, _queue_pane_path=None,
+        renderProcess=None,
+        _preview_playback_path="/out/clip.mkv",
+        currentRenderOptions=types.SimpleNamespace(outputPath="/out/clip.mkv"),
+    )
+    _pane_result(page, object(), 1.5, "image", source=FILE, index=9, seq=8)
+    source, ref = seen[0]
+    assert (source, ref.source, ref.serial, ref.seq, ref.pts, ref.index) == (FILE, FILE, 4, 8, 1.5, 9)
+    assert ref.path_key == os.path.realpath("/out/clip.mkv"), "the passport carries a raw path"
+    assert seen[1] == ("commit", 1.5, 4)
+
+    page._queue_pane_decoder_path = "/items/dir/../clip.mkv"
+    page._queue_pane_path = "/items/clip.mkv"
+    _pane_result_planes(page, object(), None, None, 4, 4, source=QUEUE, index=3, pts=2.0)
+    source, ref = seen[2]
+    assert (source, ref.source, ref.serial, ref.seq, ref.pts, ref.index) == (QUEUE, QUEUE, 4, 3, 2.0, 3)
+    assert ref.path_key == os.path.realpath("/items/dir/../clip.mkv")
+    assert seen[3] == ("planes",)
 
