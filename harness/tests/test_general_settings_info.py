@@ -139,7 +139,9 @@ def test_set_video_info_fills_every_block_and_none_empties_the_pane(language, qa
     assert page.infoFrameLine.text() == "frame 0 / 986"
     assert (page.infoProgress.minimum(), page.infoProgress.maximum()) == (0, 986)
     assert page.infoProgress.value() == 0
-    assert "fps" in page.infoFps.text()
+    # The label and the number are separate now: the word is the plate's left half, the value its right.
+    assert page.infoFpsLabel.text() == "fps"
+    assert page.infoFps.text() == "\u2014"
     assert "elapsed" in page.infoElapsed.text()
 
     page.set_video_info(None)
@@ -272,7 +274,8 @@ def test_the_tick_feeds_the_run_card_and_idle_returns_it_to_the_placeholder(lang
     assert page.infoRemainingLine.text() == "9% · 0:00:23 left"
     assert (page.infoProgress.minimum(), page.infoProgress.maximum()) == (0, 493)
     assert page.infoProgress.value() == 44
-    assert page.infoFps.text() == "19 fps"
+    assert page.infoFps.text() == "19"
+    assert page.infoFpsLabel.text() == "fps", "the label stays in the plate, the number alone moves"
     assert page.infoStatus.text() == "Rendering"
     assert page.infoElapsed.text() == "0:00:08 elapsed"
 
@@ -294,6 +297,6 @@ def test_the_tick_feeds_the_run_card_and_idle_returns_it_to_the_placeholder(lang
     assert page.infoFrameLine.text() == "frame 0 / 986"
     assert page.infoRemainingLine.text() == "0% · \u2014 left"
     assert page.infoProgress.value() == 0
-    assert page.infoFps.text() == "\u2014 fps"
+    assert page.infoFps.text() == "\u2014"
     assert page.infoStatus.text() == "Idle"
     assert page.infoElapsed.text() == "0:00:00 elapsed"

@@ -187,7 +187,26 @@ def crop_region(box, source_width: int, source_height: int) -> tuple[int, int, i
     return x, y, width, height
 
 
-def queue_menu_entries(queue):
+def queue_job_status(queue):
+    """The status of the row the menu acts on (the first selected one), or ``None``.
+
+    Properties, Pause and Cancel all describe ONE row, and the first selected row is the one the page already names in
+    its Properties header ("3 rows selected - showing row 1"), so the menu reads the same row rather than inventing a
+    second rule.
+    """
+    selected = queue.selectedRows()
+    if not selected:
+        return None
+    rows = queue.getQueue()
+    # The list widget's rows and the queue mirror each other 1:1 (the model writes both), so the widget's row index is
+    # the queue's index - no second mapping to disagree with.
+    index = int(selected[0])
+    if not 0 <= index < len(rows):
+        return None
+    return getattr(getattr(rows[index], "state", None), "status", "pending")
+
+
+def queue_menu_entries(queue, render_state: str = "idle"):
     """The rows of the queue's right-click menu, built from the current queue state.
 
     Module level (not a closure inside `installQueueMenu`) so the menu the app shows is the menu the harness pins:
@@ -202,10 +221,20 @@ def queue_menu_entries(queue):
 
     locked = queue.is_locked()
     has_selection = bool(queue.selectedRows())
+    # What the selected row IS decides which of the two transport rows apply (owner, 2026-12-02: pause and cancel for
+    # every row that is not done). A done/failed row is history: it can be inspected and removed, never paused or
+    # cancelled, and a pending row can only be cancelled (there is no render to pause yet).
+    status = queue_job_status(queue)
+    pausable = has_selection and status == "rendering"
+    cancellable = has_selection and status in ("pending", "rendering")
+    pause_label = "Resume" if render_state == "paused" else "Pause"
     # A locked queue is being consumed by the running render: the actions are shown DISABLED rather than the
     # whole list being disabled, so the user can still scroll it while the render runs.
     return (
         ContextMenuAction("queue.properties", "Properties…", enabled=has_selection),
+        ContextMenuSeparator(),
+        ContextMenuAction("queue.pause", pause_label, enabled=pausable and not locked),
+        ContextMenuAction("queue.cancel", "Cancel", enabled=cancellable and not locked, danger=True),
         ContextMenuSeparator(),
         ContextMenuAction(
             "queue.remove", "Remove from queue",
@@ -1002,6 +1031,20 @@ class ProcessTab:
                 queue.clear()
             elif action_id == "queue.properties":
                 self.openQueueProperties()
+            elif action_id == "queue.pause":
+                # The SAME pause the transport's play button performs, not a second mechanism: one state machine
+                # (`_render_state`) serves both, so the glyph, the status line and the shmbuf cannot disagree.
+                if getattr(self, "_render_state", "idle") == "paused":
+                    self.resumeRender()
+                else:
+                    self.pauseRender()
+            elif action_id == "queue.cancel":
+                if queue_job_status(self.parent.renderQueue) == "rendering":
+                    # A running job is cancelled where it runs: the kill the transport's cross does.
+                    self.killRenderProcess()
+                else:
+                    # A pending row that is gone never runs - that IS its cancellation, and it keeps the history clean.
+                    self.parent.renderQueue.removeSelected()
             # A menu action mutates the model directly (the tab's list is refreshed by the model itself), so this is
             # the GUI-thread point where the pane's compact card catches up at once instead of on the next tick.
             self.refreshQueueRows()
@@ -1015,7 +1058,8 @@ class ProcessTab:
             # opaque black, existing QRhiWidgets slow down" (blinktable docs/dev/investigations/
             # inv-2026-10-06-ql-rhi-menu-first.md, Root cause RESOLVED). The toolkit's default surface is the in-window
             # one, which is what every other menu in that app uses; the popup mode is opt-in and we opted in by accident.
-            menu = ContextMenu(widget, entries=queue_menu_entries(self.parent.renderQueue),
+            menu = ContextMenu(widget, entries=queue_menu_entries(self.parent.renderQueue,
+                                                                  getattr(self, "_render_state", "idle")),
                                on_triggered=on_action)
             # `on_triggered` is constructor state (the toolkit keeps it as `_on_triggered`), so it is passed here and
             # not assigned afterwards - an attribute set after construction would never fire.

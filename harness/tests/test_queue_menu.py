@@ -1,0 +1,110 @@
+"""The queue's right-click menu: Pause and Cancel for every row that is not done (owner, 2026-12-02).
+
+"добавить паузу и отмену для любого элемента из очереди кроме уже выполненого" - so the two rows follow the SELECTED
+row's status, not the render lock alone: a finished row is history (inspect/remove only), a pending row can be
+cancelled but has nothing to pause, and only the rendering row can be paused or cancelled where it runs.
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+sys.modules.setdefault("resources_rc", types.ModuleType("resources_rc"))
+# `ProcessTab` imports the app's presence and CPU helpers at module level; the system interpreter has neither, and the
+# menu is pure data. Stubbed the way the rest of the suite stubs them.
+try:  # pragma: no cover
+    import cpuinfo  # noqa: F401
+except ModuleNotFoundError:
+    _cpuinfo = types.ModuleType("cpuinfo")
+    _cpuinfo.get_cpu_info = lambda *args, **kwargs: {}
+    sys.modules["cpuinfo"] = _cpuinfo
+try:  # pragma: no cover
+    import pypresence  # noqa: F401
+except ModuleNotFoundError:
+    _presence = types.ModuleType("pypresence")
+    _presence.Presence = object
+    sys.modules["pypresence"] = _presence
+
+
+class _State:
+    def __init__(self, status: str) -> None:
+        self.status = status
+
+
+class _Row:
+    def __init__(self, status: str) -> None:
+        self.state = _State(status)
+
+
+class _Queue:
+    """The three reads the menu makes of the model: selection, rows, lock."""
+
+    def __init__(self, statuses: list[str], selected: list[int] | None = None, locked: bool = False) -> None:
+        self._rows = [_Row(status) for status in statuses]
+        self._selected = list(selected) if selected is not None else list(range(len(statuses)))
+        self._locked = locked
+
+    def getQueue(self):
+        return list(self._rows)
+
+    def selectedRows(self):
+        return list(self._selected)
+
+    def is_locked(self):
+        return self._locked
+
+
+def _entries(queue, render_state: str = "idle"):
+    from src.ui.ProcessTab import queue_menu_entries
+
+    return {entry.action_id: entry for entry in queue_menu_entries(queue, render_state)
+            if getattr(entry, "action_id", None)}
+
+
+@pytest.mark.parametrize("status,pause,cancel", [
+    ("pending", False, True),
+    ("rendering", True, True),
+    ("done", False, False),
+    ("failed", False, False),
+])
+def test_the_two_transport_rows_follow_the_selected_rows_status(status, pause, cancel):
+    entries = _entries(_Queue([status]))
+    assert entries["queue.pause"].enabled is pause, f"pause for a {status} row"
+    assert entries["queue.cancel"].enabled is cancel, f"cancel for a {status} row"
+
+
+def test_pause_reads_as_resume_while_the_render_is_paused():
+    running = _entries(_Queue(["rendering"]), render_state="running")
+    paused = _entries(_Queue(["rendering"]), render_state="paused")
+    assert running["queue.pause"].text == "Pause"
+    assert paused["queue.pause"].text == "Resume"
+
+
+def test_nothing_selected_disables_both():
+    entries = _entries(_Queue(["pending"], selected=[]))
+    assert entries["queue.pause"].enabled is False
+    assert entries["queue.cancel"].enabled is False
+    # Properties is read-only and stays available - looking a file up is not a mutation.
+    assert entries["queue.properties"].enabled is False, "no selection means no subject for Properties either"
+
+
+def test_a_locked_queue_shows_the_rows_but_refuses_them():
+    entries = _entries(_Queue(["rendering"], locked=True))
+    assert entries["queue.pause"].enabled is False
+    assert entries["queue.cancel"].enabled is False
+    assert "queue.pause" in entries and "queue.cancel" in entries, "the rows stay visible while the render runs"
+
+
+def test_cancel_is_dangerous_and_pause_is_not():
+    entries = _entries(_Queue(["rendering"]))
+    assert entries["queue.cancel"].danger is True
+    assert entries["queue.pause"].danger is False

@@ -252,7 +252,7 @@ def test_the_run_card_stays_with_the_transport_when_no_clip_is_loaded(qapp, fact
         # the idle row, painted by the card's one writer
         assert general.infoFrameLine.text() == "frame 0 / \u2014"
         assert general.infoRemainingLine.text() == "0% · \u2014 left"
-        assert general.infoFps.text() == "\u2014 fps"
+        assert general.infoFps.text() == "\u2014"
         assert general.infoStatus.text() == "Idle"
         assert general.infoElapsed.text() == "0:00:00 elapsed"
         assert (general.infoProgress.minimum(), general.infoProgress.maximum()) == (0, 1)
