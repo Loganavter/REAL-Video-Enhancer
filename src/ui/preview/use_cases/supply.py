@@ -292,9 +292,10 @@ def source_fill(tab, playhead: float) -> None:
     # ONE TARGET, A BOUNDED NUMBER OF ASKS (see `COMPARE_FILL_MAX_TRIES`): the arrival re-asks whenever the pane's
     # moment is still unanswered, so a decoder that keeps answering a moment nobody asked for would be asked for as
     # long as the button is held. Past the budget the fill stands down; the target changing (the playhead moved, a
-    # press elsewhere) resets it.
+    # press elsewhere) resets it - and so does a NEW RESULT GENERATION, because a budget is a statement about a
+    # picture and a new generation is a new picture.
     key = round(float(target), 3)
-    tried_for, tries = getattr(tab, "_source_fill_tries", (None, 0))
+    tried_for, tries = _budget_for_generation(tab, generation)
     if tried_for is None or abs(key - float(tried_for)) > 1e-6:
         tries = 0
     if int(tries) >= COMPARE_FILL_MAX_TRIES:
@@ -308,7 +309,7 @@ def source_fill(tab, playhead: float) -> None:
             except Exception:
                 pass
         return
-    tab._source_fill_tries = (key, int(tries) + 1)
+    tab._source_fill_tries = (key, int(tries) + 1, int(generation))
     tab._source_fill_pending = (float(target), time.monotonic())
     #: When the source side was last ASKED: an ask outlives its 80 ms pending window when the decoder has to rewind to a
     #: keyframe (it emits nothing until the walk reaches the target), so the pair writer's hard limit must not read that
@@ -362,6 +363,39 @@ def warm_source_decoder(tab) -> None:
     from PySide6.QtCore import QTimer
 
     QTimer.singleShot(700, tab._open_source_decoder)
+
+
+def _budget_for_generation(tab, generation: int) -> tuple:
+    """The ask budget of the CURRENT result generation, as ``(the moment it was spent on, asks made)``.
+
+    A budget is a statement about a PICTURE, and `_result_generation` is the token that says which picture is current
+    (`job.next_result_generation` mints one where something actually landed - a new job, a new file, a seek that was
+    asked for - and empties the register with it). A budget spent while the source decoder was still opening says
+    nothing about the new generation's identical moment: it is the same number on a different picture.
+
+    The owner's own session is the measurement (2026-12-02): `compare fill asks=0 arrivals=0 held=0 held_block=0
+    held_decoder=0 playhead=3.003 held_newest=- target=3.003 span=0` repeating for the whole hold, with `draw mode=sbs
+    half=held result_t=3.003 ... generation=2 pair_commits=0`. The three asks at 3.003 went out in generation 1 (the
+    cold open), the seek minted generation 2 and emptied the register, and every ask for 3.003 in the new generation
+    was refused by the give-up the previous one recorded - a paused pane whose own moment is exactly the one to ask
+    for, standing down for ever. A 2-tuple is a harness double's shape and is read as "no generation recorded".
+
+    The give-up MARKER is dropped on that transition too, so the new generation can say its own line if it also
+    fails; it is not a decision, only the log's dedupe.
+    """
+    state = getattr(tab, "_source_fill_tries", None)
+    if not state:
+        return (None, 0)
+    try:
+        tried_for = state[0]
+        tries = int(state[1] or 0)
+        tried_generation = int(state[2]) if len(state) > 2 and state[2] is not None else None
+    except (TypeError, ValueError, IndexError):
+        return (None, 0)
+    if tried_generation is not None and tried_generation != int(generation):
+        tab._source_fill_gave_up = None
+        return (None, 0)
+    return (tried_for, tries)
 
 
 def source_tolerance(tab) -> float:
