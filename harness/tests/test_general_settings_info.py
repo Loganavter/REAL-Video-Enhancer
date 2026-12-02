@@ -566,3 +566,27 @@ def test_the_queue_card_states_its_own_radius_and_top_inset(language, qapp, unit
     assert empty_area == fill, (
         f"the table's row area paints its own plate {empty_area.getRgb()} inside the card's {fill.getRgb()} - the "
         "mini widget is a plate inside a plate again")
+
+
+def test_the_fps_plate_is_as_wide_as_its_label_and_three_digits(language, qapp):
+    """The plate is TIGHT - label + gap + three reserved digits + insets - not the row's leftover width.
+
+    Owner, 2026-12-02: "почему подложка для фпс расчитана под этак тыщ 10 фпс?" The plate was a `Preferred` panel in
+    the run row and absorbed its spare width, so the label sat at one end, "32" at the other and the gap between them
+    read like a huge reserve. The width is now computed from the pieces it holds and restated with the label.
+    """
+    from PySide6.QtGui import QFontMetrics
+
+    page = _page(qapp)
+    page.set_run_status(fps="32", status="Rendering")
+    _settle(qapp)
+
+    margins = page.infoFpsLayout.contentsMargins()
+    metrics = QFontMetrics(page.infoFpsLabel.font())
+    expected = (margins.left() + metrics.horizontalAdvance(page.infoFpsLabel.text())
+                + page.infoFpsLayout.spacing() + page.infoFps.minimumWidth() + margins.right())
+    assert abs(page.infoFpsPlate.width() - expected) <= 2, (
+        f"the plate is {page.infoFpsPlate.width()} px wide where its pieces need {expected}: it is absorbing the row's "
+        "spare width")
+    # ... and the number's three-digit reserve is what makes the width stable, not the plate growing.
+    assert page.infoFps.minimumWidth() == QFontMetrics(page.infoFps.font()).horizontalAdvance("999")
