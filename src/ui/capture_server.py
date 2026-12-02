@@ -1361,8 +1361,13 @@ def install(window) -> None:
         from PySide6.QtWidgets import QWidget
 
         target, _, coords = spec.partition("@")
-        widget = window.findChild(QWidget, target.strip())
-        report = {"stamp": _stamp(), "kind": "hold", "target": target.strip(), "error": None}
+        # VISIBLE-first, like `click:`/`hover:`: a name can exist twice in a stacked page, and pressing the hidden
+        # copy maps the point into the wrong widget - measured 2026-12-02, `hold:previewLabel@350,300` landed on the
+        # queue ROW (the pane's own log had no "hold on" at all) while `click:previewLabel@350,300` reached the pane.
+        matches = window.findChildren(QWidget, target.strip())
+        widget = next((candidate for candidate in matches if candidate.isVisible()), matches[0] if matches else None)
+        report = {"stamp": _stamp(), "kind": "hold", "target": target.strip(), "error": None,
+                  "matches": len(matches)}
         if widget is None or "," not in coords:
             report["error"] = "widget not found" if widget is None else "expected x,y"
             _finish(report)
