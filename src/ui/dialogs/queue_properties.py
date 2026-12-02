@@ -42,9 +42,11 @@ shows an em dash with a reason rather than ``0 B``.
 
 The report's speed is a CURVE, not an average (owner, 2026-11-28: *"а в чем великий смысл тут у колонки Phases?
 Показали бы уж лучше какой-нибудь график обработки"*). The tab paints ``report["fps_series"]`` - the backend's sparse
-``(frame, seconds)`` samples turned into window rates - in a small ``QWidget`` above the document (``FpsChart``); the
-per-phase averages that used to be a row are its tooltip. A report written before that series existed shows one
-"Processing speed" row with the reason, exactly like every other unmeasured fact here.
+``(frame, seconds)`` samples turned into window rates - in a small ``QWidget`` above the document (``FpsChart``). The
+curve carries a crosshair - a vertical rule at the nearest sample, a dot on the line and a time/fps readout that
+follows the pointer - instead of a tooltip, and the per-phase averages that used to be a row are the document's first
+section, directly under the chart. A report written before that series existed shows one "Processing speed" row with
+the reason, exactly like every other unmeasured fact here.
 """
 
 from __future__ import annotations
@@ -59,7 +61,7 @@ import subprocess
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from .toolkit_dialogs import TOOLKIT_AVAILABLE, ToolkitDialog, _action_row, _tk_button
@@ -173,14 +175,13 @@ class PropertiesTab:
     """One tab's document: a title for the tab strip and its grouped rows.
 
     ``fps_series`` (RVE only) is the run's speed curve, painted as a chart above the document - it replaces the
-    per-phase average row that used to sit in the report, and ``fps_tooltip`` carries those averages instead, so
-    the numbers are still one hover away.
+    per-phase average row that used to sit in the report. Those averages are a normal property section of their
+    own (the document's first one, directly under the chart), so they stay readable and Copy all keeps them.
     """
 
     title: str
     sections: tuple[PropertySection, ...]
     fps_series: "FpsSeries | None" = None
-    fps_tooltip: str = ""
 
 
 @dataclass(frozen=True)
@@ -209,10 +210,6 @@ class QueueProperties:
                     if not row.value and row.reason:
                         value = f"{value} ({row.reason})"
                     lines.append(f"{row.label}: {value}")
-            if tab.fps_series is not None and tab.fps_tooltip:
-                # The chart itself cannot be copied; its tooltip (the per-phase averages it replaced) can, so
-                # Copy all is not less informative than the window it copies.
-                lines.extend(["", tab.fps_tooltip])
         return "\n".join(lines)
 
 
@@ -1374,16 +1371,27 @@ _REPORT_ROWS = (
 )
 
 
-def _phases_text(phases: dict) -> str:
-    parts = [f"{key} {value:g}" for key, value in phases.items() if isinstance(value, (int, float))]
-    return " · ".join(parts)
+def _phase_cost_section(report) -> PropertySection | None:
+    """The per-phase averages as ordinary rows - the chart's caption, directly under the curve.
+
+    These numbers used to live only in the chart's tooltip; a tooltip is not document content (it cannot be
+    selected, copied, read by a screen reader or found by Copy all), so the owner asked for it to go and the
+    numbers stayed as rows. One row per phase, in the report's own order, with the report's own unit.
+    """
+    phases = _report_phases(report)
+    rows = tuple(
+        PropertyRow(str(key), format_ms_per_frame(value))
+        for key, value in phases.items()
+        if isinstance(value, (int, float))
+    )
+    return PropertySection("Per-phase cost (ms/frame)", rows) if rows else None
 
 
 def _report_section(report, report_path: str, reason: str) -> PropertySection:
     """What the run report says a finished run used and cost - labelled with the report's own file name.
 
-    The per-phase averages are NOT a row here any more: they move to the speed chart's tooltip, and a report that
-    has no curve says why in one row instead (the same idiom as every other missing fact).
+    The per-phase averages are NOT a row here: they are the chart's caption section (``_phase_cost_section``),
+    and a report that has no curve says why in one row instead (the same idiom as every other missing fact).
     """
     title = f"From the run report — {os.path.basename(report_path)}" if report is not None else "From the run report"
     rows: list[PropertyRow] = []
@@ -1402,8 +1410,13 @@ def _report_section(report, report_path: str, reason: str) -> PropertySection:
 
 
 def _rve_sections(job, row: int, row_count: int, report, report_path: str, report_reason: str) -> tuple:
-    """The RVE tab: the queue's own record - position, outcome, timestamps, files, models, coefficients, the report."""
-    return (
+    """The RVE tab: the queue's own record - position, outcome, timestamps, files, models, coefficients, the report.
+
+    The phase-cost caption comes FIRST: the chart is painted above the document, so its numbers sit directly under
+    the curve instead of at the bottom of a scrolling page.
+    """
+    return tuple(section for section in (
+        _phase_cost_section(report),
         _queue_section(row, row_count),
         _result_section(job),
         _timestamps_section(job, report),
@@ -1411,7 +1424,7 @@ def _rve_sections(job, row: int, row_count: int, report, report_path: str, repor
         _models_section(job),
         _coefficients_section(job),
         _report_section(report, report_path, report_reason),
-    )
+    ) if section is not None)
 
 
 def build_queue_properties(
@@ -1439,8 +1452,6 @@ def build_queue_properties(
         subtitle += f" · {int(selected_count)} rows selected — showing row {int(row) + 1}"
 
     series = _report_fps_series(report)
-    phases_text = _phases_text(_report_phases(report)) if report is not None else ""
-    tooltip = f"Per-phase cost (ms/frame) — {phases_text}" if phases_text else ""
 
     return QueueProperties(
         name=_display_name(path) if path else "(no file)",
@@ -1449,7 +1460,7 @@ def build_queue_properties(
         tabs=(
             PropertiesTab("MediaInfo", _media_sections(result)),
             PropertiesTab("RVE", _rve_sections(job, row, row_count, report, report_path, report_reason),
-                          fps_series=series, fps_tooltip=tooltip),
+                          fps_series=series),
         ),
     )
 
@@ -1497,11 +1508,28 @@ FPS_CHART_BOTTOM_PX = 18
 #: The tick labels' size and the curve's stroke, in DESIGN px.
 FPS_CHART_LABEL_PX = 9
 FPS_CHART_LINE_PX = 2
+#: The crosshair: marker radius, the gap between the pointer and the readout, and the readout's inner padding.
+FPS_CHART_CURSOR_RADIUS_PX = 3
+FPS_CHART_CURSOR_OFFSET_PX = 8
+FPS_CHART_CURSOR_PAD_PX = 4
+
+#: The y axis' TOP, as a percentile of the measured windows. NOT the maximum: the series is a WINDOW rate
+#: (``delta_frames / delta_seconds``), so one short window can sit far above the run's cadence. On the owner's
+#: 60-frame 160x120 clip the stride is 1, i.e. every window is a single frame - one cheap (gate-skipped) frame or a
+#: sub-frame delta reads as ``1 / 0.0074 s`` ~= 135 fps against a ~16 fps body, and taking the maximum flattened the
+#: whole curve under that one point. The 95th percentile shows the run; the true maximum is still readable through
+#: the crosshair, which reports each sample's OWN rate even when its point is clipped at the top of the box.
+FPS_CHART_TOP_PERCENTILE = 95
 
 #: What the chart paints, by role: the curve is the theme's accent, the axes and labels are muted (a chart is a
 #: fact, not a control, so it must not compete with the buttons). Read at PAINT time, never at import.
-FPS_CHART_TOKENS = {"line": "accent", "axis": "separator.color", "label": "label.text.muted"}
-_FPS_CHART_FALLBACKS = {"line": "#0078d4", "axis": "#b0b0b0", "label": "#7f7f7f"}
+FPS_CHART_TOKENS = {
+    "line": "accent",
+    "axis": "separator.color",
+    "label": "label.text.muted",
+    "surface": "dialog.background",
+}
+_FPS_CHART_FALLBACKS = {"line": "#0078d4", "axis": "#b0b0b0", "label": "#7f7f7f", "surface": "#ffffff"}
 
 
 def _chart_token(role: str) -> QColor:
@@ -1525,12 +1553,42 @@ def _clock_label(seconds: float) -> str:
     return f"{minutes}:{rest:02d}"
 
 
+def _percentile(values, percentile: float) -> float:
+    """Nearest-rank percentile: the smallest value at or above ``percentile`` percent of the sample."""
+    ordered = sorted(values)
+    rank = max(1, math.ceil(float(percentile) / 100.0 * len(ordered)))
+    return ordered[min(rank, len(ordered)) - 1]
+
+
+@dataclass(frozen=True)
+class ChartCursor:
+    """What the crosshair would paint at one pointer position.
+
+    The chart keeps the last one and paints it; a test reads this instead of pixels (the same "what it would
+    paint" model the document uses). ``marker`` is the sample's point CLAMPED into the plot - a spike above the
+    robust top is drawn on the top edge - while ``fps`` is the sample's own, unclipped rate.
+    """
+
+    index: int
+    seconds: float
+    fps: float
+    text: str
+    rule_x: float
+    marker: QPointF
+    readout: QRectF
+
+
 class FpsChart(QWidget):
     """The run's processing rate over time: one accent polyline, muted axes, y in fps and x as ``m:ss``.
 
     A ``QWidget`` + ``paintEvent`` on purpose - no chart dependency and no ``QChart``, which would be a second
     graphics stack in an app that paints everything with the toolkit. The widget replaces the per-phase AVERAGE row:
     it shows where the run slowed down, which an average cannot.
+
+    The pointer drives a CROSSHAIR, not a tooltip: a vertical rule at the nearest sample, a dot on the curve and a
+    small time/fps readout beside the pointer. The readout flips to the other side and is clamped inside the plot
+    near an edge, and it disappears when the pointer leaves. Keyboard access is deliberately absent: the chart is a
+    read-only picture of the report and holds no focus; the same numbers are rows in the document below it.
 
     Colours are read at paint time and the widget repaints on ``theme_changed``, so the accent follows a light/dark
     switch without rebuilding the window.
@@ -1539,9 +1597,11 @@ class FpsChart(QWidget):
     def __init__(self, series: FpsSeries, parent=None) -> None:
         super().__init__(parent)
         self._series = series
+        self._cursor: ChartCursor | None = None
         self.setFixedHeight(scaled_px(FPS_CHART_HEIGHT_PX))
         self.setMinimumWidth(scaled_px(FPS_CHART_MIN_WIDTH_PX))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setMouseTracking(True)
         ThemeManager.get_instance().theme_changed.connect(self._on_theme_changed)
 
     def series(self) -> FpsSeries:
@@ -1550,10 +1610,104 @@ class FpsChart(QWidget):
 
     def set_series(self, series: FpsSeries) -> None:
         self._series = series
+        self._cursor = None
         self.update()
+
+    def cursor(self) -> ChartCursor | None:
+        """The crosshair the next paint would draw, or None when the pointer is outside the chart."""
+        return self._cursor
+
+    def axis_range(self) -> tuple[float, float]:
+        """The painted y range: the measured floor and the robust (95th-percentile) top."""
+        values = [value for value in self._series.fps[1:] if math.isfinite(value)]
+        if not values:
+            return 0.0, 1.0
+        low = min(values)
+        high = _percentile(values, FPS_CHART_TOP_PERCENTILE)
+        if not math.isfinite(high) or high <= low:
+            high = low + 1.0
+        return low, high
+
+    def plot_box(self) -> QRectF:
+        """The drawing box inside the axes, in widget coordinates."""
+        left = float(scaled_px(FPS_CHART_LEFT_PX))
+        right = float(max(left + 2.0, self.width() - scaled_px(FPS_CHART_RIGHT_PX)))
+        top = float(scaled_px(FPS_CHART_TOP_PX))
+        bottom = float(max(top + 2.0, self.height() - scaled_px(FPS_CHART_BOTTOM_PX)))
+        return QRectF(left, top, right - left, bottom - top)
+
+    def sample_x(self, index: int) -> float:
+        """Where sample ``index`` sits on the x axis (seconds -> plot width)."""
+        box = self.plot_box()
+        return box.left() + box.width() * (self._series.seconds[index] / self._time_span())
+
+    def _time_span(self) -> float:
+        last = self._series.seconds[-1] if self._series.seconds else 0.0
+        return last if last > 0.0 else 1.0
+
+    def _label_font(self):
+        font = self.font()
+        font.setPixelSize(max(1, scaled_px(FPS_CHART_LABEL_PX)))
+        return font
 
     def _on_theme_changed(self) -> None:
         self.update()
+
+    # -- the crosshair --------------------------------------------------------------------------------------------
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        self._cursor = self._cursor_at(event.position())
+        self.update()
+        event.accept()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        if self._cursor is not None:
+            self._cursor = None
+            self.update()
+        super().leaveEvent(event)
+
+    def _cursor_at(self, position: QPointF) -> ChartCursor | None:
+        """The crosshair for one pointer position: nearest sample, readout flipped/clamped into the plot."""
+        series = self._series
+        if len(series.seconds) < 2:
+            return None
+        box = self.plot_box()
+        low, high = self.axis_range()
+        # Sample 0 is the synthetic start (no window yet), so the crosshair only addresses measured samples.
+        nearest = min(
+            range(1, len(series.seconds)),
+            key=lambda index: abs(self.sample_x(index) - position.x()),
+        )
+        seconds = series.seconds[nearest]
+        fps = series.fps[nearest]
+        rule_x = self.sample_x(nearest)
+        marker_y = box.bottom() - box.height() * ((fps - low) / (high - low))
+        marker_y = min(max(marker_y, box.top()), box.bottom())
+        text = f"{_clock_label(seconds)} · {_fps_label(fps)} fps"
+
+        metrics = QFontMetricsF(self._label_font())
+        pad = float(scaled_px(FPS_CHART_CURSOR_PAD_PX))
+        width = float(metrics.horizontalAdvance(text)) + 2.0 * pad
+        height = float(metrics.height()) + 2.0 * pad
+        offset = float(scaled_px(FPS_CHART_CURSOR_OFFSET_PX))
+        # Beside the pointer by default, flipped to the other side when that would leave the plot, then clamped so
+        # an edge pointer still shows the whole readout.
+        x = position.x() + offset
+        if x + width > box.right():
+            x = position.x() - width - offset
+        y = position.y() - height - offset
+        if y < box.top():
+            y = position.y() + offset
+        x = min(max(x, box.left()), max(box.left(), box.right() - width))
+        y = min(max(y, box.top()), max(box.top(), box.bottom() - height))
+        return ChartCursor(
+            index=nearest,
+            seconds=seconds,
+            fps=fps,
+            text=text,
+            rule_x=rule_x,
+            marker=QPointF(rule_x, marker_y),
+            readout=QRectF(x, y, width, height),
+        )
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt spelling
         series = self._series
@@ -1562,27 +1716,17 @@ class FpsChart(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        left = float(scaled_px(FPS_CHART_LEFT_PX))
-        right = float(max(left + 2.0, self.width() - scaled_px(FPS_CHART_RIGHT_PX)))
-        top = float(scaled_px(FPS_CHART_TOP_PX))
-        bottom = float(max(top + 2.0, self.height() - scaled_px(FPS_CHART_BOTTOM_PX)))
-
-        # The y range is the run's OWN range: the start point's rate is a placeholder, not a measurement, so it does
-        # not drag the floor to zero. A flat run gets a one-unit box instead of a division by zero.
-        values = series.fps[1:]
-        low = min(values)
-        high = max(values)
-        if high <= low:
-            high = low + 1.0
-        span = series.seconds[-1] if series.seconds[-1] > 0.0 else 1.0
+        box = self.plot_box()
+        left, top, right, bottom = box.left(), box.top(), box.right(), box.bottom()
+        low, high = self.axis_range()
+        span = self._time_span()
 
         axis = _chart_token("axis")
         painter.setPen(QPen(axis, 1))
         painter.drawLine(QPointF(left, top), QPointF(left, bottom))
         painter.drawLine(QPointF(left, bottom), QPointF(right, bottom))
 
-        font = painter.font()
-        font.setPixelSize(max(1, scaled_px(FPS_CHART_LABEL_PX)))
+        font = self._label_font()
         painter.setFont(font)
         metrics = painter.fontMetrics()
         text_height = float(metrics.height())
@@ -1614,11 +1758,36 @@ class FpsChart(QWidget):
         # The measured points only: `fps[0]` is the synthetic start (no window yet), and drawing it would plunge the
         # line to zero below the plot. The first WINDOW's rate covers the start, so the line enters at the left edge
         # at that rate; the clip keeps any future series inside its box.
-        painter.setClipRect(QRectF(left, top, right - left, bottom - top))
+        plot_rect = QRectF(left, top, right - left, bottom - top)
+        painter.setClipRect(plot_rect)
         path = QPainterPath(QPointF(left, y_at(series.fps[1])))
         for index in range(1, len(series.seconds)):
             path.lineTo(point(index))
         painter.drawPath(path)
+
+        cursor = self._cursor
+        if cursor is not None:
+            _paint_crosshair(painter, cursor, plot_rect)
+
+
+def _paint_crosshair(painter: QPainter, cursor: ChartCursor, plot_rect: QRectF) -> None:
+    """The vertical rule, the dot and the readout. Everything is clamped to the plot by the cursor's geometry."""
+    painter.setPen(QPen(_chart_token("axis"), 1, Qt.PenStyle.DashLine))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawLine(QPointF(cursor.rule_x, plot_rect.top()), QPointF(cursor.rule_x, plot_rect.bottom()))
+
+    radius = float(scaled_px(FPS_CHART_CURSOR_RADIUS_PX))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(_chart_token("line"))
+    painter.drawEllipse(cursor.marker, radius, radius)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    painter.setBrush(_chart_token("surface"))
+    painter.setPen(QPen(_chart_token("axis"), 1))
+    painter.drawRoundedRect(cursor.readout, 3.0, 3.0)
+    painter.setPen(QPen(_chart_token("line"), 1))
+    painter.drawText(cursor.readout, int(Qt.AlignmentFlag.AlignCenter), cursor.text)
+
 
 
 class QueuePropertiesDialog(ToolkitDialog):
@@ -1677,10 +1846,9 @@ class QueuePropertiesDialog(ToolkitDialog):
             if tab.fps_series is not None:
                 # Above the document, not inside it: the document is ONE painted `Text` (selection spans every
                 # table), and the row this replaces sat at the bottom of a scrolling page - possibly off-screen.
-                # The chart is the first thing the RVE tab shows, and the tooltip keeps the phase averages.
+                # The chart is the first thing the RVE tab shows; its phase averages are the first document
+                # section, so they read as a caption under the curve (never a tooltip - see FpsChart).
                 chart = FpsChart(tab.fps_series, page)
-                if tab.fps_tooltip:
-                    chart.setToolTip(tab.fps_tooltip)
                 layout.addWidget(chart)
                 self.charts[tab.title] = chart
                 self.chart = chart
