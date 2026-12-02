@@ -36,12 +36,15 @@ the tests all read - one answer for one question.
 
 from __future__ import annotations
 
+import dataclasses
 import os
+from collections import OrderedDict
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, QThread, Signal
+from PySide6.QtCore import (QEvent, QObject, QPoint, QPointF, QRect, QRectF, QRunnable, QThreadPool, Qt,
+                            QThread, Signal)
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
 from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
@@ -62,8 +65,16 @@ QUEUE_THUMB_H_PX = 36
 QUEUE_THUMB_RADIUS_PX = 6
 QUEUE_THUMB_ICON_PX = 16
 #: The row's own left/right inset, and the gap between the fixed columns.
-QUEUE_ROW_INSET_PX = 5
+QUEUE_ROW_INSET_PX = 6
 QUEUE_COLUMN_GAP_PX = 8
+#: The minimum air between two neighbouring region RECTS, and the inner vertical air around the three fixed controls
+#: (status, badge, "...") and the folder glyph. Owner, 2026-12-02 (crop of the card's row): *"почему здесь нет пада
+#: между виджетами? Ячейка в притык к контроллам расположена"*. The row's edges keep `QUEUE_ROW_INSET_PX` (6), the
+#: title/properties columns keep `QUEUE_COLUMN_GAP_PX` (8) from each other, and the fixed block steps by
+#: `QUEUE_STATUS_GAP_PX`/`QUEUE_BADGE_GAP_PX` (6) - every one of those is >= `QUEUE_REGION_GAP_PX`, which is what the
+#: tests pin. Vertically each control is inset by `QUEUE_REGION_PAD_PX`, so its plate does not touch the row's edge.
+QUEUE_REGION_GAP_PX = 6
+QUEUE_REGION_PAD_PX = 4
 QUEUE_TITLE_FONT_PX = 12
 QUEUE_META_FONT_PX = 10
 #: The status is TWO rows in ONE column (the estimate over the rate). One line of "1h55m 3.0fps" cost ~90 px of a
@@ -74,8 +85,11 @@ QUEUE_STATUS_FONT_PX = 10
 QUEUE_STATUS_W_PX = 46
 QUEUE_STATUS_GAP_PX = 6
 QUEUE_BADGE_FONT_PX = 10
-QUEUE_BADGE_W_PX = 38
-QUEUE_BADGE_H_PX = 18
+#: The percentage badge is a SQUARE with its own rounded corners, not a pill (owner, 2026-12-02, crop 1: *"текст
+#: смещён, а плашка - пилюля"*). The side is what `100%` needs in the mono face plus a small pad, so the text never
+#: clips and the plate is never wider than it is tall. Its radius is its own number: the row's 6 px on an 18 px pill
+#: was half the height, and 9 px on a 38 px square still reads as a rounded square rather than a capsule.
+QUEUE_BADGE_SIZE_PX = 38
 QUEUE_BADGE_PAD_PX = 6
 QUEUE_BADGE_GAP_PX = 6
 QUEUE_BADGE_RADIUS_PX = 9
@@ -91,6 +105,15 @@ QUEUE_PATH_GAP_PX = 4
 QUEUE_PATH_MIN_PX = 56
 #: The title column's floor: below it the properties column is not worth taking space from the title.
 QUEUE_TITLE_MIN_PX = 96
+#: How many lines the "1440 × 1080px, 23.976 FPS" line may use before it elides. The title column is the flexible
+#: one, and at the card's real row width (~428 px) the meta line does not fit beside the pipeline column - the owner
+#: (2026-12-02, crop 3) sees `1440 x 1080px, 23.976...` elided while two short lines would fit. Two lines are what
+#: the row's 44 px band holds beside the name; past that the single line elides.
+QUEUE_META_MAX_LINES = 2
+#: How wide a tooltip's file path may be before the tooltip trims it (design px). The row's own path line elides at
+#: its column (a hundred px); a tooltip has the screen, so it states the path in full unless the path is genuinely
+#: huge - the owner asked for "полный путь с разумной обрезкой", not for the same 100 px budget twice.
+QUEUE_TOOLTIP_PATH_PX = 620
 #: The card's own scrollbar: thin, and RESERVED (an overlay bar would float over the row's "..." button).
 QUEUE_SCROLLBAR_W_PX = 6
 #: The radius of the two small hover plates (the "..." and the folder glyph). Half the row's own 6 px: a
@@ -108,7 +131,8 @@ QUEUE_MENU_ICON = ":/icons/icons/more-horizontal.svg"
 #: Region ids: one row is one Button, so every painted part is a region of it.
 #:
 #: `QUEUE_REGION_PLATE` is the row's ONE background: its rect is the whole row, it paints first (`z_index` below every
-#: content region) and it is the only region that carries the selection override or the hover colour. A BUTTON-level
+#: content region) and it is the only region that carries the SELECTION colour. It carries no hover colour: the row
+#: paints nothing under the pointer (owner, 2026-12-02, reversing the previous wave's common row hover). A BUTTON-level
 #: `set_override_bg_color` is inherited by every region (`DrawContext.effective_override_bg`), which is what painted one
 #: capsule per column - the owner's "а нахер оно всё выделяется когда контекстное меню открыто?".
 QUEUE_REGION_PLATE = "plate"
@@ -121,10 +145,16 @@ QUEUE_REGION_STATUS = "status"
 QUEUE_REGION_BADGE = "badge"
 QUEUE_REGION_MENU = "menu"
 
-#: The row's one hover group: every region belongs to it, so the pointer anywhere in the row mirrors HOVERED onto the
-#: whole set - the plate lights the cell once, and moving from the title to the status is not a reach/clear pair (the
-#: toolkit skips that repaint when the pointer stays in one group). The owner (2026-12-02): *"Лучше чтобы вся ячейка уж
-#: тогда имела общий ховер."*
+#: The title block is ONE region (`QUEUE_REGION_TITLE`): the job's name over its resolution line. The two lines are
+#: separate FACTS for a tooltip, so the tooltip map addresses the second line under this id - it is not a painted
+#: region and has no `ButtonRegion` of its own.
+QUEUE_REGION_META = "main.meta"
+
+#: The row's group: the plate and the content regions share it, so the pointer anywhere on the cell mirrors HOVERED
+#: onto the whole set and moving from the title to the status is not a reach/clear pair (the toolkit skips that
+#: repaint when the pointer stays in one group). Nothing in the group paints on hover - the pointer over the cell
+#: shows no plate at all (owner, 2026-12-02). The two sub-controls (the folder glyph and the "...") are NOT in this
+#: group: each owns its hover plate, and a group of its own is what keeps the pointer on the title from lighting them.
 QUEUE_ROW_GROUP = "row"
 
 #: The three column captions (catalogue keys, resolved by the page).
@@ -152,6 +182,8 @@ class QueueRowMetrics:
     height: int = QUEUE_ROW_HEIGHT_PX
     inset: int = QUEUE_ROW_INSET_PX
     gap: int = QUEUE_COLUMN_GAP_PX
+    region_gap: int = QUEUE_REGION_GAP_PX
+    pad: int = QUEUE_REGION_PAD_PX
     thumb_w: int = QUEUE_THUMB_W_PX
     thumb_h: int = QUEUE_THUMB_H_PX
     thumb_radius: int = QUEUE_THUMB_RADIUS_PX
@@ -162,8 +194,8 @@ class QueueRowMetrics:
     status_w: int = QUEUE_STATUS_W_PX
     status_gap: int = QUEUE_STATUS_GAP_PX
     badge_font: int = QUEUE_BADGE_FONT_PX
-    badge_w: int = QUEUE_BADGE_W_PX
-    badge_h: int = QUEUE_BADGE_H_PX
+    badge_w: int = QUEUE_BADGE_SIZE_PX
+    badge_h: int = QUEUE_BADGE_SIZE_PX
     badge_gap: int = QUEUE_BADGE_GAP_PX
     badge_radius: int = QUEUE_BADGE_RADIUS_PX
     menu_w: int = QUEUE_MENU_W_PX
@@ -181,7 +213,7 @@ class QueueRowMetrics:
         """Everything the flexible columns can never have, gaps included: the middle is `width - fixed_w`.
 
         inset + thumb + gap + [gap] + status + status_gap + badge + badge_gap + menu + inset - stated as one number so
-        a reader can check any width by hand (`480 - 212 = 268` of middle) and the thresholds read as arithmetic.
+        a reader can check any width by hand (`480 - 214 = 266` of middle) and the thresholds read as arithmetic.
         """
         return (self.inset + self.thumb_w + 2 * self.gap + self.status_w + self.status_gap
                 + self.badge_w + self.badge_gap + self.menu_w + self.inset)
@@ -198,12 +230,16 @@ class QueueRowMetrics:
                 return max(1, int(value))
 
         status_w = max(scaled(QUEUE_STATUS_W_PX), _advance("999.9fps", QUEUE_STATUS_FONT_PX) + 2)
-        badge_w = max(scaled(QUEUE_BADGE_W_PX),
-                      _advance("100%", QUEUE_BADGE_FONT_PX) + 2 * scaled(QUEUE_BADGE_PAD_PX))
+        # The badge is a SQUARE: one side, the widest text it must hold. Its height is the same number, so the plate
+        # cannot be a pill again (a badge_h smaller than badge_w is exactly what made one).
+        badge_side = max(scaled(QUEUE_BADGE_SIZE_PX),
+                         _advance("100%", QUEUE_BADGE_FONT_PX) + 2 * scaled(QUEUE_BADGE_PAD_PX))
         return cls(
             height=scaled(QUEUE_ROW_HEIGHT_PX),
             inset=scaled(QUEUE_ROW_INSET_PX),
             gap=scaled(QUEUE_COLUMN_GAP_PX),
+            region_gap=scaled(QUEUE_REGION_GAP_PX),
+            pad=scaled(QUEUE_REGION_PAD_PX),
             thumb_w=scaled(QUEUE_THUMB_W_PX),
             thumb_h=scaled(QUEUE_THUMB_H_PX),
             thumb_radius=scaled(QUEUE_THUMB_RADIUS_PX),
@@ -214,8 +250,8 @@ class QueueRowMetrics:
             status_w=status_w,
             status_gap=scaled(QUEUE_STATUS_GAP_PX),
             badge_font=QUEUE_BADGE_FONT_PX,
-            badge_w=badge_w,
-            badge_h=scaled(QUEUE_BADGE_H_PX),
+            badge_w=badge_side,
+            badge_h=badge_side,
             badge_gap=scaled(QUEUE_BADGE_GAP_PX),
             badge_radius=scaled(QUEUE_BADGE_RADIUS_PX),
             menu_w=scaled(QUEUE_MENU_W_PX),
@@ -284,14 +320,25 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics) -> Queu
     fixed share of that middle only while the title keeps `title_min` beside it; below that it is dropped, and the
     title takes the whole middle. The path line inside the column needs less, so it is kept down to `path_min`.
 
-    At 1.0 (metrics resolved from the shipped font: 212 px of fixed parts, both gaps included) the ROW's thresholds are:
+    At 1.0 (metrics resolved from the shipped font: 214 px of fixed parts, both gaps and the two 6/8 px insets
+    included) the ROW's thresholds are:
 
-    * ``>= 408 px``  - title + properties line + path line;
-    * ``372..407 px`` - title + path line (the properties line is dropped);
-    * ``< 372 px``   - title only, beside the fixed thumbnail, status, badge and "...".
+    * ``>= 410 px``  - title + properties line + path line;
+    * ``374..409 px`` - title + path line (the properties line is dropped);
+    * ``< 374 px``   - title only, beside the fixed thumbnail, status, badge and "...".
 
     The shipped card's row is 428 px wide with its scrollbar reserved and 444 without it, so the normal case is the
-    widest one; 400 px is the first width that loses the properties line and 340 px the first that loses the path.
+    widest one; 410 px is the first width that keeps the properties line and 374 px the first that keeps the path.
+
+    AIR (owner, 2026-12-02: *"Ячейка в притык к контроллам расположена"*): every gap between two neighbouring region
+    rects is at least `metrics.region_gap` (the title/properties steps are `metrics.gap`, the fixed block's are
+    `status_gap`/`badge_gap`, both >= it), the row's two edges keep `metrics.inset` (>= `region_gap`), and the three
+    fixed controls plus the folder glyph are inset vertically by `metrics.pad` so their plates do not touch the row's
+    top and bottom. The thumbnail is the exception: it keeps its own `thumb_w`x`thumb_h` crop.
+
+    Every rect is CLAMPED to the row's box. A row narrower than its fixed block used to place the badge (and the
+    "..." past it) at x beyond the row's own width - one more badge-shaped region off the plate; now no region can
+    leave the cell, whatever width a splitter drag asks for.
     """
     width = max(0, int(width))
     height = max(0, int(height))
@@ -299,17 +346,25 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics) -> Queu
     if width <= 0 or height <= 0:
         return QueueRowColumns(empty, empty, empty, empty, empty, empty, empty, empty, False, False)
 
-    inset, gap = metrics.inset, metrics.gap
+    def clamp(rect: QRectF) -> QRectF:
+        """The rect inside the row's box - a region never paints (or hit-tests) outside its own cell."""
+        x = min(max(0.0, rect.x()), float(width))
+        y = min(max(0.0, rect.y()), float(height))
+        return QRectF(x, y, max(0.0, min(rect.width(), width - x)),
+                      max(0.0, min(rect.height(), height - y)))
+
+    inset, gap, pad = metrics.inset, metrics.gap, metrics.pad
     thumb_y = max(0, (height - metrics.thumb_h) // 2)
     thumb = QRectF(inset, thumb_y, min(metrics.thumb_w, width), min(metrics.thumb_h, height))
 
     right = (metrics.status_w + metrics.status_gap + metrics.badge_w + metrics.badge_gap + metrics.menu_w)
     right_x = max(0, width - inset - right)
-    status = QRectF(right_x, 0, metrics.status_w, height)
+    band = max(0, height - 2 * pad)
+    status = QRectF(right_x, pad, metrics.status_w, band)
     badge = QRectF(right_x + metrics.status_w + metrics.status_gap,
                    max(0, (height - metrics.badge_h) // 2), metrics.badge_w, metrics.badge_h)
     menu_x = right_x + metrics.status_w + metrics.status_gap + metrics.badge_w + metrics.badge_gap
-    menu = QRectF(menu_x, 0, metrics.menu_w, height)
+    menu = QRectF(menu_x, pad, metrics.menu_w, band)
 
     left = inset + metrics.thumb_w + gap
     middle = max(0, right_x - gap - left)
@@ -331,13 +386,16 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics) -> Queu
         properties = column_w >= metrics.props_min
         if not properties:
             props = empty
-        path_icon = QRectF(column_x, half, metrics.path_icon, half)
+        # the folder glyph keeps its centre but gets the row's vertical air, like the fixed controls
+        glyph_h = max(1.0, min(float(metrics.path_icon), half - 2 * pad))
+        path_icon = QRectF(column_x, half + (half - glyph_h) / 2.0, metrics.path_icon, glyph_h)
         path = QRectF(column_x + metrics.path_icon + metrics.path_gap, half,
                       max(0, column_w - metrics.path_icon - metrics.path_gap), half)
         source = True
 
-    return QueueRowColumns(thumb=thumb, title=title, props=props, path_icon=path_icon, path=path,
-                           status=status, badge=badge, menu=menu, properties=properties, source=source)
+    return QueueRowColumns(thumb=clamp(thumb), title=clamp(title), props=clamp(props),
+                           path_icon=clamp(path_icon), path=clamp(path), status=clamp(status),
+                           badge=clamp(badge), menu=clamp(menu), properties=properties, source=source)
 
 
 # =====================================================================================================================
@@ -357,6 +415,10 @@ class QueueRowText:
     status_bottom: str = ""
     percent: str = ""
     tooltip: str = ""
+    #: Per-REGION tooltip facts: `(region_id, text)` pairs, the second line of the title block addressed as
+    #: `QUEUE_REGION_META`. A region that is not in the map states the row's own `tooltip` (the job's state line),
+    #: which is what the whole cell showed before the owner asked each region to state its own fact.
+    region_tooltips: tuple[tuple[str, str], ...] = ()
     selected: bool = False
     key: str = ""
 
@@ -421,12 +483,136 @@ def queue_row_meta(job: Any) -> str:
     return ", ".join(parts)
 
 
+def _line_height(font_px: int) -> int:
+    """How tall one painted line of `font_px` is, so a two-row block can split a band by real line heights."""
+    try:
+        from PySide6.QtGui import QFontMetrics
+        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+
+        return max(1, int(QFontMetrics(ui_font(pixel_size=font_px)).lineSpacing()))
+    except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
+        return max(1, font_px + 2)
+
+
+def _meta_lines(text: str, width: int, font_px: int = QUEUE_META_FONT_PX) -> list[str]:
+    """`text` on the fewest lines that fit `width`, up to `QUEUE_META_MAX_LINES`; it stays ONE line otherwise.
+
+    A short column used to elide `1440 × 1080px, 23.976...` while the row has height for two lines (owner, 2026-12-02,
+    crop 3). The rule is: one line when it fits, two when the words break into two lines that both fit, and a single
+    line (which the row then elides) when even two would not - never three lines in a 44 px cell. A `, ` boundary is
+    preferred over a word break, so the "1440 × 1080px," / "23.976 FPS" pair stays two whole facts.
+    """
+    text = str(text or "")
+    width = max(0, int(width))
+    if not text:
+        return []
+    try:
+        from PySide6.QtGui import QFontMetrics
+        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+
+        metrics = QFontMetrics(ui_font(pixel_size=font_px))
+    except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
+        return [text]
+    if width <= 0 or metrics.horizontalAdvance(text) <= width:
+        return [text]
+    # The line is a list of facts separated by ", " ("1440 × 1080px, 23.976 FPS"). Prefer that boundary over a word
+    # break: it keeps a fact whole ("23.976 FPS") instead of orphaning its unit on a line of its own.
+    facts = [part.strip() for part in text.split(",") if part.strip()]
+    if len(facts) == 2:
+        pair = [f"{facts[0]},", facts[1]]
+        if all(metrics.horizontalAdvance(line) <= width for line in pair):
+            return pair
+    lines: list[str] = []
+    current = ""
+    for word in text.split(" "):
+        candidate = f"{current} {word}".strip()
+        if current and metrics.horizontalAdvance(candidate) > width:
+            lines.append(current)
+            current = word
+        else:
+            current = candidate
+    if current:
+        lines.append(current)
+    if len(lines) > QUEUE_META_MAX_LINES or any(metrics.horizontalAdvance(line) > width
+                                                for line in lines[:QUEUE_META_MAX_LINES]):
+        return [text]
+    return lines
+
+
+def _tooltip_path(path: str) -> str:
+    """The full path for a tooltip, trimmed only when it is genuinely huge - the row's own elision rule.
+
+    The row's path line elides to its ~100 px column; the tooltip is not that column, so it states the path in full
+    until it passes `QUEUE_TOOLTIP_PATH_PX` (design px, measured in the same meta face the row paints it in). Past
+    that it elides with `Qt`'s own rule, exactly like the row's line does.
+    """
+    path = str(path or "")
+    if not path:
+        return ""
+    try:
+        from PySide6.QtGui import QFontMetrics
+        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+
+        metrics = QFontMetrics(ui_font(pixel_size=QUEUE_META_FONT_PX))
+        return metrics.elidedText(path, Qt.TextElideMode.ElideRight, QUEUE_TOOLTIP_PATH_PX)
+    except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
+        return path
+
+
+def _row_file_name(path: str) -> str:
+    """The file's own name (extension included) - the title region's tooltip fact."""
+    return os.path.basename(str(path or "").replace("\\", "/"))
+
+
+def queue_row_region_tooltips(job: Any, *, text: "QueueRowText") -> tuple[tuple[str, str], ...]:
+    """Each region's own fact, as `(region_id, text)` pairs - one tooltip per region, not one for the whole cell.
+
+    Owner, 2026-12-02: *"на кнопке где мы пишем локацию - тултип показывает полный путь ... На кнопке с разрешением -
+    разрешение"*. The row used to answer the job's state line for every point of the cell (`queue_tooltip`), so the
+    path showed a status and the resolution showed nothing. The map is: the name over the file's own name, the
+    resolution over the resolution and rate, the path over the full path (the two ACTION captions - the glyph's "open
+    the folder" and the "..."'s "queue menu" - are answered by the row itself, translated at display time, so this map
+    stays a set of JOB facts and a language switch does not rewrite every row's text). A region missing from the map
+    falls back to `QueueRowText.tooltip` (the row's own line).
+    """
+    facts: list[tuple[str, str]] = []
+    source = str(getattr(job, "inputFile", "") or "")
+    title = _row_file_name(source) or text.title
+    if title:
+        facts.append((QUEUE_REGION_TITLE, title))
+    if text.meta:
+        facts.append((QUEUE_REGION_META, text.meta))
+    if text.props:
+        facts.append((QUEUE_REGION_PROPS, text.props))
+    if text.path:
+        facts.append((QUEUE_REGION_PATH, _tooltip_path(text.path)))
+    if text.percent:
+        facts.append((QUEUE_REGION_BADGE, text.percent))
+    return tuple(facts)
+
+
+def queue_row_effective_scale(job: Any) -> int:
+    """The upscale factor the job will actually RENDER at: its override when set, the model's native factor else.
+
+    `overrideUpscaleScale` is what `render_command` hands the backend (`--override_upscale_scale`) and what the
+    properties dialog states as the override; `modelScale` is the model's own factor, which for a custom entry is a
+    tabled placeholder (4x) rather than what the user asked for. The row must print the job's decision, not the
+    model's table value (owner, 2026-12-02: *"апскейл 2x, а пишет что мол 4x"*).
+    """
+    override = _as_int(getattr(job, "overrideUpscaleScale", 0))
+    if override > 0:
+        return override
+    return max(1, _as_int(getattr(job, "modelScale", 1)) or 1)
+
+
 def queue_row_properties(job: Any, translate: Callable[[str], str] | None = None) -> str:
     """The pipeline the job will run plus its output container - `Upscale 2x, Interpolate 2x, MKV`.
 
     Every word is a catalogue key the ribbon already uses (`Upscale`, `Interpolate`, ...), so the row cannot invent a
     vocabulary of its own; the container is the outcome file's own suffix, uppercased, and is simply absent when the
-    job's output path has none.
+    job's output path has none. The upscale factor is the job's EFFECTIVE one (`queue_row_effective_scale`): the
+    override the job carries when it has one, the model's native factor otherwise - the same number the properties
+    dialog shows for the entry, not the model table's placeholder.
     """
     tr = translate or (lambda text: text)
     words: list[str] = []
@@ -439,9 +625,8 @@ def queue_row_properties(job: Any, translate: Callable[[str], str] | None = None
     times = max(1, _as_int(getattr(job, "interpolateTimes", 1)) or 1)
     if getattr(job, "interpolateModelFile", None):
         words.append(f"{tr('Interpolate')} {times}x")
-    scale = max(1, _as_int(getattr(job, "modelScale", 1)) or 1)
     if getattr(job, "upscaleModelFile", None):
-        words.append(f"{tr('Upscale')} {scale}x")
+        words.append(f"{tr('Upscale')} {queue_row_effective_scale(job)}x")
     suffix = os.path.splitext(str(getattr(job, "outputPath", "") or ""))[1].lstrip(".").upper()
     if suffix:
         words.append(suffix)
@@ -481,7 +666,7 @@ def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Calla
     percent = ""
     if state is not None and getattr(state, "status", "pending") != "pending":
         percent = f"{percentage(state)}%"
-    return QueueRowText(
+    text = QueueRowText(
         title=queue_row_title(job, untitled),
         meta=queue_row_meta(job),
         props=queue_row_properties(job, translate),
@@ -493,6 +678,7 @@ def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Calla
         selected=bool(selected),
         key=path,
     )
+    return dataclasses.replace(text, region_tooltips=queue_row_region_tooltips(job, text=text))
 
 
 # =====================================================================================================================
@@ -505,6 +691,13 @@ def _reveal_folder(directory: str) -> None:
     from ..Util import open_folder
 
     open_folder(directory)
+
+
+def _show_tooltip(widget: QWidget, global_pos, text: str) -> None:
+    """Show ONE region's tooltip at `global_pos` (module function, so a test can replace the popup)."""
+    from PySide6.QtWidgets import QToolTip
+
+    QToolTip.showText(global_pos, text, widget)
 
 
 @dataclass(frozen=True)
@@ -722,9 +915,9 @@ class QueueRowColors:
     selected: QColor | None = None
     thumb_bg: QColor | None = None
     badge_bg: QColor | None = None
-    #: The plate the WHOLE row lights up under the pointer (`button.toggle.background.hover` is the toolkit's own hover
-    #: fill). It lives on `QUEUE_REGION_PLATE` only: the "..." and the folder glyph are presses inside the cell, not
-    #: cells of their own (owner, 2026-12-02: "Лучше чтобы вся ячейка уж тогда имела общий ховер").
+    #: The plate ONE of the row's two sub-controls paints under the pointer (`button.toggle.background.hover` is the
+    #: toolkit's own hover fill): the folder glyph and the "..." only. The row itself paints nothing under the
+    #: pointer - the plate region carries the SELECTION colour and no hover at all (owner, 2026-12-02).
     hover: QColor | None = None
 
 
@@ -766,16 +959,21 @@ def queue_row_colors() -> "QueueRowColors":
     )
 
 
-def _thumb_pixmap(metrics: "QueueRowMetrics", colors: "QueueRowColors"):
-    """The row's thumbnail: a plate the SIZE OF THE REGION (`metrics.thumb_w` x `thumb_h`), never a small glyph.
+def _thumb_pixmap(metrics: "QueueRowMetrics", colors: "QueueRowColors", frame: Any = None):
+    """The row's thumbnail: the decoded frame when there is one, else a plate the SIZE OF THE REGION.
 
-    The mockup draws a 64 px rounded crop of the frame. A queued job has no frame yet, so the placeholder is the same
-    plate with the film glyph drawn into it at two thirds of the height - the region is filled either way, which is
-    what makes a row read as a row at a glance (`test_the_row_paints_a_thumbnail_the_size_of_its_region`).
+    The mockup draws a 64 px rounded crop of the frame, and the owner (2026-12-02) wants the REAL middle frame of the
+    row's own input file, not a placeholder: *"нужно убрать заглушки на ячейках очереди и ставить реальное превью-кадр
+    из например середины оригинального видео"*. `frame` is that decode (a `QImage`/`QPixmap` from the injected
+    provider); the region paints it with `image_fill="cover"`, so the 64x36 crop stays exact. While there is none - a
+    job whose frame has not arrived yet, or whose path is gone - the same-size plate with the film glyph is painted
+    instead, which is what makes a row read as a row at a glance.
     """
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QColor, QPainter, QPixmap
 
+    if frame is not None:
+        return frame
     width = max(1, int(metrics.thumb_w))
     height = max(1, int(metrics.thumb_h))
     from PySide6.QtGui import QPen
@@ -819,33 +1017,46 @@ def _full_row(rect: QRectF) -> QRectF:
     return QRectF(rect)
 
 
-def _title_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
-    """The job's name - the row's identity, and the only column that takes whatever width is left."""
-    return [ButtonRow(text=text.title, size=metrics.title_font, elide=True,
+def _title_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors,
+                width: int = 0) -> list[ButtonRow]:
+    """The job's name over its resolution line - the row's identity, and the only column that takes what is left.
+
+    The resolution line is `_meta_lines`' decision: ONE row when the text fits the column, TWO when the words break
+    into two lines that both fit (the card's ~110 px title column is where `1440 × 1080px, 23.976 FPS` needs two), and
+    a single elided row when even two would not. `ratio` is each line's share of the band, measured from the faces the
+    rows paint in - not 0.5/0.5, which clipped a 17 px name into a 22 px half and pushed the 10 px line down.
+    """
+    lines = _meta_lines(text.meta, width, metrics.meta_font) if text.meta else []
+    title_h = _line_height(metrics.title_font)
+    meta_h = _line_height(metrics.meta_font)
+    total = title_h + len(lines) * meta_h
+    title_ratio = (title_h / total) if total else 0.5
+    meta_ratio = (meta_h / total) if total else 0.5
+    rows = [ButtonRow(text=text.title, size=metrics.title_font, elide=True, ratio=title_ratio,
                       h_align=Qt.AlignmentFlag.AlignLeft, color=colors.label)]
-
-
-def _meta_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
-    """`1944 × 2160px, 60 FPS` under the name."""
-    if not text.meta:
-        return []
-    return [ButtonRow(text=text.meta, size=metrics.meta_font, elide=True,
-                      h_align=Qt.AlignmentFlag.AlignLeft, color=colors.muted)]
+    for line in lines:
+        rows.append(ButtonRow(text=line, size=metrics.meta_font, elide=True, ratio=meta_ratio,
+                              h_align=Qt.AlignmentFlag.AlignLeft, color=colors.muted))
+    return rows
 
 
 def _props_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
     """The pipeline line, over the path inside the properties column."""
     if not text.props:
         return []
-    return [ButtonRow(text=text.props, size=metrics.meta_font, elide=True,
+    return [ButtonRow(text=text.props, size=metrics.meta_font, elide=True, ratio=1.0,
                       h_align=Qt.AlignmentFlag.AlignLeft, color=colors.muted)]
 
 
 def _path_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
-    """The source path, under the folder glyph - elided right, as the mockup draws it ("D:/vIDEOS/...")."""
+    """The source path, under the folder glyph - elided right, as the mockup draws it ("D:/vIDEOS/...").
+
+    `ratio=1.0` is what centres the text in the path band: the default 0.5 gave the single row the TOP HALF of a
+    half-height region, so the text sat ~5 px above the folder glyph beside it (owner, 2026-12-02, crop 2).
+    """
     if not text.path:
         return []
-    return [ButtonRow(text=text.path, size=metrics.meta_font, elide=True,
+    return [ButtonRow(text=text.path, size=metrics.meta_font, elide=True, ratio=1.0,
                       h_align=Qt.AlignmentFlag.AlignLeft, color=colors.muted)]
 
 
@@ -861,13 +1072,103 @@ def _status_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowC
     return rows
 
 
+class _ThumbSignals(QObject):
+    """The worker's hop back to the GUI thread: one signal, emitted from the pool thread."""
+
+    ready = Signal(str, object)
+
+
+class _ThumbDecode(QRunnable):
+    """One provider call on the pool: the decode never runs on the GUI thread that paints the row."""
+
+    def __init__(self, path: str, provider, signals: "_ThumbSignals"):
+        super().__init__()
+        self._path = path
+        self._provider = provider
+        self._signals = signals
+
+    def run(self) -> None:  # pragma: no cover - the branch is a crashing provider double
+        try:
+            frame = self._provider(self._path)
+        except Exception:
+            frame = None
+        self._signals.ready.emit(self._path, frame)
+
+
+class QueueThumbnailCache(QObject):
+    """Middle-frame thumbnails for the rows: one decode per path, on a pool thread, LRU 32.
+
+    The PROVIDER is the glue's, not this module's: decoding a video frame needs the app's `VideoDecoder` and its media
+    imports, which a widget module must not pull in at import time (a widget test stubs exactly those optional modules).
+    The contract is ``provider(path) -> QImage | None`` - the frame at the middle of the file (`duration / 2`, in the
+    implementing glue), capped to the row's 64x36 box so a 4K source is not decoded full size for a tile, or None when
+    the file is gone. A None answer is cached too: a missing path is asked about once, not on every refresh, and the
+    row keeps its film-glyph plate (owner, 2026-12-02).
+    """
+
+    frame_ready = Signal(str, object)
+
+    def __init__(self, capacity: int = 32, parent: QObject | None = None):
+        super().__init__(parent)
+        self._provider = None
+        self._capacity = max(1, int(capacity))
+        self._frames: "OrderedDict[str, Any]" = OrderedDict()
+        self._pending: set[str] = set()
+        self._signals = _ThumbSignals()
+        # Emitted from a pool thread; the receiver lives on the GUI thread, so Qt queues it there and no widget is
+        # ever touched by the decoder.
+        self._signals.ready.connect(self._on_decoded)
+
+    def set_provider(self, provider) -> None:
+        """Hand the cache the glue's decoder (or None to stop decoding: the plates stay)."""
+        self._provider = provider
+
+    def provider(self):
+        return self._provider
+
+    def frame(self, path: str):
+        """The cached frame for `path`; asks the provider ONCE (asynchronously) when the path is unknown."""
+        key = str(path or "")
+        if not key:
+            return None
+        if key in self._frames:
+            self._frames.move_to_end(key)
+            return self._frames[key]
+        self.request(key)
+        return None
+
+    def cached(self, path: str) -> bool:
+        """Whether `path` has an answer already (a frame or the recorded None) - no request is made."""
+        return str(path or "") in self._frames
+
+    def request(self, path: str) -> None:
+        """Start one decode for `path`, if there is a provider, no answer yet, and no decode in flight."""
+        key = str(path or "")
+        if not key or self._provider is None or key in self._frames or key in self._pending:
+            return
+        self._pending.add(key)
+        QThreadPool.globalInstance().start(_ThumbDecode(key, self._provider, self._signals))
+
+    def _on_decoded(self, path: str, frame) -> None:
+        self._pending.discard(path)
+        self._frames[path] = frame
+        self._frames.move_to_end(path)
+        while len(self._frames) > self._capacity:
+            self._frames.popitem(last=False)
+        self.frame_ready.emit(path, frame)
+
+
 def _badge_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
-    """The percentage pill's own text - empty (and unpainted) while the job has nothing to report."""
+    """The percentage badge's own text - empty (and unpainted) when the job has nothing to report.
+
+    `ratio=1.0` + `AlignHCenter`: the single row owns the whole square and is centred in it, both ways. With the
+    default 0.5 the text was drawn into the top half of the plate, which is the "text is off-centre" in crop 1.
+    """
     from .toolkit_boot import MONO_ROLE
 
     if not text.percent:
         return []
-    return [ButtonRow(text=text.percent, size=metrics.badge_font, elide=False,
+    return [ButtonRow(text=text.percent, size=metrics.badge_font, elide=False, ratio=1.0,
                       h_align=Qt.AlignmentFlag.AlignHCenter, color=colors.accent, family=MONO_ROLE)]
 
 
@@ -880,12 +1181,11 @@ class QueueRowButton(Button):
     or the width moved.
 
     The row wears RVE's `bare` variant, not the toolkit's `ghost`: a ghost hover washes a plate over the whole control,
-    content included, and the row states its own feedback instead. `QUEUE_REGION_PLATE` is the full-row plate BEHIND
-    the content, and it is the only region that carries the selection override and the hover colour. Both hosts draw
-    one capsule per cell instead of one per column (owner: "а нахер оно всё выделяется когда контекстное меню
-    открыто?"), and every region shares one `group`, so a pointer anywhere in the row lights that one plate ("вся
-    ячейка ... общий ховер"). The "..." and the folder glyph keep their presses (menu / reveal the file) but no plate of
-    their own.
+    content included. `QUEUE_REGION_PLATE` is the full-row plate BEHIND the content and it carries ONLY the selection
+    colour. The pointer paints nothing on the cell (owner, 2026-12-02: *"нужно сделать чтобы ховер на ячейки очереди не
+    отрисовывался"*): the two sub-controls - the folder glyph and the "..." - own a hover plate each instead, which is
+    the only hover the row has. Each is its own region group, so pointing at the title or the status never lights them,
+    and the group's HOVERED state on the rest of the row resolves to no background at all.
     """
 
     def __init__(self, parent: QWidget, *, index: int, metrics: QueueRowMetrics, text: QueueRowText,
@@ -894,11 +1194,12 @@ class QueueRowButton(Button):
         # functions for a rect, so nothing here may depend on state that only exists after it returns.
         regions = [
             # THE plate: the row's whole box, painted before every content region (`z_index=-1`) and the only region
-            # that carries the selection override or the hover colour. It is also what a press in a GAP between regions
-            # hits, so a click anywhere in the cell selects the row.
+            # that carries the selection colour. NO hover colour: the cell paints nothing under the pointer (owner,
+            # 2026-12-02). It is also what a press in a GAP between regions hits, so a click anywhere in the cell
+            # selects the row.
             ButtonRegion(id=QUEUE_REGION_PLATE, rect_fn=_full_row,
                          override_bg_color=colors.selected if text.selected else None,
-                         hover_color=None if text.selected else colors.hover,
+                         hover_color=None,
                          corner_radii=(QUEUE_ROW_RADIUS_PX,) * 4, group=QUEUE_ROW_GROUP, z_index=-1,
                          clip_content=True),
             ButtonRegion(id=QUEUE_REGION_THUMB, rect_fn=_row(QUEUE_REGION_THUMB, metrics),
@@ -911,18 +1212,20 @@ class QueueRowButton(Button):
                          override_bg_color=colors.thumb_bg, corner_radii=(QUEUE_THUMB_RADIUS_PX,) * 4,
                          group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_TITLE, rect_fn=_row(QUEUE_REGION_TITLE, metrics),
-                         rows=_title_rows(text, metrics, colors) + _meta_rows(text, metrics, colors),
+                         rows=_title_rows(text, metrics, colors),
                          group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_PROPS, rect_fn=_row(QUEUE_REGION_PROPS, metrics),
                          rows=_props_rows(text, metrics, colors),
                          group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_PATH_ICON, rect_fn=_row(QUEUE_REGION_PATH_ICON, metrics),
                          icon=QIcon(QUEUE_FOLDER_ICON), icon_size_px=QUEUE_PATH_ICON_PX,
-                         # A pressable sub-control (reveal the file), NOT its own hover plate: the pointer lights the
-                         # row's one plate (owner, 2026-12-02). The radii stay, so its press ripple keeps the glyph's
-                         # small rounded shape.
+                         # A pressable sub-control (reveal the file) WITH its own hover plate - one of the row's two
+                         # (owner, 2026-12-02: "нужно чтобы были ховеры на кнопке папки и троеточии"). It is NOT in
+                         # the row's group, so the pointer elsewhere on the cell cannot light it, and its radii keep
+                         # the small rounded shape the press ripple had.
+                         hover_color=colors.hover,
                          corner_radii=(QUEUE_ICON_PLATE_RADIUS_PX,) * 4,
-                         group=QUEUE_ROW_GROUP, clip_content=True),
+                         group=None, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_PATH, rect_fn=_row(QUEUE_REGION_PATH, metrics),
                          rows=_path_rows(text, metrics, colors),
                          group=QUEUE_ROW_GROUP, clip_content=True),
@@ -936,9 +1239,11 @@ class QueueRowButton(Button):
                          group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_MENU, rect_fn=_row(QUEUE_REGION_MENU, metrics),
                          icon=QIcon(QUEUE_MENU_ICON), icon_size_px=QUEUE_MENU_ICON_PX,
-                         # The queue menu's press, with no plate of its own: the row's common hover covers it.
+                         # The queue menu's press, with its own hover plate (the row's second, with the folder glyph),
+                         # and its own group so only a pointer ON it lights it.
+                         hover_color=colors.hover,
                          corner_radii=(QUEUE_ICON_PLATE_RADIUS_PX,) * 4,
-                         group=QUEUE_ROW_GROUP, clip_content=True),
+                         group=None, clip_content=True),
         ]
         super().__init__(parent=parent, variant=BARE_VARIANT, size=(0, metrics.height), content_padding=0.0,
                          content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
@@ -952,6 +1257,9 @@ class QueueRowButton(Button):
         self._colors = colors
         self._source = source
         self._index = int(index)
+        #: The decoded middle frame the table handed over (None until the provider answers) - the thumbnail region
+        #: paints it with `image_fill="cover"`, and the film-glyph plate stays while it is None.
+        self._thumb_frame: Any = None
         #: Which of the two optional columns were painted last: a dropped column's rows are cleared, because Qt
         #: answers a zero-width elide with an ellipsis - a stray glyph in a column the row does not show.
         self._shown = (True, True)
@@ -969,12 +1277,16 @@ class QueueRowButton(Button):
     def _rows_for(self, region_id: str):
         text, metrics, colors = self._text, self._metrics, self._colors
         return {
-            QUEUE_REGION_TITLE: lambda: _title_rows(text, metrics, colors) + _meta_rows(text, metrics, colors),
+            QUEUE_REGION_TITLE: lambda: _title_rows(text, metrics, colors, self._title_column_width()),
             QUEUE_REGION_PROPS: lambda: _props_rows(text, metrics, colors),
             QUEUE_REGION_PATH: lambda: _path_rows(text, metrics, colors),
             QUEUE_REGION_STATUS: lambda: _status_rows(text, metrics, colors),
             QUEUE_REGION_BADGE: lambda: _badge_rows(text, metrics, colors),
-        }[region_id]()
+        }.get(region_id, list)()
+
+    def region_rows(self, region_id: str) -> list[ButtonRow]:
+        """The rows one region paints right now - the title block's meta lines included (a test/probe reads this)."""
+        return list(self._rows_for(region_id))
 
     # -- state ------------------------------------------------------------------------------------
 
@@ -982,23 +1294,78 @@ class QueueRowButton(Button):
         """The live column geometry of this row (what a test reads instead of re-deriving it)."""
         return queue_row_columns(self.width(), self.height(), self._metrics)
 
+    def _title_column_width(self) -> int:
+        """The title column's live width: what `_meta_lines` measures the resolution line against."""
+        try:
+            return max(0, int(self.columns().title.width()))
+        except Exception:  # pragma: no cover - a row before its first layout
+            return 0
+
     def row_text(self) -> QueueRowText:
         """The text this row currently paints ("Untitled" and the state line included, unelided)."""
         return self._text
+
+    def thumbnail_frame(self):
+        """The decoded middle frame this row paints, or None while the plate stands in for it."""
+        return self._thumb_frame
+
+    def set_thumbnail(self, frame) -> None:
+        """Paint the decoded middle frame in the 64x36 region; None puts the film-glyph plate back."""
+        if frame is self._thumb_frame:
+            return
+        self._thumb_frame = frame
+        self.update_region(QUEUE_REGION_THUMB, pixmap=_thumb_pixmap(self._metrics, self._colors, frame))
 
     def _plate_override(self, selected: bool) -> QColor | None:
         """The plate's base fill: the exact selection colour, or nothing at all."""
         return self._colors.selected if selected else None
 
-    def _plate_hover(self, selected: bool) -> QColor | None:
-        """The plate's common hover fill - OFF while the row is selected.
+    # -- tooltips: one fact per region -----------------------------------------------------------------
 
-        Selection is already the cell's whole marker, and the plate has to stay PIXEL-EXACT when selected: the previous
-        change fixed a derived tint (18 % of the selection plus a 30 % hover wash, measured live 2026-12-02), so a
-        hover overlay on top of a selected plate would bring the same complaint back. An unselected row lights the one
-        plate under the pointer.
+    def tooltip_for_region(self, region_id: str | None) -> str:
+        """What `region_id` states under the pointer: its own fact, or the row's line when it has none.
+
+        The row carries ONE widget tooltip (`QueueRowText.tooltip`, the job's state line) and a map of per-region
+        facts. The folder glyph says what it does and the "..." says what it opens - both translated HERE, at display
+        time, so a language switch changes the tooltip without rewriting the row's text. The path states the full
+        path, the resolution line states the resolution and rate, the name states the file's name.
         """
-        return None if selected else self._colors.hover
+        if region_id == QUEUE_REGION_PATH_ICON:
+            return self.tr("Open the folder")
+        if region_id == QUEUE_REGION_MENU:
+            return self.tr("Queue menu")
+        facts = dict(self._text.region_tooltips)
+        if region_id in facts:
+            return facts[region_id]
+        return self._text.tooltip
+
+    def _title_meta_boundary(self) -> float:
+        """The y where the title block's name row ends and its resolution line begins, from the rows' own ratios."""
+        rect = self.region_rect(QUEUE_REGION_TITLE)
+        rows = self._rows_for(QUEUE_REGION_TITLE)
+        ratio = rows[0].ratio if len(rows) > 1 else 1.0
+        return float(rect.y()) + int(rect.height() * ratio)
+
+    def tooltip_at(self, point) -> str:
+        """The fact a point in the row states: the title block splits into name and resolution line."""
+        if isinstance(point, (tuple, list)):
+            point = QPointF(float(point[0]), float(point[1]))
+        else:
+            point = QPointF(point)
+        region_id = self._region_at(point)
+        if region_id == QUEUE_REGION_TITLE and self._text.meta:
+            region_id = QUEUE_REGION_META if point.y() >= self._title_meta_boundary() else QUEUE_REGION_TITLE
+        return self.tooltip_for_region(region_id)
+
+    def event(self, event) -> bool:
+        """Per-REGION tooltips: one button, one tooltip per fact (the toolkit's tooltip is per widget)."""
+        if event.type() == QEvent.Type.ToolTip:
+            text = self.tooltip_at(QPointF(event.pos()))
+            if text:
+                _show_tooltip(self, event.globalPos(), text)
+                return True
+            return False
+        return super().event(event)
 
     def set_row_text(self, text: QueueRowText) -> None:
         """Restate the row from a new `QueueRowText` - only the parts that moved are rebuilt."""
@@ -1020,8 +1387,7 @@ class QueueRowButton(Button):
         if previous.selected != text.selected:
             # ONE region changes: the plate. A button-level override would be inherited by every region of the row.
             self.update_region(QUEUE_REGION_PLATE,
-                               override_bg_color=self._plate_override(text.selected),
-                               hover_color=self._plate_hover(text.selected))
+                               override_bg_color=self._plate_override(text.selected))
         if previous.tooltip != text.tooltip:
             self.setToolTip(text.tooltip)
         self._restate()
@@ -1035,12 +1401,15 @@ class QueueRowButton(Button):
         self.update_region(QUEUE_REGION_STATUS, rows=self._rows_for(QUEUE_REGION_STATUS))
         self.update_region(QUEUE_REGION_BADGE, rows=self._rows_for(QUEUE_REGION_BADGE),
                            override_bg_color=colors.badge_bg if self._text.percent else None)
-        self.update_region(QUEUE_REGION_THUMB, override_bg_color=colors.thumb_bg)
-        # The row's ONE plate owns both the selection fill and the common hover; the "..." and the folder glyph own no
-        # colour of their own (`ButtonRow.color` and `hover_color` are taken once, not read from tokens at paint time).
+        self.update_region(QUEUE_REGION_THUMB, override_bg_color=colors.thumb_bg,
+                           pixmap=_thumb_pixmap(self._metrics, colors, self._thumb_frame))
+        # The row's plate owns ONLY the selection fill; the two sub-controls own the row's only hover plates (the
+        # `ButtonRow.color` and `hover_color` are QColors taken once, not read from tokens at paint time).
         selected = bool(self._text.selected)
         self.update_region(QUEUE_REGION_PLATE, override_bg_color=self._plate_override(selected),
-                           hover_color=self._plate_hover(selected))
+                           hover_color=None)
+        self.update_region(QUEUE_REGION_PATH_ICON, hover_color=colors.hover)
+        self.update_region(QUEUE_REGION_MENU, hover_color=colors.hover)
 
     def set_metrics(self, metrics: QueueRowMetrics) -> None:
         """A scale change: the row's height moves, and every column with it."""
@@ -1053,7 +1422,11 @@ class QueueRowButton(Button):
         self._restate()
 
     def _restate(self, force: bool = False) -> None:
-        """Re-state what the CURRENT width decides: a dropped column must not paint into its empty rect."""
+        """Re-state what the CURRENT width decides: a dropped column must not paint into its empty rect.
+
+        The title block is width-dependent as well: the resolution line wraps to a second row only where the column
+        is short enough to need it, so a resize re-splits it (and a `force` re-split on a scale change).
+        """
         try:
             columns = self.columns()
         except Exception:  # pragma: no cover - a row before its first layout
@@ -1063,6 +1436,10 @@ class QueueRowButton(Button):
             self._shown = shown
             self.update_region(QUEUE_REGION_PROPS, rows=self._rows_for(QUEUE_REGION_PROPS) if shown[0] else [])
             self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH) if shown[1] else [])
+        title_width = int(columns.title.width())
+        if title_width != getattr(self, "_title_width", None) or force:
+            self._title_width = title_width
+            self.update_region(QUEUE_REGION_TITLE, rows=self._rows_for(QUEUE_REGION_TITLE))
 
     def _on_region(self, region_id: str) -> None:
         """A press on a region: the row's job is selection, except the two sub-controls it carries.
@@ -1566,6 +1943,10 @@ class RenderQueueTable(QWidget):
         self._layout.addWidget(self._body, 1)
         self._body.selection_provider = self._rows_selection
         self._body.row_hook = self._on_rows_rebuilt
+        # One frame cache per table: the glue injects the decoder (`set_thumb_provider`), the cache runs it off the GUI
+        # thread and repaints the row that asked when the frame lands. No decoder is imported here.
+        self._thumbnails = QueueThumbnailCache(parent=self)
+        self._thumbnails.frame_ready.connect(self._on_thumbnail_ready)
 
         # The drag: the toolkit's ONE marquee mechanism tracks the band, the table hit-tests the rows and owns the
         # selection (the file-manager gesture the owner asked for on 2026-11-22, kept because the rows are Buttons and
@@ -1662,6 +2043,40 @@ class RenderQueueTable(QWidget):
     def row_tooltip(self, index: int) -> str:
         """The state line the glue's provider states for `index`."""
         return self._body.row_tooltip(int(index))
+
+    # -- the thumbnails: the glue's decoder, one frame per path, off the GUI thread ---------------------
+
+    def set_thumb_provider(self, provider) -> None:
+        """Hand the rows the glue's middle-frame decoder: ``provider(path) -> QImage | None``.
+
+        The provider is injected, never imported: a video decode needs the app's `VideoDecoder`/media imports, and a
+        widget module that pulled them in at import time would drag them into every widget test. The contract is the
+        frame at the file's middle (`duration / 2` in the implementing glue), capped to the row's 64x36 box, or None
+        when the file is gone. Each path is decoded ONCE (the cache keeps the answer, None included), on a pool
+        thread, and the row repaints its thumbnail region when the frame arrives (owner, 2026-12-02: no placeholders
+        while a real middle frame is available).
+        """
+        self._thumbnails.set_provider(provider)
+        self._apply_thumbnails()
+
+    def thumb_provider(self):
+        """The decoder the glue handed over, if any."""
+        return self._thumbnails.provider()
+
+    def thumbnail_cache(self) -> "QueueThumbnailCache":
+        """The frame cache (a probe/test reads `frame`/`cached`; hosts only use `set_thumb_provider`)."""
+        return self._thumbnails
+
+    def _apply_thumbnails(self) -> None:
+        """Give every row the frame already known for its path; unknown paths are only REQUESTED here."""
+        for row in self._body.rows():
+            row.set_thumbnail(self._thumbnails.frame(row.row_text().key))
+
+    def _on_thumbnail_ready(self, path: str, frame) -> None:
+        """A decode landed: repaint the row(s) that stand for `path` (a duplicate path can exist in a queue)."""
+        for row in self._body.rows():
+            if row.row_text().key == str(path or ""):
+                row.set_thumbnail(frame)
 
     # -- the content -----------------------------------------------------------------------------------
 
@@ -2042,6 +2457,8 @@ class RenderQueueTable(QWidget):
                 row.rightClicked.connect(self._on_row_right_clicked)
             except Exception:  # pragma: no cover - a row double without the signal
                 pass
+        # A row is new, so its path has no frame yet: ask the cache (one decode per path, off the GUI thread).
+        self._apply_thumbnails()
 
     # -- the gestures (press / band / context menu / keyboard) ----------------------------------------
 

@@ -11,9 +11,11 @@ hosts build `RenderQueueTable` now. What this file pins:
   same row height - a table that went back to a painted list, or a second table class, fails here;
 * **a row states the job.** Title, resolution/frame rate, the pipeline and its container, the status column - from the
   queue's own fields, not from a string that happens to be on screen;
-* **one plate per row.** Selection and the common hover are ONE full-row region behind the content - not one capsule per
-  column (the owner's "а нахер оно всё выделяется когда контекстное меню открыто?") - and the way out of a selection is
-  the list's own `clearSelection()`, reached by a press below the rows;
+* **one plate per row.** Selection is ONE full-row region behind the content - not one capsule per column (the
+  owner's "а нахер оно всё выделяется когда контекстное меню открыто?") - and the way out of a selection is the
+  list's own `clearSelection()`, reached by a press below the rows. The POINTER paints nothing on the cell: the row's
+  only hover plates are the folder glyph and the "...", each on its own region (owner, 2026-12-02, reversing the
+  previous wave's common row hover);
 * **selecting a row reaches the MODEL.** `queue.selectedRows()` answers for a click on the tab's row (that is what the
   context menu's Properties/Pause/Cancel/Remove read), and extended mode takes Ctrl and Shift;
 * **`refresh()`/`update()` restate a live row** without rebuilding it (progress is a model change, not a row edit);
@@ -471,19 +473,27 @@ def _edge_run(row):
     return run
 
 
-def test_a_hover_anywhere_in_the_row_lights_the_same_one_plate(qapp):
-    """One common hover: the title and the status light the SAME full-row rect, not a plate each.
+def test_a_hover_anywhere_in_the_row_paints_nothing(qapp):
+    """The pointer over the CELL paints no plate - the row's hover was reversed on 2026-12-02.
 
-    Owner, 2026-12-02: *"Лучше чтобы вся ячейка уж тогда имела общий ховер."* The row's regions share one `group`, so
-    the toolkit mirrors HOVERED across all of them and the one plate (the only region with a `hover_color`) is what
-    paints. Red before: every region was ungrouped and carried its own hover, so two positions resolved two rects and
-    the bottom edge of the row was split by the column gaps.
+    Owner, 2026-12-02: *"нужно сделать чтобы ховер на ячейки очереди не отрисовывался."* The regions still share one
+    `group`, so the toolkit mirrors HOVERED across the cell (that is why moving title -> status is not a flicker), but
+    `QUEUE_REGION_PLATE` carries no `hover_color` and no other content region does either. Red before: the plate
+    resolved `[hover]` and the bottom edge of the hovered row was the hover wash.
     """
     from PySide6.QtCore import QPointF
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
 
-    from src.ui.queue_rows import QUEUE_REGION_PLATE, QUEUE_REGION_STATUS, QUEUE_REGION_TITLE, QueueRowColors
+    from src.ui.queue_rows import (
+        QUEUE_REGION_MENU,
+        QUEUE_REGION_PATH_ICON,
+        QUEUE_REGION_PLATE,
+        QUEUE_REGION_STATUS,
+        QUEUE_REGION_THUMB,
+        QUEUE_REGION_TITLE,
+        QueueRowColors,
+    )
 
     table, _queue, row = _one_row(qapp)
     hover = QColor("#4a4a4a")
@@ -491,7 +501,7 @@ def test_a_hover_anywhere_in_the_row_lights_the_same_one_plate(qapp):
     _settle(qapp)
     tm = ThemeManager.get_instance()
     plate = _plate_of(row)
-    assert plate.hover_color is not None, "the row's plate lost the common hover"
+    assert plate.hover_color is None, "the row's plate carries a hover colour again"
 
     painted = []
     for region_id in (QUEUE_REGION_TITLE, QUEUE_REGION_STATUS):
@@ -499,21 +509,87 @@ def test_a_hover_anywhere_in_the_row_lights_the_same_one_plate(qapp):
         _settle(qapp)
         assert row._hovered_region == region_id, "the pointer was not over the region the test aimed at"
         assert ButtonState.HOVERED in row.region_states(QUEUE_REGION_PLATE), (
-            "a pointer on the " + region_id + " region did not light the row's plate")
-        assert _region_layers(row, plate, tm, frozenset({ButtonState.HOVERED})) == [hover]
+            "the group mirror stopped working: the pointer must still reach the plate's state")
+        assert _region_layers(row, plate, tm, frozenset({ButtonState.HOVERED})) == [], (
+            "the plate paints a background under the pointer")
+        for region in row.regions():
+            # the thumbnail paints its own image at rest; the two sub-controls own the row's only hover plates and
+            # are in their own groups, so a pointer here must not even mark them hovered.
+            if region.id in (QUEUE_REGION_THUMB, QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON):
+                continue
+            assert region.hover_color is None, f"{region.id} carries a hover colour"
+            assert hover not in _region_layers(row, region, tm, frozenset({ButtonState.HOVERED})), (
+                f"{region.id} paints the hover colour")
+        for sub_control in (QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON):
+            assert ButtonState.HOVERED not in row.region_states(sub_control), (
+                f"a pointer on {region_id} also lit {sub_control}")
         painted.append(_edge_run(row))
 
     assert len(set(painted[0])) == 1, f"the hovered row's bottom edge is split: {sorted(set(painted[0]))[:4]}"
-    assert painted[0][0] == (hover.red(), hover.green(), hover.blue(), 255)
+    assert painted[0][0] != (hover.red(), hover.green(), hover.blue(), 255), "the hovered row painted a hover plate"
     assert painted[0] == painted[1], "the title and the status painted two different hover rects"
 
 
-def test_the_sub_controls_carry_no_hover_plate_and_still_do_their_jobs(qapp, monkeypatch):
-    """The "..." and the folder glyph are presses INSIDE the cell, not cells of their own.
+def test_each_region_states_its_own_fact_in_its_tooltip(qapp, monkeypatch):
+    """One row, five facts: the name, the resolution, the path, the folder glyph's job and the "..."'s job.
 
-    They keep their jobs (queue menu / reveal the file) and lose the per-region `hover_color` they had: the pointer
-    lights the row's one plate, and neither sub-control paints a background of its own under it. Red before: both
-    carried `hover_color=colors.hover`, so hovering them painted a small rounded plate on top of the row.
+    Owner, 2026-12-02: *"на кнопке где мы пишем локацию - тултип показывает полный путь ... На кнопке с разрешением -
+    разрешение"*. The cell used to answer the job's state line for every point of itself (`queue_tooltip`). Red
+    before: every region's tooltip was that one line, so the path showed a status.
+    """
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QHelpEvent
+
+    from src.ui import queue_rows
+    from src.ui.queue_rows import QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON, QUEUE_REGION_TITLE, _tooltip_path
+
+    _table, _queue, row = _one_row(qapp)
+    _settle(qapp)
+    text = row.row_text()
+    title_rect = row.region_rect(QUEUE_REGION_TITLE)
+
+    title_point = QPointF(title_rect.center().x(), 2)
+    # the title block's second line starts where the name row's share of the band ends
+    meta_point = QPointF(title_rect.center().x(), title_rect.height() - 2)
+
+    assert row.tooltip_at(title_point) == "Clip.mkv", "the name region states something other than the file's name"
+    assert row.tooltip_at(meta_point) == "1920 × 1080px, 30 FPS", (
+        f"the resolution region states {row.tooltip_at(meta_point)!r}")
+    assert row.tooltip_at(row.region_rect("path").center()) == "D:/videos/Clip.mkv", (
+        "the path region does not state the full path")
+    assert row.tooltip_at(row.region_rect(QUEUE_REGION_PATH_ICON).center()) == "Open the folder"
+    assert row.tooltip_at(row.region_rect(QUEUE_REGION_MENU).center()) == "Queue menu"
+
+    facts = [row.tooltip_at(title_point), row.tooltip_at(meta_point),
+             row.tooltip_at(row.region_rect("path").center()),
+             row.tooltip_at(row.region_rect(QUEUE_REGION_PATH_ICON).center()),
+             row.tooltip_at(row.region_rect(QUEUE_REGION_MENU).center())]
+    assert len(set(facts)) == len(facts), f"two regions state the same fact: {facts}"
+    assert text.tooltip and text.tooltip not in facts, "a region still answers the row's status line"
+    # ... while the row keeps its OWN line for the cell's bare areas (the whole-cell tooltip is not dropped)
+    assert row.toolTip() == text.tooltip
+
+    # the event path: a ToolTip event at the glyph is shown through the one module-level hook
+    shown: list[tuple] = []
+    monkeypatch.setattr(queue_rows, "_show_tooltip", lambda widget, pos, tip: shown.append((widget, tip)))
+    icon_point = row.region_rect(QUEUE_REGION_PATH_ICON).center().toPoint()
+    event = QHelpEvent(QEvent.Type.ToolTip, icon_point, row.mapToGlobal(icon_point))
+    assert row.event(event) is True, "the row did not consume its own tooltip event"
+    assert shown and shown[-1][0] is row and shown[-1][1] == "Open the folder", f"the glyph showed {shown}"
+
+    # a path is trimmed only when it is genuinely huge, and with the row's own elision rule
+    long_path = "D:/" + "a_very_long_folder_name/" * 40 + "clip.mkv"
+    trimmed = _tooltip_path(long_path)
+    assert trimmed != long_path and trimmed.endswith("\u2026"), "a huge path was not trimmed"
+    assert _tooltip_path("D:/videos/Clip.mkv") == "D:/videos/Clip.mkv"
+
+
+
+    """The "..." and the folder glyph own one hover plate each - and nothing else in the row paints on hover.
+
+    Owner, 2026-12-02: *"нужно чтобы были ховеры на кнопке папки и троеточии."* Both keep their jobs (queue menu /
+    reveal the file) and each is its OWN region group, so a pointer on the title never lights them and a pointer on
+    one never lights the other. Red before: both carried no `hover_color` at all (the common row plate covered them).
     """
     from PySide6.QtCore import QPointF
     from sli_ui_toolkit.theme import ThemeManager
@@ -524,24 +600,38 @@ def test_the_sub_controls_carry_no_hover_plate_and_still_do_their_jobs(qapp, mon
         QUEUE_REGION_MENU,
         QUEUE_REGION_PATH_ICON,
         QUEUE_REGION_PLATE,
+        QUEUE_REGION_TITLE,
         QueueRowColors,
     )
 
     table, _queue, row = _one_row(qapp)
-    table.set_colors(QueueRowColors(selected=QColor("#2f5f8f"), hover=QColor("#4a4a4a")))
+    chosen, hover = QColor("#2f5f8f"), QColor("#4a4a4a")
+    table.set_colors(QueueRowColors(selected=chosen, hover=hover))
     _settle(qapp)
     tm = ThemeManager.get_instance()
     by_id = {region.id: region for region in row.regions()}
 
     for region_id in (QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON):
         region = by_id[region_id]
-        assert region.hover_color is None, f"{region_id} kept a hover plate of its own"
+        assert region.hover_color == hover, f"{region_id} lost its own hover plate"
         row._update_hover_region(QPointF(row.region_rect(region_id).center()))
         _settle(qapp)
-        assert ButtonState.HOVERED in row.region_states(QUEUE_REGION_PLATE), (
-            f"hovering {region_id} did not light the row's common plate")
-        assert _region_layers(row, region, tm, frozenset({ButtonState.HOVERED})) == [], (
-            f"{region_id} still paints a plate on hover")
+        assert row._hovered_region == region_id, "the pointer was not over the sub-control the test aimed at"
+        assert ButtonState.HOVERED in row.region_states(region_id), f"{region_id} is not hovered"
+        assert _region_layers(row, region, tm, frozenset({ButtonState.HOVERED})) == [hover], (
+            f"{region_id} does not paint its hover plate")
+        assert ButtonState.HOVERED not in row.region_states(QUEUE_REGION_PLATE), (
+            f"hovering {region_id} also lit the row's cell")
+        other = QUEUE_REGION_PATH_ICON if region_id == QUEUE_REGION_MENU else QUEUE_REGION_MENU
+        assert ButtonState.HOVERED not in row.region_states(other), (
+            f"hovering {region_id} also lit {other}")
+
+    # ... and the cell does not light them: a pointer on the title leaves both sub-controls at rest.
+    row._update_hover_region(QPointF(row.region_rect(QUEUE_REGION_TITLE).center()))
+    _settle(qapp)
+    for region_id in (QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON):
+        assert ButtonState.HOVERED not in row.region_states(region_id), (
+            f"a pointer on the title lit {region_id}")
 
     asked: list[tuple] = []
     monkeypatch.setattr(queue_rows.QueueRowSource, "open_menu",
