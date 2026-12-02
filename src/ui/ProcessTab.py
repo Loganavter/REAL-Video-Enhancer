@@ -3342,20 +3342,38 @@ class ProcessTab:
         the render's compare has always used.
         """
         if self._queue_owns_pane():
-            return str(getattr(self, "_queue_pane_input", "") or "")
+            source = str(getattr(self, "_queue_pane_input", "") or "")
+            if source:
+                return source
+            # The queue tab's field has no item (an empty field, adopted by the live job on the tick): the render's
+            # input IS the pane's source, and the compare over the render's own picture is a real one.
+            process = getattr(self, "renderProcess", None)
+            if process is not None and process.poll() is None:
+                return str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
+            return ""
         options = getattr(self, "currentRenderOptions", None)
         return str(getattr(options, "inputFile", "") or "")
 
     def _queue_pane_shows_result(self) -> bool:
-        """Whether the queue picture on the pane is a produced OUTPUT (the only queue picture with a compare).
+        """Whether the queue picture on the pane is a result WITH a compare.
 
-        The job's input shown while it is pending/rendering has nothing to be compared against: the source of that
-        compare would be the very file on the pane. The decision is about the file OPENED (`_queue_pane_path`), so a
-        job that finished after the row was selected does not claim a result the pane is not showing yet.
+        Two ways it is one: a produced OUTPUT is open (the input beside it is the comparison), or THAT ITEM is the
+        live render - then the feed/tail paints the renderer's own picture and the source is the job's input. The
+        second case is the owner's "нет сравнения" (2026-12-02): on the queue tab at 80 % the guard saw "the input, no
+        produced output" and refused every mode, while the render was painting.
         """
         shown = str(getattr(self, "_queue_pane_path", None) or "")
         produced = str(getattr(self, "_queue_pane_output", None) or "")
-        return bool(shown) and shown == produced
+        if bool(shown) and shown == produced:
+            return True
+        process = getattr(self, "renderProcess", None)
+        rendering = process is not None and process.poll() is None
+        if not rendering:
+            return False
+        source = str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
+        if not shown:
+            return bool(source)             # the empty field adopted the live job
+        return self._queue_item_is_the_job()
 
     def _log_queue_compare_no_result(self) -> None:
         """One line per queue picture: an input with no produced output has nothing to compare against yet."""
