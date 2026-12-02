@@ -17,8 +17,10 @@ The contracts pinned here, and why each is a behaviour rather than a shape:
   стрелки"*), so a band is one grid row and the pointer lights the cell - the gap under the rail and the chevron column
   included - not just the three rows the old ghost plate covered. Asserted on the button's own painted pixels
   (`QWidget.grab()` renders offscreen through the painter pipeline; only the QRhi preview does not).
-* **the chevron separates neighbours on the SAME row only.** The last stage of a row has none: its chevron region is
-  given a zero-width rect (`stage_no_chevron_rect`) and the rows region takes the full width under the rail.
+* **every cell carries its own chevron.** The chevron stopped being a separator BETWEEN two cells and became a
+  per-cell glyph (owner + supervisor steer, 2026-12-02): all five stages have one, the last stage of a 4+1 row
+  included, and so does a stage alone on a band. Every cell therefore spends `INFO_ARROW_COLUMN_PX` of its own width on
+  it, which is why the reflow floor charges 94 px per stage rather than the old 82 plus a shared 12 (`INFO_STAGE_MIN_PX`).
 * **shrinking and restoring leaves no residue.** Back at the shipped width it is one row again with the same
   arrangement a fresh build has: no orphan chevron, no stale cell, no dead height left behind by the band that went.
 * **a splitter drag is not a per-pixel rebuild.** The rebuild counter moves once per column boundary crossed, not once
@@ -96,8 +98,10 @@ CONFIGURED = PipelineFacts(
     slomo=True, ensemble=True, dynamic_flow=False,
 )
 
-#: The card's width in the shipped column (the owner's screenshot): five stages, one band.
-SHIPPED_PX = 485
+#: A card wide enough for five stages in one band: one row of five costs 5 x (82 + 12) = 470 px of usable width, i.e. a
+#: 494 px card (the old separate-chevron grid held five from 482). The app's shipped 448 px host is 4+1 either way, and
+#: `test_pipeline_pane_fit` pins that one; this fixture is the five-wide arrangement the reflow must keep whole.
+SHIPPED_PX = 500
 #: The narrowed column the owner drags the splitter to: three stages on the first band, two on the second.
 NARROW_PX = 380
 
@@ -198,9 +202,9 @@ def _chevron_width(page, key: str) -> float:
     return page.infoStages[key]["button"].region_rect(CHEVRON_REGION).width()
 
 
-def _chevrons(page) -> dict[str, bool]:
-    """`{stage key: has a chevron}` for the current arrangement - the row ends are the ones without one."""
-    return {key: _chevron_width(page, key) > 0 for key, _share in INFO_STAGE_ORDER}
+def _every_cell_has_its_own_chevron(page) -> bool:
+    """True when every stage's chevron column is the design 12 px - a row end is not a special case any more."""
+    return all(_chevron_width(page, key) == scaled_px(INFO_ARROW_COLUMN_PX) for key, _share in INFO_STAGE_ORDER)
 
 
 def _bands(page) -> list[list[str]]:
@@ -285,13 +289,8 @@ def test_the_shipped_column_keeps_one_row_of_five_with_every_name_whole(language
             f"{key}'s caption needs {needed} px and its cell gives it {_text_width(page, key)} px")
         assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
 
-    # The chevron is the cell's own right column, and only a stage that has a neighbour after it on the row carries it:
-    # four of the five do, and the shipped row's last one ends the row.
-    assert _chevrons(page) == {"Interpolate": True, "Decompress": True, "Denoise": True, "Deblur": True,
-                               "Upscale": False}
-    for key in ("Interpolate", "Decompress", "Denoise", "Deblur"):
-        assert _chevron_width(page, key) == scaled_px(INFO_ARROW_COLUMN_PX), (
-            f"{key}'s chevron column is {_chevron_width(page, key)} px, not the mockup's 12 px")
+    # The chevron is the cell's own right column and EVERY cell has one - including the last stage of the row.
+    assert _every_cell_has_its_own_chevron(page), "a stage lost its chevron: every cell carries its own"
     # The cell is the rail, the gap and the rows now - one widget, so its height is the whole band.
     assert page.infoStages["Upscale"]["button"].height() == page._stage_cell_height()
 
@@ -331,9 +330,8 @@ def test_a_narrow_column_stacks_the_stages_and_grows_the_ribbon(language, qapp):
         assert needed <= _text_width(page, key), (
             f"{key}'s caption needs {needed} px and its narrowed cell gives it {_text_width(page, key)} px")
 
-    # The chevrons separate same-row neighbours only: two on the first band, one on the second, never at a row end.
-    assert _chevrons(page) == {"Interpolate": True, "Decompress": True, "Denoise": False,
-                               "Deblur": True, "Upscale": False}
+    # Every cell keeps its own chevron on both bands - the row ends of the 3+2 included.
+    assert _every_cell_has_its_own_chevron(page)
 
     # The height is the extra band, not a repainted row: the second band's cell and the gutter between the bands.
     narrow_height = page.infoRibbonLayout.geometry().height()
@@ -366,7 +364,7 @@ def test_shrinking_then_restoring_returns_to_one_row_without_residue(language, q
 
     assert len(_bands(page)) == 1 and _bands(page)[0] == [key for key, _share in INFO_STAGE_ORDER]
     assert _arrangement(page) == _arrangement(fresh), "the restored ribbon is not the arrangement a fresh build makes"
-    assert _chevrons(page) == _chevrons(fresh)
+    assert _every_cell_has_its_own_chevron(page)
     # 5 stages x 1 widget: nothing else is in the grid (no residue from the second band, no orphan chevron widget).
     assert page.infoRibbonLayout.count() == len(INFO_STAGE_ORDER) * len(PARTS)
     assert page.infoRibbonLayout.geometry().height() == fresh.infoRibbonLayout.geometry().height(), (
@@ -403,7 +401,7 @@ def test_a_splitter_drag_rebuilds_once_per_column_boundary(language, qapp):
     fresh = _page(qapp)
     _at(fresh, qapp, page.videoInfoPane.width())
     assert _arrangement(page) == _arrangement(fresh)
-    assert _chevrons(page) == _chevrons(fresh)
+    assert _every_cell_has_its_own_chevron(page)
 
 
 # --- 4b. the pinned-size drag: the CARD narrows while the host keeps its box ------------------------
@@ -446,21 +444,29 @@ def test_a_card_resize_reflows_even_when_the_ribbon_host_width_is_pinned(languag
 
 
 def test_the_narrow_card_keeps_every_name_whole(language, qapp):
-    """At the card width a narrow splitter leaves (~301 px) the 3+2 stack must not elide a caption.
+    """At the tightest cards each arrangement allows, no caption elides - and the shares are what keep it so.
 
-    The shipped 4+1 at 448 px has 97 px cells, but a 301 px card gives a 3-column row only ~84 px per slot - and
-    "Decompress" needs 86 px. Equal slot weights are what squeeze it into "Decompre…": a reflowed row has to keep the
-    design's per-stage shares so the longest name always gets its width.
+    One row of three costs 3 x (82 + 12) = 282 px of usable width (a 306 px card) now that every cell pays for its own
+    chevron; the shipped 4+1 at 448 px has ~97 px cells, but a 306 px card gives a 3-column row ~76 px per slot before
+    the shares - and "Decompress" needs 86 px. Equal slot weights are what squeeze it into "Decompre…": a reflowed row
+    has to keep the design's per-stage shares so the longest name always gets its width. One pixel under the 3-column
+    floor the ribbon takes a band, and there the 2-column row is wide enough for the same names.
     """
+    for card in (306, 300):
+        page = _page(qapp)
+        _at(page, qapp, card)
+        expected = 3 if card >= 306 else 2
+        assert page._ribbon_columns == expected, (
+            f"a {card} px card lays out {page._ribbon_columns} stages per row, not {expected}")
+        for key, _share in INFO_STAGE_ORDER:
+            needed = _row_width(page, key, NAME_ROW)
+            assert needed <= _text_width(page, key), (
+                f"{key}'s caption needs {needed} px and its {card} px card gave it {_text_width(page, key)} px")
+            assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
     page = _page(qapp)
-    _at(page, qapp, 300)   # 301 px card after the pane's own insets - the narrow-splitter case
-    assert page._ribbon_columns == 3
-    assert _bands(page) == [["Interpolate", "Decompress", "Denoise"], ["Deblur", "Upscale"]]
-    for key, _share in INFO_STAGE_ORDER:
-        needed = _row_width(page, key, NAME_ROW)
-        assert needed <= _text_width(page, key), (
-            f"{key}'s caption needs {needed} px and its card gave it {_text_width(page, key)} px")
-        assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
+    _at(page, qapp, 300)
+    assert _bands(page) == [["Interpolate", "Decompress"], ["Denoise", "Deblur"], ["Upscale"]], (
+        "under the 3-column floor the ribbon must stack, not elide")
 
 
 # --- 5. a language switch repaints the text, not the grid ------------------------------------------
@@ -476,7 +482,7 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
     _at(page, qapp, NARROW_PX)
     bands_before = _bands(page)
     arrangement_before = _arrangement(page)
-    chevrons_before = _chevrons(page)
+    chevrons_before = _every_cell_has_its_own_chevron(page)
     rebuilds_before = page._ribbon_rebuilds
     values_before = {key: _text(page, key, VALUE_ROW) for key, _share in INFO_STAGE_ORDER}
 
@@ -485,7 +491,7 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
 
     assert _bands(page) == bands_before, "the language switch changed which stages share a row"
     assert _arrangement(page) == arrangement_before, "the language switch moved a stage in the grid"
-    assert _chevrons(page) == chevrons_before, "the language switch moved a chevron between two cells"
+    assert _every_cell_has_its_own_chevron(page) and chevrons_before
     assert page._ribbon_rebuilds == rebuilds_before, "the language switch rebuilt the grid instead of the text"
     assert [key for key, _share in INFO_STAGE_ORDER] == list(page.infoStages), "the stage order moved"
     assert _text(page, "Interpolate", NAME_ROW) == "Интерполяция"
@@ -499,7 +505,7 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
     language.emit_language_changed("en")
     _settle(qapp)
     assert _bands(page) == bands_before and _arrangement(page) == arrangement_before
-    assert _chevrons(page) == chevrons_before
+    assert _every_cell_has_its_own_chevron(page)
     assert page._ribbon_rebuilds == rebuilds_before
     assert _text(page, "Interpolate", NAME_ROW) == "Interpolate"
 
@@ -571,25 +577,39 @@ def test_a_hover_lights_the_whole_cell_rail_and_chevron_included(language, qapp)
 
 
 def test_the_column_arithmetic_reflows_at_the_stated_minimum():
-    """The decision is pure arithmetic, and 82 is the shipped card's own per-stage share - not a tuned guess."""
+    """The decision is pure arithmetic, and its floor is the text minimum plus the chevron every cell now owns."""
     arrow = INFO_ARROW_COLUMN_PX
     stages = len(INFO_STAGE_ORDER)
+    # The cell's own cost: 82 px of TEXT plus its 12 px chevron. The old geometry charged 82 per stage and 12 per
+    # separation (the row end had none), which is exactly one chevron less per row than the cell-owned model.
+    cell = INFO_STAGE_MIN_PX + arrow
+    assert cell == 94
 
-    # The shipped 485 px card: 12 px of inset each side, four 12 px chevrons - five stages get >= the minimum.
+    # The five-wide fixture: five cells at the floor fit one row, and one pixel less does not.
     shipped_inner = SHIPPED_PX - 2 * 12
-    assert shipped_inner >= stages * INFO_STAGE_MIN_PX + (stages - 1) * arrow
-    assert ribbon_columns_for(shipped_inner, INFO_STAGE_MIN_PX, arrow, stages) == 5
+    assert shipped_inner >= stages * cell
+    assert ribbon_columns_for(shipped_inner, cell, 0, stages) == 5
+    assert ribbon_columns_for(stages * cell, cell, 0, stages) == 5
+    assert ribbon_columns_for(stages * cell - 1, cell, 0, stages) == 4
 
-    # The narrowed column: 3 per row (3+2), then stacked.
+    # The narrowed column: 3 per row (3+2), then 2 under the 3-column floor.
     narrow_inner = NARROW_PX - 2 * 12
-    assert ribbon_columns_for(narrow_inner, INFO_STAGE_MIN_PX, arrow, stages) == 3
-    assert ribbon_columns_for(3 * INFO_STAGE_MIN_PX + 2 * arrow, INFO_STAGE_MIN_PX, arrow, stages) == 3
-    assert ribbon_columns_for(stages * INFO_STAGE_MIN_PX + (stages - 1) * arrow - 1,
-                              INFO_STAGE_MIN_PX, arrow, stages) == 4
+    assert ribbon_columns_for(narrow_inner, cell, 0, stages) == 3
+    assert ribbon_columns_for(3 * cell, cell, 0, stages) == 3
+    assert ribbon_columns_for(3 * cell - 1, cell, 0, stages) == 2
+
+    # The floor the old grid used (82 + 12 per separation) and the one every cell now pays are one chevron apart per
+    # row: five stages need 470 px of usable width (a 494 px card) where they needed 458 (482), and the app's shipped
+    # 424 px host answers 4+1 under both - the shipped look does not move, only the boundary does.
+    old_five = stages * INFO_STAGE_MIN_PX + (stages - 1) * arrow
+    assert old_five == 458 and stages * cell == 470
+    assert ribbon_columns_for(old_five, INFO_STAGE_MIN_PX, arrow, stages) == 5
+    assert ribbon_columns_for(old_five, cell, 0, stages) == 4
+    assert ribbon_columns_for(424, cell, 0, stages) == 4
 
     # No width resolved yet (the first layout pass) or no room at all: the shipped one-row design, never zero.
-    assert ribbon_columns_for(0, INFO_STAGE_MIN_PX, arrow, stages) == stages
-    assert ribbon_columns_for(1, INFO_STAGE_MIN_PX, arrow, stages) == 1
+    assert ribbon_columns_for(0, cell, 0, stages) == stages
+    assert ribbon_columns_for(1, cell, 0, stages) == 1
 
     # Spans fill a row exactly: the first stage at column 0, the last ending on the ribbon's right edge. One stage is
     # one COLUMN now (the chevron lives inside the cell), so a span is a plain run of slots.
@@ -601,9 +621,6 @@ def test_the_column_arithmetic_reflows_at_the_stated_minimum():
     # A short last band lets its tail stage take the leftover slots (nothing sits flush-left with dead space right).
     assert ribbon_row_spans(2, 3) == ((0, 0), (1, 2))
     assert ribbon_row_spans(1, 5) == ((0, 4),)
-    # The reflow arithmetic still charges one chevron per separation: the chevron is inside the cell, so a row of n
-    # stages spends n - 1 chevron columns in total - the same cost the pre-region grid paid as separate columns.
-    assert ribbon_columns_for(stages * INFO_STAGE_MIN_PX + (stages - 1) * arrow, INFO_STAGE_MIN_PX, arrow, stages) == stages
 
 
 # --- 7. the footer facts and per-stage hover (supervisor steer, owner 2026-12-01) ------------------

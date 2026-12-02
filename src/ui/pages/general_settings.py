@@ -129,9 +129,9 @@ INFO_RAIL_GAP_PX = 8
 INFO_VALUE_GAP_PX = 4
 INFO_ARROW_COLUMN_PX = 12
 
-#: The narrowest a stage may average before the ribbon reflows to another row, in DESIGN px: the shipped 485 px card
-#: gives five stages 413 px (485 - 2 x 12 inset - 4 x 12 chevron), i.e. 82 px each - so 82 is not a guess, it is what
-#: the shipped design already grants one of five stages, and the shipped window therefore never reflows.
+#: The narrowest a stage's TEXT may average before the ribbon reflows to another row, in DESIGN px: the shipped 485 px
+#: card gives five stages 413 px of text (485 - 2 x 12 inset - 4 x 12 chevron), i.e. 82 px each - so 82 is not a guess,
+#: it is what the shipped design already grants one of five stages, and the shipped window therefore never reflows.
 #:
 #: The captions say the same number is enough. Measured offscreen at factor 1.0 (the app's own fonts, `CAPTION_PT`):
 #: Interpolate 78, Decompress 86, Denoise 60, Deblur 52, Upscale 58 - 334 px of caption for five stages, i.e.
@@ -146,10 +146,18 @@ INFO_ARROW_COLUMN_PX = 12
 #:
 #: The floor is compared against the RIBBON HOST's width, which is NOT the card it sits in: the host is 448 px inside
 #: the shipped 500 px column and, after its own margins, ~428 px of usable row. Five WHOLE names need the measured
-#: 86 + 94 + 68 + 60 + 66 = 374 px plus four 12 px chevrons = 422 px, so the shipped window is 6 px short of a one-row
-#: arrangement that does not elide anything - which is why the ribbon reflows to 4+1 there, with every name whole
-#: (measured cells 97/93/72/63/72). That is the honest answer to "как минимум этапы складывались друг над другом, когда
-#: по ширине ужимают": the alternative would be five slivers with "Decompr…" in one of them.
+#: 86 + 94 + 68 + 60 + 66 = 374 px of text plus a chevron per cell = 434 px, so the shipped window is 6 px short of a
+#: one-row arrangement that does not elide anything - which is why the ribbon reflows to 4+1 there, with every name
+#: whole (measured cells 97/93/72/63/72). That is the honest answer to "как минимум этапы складывались друг над
+#: другом, когда по ширине ужимают": the alternative would be five slivers with "Decompr…" in one of them.
+#:
+#: WHAT THE CELL OWNS (owner + supervisor steer, 2026-12-02): 82 is TEXT. The chevron is a region INSIDE every stage's
+#: cell now, so every cell spends `INFO_ARROW_COLUMN_PX` (12) on it and `_reflow_ribbon` charges 82 + 12 = 94 px per
+#: stage (`ribbon_columns_for(available, 94, 0, ...)`) instead of the old 82 plus a 12 px column shared between two
+#: neighbours. The floor therefore moved: one row of five needs 470 px of usable width (a 494 px card) where it needed
+#: 458 (482 before); four need 376 (400 vs 388), three 282 (306 vs 294) and two 188 (212 vs 200). At the app's shipped
+#: 448 px host (424 usable) both models answer 4+1, so the shipped look does not move; the difference shows only at the
+#: boundary widths, where the new answer is one stage earlier - the cost of not shrinking the text column silently.
 INFO_STAGE_MIN_PX = 82
 
 #: The stage cell's caption size in DESIGN px: `CAPTION_PT` is a point size (the toolkit `Text` path resolves it through
@@ -167,10 +175,11 @@ INFO_RIBBON_TEXT_ROW = 0
 INFO_RIBBON_GUTTER_ROW = 1
 INFO_RIBBON_BAND_ROWS = 2
 
-#: One stage's Button is three regions. `main` is FIRST on purpose: the toolkit paints a `group=` as ONE fill (the
-#: first member's background is the united group rect, the siblings' fills are empty), so the plate - the hover wash
-#: the owner's screenshot shows - is `main`'s, over the whole cell, while the rail and the chevron only draw their own
-#: content. Hover is mirrored across the group, so a pointer on ANY of the three lights the cell.
+#: One stage's Button is three regions, the same three on EVERY stage - the chevron is a per-cell glyph now, not a
+#: separator between two cells, so a row end carries one too. `main` is FIRST on purpose: the toolkit paints a
+#: `group=` as ONE fill (the first member's background is the united group rect, the siblings' fills are empty), so the
+#: plate - the hover wash the owner's screenshot shows - is `main`'s, over the whole cell, while the rail and the
+#: chevron only draw their own content. Hover is mirrored across the group, so a pointer on ANY of the three lights it.
 INFO_STAGE_MAIN_REGION = "main"
 INFO_STAGE_RAIL_REGION = "rail"
 INFO_STAGE_CHEVRON_REGION = "chevron"
@@ -186,11 +195,13 @@ INFO_ROW_GAP_PX = 10
 #: stage carries the longest value (a model name plus its scale), so it keeps room for a name that elides by design.
 #: The names are catalogue KEYS (`i18n.translate`), never painted text.
 #: (stage key, column share). The shares follow the LABEL width, not the stage's importance: they are measured, not
-#: guessed. At the shipped 485 px card the four 12 px chevrons and the card's own 12 px inset leave 413 px, and the
-#: captions at factor 1.0 measure Interpolate 78, Decompress 86, Denoise 60, Deblur 52 and Upscale 58 (plus a model
-#: file name, which elides by design). Offscreen, at that card, the five stage columns come out 87/94/86/60/86 px -
-#: 8 px of headroom at the tightest, so every name is painted whole. The pre-reflow tree's 13/13/9/9/14 gave the 86 px
-#: "Decompress" a 83 px cell: it painted "Decompr…" on the shipped window, the cut the owner's screenshot shows.
+#: guessed. At the shipped 485 px card the card's own 24 px of inset and one 12 px chevron per cell leave 401 px of text,
+#: and the captions at factor 1.0 measure Interpolate 78, Decompress 86, Denoise 60, Deblur 52 and Upscale 58 (plus a
+#: model file name, which elides by design). Measured offscreen on the pre-cell tree (chevrons as separate columns) the
+#: five stage columns came out 87/94/86/60/86 px - 8 px of headroom at the tightest, so every name was painted whole;
+#: the cell-owned chevron spends those 12 px inside each cell, which is the shift `INFO_STAGE_MIN_PX` records. The
+#: pre-reflow tree's 13/13/9/9/14 gave the 86 px "Decompress" an 83 px cell: it painted "Decompr…" on the shipped
+#: window, the cut the owner's screenshot shows.
 INFO_STAGE_ORDER = (("Interpolate", 13), ("Decompress", 14), ("Denoise", 10), ("Deblur", 9), ("Upscale", 12))
 
 #: The ribbon footer's one fact (owner, 2026-12-01): the preset and reuse switches stay on the settings rows, but their
@@ -315,10 +326,14 @@ class PipelineFacts:
 def ribbon_columns_for(available: int, minimum: int, arrow: int, stages: int) -> int:
     """How many stages fit side by side in ``available`` px at ``minimum`` per stage - the ribbon's reflow decision.
 
-    ``n`` stages cost ``n * minimum + (n - 1) * arrow`` (the last stage on a row has no chevron after it), so the
-    answer is ``(available + arrow) // (minimum + arrow)``, clamped to ``[1, stages]``. Pure arithmetic on purpose:
-    the splitter calls it on every pixel of a drag, and a decision that needs a widget measured would make the drag
-    the expensive part. An unresolved width (0 - the first layout pass) answers the shipped one-row design.
+    ``n`` stages cost ``n * minimum + (n - 1) * arrow`` (a chevron BETWEEN two stages), so the answer is
+    ``(available + arrow) // (minimum + arrow)``, clamped to ``[1, stages]``. Pure arithmetic on purpose: the splitter
+    calls it on every pixel of a drag, and a decision that needs a widget measured would make the drag the expensive
+    part. An unresolved width (0 - the first layout pass) answers the shipped one-row design.
+
+    This page passes ``arrow=0`` and ``minimum = INFO_STAGE_MIN_PX + INFO_ARROW_COLUMN_PX``: the chevron is a region
+    inside every stage's own cell now, so it is charged per stage rather than per separation. The formula is unchanged;
+    what changed is which cost the caller folds into ``minimum``.
     """
     if stages <= 0:
         return 1
@@ -380,27 +395,16 @@ def stage_main_rect(rect: QRectF) -> QRectF:
                   max(0.0, rect.height() - stage_rail_px()))
 
 
-def stage_main_full_rect(rect: QRectF) -> QRectF:
-    """`stage_main_rect` for the LAST stage of a row, which has no chevron: the rows take the whole width under the rail."""
-    top = rect.top() + stage_rail_px()
-    return QRectF(rect.left(), top, rect.width(), max(0.0, rect.height() - stage_rail_px()))
-
-
 def stage_chevron_rect(rect: QRectF) -> QRectF:
-    """The chevron column: the cell's right edge, from under the rail to its bottom."""
+    """The chevron column: the cell's right edge, from under the rail to its bottom.
+
+    EVERY cell has one (owner, 2026-12-02): the chevron stopped being a separator that sat BETWEEN two cells and became
+    a per-cell glyph - the last stage of a 4+1 row ends with its own, and so does a stage alone on its band. There is
+    therefore no row-end variant of this rect and no zero-width one: the region is the same on all five stages.
+    """
     column = scaled_px(INFO_ARROW_COLUMN_PX)
     top = rect.top() + stage_rail_px()
     return QRectF(rect.left() + rect.width() - column, top, column, max(0.0, rect.height() - stage_rail_px()))
-
-
-def stage_no_chevron_rect(rect: QRectF) -> QRectF:
-    """A zero-width column at the cell's right edge: the LAST stage of a row has no chevron.
-
-    A rect of zero width is the whole statement - the region paints nothing and cannot be hit, and the stage keeps its
-    region ids (so a stage that stops being a row end does not lose a hover, a colour or its rows on the way back).
-    """
-    top = rect.top() + stage_rail_px()
-    return QRectF(rect.left() + rect.width(), top, 0.0, max(0.0, rect.height() - stage_rail_px()))
 
 
 class _ThemeRepaintRelay(QObject):
@@ -1722,7 +1726,8 @@ class GeneralSettingsPage:
         united group rect (the whole cell) and its siblings' fills are empty, so the plate - the wash the owner's
         screenshot shows - belongs to the rows region and covers the rail gap and the chevron column with it. The rail
         states its own colour through `path_fn` (the one region kind that always paints itself), `bg_locked` so a hover
-        never repaints the on/off line as a plate; the chevron paints its glyph and nothing else.
+        never repaints the on/off line as a plate; the chevron paints its glyph and nothing else. All three are the same
+        on every stage: the chevron is the cell's own, so a row end is no different from any other cell.
         """
         muted = self._muted_color()
         return [
@@ -1905,7 +1910,11 @@ class GeneralSettingsPage:
                 # No real width has been resolved yet: a freshly built child answers a ~100 px placeholder, which would
                 # otherwise stack five stages one per row before the first layout. Keep the shipped design instead.
                 return False
-            columns = ribbon_columns_for(available, minimum, scaled_px(INFO_ARROW_COLUMN_PX), len(INFO_STAGE_ORDER))
+            # Every cell spends INFO_ARROW_COLUMN_PX on its OWN chevron now, so the per-stage cost the decision charges
+            # is the text floor PLUS that column, and there is no shared chevron left to charge between neighbours
+            # (the `arrow` argument of `ribbon_columns_for` is 0 for this page - see `INFO_STAGE_MIN_PX`).
+            chevron = scaled_px(INFO_ARROW_COLUMN_PX)
+            columns = ribbon_columns_for(available, minimum + chevron, 0, len(INFO_STAGE_ORDER))
             if (columns, minimum) == self._ribbon_reflow_key:
                 return False
             if columns == self._ribbon_columns:
@@ -1932,9 +1941,9 @@ class GeneralSettingsPage:
         (`ribbon_row_spans`) - the row starts flush at column 0 and ends flush on the right edge. A band is the
         stage's Button and the gutter under it.
 
-        Chevrons separate neighbours on the same row only: the chevron region of the LAST stage of a band is given a
-        zero-width rect (the region ids do not change, so the stage keeps its rows and its hover), and the first stage
-        of a row starts flush.
+        Every cell carries its OWN chevron, on every row and at every row end (the chevron is a per-cell glyph now,
+        not a separator between two cells), so the arrangement places the buttons and nothing else: no arrow widgets to
+        hide, no column to reserve, and no stage whose regions differ from its neighbour's.
 
         The column WEIGHTS are part of the arrangement too: every slot keeps the design's per-stage share
         (13/14/10/9/12, measured off the caption widths), at the shipped width AND after a reflow. Equal slots used to
@@ -1957,9 +1966,6 @@ class GeneralSettingsPage:
                 spans = ribbon_row_spans(len(band), columns)
                 for position, key in enumerate(band):
                     first, last = spans[position]
-                    # The chevron is the last thing a row can carry: the stage before another one on the SAME band has
-                    # it, a row end does not.
-                    self._set_stage_chevron(key, position < len(band) - 1)
                     layout.addWidget(self.infoStages[key]["button"], top + INFO_RIBBON_TEXT_ROW,
                                      first, 1, last - first + 1)
             self._ribbon_columns = columns
@@ -1968,22 +1974,6 @@ class GeneralSettingsPage:
             self.videoInfoPane.updateGeometry()
         finally:
             self._ribbon_rebuilding = False
-
-    def _set_stage_chevron(self, key: str, shown: bool) -> None:
-        """Give one stage the chevron column, or take it away - a row end has none.
-
-        Done by swapping the two regions' RECT functions and nothing else. The chevron's rows stay even when it is
-        hidden (a zero-width region paints nothing and cannot be hit), so a stage that stops being a row end comes back
-        with its glyph, its group and its runtime state intact.
-        """
-        button = self.infoStages[key]["button"]
-        if getattr(button, "_stageChevron", None) is shown:
-            return
-        button._stageChevron = shown
-        button.update_region(INFO_STAGE_MAIN_REGION,
-                             rect_fn=stage_main_rect if shown else stage_main_full_rect)
-        button.update_region(INFO_STAGE_CHEVRON_REGION,
-                             rect_fn=stage_chevron_rect if shown else stage_no_chevron_rect)
 
     def _apply_ribbon_rows(self) -> None:
         """State the geometry of the current arrangement at the factor in force: margins, cell heights, gutters, shares.

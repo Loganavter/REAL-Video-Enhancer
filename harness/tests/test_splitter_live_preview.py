@@ -159,10 +159,10 @@ def _ribbon_state(page) -> dict:
     general = page.generalSettings_page
     margins = general.infoRibbonLayout.contentsMargins()
     available = general._ribbon_width_px() - margins.left() - margins.right()
-    # The chevron is the cell's own right column now - the reflow arithmetic still charges one per separation (that is
-    # the decision this file must not change), and the design number it charges is the same 12 px column.
-    arrow = scaled_px(INFO_ARROW_COLUMN_PX)
-    expected = ribbon_columns_for(available, general._ribbon_minimum_px(), max(1, arrow), len(INFO_STAGE_ORDER))
+    # Every cell owns its chevron column now, so the decision charges the text floor plus that column per stage (no
+    # shared chevron between two neighbours: the page calls the decision with arrow=0).
+    cell = general._ribbon_minimum_px() + scaled_px(INFO_ARROW_COLUMN_PX)
+    expected = ribbon_columns_for(available, max(1, cell), 0, len(INFO_STAGE_ORDER))
     return {"available": available, "expected": expected, "columns": general._ribbon_columns,
             "rebuilds": general._ribbon_rebuilds}
 
