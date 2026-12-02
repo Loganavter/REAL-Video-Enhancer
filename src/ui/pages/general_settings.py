@@ -441,6 +441,13 @@ class GeneralSettingsPage:
         self.scrollArea_4.setWidgetResizable(True)
         self.scrollAreaWidgetContents_4 = QWidget()
         self.scrollAreaWidgetContents_4.setObjectName(u"scrollAreaWidgetContents_4")
+        # The content follows the VIEWPORT, not its own widest row: a resizable scroll area sizes its widget to the
+        # viewport only while the widget's minimum allows it, and one wide row (the model combo, a long checkbox label)
+        # then pins the content 40-70 px wider than the pane. Measured live 2026-12-02: after a slow splitter drag the
+        # content stayed 540 px inside a 480 px area, so every row and the ribbon were laid out for a width nobody can
+        # see and the pane clipped them. `Ignored` removes the layout's horizontal vote from the content as a whole -
+        # the rows keep their own policies and elide inside the width they are given.
+        self.scrollAreaWidgetContents_4.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         # No `setGeometry`: the Designer's 470x1040 preview rect is overwritten by the resizable area on the first
         # layout (measured after settle: 470x1025 at 1.0, 961x1952 at 2.0 - the width is the viewport's, the height is
         # the rows' own). A pinned rect here is dead text, not a design length the interface honours
