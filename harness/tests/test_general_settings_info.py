@@ -340,14 +340,16 @@ def test_the_fps_plate_does_not_move_when_the_number_grows(language, qapp):
 # the row's decision is stated narrow-first (`queue_row_columns`), and these are its numbers at 1.0:
 #
 #   row width   thumbnail   title      properties      path            status/badge/menu
-#   480         64          140        120            104              50 / 38 / 22
-#   400         64           96        (dropped)       68              50 / 38 / 22
-#   340         64          128        (dropped)     (dropped)         50 / 38 / 22
+#   480         64          133        125            109              50 / 38 / 22
+#   400         64           96        (dropped)       66              50 / 38 / 22
+#   340         64          126        (dropped)     (dropped)         50 / 38 / 22
 #
-# The fixed parts are the same at every width: they never shrink and never elide. The title block is what grows, the
-# properties line is a FIXED share of the middle (kept between 84 and 120 px) and is dropped when it would eat the
-# title's floor, and the path line survives one step longer than the properties line because it says where the job
-# reads from. `QUEUE_PROPS_MIN`/`QUEUE_TITLE_MIN`/`QUEUE_PATH_MIN` in `src/ui/queue_rows.py` are the three thresholds.
+# The fixed parts are the same at every width: they never shrink and never elide. The middle is split by ONE rule: the
+# title takes `title_share` of it (half, and never less than `title_min`), the properties column takes the REST - no cap,
+# so the tab's ~880 px row gives the pipeline and the path 325 px where the card's 480 px row gives 125 - and the column
+# is dropped when that rest is narrower than `path_min`. Inside the column the path line survives one step longer than
+# the pipeline line, because it says where the job reads from and the pipeline only repeats the plan the card shows
+# above it. `QUEUE_PROPS_MIN`/`QUEUE_TITLE_MIN`/`QUEUE_PATH_MIN` in `src/ui/queue_rows.py` are the three thresholds.
 
 NARROW_WIDTHS = (480, 400, 340)
 
@@ -409,22 +411,43 @@ def unit_factor():
 
 
 def test_the_queue_row_columns_drop_the_properties_column_before_the_title(language, qapp, unit_factor):
-    """The wide case is the generous one: the properties line goes first, the path second, the title last."""
+    """The title takes its share of the middle and the properties column takes the REST - the drops are the only cap.
+
+    Owner, 2026-12-02: the properties column is FLEXIBLE now. The old rule gave it a fixed share capped at 120 px, so a
+    wide row left a hole between the path and the status; the new one states the title's half (never below `title_min`)
+    and hands the properties column everything else. This test restates the arithmetic that follows - it does NOT bend
+    the row back to the old share: at 480 px the column is 125 px, already past the old 120 px cap.
+    """
     from src.ui.queue_rows import QueueRowMetrics, queue_row_columns
 
     metrics = QueueRowMetrics.resolve()
     wide = queue_row_columns(480, metrics.height, metrics)
     middle = queue_row_columns(400, metrics.height, metrics)
     narrow = queue_row_columns(340, metrics.height, metrics)
+    tab = queue_row_columns(880, metrics.height, metrics)
 
+    # 480: the pipeline line AND the path, and the column is the title's share's leftover - not a capped 120 px.
     assert wide.properties and wide.source, "480 px must state the pipeline AND the path"
-    assert metrics.props_min <= wide.props.width() <= metrics.props_max
     assert wide.title.width() >= metrics.title_min
+    assert wide.props.width() >= metrics.props_min, "the pipeline line is kept only where the column can hold it"
+    assert wide.props.width() > 120, (
+        f"the properties column is {wide.props.width()} px at 480 - the old props_max cap is back")
     assert wide.path.width() >= metrics.path_min
+
+    # the column is FLEXIBLE: it grows with the row (the tab is ~880 px) instead of stopping at the old cap
+    assert tab.properties and tab.source, "the tab's wide row must keep both lines"
+    assert tab.props.width() > wide.props.width() > 120, (
+        f"the properties column stopped growing: {tab.props.width()} at 880 vs {wide.props.width()} at 480")
+    assert tab.title.width() >= metrics.title_min
+    # ... and the two columns still split the middle between them, with only the column gap in between
+    assert wide.title.width() + metrics.gap + wide.props.width() == 480 - metrics.fixed_w
+    assert tab.title.width() + metrics.gap + tab.props.width() == 880 - metrics.fixed_w
 
     assert not middle.properties and middle.source, "400 px keeps the path, drops the pipeline line"
     assert middle.title.width() == metrics.title_min, "the properties column may not eat the title's floor"
     assert middle.path.width() >= metrics.path_min
+    assert middle.title.width() + metrics.gap + middle.path_icon.width() + metrics.path_gap \
+        + middle.path.width() == 400 - metrics.fixed_w, "the kept column must fill the rest of the middle"
 
     assert not narrow.properties and not narrow.source, "340 px keeps only the fixed parts and the title"
     assert narrow.title.width() == 340 - metrics.fixed_w, (

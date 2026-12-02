@@ -28,6 +28,7 @@ Runs offscreen: the thumbnail, the badge and the elision at the card's 480 px ar
 from __future__ import annotations
 
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -910,3 +911,131 @@ def test_the_menu_opens_from_the_pressed_region_not_the_rows_centre(qapp):
     row._on_region(QUEUE_REGION_TITLE)
     _settle(qapp)
     assert queue.selectedRows() == [0]
+
+
+# --- 10. the percentage badge's plate: a chip of its own, from the FIRST restate ------------------
+
+
+def _badge_region(row):
+    from src.ui.queue_rows import QUEUE_REGION_BADGE
+
+    return next(region for region in row.regions() if region.id == QUEUE_REGION_BADGE)
+
+
+def _running_job(name: str, percent: float = 0.4):
+    """A job whose state ALREADY states `percent` before any row is built for it (the owner's 40 % case)."""
+    from src.ui.RenderQueue import JobState
+
+    job = _job(name)
+    job.state = JobState(status="rendering", progress=percent, started_mono=time.monotonic() - 10.0)
+    return job
+
+
+def _painted_chip(row):
+    """The pixel the badge's plate paints at its own top edge (above the text, inside the rounded square)."""
+    rect = row.region_rect(_badge_region(row).id)
+    image = row.grab().toImage()
+    colour = image.pixelColor(int(rect.center().x()), int(rect.y()) + 2)
+    return (colour.red(), colour.green(), colour.blue())
+
+
+def test_a_job_already_at_40_percent_shows_the_badge_plate_on_its_first_row(qapp):
+    """Owner, 2026-12-02: *"почему не красится подложка у процентов пока не выбрать весь элемент целиком выделением"*.
+
+    A row is built for a job that is ALREADY at 40 %: the chip must be there with the text, with no selection and no
+    percent change to wait for. Red before the fix in two ways at once: the region's effective override resolved to
+    the same token the SELECTION plate uses, so the chip was indistinguishable from the row (and vanished under the
+    selection plate), and a restate that did not move the percent string could leave the override unstated.
+    """
+    from sli_ui_toolkit.theme import ThemeManager
+
+    _tab_page, table, queue = _wired_tab(qapp)
+    queue.add(_running_job("D:/videos/already_running.mkv", 0.4))
+    table.refresh()
+    _settle(qapp)
+    row = table.row_at(0)
+    assert row is not None, "the table built no row for its one-job queue"
+    assert row.row_text().percent == "40%"
+    assert row.row_text().selected is False, "the chip must not need a selection"
+
+    badge = _badge_region(row)
+    chip = table._colors.badge_bg
+    assert chip is not None, "the host resolved no badge colour at all"
+    assert badge.override_bg_color == chip, "the badge region carries no plate colour"
+    assert [button_row.text for button_row in row.region_rows(badge.id)] == ["40%"], (
+        "the badge states no percentage beside its plate")
+    # the paint pass reads `DrawContext.effective_override_bg` (the region's, else the button's): the chip is the
+    # colour it will actually paint, not just a field nobody reads.
+    assert _region_layers(row, badge, ThemeManager.get_instance()) == [chip]
+    painted = _painted_chip(row)
+    assert painted == (chip.red(), chip.green(), chip.blue()), (
+        f"the badge rect paints {painted}, not its plate {chip.name()}")
+
+
+def test_a_percent_that_arrives_later_puts_the_chip_on_and_a_still_percent_keeps_it(qapp):
+    """0 % -> 40 % is a plate; a refresh at the same 40 % must not take it away again.
+
+    The row is built while the job is pending (no percent, no chip). The percent then arrives through the same
+    `refresh()` the render pass calls - and the restate that follows it (the model's own `update()`, a selection, a
+    resize) must leave the chip alone, because a percent that did not move is still a percent.
+    """
+    _tab_page, table, queue = _wired_tab(qapp)
+    job = _job("D:/videos/later.mkv")
+    queue.add(job)
+    table.refresh()
+    _settle(qapp)
+    row = table.row_at(0)
+    assert row.row_text().percent == ""
+    assert _badge_region(row).override_bg_color is None, "a pending row painted a plate with no percent to plate"
+
+    job.state.status = "rendering"
+    job.state.progress = 0.4
+    job.state.started_mono = time.monotonic() - 10.0
+    table.refresh()
+    _settle(qapp)
+    chip = table._colors.badge_bg
+    assert row.row_text().percent == "40%"
+    assert _badge_region(row).override_bg_color == chip, "the arriving percent did not bring its plate"
+    assert _painted_chip(row) == (chip.red(), chip.green(), chip.blue())
+
+    # the same number again, through the app's own repaint call (`ProcessTab.refreshQueueRows` -> `update()`):
+    # the restate must not drop the plate
+    table.update()
+    _settle(qapp)
+    assert _badge_region(row).override_bg_color == chip, "a restate at an unchanged percent dropped the plate"
+    assert [button_row.text for button_row in row.region_rows(_badge_region(row).id)] == ["40%"]
+
+    # ... and neither does a selection, which restates the row without touching the percent
+    table.select(0)
+    _settle(qapp)
+    assert row.row_text().percent == "40%"
+    assert _badge_region(row).override_bg_color == chip, "selecting the row dropped the badge's own plate"
+
+
+def test_the_tab_and_the_card_resolve_the_same_badge_chip_above_their_surface(qapp):
+    """No host paints the badge unpainted, and neither resolves the SELECTION colour for it.
+
+    The chip used to borrow `list_item.background.focused`, which `QueueRowColors.selected` also resolves - so the
+    badge's plate was the row's selection plate, and on the card's `surface.list` it was one lightness step from the
+    surface: painted, and invisible. The chip is its own step up from both host surfaces now, and both hosts agree.
+    """
+    from PySide6.QtGui import QColor
+    from sli_ui_toolkit.theme import ThemeManager
+
+    tab_page = _tab_page(qapp)
+    card_page = _card_widget(qapp)
+    tab_table = tab_page.renderQueueListWidget
+    card_table = card_page.infoQueueRows
+
+    tab_chip = tab_table._colors.badge_bg
+    card_chip = card_table._colors.badge_bg
+    assert tab_chip is not None and card_chip is not None, "a host resolves no badge colour"
+    assert tab_chip == card_chip, f"the two hosts paint different chips: {tab_chip} vs {card_chip}"
+    assert tab_chip != tab_table._colors.selected, "the chip IS the selection colour - it disappears when selected"
+    assert card_chip != card_table._colors.selected
+
+    manager = ThemeManager.get_instance()
+    for surface_token in ("dialog.background", "surface.list"):
+        surface = QColor(manager.get_color(surface_token))
+        assert abs(tab_chip.lightness() - surface.lightness()) >= 4, (
+            f"the chip is {tab_chip.name()} on {surface_token} {surface.name()}: not a plate, a smudge")
