@@ -26,6 +26,7 @@ pytest.importorskip("PySide6")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
+from PySide6.QtCore import QPointF  # noqa: E402
 from src.ui.pages.proc_page import TabButtonFactory, TabStripHost, fit_tab_strip, overflow_style  # noqa: E402
 
 #: The process page's five labels at the app's font, as their buttons measure them (label + the shared style's
@@ -229,3 +230,51 @@ def test_the_selected_plate_is_the_strips_own_token(qapp):
     finally:
         first[3].close()
         second[3].close()
+
+
+# --- the selected tab's plate is its state, not a hover target -----------------------------------
+
+
+def _centre_colour(button) -> tuple[int, int, int]:
+    image = button.grab().toImage()
+    colour = image.pixelColor(button.width() // 2, button.height() // 2)
+    return (colour.red(), colour.green(), colour.blue())
+
+
+def test_the_selected_tab_keeps_its_plate_under_the_pointer(qapp):
+    """Hovering the ACTIVE tab must not paint the variant's hover layer over its plate.
+
+    Owner, 2026-12-02, two screenshots of the strip: the active tab is a light plate at rest and turns dark - "hover
+    removes the activation effect" - the moment the pointer is over it. The strip is a `surface` button whose selected
+    plate is an exact override, and `resolve_button_background` appends the hover layer on top of an override; the fix
+    is `bg_locked` on the selected tab only (the toolkit's own `top_tab` variant composes checked+hover in its resolver,
+    which an override cannot use). Red before: the centre colour changes on hover.
+    """
+    host, strip, factory, window = _build_strip(qapp, 502)
+    try:
+        host.setCurrentIndex(2)
+        for _ in range(6):
+            qapp.processEvents()
+        active = factory.buttons[2]
+        inactive = factory.buttons[0]
+        assert active.isChecked() and not inactive.isChecked(), "the strip did not select tab 2"
+
+        rest = _centre_colour(active)
+        active.setHoverActive(True)
+        active._update_hover_region(QPointF(active.width() / 2, active.height() / 2))
+        for _ in range(4):
+            qapp.processEvents()
+        hovered = _centre_colour(active)
+        assert hovered == rest, (
+            f"the active tab's plate moved under the pointer: {rest} -> {hovered} - the hover layer replaced it"
+        )
+
+        # ... while an INACTIVE tab still answers the pointer: the suppression is the selected tab's, not the strip's.
+        inactive_rest = _centre_colour(inactive)
+        inactive.setHoverActive(True)
+        inactive._update_hover_region(QPointF(inactive.width() / 2, inactive.height() / 2))
+        for _ in range(4):
+            qapp.processEvents()
+        assert _centre_colour(inactive) != inactive_rest, "an inactive tab stopped answering hover"
+    finally:
+        window.close()
