@@ -13,6 +13,11 @@ What this module owns:
   line kept printing `arrivals=0`, so "never asked" and "asked and never answered" read the same in every log.
   The re-ask is every mode's, not a pair's: a COLD decoder publishes its file's first frame before the seek lands, so
   a `single` flash that asked once kept the gap (owner, 2026-12-02).
+* which arrival is the ask's ANSWER (`_answers_the_ask`): a walk publishes the moments BEFORE its target first (the
+  compare's lead), and those fill the register but do not close the ask. Only a frame at or after the asked moment
+  does, or - for a decoder that cannot reach it - the newest walk frame once `COMPARE_WATCH_DEADLINE_S` has passed,
+  which is the one line that says "asked and never answered" (owner, 2026-12-02: a 12-frame lead frame was reported
+  as a half-second miss while the asked picture was already held).
 
 What it may NOT touch: signal connections, widget construction, the pane's picture APIs (`set_result`/`set_source`
 belong to the presenter), or any state of its own. Every helper it calls is a method with its current name on the tab.
@@ -20,11 +25,24 @@ belong to the presenter), or any state of its own. Every helper it calls is a me
 
 from __future__ import annotations
 
+import time
+
 from ...video import telemetry
 from ..owner import owner_of
 from ..state import PreviewBackendKind
 
-__all__ = ["sync_preview_transport", "on_preview_pause_toggled", "on_original_frame"]
+__all__ = ["COMPARE_WATCH_DEADLINE_S", "sync_preview_transport", "on_preview_pause_toggled",
+           "on_original_frame"]
+
+#: How long an ask may stay unanswered before an arrival BEHIND it is reported as the miss.
+#:
+#: An answer is recognised by its own moment: the first arrival at or after the asked frame closes the ask
+#: (`_answers_the_ask`). A decoder that re-asks a span publishes the moments BEFORE its target first (the compare's
+#: lead, `COMPARE_LEAD_FRAMES`), and those are walk frames, not answers - the ask stays open for them. Only when
+#: nothing at or after the ask arrives in this window is the ask a REAL miss, and the newest walking frame is then
+#: reported as what came back. The bound covers a 1440p keyframe rewind (median 176 ms, p95 321 ms, measured
+#: 2026-11-26) with headroom, so a slow rewind is never reported as a miss.
+COMPARE_WATCH_DEADLINE_S = 1.0
 
 
 def _log(message: str) -> None:
@@ -239,7 +257,6 @@ def on_original_frame(tab, frame) -> None:
     else:
         telemetry.event("source frame", w=image.width(), h=image.height(), fmt=image.format().name)
     watched = getattr(tab, "_compare_watch", None)
-    tab._compare_watch = None
     pts = float(getattr(frame, "pts", 0.0) or 0.0)
     index = getattr(frame, "index", None)
     pane = tab.page_handles.proc.previewLabel
@@ -260,26 +277,62 @@ def on_original_frame(tab, frame) -> None:
         except Exception:
             fps = 0.0
         fps = fps if fps > 0.0 else 24.0
-        gap = "" if result_time is None else (
-            f", result {float(result_time):.3f}s {result_kind}"
-            f" -> gap {pts - float(result_time):+.3f}s ({(pts - float(result_time)) * fps:+.1f} frames)")
-        _log(f"compare: the source frame is {pts:.3f}s idx={index} for an ask of {watched:.3f}s "
-            f"(delta {pts - watched:+.3f}s, {abs(pts - watched) * fps:.1f} frames at {fps:.2f} fps{gap})")
+        # WHICH ARRIVAL IS THE ASK'S ANSWER, and which is one of the walk frames before it.
+        #
+        # A compare ask is answered by a WALK, and every ask covers the moments before its target as well: a span ask
+        # starts at the pane's own playhead (`target - COMPARE_LEAD_FRAMES`), and `_seek_and_publish` publishes that
+        # whole tail so the pane's frame is in the register when the next result paints. The FIRST arrival of such a
+        # walk is therefore the moment `target - lead`, and it used to consume the watch and be logged as "the answer"
+        # - which is how the owner's log reads `the source frame is 6.048s for an ask of 6.548s (delta -0.500s, 12.0
+        # frames)` while the register already held 6.548 (owner, 2026-12-02). That line named the walk's start as a
+        # 12-frame miss, and it is not one: the ask is answered by the frame AT its moment, which arrives later in the
+        # same walk.
+        #
+        # So an arrival before the ask is offered to the register (it is a real picture of an earlier moment) but does
+        # NOT close the watch. The ask is closed by the first arrival at or after its moment (half a frame of slack is
+        # the pane's own identity bound), or - when nothing reaches it - by the newest walking frame once the ask has
+        # outlived `COMPARE_WATCH_DEADLINE_S`, so a decoder that cannot answer still says what came back instead.
+        answered = _answers_the_ask(pts, watched, fps)
+        started = getattr(tab, "_compare_watch_at", None)
+        expired = started is None or (_now() - float(started)) >= COMPARE_WATCH_DEADLINE_S
+        if answered or expired:
+            tab._compare_watch = None
+            gap = "" if result_time is None else (
+                f", result {float(result_time):.3f}s {result_kind}"
+                f" -> gap {pts - float(result_time):+.3f}s ({(pts - float(result_time)) * fps:+.1f} frames)")
+            # A deadline miss is named as one: the arrival is the newest frame the decoder produced, and the ask's own
+            # moment never came back. Reading the two the same made "12 frames behind" indistinguishable from "the
+            # decoder is dead".
+            missed = "" if answered else ", nothing at or after the asked moment; this is the newest walk frame"
+            _log(f"compare: the source frame is {pts:.3f}s idx={index} for an ask of {watched:.3f}s "
+                f"(delta {pts - watched:+.3f}s, {abs(pts - watched) * fps:.1f} frames at {fps:.2f} fps{gap}{missed})")
+        elif telemetry.level() >= 2:
+            # One line per walk frame at level 2 only: it fills the register for a moment BEFORE the ask, and a level-1
+            # line would report it as the ask's outcome.
+            telemetry.event("compare walk", pts=round(pts, 3), ask=round(float(watched), 3),
+                            delta=round(pts - float(watched), 3), index=index)
     # OFFER, never write the pane: the frame is one candidate for the moment it names, and `_sync_compare_source`
     # decides which candidate the pane's own moment gets. A producer that wrote directly could bypass the pane's
     # half-frame refusal; this one cannot.
     #: When the source side last delivered a picture: the pair writer's hard limit stands down while this is fresh
     #: (see `PairWriter.note_source_alive`). One stamp, one reader, no second clock.
     try:
-        import time as _time
-
-        tab._source_last_arrival_mono = _time.monotonic()
+        tab._source_last_arrival_mono = _now()
     except Exception:
         pass
     register = getattr(tab, "_source_register", None)
     if register is not None:
-        arrived = register.offer(pts, image, "decoder",
-                                 generation=int(getattr(tab, "_result_generation", 0)))
+        # THE GENERATION OF THE ASK THIS FRAME ANSWERS, not the tab's current one. A seek bumps
+        # `_result_generation` and empties the register (`job.next_result_generation`), and a picture decoded for the
+        # ask that was in flight when the seek landed arrives AFTER the bump. Stamping it with the CURRENT generation
+        # made a picture of the previous moment answerable in the new one: the pane stood on 6.507 with a 6.548
+        # picture in the register (one source frame away - inside the fill's 1.5-frame coverage, outside the pane's
+        # half-frame identity), so the fill stood down and the pair held the result alone (`pair hold half=result
+        # why=no-source`, owner 2026-12-02). Its ask belonged to the previous generation, so it is offered as one and
+        # the pane's own moment is asked for again.
+        asked_in = getattr(tab, "_compare_ask_generation", None)
+        generation = (int(getattr(tab, "_result_generation", 0)) if asked_in is None else int(asked_in))
+        arrived = register.offer(pts, image, "decoder", generation=generation)
         if arrived is not None:
             tab._compare_fill_note_arrival()
         drain = getattr(tab, "_drain_register_trace", None)
@@ -321,6 +374,23 @@ def on_original_frame(tab, frame) -> None:
     # flash then asked once and stopped (owner, 2026-12-02: sbs/split filled, single stayed on the gap). The fill's
     # own one-in-flight window and its per-target budget bound the retry; the flash ends on release.
     tab._source_fill(playhead)
+
+
+def _now() -> float:
+    """The one clock this module reads (monotonic), kept as a function so a test can replace `time`."""
+    return time.monotonic()
+
+
+def _answers_the_ask(pts: float, asked: float, fps: float) -> bool:
+    """Whether a frame at `pts` is the picture the ask at `asked` was made for.
+
+    The ask names a moment; the decoder answers with the first frame at or after it (the rewind's `ceil`, the LMB
+    press's own rule), and the pane accepts a source within half a frame of the result (`VideoPreviewSurface.
+    source_half_frame_s`). So a frame at or after `asked - half a frame` IS the answer, and one strictly before it is a
+    walk frame that merely fills the register for an earlier moment.
+    """
+    half = 0.5 / max(1.0, float(fps))
+    return float(pts) >= float(asked) - half - 1e-9
 
 
 def _pane_moment_is_held(tab, playhead: float) -> bool:
