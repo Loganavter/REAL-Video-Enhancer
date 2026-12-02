@@ -61,6 +61,12 @@ def source() -> str | None:
     )
 
 
+#: The toolkit font ROLE the pipeline ribbon's value/sub rows name. A role, not a family: the row says "mono" and
+#: this process says which face that is. `UiFont.resolve` treats an unregistered name as a literal family, so a
+#: role that was never registered paints the UI face silently - the registration below is what makes the contract real.
+MONO_ROLE = "mono"
+
+
 def ensure() -> str | None:
     """Idempotent alias: call it before the first page import, then register the bundled fonts.
 
@@ -71,9 +77,18 @@ def ensure() -> str | None:
 
     A font problem must not stop the toolkit import, so :func:`bundled_fonts.ensure` reports and returns instead of
     raising; its failure leaves the app on the system face, which is the state it had before the bundle.
+
+    The bundled face is also registered as the toolkit's ``"mono"`` ROLE (2026-12-02). The ribbon's value/sub rows
+    name that role instead of spelling ``"Fira Mono"`` at the call site, so the one place the face is chosen stays
+    next to the files that ship it; `register_role` validates it (exact match, fixed pitch) and warns once if the host
+    cannot answer it.
     """
     source_dir = source()
     from . import bundled_fonts
 
-    bundled_fonts.ensure()
+    families = bundled_fonts.ensure()
+    if families:
+        from sli_ui_toolkit.ui.managers import UiFont
+
+        UiFont.get_instance().register_role(MONO_ROLE, families[0], require_fixed_pitch=True)
     return source_dir

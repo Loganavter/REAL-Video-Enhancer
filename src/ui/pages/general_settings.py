@@ -20,14 +20,16 @@ import resources_rc
 # `QLineEdit`, `Button` for a `QPushButton`, `CheckBox` for a `QCheckBox`, `ComboBox` for a `QComboBox` and
 # `DoubleSpinBox` for a `QDoubleSpinBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
-from sli_ui_toolkit.widgets import (Button, CheckBox, ComboBox, CustomLineEdit, DoubleSpinBox, ProgressBar,
+from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent
+from sli_ui_toolkit.widgets import (Button, ButtonRow, CheckBox, ComboBox, CustomLineEdit, DoubleSpinBox, ProgressBar,
     SurfacePanel, SurfaceScrollArea, Text, TextListWidget)
 from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
-from src.ui.typography import apply, BODY_PT, CAPTION_PT, GROUP_TITLE_PT
+from src.ui.typography import apply, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
 from src.ui.pages.handles import GeneralSettingsHandles
 from src.ui.scale_follower import ScaleFollower
 from src.ui import i18n
+from src.ui.toolkit_boot import MONO_ROLE
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
 #: not the toolkit's default 10: measured on these settings rows, the 2 px difference narrowed every row.
@@ -119,11 +121,12 @@ INFO_QUEUE_PIN_TOOLTIP = "Open the Render Queue tab"
 INFO_QUEUE_PIN_LABEL = "all"
 
 #: The pipeline ribbon's own DESIGN geometry (variant A), read off the mockup's own rules: `::before{margin-bottom:8px}`
-#: under the rail, `.s-val{margin-top:4px}`, `.s-sub{margin-top:2px}`, and the 12 px column the chevron sits in.
+#: under the rail, and the 12 px column the chevron sits in. The gaps INSIDE a stage (name->value 4, value->sub 2) are
+#: the stage Button's own row gap now - one widget paints all three lines, so this page cannot state them separately.
+#: `INFO_VALUE_GAP_PX` still exists because the queue card below reuses its 4 px.
 INFO_RAIL_HEIGHT_PX = 2
 INFO_RAIL_GAP_PX = 8
 INFO_VALUE_GAP_PX = 4
-INFO_SUB_GAP_PX = 2
 INFO_ARROW_COLUMN_PX = 12
 
 #: The narrowest a stage may average before the ribbon reflows to another row, in DESIGN px: the shipped 485 px card
@@ -149,12 +152,20 @@ INFO_ARROW_COLUMN_PX = 12
 #: по ширине ужимают": the alternative would be five slivers with "Decompr…" in one of them.
 INFO_STAGE_MIN_PX = 82
 
-#: The four painted parts of a stage, in grid-row order inside one ribbon band: the rail, its 8 px gap, the name, the
-#: 4 px gap, the value, the 2 px gap, the sub line (`_apply_ribbon_rows` states the three gaps).
-INFO_RIBBON_PAINT_ROWS = (0, 2, 4, 6)
-#: The grid columns one ribbon band occupies: the four paint rows, the three gaps and the gutter under the band. A
-#: two-row ribbon is two bands - its second band's rail/name/value/sub are rows 8..14, not a reshape of the first.
-INFO_RIBBON_BAND_ROWS = 8
+#: The stage cell's caption size in DESIGN px: `CAPTION_PT` is a point size (the toolkit `Text` path resolves it through
+#: `label_px`), while `ButtonRow.size` is a pixel size. 10 pt -> 13 px at the design DPI, which is the size the three
+#: Text labels painted at factor 1.0 before the cell became one Button.
+INFO_STAGE_FONT_PX = label_px(CAPTION_PT)
+
+#: A ribbon band is now TWO widgets per stage: the 2 px rail on its own grid row, then the stage's Button. The old band
+#: was the rail, three Text labels and three gaps (8 rows); the name/value/sub gaps are the RowsContent's own row gap
+#: now, so a band is rail / rail gap / button / gutter (`INFO_RIBBON_BAND_ROWS`). The chevron still sits on the button's
+#: row, between two neighbours of the same band.
+INFO_RIBBON_RAIL_ROW = 0
+INFO_RIBBON_GAP_ROW = 1
+INFO_RIBBON_TEXT_ROW = 2
+INFO_RIBBON_GUTTER_ROW = 3
+INFO_RIBBON_BAND_ROWS = 4
 #: The DESIGN gap between two ribbon bands (`INFO_RAIL_GAP_PX` inside a band): a stage stacked under another needs to
 #: read as its own row, not as a fourth line of the one above.
 INFO_ROW_GAP_PX = 10
@@ -324,6 +335,23 @@ def ribbon_row_spans(count: int, slots: int) -> tuple[tuple[int, int], ...]:
         spans.append((2 * first_slot, 2 * (first_slot + size - 1)))
         first_slot += size
     return tuple(spans)
+
+
+class _ThemeRepaintRelay(QObject):
+    """Repaint the stage rows when the palette moves, and die with the page's widget.
+
+    `GeneralSettingsPage` is a plain Python object, so a bound method connected to the process-wide
+    `ThemeManager.theme_changed` would outlive the C++ widgets it paints in: a later theme switch would call
+    `setRows` on a deleted button. A small QObject PARENTED to the page widget gets the automatic disconnect Qt gives a
+    receiver that is destroyed, which is the same shape `_RibbonReflowFilter` uses for the card's Resize.
+    """
+
+    def __init__(self, page: "GeneralSettingsPage") -> None:
+        super().__init__(page.generalSettings)
+        self._page = page
+
+    def refresh(self) -> None:
+        self._page._on_theme_changed()
 
 
 class _RibbonReflowFilter(QObject):
@@ -1023,16 +1051,21 @@ class GeneralSettingsPage:
         ribbon_host = QWidget(self.infoPipelineCard)
         # The host is the ribbon's width: the grid fills it, and its Resize is what tells the page the column moved.
         self.infoRibbonHost = ribbon_host
-        # A GRID, not a row of per-stage boxes: the mockup's rhythm is three DIFFERENT gaps (rail->name 8, name->value 4,
-        # value->sub 2), and a grid states them once as row heights instead of a spacer per stage (`QSpacerItem` may not
-        # come back to this page - `harness/tests/test_toolkit_native.py::test_no_new_spacer_items`). Every stage shares
-        # the same rows, so two stage names can never sit at different heights.
+        # A GRID, not a row of per-stage boxes: the band's outer gaps are row heights (rail->button 8, the gutter between
+        # two bands), and the three gaps INSIDE a stage belong to the button's own rows now - a stage is ONE Button, so
+        # its name/value/sub cannot be pinned by a scaled design constant the way three grid rows were (`QSpacerItem`
+        # may not come back to this page - `harness/tests/test_toolkit_native.py::test_no_new_spacer_items`). Every
+        # stage shares the same rows, so two stage names can never sit at different heights.
         self.infoRibbonLayout = QGridLayout(ribbon_host)
         self.infoRibbonLayout.setContentsMargins(0, 0, 0, 0)
         self.infoRibbonLayout.setHorizontalSpacing(0)
         self.infoRibbonLayout.setVerticalSpacing(0)
-        #: stage key -> its four painted parts, so a repaint only re-states text and tokens.
+        #: stage key -> `{"rail": SurfacePanel, "button": Button}` - two widgets per stage (the rail's on/off line and
+        #: the one control that paints the name, the value and the sub line), so a repaint re-states rows and tokens.
         self.infoStages: dict[str, dict] = {}
+        #: stage key -> the `ButtonRow`s the button currently carries, i.e. exactly what is painted. Kept beside the
+        #: widgets because a Button has no public rows getter and a repaint is the only place the words are resolved.
+        self.infoStageRows: dict[str, list[ButtonRow]] = {}
         #: the chevrons between the stages, kept only to re-size their column with the factor and to move them with the
         #: reflow (`infoArrows[i]` is the chevron after stage `i`; a row end never has one).
         self.infoArrows: list[Text] = []
@@ -1051,22 +1084,19 @@ class GeneralSettingsPage:
         for index, (stage_key, _share) in enumerate(INFO_STAGE_ORDER):
             rail = SurfacePanel(ribbon_host, background_token="separator.color")
             rail.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            name = Text(parent=ribbon_host, elide=True)
-            name.setObjectName(f"videoInfoStage{stage_key}")
-            apply(name, CAPTION_PT)
-            value = Text(parent=ribbon_host, elide=True)
-            apply(value, CAPTION_PT, family=INFO_MONO_FAMILY)
-            sub = Text(parent=ribbon_host, elide=True, color_token="label.text.muted")
-            apply(sub, CAPTION_PT, family=INFO_MONO_FAMILY)
-            # `Ignored` horizontally: a model name is long and a stage is ~80 px, so the label takes what the row gives
-            # it and elides - its own text must never become the page's minimum width (`test_general_tab_fit`).
+            # `Ignored` horizontally: a model name is long and a stage is ~80 px, so the button takes what the grid
+            # gives it and its rows elide - its own text must never become the page's minimum width
+            # (`test_general_tab_fit`). `Fixed` vertically because `_apply_ribbon_rows` states the height the rows need.
             narrow = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            for widget in (name, value, sub):
-                widget.setSizePolicy(narrow)
+            button = Button(parent=ribbon_host, variant="ghost", size=(0, 0),
+                            content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            button.setObjectName(f"videoInfoStage{stage_key}")
+            button.setSizePolicy(narrow)
+            button.setMinimumWidth(0)
             # The stage's own column, then the chevron column that separates it from the next stage. WHERE they sit is
             # `_rebuild_ribbon`'s decision (one row of five at the shipped width, 3+2 and then 1 per row as the column
             # narrows), never a statement here.
-            self.infoStages[stage_key] = {"rail": rail, "name": name, "value": value, "sub": sub}
+            self.infoStages[stage_key] = {"rail": rail, "button": button}
             if index < len(INFO_STAGE_ORDER) - 1:
                 arrow = Text(parent=ribbon_host, text=u"\u203a", color_token="label.text.muted",
                              alignment=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
@@ -1082,6 +1112,12 @@ class GeneralSettingsPage:
         # ONE watch point: the card the ribbon paints in. It is the ribbon's width source, so its Resize is the trigger;
         # watching the host and the pane as well only made the same question arrive two or three times per layout.
         self.infoPipelineCard.installEventFilter(self._ribbon_filter)
+        # A `Text(color_token=...)` follows the theme by itself; a `ButtonRow.color` is a QColor resolved once, so the
+        # rows have to be restated when the palette moves. The page's one painter (`_render_pipeline`) is the listener:
+        # a switch re-resolves the muted colour and the button repaints, same as a language switch restates the words.
+        from sli_ui_toolkit.theme import ThemeManager
+        self._theme_relay = _ThemeRepaintRelay(self)
+        ThemeManager.get_instance().theme_changed.connect(self._theme_relay.refresh)
         pipeline_layout.addWidget(ribbon_host)
 
         self.infoPipelineRule = SurfacePanel(self.infoPipelineCard, background_token="separator.color")
@@ -1630,6 +1666,10 @@ class GeneralSettingsPage:
         the whole path: a reader must see that Decompress sits between interpolation and denoise even when it does not
         run. An enabled stage states its own parameter - and only its own, so switching one off cannot leave its old
         model or factor on screen.
+
+        A stage is ONE `Button` carrying three `ButtonRow`s, so this pass re-states the button's rows rather than three
+        labels' text. The rows are the painted words; `infoStageRows` keeps the exact list, which is what the tests and
+        a future reader can ask without reaching into the widget's private state.
         """
         facts = self._pipeline
         # The card is visible when it has ANYTHING to say: the plan, or the clip's own facts. The clip block lives
@@ -1638,30 +1678,75 @@ class GeneralSettingsPage:
         if facts is None:
             return
 
+        muted = self._muted_color()
+        stage_height = self._stage_button_height()
         by_key = {stage.key: stage for stage in facts.stages}
         for key, widgets in self.infoStages.items():
             stage = by_key.get(key) or PipelineStage(key=key)
-            widgets["name"].setText(i18n.translate(key, language))
             widgets["rail"].set_background_token("accent" if stage.enabled else "separator.color")
             if stage.enabled:
                 value, sub = self._stage_state(stage, language)
             else:
                 value, sub = i18n.translate("off", language), ""
-            widgets["value"].setText(value)
-            widgets["sub"].setText(sub)
-            widgets["sub"].setVisible(bool(sub))
-            # Hovering any of the three painted lines tells what THIS stage is set to, plus the shared settings the
-            # render reads. `_stage_tooltip` gets the SAME `facts` and `PipelineStage` the lines came from, so a tooltip
-            # can never disagree with the ribbon; a language switch or a plan change re-runs this pass and restates it.
-            tooltip = self._stage_tooltip(facts, stage, language)
-            for widget in (widgets["name"], widgets["value"], widgets["sub"]):
-                widget.setToolTip(tooltip)
-            for widget in (widgets["name"], widgets["value"]):
-                widget.setColorToken(None if stage.enabled else "label.text.muted")
+            # An off stage paints name and value muted; the sub line is the muted column at every state.
+            stage_color = None if stage.enabled else muted
+            rows = [
+                ButtonRow(text=i18n.translate(key, language), size=INFO_STAGE_FONT_PX, elide=True,
+                          h_align=Qt.AlignmentFlag.AlignLeft, color=stage_color),
+                ButtonRow(text=value, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignLeft,
+                          family=MONO_ROLE, color=stage_color),
+                ButtonRow(text=sub, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignLeft,
+                          family=MONO_ROLE, color=muted),
+            ]
+            button = widgets["button"]
+            self.infoStageRows[key] = rows
+            button.setRows(rows, compact=True)
+            # `setRows` releases a first-time text button's maximum height (the toolkit's text geometry path); the
+            # measured height is re-stated so the cell keeps fitting its rows.
+            button.setFixedHeight(stage_height)
+            # The ONE button carries the stage's hover: the three lines used to share a tooltip because each was a
+            # widget; now the button is the region a pointer can enter, so it is also the region that explains it.
+            # `_stage_tooltip` gets the SAME `facts` and `PipelineStage` the rows came from, so a tooltip can never
+            # disagree with the ribbon; a language switch or a plan change re-runs this pass and restates it.
+            button.setToolTip(self._stage_tooltip(facts, stage, language))
 
         # A language switch only repaints text: the stage names can change width, so the count is recomputed through
         # the one reflow path - and rebuilt only if the column could hold a different number of stages now.
         self._reflow_ribbon()
+
+    @staticmethod
+    def _muted_color():
+        """The theme's muted text colour as a `QColor`, or `None` when the palette has no such token.
+
+        `ButtonRow.color` is a QColor, not a token: the toolkit's `Text(color_token=...)` follows a theme switch by
+        itself, a row does not. It is resolved per paint and re-resolved by `_on_theme_changed`, never cached at build.
+        """
+        from sli_ui_toolkit.theme import ThemeManager
+
+        return ThemeManager.get_instance().try_get_color("label.text.muted")
+
+    def _on_theme_changed(self) -> None:
+        """Re-resolve the stage rows when the palette moves - the one thing a ButtonRow cannot follow on its own."""
+        if not self.infoStages:
+            return
+        self._render_pipeline(getattr(self, "_info_language", None) or i18n.current_language())
+
+    def _stage_button_height(self) -> int:
+        """The pixel height a stage's rows need at the live factor - what the button is given.
+
+        `RowsContent.measure_height` is the toolkit's own answer to "how tall are these rows", so the cell grows to fit
+        its text by construction instead of being pinned to a scaled design constant (which is what clipped a 13 px
+        box around an 18 px glyph at 1.0). The rows are single-line (`elide`, never `wrap`), so the answer does not
+        depend on width; before the first paint the placeholder rows below stand in and measure exactly the same.
+        """
+        rows = next(iter(self.infoStageRows.values()), None)
+        if not rows:
+            rows = [
+                ButtonRow(text="", size=INFO_STAGE_FONT_PX),
+                ButtonRow(text="", size=INFO_STAGE_FONT_PX, family=MONO_ROLE),
+                ButtonRow(text="", size=INFO_STAGE_FONT_PX, family=MONO_ROLE),
+            ]
+        return RowsContent(rows=rows, compact=True).measure_height(0)
 
     def _ribbon_minimum_px(self) -> int:
         """The width class: the narrowest a stage may average before the ribbon takes another row, at the live factor."""
@@ -1733,8 +1818,8 @@ class GeneralSettingsPage:
         The grid's slots are the arrangement's: ``columns`` stage slots and the chevron column between two of them
         (`2 * columns - 1` columns), so the widest row fills the ribbon exactly and a shorter last row lets its stages
         span the leftover slots (`ribbon_row_spans`) - the row starts flush at column 0 and ends flush on the right
-        edge. Every band (ribbon row) owns its own four paint rows - rail, gap, name, gap, value, gap, sub, gutter -
-        so the name of a stage on the second band sits under ITS rail, never under the first band's.
+        edge. Every band (ribbon row) owns its own rail row, rail gap, Button and gutter - so the button of a stage on
+        the second band sits under ITS rail, never under the first band's.
 
         Chevrons separate neighbours on the same row only: the chevron after stage ``i`` is placed only while stage
         ``i + 1`` is on the same band, so a row end has none and the first stage of a row starts flush.
@@ -1763,11 +1848,12 @@ class GeneralSettingsPage:
                 for position, key in enumerate(band):
                     widgets = self.infoStages[key]
                     first, last = spans[position]
-                    for row, part in zip(INFO_RIBBON_PAINT_ROWS, ("rail", "name", "value", "sub")):
-                        layout.addWidget(widgets[part], top + row, first, 1, last - first + 1)
+                    width = last - first + 1
+                    layout.addWidget(widgets["rail"], top + INFO_RIBBON_RAIL_ROW, first, 1, width)
+                    layout.addWidget(widgets["button"], top + INFO_RIBBON_TEXT_ROW, first, 1, width)
                     if position < len(band) - 1:
                         arrow = self.infoArrows[keys.index(key)]
-                        layout.addWidget(arrow, top + INFO_RIBBON_PAINT_ROWS[1], last + 1, 1, 1)
+                        layout.addWidget(arrow, top + INFO_RIBBON_TEXT_ROW, last + 1, 1, 1)
                         arrow.setHidden(False)
             self._ribbon_columns = columns
             self._ribbon_rebuilds += 1
@@ -1789,18 +1875,35 @@ class GeneralSettingsPage:
         inset = scaled_px(INFO_CARD_INSET_PX)
         layout.setContentsMargins(inset, inset, inset, 0)
         rail = max(1, scaled_px(INFO_RAIL_HEIGHT_PX))
+        stage_height = self._stage_button_height()
         for widgets in self.infoStages.values():
             widgets["rail"].setFixedHeight(rail)
+            # The height is the rows' measured need, not a scaled design constant: the old cell pinned the name/value/
+            # sub rows and clipped an 18 px glyph into a 13 px box at 1.0 (measured 13/20/27 px boxes against 18/27/36
+            # px lines). `RowsContent.measure_height` is the one place that answers this, so the button cannot drift
+            # from the text it paints.
+            widgets["button"].setFixedHeight(stage_height)
         bands = max(1, -(-len(self.infoStages) // max(1, self._ribbon_columns)))
-        gaps = ((1, INFO_RAIL_GAP_PX), (3, INFO_VALUE_GAP_PX), (5, INFO_SUB_GAP_PX))
         for index in range(bands):
             top = index * INFO_RIBBON_BAND_ROWS
-            for offset, height in gaps:
-                layout.setRowMinimumHeight(top + offset, max(0, scaled_px(height)))
+            layout.setRowMinimumHeight(top + INFO_RIBBON_GAP_ROW, max(0, scaled_px(INFO_RAIL_GAP_PX)))
             gutter = scaled_px(INFO_ROW_GAP_PX) if index < bands - 1 else 0
-            layout.setRowMinimumHeight(top + INFO_RIBBON_BAND_ROWS - 1, gutter)
+            layout.setRowMinimumHeight(top + INFO_RIBBON_GUTTER_ROW, gutter)
         for row in range(bands * INFO_RIBBON_BAND_ROWS, layout.rowCount()):
             layout.setRowMinimumHeight(row, 0)
+        # The rows are a MINIMUM for the card, not a hint a crowded pane may shrink: the pane's vertical policy is
+        # `Fixed` and its last child is the word-wrapped idle note, whose hint is one line while it paints two at a
+        # narrow width - the shortfall used to come out of whatever card sat above it, which is now the stage Button
+        # itself. Stating the band height here keeps the text whole and lets the note take the squeeze (it already did:
+        # measured at 380 px, 18 px short before this change too). A restore to one band lowers the minimum back.
+        gap_px = max(0, scaled_px(INFO_RAIL_GAP_PX))
+        gutter_px = max(0, scaled_px(INFO_ROW_GAP_PX))
+        content = bands * (rail + gap_px + stage_height) + max(0, bands - 1) * gutter_px
+        host_min = inset + content
+        self.infoRibbonHost.setMinimumHeight(host_min)
+        rule = getattr(self, "infoPipelineRule", None)
+        if rule is not None:
+            self.infoPipelineCard.setMinimumHeight(host_min + max(1, scaled_px(INFO_HAIRLINE_PX)))
         # The chevron column is the mockup's 12 px rail between two stages, and the arrows carry the same width so a
         # text label in a 12 px column cannot widen the grid.
         arrow_px = scaled_px(INFO_ARROW_COLUMN_PX)
