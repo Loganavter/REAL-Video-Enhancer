@@ -25,9 +25,10 @@ The card's own geometry is the point of the exercise, because the pane is ~480 p
 drag. So the NARROW case is defined first and the wide case is what happens when there is room left over:
 
 * the thumbnail is fixed (it never shrinks - it is what makes a row a row at a glance);
-* the title block (title over "1944 × 2160px, 60 FPS") is the flexible column;
-* the properties column (the pipeline line over the source path, with the folder glyph) is a FIXED share and is
-  dropped when it cannot keep a readable title beside it;
+* the title block (title over "1944 × 2160px, 60 FPS") takes `title_share` of the flexible middle, never less than
+  `title_min`;
+* the properties column (the pipeline line over the source path, with the folder glyph) takes the REST of the middle -
+  it grows with the row and is not capped - and is dropped when what is left cannot hold a readable path;
 * the status (ETA over fps), the percentage badge and the "..." are fixed: they never shrink and never elide.
 
 `queue_row_columns()` is that decision as plain arithmetic, and it is what the row's regions, the header captions and
@@ -95,16 +96,19 @@ QUEUE_BADGE_GAP_PX = 6
 QUEUE_BADGE_RADIUS_PX = 9
 QUEUE_MENU_W_PX = 22
 QUEUE_MENU_ICON_PX = 12
-#: The properties column: a fixed share of the flexible middle, kept between these two widths.
-QUEUE_PROPS_SHARE = 0.45
+#: The properties column: the rest of the flexible middle after the title's share, kept only while it can hold a path.
+#: There is no upper bound on purpose (owner, 2026-12-02): the wide tab has room the card does not, and a capped column
+#: left the extra space as a hole between the path and the status. `props_min` is the width the PIPELINE LINE needs; a
+#: narrower column still paints the path (which needs only `path_min`) and drops the pipeline line.
 QUEUE_PROPS_MIN_PX = 88
-QUEUE_PROPS_MAX_PX = 120
 #: The source-path line's folder glyph and the text it must keep to be worth painting.
 QUEUE_PATH_ICON_PX = 12
 QUEUE_PATH_GAP_PX = 4
 QUEUE_PATH_MIN_PX = 56
-#: The title column's floor: below it the properties column is not worth taking space from the title.
+#: The title column's floor and its share of the flexible middle. Half is the card's own balance - and it is what keeps
+#: the row's documented thresholds (410 px for the pipeline line, 374 px for the path) exactly where they were.
 QUEUE_TITLE_MIN_PX = 96
+QUEUE_TITLE_SHARE = 0.5
 #: How many lines the "1440 × 1080px, 23.976 FPS" line may use before it elides. The title column is the flexible
 #: one, and at the card's real row width (~428 px) the meta line does not fit beside the pipeline column - the owner
 #: (2026-12-02, crop 3) sees `1440 x 1080px, 23.976...` elided while two short lines would fit. Two lines are what
@@ -200,13 +204,12 @@ class QueueRowMetrics:
     badge_radius: int = QUEUE_BADGE_RADIUS_PX
     menu_w: int = QUEUE_MENU_W_PX
     menu_icon: int = QUEUE_MENU_ICON_PX
-    props_share: float = QUEUE_PROPS_SHARE
     props_min: int = QUEUE_PROPS_MIN_PX
-    props_max: int = QUEUE_PROPS_MAX_PX
     path_icon: int = QUEUE_PATH_ICON_PX
     path_gap: int = QUEUE_PATH_GAP_PX
     path_min: int = QUEUE_PATH_MIN_PX
     title_min: int = QUEUE_TITLE_MIN_PX
+    title_share: float = QUEUE_TITLE_SHARE
 
     @property
     def fixed_w(self) -> int:
@@ -257,7 +260,6 @@ class QueueRowMetrics:
             menu_w=scaled(QUEUE_MENU_W_PX),
             menu_icon=scaled(QUEUE_MENU_ICON_PX),
             props_min=scaled(QUEUE_PROPS_MIN_PX),
-            props_max=scaled(QUEUE_PROPS_MAX_PX),
             path_icon=scaled(QUEUE_PATH_ICON_PX),
             path_gap=scaled(QUEUE_PATH_GAP_PX),
             path_min=scaled(QUEUE_PATH_MIN_PX),
@@ -316,9 +318,11 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics) -> Queu
     """The row's column geometry at `width` x `height`, narrow case first.
 
     The order of the decisions is the design: the fixed parts are placed first (thumbnail, then the right block
-    status/badge/menu, which never shrink), the middle is whatever is left, and the properties column is granted a
-    fixed share of that middle only while the title keeps `title_min` beside it; below that it is dropped, and the
-    title takes the whole middle. The path line inside the column needs less, so it is kept down to `path_min`.
+    status/badge/menu, which never shrink), the middle is whatever is left, the title takes `title_share` of it (never
+    less than `title_min`), and the properties column takes the REST - no cap, so a wide row gives the pipeline and the
+    path the room the card does not have. When that rest is narrower than `path_min` the column is dropped entirely and
+    the title takes the whole middle; when it can hold the path but not the pipeline line (`props_min`), only the path
+    is painted.
 
     At 1.0 (metrics resolved from the shipped font: 214 px of fixed parts, both gaps and the two 6/8 px insets
     included) the ROW's thresholds are:
@@ -375,11 +379,12 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics) -> Queu
     properties = False
     source = False
 
-    # The properties column needs a readable title beside it AND, inside itself, a path line it can paint.
-    if middle - gap - metrics.title_min >= metrics.path_min:
-        room = min(metrics.props_max, middle - gap - metrics.title_min)
-        column_w = max(metrics.path_min, min(room, int(round(metrics.props_share * middle))))
-        title = QRectF(left, 0, max(0, middle - gap - column_w), height)
+    # The title takes its share of the middle (its floor when that share is smaller); the properties column gets the
+    # rest, and is worth a column at all only when the rest can paint a path.
+    title_w = max(metrics.title_min, int(round(metrics.title_share * middle)))
+    column_w = middle - gap - title_w
+    if column_w >= metrics.path_min:
+        title = QRectF(left, 0, max(0, title_w), height)
         column_x = left + title.width() + gap
         half = height / 2.0
         props = QRectF(column_x, 0, column_w, half)
@@ -932,6 +937,14 @@ def queue_row_colors() -> "QueueRowColors":
 
     Absent toolkit (a bare unit test) or an uninstalled palette answers the plain defaults: a row paints in the
     theme's own text colour instead of failing to build.
+
+    THE BADGE'S PLATE IS ITS OWN COLOUR, not the selection's (owner, 2026-12-02: *"почему не красится подложка у
+    процентов пока не выбрать весь элемент целиком выделением"*). It used to borrow `list_item.background.focused`,
+    which is ALSO `selected` here and is tuned for `list_item.background.normal` (#383838) - on RVE's surfaces
+    (#1f232a / #2c313c) that chip was a couple of luminance steps from the row and therefore invisible, and under the
+    selection plate it was the very same colour, so the only plate ever seen under a percent was the ROW's. The badge
+    takes RVE's own raised-plate step (`dialog.button.hover`, #343b47): clearly above both host surfaces, and still
+    above the selection plate, so the chip stays a chip in every state.
     """
     try:
         from sli_ui_toolkit.theme import ThemeManager
@@ -952,7 +965,9 @@ def queue_row_colors() -> "QueueRowColors":
         accent=token("accent"),
         selected=token("list_item.background.focused") or token("button.toggle.background.checked"),
         thumb_bg=token("dialog.background"),
-        badge_bg=token("list_item.background.focused") or token("dialog.background"),
+        # The badge's own chip: one step above the row surface and NOT the selection colour (see the docstring).
+        badge_bg=(token("dialog.button.hover") or token("list_item.background.hover")
+                  or token("dialog.background")),
         # The plate the whole row lights up under the pointer (`button.toggle.background.hover` is the toolkit's own
         # hover fill) - the only region that paints a background on hover.
         hover=token("button.toggle.background.hover"),
@@ -1257,6 +1272,9 @@ class QueueRowButton(Button):
         self._colors = colors
         self._source = source
         self._index = int(index)
+        #: The `(percent, plate)` the badge region was last stated with, so `_restate_badge` can skip a no-op and
+        #: still catch a palette move at an unchanged percent.
+        self._stated_badge: tuple[str, QColor | None] | None = (text.percent, colors.badge_bg if text.percent else None)
         #: The decoded middle frame the table handed over (None until the provider answers) - the thumbnail region
         #: paints it with `image_fill="cover"`, and the film-glyph plate stays while it is None.
         self._thumb_frame: Any = None
@@ -1320,6 +1338,38 @@ class QueueRowButton(Button):
         """The plate's base fill: the exact selection colour, or nothing at all."""
         return self._colors.selected if selected else None
 
+    # -- the badge's plate: stated with its text, from ONE place ---------------------------------------
+
+    def _badge_plate(self) -> QColor | None:
+        """The badge's own plate colour - and None exactly while the row states no percentage.
+
+        The plate and the text are one fact: `_badge_rows` is empty without a percent and the chip is not painted
+        without one either, so a row that has nothing to report shows neither.
+        """
+        text = getattr(self, "_text", None)
+        colors = getattr(self, "_colors", None)
+        if text is None or colors is None or not text.percent:
+            return None
+        return colors.badge_bg
+
+    def _restate_badge(self) -> None:
+        """State the badge's text AND its plate together, whenever either could have moved.
+
+        Why one writer (owner, 2026-12-02: *"почему не красится подложка у процентов пока не выбрать весь элемент
+        целиком выделением"*): the plate used to be written in two places that each knew only half the fact - the
+        constructor (`override_bg_color=colors.badge_bg if text.percent else None`) and the percent-CHANGE branch of
+        `set_row_text`. A row built while its job was pending therefore carried `None`, and every later restate that
+        did not change the percent string (a selection, a resize, a scale pass) left it at `None`. The text and the
+        plate now come from this one call, so the chip appears the moment a percent exists - including the first
+        restate after the row is built - and a percent that does not move does not drop it.
+        """
+        percent = getattr(getattr(self, "_text", None), "percent", "")
+        plate = self._badge_plate()
+        if getattr(self, "_stated_badge", None) == (percent, plate):
+            return
+        self._stated_badge = (percent, plate)
+        self.update_region(QUEUE_REGION_BADGE, rows=self._rows_for(QUEUE_REGION_BADGE), override_bg_color=plate)
+
     # -- tooltips: one fact per region -----------------------------------------------------------------
 
     def tooltip_for_region(self, region_id: str | None) -> str:
@@ -1381,9 +1431,9 @@ class QueueRowButton(Button):
             self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH))
         if (previous.status_top, previous.status_bottom) != (text.status_top, text.status_bottom):
             self.update_region(QUEUE_REGION_STATUS, rows=self._rows_for(QUEUE_REGION_STATUS))
-        if previous.percent != text.percent:
-            self.update_region(QUEUE_REGION_BADGE, rows=self._rows_for(QUEUE_REGION_BADGE),
-                               override_bg_color=self._colors.badge_bg if text.percent else None)
+        # The percent is the badge's text AND its plate (see `_restate_badge`): one call states both, and the plate
+        # survives a restate that leaves the number alone.
+        self._restate_badge()
         if previous.selected != text.selected:
             # ONE region changes: the plate. A button-level override would be inherited by every region of the row.
             self.update_region(QUEUE_REGION_PLATE,
@@ -1399,8 +1449,9 @@ class QueueRowButton(Button):
         self.update_region(QUEUE_REGION_PROPS, rows=self._rows_for(QUEUE_REGION_PROPS))
         self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH))
         self.update_region(QUEUE_REGION_STATUS, rows=self._rows_for(QUEUE_REGION_STATUS))
-        self.update_region(QUEUE_REGION_BADGE, rows=self._rows_for(QUEUE_REGION_BADGE),
-                           override_bg_color=colors.badge_bg if self._text.percent else None)
+        # A new palette restates the badge's text AND its chip, even at an unchanged percent.
+        self._stated_badge = None
+        self._restate_badge()
         self.update_region(QUEUE_REGION_THUMB, override_bg_color=colors.thumb_bg,
                            pixmap=_thumb_pixmap(self._metrics, colors, self._thumb_frame))
         # The row's plate owns ONLY the selection fill; the two sub-controls own the row's only hover plates (the
@@ -1440,6 +1491,9 @@ class QueueRowButton(Button):
         if title_width != getattr(self, "_title_width", None) or force:
             self._title_width = title_width
             self.update_region(QUEUE_REGION_TITLE, rows=self._rows_for(QUEUE_REGION_TITLE))
+        # The badge's plate is part of the badge's text, so every restate (a resize, a scale pass, the FIRST one after
+        # the row was built) re-states it - a no-op unless the percent or the palette moved.
+        self._restate_badge()
 
     def _on_region(self, region_id: str) -> None:
         """A press on a region: the row's job is selection, except the two sub-controls it carries.
@@ -1877,6 +1931,20 @@ class RenderQueueTable(QWidget):
     straight into this widget (`RenderQueue.qlistwidget`) and the capture channel reads them back by that name. Keeping
     the surface is what makes the model, `move:`, `select:renderQueueListWidget@…` and the probes work unchanged; a
     second adapter widget would have been a third renderer of one model.
+
+    THE FRAME (owner, 2026-12-02, a tall crop of the tab's table: the plate is square and the rows sit flush against
+    its edges). Two decisions, both here and nowhere else:
+
+    * **who paints the plate.** This widget does, and only when a host asked for one (`surface_token` not None). The
+      BODY is a `SurfaceScrollArea`, whose own square stylesheet fill is exactly what read as a hard-cornered frame;
+      it is handed `surface_token=None` so the ancestor's plate shows through, which is the same mechanism the card
+      already used for its `SurfacePanel`. The plate is a ROUNDED fill at the card's own radius
+      (`INFO_CARD_RADIUS_PX` through `scaled_px`, the number every card on the General page uses) - not a new number.
+      The card passes `surface_token=None`, so it keeps its single plate (a plate inside a plate is what the previous
+      wave removed).
+    * **the rows sit INSIDE the frame.** The layout keeps `metrics.inset` of air on the left and right, and the band
+      shares that inset, so the captions stay on the columns they name: both the band and the rows compute
+      `queue_row_columns()` from the SAME narrowed width. The inset narrows the row box; it never shifts a region.
     """
 
     #: The one selection announcement a host listens to. `int` is the current row (-1 when nothing is current).
@@ -1926,12 +1994,18 @@ class RenderQueueTable(QWidget):
         self.customContextMenuRequested.connect(self.context_menu_requested.emit)
 
         self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(0, 0, 0, 0)
+        # The frame's own air: the rows (and the captions band above them) keep `metrics.inset` from the left and right
+        # edges, so the row box is INSIDE the plate instead of flush against it. The band shares it, so both compute
+        # `queue_row_columns()` from the same narrowed width and the captions stay on their columns.
+        self._layout.setContentsMargins(self._inset(), 0, self._inset(), 0)
         self._layout.setSpacing(0)
         self._header = QueueHeaderStrip(self, metrics=self._metrics) if header else None
         if self._header is not None:
             self._layout.addWidget(self._header)
-        self._body = QueueRowsView(self, metrics=self._metrics, surface_token=surface_token)
+        # The plate is THIS widget's (see the class docstring): the body is transparent so one rounded fill shows
+        # behind the band and the rows instead of the body's own square one.
+        self._surface_token = surface_token
+        self._body = QueueRowsView(self, metrics=self._metrics, surface_token=None)
         # A QObject receiver: the connection is dropped with the widget, so a test that builds tables in a loop does not
         # accumulate callbacks on the theme singleton. A theme switch re-resolves the tokens the rows took as QColors.
         try:
@@ -1974,6 +2048,63 @@ class RenderQueueTable(QWidget):
     def body(self) -> QueueRowsView:
         """The scrolling row area (only a probe should need it; hosts use `refresh`/`set_rows`)."""
         return self._body
+
+    # -- the frame: one rounded plate, and the air between it and the rows -----------------------------
+
+    def _inset(self) -> int:
+        """The frame's own horizontal air - the row's `metrics.inset`, so the rows sit inside the plate."""
+        return max(0, int(getattr(self, "_metrics", QueueRowMetrics()).inset))
+
+    def plate_radius(self) -> int:
+        """The radius of the table's plate: the CARD's number (`INFO_CARD_RADIUS_PX`), scaled like every other card.
+
+        Resolved from the page that owns the cards rather than from a second constant here, so the queue table and the
+        queue card cannot drift apart. A table built without that page (a bare widget test) keeps the row's own radius,
+        which is the same design number.
+        """
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+        try:
+            from .pages.general_settings import INFO_CARD_RADIUS_PX
+        except Exception:  # pragma: no cover - a table built without the page module
+            INFO_CARD_RADIUS_PX = QUEUE_ROW_RADIUS_PX
+        try:
+            return max(0, int(scaled_px(INFO_CARD_RADIUS_PX)))
+        except Exception:  # pragma: no cover - no scale manager under a stubbed toolkit
+            return max(0, int(INFO_CARD_RADIUS_PX))
+
+    def paints_plate(self) -> bool:
+        """Whether this table paints its own frame (`surface_token`): the card lets ITS card paint one instead."""
+        return self._surface_token is not None
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+        """The table's frame: ONE rounded fill at the card's radius, behind the band and the rows.
+
+        A `QAbstractScrollArea` cannot paint in its own paint event (Qt special-cases it), which is why the body used to
+        carry the fill as a stylesheet - a SQUARE plate. This widget is a plain `QWidget`, so the plate can be the
+        rounded shape the rest of the page uses, and the body is transparent over it.
+        """
+        super().paintEvent(event)
+        if self._surface_token is None:
+            return
+        from PySide6.QtGui import QColor, QPainter
+        from sli_ui_toolkit.theme import ThemeManager
+
+        try:
+            colour = QColor(ThemeManager.get_instance().get_color(self._surface_token))
+        except Exception:  # pragma: no cover - a table built before a palette is installed
+            return
+        if not colour.isValid():
+            return
+        radius = self.plate_radius()
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(colour)
+            painter.drawRoundedRect(QRectF(self.rect()), float(radius), float(radius))
+        finally:
+            painter.end()
 
     @property
     def strip(self) -> "QueueHeaderStrip | None":
@@ -2201,6 +2332,8 @@ class RenderQueueTable(QWidget):
 
     def set_metrics(self, metrics: QueueRowMetrics) -> None:
         self._metrics = metrics
+        # The frame's air is a metric too: a scale change moves the inset, and the band follows the same margin.
+        self._layout.setContentsMargins(self._inset(), 0, self._inset(), 0)
         if self._header is not None:
             self._header.set_metrics(metrics)
         self._body.set_metrics(metrics)
@@ -2540,13 +2673,23 @@ class RenderQueueTable(QWidget):
         return set(range(min(first, last), max(first, last) + 1))
 
     def _show_band(self, rect: QRect) -> None:
+        """Paint the drag band, CLIPPED to the list's viewport - it never draws outside the visible area.
+
+        Owner, 2026-12-02: *"исправить квадрат выделения по примерам blink table - сейчас у нас оконтовка при драге
+        выделения умеет выходить за пределы видимой области"*. The band is a child of the body's viewport, but its rect
+        came straight from the drag's own points, so a drag that left the viewport asked the widget to cover the page
+        around the list. BlinkTable's rule is the one copied here: the BAND's geometry is the drag rect intersected with
+        the viewport rect. The SELECTION is untouched - `_on_band_update`/`_on_band_finish` hit-test the raw rect, so a
+        drag past the edge still selects every row it passed.
+        """
         if rect.isEmpty() or not rect.isValid():
             self._band.set_active(False)
             return
         vertical = int(self._body.verticalScrollBar().value())
         horizontal = int(self._body.horizontalScrollBar().value())
         self._band.set_active(True)
-        self._band.set_band(QRect(rect).translated(-horizontal, -vertical))
+        viewport = QRect(self._body.viewport().rect())
+        self._band.set_band(QRect(rect).translated(-horizontal, -vertical).intersected(viewport))
 
     def _on_band_update(self, rect: QRect) -> None:
         self._show_band(rect)
