@@ -366,6 +366,121 @@ class ConsoleSurface(ConsoleView):  # type: ignore[misc,valid-type]
 # --------------------------------------------------------------------------------------------------------------------
 # 1. NotificationOverlay - non-modal transient message (toolkit toast)
 # --------------------------------------------------------------------------------------------------------------------
+def toast_text_px() -> int:
+    """Design pixel size of a toast's message text (``UiScale`` multiplies it exactly once at resolve time).
+
+    The toolkit's toast applies ``apply_ui_font`` with no size override, so its message was painted in RVE's
+    *application* face - ``typography.application_font`` pins ``CONTROL_PX`` (12 design px), the control scale. A
+    transient message is read at arm's length across the window, so it is re-applied at the app's body step:
+    ``label_px(BODY_PT)`` = 16 design px (12 pt at 96 dpi), i.e. 24 px at interface scale 1.5.
+    """
+    from ..typography import BODY_PT, label_px
+
+    return label_px(BODY_PT)
+
+
+class _ToastManager(ToastManager):
+    """The host's toast stack: centred horizontally in the window, message set at body scale.
+
+    Two owner reports (2026-12-02), and both are about the stock manager's own geometry/type rather than about a
+    style - the module's rule stands, nothing here writes QSS:
+
+    * *placement* - ``ToastManager`` puts the stack at the anchor's top-left + ``spacing`` (10 px), i.e. a corner
+      notice. It exposes no "centred" anchor (``set_anchor`` only chooses whose top-left is used, it never centres),
+      so after the toolkit's own pass every live toast is re-placed on the window's horizontal centre. The vertical
+      stack, its 10 px spacing and the anchor sizing stay the toolkit's (the app never sets an anchor, so the stack
+      hangs from the window's top edge).
+    * *type* - see :func:`toast_text_px`: the message label is re-applied at body scale instead of the control scale
+      the application font pins.
+
+    The bigger face changes the label metrics the toast's width was fitted from, so the content is fitted again with
+    the larger face already on the label (same content/actions/duration - nothing else moves). Both a theme change and
+    an interface-scale change make the toolkit re-apply its own typography; this manager listens on the same appearance
+    bus with a queued connection, so its pass runs after the toolkit's reset (see ``_wire_restyle``).
+    """
+
+    def __init__(self, parent_window) -> None:
+        super().__init__(parent_window)
+        self._restyle_wired = False
+
+    def show_toast(self, content, *, duration: int = 3000, actions=None, progress=None, success: bool = False) -> int:
+        toast_id = super().show_toast(
+            content, duration=duration, actions=actions, progress=progress, success=success
+        )
+        toast = self._toasts.get(toast_id)
+        if toast is not None:
+            self._apply_type(toast)
+            toast.show_message(
+                content,
+                max_width=self._toast_max_width(),
+                duration=duration,
+                actions=actions,
+                progress=progress,
+            )
+            self._position_toasts()
+            self._wire_restyle()
+        return toast_id
+
+    @staticmethod
+    def _apply_type(toast) -> None:
+        """Put the body face on the toast's painted message label (the metrics fit then follows it)."""
+        from sli_ui_toolkit.ui.managers import UiFont
+
+        label = getattr(toast, "message_label", None)
+        if label is not None:
+            UiFont.get_instance().apply(label, pixel_size=toast_text_px())
+
+    def _wire_restyle(self) -> None:
+        """Keep the body size on the toast when the toolkit re-applies its own typography.
+
+        ``ToastNotification`` subscribes to the ``UiMetrics`` appearance bus (theme + scale + font, coalesced) in its
+        constructor and re-applies ``apply_ui_font`` with no size override there, so a theme or interface-scale change
+        would put the message back to the control size for the rest of the toast's life. The manager listens on that
+        same bus with a QUEUED connection: the toolkit's reset and this pass are then ordered by the event loop
+        (the reset runs inside the bus flush, this runs after it), instead of depending on which listener was
+        connected first. One connection per manager - the host keeps one manager for its whole life.
+        """
+        if self._restyle_wired:
+            return
+        from sli_ui_toolkit.ui.managers.ui_metrics import UiMetrics
+
+        UiMetrics.get_instance().changed.connect(
+            self._restyle_toasts, Qt.ConnectionType.QueuedConnection
+        )
+        self._restyle_wired = True
+
+    def _restyle_toasts(self, *_args) -> None:
+        """Re-apply the body face to every live toast - after the toolkit's own typography pass, not before it."""
+        for toast in list(self._toasts.values()):
+            if _toast_alive(toast):
+                self._apply_type(toast)
+                toast.adjustSize()
+        self._position_toasts()
+
+    def _position_toasts(self) -> None:
+        """The toolkit's stack, then the window's horizontal centre for every visible toast."""
+        super()._position_toasts()
+        parent = self.parent_window
+        if parent is None or not _toast_alive(parent):
+            return
+        width = parent.width()
+        for toast in list(self._toasts.values()):
+            if _toast_alive(toast) and toast.isVisible():
+                toast.move(max(0, (width - toast.width()) // 2), toast.y())
+
+
+def _toast_alive(widget) -> bool:
+    """Whether the C++ object behind ``widget`` still exists (the toolkit deletes a toast when it closes)."""
+    if widget is None:
+        return False
+    try:
+        import shiboken6
+
+        return shiboken6.isValid(widget)
+    except Exception:  # pragma: no cover - shiboken6 ships with PySide6, i.e. whenever a toast exists at all
+        return True
+
+
 class NotificationOverlay(QWidget):
     """A transient message surface over the host window, now a toolkit ``ToastManager`` toast.
 
@@ -417,7 +532,7 @@ def _toast_manager_for(host: QWidget) -> "ToastManager":
     """One manager per host window, stored on the host so its Python overrides outlive a one-shot overlay."""
     manager = getattr(host, "_rve_toast_manager", None)
     if manager is None:
-        manager = ToastManager(host)
+        manager = _ToastManager(host)
         try:
             host._rve_toast_manager = manager
         except Exception:
