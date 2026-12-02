@@ -127,6 +127,45 @@ def _lines(monkeypatch) -> list[str]:
     return lines
 
 
+# --- (0) a hand-over's generation bump does not eat the flash --------------------------------------------
+
+
+def test_the_panes_moment_restamps_an_arrival_the_hand_over_bumped():
+    """The finished-file hand-over mints a new generation while the SAME moment stays on screen.
+
+    The ask was made in the old generation; its frame arrives after the bump. The pane's half-frame identity still
+    names it as the picture of the moment on screen, so it is offered in the CURRENT generation - otherwise the LMB
+    flash painted nothing after the render ended (owner, 2026-12-02: "лог врёт - ничего не переключается").
+    """
+    register = SourceRegister(capacity=48)
+    pane = Pane(moment=ASK)
+    tab = _tab(pane, register, generation=4)      # the hand-over bumped 3 -> 4
+    tab._compare_watch = ASK
+    tab._compare_watch_at = transport._now()
+    tab._compare_ask_generation = 3               # the ask was made in the old generation
+
+    transport.on_original_frame(tab, _frame(ASK, index=1))
+
+    assert register.picture_for(ASK, tab._source_tolerance(), generation=4) is not None, (
+        "the ask's own moment was not re-stamped into the current generation")
+    assert pane.sources, "the flash kept an empty source half"
+
+
+def test_another_moment_keeps_the_ask_generation():
+    """The re-stamp is only for the pane's own moment: a picture of another moment cannot answer the new generation."""
+    register = SourceRegister(capacity=48)
+    pane = Pane(moment=ASK)
+    tab = _tab(pane, register, generation=4)
+    tab._compare_watch = ASK
+    tab._compare_watch_at = transport._now()
+    tab._compare_ask_generation = 3
+
+    transport.on_original_frame(tab, _frame(WALK, index=145))
+
+    assert register.picture_for(WALK, tab._source_tolerance(), generation=3) is not None
+    assert register.picture_for(WALK, tab._source_tolerance(), generation=4) is None
+
+
 # --- (1) a walk frame is not the ask's answer ------------------------------------------------------------
 
 

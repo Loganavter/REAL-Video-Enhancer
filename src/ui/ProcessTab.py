@@ -3474,12 +3474,27 @@ class ProcessTab:
             source = str(getattr(self, "_queue_pane_input", "") or "")
             if source:
                 return source
-            # The queue tab's field has no item (an empty field, adopted by the live job on the tick): the render's
-            # input IS the pane's source, and the compare over the render's own picture is a real one.
+            # The queue tab's field has no recorded item (an empty field, or the hand-over after the job): the
+            # RENDER's input is the pane's source whenever the pane is showing that job's picture - while it runs, and
+            # after it ends on the finished output ("source decoder: this pane names no source file" killed the LMB
+            # flash at 0.626 s once the render had finished, owner 2026-12-02).
+            options = getattr(self, "currentRenderOptions", None)
+            render_input = str(getattr(options, "inputFile", "") or "")
+            if not render_input:
+                return ""
             process = getattr(self, "renderProcess", None)
             if process is not None and process.poll() is None:
-                return str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
-            return ""
+                return render_input
+            shown = str(getattr(self, "_queue_pane_path", None) or "")
+            output = str(getattr(options, "outputPath", "") or "")
+            if shown and output:
+                try:
+                    if os.path.realpath(shown) == os.path.realpath(output):
+                        return render_input
+                except Exception:
+                    if shown == output:
+                        return render_input
+            return render_input if not shown else ""
         options = getattr(self, "currentRenderOptions", None)
         return str(getattr(options, "inputFile", "") or "")
 

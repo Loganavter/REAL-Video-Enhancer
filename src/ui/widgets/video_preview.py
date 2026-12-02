@@ -50,6 +50,8 @@ import time
 
 from dataclasses import dataclass
 
+import os
+
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QRhiWidget
@@ -687,7 +689,13 @@ class VideoPreviewSurface(QRhiWidget):
                 snapshot = None
             same_generation = int(snapshot.generation) == int(self._result_generation) if snapshot is not None else False
             if snapshot is not None and not same_generation:
-                snapshot = None
+                # THE PANE'S OWN MOMENT IS THE IDENTITY when it has one. The pane's result generation and the tab's
+                # token can diverge after a finished-file hand-over: the pane still shows the SAME moment, while the
+                # tab has minted new tokens, and the flash's answer was refused as "another generation" (owner,
+                # 2026-12-02: "лог врёт - ничего не переключается"; probe: snap_gen=3, pane_gen=1). The generation
+                # still guards an UNNAMED result, where no moment exists to match.
+                if moment is None or abs(float(snapshot.moment) - float(moment)) > self.source_half_frame_s() + 1e-9:
+                    snapshot = None
             elif snapshot is not None and moment is not None and abs(float(snapshot.moment) - float(moment)) > self.source_half_frame_s() + 1e-9:
                 snapshot = None
         self._apply_source_picture(snapshot)
@@ -1168,11 +1176,31 @@ class VideoPreviewSurface(QRhiWidget):
         super().mouseMoveEvent(event)
 
     def leaveEvent(self, event) -> None:  # noqa: N802 - Qt spelling
-        """The pointer left the widget: the divider starts its fade (it was not "still hovered" any more)."""
+        """The pointer left the widget: the divider starts its fade (it was not "still hovered" any more).
+
+        A LOST RELEASE is also handled here: a hold that leaves the pane and ends outside it gets no
+        `mouseReleaseEvent`, and the pane then stayed on the original for ever - the transport read the source's
+        duration (0:00) and the next presses changed nothing (owner, 2026-12-02: "лог врёт - ничего не
+        переключается", two identical pictures at 0:00.626 / 0:00.000). If the button is no longer down, the hold
+        ends with the pointer.
+        """
         if not self._dragging_split:
             self.unsetCursor()
             self._start_divider_fade()
+        if self._showing_original and not self._panning and not self._mouse_held():
+            self._showing_original = False
+            telemetry.event("hold off", lost_release=1)
+            self.set_original(None)
         super().leaveEvent(event)
+
+    def _mouse_held(self) -> bool:
+        """Whether the left button is really down now (a lost release is the difference)."""
+        try:
+            from PySide6.QtWidgets import QApplication
+
+            return bool(QApplication.mouseButtons() & Qt.MouseButton.LeftButton)
+        except Exception:
+            return False
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt spelling
         if event.button() == Qt.MouseButton.LeftButton and self._dragging_split:
