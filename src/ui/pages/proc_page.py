@@ -929,6 +929,12 @@ class ProcPagePage:
         The General tab's hint moves with the width it is measuring (618 px at a 1000 px column, 603 px at the 647 px
         column the same content would get), so feeding it back would let a single resize flip the 2.0 decision. The
         factor form is the measured 650 at 2.0/575 at 1.75 resolved through the same scale as the column.
+
+        NOT raised by the live content hint: tried 2026-12-02 (a high-water mark per factor) and it flipped the 1.5 /
+        1050 cell from side to stack, because the hint measured at a wide column is wider than the one the side layout
+        would give. The live clip that motivated it is fixed by the content's own `Ignored` policy instead
+        (`general_settings.py::scrollAreaWidgetContents_4`), which is the honest place: the rows can shrink, so the
+        floor does not have to grow.
         """
         return column_floor_for_factor(UiScale.get_instance().factor())
 
