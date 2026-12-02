@@ -1,0 +1,397 @@
+"""The previewer engine is one table: `step(state, event)` -> (state, effects), and no Qt anywhere in the way.
+
+Why this file exists. `src/ui/preview/engine.py` is the phase-3 shadow of the page's own decisions (plan
+plan-previewer-engine-2026-12-03): a frozen state, one frozen event per real thing that happens, and the effects a
+caller must perform. The point of the module is that its rules can be READ as a table, so this file is the table -
+every rule of the module docstring is a row here, and the two invariants that a row cannot express (`serial` never
+decreases; `moment` moves only on an admitted frame or an explicit clear) are swept over every event the engine knows.
+
+No Qt, no page, no window: the state is built by hand, the events are dataclasses, and the effects are compared by
+their `kind` string - the same string the shadow's `preview-log.txt` line will carry, so a new effect cannot hide from
+the log by having no name.
+"""
+
+from __future__ import annotations
+
+import ast
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from src.ui.preview.engine import (
+    AskLoan,
+    Clear,
+    Cleared,
+    EngineState,
+    FrameArrived,
+    JobFinished,
+    JobStarted,
+    PauseToggled,
+    Press,
+    SetPaused,
+    SetSerial,
+    SetSource,
+    Source,
+    TabChanged,
+    step,
+)
+
+_ROOT = Path(__file__).resolve().parents[2]
+
+#: A preview whose tail is painting and the transport is playing: the ordinary streamed frame.
+PLAYING_TAIL = EngineState(source=Source.TAIL, serial=7, paused=False, has_picture=True, moment=1.5)
+#: The same pane held (`_preview_paused`), with no ask outstanding: it may paint nothing.
+HELD_TAIL = replace(PLAYING_TAIL, paused=True)
+#: The held pane that asked the block for exactly one frame (`b3e4b7b1`).
+LOANED_TAIL = replace(HELD_TAIL, loan_pending=True)
+#: An export whose display block paints it (`FEED`), playing.
+PLAYING_FEED = EngineState(source=Source.FEED, serial=4, paused=False, has_picture=True, moment=2.0)
+#: A finished preview file held on a picture: the hand-over's destination.
+HELD_FILE = EngineState(source=Source.FILE, serial=4, paused=True, has_picture=True, moment=4.25)
+#: The Render Queue tab showing one of its own items over that finished file (`f17cbfff`).
+QUEUE_OVER_FILE = replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE)
+#: Nothing has happened yet.
+EMPTY = EngineState()
+
+#: A state built from every field at once, for the sweeps: a picture that a careless transition could move.
+CATALOGUE_STATE = EngineState(source=Source.TAIL, serial=9, paused=False, loan_pending=False,
+                              has_picture=True, moment=3.75, covered=Source.FILE)
+
+#: Every event the engine knows, one of each, with the fields set. The sweeps run all of them.
+EVERY_EVENT = (
+    JobStarted(preview=True, display_attached=True, rendering=True),
+    JobStarted(preview=False, display_attached=True, rendering=True),
+    FrameArrived(source=Source.TAIL, serial=9, moment=5.0),
+    FrameArrived(source=Source.FEED, serial=9, moment=5.0),
+    FrameArrived(source=Source.TAIL, serial=8, moment=5.0),
+    Press(serial=9, target_s=5.0, served=True),
+    Press(serial=9, target_s=5.0, served=False),
+    PauseToggled(paused=True),
+    PauseToggled(paused=False),
+    TabChanged(queue_shows_item=True),
+    TabChanged(queue_shows_item=False),
+    JobFinished(readable=True),
+    JobFinished(readable=False),
+    Cleared(),
+)
+
+
+# --- the rules, as rows -----------------------------------------------------------------------------------
+
+# (name, state, event, expected fields, expected effect kinds, refused)
+TABLE = (
+    (
+        "rule 1: a frame of the minted serial and the painting source is admitted",
+        PLAYING_TAIL, FrameArrived(source=Source.TAIL, serial=7, moment=2.5),
+        dict(source=Source.TAIL, serial=7, paused=False, has_picture=True, moment=2.5, loan_pending=False),
+        (), False,
+    ),
+    (
+        "rule 1: a frame of an OLD serial is refused, and the picture stays where it stood",
+        PLAYING_TAIL, FrameArrived(source=Source.TAIL, serial=6, moment=9.0),
+        dict(source=Source.TAIL, serial=7, moment=1.5), (), True,
+    ),
+    (
+        "rule 1: a frame of a NEWER serial is refused too - only the mint admits",
+        PLAYING_TAIL, FrameArrived(source=Source.TAIL, serial=8, moment=9.0),
+        dict(serial=7, moment=1.5), (), True,
+    ),
+    (
+        "rule 1: a frame from another source under the right serial is refused (the two painters)",
+        PLAYING_TAIL, FrameArrived(source=Source.FEED, serial=7, moment=9.0),
+        dict(source=Source.TAIL, moment=1.5), (), True,
+    ),
+    (
+        "rule 1: a frame of a source that may not paint at all is refused",
+        EMPTY, FrameArrived(source=Source.FILE, serial=0, moment=1.0),
+        dict(source=Source.NONE, has_picture=False, moment=None), (), True,
+    ),
+    (
+        "rule 3: a held pane refuses a streamed frame and keeps the loan pending",
+        HELD_TAIL, FrameArrived(source=Source.TAIL, serial=7, moment=2.5),
+        dict(paused=True, loan_pending=False, moment=1.5), (), True,
+    ),
+    (
+        "rule 3: a held pane admits the frame it asked for and closes the loan",
+        LOANED_TAIL, FrameArrived(source=Source.TAIL, serial=7, moment=2.5),
+        dict(paused=True, loan_pending=False, has_picture=True, moment=2.5), (), False,
+    ),
+    (
+        "rule 2: a served press mints the next serial and asks one frame of a held pane",
+        HELD_TAIL, Press(serial=7, target_s=2.0, served=True),
+        dict(serial=8, paused=True, loan_pending=True, moment=1.5), ("set_serial", "ask_loan"), False,
+    ),
+    (
+        "rule 2: a served press into a PLAYING pane mints and asks nothing (the stream answers it)",
+        PLAYING_FEED, Press(serial=4, target_s=2.5, served=True),
+        dict(serial=5, paused=False, loan_pending=False, moment=2.0), ("set_serial",), False,
+    ),
+    (
+        "rule 2: a refused press mints nothing and clears no loan",
+        LOANED_TAIL, Press(serial=7, target_s=2.0, served=False),
+        dict(serial=7, loan_pending=True, moment=1.5), (), True,
+    ),
+    (
+        "a pause holds the transport and says so once",
+        PLAYING_TAIL, PauseToggled(paused=True),
+        dict(paused=True, moment=1.5), ("set_paused",), False,
+    ),
+    (
+        "rule 3: a resume drops the loan - it only exists while held",
+        LOANED_TAIL, PauseToggled(paused=False),
+        dict(paused=False, loan_pending=False), ("set_paused",), False,
+    ),
+    (
+        "a pause that changes nothing says nothing",
+        HELD_TAIL, PauseToggled(paused=True),
+        dict(paused=True), (), True,
+    ),
+    (
+        "rule 4: the queue tab takes the pane, holds it and asks the item's one frame",
+        HELD_FILE, TabChanged(queue_shows_item=True),
+        dict(source=Source.QUEUE, covered=Source.FILE, paused=True, loan_pending=True, moment=4.25),
+        ("set_source", "ask_loan"), False,
+    ),
+    (
+        "rule 4: a tab switch never starts playback - the queue tab takes a PLAYING pane and holds it",
+        PLAYING_FEED, TabChanged(queue_shows_item=True),
+        dict(source=Source.QUEUE, covered=Source.FEED, paused=True), ("set_source", "set_paused", "ask_loan"), False,
+    ),
+    (
+        "rule 4: leaving the queue tab hands the pane back to the readable file, still held",
+        QUEUE_OVER_FILE, TabChanged(queue_shows_item=False),
+        dict(source=Source.FILE, covered=Source.NONE, paused=True, moment=4.25), ("set_source", "ask_loan"), False,
+    ),
+    (
+        "rule 4: leaving restores the feed when a render feeds it (no file was ever readable)",
+        replace(PLAYING_FEED, source=Source.QUEUE, covered=Source.FEED, paused=True),
+        TabChanged(queue_shows_item=False),
+        dict(source=Source.FEED, covered=Source.NONE, paused=True), ("set_source", "ask_loan"), False,
+    ),
+    (
+        "rule 4: leaving with nothing covered stops owning the pane",
+        replace(EMPTY, source=Source.QUEUE), TabChanged(queue_shows_item=False),
+        dict(source=Source.NONE, covered=Source.NONE, paused=True), ("set_source", "ask_loan"), False,
+    ),
+    (
+        "rule 6: a readable finish hands the pane to the file at the moment the picture stood",
+        replace(PLAYING_TAIL, source=Source.TAIL, moment=4.0), JobFinished(readable=True),
+        dict(source=Source.FILE, paused=True, moment=4.0, loan_pending=True),
+        ("set_source", "set_paused", "ask_loan"), False,
+    ),
+    (
+        "rule 6: an unreadable finish keeps the last state - there is nothing to hand over to",
+        PLAYING_TAIL, JobFinished(readable=False),
+        dict(source=Source.TAIL, paused=False, moment=1.5), (), True,
+    ),
+    (
+        "rule 5: a clear empties the picture, keeps the source and the serial, and does not un-gate the pane",
+        replace(HELD_FILE, loan_pending=True), Cleared(),
+        dict(has_picture=False, moment=None, source=Source.FILE, serial=4, covered=Source.NONE, loan_pending=True),
+        ("clear",), False,
+    ),
+    (
+        "rule 5: a clear on a PLAYING pane leaves the stream admitting frames",
+        PLAYING_FEED, Cleared(),
+        dict(has_picture=False, moment=None, source=Source.FEED, paused=False), ("clear",), False,
+    ),
+    (
+        "a preview start mints, names the tail, holds and asks its first frame",
+        EMPTY, JobStarted(preview=True, display_attached=True, rendering=True),
+        dict(source=Source.TAIL, serial=1, paused=True, loan_pending=True, has_picture=False, moment=None),
+        ("set_serial", "set_source", "ask_loan"), False,
+    ),
+    (
+        "an export start with a block names the feed and holds",
+        EMPTY, JobStarted(preview=False, display_attached=True, rendering=True),
+        dict(source=Source.FEED, serial=1, paused=True), ("set_serial", "set_source", "ask_loan"), False,
+    ),
+    (
+        "an export start with no block has nobody to paint (the pane keeps what it had)",
+        EMPTY, JobStarted(preview=False, display_attached=False, rendering=True),
+        dict(source=Source.NONE, serial=1, has_picture=False, moment=None), ("set_serial", "ask_loan"), False,
+    ),
+    (
+        "a start of anything with nothing rendering is nobody",
+        EMPTY, JobStarted(preview=True, display_attached=True, rendering=False),
+        dict(source=Source.NONE, serial=1), ("set_serial", "ask_loan"), False,
+    ),
+    (
+        "rule 7: a start does not move the picture - the old one stays and the new epoch refuses it",
+        replace(PLAYING_TAIL, moment=6.5), JobStarted(preview=True, display_attached=True, rendering=True),
+        dict(source=Source.TAIL, serial=8, paused=True, has_picture=True, moment=6.5),
+        ("set_serial", "set_paused", "ask_loan"), False,
+    ),
+    (
+        "rule 4 + a start under the queue tab: only what the queue covers changes",
+        QUEUE_OVER_FILE, JobStarted(preview=False, display_attached=True, rendering=True),
+        dict(source=Source.QUEUE, covered=Source.FEED, serial=5, paused=True, moment=4.25),
+        ("set_serial",), False,
+    ),
+)
+
+
+@pytest.mark.parametrize("name,state,event,expected,kinds,refused", TABLE, ids=[row[0] for row in TABLE])
+def test_the_table_of_transitions(name, state, event, expected, kinds, refused):
+    new, effects = step(state, event)
+    for attribute, value in expected.items():
+        assert getattr(new, attribute) == value, f"{name}: {attribute} was {getattr(new, attribute)!r}"
+    assert tuple(effect.kind for effect in effects) == kinds, f"{name}: effects {effects}"
+    if refused:
+        assert new is state, f"{name}: a refusal must return the SAME state object, not an equal copy"
+
+
+# --- the invariants a row cannot express ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("event", EVERY_EVENT, ids=[type(event).__name__ + str(i)
+                                                    for i, event in enumerate(EVERY_EVENT)])
+def test_moment_moves_only_on_an_admitted_frame_or_an_explicit_clear(event):
+    """Rule 7: a press, a tab switch, a pause and a finish never move the picture; only rule 1's admission does."""
+    new, _ = step(CATALOGUE_STATE, event)
+    admitted = (isinstance(event, FrameArrived)
+                and event.serial == CATALOGUE_STATE.serial
+                and event.source == CATALOGUE_STATE.source
+                and not CATALOGUE_STATE.paused)
+    if isinstance(event, Cleared) or admitted:
+        return
+    assert new.moment == CATALOGUE_STATE.moment, f"{type(event).__name__} moved the picture"
+
+
+def test_an_admitted_frame_moves_the_moment_and_a_clear_nils_it():
+    admitted, _ = step(CATALOGUE_STATE, FrameArrived(source=Source.TAIL, serial=9, moment=5.5))
+    assert admitted.moment == pytest.approx(5.5)
+    cleared, effects = step(admitted, Cleared())
+    assert cleared.moment is None and cleared.has_picture is False
+    assert tuple(effect.kind for effect in effects) == ("clear",)
+
+
+def test_the_serial_never_decreases_over_a_long_sequence():
+    """Rule 7, swept: no event of any kind may take the mint back."""
+    state = EMPTY
+    script = (
+        JobStarted(preview=True, display_attached=True, rendering=True),
+        FrameArrived(source=Source.TAIL, serial=1, moment=0.1),
+        Press(serial=1, target_s=0.5, served=True),
+        Press(serial=2, target_s=0.5, served=False),
+        FrameArrived(source=Source.TAIL, serial=1, moment=0.2),
+        PauseToggled(paused=False),
+        FrameArrived(source=Source.TAIL, serial=2, moment=0.5),
+        TabChanged(queue_shows_item=True),
+        TabChanged(queue_shows_item=False),
+        JobFinished(readable=True),
+        FrameArrived(source=Source.FILE, serial=2, moment=0.9),
+        Cleared(),
+        FrameArrived(source=Source.FILE, serial=2, moment=0.9),
+        JobFinished(readable=False),
+        PauseToggled(paused=True),
+        Press(serial=2, target_s=0.3, served=True),
+        JobStarted(preview=False, display_attached=True, rendering=True),
+    )
+    seen = [state.serial]
+    for event in script:
+        state, _ = step(state, event)
+        seen.append(state.serial)
+    assert seen == sorted(seen), f"the mint went backwards: {seen}"
+
+
+def test_a_refused_press_never_moves_the_mint_or_the_loan():
+    """Rule 2's floor: the same serial, the same pending loan, the same object - and nothing for the log."""
+    for state in (HELD_TAIL, LOANED_TAIL, PLAYING_TAIL):
+        new, effects = step(state, Press(serial=state.serial, target_s=1.0, served=False))
+        assert new is state
+        assert effects == ()
+        assert new.serial == state.serial
+        assert new.loan_pending == state.loan_pending
+
+
+def test_a_clear_is_not_a_second_admission_rule():
+    """Rule 5: after a clear, the very next frame of the same serial is admitted exactly as before it."""
+    held = replace(LOANED_TAIL, has_picture=True, moment=1.5)
+    cleared, _ = step(held, Cleared())
+    assert cleared.loan_pending is held.loan_pending, "a clear must not touch the loan"
+    back, _ = step(cleared, FrameArrived(source=Source.TAIL, serial=held.serial, moment=3.0))
+    assert back.has_picture is True and back.moment == pytest.approx(3.0)
+
+
+def test_step_rejects_an_event_it_does_not_know():
+    with pytest.raises(TypeError):
+        step(EMPTY, "frame")  # type: ignore[arg-type]
+
+
+# --- the sequence the plan asks for: one press, one old frame, one admitted frame --------------------------
+
+
+def test_a_press_an_old_frame_and_the_new_one():
+    """start -> press -> refused press -> frame of the old serial -> frame of the new serial.
+
+    The serial goes up exactly once (for the served press), an old frame moves nothing, and only the frame of the
+    minted serial moves the moment - the passport, end to end.
+    """
+    state = replace(HELD_TAIL, serial=3, moment=1.0, loan_pending=False)
+    serials, moments, kinds = [state.serial], [state.moment], []
+
+    state, effects = step(state, Press(serial=3, target_s=2.0, served=True))
+    kinds.append(tuple(effect.kind for effect in effects))
+    serials.append(state.serial)
+    moments.append(state.moment)
+    assert state.serial == 4, "a served press mints exactly one serial"
+    assert state.loan_pending is True, "a press into a held pane is the one-frame ask"
+
+    state, effects = step(state, Press(serial=4, target_s=2.5, served=False))
+    kinds.append(tuple(effect.kind for effect in effects))
+    serials.append(state.serial)
+    moments.append(state.moment)
+    assert effects == (), "a refused press says nothing"
+    assert state.serial == 4, "a refused press mints nothing"
+
+    state, effects = step(state, FrameArrived(source=Source.TAIL, serial=3, moment=0.5))
+    kinds.append(tuple(effect.kind for effect in effects))
+    serials.append(state.serial)
+    moments.append(state.moment)
+    assert effects == () and state.moment == pytest.approx(1.0), "an old serial's picture moves nothing"
+    assert state.loan_pending is True, "and it does not spend the loan either"
+
+    state, effects = step(state, FrameArrived(source=Source.TAIL, serial=4, moment=2.5))
+    kinds.append(tuple(effect.kind for effect in effects))
+    serials.append(state.serial)
+    moments.append(state.moment)
+    assert effects == ()
+    assert state.moment == pytest.approx(2.5), "only the frame of the minted serial moves the picture"
+    assert state.loan_pending is False, "the admitted frame is the loan answered"
+
+    assert serials == [3, 4, 4, 4, 4], f"the serial went up exactly once: {serials}"
+    assert moments == [pytest.approx(1.0)] * 4 + [pytest.approx(2.5)], f"only the last frame moved: {moments}"
+    assert kinds == [("set_serial", "ask_loan"), (), (), ()], f"only the press spoke: {kinds}"
+
+
+# --- the module is the contract: stdlib, named effects, no second state -----------------------------------
+
+
+def test_the_engine_imports_the_standard_library_only():
+    """No Qt, no page, no I/O: the decision must be readable (and testable) with no window at all."""
+    tree = ast.parse((_ROOT / "src" / "ui" / "preview" / "engine.py").read_text(encoding="utf-8"))
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            imported.add(node.module.split(".")[0])
+    assert imported <= {"__future__", "dataclasses", "enum"}, f"the engine reached outside the stdlib: {imported}"
+
+
+def test_every_effect_has_its_own_kind_string():
+    """The log reads the effect off `kind`: two effects sharing one name would be an unreadable line."""
+    effects = (SetSource(Source.FEED), SetSerial(3), SetPaused(True), AskLoan(3, 1.0), Clear())
+    kinds = [effect.kind for effect in effects]
+    assert all(isinstance(kind, str) and kind for kind in kinds)
+    assert len(set(kinds)) == len(kinds), f"two effects answer to one name: {kinds}"
+
+
+def test_the_state_and_the_effects_are_frozen():
+    """A frozen state is what makes `step` a function and the shadow comparable: nobody may edit it in place."""
+    with pytest.raises(Exception):
+        EMPTY.serial = 1  # type: ignore[misc]
+    with pytest.raises(Exception):
+        SetSource(Source.FEED).source = Source.TAIL  # type: ignore[misc]
