@@ -228,8 +228,10 @@ def _write_frame(block, *, seq: int, width: int, height: int, pixels: bytes) -> 
     start = DISPLAY_HEADER_SIZE + slot * slot_size
     assert len(pixels) == slot_size
     block.buf[start:start + slot_size] = pixels
-    # the 8th field is the picture's media time; the stand-ins here publish without one, so the sentinel
-    DISPLAY_HEADER.pack_into(block.buf, 0, seq, width, height, DISPLAY_FMT_RGB888, 0, 0, 0, DISPLAY_TIME_UNSET)
+    # the 8th field is the picture's media time and the 9th the original's source frame: the stand-ins here
+    # publish a single picture, so the time is the sentinel and the pair word is 0 (no original)
+    DISPLAY_HEADER.pack_into(block.buf, 0, seq, width, height, DISPLAY_FMT_RGB888, 0, 0, 0,
+                             DISPLAY_TIME_UNSET, 0)
 
 
 def test_the_reader_turns_a_hand_written_block_into_a_qimage_of_the_announced_size():
@@ -1249,7 +1251,7 @@ def test_the_fill_asks_the_decoder_only_when_nobody_holds_the_moment():
 
 def test_the_default_box_is_the_probe_constant():
     assert DEFAULT_DISPLAY_BOX == (960, 540)
-    assert DISPLAY_HEADER_SIZE == 23      # + the 8-byte media time
+    assert DISPLAY_HEADER_SIZE == 27      # + the 8-byte media time + the 4-byte pair word
     assert DISPLAY_OFFSET_SEQ == 0
     assert DISPLAY_OFFSET_WANTED == 9
 

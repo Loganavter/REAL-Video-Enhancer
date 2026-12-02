@@ -33,11 +33,12 @@ from PySide6.QtGui import QImage
 
 #: The pane's block, as the reader sees it. The writer's copy is `backend/src/utils/DisplayChannel.py`; both sides
 #: derive every offset from the struct, never from a literal, because a field at the wrong offset does not raise -
-#: it draws a torn or colour-shifted picture. 23 bytes: the seven fields above plus the picture's media time.
-#: `<IHHBBBI d`: seq, width, height, fmt, wanted, flags, reserved, then the picture's media time (double, -1 when the
-#: writer cannot name it). The time is what makes "is this the frame the seek asked for" answerable - a sequence number
-#: alone can only say "a new publication arrived".
-DISPLAY_HEADER = struct.Struct("<IHHBBBI d")
+#: it draws a torn or colour-shifted picture. 27 bytes: the seven fields above, the picture's media time, and the
+#: pair's source index. `<IHHBBBI d I`: seq, width, height, fmt, wanted, flags, reserved, the picture's media time
+#: (double, -1 when the writer cannot name it), then `original_index` (the source frame of the ORIGINAL half, 0 when
+#: the slot holds no original). The time is what makes "is this the frame the seek asked for" answerable - a sequence
+#: number alone can only say "a new publication arrived".
+DISPLAY_HEADER = struct.Struct("<IHHBBBI d I")
 DISPLAY_HEADER_SIZE = DISPLAY_HEADER.size
 DISPLAY_OFFSET_SEQ = 0
 DISPLAY_OFFSET_WIDTH = 4
@@ -47,14 +48,22 @@ DISPLAY_OFFSET_TIME = 15
 #: The `time` value the writer packs when it cannot name the picture.
 DISPLAY_TIME_UNSET = -1.0
 DISPLAY_OFFSET_WANTED = 9
-#: The writer's byte at 10 and its reserved word at 11; named so neither side spells the gap by hand.
+#: The writer's byte at 10, its reserved word at 11, and the pair's index word after the time; named so neither side
+#: spells a gap by hand.
 DISPLAY_OFFSET_FLAGS = 10
 DISPLAY_OFFSET_RESERVED = 11
+DISPLAY_OFFSET_ORIGINAL_INDEX = 23
 #: `flags` bit 0: the newest picture ANSWERS a seek, and `reserved` holds that request's generation. It exists because
 #: "the first picture with a media time" is no longer the seek's answer - the streaming path names every frame it
 #: draws, so an in-flight streaming frame (the playhead) satisfied that rule first and the pane showed it
 #: (measured 2026-11-24: a press at 1.888 s displayed 4.046 s, +2.158 s off).
 DISPLAY_FLAG_SEEK_ANSWER = 0x01
+#: `flags` bit 1: the slot ALSO holds the original picture after the result, and `original_index` names its source
+#: frame. One publication carries both halves of a compare, so they cannot come from different moments; the result
+#: stays FIRST, so a reader that does not know this bit copies the first picture and draws exactly what it drew before.
+DISPLAY_FLAG_HAS_ORIGINAL = 0x02
+#: How many pictures one slot holds when the pair flag is set: the result, then the original.
+DISPLAY_PICTURES_PER_SLOT = 2
 DISPLAY_FMT_RGB888 = 1
 DISPLAY_RGB_BYTES_PER_PIXEL = 3
 
@@ -297,6 +306,26 @@ class DisplayReader(QObject):
         return getattr(self, "_seek_answer", None)
 
     @property
+    def original_image(self) -> QImage | None:
+        """The ORIGINAL half of the picture this reader last handed over, or None when the publication had none.
+
+        One publication carries the result and the input frame it came from (see `DISPLAY_FLAG_HAS_ORIGINAL`), so
+        the pane can draw both halves of a compare without decoding the left one itself - and the two halves cannot
+        belong to different moments. None is the ordinary answer for a single picture: a forced seek frame, a writer
+        with no source frame this iteration, or a producer that predates the flag.
+        """
+        return getattr(self, "_original_image", None)
+
+    @property
+    def original_index(self) -> int | None:
+        """Which source frame `original_image` came from (the render's own counter), or None when there is none.
+
+        Read in the same header unpack as the picture it belongs to, so a caller cannot pair one publication's
+        image with another publication's index - the mistake the pair exists to make impossible.
+        """
+        return getattr(self, "_original_index", None)
+
+    @property
     def seq(self) -> int:
         """The sequence number of the last picture this reader accepted (the publisher's own counter).
 
@@ -323,6 +352,8 @@ class DisplayReader(QObject):
         self._seek_shm = None
         self._status_shm = None
         self._attached = False
+        self._original_image = None
+        self._original_index: int | None = None
         self._open()
 
     # -- attach / release ---------------------------------------------------------------------------
@@ -330,7 +361,12 @@ class DisplayReader(QObject):
     def _open(self) -> None:
         from .. import shared_flag
 
-        wanted_size = DISPLAY_HEADER_SIZE + 2 * (self.box[0] * self.box[1] * DISPLAY_RGB_BYTES_PER_PIXEL)
+        # A slot holds the pair (result then original), so the block is sized for BOTH pictures: the pair is what keeps
+        # the two halves of a compare at one moment, and a block that could only hold the result would make every
+        # publication single. The cost is memory, not bandwidth - once the pane reads the pair (phase 4b) one pair
+        # crosses the link instead of two separate pictures.
+        wanted_size = DISPLAY_HEADER_SIZE + \
+            2 * (DISPLAY_PICTURES_PER_SLOT * self.box[0] * self.box[1] * DISPLAY_RGB_BYTES_PER_PIXEL)
         segment = None
         created = False
         try:
@@ -338,11 +374,11 @@ class DisplayReader(QObject):
                 segment = shared_flag.attach(self.name)
             except FileNotFoundError:
                 segment = None
-            if segment is None or len(segment.buf) < wanted_size:
-                if segment is not None:
-                    # A previous process with this pid left a smaller block: the name is ours (it carries the pid), so
-                    # replacing it cannot take a live pane's block away.
-                    shared_flag.release(segment)
+            if segment is not None and len(segment.buf) < DISPLAY_HEADER_SIZE + 2 * DISPLAY_RGB_BYTES_PER_PIXEL:
+                # Not even one picture per slot: unusable, and the name is ours (it carries the pid).
+                shared_flag.release(segment)
+                segment = None
+            if segment is None:
                 segment = shared_flag.create(self.name, wanted_size)
                 created = True
         except Exception:
@@ -351,14 +387,16 @@ class DisplayReader(QObject):
         self._attached = segment is not None and len(segment.buf) >= DISPLAY_HEADER_SIZE + 3
         if self._attached:
             # The segment is the authority on the slot size: a larger stale block still fits this pane's frames,
-            # and its own size is what the writer validated against.
+            # and its own size is what the writer validated against. A SMALLER one is adopted rather than replaced:
+            # a block written before the pair layout holds one picture per slot, and the writer publishes the result
+            # alone into it (its flag says so) - which is exactly the compatibility the pair layout is built for.
             self._slot_size = (len(segment.buf) - DISPLAY_HEADER_SIZE) // 2
             if created:
                 # A freshly owned block starts at `seq` 0: an attached one (the pane reopening, a hand-written test
                 # block) keeps whatever its writer already put there.
                 # A zeroed block must say "no picture, no time": `0.0` would claim second zero, so the time
                 # field starts at the unset sentinel and the pane's reader reports None.
-                DISPLAY_HEADER.pack_into(segment.buf, 0, 0, 0, 0, 0, 0, 0, 0, DISPLAY_TIME_UNSET)
+                DISPLAY_HEADER.pack_into(segment.buf, 0, 0, 0, 0, 0, 0, 0, 0, DISPLAY_TIME_UNSET, 0)
             self._write_wanted(0)
         try:
             self._seek_shm = shared_flag.create(self.seek_name, SEEK_BLOCK_SIZE)
@@ -420,6 +458,8 @@ class DisplayReader(QObject):
         self._attached = False
         self._slot_size = 0
         self._last_seq = 0
+        self._original_image = None
+        self._original_index = None
 
     # -- asking for frames --------------------------------------------------------------------------
 
@@ -492,17 +532,24 @@ class DisplayReader(QObject):
     # -- the tick -----------------------------------------------------------------------------------
 
     def poll(self) -> QImage | None:
-        """Read at most one new frame and emit it; `None` when nothing new (or nothing wanted) is there."""
+        """Read at most one new frame (and its original, when the slot holds one) and emit it; None when nothing new."""
         if not self.attached or not self._want:
             return None
         buf = self._shm.buf
-        seq, width, height, fmt, _wanted, _flags, _reserved, stamp = DISPLAY_HEADER.unpack_from(buf, 0)
+        seq, width, height, fmt, _wanted, flags, _reserved, stamp, original_index = \
+            DISPLAY_HEADER.unpack_from(buf, 0)
         seq = int(seq)
         # The picture about to be handed over carries its own time; -1 means the writer could not name it.
         self._media_time = float(stamp) if stamp >= 0 else None
         # ... and, when the writer says so, the seek request it answers. Read in the SAME header unpack as the picture
         # it belongs to, so a repaint cannot pair a picture with another publication's generation.
-        self._seek_answer = int(_reserved) if int(_flags) & DISPLAY_FLAG_SEEK_ANSWER else None
+        self._seek_answer = int(_reserved) if int(flags) & DISPLAY_FLAG_SEEK_ANSWER else None
+        # The pair's flag and its source frame come off that same unpack: the two halves of a compare are one
+        # publication, so the index can never name a different picture than the one handed over below.
+        has_original = bool(int(flags) & DISPLAY_FLAG_HAS_ORIGINAL)
+        self._original_index = int(original_index) if has_original else None
+        if not has_original:
+            self._original_image = None
         if seq == self._last_seq:
             return None
         width, height = int(width), int(height)
@@ -524,6 +571,14 @@ class DisplayReader(QObject):
         if self._slot_size <= 0 or start + needed > len(buf):
             return None
         payload = bytes(buf[start:start + needed])
+        original_payload = None
+        if has_original:
+            # The result is the first picture; the original follows it in the same slot. A block that cannot hold the
+            # second picture (an older pane's block, a writer that lied) costs the original and never the picture.
+            if start + 2 * needed <= len(buf):
+                original_payload = bytes(buf[start + needed:start + 2 * needed])
+            else:
+                self._original_index = None
         # A frame published while the copy ran would make the picture a mix of two: drop this tick rather than draw it.
         if int(DISPLAY_HEADER.unpack_from(buf, 0)[0]) != seq:
             return None
@@ -532,6 +587,9 @@ class DisplayReader(QObject):
         self._write_wanted(1)
         image = QImage(payload, width, height, width * DISPLAY_RGB_BYTES_PER_PIXEL,
                        QImage.Format.Format_RGB888).copy()
+        self._original_image = None if original_payload is None else \
+            QImage(original_payload, width, height, width * DISPLAY_RGB_BYTES_PER_PIXEL,
+                   QImage.Format.Format_RGB888).copy()
         self.display_frame.emit(image)
         return image
 

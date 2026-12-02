@@ -52,6 +52,7 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 from src.ui import shared_flag  # noqa: E402
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
 from src.ui.video.channel import (  # noqa: E402
+    DISPLAY_FLAG_HAS_ORIGINAL,
     DISPLAY_FMT_RGB888,
     DISPLAY_HEADER,
     DISPLAY_HEADER_SIZE,
@@ -102,6 +103,8 @@ class _StubReader:
         self.latest_seq = 0
         self.media_time = None
         self.seek_answer = None
+        self.original_image = None
+        self.original_index = None
         self.generation = int(generation)
         self.wants: list[bool] = []
         self.seeks: list[float] = []
@@ -109,12 +112,16 @@ class _StubReader:
         self._next = None
 
     def publish(self, image, *, seq: int | None = None, media_time: float | None = None,
-                seek_answer: int | None = None) -> None:
+                seek_answer: int | None = None, original=None,
+                original_index: int | None = None) -> None:
         if seq is not None:
             self.seq = int(seq)
             self.latest_seq = int(seq)
         self.media_time = media_time
         self.seek_answer = seek_answer
+        # What a real reader holds beside the picture: the pair's other half, or None for a single publication.
+        self.original_image = original
+        self.original_index = None if original is None else original_index
         self._next = image
 
     def poll(self):
@@ -311,7 +318,53 @@ def test_before_the_first_picture_the_feed_names_nothing():
     assert feed.image() is None
     assert feed.shown() is None
     assert feed.shown_time() is None
+    assert feed.original() is None
+    assert feed.original_index() is None
     assert feed.dropped() == 0
+
+
+# --- the pair: the same publication carries the original beside the result [p4-pair] ----------------
+
+
+def test_the_original_is_captured_beside_the_result_and_cleared_by_a_single_publication():
+    """`original()`/`original_index()` name the OTHER half of the picture `image()` returns.
+
+    They are read at acceptance, with the identity, so a publication that lands afterwards cannot pair the
+    held picture with a newer frame's original. A publication with the flag off (a forced seek frame, a
+    writer with no source) answers None for both - never a stale pair.
+    """
+    reader = _StubReader()
+    feed = _feed(reader)
+    result, original = _picture(), _picture()
+
+    reader.publish(result, seq=5, media_time=1.0, original=original, original_index=5)
+    assert feed.poll() is True
+    assert feed.image() is result
+    assert feed.original() is original
+    assert feed.original_index() == 5
+    assert feed.shown() == ("seq", 5)
+
+    reader.publish(_picture(), seq=6, media_time=1.5)          # flag off: a single picture
+    assert feed.poll() is True
+    assert feed.original() is None
+    assert feed.original_index() is None
+
+    # A reader moving on does not rename the pair the feed holds.
+    reader.publish(_picture(), seq=7, media_time=2.0, original=_picture(), original_index=7)
+    assert feed.poll() is True
+    reader.original_image = None
+    reader.original_index = 99
+    assert feed.original_index() == 7, "the accepted pair's index, not the reader's newer one"
+
+
+def test_detaching_forgets_the_original_with_the_picture():
+    reader = _StubReader()
+    feed = _feed(reader)
+    reader.publish(_picture(), seq=1, media_time=0.0, original=_picture(), original_index=1)
+    assert feed.poll() is True
+    feed.detach()
+    assert feed.original() is None
+    assert feed.original_index() is None
 
 
 # --- no reader, no crash ---------------------------------------------------------------------------
@@ -324,6 +377,8 @@ def test_a_feed_that_never_attached_polls_nothing_and_names_nothing():
     assert feed.image() is None
     assert feed.shown() is None
     assert feed.shown_time() is None
+    assert feed.original() is None
+    assert feed.original_index() is None
     assert feed.dropped() == 0
     assert feed.request_seek(3.0) == 0, "no block, no request - never a write into somebody else's slot"
     assert feed.seek_generation() == 0
@@ -472,16 +527,67 @@ def test_the_identity_is_read_off_the_block_the_writer_fills():
         _drop_block(block)
 
 
+def test_the_pair_is_read_off_the_block_the_writer_fills():
+    """A hand-written pair, read by the real `DisplayReader` through the feed: both halves, and the index.
+
+    The single-picture block the test above uses is deliberately NOT replaced when the reader attaches to it:
+    a block sized before the pair layout still works, its publication just says `has_original` is off.
+    """
+    width, height = 4, 2
+    picture = width * height * 3
+    name = _segment_name("pair-block")
+    block = shared_flag.create(name, DISPLAY_HEADER_SIZE + 2 * 2 * picture)   # a slot holds the pair
+    feed = PreviewFeed(name, box=(width, height), seek_name=name + "_seek")
+    try:
+        assert feed.attach() is True
+        result = bytes(((index * 17) & 0xFF) for index in range(picture))
+        original = bytes(((index * 29 + 3) & 0xFF) for index in range(picture))
+        _write_frame(block, seq=1, width=width, height=height, pixels=result, media_time=2.5,
+                     original=original, original_index=41)
+        feed.set_wanted(True)
+
+        assert feed.poll() is True
+        image = feed.image()
+        assert image.pixelColor(0, 0) == QColor(result[0], result[1], result[2])
+        assert feed.original() is not None, "the same publication carried the original"
+        assert feed.original().pixelColor(0, 0) == QColor(original[0], original[1], original[2])
+        assert feed.original_index() == 41
+        assert feed.shown_time() == pytest.approx(2.5)
+
+        # The result unchanged, the flag off: the original goes back to None - a seek frame's shape.
+        second = bytes(((index * 31 + 5) & 0xFF) for index in range(picture))
+        _write_frame(block, seq=2, width=width, height=height, pixels=second, media_time=None)
+        assert feed.poll() is True
+        assert feed.image().pixelColor(0, 0) == QColor(second[0], second[1], second[2])
+        assert feed.original() is None
+        assert feed.original_index() is None
+    finally:
+        feed.detach()
+        _drop_block(block)
+
+
 def _write_frame(block, *, seq: int, width: int, height: int, pixels: bytes,
-                 media_time: float | None) -> None:
+                 media_time: float | None, original: bytes | None = None,
+                 original_index: int | None = None) -> None:
     """Write a header and one payload the way the renderer does: payload into `(seq - 1) & 1`, then the header.
 
-    A `media_time` of None writes the sentinel the writer packs when it cannot name the picture.
+    A `media_time` of None writes the sentinel the writer packs when it cannot name the picture. `original`
+    writes the pair: the result in `pixels`, the original right after it, and the flag that promises it.
     """
     slot = (seq - 1) & 1
-    slot_size = width * height * 3
+    picture = width * height * 3
+    slot_size = (len(block.buf) - DISPLAY_HEADER_SIZE) // 2       # the block is the authority, as in the reader
+    assert slot_size >= picture, "the block cannot hold the publication this helper writes"
     start = DISPLAY_HEADER_SIZE + slot * slot_size
-    assert len(pixels) == slot_size
-    block.buf[start:start + slot_size] = pixels
+    assert len(pixels) == picture
+    block.buf[start:start + picture] = pixels
+    flags = 0
+    index = 0
+    if original is not None:
+        assert len(original) == picture
+        assert slot_size >= 2 * picture, "a pair needs a slot that holds both pictures"
+        block.buf[start + picture:start + 2 * picture] = original
+        flags = DISPLAY_FLAG_HAS_ORIGINAL
+        index = int(original_index or 0)
     stamp = DISPLAY_TIME_UNSET if media_time is None else float(media_time)
-    DISPLAY_HEADER.pack_into(block.buf, 0, seq, width, height, DISPLAY_FMT_RGB888, 0, 0, 0, stamp)
+    DISPLAY_HEADER.pack_into(block.buf, 0, seq, width, height, DISPLAY_FMT_RGB888, 0, flags, 0, stamp, index)
