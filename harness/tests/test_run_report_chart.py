@@ -3,8 +3,9 @@
 The owner, looking at the Properties window: *"а в чем великий смысл тут у колонки Phases? Показали бы уж лучше
 какой-нибудь график обработки"* - and sent an fps-over-time curve. The old row concatenated per-phase AVERAGES
 (``phases_ms_per_frame``), which cannot show a stall, a ramp or a section where the pipeline fell apart: it averages
-the shape away. The tab now paints ``report["fps_series"]`` (the backend's sparse samples -> window rates) and moves
-the averages to that chart's tooltip.
+the shape away. The tab now paints ``report["fps_series"]`` (the backend's sparse samples -> window rates) and the
+per-phase averages became a document caption under the curve (they were a tooltip until the owner replaced the hover
+with a crosshair, 2026-12-02).
 
 What this file proves on the REAL ``QueuePropertiesDialog``, offscreen, for a finished queue item with a synthetic
 report:
@@ -13,12 +14,14 @@ report:
 (b) the chart exists on the RVE tab, is visible, and its size is the design box resolved through ``scaled_px``;
 (c) painting it to a QImage draws the theme's ACCENT - measured by sampling pixels, not by "it did not raise";
 (d) a report without the series (every report written before this change) prints one reason row and builds no chart;
-(e) the tooltip carries the per-phase averages the row used to show.
+(e) the chart carries NO tooltip: the per-phase averages the row used to show are the first RVE section (a
+    document caption under the chart) and therefore part of Copy all.
 
 Why each of these fails on the OLD code (checked by reading the pre-change file, not by running it): the old
 ``_report_section`` always appended a ``Phases (ms/frame)`` row, so (a) fails; there was no chart widget and no
 ``dialog.chart``, so (b), (c) fail on the missing object; (d) fails because the old row had no "Processing speed"
-alternative and no chart attribute existed to assert absence on; (e) fails because no widget carried the averages.
+alternative and no chart attribute existed to assert absence on; (e) fails because no widget carried the averages in
+its tip and no property section carried them in the document.
 """
 
 from __future__ import annotations
@@ -269,15 +272,18 @@ def test_a_report_without_a_series_prints_the_reason_and_builds_no_chart(tmp_pat
         dialog.close()
 
 
-# --- (e) the averages live in the tooltip -------------------------------------------------------------
+# --- (e) the averages are a document caption, not a tooltip --------------------------------------------
 
 
-def test_the_tooltip_carries_the_phase_averages(tmp_path):
+def test_the_phase_averages_are_the_document_caption_not_a_tooltip(tmp_path):
     dialog = _open(_item(tmp_path))
     try:
-        tooltip = dialog.chart.toolTip()
-        assert "Per-phase cost (ms/frame)" in tooltip
+        assert not dialog.chart.toolTip(), "the chart must not hide the report's numbers in a tooltip"
+        text = dialog.plain_text()
+        assert "Per-phase cost (ms/frame)" in text
         for key, value in PHASES.items():
-            assert f"{key} {value:g}" in tooltip, f"the tooltip must carry {key}={value}, the number the row used to show"
+            assert f"{key}: {value:g} ms/frame" in text, (
+                f"the caption must carry {key}={value}, the number the row used to show"
+            )
     finally:
         dialog.close()
