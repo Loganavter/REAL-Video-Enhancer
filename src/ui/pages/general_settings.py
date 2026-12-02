@@ -2179,6 +2179,9 @@ class GeneralSettingsPage:
         # Label left, number right: the word is catalogue text set once, the value never carries it.
         self.infoFpsLabel.setText(i18n.translate("fps", language))
         self.infoFps.setText(str(fps))
+        # The plate is TIGHT: label + gap + the three reserved digits + the plate's own insets. A language switch
+        # changes the word's width, so the width is restated with the text.
+        self.infoFpsPlate.setFixedWidth(self._fps_plate_width_px())
         self.infoStatus.setText(i18n.translate(self._run_state, language))
         self.infoElapsed.setText(self._run_elapsed + i18n.translate(" elapsed", language))
 
@@ -2193,6 +2196,20 @@ class GeneralSettingsPage:
 
         metrics = QFontMetrics(self.infoFps.font())
         return metrics.horizontalAdvance("9" * max(1, INFO_FPS_DIGITS))
+
+    def _fps_plate_width_px(self) -> int:
+        """The plate's own width: its label, the gap, the reserved digits and its two insets - and nothing else.
+
+        The plate used to be a `Preferred` panel inside the run row, so it absorbed whatever width the row had left and
+        read like it reserved ten thousand fps (owner, 2026-12-02: "почему подложка для фпс расчитана под этак тыщ 10
+        фпс?"). One number computed from the pieces it actually holds, restated wherever the label or the scale moves.
+        """
+        from PySide6.QtGui import QFontMetrics
+
+        margins = self.infoFpsLayout.contentsMargins()
+        label = QFontMetrics(self.infoFpsLabel.font()).horizontalAdvance(self.infoFpsLabel.text())
+        return int(margins.left() + label + self.infoFpsLayout.spacing()
+                   + self._fps_number_width_px() + margins.right())
 
     def _apply_info_scale(self) -> None:
         """Resolve the pane's design geometry at the factor in force (called from `_apply_scale`)."""
@@ -2218,8 +2235,10 @@ class GeneralSettingsPage:
         self.infoTagPlate.set_radius(scaled_px(INFO_TAG_RADIUS_PX))
         self.infoFpsLayout.setContentsMargins(tag_x, tag_y, tag_x, tag_y)
         self.infoFpsPlate.set_radius(scaled_px(INFO_PILL_RADIUS_PX))
-        # Three digits wide from the first paint, measured in the face the number is painted in at this factor.
+        # Three digits wide from the first paint, measured in the face the number is painted in at this factor; the
+        # plate around them is exactly that wide too, never the row's leftover space.
         self.infoFps.setMinimumWidth(self._fps_number_width_px())
+        self.infoFpsPlate.setFixedWidth(self._fps_plate_width_px())
         for cell_layout in self.infoCellLayouts:
             cell_layout.setContentsMargins(inset, cell_inset, inset, cell_inset)
         for line in self.infoHairlines:
