@@ -276,6 +276,13 @@ def test_the_tick_feeds_the_run_card_and_idle_returns_it_to_the_placeholder(lang
     assert page.infoProgress.value() == 44
     assert page.infoFps.text() == "19"
     assert page.infoFpsLabel.text() == "fps", "the label stays in the plate, the number alone moves"
+    # The number's column reserves THREE digits from the first paint (owner, 2026-12-02), so a render climbing into
+    # three digits cannot widen the plate or shift the status beside it.
+    from PySide6.QtGui import QFontMetrics
+
+    three = QFontMetrics(page.infoFps.font()).horizontalAdvance("999")
+    assert page.infoFps.minimumWidth() >= three, (
+        f"the fps column reserves {page.infoFps.minimumWidth()} px, three digits need {three}")
     assert page.infoStatus.text() == "Rendering"
     assert page.infoElapsed.text() == "0:00:08 elapsed"
 
@@ -300,3 +307,28 @@ def test_the_tick_feeds_the_run_card_and_idle_returns_it_to_the_placeholder(lang
     assert page.infoFps.text() == "\u2014"
     assert page.infoStatus.text() == "Idle"
     assert page.infoElapsed.text() == "0:00:00 elapsed"
+
+
+def test_the_fps_plate_does_not_move_when_the_number_grows(language, qapp):
+    """1 -> 19 -> 100 must not resize the plate: the column is reserved, not fitted to the current text.
+
+    Owner 2026-12-02: "нужно изначально иметь запас у подложки на 3 цифры". A plate that fits '9' and grows at '19'
+    moves the status beside it on the very tick the render starts producing numbers.
+    """
+    from PySide6.QtGui import QFontMetrics
+
+    page = _page(qapp)
+    _settle(qapp)
+    three = QFontMetrics(page.infoFps.font()).horizontalAdvance("999")
+
+    widths = []
+    for fps in ("9", "19", "100", "1000"):
+        page.set_run_status(fps=fps, status="Rendering")
+        _settle(qapp)
+        assert page.infoFps.text() == fps
+        widths.append(page.infoFpsPlate.width())
+        assert page.infoFps.width() >= three, f"the number's column shrank below three digits at {fps!r}"
+
+    assert len(set(widths)) == 1, f"the plate resized as the number grew: {widths}"
+    # And the label is always on the left of the number, never behind it.
+    assert page.infoFpsLabel.x() < page.infoFps.x()
