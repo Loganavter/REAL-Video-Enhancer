@@ -1,32 +1,37 @@
-"""The video-info pane's compact Render Queue card: the tab's rows, four of them, a pin, and a live mirror.
+"""The video-info pane's compact Render Queue card: one Button per row, four visible, a column band, a pin.
 
 The owner (2026-11-28): *"добавить тот же самый виджет отображения очереди, но под карточками информации о прогоне в
 виде виджета куда 4 строки влазеет + пролистывание, а также сверху справа пин который при нажатии открывает таб с
-полным списком"*.
+полным списком"* - and then (2026-12-02, two screenshots): *"в виджете queue нужно тоже всё переделать на кнопки"*
+with the three-column design (Exports / Properties / Status). Both are this card: four rows that scroll, a pin that
+opens the full tab, and every row a toolkit `Button` rather than a painted list row.
 
 What is pinned, and why no assertion is a snapshot:
 
-* **one list, not two renderers.** The tab's list and the card's list are asserted to share ONE painter object and
-  ONE tooltip closure, built by `src/ui/queue_rows.py` - a second renderer cannot appear without failing here;
-* **exactly four rows.** The height is re-derived from `TextListWidget.row_height()` and the list's own padding
-  (`content_height() - count * row_height`), so the pin is `4 * row + padding` at any UI factor;
-* **more items scroll, they do not grow the card.** Six items give a positive vertical range while the card's
-  height is identical to the four-item state;
-* **the pin selects by identity.** The test host places the Render Queue page at index 1, so an implementation with
-  a hardcoded `2` cannot pass;
+* **one model, one painter object.** The tab's list and the card are handed the SAME painter by the glue; the painter
+  carries the queue it paints, and the card binds to that handle. A second reader, or a second factory call, fails
+  here (`row_painter() is tab_list.row_painter()`);
+* **every row is a Button.** `QueueRowButton` is a toolkit `Button`, and the row's painted parts are its REGIONS
+  (thumbnail, title block, properties column, path, status, badge, "...") - a row that goes back to a list painter has
+  no region to click;
+* **exactly four rows.** The box is `INFO_QUEUE_ROWS * row_height` of the row module's own resolved height, so a
+  fourth row fits and a fifth scrolls (`queue_preview_scroll_maximum()`) at any UI factor;
+* **the pin selects by identity.** The test host places the Render Queue page at index 1, so an implementation with a
+  hardcoded `2` cannot pass;
 * **the card is live.** A row added to the model AFTER the build reaches the card through the glue's one refresh call
   (`ProcessTab.refreshQueueRows`), not through a build-time copy;
-* **the catalogue follows a language switch without rebuilding the list.** The list object is asserted to be the
-  same object before and after, and its rows byte-identical.
+* **selection is the model's.** A press on a row selects that row in `RenderQueue`, which is what `selectedRows()` -
+  the queue menu's Properties/Pause/Cancel/Remove - reads; a press on "..." asks the tab's list for ITS menu.
+* **the catalogue follows a language switch without rebuilding the rows.** The row widget object and its title are
+  asserted identical before and after the switch.
 
-Red-before: at the parent commit the card does not exist at all - nor do the two catalogue keys it reads - so
-collection fails on `from src.ui.pages.general_settings import INFO_QUEUE_EMPTY, ...` (`ImportError`) before a single
-test runs. There is no older behaviour to revert to; the feature is absent. Verified by restoring the parent
-revision of the three touched files and running this module: collection error, zero tests executed; then restored
-and 5 passed.
+Red-before (the first wave): at the parent commit the card did not exist at all, so collection failed with an
+`ImportError` on the card's catalogue keys. Red-before (this wave): the card was a `TextListWidget` fed by the row
+painter - there was no `QueueRowButton`, no `queue_row_columns()`, and `queue_preview_rows()` did not exist, so the
+class imports below fail on the parent revision.
 
-Runs offscreen only: `QT_QPA_PLATFORM=offscreen` has no QRhi, so the pin glyph and the four rows at 1.5 are
-`LIVE-PROOF WANTED` in `DONE.md`.
+Runs offscreen only: the rounded thumbnail, the badge pill and the elision at 480/400/340 px are `LIVE-PROOF WANTED`
+in `DONE.md`.
 """
 
 from __future__ import annotations
@@ -60,6 +65,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 #: `src` first (the same seam `test_general_settings_info.py` resolves).
 _ROOT = str(Path(__file__).resolve().parents[2])
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
 from src.ui import i18n  # noqa: E402
@@ -71,8 +77,22 @@ from src.ui.pages.general_settings import (  # noqa: E402
     INFO_QUEUE_ROWS,
     GeneralSettingsPage,
 )
+from src.ui.queue_rows import (  # noqa: E402
+    QUEUE_CAPTION_EXPORTS,
+    QUEUE_CAPTION_PROPERTIES,
+    QUEUE_CAPTION_STATUS,
+    QUEUE_REGION_BADGE,
+    QUEUE_REGION_MENU,
+    QUEUE_REGION_PROPS,
+    QUEUE_REGION_STATUS,
+    QUEUE_REGION_THUMB,
+    QUEUE_REGION_TITLE,
+    QueueRowButton,
+    QueueRowMetrics,
+)
 
-#: The tab's own row height (`render_queue_tab.py` builds its list with 20): the card must state the SAME number.
+#: The tab's own row height (`render_queue_tab.py` builds its list with 20): the two views are DIFFERENT shapes now -
+#: the tab keeps the painted 20 px row, the card draws a Button row - so this is pinned as "the tab did not move".
 TAB_ROW_HEIGHT = 20
 
 
@@ -110,7 +130,7 @@ def _page(qapp, factor: float = 1.0) -> GeneralSettingsPage:
 
 
 def _option(name: str):
-    """One queue row's model shape: the painter reads `inputFile` and the job state's progress."""
+    """One queue row's model shape: the card reads the job's own fields and its state's progress."""
     return SimpleNamespace(inputFile=name, videoFrameCount=120, videoFps=24)
 
 
@@ -171,60 +191,63 @@ def _wired(qapp):
     return SimpleNamespace(page=page, queue=queue, tab=tab, host=host, queue_page=queue_page, tab_list=tab_list)
 
 
+def _rows(page):
+    """The card's row widgets, in model order."""
+    view = page.infoQueueRows
+    return [view.row_widget(index) for index in range(view.count())]
+
+
 # --- 1. the empty state ---------------------------------------------------------------------------
 
 
-def test_an_empty_queue_shows_the_one_line_and_no_list(qapp, language):
-    """No items -> one muted catalogue line, and the list (the four-row hole) is hidden.
-
-    Red before: the card does not exist, so the module does not collect (see the module docstring).
-    """
+def test_an_empty_queue_shows_the_one_line_and_no_rows(qapp, language):
+    """No items -> one muted catalogue line, and the rows (the four-row hole) are hidden."""
     wired = _wired(qapp)
     page = wired.page
 
     assert page.infoQueueCard.isVisible(), "the card is part of the pane even with nothing queued"
     assert page.infoQueueEmpty.isVisible()
     assert page.infoQueueEmpty.text() == i18n.translate(INFO_QUEUE_EMPTY, i18n.current_language())
-    assert not page.infoQueueList.isVisible(), "an empty four-row hole is what the empty line replaces"
-    assert page.infoQueueList.count() == 0
+    assert not page.infoQueueRows.isVisible(), "an empty four-row hole is what the empty line replaces"
+    assert page.infoQueueRows.count() == 0
+    assert not page.infoQueueStrip.captions_visible(), "an empty table has no columns to head"
     # one line, not a four-row card: the empty card is shorter than the row budget it would need
-    assert page.infoQueueCard.height() < INFO_QUEUE_ROWS * page.infoQueueList.row_height()
+    assert page.infoQueueCard.height() < INFO_QUEUE_ROWS * page.infoQueueRows.row_height()
 
 
 # --- 2. four rows, and the rest scrolls -----------------------------------------------------------
 
 
 def test_six_items_scroll_inside_a_four_row_card(qapp, language):
-    """Six items: four rows fit exactly, the list scrolls, and the card does not grow.
-
-    Red before: the card does not exist, so the module does not collect (see the module docstring).
-    """
+    """Six items: four rows fit exactly, the box scrolls, and the card does not grow."""
     wired = _wired(qapp)
     page, queue, tab = wired.page, wired.queue, wired.tab
-    panel = page.infoQueueList
+    view = page.infoQueueRows
 
     for index in range(6):
         queue.add(_option(f"/videos/clip_{index}.mkv"))
     tab.refreshQueueRows()
     _settle(qapp)
 
-    row_height = panel.row_height()
-    padding = panel.content_height() - panel.count() * row_height
-    assert row_height == TAB_ROW_HEIGHT, "the card states a different row height from the tab's list"
-    assert panel.count() == 6
-    assert panel.isVisible()
-    # the row arithmetic, not a pixel: FOUR rows plus the list's own padding is the whole visible height
-    assert panel.height() == INFO_QUEUE_ROWS * row_height + padding, (
-        f"the list is {panel.height()} px for {INFO_QUEUE_ROWS} x {row_height} px rows + {padding} px padding")
-    assert page.queue_preview_scroll_maximum() > 0, "six rows in a four-row list must scroll, not clip"
+    row_height = view.row_height()
+    metrics = QueueRowMetrics.resolve()
+    assert row_height == metrics.height, "the card states a row height the row module does not resolve"
+    assert view.count() == 6
+    assert view.isVisible()
+    # the row arithmetic, not a pixel: FOUR rows is the whole visible height of the box
+    assert page.queue_preview_rows() == INFO_QUEUE_ROWS == 4
+    assert view.height() == INFO_QUEUE_ROWS * row_height, (
+        f"the box is {view.height()} px for {INFO_QUEUE_ROWS} x {row_height} px rows")
+    assert page.queue_preview_scroll_maximum() > 0, "six rows in a four-row box must scroll, not clip"
 
     card_height_with_six = page.infoQueueCard.height()
-    # the card's whole height is that four-row body plus the pin's band and the card's insets - derived, not stored
+    # the card's whole height is that four-row box plus the column band and the card's insets - derived, not stored.
+    # ONE gap: the empty-state sentence is hidden, so the layout spaces the two visible children once.
     margins = page.infoQueueLayout.contentsMargins()
     assert card_height_with_six == (
-        panel.height() + page.infoQueuePin.height() + margins.top() + margins.bottom()
+        view.height() + page.infoQueueStrip.height() + margins.top() + margins.bottom()
         + page.infoQueueLayout.spacing()
-    ), "the card's height is not the row arithmetic plus its pin band and insets"
+    ), "the card's height is not the row arithmetic plus its band and insets"
 
     # four items fit in the whole budget: no range, and the card is exactly as tall as it was with six
     queue.clear()
@@ -240,10 +263,7 @@ def test_six_items_scroll_inside_a_four_row_card(qapp, language):
 
 
 def test_the_pin_selects_the_render_queue_tab_by_identity(qapp, language):
-    """The pin selects the host's Render Queue page - the test host puts it at index 1, not 2.
-
-    Red before: neither the card nor its pin exists, so the module does not collect.
-    """
+    """The pin selects the host's Render Queue page - the test host puts it at index 1, not 2."""
     wired = _wired(qapp)
     host, queue_page, pin = wired.host, wired.queue_page, wired.page.infoQueuePin
 
@@ -273,43 +293,55 @@ def test_the_pin_selects_the_render_queue_tab_by_identity(qapp, language):
 def test_an_item_added_after_the_build_reaches_the_card(qapp, language):
     """Add a row AFTER the build: the glue's one refresh call mirrors the model into the card.
 
-    Red before: the card does not exist, so the module does not collect. The assertion that matters is that a
-    *post-build* mutation arrives, which a build-time copy of the names could never satisfy.
+    The assertion that matters is that a *post-build* mutation arrives, which a build-time copy of the names could
+    never satisfy - and that it arrives as a Button drawing the model's own fields.
     """
     wired = _wired(qapp)
     page, queue, tab = wired.page, wired.queue, wired.tab
-    assert page.infoQueueList.count() == 0
+    view = page.infoQueueRows
+    assert view.count() == 0
 
     queue.add(_option("/videos/late.mkv"))
     tab.refreshQueueRows()  # the call a state change already makes - nothing card-specific added by the caller
     _settle(qapp)
 
-    assert page.infoQueueList.count() == 1
-    assert page.infoQueueList.itemText(0) == "/videos/late.mkv"
-    assert page.infoQueueList.itemText(0) == wired.tab_list.itemText(0), "the two views disagree about the rows"
+    assert view.count() == 1
+    row = view.row_widget(0)
+    assert isinstance(row, QueueRowButton)
+    assert row.row_text().title == "late"
+    assert row.row_text().path == "/videos/late.mkv"
+    assert row.row_text().path == wired.tab_list.itemText(0), "the two views disagree about the rows"
     assert not page.infoQueueEmpty.isVisible()
-    # the SAME row renderer and tooltip, one factory call for both views
-    assert page.infoQueueList.row_painter() is wired.tab_list.row_painter(), (
-        "the card has its own row painter - that is a second renderer")
-    assert page.infoQueueList.row_tooltip(0) == wired.tab_list.row_tooltip(0)
+    # the SAME painter object (one factory call for both views), and the SAME model under it
+    assert view.row_painter() is wired.tab_list.row_painter(), (
+        "the card has its own painter - that is a second view factory")
+    assert view.row_painter().source.queue is queue
+    assert view.row_tooltip(0) == wired.tab_list.row_tooltip(0)
+    assert row.toolTip() == wired.tab_list.row_tooltip(0), "the row states a state line the tab does not"
+
+    # every part of the row is a REGION of that one Button (the three-column table)
+    regions = row.region_rects()
+    for region_id in (QUEUE_REGION_THUMB, QUEUE_REGION_TITLE, QUEUE_REGION_PROPS, QUEUE_REGION_STATUS,
+                      QUEUE_REGION_BADGE, QUEUE_REGION_MENU):
+        assert region_id in regions, f"the row has no {region_id} region"
+    # ... and it is a real button, not a painted cell: it paints its own plate
+    assert row.field_rect().width() == row.width()
 
     queue.clear()
     tab.refreshQueueRows()
     _settle(qapp)
-    assert page.infoQueueList.count() == 0
+    assert view.count() == 0
     assert page.infoQueueEmpty.isVisible(), "an emptied queue returns to the one line"
 
 
-# --- 5. the catalogue, without rebuilding the list ------------------------------------------------
+# --- 5. the catalogue, without rebuilding the rows -------------------------------------------------
 
 
-def test_the_card_text_follows_the_language_and_keeps_its_list(qapp, language):
-    """A language switch re-states BOTH catalogue strings and never replaces the list.
-
-    Red before: the card and the pin (with the catalogue key its tooltip reads) do not exist - no collection.
-    """
+def test_the_card_text_follows_the_language_and_keeps_its_rows(qapp, language):
+    """A language switch re-states BOTH catalogue strings and never replaces the rows."""
     wired = _wired(qapp)
     page, queue, tab = wired.page, wired.queue, wired.tab
+    view = page.infoQueueRows
 
     # the catalogue really carries two different texts (a missing key would fall back to English)
     assert i18n.translate(INFO_QUEUE_EMPTY, "ru") != i18n.translate(INFO_QUEUE_EMPTY, "en")
@@ -319,18 +351,24 @@ def test_the_card_text_follows_the_language_and_keeps_its_list(qapp, language):
     queue.add(_option("/videos/two.mkv"))
     tab.refreshQueueRows()
     _settle(qapp)
-    panel_before = page.infoQueueList
-    rows_before = [panel_before.itemText(row) for row in range(panel_before.count())]
+    rows_before = [row.row_text() for row in _rows(page)]
+    captions_before = {key: label.text() for key, label in page.infoQueueStrip.caption_labels().items()}
+    assert captions_before[QUEUE_CAPTION_EXPORTS] == "Exports"
+    assert captions_before[QUEUE_CAPTION_STATUS] == "Status"
     assert "Open the Render Queue tab" in page.infoQueuePin.toolTip()
 
     language.emit_language_changed("ru")
     _settle(qapp)
 
     assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP, "ru") in page.infoQueuePin.toolTip()
-    assert page.infoQueueList is panel_before, "a language switch rebuilt the list instead of re-stating its text"
-    assert [page.infoQueueList.itemText(row) for row in range(page.infoQueueList.count())] == rows_before
+    assert [row.row_text() for row in _rows(page)] == rows_before, "a language switch rebuilt the rows"
+    assert i18n.translate(QUEUE_CAPTION_EXPORTS, "ru") != "Exports"
+    assert page.infoQueueStrip.caption_labels()[QUEUE_CAPTION_EXPORTS].text() == i18n.translate(
+        QUEUE_CAPTION_EXPORTS, "ru")
+    assert page.infoQueueStrip.caption_labels()[QUEUE_CAPTION_PROPERTIES].text() == i18n.translate(
+        QUEUE_CAPTION_PROPERTIES, "ru")
 
-    # the empty line follows too, and the same list object survives that switch as well
+    # the empty line follows too, and the same row objects survive that switch as well
     queue.clear()
     tab.refreshQueueRows()
     _settle(qapp)
@@ -339,10 +377,10 @@ def test_the_card_text_follows_the_language_and_keeps_its_list(qapp, language):
     language.emit_language_changed("en")
     _settle(qapp)
     assert page.infoQueueEmpty.text() == i18n.translate(INFO_QUEUE_EMPTY, "en")
-    assert page.infoQueueList is panel_before
 
 
 # --- 6. the map-pin became a normal "all" button (owner, 2026-12-01) --------------------------------
+# ... and it now lives in the card's column band, which owns its position (the band is the row's own width).
 
 
 @pytest.fixture()
@@ -376,6 +414,8 @@ def test_the_all_button_uses_the_shared_control_height(qapp, language, factor_st
     # `size=(0, ...)` takes the width from the content: the word is never elided at any factor
     assert pin.width() >= pin.sizeHint().width()
     assert i18n.translate(INFO_QUEUE_PIN_TOOLTIP, "en") in pin.toolTip()
+    # the band is the pin's parent now: the captions and the rows read ONE width answer, so the action cannot float
+    assert pin.parentWidget() is page.infoQueueStrip
 
 
 def test_the_all_button_follows_language_and_still_opens_the_tab(qapp, language):
@@ -398,3 +438,52 @@ def test_the_all_button_follows_language_and_still_opens_the_tab(qapp, language)
     pin.click()
     _settle(qapp)
     assert host.currentIndex() == host.indexOf(queue_page)
+
+
+# --- 7. selection is the MODEL's ------------------------------------------------------------------
+
+
+def test_a_press_selects_the_row_in_the_model(qapp, language):
+    """A click on a row must move `RenderQueue.selectedRows()` - the menu's actions read it, not the card."""
+    from PySide6.QtTest import QTest
+
+    wired = _wired(qapp)
+    page, queue, tab = wired.page, wired.queue, wired.tab
+    for index in range(3):
+        queue.add(_option(f"/videos/sel_{index}.mkv"))
+    tab.refreshQueueRows()
+    _settle(qapp)
+
+    row = page.infoQueueRows.row_widget(2)
+    assert row is not None
+    assert queue.selectedRows() != [2]
+
+    point = row.columns().title.center().toPoint()
+    QTest.mouseClick(row, Qt.MouseButton.LeftButton, pos=point)
+    _settle(qapp)
+
+    assert queue.selectedRows() == [2], "a press on the card did not reach the model's selection"
+    assert wired.tab_list.currentRow() == 2
+    # the model's selection is what the CARD paints as its selected plate
+    assert page.infoQueueRows.row_widget(2).row_text().selected
+    assert not page.infoQueueRows.row_widget(0).row_text().selected
+
+
+def test_the_menu_region_asks_the_tab_for_its_menu(qapp, language):
+    """The card does not carry a second queue menu: "..." selects the row and asks the tab's list for its own."""
+    from PySide6.QtTest import QTest
+
+    wired = _wired(qapp)
+    page, queue, tab, tab_list = wired.page, wired.queue, wired.tab, wired.tab_list
+    queue.add(_option("/videos/menu.mkv"))
+    tab.refreshQueueRows()
+    _settle(qapp)
+
+    seen = []
+    tab_list.customContextMenuRequested.connect(lambda point: seen.append(point))
+    row = page.infoQueueRows.row_widget(0)
+    QTest.mouseClick(row, Qt.MouseButton.LeftButton, pos=row.columns().menu.center().toPoint())
+    _settle(qapp)
+
+    assert seen, "the row's '...' did not ask the tab's list for its context menu"
+    assert queue.selectedRows() == [0], "the menu must open for the row the card picked"

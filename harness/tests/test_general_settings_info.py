@@ -332,3 +332,139 @@ def test_the_fps_plate_does_not_move_when_the_number_grows(language, qapp):
     assert len(set(widths)) == 1, f"the plate resized as the number grew: {widths}"
     # And the label is always on the left of the number, never behind it.
     assert page.infoFpsLabel.x() < page.infoFps.x()
+
+
+# --- 6. the queue card's columns: the NARROW case is the one that is defined -------------------------
+# Owner (2026-12-02): *"только над пропорциями надо поработать, ибо у нас не полная ширина доступна обычно"*. The
+# compact card lives in the video-info column: ~448 px in the shipped window, and narrower after a splitter drag. So
+# the row's decision is stated narrow-first (`queue_row_columns`), and these are its numbers at 1.0:
+#
+#   row width   thumbnail   title      properties      path            status/badge/menu
+#   480         64          140        120            104              50 / 38 / 22
+#   400         64           96        (dropped)       68              50 / 38 / 22
+#   340         64          128        (dropped)     (dropped)         50 / 38 / 22
+#
+# The fixed parts are the same at every width: they never shrink and never elide. The title block is what grows, the
+# properties line is a FIXED share of the middle (kept between 84 and 120 px) and is dropped when it would eat the
+# title's floor, and the path line survives one step longer than the properties line because it says where the job
+# reads from. `QUEUE_PROPS_MIN`/`QUEUE_TITLE_MIN`/`QUEUE_PATH_MIN` in `src/ui/queue_rows.py` are the three thresholds.
+
+NARROW_WIDTHS = (480, 400, 340)
+
+
+def _queue_card_page(qapp):
+    """The page plus a real `RenderQueue` mirrored into the card - no `ProcessTab` needed for geometry."""
+    from sli_ui_toolkit.widgets import TextListWidget
+
+    from src.ui.RenderQueue import RenderQueue
+    from src.ui.queue_rows import QueueRowSource
+
+    page = _page(qapp)
+    queue = RenderQueue(TextListWidget(row_height=20))
+    job = types.SimpleNamespace(inputFile="D:/vIDEOS/Untitled_project.mkv", outputPath="D:/out/o.mov",
+                                videoFrameCount=6900, videoFps=60, videoWidth=1944, videoHeight=2160,
+                                modelScale=2, interpolateTimes=2, upscaleModelFile="m.pth",
+                                interpolateModelFile="i.pth", debounce=None)
+    queue.add(job)
+    page.infoQueueRows.attach(QueueRowSource(queue))
+    page.set_queue_preview_names([job.inputFile])
+    _settle(qapp)
+    return page, queue
+
+
+def test_the_queue_row_columns_keep_their_fixed_parts_at_every_width(language, qapp):
+    """480 -> 400 -> 340: the thumbnail, the status, the badge and the menu do not move a pixel."""
+    from src.ui.queue_rows import QueueRowMetrics, queue_row_columns
+
+    metrics = QueueRowMetrics.resolve()
+    for width in NARROW_WIDTHS:
+        columns = queue_row_columns(width, metrics.height, metrics)
+        assert columns.thumb.width() == metrics.thumb_w, f"the thumbnail shrank at {width}"
+        assert columns.thumb.x() == metrics.inset
+        assert columns.status.width() == metrics.status_w, f"the status column shrank at {width}"
+        assert columns.badge.width() == metrics.badge_w, f"the badge shrank at {width}"
+        assert columns.menu.width() == metrics.menu_w, f"the menu shrank at {width}"
+        # the right block ends at the row's inset: nothing is pushed past the edge
+        assert columns.menu.right() == width - metrics.inset
+        # the title block always starts right after the thumbnail
+        assert columns.title.x() == metrics.inset + metrics.thumb_w + metrics.gap
+
+
+@pytest.fixture()
+def unit_factor():
+    """Pin the UI factor at 1.0 for a test that states design widths (480/400/340).
+
+    `QueueRowMetrics.resolve()` multiplies by the LIVE `UiScale` factor, so a sibling test that leaves the factor at 1.5
+    makes every literal width in these tests a different number - measured 2026-12-02: both queue-row tests pass alone
+    and in their own file, and fail inside a shard that ran a factor test first. The fixture is the honest fix: a test
+    that names 480 px means 480 design px.
+    """
+    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+
+    scale = UiScale.get_instance()
+    before = scale.factor()
+    scale.set_factor(1.0)
+    yield scale
+    scale.set_factor(before)
+
+
+def test_the_queue_row_columns_drop_the_properties_column_before_the_title(language, qapp, unit_factor):
+    """The wide case is the generous one: the properties line goes first, the path second, the title last."""
+    from src.ui.queue_rows import QueueRowMetrics, queue_row_columns
+
+    metrics = QueueRowMetrics.resolve()
+    wide = queue_row_columns(480, metrics.height, metrics)
+    middle = queue_row_columns(400, metrics.height, metrics)
+    narrow = queue_row_columns(340, metrics.height, metrics)
+
+    assert wide.properties and wide.source, "480 px must state the pipeline AND the path"
+    assert metrics.props_min <= wide.props.width() <= metrics.props_max
+    assert wide.title.width() >= metrics.title_min
+    assert wide.path.width() >= metrics.path_min
+
+    assert not middle.properties and middle.source, "400 px keeps the path, drops the pipeline line"
+    assert middle.title.width() == metrics.title_min, "the properties column may not eat the title's floor"
+    assert middle.path.width() >= metrics.path_min
+
+    assert not narrow.properties and not narrow.source, "340 px keeps only the fixed parts and the title"
+    assert narrow.title.width() == 340 - metrics.fixed_w, (
+        f"at 340 the title must take the whole middle ({340 - metrics.fixed_w} px), got {narrow.title.width()}")
+    assert narrow.title.width() > middle.title.width() == metrics.title_min, (
+        "dropping the columns must widen the title, not shrink it")
+
+
+def test_the_rows_on_screen_follow_that_decision(language, qapp, unit_factor):
+    """The live row's REGIONS are the arithmetic: what is dropped has an empty rect, what is kept is exact."""
+    from src.ui.queue_rows import (QUEUE_REGION_BADGE, QUEUE_REGION_MENU, QUEUE_REGION_PROPS, QUEUE_REGION_STATUS,
+                                   QUEUE_REGION_THUMB, QUEUE_REGION_TITLE, QueueRowMetrics, queue_row_columns)
+
+    page, _queue = _queue_card_page(qapp)
+    view = page.infoQueueRows
+    row = view.row_widget(0)
+    assert row is not None, "the card built no row for a queue with one job"
+    metrics = QueueRowMetrics.resolve()
+    assert row.height() == metrics.height
+
+    kept = {}
+    for width in NARROW_WIDTHS:
+        view.setFixedWidth(width)
+        _settle(qapp)
+        expected = queue_row_columns(row.width(), row.height(), metrics)
+        live = row.region_rects()
+        assert live[QUEUE_REGION_THUMB].width() == metrics.thumb_w
+        assert live[QUEUE_REGION_STATUS].width() == metrics.status_w
+        assert live[QUEUE_REGION_BADGE].width() == metrics.badge_w
+        assert live[QUEUE_REGION_MENU].width() == metrics.menu_w
+        assert live[QUEUE_REGION_TITLE].width() == expected.title.width(), (
+            f"at card width {width} the row's title region is {live[QUEUE_REGION_TITLE].width()} px, the decision "
+            f"says {expected.title.width()}")
+        kept[width] = (expected.properties, expected.source)
+        if expected.properties:
+            assert live[QUEUE_REGION_PROPS].width() == expected.props.width()
+        else:
+            assert live[QUEUE_REGION_PROPS].width() == 0, "a dropped column still has a region to paint in"
+        assert row.columns().title.width() > 0, "the title is never dropped"
+
+    assert kept[480] == (True, True)
+    assert kept[400] == (False, True)
+    assert kept[340] == (False, False)

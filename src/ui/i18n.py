@@ -88,6 +88,13 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "The render queue is empty.": "Очередь рендера пуста.",
         "all": "все",
         "Open the Render Queue tab": "Открыть вкладку очереди рендера",
+        # The compact queue card's three column captions and a row's fallback name (owner, 2026-12-02: the rows are a
+        # three-column table of Buttons). `src/ui/queue_rows.py` states them as the catalogue keys
+        # `QUEUE_CAPTION_EXPORTS` / `..._PROPERTIES` / `..._STATUS` / `QUEUE_UNTITLED`.
+        "Exports": "Экспорт",
+        "Properties": "Свойства",
+        "Status": "Статус",
+        "Untitled": "Без имени",
         # The five inner tab labels of the process page (`processSettingsContainer`).
         "General": "Общие",
         "Encoder Options": "Параметры кодирования",

@@ -26,6 +26,8 @@ from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, C
 from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.typography import apply, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
+from src.ui.queue_rows import (INFO_QUEUE_ROW_HEIGHT_PX as _QUEUE_ROW_HEIGHT_PX, QueueHeaderStrip, QueueRowColors,
+                              QueueRowMetrics, QueueRowsView)
 from src.ui.pages.handles import GeneralSettingsHandles
 from src.ui.scale_follower import ScaleFollower
 from src.ui import i18n
@@ -107,12 +109,13 @@ INFO_TAG_INSET_Y_PX = 3
 INFO_PILL_RADIUS_PX = 9
 INFO_BAR_HEIGHT_PX = 6
 
-#: The compact Render Queue card under the run card: FOUR rows of the SAME rows the Render Queue tab paints, then the
-#: list's own scrollbar. `INFO_QUEUE_ROW_HEIGHT_PX` is the tab's number (`render_queue_tab.py` builds its list with
-#: `row_height=20`) so the two views read alike at one scale. The card's height is derived, never stated: four row
-#: heights plus the list's own padding plus the card's insets (`_queue_rows_height`), so a scale change moves both.
+#: The compact Render Queue card: FOUR rows of toolkit Buttons (one per job), then a scrolling box. The rows' own
+#: geometry lives in `src/ui/queue_rows.py` (thumbnail, title block, properties column, status, badge, menu) because
+#: the row - and its narrow-width decision - is that module's; this page owns only how many rows the card shows and
+#: what the empty card says. Four rows is the card's whole budget in the info column: the box is exactly
+#: `INFO_QUEUE_ROWS * row_height` and the fifth row scrolls inside it.
 INFO_QUEUE_ROWS = 4
-INFO_QUEUE_ROW_HEIGHT_PX = 20
+INFO_QUEUE_ROW_HEIGHT_PX = _QUEUE_ROW_HEIGHT_PX
 
 #: The card's two sentences, as catalogue KEYS (translated at build/retranslate time, never stored translated).
 INFO_QUEUE_EMPTY = "The render queue is empty."
@@ -1407,43 +1410,46 @@ class GeneralSettingsPage:
             # The standalone page's card sits where the transport stands on the real page: under the facts.
             self.videoInfoLayout.addWidget(self.infoRunCard)
 
-        # -- the compact Render Queue card: the tab's rows, four of them, under the run card -----------------
-        # The SAME list: `TextListWidget` with the tab's painter and tooltip (`src/ui/queue_rows.py`), bound by the
-        # glue to the same `RenderQueue` model - a second, smaller view of one queue, never a second renderer. It is a
-        # sibling of `infoFilled` (not a child) because a queue exists with no clip loaded, and the card must say so
-        # there instead of disappearing behind the pane's placeholder rule.
+        # -- the compact Render Queue card: the queue's rows as BUTTONS, four visible, under the run card --------
+        # Owner (2026-12-02): *"в виджете queue нужно тоже всё переделать на кнопки"* - every row is a toolkit
+        # `Button` in a three-column table (Exports / Properties / Status), not a painted `TextListWidget` row. The
+        # model is still `RenderQueue` (the glue hands this view the SAME `QueueRowSource` the tab's painter carries),
+        # so this is a second VIEW of one queue, never a second owner. It is a sibling of `infoFilled` (not a child)
+        # because a queue exists with no clip loaded, and the card must say so there instead of disappearing behind
+        # the pane's placeholder rule.
         self._queue_preview_names: list[str] | None = None
         self.infoQueueCard = SurfacePanel(self.videoInfoPane, background_token="surface.list",
                                           radius=scaled_px(INFO_CARD_RADIUS_PX))
         self.infoQueueCard.setObjectName("videoInfoQueueCard")
         self.infoQueueLayout = QVBoxLayout(self.infoQueueCard)
         self.infoQueueLayout.setSpacing(0)
-        # The pin's band is a LAYOUT, not a wrapper widget: a bare `QWidget` here would be the Designer's wrapper
-        # level the page may not grow (`test_no_new_bare_wrapper_widgets`). It sits at the card's top-right, above
-        # the four rows, so no row's percentage is ever painted under it.
-        self.infoQueueHeaderLayout = QHBoxLayout()
-        self.infoQueueHeaderLayout.setContentsMargins(0, 0, 0, 0)
-        self.infoQueueHeaderLayout.addStretch(1)
-        self.infoQueuePin = Button(parent=self.infoQueueCard,
+        # The band above the rows: the three column captions on the ROWS' own columns, with the "all" button at its
+        # right end. One widget owns the band because the captions and the rows must read the same
+        # `queue_row_columns()` answer at the same width - two layouts would drift apart on the first splitter drag.
+        self.infoQueueStrip = QueueHeaderStrip(self.infoQueueCard, metrics=QueueRowMetrics.resolve())
+        self.infoQueueStrip.setObjectName("videoInfoQueueStrip")
+        self.infoQueuePin = Button(parent=self.infoQueueStrip,
                                    text=QCoreApplication.translate("MainWindow", u"all", None),
                                    variant="surface",
                                    content_align=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
                                    content_padding=(10, 5, 10, 5), corner_radius=10,
                                    size=(0, ROW_HEIGHT_PX))
         self.infoQueuePin.setObjectName("videoInfoQueuePin")
-        self.infoQueueHeaderLayout.addWidget(self.infoQueuePin)
-        self.infoQueueLayout.addLayout(self.infoQueueHeaderLayout)
-        self.infoQueueList = TextListWidget(self.infoQueueCard, row_height=INFO_QUEUE_ROW_HEIGHT_PX, radius=10,
-                                            surface_token="dialog.background")
-        self.infoQueueList.setObjectName("videoInfoQueueList")
-        self.infoQueueList.setSelectionMode("single")
-        self.infoQueueList.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.infoQueueLayout.addWidget(self.infoQueueList)
+        self.infoQueueStrip.set_action(self.infoQueuePin)
+        self.infoQueueLayout.addWidget(self.infoQueueStrip)
+        # The rows: a fixed-height box of four rows that scrolls, each row one Button (thumbnail, title block,
+        # properties column, status, badge, "..."). See `src/ui/queue_rows.py` for the width decision.
+        self.infoQueueRows = QueueRowsView(self.infoQueueCard, metrics=QueueRowMetrics.resolve())
+        self.infoQueueRows.setObjectName("videoInfoQueueRows")
+        self.infoQueueLayout.addWidget(self.infoQueueRows)
         self.infoQueueEmpty = Text(parent=self.infoQueueCard, color_token="label.text.muted", word_wrap=True)
         self.infoQueueEmpty.setObjectName("videoInfoQueueEmpty")
         apply(self.infoQueueEmpty, CAPTION_PT)
         self.infoQueueLayout.addWidget(self.infoQueueEmpty)
         self.videoInfoLayout.addWidget(self.infoQueueCard)
+        # The colours are the palette's, resolved once here and restated on a theme/scale pass (a `ButtonRow.color`
+        # is a QColor taken once - unlike a `Text(color_token=...)`, a row cannot follow the theme by itself).
+        self._apply_queue_row_colors()
         # The card opens in its EMPTY state: one muted line, no four-row hole. The first glue sync (or the first
         # item) replaces it through `set_queue_preview_names`, the card's only content writer.
         self.set_queue_preview_names([])
@@ -1605,57 +1611,90 @@ class GeneralSettingsPage:
         self._run_state = "Idle"
         self._run_elapsed = "0:00:00"
 
-    # -- the compact queue card (four rows, a pin) ----------------------------------------------------
+    # -- the compact queue card (four visible rows, a column band, a pin) -------------------------------
+
+    @property
+    def infoQueueList(self):
+        """The glue's name for the card's body (`ProcessTab.installQueueRows` hands it the painter).
+
+        The body is a `QueueRowsView` now, not a `TextListWidget`: the rows are toolkit Buttons. The property keeps
+        the one call site the page does not own working without teaching the glue about a second widget.
+        """
+        return self.infoQueueRows
 
     def _queue_rows_height(self) -> int:
-        """The list's fixed height: FOUR rows at ITS row height plus ITS own padding.
+        """The rows' box height: FOUR rows at the row height `queue_rows.py` resolved for this factor.
 
-        Derived from the widget, not stated: `content_height()` is `count * row_height + padding`, so subtracting the
-        rows gives back exactly the padding the toolkit resolved through `scaled_px`. The card therefore holds four
-        rows and neither a pixel more nor a pixel less, at any factor, and the sixth row scrolls inside it.
+        Derived from the view's own metrics, not stated here: the row is a Button whose height the row module
+        resolves through `scaled_px`, so a scale change moves the box with it (and four rows stay four rows).
         """
-        panel = self.infoQueueList
-        padding = panel.content_height() - panel.count() * panel.row_height()
-        return INFO_QUEUE_ROWS * panel.row_height() + padding
+        return INFO_QUEUE_ROWS * self.infoQueueRows.row_height()
+
+    def queue_preview_rows(self) -> int:
+        """How many rows the card's box holds at the factor in force - the visible-row contract, stated."""
+        return INFO_QUEUE_ROWS
 
     def queue_preview_scroll_maximum(self) -> int:
-        """The compact list's vertical scroll range - 0 while its four rows hold every item.
+        """The card's vertical scroll range - 0 while its four rows hold every item.
 
-        Reads the toolkit's own overlay area (the list builds exactly one `QAbstractScrollArea` inside itself); the
-        test asserts that more items than fit scroll rather than grow the card.
+        Reads the view's own scroll bar: the test asserts that more items than fit scroll rather than grow the card.
         """
-        area = self.infoQueueList.findChild(QAbstractScrollArea)
-        return int(area.verticalScrollBar().maximum()) if area is not None else 0
+        return self.infoQueueRows.scroll_maximum()
 
     def set_queue_preview_names(self, names) -> None:
         """Mirror the render queue's rows into the compact card - the card's ONE content writer.
 
-        The glue calls this with the model's names (same list the Render Queue tab shows); it never parses a row's
-        text back into state. An unchanged queue is a no-op, so a progress tick repaints rows
-        (`refresh_queue_preview_rows`) without resetting the scroll position, and a language switch changes the one
-        sentence, never the list object.
+        The glue calls this with the model's names (the same list the Render Queue tab shows); the view builds one
+        Button per job from the model it was handed (`QueueRowSource`), so a row's resolution, properties and status
+        are the queue's own fields and never a re-parse of a painted line. An unchanged queue is a no-op, so a
+        progress tick restates the rows (`refresh_queue_preview_rows`) without resetting the scroll position, and a
+        language switch re-states the words, never the list object.
         """
         names = [str(name) for name in (names or ())]
         if names == self._queue_preview_names:
             return
         self._queue_preview_names = names
-        if names:
-            self.infoQueueList.setItems(names)
-            self.infoQueueEmpty.setVisible(False)
-            self.infoQueueList.setVisible(True)
-            return
-        self.infoQueueList.clear()
-        self.infoQueueList.setVisible(False)
-        self.infoQueueEmpty.setVisible(True)
-        self._render_queue_preview_text(self._info_language)
+        self.infoQueueRows.set_names(names)
+        has_rows = bool(names)
+        self.infoQueueRows.setVisible(has_rows)
+        self.infoQueueEmpty.setVisible(not has_rows)
+        # The captions head a table: with no rows there is no table to head, so only the pin's band stays.
+        self.infoQueueStrip.set_captions_visible(has_rows)
+        if not has_rows:
+            self._render_queue_preview_text(self._info_language)
 
     def refresh_queue_preview_rows(self) -> None:
-        """Repaint the card's rows: the painter reads the model, so a state change is an update, never a rebuild."""
-        self.infoQueueList.update()
+        """Repaint the card's rows from the model - the one refresh call a state change already makes.
+
+        Safe from the render thread: the view posts the restating to its own GUI thread instead of writing a widget
+        from a worker (the old list only needed `update()`, which was thread-safe by construction).
+        """
+        self.infoQueueRows.refresh()
+
+    def _apply_queue_row_colors(self) -> None:
+        """Resolve the row palette once and hand it to the view (restated on a theme or scale pass)."""
+        from sli_ui_toolkit.theme import ThemeManager
+
+        manager = ThemeManager.get_instance()
+
+        def token(name: str) -> QColor | None:
+            colour = manager.try_get_color(name)
+            return QColor(colour) if colour is not None else None
+
+        self.infoQueueRows.set_colors(QueueRowColors(
+            label=token("dialog.text"),
+            muted=token("label.text.muted"),
+            accent=token("accent"),
+            selected=token("list_item.background.focused") or token("button.toggle.background.checked"),
+            thumb_bg=token("dialog.background"),
+            badge_bg=token("list_item.background.focused") or token("dialog.background"),
+        ))
 
     def _render_queue_preview_text(self, language: str | None = None) -> None:
-        """The card's one sentence, from the catalogue - re-stated on every pane pass, including a language switch."""
+        """The card's one sentence and its column captions, from the catalogue - restated on every pane pass."""
         self.infoQueueEmpty.setText(i18n.translate(INFO_QUEUE_EMPTY, language))
+        self.infoQueueStrip.set_language(language)
+        self.infoQueueRows.set_language(language)
 
     @staticmethod
     def _fact_name(key: str, language: str | None) -> str:
@@ -1850,7 +1889,11 @@ class GeneralSettingsPage:
         return ThemeManager.get_instance().try_get_color("label.text.muted")
 
     def _on_theme_changed(self) -> None:
-        """Re-resolve the stage rows when the palette moves - the one thing a ButtonRow cannot follow on its own."""
+        """Re-resolve the stage rows when the palette moves - the one thing a ButtonRow cannot follow on its own.
+
+        The queue card's rows are `ButtonRow`s too (a QColor taken once), so the same pass restates their palette.
+        """
+        self._apply_queue_row_colors()
         if not self.infoStages:
             return
         self._render_pipeline(getattr(self, "_info_language", None) or i18n.current_language())
@@ -2192,13 +2235,17 @@ class GeneralSettingsPage:
         self.infoRunReadoutsLayout.setSpacing(item_gap)
         self.infoRunActions.setSpacing(scaled_px(INFO_ACTION_GAP_PX))
 
-        # The queue card: the four-row body is derived from the list's own row height, and the pin's band is a layout
-        # row above it, so a scale change moves the whole card by re-running this one pass.
+        # The queue card: one Button per row, so a scale change re-resolves the row (height, thumbnail, columns) and
+        # then the box that holds four of them. The band's height follows the pin it hosts, the captions follow the
+        # columns.
         self.infoQueueCard.set_radius(radius)
         self.infoQueueLayout.setContentsMargins(inset, inset, inset, inset)
         self.infoQueueLayout.setSpacing(scaled_px(INFO_VALUE_GAP_PX))
-        self.infoQueueHeaderLayout.setSpacing(scaled_px(INFO_VALUE_GAP_PX))
-        self.infoQueueList.setFixedHeight(self._queue_rows_height())
+        metrics = QueueRowMetrics.resolve()
+        self.infoQueueRows.set_metrics(metrics)
+        self.infoQueueStrip.set_metrics(metrics)
+        self.infoQueueRows.setFixedHeight(self._queue_rows_height())
+        self._apply_queue_row_colors()
 
         # The plan's ribbon: one Button per stage now - its rail, the 8 px gap under it, the three rows and the chevron
         # are that cell's own regions, so this pass only moves the grid's margins, the cell height and the shares
