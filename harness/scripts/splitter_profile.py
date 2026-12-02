@@ -31,8 +31,8 @@ Stages (the five named in the task plus the geometry stage from the Mandate):
 
     event_delivery       splitterMoved delivery into the slot
     splitter_geometry    QSplitter's own resize of its panes
-    column_width_write   _apply_column_widths / setFixedWidth / no-op guard
-    ribbon_reflow        general_settings._reflow_ribbon / reflow_ribbon
+    column_width_write   RETIRED 2026-12-02 (the strip width statement; still parsed so old logs read the same)
+    ribbon_reflow        general_settings._reflow_ribbon, driven by the card's Resize
     repaint              QWidget repaint / composite
     settings_write       _flush_split's debounced settings write
     step_total           the per-step wall clock; the DENOMINATOR of the dominant hint

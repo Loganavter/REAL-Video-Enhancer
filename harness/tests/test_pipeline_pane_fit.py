@@ -149,10 +149,9 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
         splitter.setSizes([column, splitter.width() - column - splitter.handleWidth()])
         _settle(qapp)
         page._on_split_moved(column, 0)
-        page._flush_column_width()
         _settle(qapp)
-        # LIVE: the strip is no longer fixed at the press width, so the host, the card and the ribbon all follow the
-        # narrow column during the drag - not only once the handle is released.
+        # LIVE: nothing states the width and nothing pins the strip, so the pane's own size reaches the host, the card
+        # and the ribbon during the drag - not only once the handle is released.
         assert page.processSettingsContainer.width() == column
         card_during = general.infoPipelineCard.width()
         assert card_during < 448, f"the card kept the press width mid-drag: {card_during} px"

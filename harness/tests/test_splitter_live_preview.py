@@ -148,10 +148,16 @@ def _content(page):
 
 
 def _ribbon_state(page) -> dict:
-    """The ribbon's arrangement next to the width that actually clips it - the pair a stale reflow separates."""
+    """The ribbon's arrangement next to the width that actually clips it - the pair a stale reflow separates.
+
+    The width is the CARD's own (`_ribbon_width_px`): the ribbon is a grid inside it with zero margins, so the card is
+    the box that can clip a stage. The retired `_ribbon_effective_width` took the smallest width on the ancestor chain
+    because a pinned tab host made the card's own box a lie; nothing is pinned now, and a second answer would only
+    disagree with the one the card's Resize delivered.
+    """
     general = page.generalSettings_page
     margins = general.infoRibbonLayout.contentsMargins()
-    available = general._ribbon_effective_width() - margins.left() - margins.right()
+    available = general._ribbon_width_px() - margins.left() - margins.right()
     arrow = general.infoArrows[0].width() if general.infoArrows else INFO_ARROW_COLUMN_PX
     expected = ribbon_columns_for(available, general._ribbon_minimum_px(), max(1, arrow), len(INFO_STAGE_ORDER))
     return {"available": available, "expected": expected, "columns": general._ribbon_columns,
@@ -197,29 +203,42 @@ def _drag(page, qapp, start: int, end: int, steps: int, wait_ms: int = 0) -> Non
     _settle(qapp)
 
 
-def test_nothing_is_frozen_or_pinned_across_the_whole_gesture(qapp, process_state):
-    """Begin, moves and end: updates stay on, no host/size/ribbon pin, no dead freeze state, strips follow the pane."""
-    general_before = None
+def test_the_gesture_pins_nothing_and_states_no_width(qapp, process_state):
+    """Press, moves and release: no size pin, no width statement, no second reflow trigger anywhere in it.
+
+    Owner, 2026-12-02: the four mechanisms are the defect, not the splitter call - (1) the strips pinned with
+    `setFixedWidth`, (2) a debounce deciding WHEN the width is stated, (3) `reflow_ribbon()` called by hand, (4) the
+    page width derived by walking the ancestor chain. This test names the first three by their API, so a
+    re-introduction is a red line here instead of a silent second path, and it measures the property they were there
+    for: the strip IS the pane's width, on every move and after the release, and the plate is one pane gap narrower
+    than the strip because that gap is the row layout's margin.
+
+    The fourth (the chain read) is pinned in `test_ribbon_reflow.py::test_a_card_resize_reflows_even_when_the_ribbon_
+    host_width_is_pinned`: a narrowed card reflows the ribbon even when the host above it keeps its box.
+    """
     shell, window, page = _shell(qapp)
     try:
         general = page.generalSettings_page
-        general_before = general
-        # No residue of the removed machinery - not merely "off", the attributes are gone.
-        assert not hasattr(page, "_split_frozen"), "a dead _split_frozen state survived the removal"
-        assert not hasattr(page, "_split_host_size"), "a dead _split_host_size state survived the removal"
-        assert getattr(general, "_ribbon_pinned", False) is False, "the ribbon pin must not be set at rest"
+        # (1) and (2): the gesture's geometry machinery, by name - not "off", absent.
+        for dead in ("_split_frozen", "_split_host_size", "_split_apply", "_applied_column", "_applied_pad",
+                     "_strips_pinned", "_apply_column_widths", "_flush_column_width", "_pending_column"):
+            assert not hasattr(page, dead), f"the removed width mechanism `{dead}` is back"
+        # (3) and (4): the ribbon's own hand-cranked trigger and its chain-derived width.
+        for dead in ("reflow_ribbon", "set_ribbon_pin", "_ribbon_pinned", "_ribbon_effective_width"):
+            assert not hasattr(general, dead), f"the removed ribbon mechanism `{dead}` is back"
 
         handle = page.preview_splitter.handle(1)
         lo, hi = _range(page)
+        pad = page._transport_plate_pad_px()
         QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=handle.rect().center())
         _settle(qapp)
         assert page._split_drag is True, "the persistence bracket must still open"
         assert page.processInfoContainer.updatesEnabled() is True, "the preview must keep painting from the press"
-        assert page.processSettingsContainer.minimumWidth() == 0
-        assert page.processSettingsContainer.maximumWidth() == 16777215, "the tab host must not be size-pinned"
-        assert page.bottomMenuSubContainer.maximumWidth() == 16777215, "the strip must follow the pane"
-        assert page.widget_13.maximumWidth() == 16777215, "the render-row strip must follow the pane"
-        assert general._ribbon_pinned is False, "the ribbon pin must stay off during the drag"
+        for name in ("bottomMenuSubContainer", "widget_13"):
+            strip = getattr(page, name)
+            assert (strip.minimumWidth(), strip.maximumWidth()) == (0, 16777215), (
+                f"{name} is size-pinned at {strip.minimumWidth()}..{strip.maximumWidth()} px: the column must follow "
+                "the pane through its policy, never through a width copied from it")
 
         for step in range(1, 6):
             target = int(round(lo + (hi - lo) * step / 5))
@@ -227,15 +246,17 @@ def test_nothing_is_frozen_or_pinned_across_the_whole_gesture(qapp, process_stat
             assert page.processInfoContainer.updatesEnabled() is True, "a move must not disable preview updates"
             assert page.bottomMenuSubContainer.width() == page.processContainer.width(), (
                 "the strip must track the applied pane width on every move")
-            assert getattr(general, "_ribbon_pinned", False) is False, "a move must not pin the ribbon"
+            assert page.widget_13.width() == page.bottomMenuSubContainer.width() - pad, (
+                "the plate must be one pane gap narrower than the strip it lives in")
 
         QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=handle.rect().center())
         _settle(qapp)
         assert page._split_drag is False, "the persistence bracket must close on release"
         assert page.processInfoContainer.updatesEnabled() is True, "the preview must still paint after the release"
-        assert page.bottomMenuSubContainer.maximumWidth() == hi, "the release must re-state the fixed strip width"
-        assert getattr(general, "_ribbon_pinned", False) is False, "the ribbon must not be pinned after the release"
-        assert general is general_before, "the page must keep the same General pane across the gesture"
+        strip = page.bottomMenuSubContainer
+        assert (strip.minimumWidth(), strip.maximumWidth()) == (0, 16777215), (
+            "the release re-pinned the strip: the width must stay the layout's, not a number stated after a gesture")
+        assert strip.width() == page.processContainer.width(), "the settled strip is not the pane's width"
     finally:
         window.close()
 
@@ -267,6 +288,24 @@ def test_final_width_equals_a_single_move_to_the_end(qapp, process_state):
         window.close()
 
 
+def _oversized(page) -> list[str]:
+    """Painted parts that are wider than the box that clips them - a line drawn past its own frame.
+
+    The ribbon's stages are grid children of the card: a stage cell wider than the card is a stage painted under the
+    splitter, which is what the owner's screenshot showed. The scroll content has its own box (its viewport) and is
+    checked separately in `_settled`.
+    """
+    general = page.generalSettings_page
+    card = general.infoPipelineCard
+    oversize = []
+    for key, _share in INFO_STAGE_ORDER:
+        for part, widget in general.infoStages[key].items():
+            if widget.width() > card.width() or widget.x() + widget.width() > card.width():
+                oversize.append(f"{key}.{part} spans {widget.x()}..{widget.x() + widget.width()} in a {card.width()} px "
+                                f"card")
+    return oversize
+
+
 def _settled(page) -> dict:
     """The state the owner judges: the tab's own boxes, the strip that states them, and the ribbon's arrangement."""
     content = _content(page)
@@ -276,35 +315,44 @@ def _settled(page) -> dict:
     return {
         "pane": page.processContainer.width(),
         "strip": strip.width(),
-        "strip_fixed": (strip.minimumWidth(), strip.maximumWidth()),
+        #: The strip's own constraints: `(0, unbounded)` means its width comes from the layout, not from a statement.
+        "strip_constraint": (strip.minimumWidth(), strip.maximumWidth()),
         "tab_host": page.processSettingsContainer.width(),
         "content": content.width(),
         "viewport": page.generalSettings_page.scrollArea_4.viewport().width(),
         "card": page.generalSettings_page.infoPipelineCard.width(),
         "ribbon": ribbon,
         "elided": _elided(page),
+        "oversized": _oversized(page),
     }
 
 
 def test_a_slow_gesture_settles_where_a_fast_one_does(qapp, process_state):
-    """A SLOW drag to the left must land on the same tab, ribbon and rows as a FAST drag to the same side.
+    """A SLOW gesture must settle where a FAST one does, and both on the state the visible width allows.
 
     Owner report, 2026-12-02 (two screenshots of the same gesture): dragging the preview splitter slowly left with
     Upscale on left the General tab at its press width - the ribbon still five wide with elided stage names and the
     Backend / Quality Preset rows cut at the pane's edge - while a fast drag to the same side settled at 4+1 with
-    nothing clipped. The state that produces it is measured here: `bottomMenuSubContainer` is an ANCESTOR of the
-    card, so a strip left fixed at a width the pane no longer has lays the whole tab out at that width and the pane
-    clips its right edge (that is the "painted at its press width" screenshot).
+    nothing clipped. The state that produced it: `bottomMenuSubContainer` was an ANCESTOR of the card and carried a
+    width `setFixedWidth` had copied from the pane, so a strip whose number the pane had outgrown laid the whole tab
+    out at that number and the pane clipped its right edge.
 
-    The slow gesture is the owner's: every move gets its own event-loop turn and the page's save debounce
-    (`SPLIT_SAVE_DELAY_MS`) fires between moves. The fast one is the same path with no wait. Both end at the narrow
-    side; the settled state must be identical, and it must be the state the visible width allows:
-    the content fits its viewport, the tab host fits the pane, the strips state the pane's own width, and the ribbon
-    is arranged for the width that clips it with every stage name whole.
+    The gesture is driven on the REAL handle: the press and the release go through `QSplitterHandle`, so the page's
+    drag bracket, the splitter's own resize of its pane and every resulting Resize are the shipped ones. The moves
+    themselves call `QSplitter::moveSplitter`, which is what the handle's own `mouseMoveEvent` calls - an offscreen
+    handle cannot resolve the global cursor, so a `QTest.mouseMove` never moves it (measured). Moves, not
+    `moveSplitter` alone, are what make the slow case: every one gets its own event-loop turn and the page's save
+    debounce (`SPLIT_SAVE_DELAY_MS`) fires between them, while the fast case delivers the same positions in one batch.
+    The drag also comes BACK to the wide side, because that restore is the second half of the same bug (a cached
+    number that survived the gesture).
+
+    Settled state, asserted against the box a user can see: the content fits its viewport, the strip is the pane's
+    width with no constraint of its own, the plate is one pane gap narrower, the ribbon's columns are exactly what the
+    card's width allows, no stage name is elided and no painted part extends past the card.
     """
     lo, hi = None, None
 
-    def settle_of(wait_ms: int, steps: int) -> tuple[dict, dict]:
+    def settle_of(wait_ms: int, steps: int) -> tuple[dict, dict, dict]:
         nonlocal lo, hi
         shell, window, page = _shell(qapp)
         try:
@@ -317,50 +365,64 @@ def test_a_slow_gesture_settles_where_a_fast_one_does(qapp, process_state):
             pressed = _settled(page)
             _drag(page, qapp, page.processContainer.width(), lo, steps, wait_ms)
             assert page.processContainer.width() == lo, "the gesture did not reach its own end position"
-            return pressed, _settled(page)
+            narrow = _settled(page)
+            _drag(page, qapp, lo, hi, steps, wait_ms)
+            assert page.processContainer.width() == hi, "the gesture did not come back to the wide side"
+            restored = _settled(page)
+            return pressed, narrow, restored
         finally:
             window.close()
 
-    fast_pressed, fast = settle_of(0, 2)
-    slow_pressed, slow = settle_of(SPLIT_SAVE_DELAY_MS + 60, 6)
+    fast_pressed, fast, fast_back = settle_of(0, 2)
+    slow_pressed, slow, slow_back = settle_of(SPLIT_SAVE_DELAY_MS + 60, 6)
 
     assert fast_pressed["ribbon"]["columns"] == slow_pressed["ribbon"]["columns"] == len(INFO_STAGE_ORDER)
-    assert slow == fast, (
-        f"the slow gesture settled on {slow}, the fast one on {fast} - the tab (or its ribbon) is left at the width "
-        f"of a statement the pane no longer has")
+    for name, slow_state, fast_state in (("narrow", slow, fast), ("restored", slow_back, fast_back)):
+        assert slow_state == fast_state, (
+            f"the {name} state of the slow gesture is {slow_state}, the fast one's is {fast_state} - the tab (or its "
+            "ribbon) is left at the width of a statement the pane no longer has")
 
-    # The settled state, stated against the box a user can see.
+    # The narrowed state, stated against the box a user can see.
     assert slow["content"] <= slow["viewport"], (
         f"the settings content is {slow['content']} px in a {slow['viewport']} px viewport - rows are cut at the edge")
     assert slow["tab_host"] <= slow["pane"], (
         f"the tab host is {slow['tab_host']} px inside a {slow['pane']} px pane")
     assert slow["content"] <= slow["strip"], "the settings content is wider than the strip that states the column"
-    assert slow["strip_fixed"] == (slow["pane"], slow["pane"]), (
-        f"the release left the strip at {slow['strip_fixed']} instead of the {slow['pane']} px pane")
+    assert slow["strip_constraint"] == (0, 16777215), (
+        f"the settled strip carries the constraint {slow['strip_constraint']} - a fixed width is a statement the pane "
+        "can outgrow, which is the defect: the width must be the layout's")
+    assert slow["strip"] == slow["pane"], (
+        f"the strip settled at {slow['strip']} px for a {slow['pane']} px pane")
     assert slow["card"] <= slow["tab_host"], "the pipeline card is wider than the tab it is clipped by"
     assert slow["ribbon"]["columns"] == slow["ribbon"]["expected"], (
         f"the ribbon lays out {slow['ribbon']['columns']} stages per row for {slow['ribbon']['available']} px of "
         f"available width (the arithmetic says {slow['ribbon']['expected']})")
     assert slow["elided"] == [], f"the settled arrangement elides stage names: {slow['elided']}"
+    assert slow["oversized"] == [], f"the settled arrangement paints a line past its box: {slow['oversized']}"
+
+    # The restored state: the wide column is back, and the ribbon with it - no residue of the narrow arrangement.
+    assert slow_back["strip"] == slow_back["pane"] == hi
+    assert slow_back["content"] <= slow_back["viewport"]
+    assert slow_back["ribbon"]["columns"] == slow_back["ribbon"]["expected"] == len(INFO_STAGE_ORDER)
+    assert slow_back["oversized"] == [], f"the restored arrangement paints a line past its box: {slow_back['oversized']}"
 
 
-def test_a_gesture_that_comes_back_to_its_press_width_re_pins_the_strips(qapp, process_state):
-    """A gesture that ends where it started must still leave the strips stating the pane's width.
+def test_a_gesture_that_comes_back_to_its_press_width_leaves_the_tab_at_the_pane(qapp, process_state):
+    """A gesture that ends where it started must still leave the tab laid out at the pane's own width.
 
-    `_begin_split_drag` releases the two strips (`min 0` / `max unbounded`) so Qt lays the tab out live, and the
-    release owes the width statement back. The no-op guard used to compare the width to the LAST STATED number only:
-    a drag that widened and came back to the press width produced no pending width, its statement re-stated a number
-    equal to `_applied_column`, and the guard skipped it - the strips stayed free. A free strip answers its own
-    `sizeHint` (measured 668 px at 1.0) instead of the pane, which is the tab-wide box a later layout (or a narrower
-    pane) turns into the clipped "press width" tab. The invariant is the one the release already promises: after the
-    gesture the strips are FIXED at the pane.
+    The bug this replaces: `_begin_split_drag` released the strip's fixed width so Qt could lay the tab out live, and
+    the release owed the pin back - a gesture that widened and came back to the press width could skip the re-pin, and
+    a free strip answers its own `sizeHint` (measured 668 px at 1.0) instead of the 500 px pane. There is nothing to
+    release and nothing to re-pin now: the strip takes the layout's width on every pane size, so the answer cannot be
+    "the last number stated" and cannot be stale. The gesture below is the one that used to break it - five moves with
+    the save debounce firing between them, ending where it started.
     """
     shell, window, page = _shell(qapp)
     try:
         _facts(page, qapp)
         press = page.processContainer.width()
         wide = _range(page)[1]
-        plate = max(0, press - page._transport_plate_pad_px())
+        pad = page._transport_plate_pad_px()
 
         handle = page.preview_splitter.handle(1)
         QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=handle.rect().center())
@@ -377,13 +439,16 @@ def test_a_gesture_that_comes_back_to_its_press_width_re_pins_the_strips(qapp, p
         assert page.processContainer.width() == press, "the gesture did not come back to its press width"
         assert page._split_drag is False, "the release did not close the gesture"
         strip = page.bottomMenuSubContainer
-        assert (strip.minimumWidth(), strip.maximumWidth()) == (press, press), (
-            f"the release left the strip at {strip.minimumWidth()}..{strip.maximumWidth()} px for a {press} px pane: "
-            f"the width statement was skipped as a repeat, so the tab's box is the strip's own size hint")
-        assert (page.widget_13.minimumWidth(), page.widget_13.maximumWidth()) == (plate, plate), (
-            f"the plate strip is left at {page.widget_13.minimumWidth()}..{page.widget_13.maximumWidth()} px")
+        assert (strip.minimumWidth(), strip.maximumWidth()) == (0, 16777215), (
+            f"the strip came out of the gesture at {strip.minimumWidth()}..{strip.maximumWidth()} px: the width must "
+            "stay the layout's, not a number a release wrote")
+        assert strip.width() == press, (
+            f"the strip is {strip.width()} px for a {press} px pane - the tab's box is not the pane's")
+        assert page.widget_13.width() == press - pad, (
+            f"the plate is {page.widget_13.width()} px for a {press} px pane and a {pad} px pad")
         settled = _settled(page)
         assert settled["content"] <= settled["viewport"], "the settings content does not fit the viewport it is shown in"
         assert settled["ribbon"]["columns"] == settled["ribbon"]["expected"]
+        assert settled["oversized"] == [], f"a line is painted past its box: {settled['oversized']}"
     finally:
         window.close()
