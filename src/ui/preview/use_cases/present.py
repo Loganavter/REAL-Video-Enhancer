@@ -8,18 +8,27 @@ a neighbour's picture is not.
 `paint_pair` is the same path under the name the paint routes look up when a result has just been painted, so both
 halves change in one repaint.
 
+`paint_publication_pair` is the OTHER half of plan P4b: when the renderer sends one picture that already carries its
+original (the display block's `DISPLAY_FLAG_HAS_ORIGINAL`), the pane's source half comes from THAT publication and the
+register/decoder are not asked for it at all. The decision rules are the same ones `sync_compare_source` applies - the
+pane's own moment, a gap instead of a neighbour, no source half at all while the poster (a fallback picture, not a
+frame whose original exists) is what the pane shows.
+
 May not touch: the view mode, the choice of a picture, a queue, a decoder, the register's contents, or any other state
 on the tab. There is deliberately no mode/picture/queue branch in here - each of those was a place where a flag could
 disagree with what the pane actually held, which is the whole defect class this wave removes. No widget is constructed
 and no signal is connected: the tab keeps its wiring and its state.
 
 Reads from the tab: `page_handles.proc.previewLabel`, `_source_register`, `_result_generation`,
-`_compare_playhead()`, `_source_tolerance()`, `_preview_playhead` (the fallback when `_compare_playhead` raises).
+`_compare_playhead()`, `_source_tolerance()`, `_preview_playhead` (the fallback when `_compare_playhead` raises),
+`_sink` (the poster question: what did the one presenter paint).
 """
 
 from __future__ import annotations
 
-__all__ = ["paint_pair", "sync_compare_source"]
+from ..source_register import SourcePicture
+
+__all__ = ["paint_pair", "paint_publication_pair", "sync_compare_source"]
 
 
 def sync_compare_source(tab, *, paint: bool = False) -> None:
@@ -33,6 +42,11 @@ def sync_compare_source(tab, *, paint: bool = False) -> None:
     """
     pane = getattr(getattr(getattr(tab, "page_handles", None), "proc", None), "previewLabel", None)
     if pane is None:
+        return
+    if _result_is_a_fallback(tab):
+        # The POSTER is a fallback picture, not a frame whose original exists: it was decoded from frame 0 of the
+        # compare's OWN source file, so handing the pane that file's 0 s picture would draw the poster beside itself
+        # (the former strict xfail, plan P4b). No source half is offered at all while the poster is what the pane shows.
         return
     # Tell the pair writer whether the source side is alive, on EVERY sync (a paint and an arrival both come through
     # here): while it is, the hard limit holds rather than painting the result alone - at the start of a render the
@@ -215,3 +229,134 @@ def paint_pair(tab, playhead: float | None = None) -> None:
     # BE this call, so it calls the module directly rather than looping through its own `_sync_compare_source`.
     # `paint=True`: this call happens because a result was just painted, so a miss here is a gap on screen.
     sync_compare_source(tab, paint=True)
+
+
+def paint_publication_pair(tab, pane, moment, picture, *, index: int | None = None) -> bool:
+    """Paint the pane's source half from the SAME publication that carried the result; True when it owned the half.
+
+    Plan P4b: the display block sends the result and the input frame it was composited from in one slot, so in a
+    compare mode the left half is not a second decode - the two halves cannot name different moments because they
+    never travelled separately. The rules are the pane's own, unchanged:
+
+    * the snapshot names THE RESULT'S moment (the pane's clock) and the page's current generation, so `set_source`'s
+      identity guards still decide whether it is painted;
+    * **a pair is atomic**: when the publication's moment is not the moment the pane shows (the result was refused as
+      older, or a generation arrived late), the result stays and the source half becomes a GAP - never the mismatched
+      original, which would put a neighbour's picture beside this moment;
+    * the POSTER never pairs: it is a fallback picture, not a frame whose original exists (`sync_compare_source`
+      refuses the source half outright while the sink holds it).
+
+    Returns True when this publication owned the source half - a pair painted, or the gap that replaced one - so the
+    caller does NOT offer the register, does NOT ask the decoder for this picture, and does not let `paint_pair`
+    re-present the same moment from the register. False means "not the pair's case" (a pane from before
+    `set_source`, `single` where the LMB flash keeps its own ask, no moment): the caller keeps today's path exactly.
+    """
+    if pane is None or picture is None or moment is None:
+        return False
+    setter = getattr(pane, "set_source", None)
+    if not callable(setter):
+        return False                    # an old harness double: the register/decoder path is its own
+    if not _comparing(pane):
+        # `single` is the LMB flash: a flash may ask for a moment the renderer has not produced, so it is not this
+        # publication's case - the decoder ask stays exactly as it was.
+        return False
+    if _result_is_a_fallback(tab):
+        # The publication never became the pane's result (the sink refused it) and what the pane shows is the poster:
+        # a fallback picture pairs with nothing, and its moment is not worth a decode either.
+        return True
+    result_moment = None
+    moment_of = getattr(pane, "shown_moment", None)
+    if callable(moment_of):
+        try:
+            result_moment = moment_of()
+        except Exception:
+            result_moment = None
+    tolerance = _source_half_frame_s(tab, pane)
+    if tolerance is None:
+        return False                    # a pane that names no cadence: today's path, unchanged
+    if result_moment is None or abs(float(moment) - float(result_moment)) > tolerance + 1e-9:
+        _log_pair_gap(tab, moment, index, result_moment)
+        setter(None)                    # the RESULT and a GAP, never the mismatched original
+        return True
+    setter(SourcePicture(moment=float(result_moment), picture=picture, origin="publication",
+                         generation=int(getattr(tab, "_result_generation", 0))))
+    return True
+
+
+def _comparing(pane) -> bool:
+    """Whether the pane is in a compare mode at all (`sbs`/`split`); the pane's own answer, never a tab flag."""
+    mode_of = getattr(pane, "view_mode", None)
+    if not callable(mode_of):
+        return False
+    try:
+        return mode_of() in ("sbs", "split")
+    except Exception:
+        return False
+
+
+def _source_half_frame_s(tab, pane):
+    """The pane's half-frame identity bound, or None when it cannot answer (a pane from before the cadence)."""
+    tolerance_of = getattr(pane, "source_half_frame_s", None)
+    if callable(tolerance_of):
+        try:
+            return float(tolerance_of())
+        except Exception:
+            pass
+    fallback = getattr(tab, "_source_tolerance", None)
+    if callable(fallback):
+        try:
+            return float(fallback())
+        except Exception:
+            pass
+    return None
+
+
+def _result_is_a_fallback(tab) -> bool:
+    """Whether the picture on the pane is the sink's POSTER (a fallback, not a frame with an original of its own).
+
+    Asked of the ONE presenter that painted it (`PreviewSink.current_source`), never of a page field: the sink is the
+    only writer of "what is on the pane", so a flag beside it could disagree with the picture.
+    """
+    sink = getattr(tab, "_sink", None)
+    current_of = getattr(sink, "current_source", None)
+    if not callable(current_of):
+        return False
+    from ..sink import POSTER
+
+    try:
+        return str(current_of() or "") == POSTER
+    except Exception:
+        return False
+
+
+def _log_pair_gap(tab, moment, index, result_moment) -> None:
+    """ONE `source decision why=pair` line per CHANGE, at level 1: why this publication's original was not painted.
+
+    The pane's own `source decision` line reports the verdicts of a picture it was OFFERED; this one reports the
+    picture the presentation REFUSED to offer at all (a pair whose halves name different moments), which otherwise
+    leaves the left half blank with nothing in the log to explain it.
+    """
+    try:
+        from ...video import telemetry
+
+        if telemetry.level() < 1:
+            return
+    except Exception:
+        return
+    key = (None if moment is None else round(float(moment), 3),
+           None if index is None else int(index),
+           None if result_moment is None else round(float(result_moment), 3))
+    if key == getattr(tab, "_pair_gap_seen", None):
+        return
+    tab._pair_gap_seen = key
+    try:
+        telemetry.event(
+            "source decision",
+            why="pair",
+            moment="-" if moment is None else f"{float(moment):.3f}",
+            original_index="-" if index is None else int(index),
+            result_moment="-" if result_moment is None else f"{float(result_moment):.3f}",
+        )
+    except Exception:
+        pass
+

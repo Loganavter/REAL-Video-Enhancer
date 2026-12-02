@@ -347,6 +347,71 @@ def test_the_reader_follows_the_wanted_byte_it_is_given():
         _drop_block(block)
 
 
+def test_a_publication_carries_both_halves_across_the_wire_to_the_pane():
+    """Plan P4b on the wire: the block's pair bit becomes the pane's source half, and no decoder is asked.
+
+    The REAL writer publishes both pictures into one slot, the REAL reader copies them together, the REAL
+    feed names the original beside the picture it belongs to, and `_on_display_frame` paints both halves from
+    that one publication. The contract rows in `test_preview_contracts` stand a feed double in for the block;
+    this row pins the byte seam P4a built the pair for - a reader that dropped the second picture would pass
+    every one of them.
+
+    Breaks it: dropping the second payload copy in `DisplayReader.poll`, or the `_publication_pair` branch in
+    `_on_display_frame` (the fill is asked and the left half comes from a second decode).
+    """
+    from src.ui.video.feed import PreviewFeed               # the page's chain over the block
+    from src.utils.DisplayChannel import DisplayChannel      # the backend's writer: the real publisher
+
+    name = _segment_name("pair")
+    width, height = 2, 2
+    picture_bytes = width * height * 3
+    block = shared_flag.create(name, DISPLAY_HEADER_SIZE + 2 * (2 * picture_bytes))
+    reader = channel = feed = None
+    try:
+        reader = DisplayReader(name, box=(width, height))
+        channel = DisplayChannel(name, box=(width, height))
+        assert reader.attached and channel.attached
+        reader.set_wanted(True)
+        result = bytes([10, 20, 30]) * (width * height)
+        original = bytes([200, 210, 220]) * (width * height)
+        assert channel.publish(result, width, height, time_s=3.5,
+                               original=original, original_index=77) is True
+
+        feed = PreviewFeed(_segment_name("pair-feed"), box=(width, height), reader=reader)
+        assert feed.attach()
+        feed.set_wanted(True)
+        assert feed.poll() is True, "the reader accepted the publication"
+        assert feed.original() is not None and feed.original_index() == 77, "the pair crossed the wire"
+
+        pane = _Pane()
+        pane.mode = "sbs"
+        tab = _tab(pane=pane, preview=False, paused=False, alive=True, reader=reader)
+        tab._feed = feed
+        tab._press_session = lambda: SimpleNamespace(observe=lambda event: None)   # another row's subject
+        asked: list[float] = []
+        tab._source_fill = asked.append
+        tab._source_paint_pair = lambda *a, **k: None
+
+        tab._on_display_frame()
+
+        assert pane.shown_moment() == pytest.approx(3.5), "the result is the publication's picture"
+        assert pane.sources, "the pane's source half came from the same publication"
+        moment, picture, origin = pane.sources[-1]
+        assert moment == pytest.approx(3.5), "one publication: the halves name ONE moment"
+        assert origin == "publication"
+        assert picture.pixelColor(0, 0) == QColor(200, 210, 220), "the ORIGINAL half, not the result"
+        assert asked == [], "the renderer sent both halves: no second decode for this picture"
+        assert len(tab._source_register) == 0, "nothing was offered to the register for this picture"
+    finally:
+        if feed is not None:
+            feed.detach()                     # releases the reader, which owns the block
+        if channel is not None:
+            channel.close()
+        if reader is not None:
+            reader.release()
+        _drop_block(block)
+
+
 # --- the page's side -------------------------------------------------------------------------------
 
 class _Pane:

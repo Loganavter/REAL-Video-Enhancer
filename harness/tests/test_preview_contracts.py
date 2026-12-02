@@ -646,7 +646,7 @@ def test_the_owner_table_and_the_sinks_policy_are_one_decision(shape, fields, ki
         assert sink.accepts(name) is (name == expected), f"{shape}: {name} vs policy {expected}"
 
 
-# --- 10. the poster may not compare with itself (known defect, strict xfail) --------------------------
+# --- 10. the poster may not compare with itself -----------------------------------------------------
 
 
 class _SourceHalf:
@@ -662,31 +662,35 @@ class _SourceHalf:
         self._setter(frame)
 
 
-@pytest.mark.xfail(strict=True, reason="known: poster paints into the result half; owner decision pending")
 def test_the_poster_never_compares_against_the_same_input_frame(qapp):
     """With only the poster painted, the source half must not be the very frame it fell back to.
 
     The poster decodes frame 0 of the source path locally and commits it as the RESULT at 0 s. The
-    compare decoder is pointed at that same input; today its 0 s arrival is accepted as this
-    moment's source, so the pane compares the poster with itself. Strict xfail until the owner
-    decides whether the compare half must be refused or the poster must be stamped differently.
+    compare decoder is pointed at that same input; its 0 s arrival must NOT become this moment's
+    source, or the pane compares the poster with the input frame it was decoded from. Plan P4b: a
+    poster is a fallback picture, not a frame whose original exists, so NO source half is offered
+    while it is what the pane shows.
+
+    Breaks it: dropping the poster gate in `present.sync_compare_source` (the 0 s arrival then paints
+    the poster beside itself - the former strict xfail).
     """
     pane = _RecordingPane()
     pane.set_view_mode("sbs")
-    poster = _picture("#506070")
-    pane.set_result(ResultPicture(moment=0.0, picture=poster, generation=1))
-    source_half = _SourceHalf(pane)
-    register = SourceRegister(8)
-    tab = object.__new__(ProcessTab)
-    tab.page_handles = SimpleNamespace(proc=SimpleNamespace(previewLabel=pane))
-    tab._source_register = register
+    tab = _tab(pane, preview=False, paused=False, alive=False)
     tab._result_generation = 1
-    tab._source_tolerance = lambda: pane.source_half_frame_s()
-    tab._compare_playhead = lambda: float(pane.shown_moment())
-    tab._compare_from_tick = False
-    tab._preview_playhead = 0.0
-    tab._compare_ask_seen = set()
-    # The compare decoder answers for the poster's own moment with the SAME input frame.
+    # The poster paints through the SHIPPED route (the sink's fallback commit): its provenance is the
+    # whole question, so it is not hand-set on the pane.
+    sink = tab._sink
+    sink.ensure_poster("/in/clip.mkv", generation=1)   # starts this path's patience window
+    sink._poster_at -= sink.POSTER_AFTER_S + 0.1
+    sink.ensure_poster("/in/clip.mkv", generation=1)   # dispatches the one decode
+    tab._poster_jobs.pop(0).run()                      # the pool's answer lands on the GUI thread here
+    assert pane.shown_moment() == pytest.approx(0.0), "the poster is the result picture"
+    assert sink.current_source() == POSTER, "the one presenter names what it painted"
+
+    source_half = _SourceHalf(pane)
+    register = tab._source_register
+    # The compare decoder answers for the poster's own moment with the very input frame it came from.
     tab._source_fill = lambda seconds: (
         register.offer(seconds, _picture("#506070"), "decoder", generation=1),
         present.sync_compare_source(tab),
@@ -694,5 +698,157 @@ def test_the_poster_never_compares_against_the_same_input_frame(qapp):
 
     tab._on_original_requested(0.0)
 
+    assert register.picture_for(0.0, pane.source_half_frame_s(), generation=1) is not None, \
+        "the register DOES hold the input frame: the refusal under test is the poster rule, not an empty register"
     assert source_half.calls == [], "the poster was compared with the input it was decoded from"
     assert pane.original_shown_time() is None
+
+
+# --- 11. one publication, two halves (plan P4b) -----------------------------------------------------
+
+
+class _PairFeed:
+    """`PreviewFeed`'s picture/identity side, including the original the display block carried (P4a).
+
+    The real feed reads `original` / `original_index` off the reader at accept time; this double answers
+    the same two questions for a hand-built publication, so the page's route is pinned without a block.
+    """
+
+    def __init__(self, image, media_time, *, original=None, original_index=None, seq: int = 7) -> None:
+        self._image = image
+        self._media_time = media_time
+        self._original = original
+        self._original_index = original_index
+        self._seq = int(seq)
+
+    def image(self):
+        return self._image
+
+    def shown(self):
+        return ("seq", self._seq)
+
+    def shown_time(self):
+        return self._media_time
+
+    def shown_seek(self):
+        return None
+
+    def original(self):
+        return self._original
+
+    def original_index(self):
+        return self._original_index
+
+
+def _pair_tab(pane):
+    """A page whose compare fill and paint-pair are RECORDED, so "no second decode" is countable."""
+    tab = _tab(pane, preview=False, paused=False, alive=True)
+    asks: list[float] = []
+    pairs: list[float | None] = []
+    tab._source_fill = lambda seconds: asks.append(float(seconds))
+    tab._source_paint_pair = lambda *a, **k: pairs.append(None)
+    tab._compare_fill_stats = {"asks": 0, "arrivals": 0, "at": 0.0}
+    tab._pair_asks = asks
+    tab._pair_paints = pairs
+    return tab
+
+
+def test_one_publication_paints_both_halves_and_asks_no_decoder(qapp):
+    """A feed picture that carries its original paints the result AND the source half from that one picture.
+
+    The acceptance for plan P4b: the renderer already sent the input frame it composited, so the compare's
+    left half is not a second decode. The register is not offered the picture and the fill's `asks` counter
+    does not move for it.
+
+    Breaks it: removing the `_publication_pair` branch in `_on_display_frame` (the fill is asked and the
+    register path supplies - or gaps - the half).
+    """
+    pane = _RecordingPane()
+    pane.set_view_mode("sbs")
+    tab = _pair_tab(pane)
+    result, original = _picture("#204060"), _picture("#a0b0c0")
+    tab._feed = _PairFeed(result, 5.0, original=original, original_index=120)
+
+    tab._on_display_frame()
+
+    assert pane.painted == [(5.0, 0)], "the result half is the publication's picture"
+    assert pane.shown_moment() == pytest.approx(5.0)
+    assert pane._original is not None, "the source half was painted from the same publication"
+    assert pane._original.pixelColor(0, 0) == original.pixelColor(0, 0)
+    assert pane.original_shown_time() == pytest.approx(5.0), "the halves name ONE moment"
+    assert tab._pair_asks == [], "the publication carried the source: the decoder must not be asked for it"
+    assert tab._compare_fill_stats["asks"] == 0
+    assert len(tab._source_register) == 0, "the register is not offered a picture the renderer already sent"
+
+
+def test_a_publication_whose_original_is_another_moment_paints_the_result_and_a_gap(qapp, monkeypatch):
+    """A pair is atomic: a neighbour's original never becomes the source half of the moment on the pane.
+
+    The publication's result is REFUSED (older than the picture on screen), so the pane still shows 2.0
+    while the publication names 1.0. Painting its original would put 1.0 beside 2.0; the answer is the
+    result plus a GAP, and one `source decision why=pair` line says which two moments disagreed.
+
+    Breaks it: handing the original over without the moment check (the pane's own `set_source` would then
+    refuse it, but only AFTER the mismatched picture was offered - and its log line would blame the pane).
+    """
+    pane = _RecordingPane()
+    pane.set_view_mode("sbs")
+    tab = _pair_tab(pane)
+    pane.set_result(ResultPicture(moment=2.0, picture=_picture("#204060"), generation=0))
+    pane.set_source(SourcePicture(moment=2.0, picture=_picture("#a0b0c0"), origin="decoder", generation=0))
+    assert pane.original_shown_time() == pytest.approx(2.0)
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr("src.ui.video.telemetry.event",
+                        lambda kind, **kw: events.append((kind, kw)))
+
+    tab._feed = _PairFeed(_picture("#304050"), 1.0, original=_picture("#506070"), original_index=24)
+    tab._on_display_frame()
+
+    assert pane.shown_moment() == pytest.approx(2.0), "the refused publication did not move the result"
+    assert pane.original_shown_time() is None, "the pair is atomic: the result and a gap, never the neighbour"
+    assert tab._pair_asks == [], "a paired publication is not a reason to decode"
+    lines = [kw for kind, kw in events if kind == "source decision" and kw.get("why") == "pair"]
+    assert len(lines) == 1, f"one line per change: {events}"
+    assert lines[0]["moment"] == "1.000"
+    assert lines[0]["result_moment"] == "2.000"
+    assert lines[0]["original_index"] == 24
+
+    # The SAME disagreement is not re-reported: one line per CHANGE, not per publication.
+    tab._on_display_frame()
+    lines = [kw for kind, kw in events if kind == "source decision" and kw.get("why") == "pair"]
+    assert len(lines) == 1, f"the identical decision must not log twice: {events}"
+
+
+def test_a_publication_without_an_original_keeps_the_decoder_path(qapp):
+    """The flag off (a forced seek frame, an old writer, a render with no source) is today's path, untouched.
+
+    Breaks it: gating the pair on the mode instead of on the publication's own original (the fill would stand
+    down for a picture nobody sent the source of, and the left half would stay empty).
+    """
+    pane = _RecordingPane()
+    pane.set_view_mode("sbs")
+    tab = _pair_tab(pane)
+    tab._feed = _PairFeed(_picture("#204060"), 3.0)          # no original: the flag is off
+
+    tab._on_display_frame()
+
+    assert pane.painted == [(3.0, 0)]
+    assert tab._pair_asks == [pytest.approx(3.0)], "the flag-off publication still asks the source decoder"
+    assert pane.original_shown_time() is None
+
+
+def test_single_mode_keeps_the_flash_decoder_ask_for_a_paired_publication(qapp):
+    """`single` is the LMB flash: it may ask for a moment the renderer has not produced, so it is not the pair's case.
+
+    Breaks it: painting the pair in every mode (the flash's one decode per ask would never run, and the
+    left half's flash would show nothing).
+    """
+    pane = _RecordingPane()                                   # default view mode is `single`
+    tab = _pair_tab(pane)
+    tab._feed = _PairFeed(_picture("#204060"), 4.0, original=_picture("#a0b0c0"), original_index=96)
+
+    tab._on_display_frame()
+
+    assert pane.painted == [(4.0, 0)]
+    assert tab._pair_asks == [pytest.approx(4.0)], "single keeps its own decoder ask"
+    assert pane.original_shown_time() is None, "nothing is painted beside the result in single mode"
