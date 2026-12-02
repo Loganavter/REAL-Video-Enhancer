@@ -901,6 +901,10 @@ class QueueRowButton(Button):
         super().__init__(parent=parent, variant=BARE_VARIANT, size=(0, metrics.height), content_padding=0.0,
                          content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          corner_radius=QUEUE_ROW_RADIUS_PX, regions=regions)
+        # A stable name per row: the control channel is point-free where it can be, and a live probe has to address
+        # ONE row to read its hover/regions (`hover:queueRow0@x,y`, `probe:` over the inventory). Named after the
+        # model position, never the title, so a restate keeps the same widget answerable.
+        self.setObjectName(f"queueRow{int(index)}")
         self._metrics = metrics
         self._text = text
         self._colors = colors

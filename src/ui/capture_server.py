@@ -1184,6 +1184,68 @@ def install(window) -> None:
         _finish(report)
         print(f"capture-server: input {resolved} -> loaded={report['loaded']!r} error={report['error']!r}", flush=True)
 
+    def hover(spec: str) -> None:
+        """Put a widget's HOVER state at a point: `hover:<objectName>@x,y` (the toolkit's own picker).
+
+        Why this verb exists: the leased Xvfb delivers NO pointer MOTION to the app window. Measured 2026-12-02 on a
+        leased instance: `xdotool mousemove` over the queue row's "..." region and over a ribbon cell moved not one
+        pixel, while an `xdotool click 1` on an inner tab DID switch it - button events arrive, motion does not. Without
+        this verb a hover rule (what paints under the pointer, what must not) cannot be observed live at all, and a
+        capture that shows nothing reads as "the hover does not work".
+
+        The call is the toolkit's own entry, `Button._update_hover_region(point)` - the one `mouseMoveEvent` and
+        `enterEvent` both funnel into, and the one the offscreen ribbon test drives. This is the app's answer for that
+        point, not a second hover implementation: the answer carries the region the pointer would light, so a probe can
+        prove the point LANDED where it meant to before reading the pixels.
+        """
+        from PySide6.QtCore import QPointF
+        from PySide6.QtWidgets import QApplication, QWidget
+
+        target, _, coords = spec.partition("@")
+        target = target.strip()
+        # A name can legitimately exist twice in a stacked page: the queue's `queueRow0` is built by the TAB's table
+        # and by the pane card's table from the same class. Prefer the VISIBLE one - hovering the hidden copy would
+        # answer a region and paint nothing, the exact false negative this verb exists to remove.
+        matches = window.findChildren(QWidget, target)
+        widget = next((candidate for candidate in matches if candidate.isVisible()), matches[0] if matches else None)
+        report = {"stamp": _stamp(), "kind": "hover", "target": target, "point": coords.strip() or None,
+                  "error": None, "hovered_region": None, "class": None, "target_size": None,
+                  "matches": len(matches), "parent_name": None}
+        if widget is None:
+            report["error"] = "widget not found"
+            _finish(report)
+            print(f"capture-server: hover {target!r} -> widget not found", flush=True)
+            return
+        try:
+            x, y = (int(value) for value in coords.split(","))
+        except ValueError:
+            report["error"] = "point is not x,y"
+            _finish(report)
+            return
+        picker = getattr(widget, "_update_hover_region", None)
+        if not callable(picker):
+            report["error"] = f"{type(widget).__name__} has no hover picker (not a toolkit Button)"
+            _finish(report)
+            return
+        report["class"] = type(widget).__name__
+        report["target_size"] = [widget.width(), widget.height()]
+        ancestor = widget.parent()
+        while ancestor is not None and not ancestor.objectName():
+            ancestor = ancestor.parent()
+        report["parent_name"] = ancestor.objectName() if ancestor is not None else None
+        try:
+            setter = getattr(widget, "setHoverActive", None)
+            if callable(setter):
+                setter(True)
+            picker(QPointF(float(x), float(y)))
+            for _ in range(4):
+                QApplication.processEvents()
+            report["hovered_region"] = getattr(widget, "_hovered_region", None)
+        except Exception as exc:  # pragma: no cover - a widget that refuses the call
+            report["error"] = f"{type(exc).__name__}: {exc}"
+        _finish(report)
+        print(f"capture-server: hover {target!r} at {x},{y} -> region={report['hovered_region']}", flush=True)
+
     def click(spec: str) -> None:
         """Send a real left click: `click:<objectName>@x,y`.
 
@@ -1197,9 +1259,13 @@ def install(window) -> None:
 
         target, _, coords = spec.partition("@")
         target = target.strip()
-        widget = window.findChild(QWidget, target)
+        # Prefer the VISIBLE match: the queue's `queueRow0` is built by the tab's table and by the pane card's table from
+        # one class, and the hidden copy sits off-screen (its mapped point read "Mouse event at 362, 1152 occurs outside
+        # target window (1400x1000)" - measured 2026-12-02, a click that could never land).
+        matches = window.findChildren(QWidget, target)
+        widget = next((candidate for candidate in matches if candidate.isVisible()), matches[0] if matches else None)
         report = {"stamp": _stamp(), "kind": "click", "target": target, "point": coords.strip() or None,
-                  "error": None, "hit": None}
+                  "error": None, "hit": None, "matches": len(matches)}
         if widget is None:
             report["error"] = "widget not found"
             _finish(report)
@@ -1848,6 +1914,9 @@ def install(window) -> None:
             return
         if wanted.startswith("input:"):
             load_input(wanted[len("input:"):].strip())
+            return
+        if wanted.startswith("hover:"):
+            hover(wanted[len("hover:"):])
             return
         if wanted.startswith("click:"):
             click(wanted[len("click:"):])

@@ -43,7 +43,8 @@ INSTRUCTIONS = (
 VERB_KINDS = {
     "where": "read", "state": "read", "probe": "read", "probe_at": "read", "audit": "read", "grab": "read",
     "tail": "read", "stack": "read",
-    "repaint": "write", "click": "write", "drag": "write", "wheel": "write", "hold": "write", "release": "write",
+    "repaint": "write", "click": "write", "hover": "write", "drag": "write", "wheel": "write", "hold": "write",
+    "release": "write",
     "queue": "write", "select": "write", "move": "write", "job": "write", "render": "write", "rhi": "write",
     "preview": "write", "input": "write", "scale": "write", "tab": "write", "start": "write", "page": "write",
 }

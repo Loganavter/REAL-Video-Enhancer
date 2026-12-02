@@ -24,10 +24,11 @@ harness/scripts/live.sh down          # stop the app and the Xvfb it started (by
 `probe_at:X,Y` (what is under a point, rendered colour + widget chain), `grab:[path]` or `grab:<path>@<objectName>`
 (one widget's own picture — for the preview pane that is `grabFrame()`, the pane's framebuffer, so a zoom or a pan can be
 measured without cropping the window), `repaint:` (force a full repaint, the way a window resize would), `click:X,Y`,
-`drag:<objectName>@x1,y1:x2,y2` (a real press/move/release through Qt), `wheel:<objectName>@x,y[:delta]` (one or more
-notches, default 120; the answer's `accepted` says whether the widget consumed it), `hold:`/`release:` (a button kept
-down, for the LMB compare), `queue:…`, `select:…`, `move:…`, `job:…`, `audit:…`, and `rhi:[hold_ms]` — the QRhi probe
-described below.
+`hover:<objectName>@x,y` (the widget's own hover picker at that point — the only way to see a hover rule on this host,
+see trap 8), `drag:<objectName>@x1,y1:x2,y2` (a real press/move/release through Qt), `wheel:<objectName>@x,y[:delta]`
+(one or more notches, default 120; the answer's `accepted` says whether the widget consumed it), `hold:`/`release:` (a
+button kept down, for the LMB compare), `queue:…`, `select:…`, `move:…`, `job:…`, `audit:…`, and `rhi:[hold_ms]` — the
+QRhi probe described below.
 
 Answers are JSON files written under the control directory (`/tmp/opencode/.rve-control` by default), so two clients never
 eat each other's reply.
@@ -58,6 +59,16 @@ run is still the final word for the shipped platform.
    (`Settings schema 'org.appmenu.gtk-module' does not contain a key named 'backends-allowed'`).
 5. **`grab:` is not screen truth.** It re-renders; `import -window root` (what `shot` does) is the framebuffer. Use the
    first for "what should be there", the second for "what is actually there".
+8. **The leased display delivers NO pointer motion.** Measured 2026-12-02 on a fresh `instance_boot`: `xdotool
+   mousemove` over the queue row's "..." region and over each of the five ribbon cells moved not one pixel (the
+   captures are byte-identical to a baseline with the pointer parked in the empty pane), while an `xdotool click 1` on
+   an inner tab DID switch it and a `click:<widget>` verb still works. So button events arrive and motion does not, and
+   "hover paints nothing" is indistinguishable from "no hover ever happened" through the pointer. Use `hover:<widget>@x,y`
+   instead: it calls the toolkit's own `_update_hover_region`, the entry `mouseMoveEvent`/`enterEvent` funnel into, and
+   answers the region it lit — so the point's landing is proved before the pixels are read. Positive control: hover a
+   region that MUST plate (the queue row's "...", the folder glyph) in the same run; if that capture is also identical,
+   the instrument is broken, not the app.
+
 7. **A synthetic click can miss a small region, and an overlay can hide from the capture.** Measured 2026-12-02: the
    queue row's "..." is a ~13 px region at the row's right edge, and `click:<widget>@x,y` hit-tests the point, so a
    point a few pixels off lands on the status region and only selects the row - the owner's own click opened the menu
