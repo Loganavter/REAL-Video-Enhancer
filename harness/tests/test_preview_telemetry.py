@@ -328,3 +328,46 @@ def test_a_clear_is_not_a_picture_and_forgets_the_name(fresh):
     assert telemetry.snapshot()["frames"] == 1, "a clear is not a picture"
     assert telemetry.snapshot()["shown"] is None, "an empty pane must not name a frame"
 
+
+def test_a_long_session_rotates_the_file_on_the_write_path(monkeypatch, tmp_path):
+    """Regression (2026-12-03): the rotation check used to sit AFTER `_handle`'s 'already open' early return.
+
+    A session that kept the handle open grew the file forever: the size check was only reached on the first open of
+    a path. The check must run on every write, rotate once when the threshold is crossed, and give the fresh file its
+    own session header. The limit is a module constant so a test never has to write 32 MB.
+    """
+    path = tmp_path / "preview-log.txt"
+    monkeypatch.setenv(telemetry.FILE_ENV_NAME, str(path))
+    monkeypatch.delenv(telemetry.ENV_NAME, raising=False)
+    monkeypatch.setattr(telemetry, "ROTATE_BYTES", 256, raising=False)
+    telemetry.set_writer(None)                 # the file writer, not the injected test writer
+    monkeypatch.setattr(telemetry, "_open_file", None)
+    monkeypatch.setattr(telemetry, "_opened_path", None)
+    try:
+        telemetry.session_start(pane_w=500, pane_h=372, mode="single")
+        assert path.read_text(encoding="utf-8").count("# preview telemetry session ") == 1
+
+        # This line crosses the limit while the handle is already open; the NEXT write performs the one rotation.
+        telemetry.event("before rotation", payload="x" * 512)
+        assert not (tmp_path / "preview-log.txt.1").exists(), "the write that crossed the limit rotated too early"
+        telemetry.event("after rotation", payload="y" * 512)
+
+        rotated = (tmp_path / "preview-log.txt.1").read_text(encoding="utf-8")
+        fresh = path.read_text(encoding="utf-8")
+        assert "preview: before rotation" in rotated and "preview: after rotation" not in rotated, rotated[:200]
+        assert rotated.count("# preview telemetry session ") == 1, rotated
+        assert fresh.count("# preview telemetry session ") == 1, fresh
+        assert "preview: after rotation" in fresh, fresh
+        assert not (tmp_path / "preview-log.txt.2").exists(), "one threshold crossing rotated more than once"
+
+        # A small write stays in the fresh file: no second header, no second rotation.
+        telemetry.event("quiet", payload="z")
+        assert path.read_text(encoding="utf-8").count("# preview telemetry session ") == 1
+        assert not (tmp_path / "preview-log.txt.2").exists()
+    finally:
+        handle = telemetry._open_file
+        if handle is not None:
+            handle.close()
+        telemetry._open_file = None
+        telemetry._opened_path = None
+

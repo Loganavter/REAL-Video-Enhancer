@@ -181,3 +181,48 @@ def test_a_painted_source_stops_the_poster():
     sink.present(FEED, moment=0.5, commit=lambda: None)
     sink.ensure_poster("/in/clip.mkv")
     assert asked == [], "the poster was decoded although a source had painted"
+
+
+def test_a_failed_poster_is_attempted_once_per_path():
+    """Regression (2026-12-03): an EMPTY answer left `_poster_at` untouched, so every 33 ms tick re-dispatched.
+
+    A path the provider cannot decode must be tried once and logged once; a DIFFERENT path has not been tried and gets
+    its own single attempt. The injected runner is synchronous: no Qt pool thread may outlive this sink.
+    """
+    from src.ui.video import telemetry
+
+    lines: list[str] = []
+    telemetry.set_writer(lambda line, which: lines.append(line))
+    queued: list[object] = []
+    sink = PreviewSink(
+        active_source=lambda: FEED,
+        commit=lambda moment, image, generation: None,
+        poster_commit=lambda image, generation: None,
+        poster_provider=lambda path: None,             # the decode failed
+        decode_runner=queued.append,
+    )
+    try:
+        sink.ensure_poster("/in/broken.mkv")            # starts the window for this path
+        sink._poster_at -= sink.POSTER_AFTER_S + 0.1
+        for _ in range(5):
+            sink.ensure_poster("/in/broken.mkv")
+        assert len(queued) == 1, f"more than one decode before the first answer: {len(queued)}"
+        queued.pop(0).run()                            # empty answer, on this same thread
+        empty = [line for line in lines if "sink poster state=empty" in line]
+        assert len(empty) == 1, f"an empty answer was logged more than once: {empty}"
+
+        for _ in range(5):
+            sink.ensure_poster("/in/broken.mkv")
+        assert queued == [], "a path that could not be decoded was retried on the next GUI tick"
+        assert sink.current_source() is None and sink.dropped(FEED) == 0, "a failed poster changed the pane"
+
+        # A new path has its own one attempt; the time window starts at its first call.
+        sink.ensure_poster("/in/other.mkv")
+        assert queued == []
+        sink._poster_at -= sink.POSTER_AFTER_S + 0.1
+        sink.ensure_poster("/in/other.mkv")
+        assert len(queued) == 1, "a path that has not been tried must get its own decode"
+        assert sink.current_source() is None
+    finally:
+        telemetry.set_writer(None)
+

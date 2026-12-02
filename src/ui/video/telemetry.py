@@ -59,6 +59,11 @@ FILE_NAME = "preview-log.txt"
 #: How often the aggregate line may be written, seconds.
 STATS_PERIOD_S = 1.0
 
+#: The pane logs its decisions permanently, so a long session must not append forever: when the file grows past
+#: this many bytes it is renamed to ``preview-log.txt.1`` and a new file (with a new session header) is opened.
+#: A module constant so a test can exercise the rotation without writing 32 MB.
+ROTATE_BYTES = 32 * 1024 * 1024
+
 #: How often the preview STATE's aggregate (`note_snapshot`) may be written, seconds - its own window, separate from
 #: the frame counters: one `snapshot` line per second regardless of which counter has a sample.
 SNAPSHOT_PERIOD_S = 1.0
@@ -103,24 +108,56 @@ def log_path() -> str:
     return explicit or os.path.join(os.getcwd(), FILE_NAME)
 
 
-def _handle():
-    """The append handle, opened on first use; a directory that cannot be opened falls back to the console.
+def _rotate_if_oversized(path: str) -> bool:
+    """Rename ``path`` to ``path.1`` once when it is past :data:`ROTATE_BYTES`; True when it rotated.
 
-    The file ROTATES once at 32 MB (`preview-log.txt.1`): the preview logs its decisions permanently, so an unbounded
-    append would eventually be a disk problem in a long session.
+    The open handle is closed first: a writer still holding the old inode must not append to the renamed file after
+    the rotation. A path that cannot be measured or renamed is left alone - logging never breaks on a read-only tree.
     """
     global _open_file, _opened_path
     import os
 
-    path = log_path()
-    if _open_file is not None and _opened_path == path:
-        return _open_file
     try:
+        if os.path.getsize(path) <= ROTATE_BYTES:
+            return False
+    except OSError:
+        return False
+    if _open_file is not None:
         try:
-            if os.path.getsize(path) > 32 * 1024 * 1024:
-                os.replace(path, path + ".1")
+            _open_file.close()
         except OSError:
             pass
+        _open_file = None
+        _opened_path = None
+    try:
+        os.replace(path, path + ".1")
+    except OSError:
+        return False
+    return True
+
+
+def _handle():
+    """The append handle, opened on first use; a directory that cannot be opened falls back to the console.
+
+    The size check is on the WRITE path (here, before the already-open early return): the check used to sit after it,
+    so a session that kept the handle open could never reach the rotation and grew the file forever. One crossing
+    rotates once (`preview-log.txt` -> `preview-log.txt.1`) and the new file gets its own session header below.
+    """
+    global _open_file, _opened_path
+
+    path = log_path()
+    if _open_file is not None and _opened_path != path:
+        # The destination changed (a test, or the env var): never keep appending to a file nobody reads any more.
+        try:
+            _open_file.close()
+        except OSError:
+            pass
+        _open_file = None
+        _opened_path = None
+    _rotate_if_oversized(path)      # every write: cold start AND an already-open handle
+    if _open_file is not None:
+        return _open_file
+    try:
         _open_file = open(path, "a", encoding="utf-8")
         _opened_path = path
         import datetime
