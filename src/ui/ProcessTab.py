@@ -11,6 +11,7 @@ from PySide6.QtGui import QPixmap, QPainter, QPainterPath, QColor
 from PySide6.QtCore import QObject, QPoint, QSize, Qt, QThread, QUrl, Slot
 
 from .RenderQueue import RenderQueue
+from . import output_path as output_path_io
 from ..render_jobs import short_duration
 from .render_failure import describe_exit, describe_failure
 from .render_log import (
@@ -2577,6 +2578,13 @@ class ProcessTab:
             queue.add(job)
 
     def guiChangesOnRenderCompletion(self):
+        # THE LAST EXPORT FOLDER (owner, 2026-12-02): the Encoder page's folder row is gone, and the next export
+        # defaults to where the last one went. A preview writes into `temp/` and must not move the user's folder,
+        # so only a real export records it; an empty path changes nothing.
+        if not bool(getattr(self.currentRenderOptions, "isPreview", False)):
+            output_path_io.record_export(
+                self.settings, str(getattr(self.currentRenderOptions, "outputPath", "") or "")
+            )
         if all(return_code == 0 or return_code == 3221225477 for return_code in self.return_codes) or self.userKilled: # 3221225477 comes up when using ncnn on windows for some reason, but no error in output itself.
             log("All render processes completed successfully")
         else:
