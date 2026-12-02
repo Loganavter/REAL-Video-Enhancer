@@ -98,6 +98,8 @@ def sync_compare_source(tab, *, paint: bool = False) -> None:
                         telemetry.event("compare gap", **{k: v for k, v in why.items() if v is not None})
                 except Exception:
                     pass
+    _note_ask(tab, pane, moment, moment_was_named=callable(moment_of), snapshot=snapshot,
+              generation=int(getattr(tab, "_result_generation", 0)))
     setter = getattr(pane, "set_source", None)
     if callable(setter):
         setter(snapshot)
@@ -110,6 +112,68 @@ def sync_compare_source(tab, *, paint: bool = False) -> None:
             legacy(None)
         else:
             legacy(snapshot.picture, media_time=snapshot.moment)
+
+
+def _note_ask(tab, pane, moment, *, moment_was_named: bool, snapshot, generation: int) -> None:
+    """ONE line per painted (moment, generation, mode): what the register was asked for, what it held, which branch.
+
+    The three values that decide whether a flash can paint at all, and the only ones that separate "the arrival is
+    late" from "the pane and the source name the SAME picture differently": a gap whose held newest is a couple of
+    frames behind the wanted moment is a clock disagreement, not a slow decoder (owner's live capture, 2026-12-02:
+    `asked 0.083s` answered by a `0.000s idx=0` arrival -> gap, and the pane never painted the source).
+
+    Level 2 only, and deduped like the gap line: this function runs on every arrival and every painted result, so an
+    undeduped line would measure the call rate instead of the decision.
+    """
+    try:
+        from ...video import telemetry
+
+        if telemetry.level() < 2:
+            return
+    except Exception:
+        return
+    mode = None
+    pair = getattr(pane, "_pair", None)
+    if pair is not None:
+        mode = getattr(pair, "_mode", None)
+    if mode is None:
+        mode_of = getattr(pane, "view_mode", None)
+        if callable(mode_of):
+            try:
+                mode = mode_of()
+            except Exception:
+                mode = None
+    key = (int(generation), None if moment is None else round(float(moment), 3), str(mode))
+    seen = getattr(tab, "_compare_ask_seen", None)
+    if not isinstance(seen, set):
+        seen = set()
+        tab._compare_ask_seen = seen
+    if key in seen:
+        return
+    seen.add(key)
+    if len(seen) > 4096:
+        seen.clear()
+        seen.add(key)
+    register = getattr(tab, "_source_register", None)
+    held = None
+    if register is not None:
+        try:
+            held = register.newest_moment(generation=int(generation))
+        except Exception:
+            held = None
+    try:
+        telemetry.event(
+            "compare source ask",
+            wanted="-" if moment is None else f"{float(moment):.3f}",
+            named=int(bool(moment_was_named)),
+            held="-" if held is None else f"{float(held):.3f}",
+            answer=("none" if snapshot is None
+                    else f"{float(snapshot.moment):.3f}/{getattr(snapshot, 'origin', '?')}"),
+            mode=str(mode),
+            generation=int(generation),
+        )
+    except Exception:
+        pass
 
 
 def _first_gap_for(tab, why: dict) -> bool:
