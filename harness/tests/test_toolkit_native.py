@@ -43,7 +43,9 @@ KNOWN_GENERATED_NAMES: dict[str, int] = {
     "general_settings.py": 55,
     "home_page.py": 10,
     "more_page.py": 1,
-    "proc_page.py": 19,
+    # 19 -> 18 (2026-12-02): the merged run/transport card drops `horizontalLayout_32` with the single-row transport
+    # layout. Deliberate lowering measured on the source, not a silent one: nothing replaced the name.
+    "proc_page.py": 18,
     "render_queue_tab.py": 3,
     "settings_page.py": 4,
     "tab_2.py": 19,

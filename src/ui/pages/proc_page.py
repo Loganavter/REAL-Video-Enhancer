@@ -40,12 +40,11 @@ from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_button, tab_style
 # `ImageLabel` is the pixmap counterpart of `QLabel` (parent first, and the alignment is stated because Qt's default is
 # left+vcenter, not the centre the preview label asks for).
 #
-# Layer E (page migration): `Text` where the Designer had a `QLabel`, `Button` where it had a `QPushButton`,
-# `DoubleSpinBox` for a `QDoubleSpinBox` and `ToastProgressBar` for a `QProgressBar`. Nothing here needs a Qt-shaped
-# compatibility adapter.
+# Layer E (page migration): `Text` where the Designer had a `QLabel`, `Button` where it had a `QPushButton` and
+# `DoubleSpinBox` for a `QDoubleSpinBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px
 from sli_ui_toolkit.widgets import (Button, DoubleSpinBox, ImageLabel, MinimalistScrollBar, OverlayScrollArea,
-                                    Splitter, SurfacePanel, TabStyle, Text, ToastProgressBar, TopTabHost)
+                                    Splitter, SurfacePanel, TabStyle, Text, TopTabHost)
 
 #: Qt's spin-box text alignment (`QAbstractSpinBox().alignment()` is AlignLeft|AlignVCenter); the toolkit field
 #: defaults to centre, which would move every value to the middle of its box.
@@ -429,12 +428,7 @@ class ProcPagePage:
         sizePolicy1 = QSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.MinimumExpanding)
         sizePolicy1.setHorizontalStretch(0)
         sizePolicy1.setVerticalStretch(0)
-        sizePolicy7 = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        sizePolicy7.setHorizontalStretch(0)
-        sizePolicy7.setVerticalStretch(0)
         # splitter: skipped 'sizePolicy1.setHeightForWidth(self.mainWindowContainer.sizePolicy().hasHeightForWidth())' (['mainWindowContainer'] live outside this page)
-        # splitter: skipped 'sizePolicy7.setHeightForWidth(self.inputFileText.sizePolicy().hasHeightForWidth())' (['inputFileText'] live outside this page)
-        # splitter: skipped 'sizePolicy7.setHeightForWidth(self.scrollArea_6.sizePolicy().hasHeightForWidth())' (['scrollArea_6'] live outside this page)
         # splitter: skipped 'sizePolicy1.setHeightForWidth(self.renderQueueTab.sizePolicy().hasHeightForWidth())' (['renderQueueTab'] live outside this page)
         self.procPage = SurfacePanel(background_token="surface.page")
         self.procPage.setObjectName(u"procPage")
@@ -671,7 +665,24 @@ class ProcPagePage:
         self.processSettingsContainer.setSizePolicy(sizePolicy3)
         self.processSettingsContainer.setMinimumSize(QSize(0, 0))
         self.processSettingsContainer.setMaximumSize(QSize(16777215, 16777215))
-        self.generalSettings_page = GeneralSettingsPage()
+        # The run card and the transport are ONE card (owner, 2026-12-02, mockup
+        # `design/mockups/panel-2026-12-02/panel.html`). Its plate is built HERE, before the General page, because that
+        # page fills it - the counters, the ONE bar and the fps/status/elapsed readouts - while the transport's two
+        # buttons stand on its last row (`GeneralSettingsPage.infoRunActions`). The split of ownership is the page's
+        # docstring: the page owns the CONTENT, this page owns the PLATE and the controls.
+        #
+        # The plate is rounded like every other card on this page (owner, 2026-11-28) and sized to its content: it must
+        # not stretch to swallow the column's leftover height, which is what put dead padding under the controls
+        # (`verticalLayout_21`'s stretch on the settings block takes that space instead).
+        self.widget_13 = SurfacePanel(self.bottomMenuSubContainer, background_token="dialog.background",
+                                      radius=scaled_px(TRANSPORT_PLATE_RADIUS_PX))
+        self.widget_13.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
+        self.widget_13.setObjectName(u"widget_13")
+        self.widget_13.setFixedWidth(max(0, scaled_px(PROCESS_COLUMN_PX) - self._transport_plate_pad_px()))
+        #: The typed name for the render row (Start/progress row): in stacked mode it moves into the sticky
+        #: footer, in side mode it stays in the column's flow.
+        self.renderRow = self.widget_13
+        self.generalSettings_page = GeneralSettingsPage(run_card=self.widget_13)
         # The same logger instance: the General tab's ribbon reflow is one of the gesture's stages, and the step
         # counter must be shared so its lines land on the same step as this page's move-slot stages.
         self.generalSettings_page._split_profile = self._split_profile
@@ -695,23 +706,8 @@ class ProcPagePage:
         # (owner, 2026-11-28: "почему-то окно контента не уехало вслед за виджетом вниз ... не растянулось").
         self.verticalLayout_21.addWidget(self.widget_2, 1)
         # NO panel behind the transport row (owner, 2026-11-27: "нужно ещё линию под контролами убрать - она инфу
-        # дублирует"). The row is a control strip, not a card: its `surface.page` fill showed as a rounded band under the
-        # buttons and the progress bar, carrying nothing.
-        # The transport row IS the plate: rounded like every other card on this page (owner, 2026-11-28), sized to its
-        # controls - it must not stretch to swallow the column's leftover height, which is what put dead padding under
-        # the buttons (`verticalLayout_21`'s trailing stretch takes that space instead).
-        self.widget_13 = SurfacePanel(self.bottomMenuSubContainer, background_token="dialog.background",
-                                      radius=scaled_px(TRANSPORT_PLATE_RADIUS_PX))
-        self.widget_13.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
-        self.widget_13.setObjectName(u"widget_13")
-        self.widget_13.setFixedWidth(max(0, scaled_px(PROCESS_COLUMN_PX) - self._transport_plate_pad_px()))
-        #: The typed name for the render row (Start/progress row): in stacked mode it moves into the sticky
-        #: footer, in side mode it stays in the column's flow.
-        self.renderRow = self.widget_13
-        self.horizontalLayout_32 = QHBoxLayout(self.widget_13)
-        self.horizontalLayout_32.setSpacing(6)
-        self.horizontalLayout_32.setObjectName(u"horizontalLayout_32")
-        self.horizontalLayout_32.setContentsMargins(9, 9, 9, 9)
+        # дублирует"). The row is a control strip, not a card of its own: the plate it wears IS the run card now, and
+        # `bottomMenuSubContainer` paints nothing at all.
         self.widget_24 = QWidget(self.widget_13)
         self.widget_24.setObjectName(u"widget_24")
         self.horizontalLayout_39 = QHBoxLayout(self.widget_24)
@@ -745,7 +741,9 @@ class ProcPagePage:
         self.startRenderButton.setAutoRepeat(False)
         self.startRenderButton.setAutoExclusive(False)
         self.horizontalLayout_39.addWidget(self.startRenderButton)
-        self.horizontalLayout_32.addWidget(self.widget_24)
+        # Row 3 of the run card: the transport's two controls stand at its left (`infoRunActions`), and the page's
+        # readouts fill the rest of the row. Nothing is hidden in any state, so the row has one geometry throughout.
+        self.generalSettings_page.infoRunActions.addWidget(self.widget_24)
         self.onRenderButtonsContiainer = QHBoxLayout()
         self.onRenderButtonsContiainer.setObjectName(u"onRenderButtonsContiainer")
         self.killRenderButton = Button(parent=self.widget_13, text="", variant="surface",
@@ -764,22 +762,16 @@ class ProcPagePage:
         self.killRenderButton.setIcon(icon5)
         self.killRenderButton.setIconSize(QSize(TRANSPORT_GLYPH_WIDTH_PX, TRANSPORT_GLYPH_HEIGHT_PX))
         self.onRenderButtonsContiainer.addWidget(self.killRenderButton)
-        self.horizontalLayout_32.addLayout(self.onRenderButtonsContiainer)
+        self.generalSettings_page.infoRunActions.addLayout(self.onRenderButtonsContiainer)
         # NO retained boxes (owner, 2026-11-24, asked directly): keeping the boxes of the hidden pause/kill pair made
-        # the row stable across states, but it also reserved their 84 px between the start button and the bar - the bar
-        # sat at x=158 for a 333 px width, while it gets 417 px when the reservation is gone. The owner prefers the
-        # longer idle bar and accepts the one re-flow at the moment a job starts. The gate that pinned the stable row
-        # now pins this choice instead (`harness/tests/test_render_row_geometry.py`).
-        # `height=25` is the Designer's bar row; the toolkit toast bar's own default is 6 px. Its track paints from
-        # the toolkit's `toast.progress.background` token (the adapter's call-site token was `progress.track.background`).
-        self.progressBar = ToastProgressBar(self.widget_13, height=25, track_token="progress.track.background")
-        self.progressBar.setObjectName(u"progressBar")
-        sizePolicy7.setHeightForWidth(self.progressBar.sizePolicy().hasHeightForWidth())
-        self.progressBar.setSizePolicy(sizePolicy7)
-        self.progressBar.setValue(0)
-        # `setTextVisible(False)` is gone with the stock bar: `ToastProgressBar` paints no label at all, so that state
-        # is the one it is always in.
-        self.horizontalLayout_32.addWidget(self.progressBar)
+        # the row stable across states, but it also reserved their 84 px - and nothing is hidden in any state now, so no
+        # policy may claim a box (`harness/tests/test_render_row_geometry.py` pins all three states).
+        #
+        # ONE bar, and it is the run card's (`GeneralSettingsPage.infoProgress`, row 2 of the card): the page's
+        # `_render_run_status` is its only writer, from the same frame/total pair the card's counter line states. The
+        # transport's own `ToastProgressBar` is GONE - two bars showing one render could disagree (owner, 2026-12-02).
+        # The handle keeps its name and its type's read API (`value()`/`maximum()`, what the control channel samples).
+        self.progressBar = self.generalSettings_page.infoProgress
         self.verticalLayout_21.addWidget(self.widget_13)
         # There is no status line here. A `progressDetail` caption lived under the row (2026-11-22) and then under the
         # render card, and the owner has now removed it for good (2026-11-28: "подписи надо убрать было"): the run
