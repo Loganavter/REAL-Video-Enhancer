@@ -947,7 +947,6 @@ class ProcessTab:
         page = self._general_settings_page()
         if page is None:
             return
-        self._adopt_live_job_into_queue_field()
         # THE FALLBACK (owner, 2026-12-02): a live render must never leave the pane empty. When no source has
         # painted yet (the engine is loading, a seek publish failed, a block never attached) the sink decodes
         # frame 0 of the input locally and shows it. It stops asking the moment a real source paints.
@@ -3217,29 +3216,6 @@ class ProcessTab:
         except Exception:
             return source in shown
 
-    def _adopt_live_job_into_queue_field(self) -> None:
-        """The Render Queue tab with an EMPTY field shows the job being rendered (owner, 2026-12-02).
-
-        "превью не поехало": at 80 % the queue tab's empty field held the pane, so nothing was shown at all. The
-        job is what there is to show - its source file, decoded locally at the pane's box (no backend round-trip,
-        so this works at any resolution), held where the queue decoder stands. Runs on the 100 ms tick (the GUI
-        thread); it fires once, because showing the item records its path.
-        """
-        if not bool(getattr(self, "_queue_pane_owns", False)):
-            return
-        if str(getattr(self, "_queue_pane_path", None) or ""):
-            return
-        if getattr(self, "_queue_pane_decoder", None) is not None:
-            return
-        process = getattr(self, "renderProcess", None)
-        if process is None or process.poll() is not None:
-            return
-        source = str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
-        if not source:
-            return
-        self._show_queue_item(source)
-        self._follow_queue_source()
-
     def _push_preview_state(self) -> None:
         """Feed the controller the facts it cannot see: the pane's numbers, its owners, the probe's frame counts.
 
@@ -3508,13 +3484,24 @@ class ProcessTab:
         return str(getattr(options, "inputFile", "") or "")
 
     def _queue_pane_shows_result(self) -> bool:
-        """Whether the queue picture on the pane is a result WITH a compare.
+        """Whether the pane's picture is a RESULT with a compare - the SINK is the source of truth.
 
-        Two ways it is one: a produced OUTPUT is open (the input beside it is the comparison), or THAT ITEM is the
-        live render - then the feed/tail paints the renderer's own picture and the source is the job's input. The
-        second case is the owner's "нет сравнения" (2026-12-02): on the queue tab at 80 % the guard saw "the input, no
-        produced output" and refused every mode, while the render was painting.
+        `preview.sink` knows what is on the pane (`feed`/`tail`/`file`/`queue`/`poster`): a render or a finished
+        file is a result whose comparison is the job's input; a queue picture is one only when it is the produced
+        output; nothing painted yet is still the live render's result to come (the source decoder may warm). A page
+        without a sink (a harness double) keeps the owner-path answer this method had before the sink.
         """
+        sink = getattr(self, "_sink", None)
+        if sink is not None:
+            source = sink.current_source()
+            if source == QUEUE_SOURCE:
+                shown = str(getattr(self, "_queue_pane_path", None) or "")
+                produced = str(getattr(self, "_queue_pane_output", None) or "")
+                return bool(shown) and shown == produced
+            if source in (FEED, TAIL, FILE, "poster"):
+                return True
+            process = getattr(self, "renderProcess", None)
+            return process is not None and process.poll() is None
         shown = str(getattr(self, "_queue_pane_path", None) or "")
         produced = str(getattr(self, "_queue_pane_output", None) or "")
         if bool(shown) and shown == produced:
@@ -3525,7 +3512,7 @@ class ProcessTab:
             return False
         source = str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
         if not shown:
-            return bool(source)             # the empty field adopted the live job
+            return bool(source)
         return self._queue_item_is_the_job()
 
     def _log_queue_compare_no_result(self) -> None:
