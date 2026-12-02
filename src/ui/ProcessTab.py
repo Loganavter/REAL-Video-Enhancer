@@ -2268,8 +2268,11 @@ class ProcessTab:
             return
         holding = bool(getattr(self, "_preview_paused", True))
         pending = bool(getattr(self, "_display_seek_pending", False))
-        if holding and not pending:
-            return
+        # The export's feed FOLLOWS the render (owner, 2026-12-03: "я переключал не только на 0" - the pane stood on
+        # the 0 s still while `produced` ran to 8/12/20 s, so every LMB flash compared frame 0). The start's still is
+        # the FIRST picture, not a freeze: the feed keeps painting the renderer's own edge, and the transport's playhead
+        # follows it. A PREVIEW's pane is owned by its tail (the sink refuses the feed except a pressed frame), so this
+        # gate only ever described the export.
         if pending and not self._picture_answers_seek():
             # A seek is pending and this is not its answer: paint NOTHING. A held pane waits for one picture, and
             # showing the in-flight streaming frame first is the flash this gate exists to stop - measured live
