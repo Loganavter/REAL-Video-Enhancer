@@ -749,3 +749,16 @@ def test_a_switch_while_the_transport_already_reads_paused_stops_a_playing_decod
 
     assert decoder.playing is False, "the flag said paused, the decoder was playing, and the switch left it playing"
     assert decoder.pause_calls == [True]
+
+
+def test_the_queue_pane_shows_the_result_through_any_path_spelling():
+    """One path identity (2026-12-03 review): `owner_of` compares `realpath`s, this check compared raw strings."""
+    class _Sink:
+        def current_source(self):
+            return "queue"
+
+    tab = object.__new__(ProcessTab)
+    tab._sink = _Sink()
+    tab._queue_pane_path = "/tmp/a/clip.mkv"
+    tab._queue_pane_output = "/tmp/a/./clip.mkv"
+    assert tab._queue_pane_shows_result() is True, "the same file spelled two ways is still the result"

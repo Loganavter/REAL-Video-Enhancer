@@ -1698,3 +1698,61 @@ def test_a_register_cleared_mid_playback_asks_at_the_lead_edge_which_covers_the_
         "a missing playhead asks at the LEAD EDGE: the walk publishes every frame it passes, so the playhead's own "
         "picture is covered on the way and the next result has its source already decoded")
     assert asked[-1] >= 5.1, "an ask is never BEHIND the moment on screen"
+
+
+# --- the producer names its own frame; the start hold is GUI state ------------------------------------
+
+
+class _RecordingSink:
+    """The sink's gate as a recorder: which source the policy was asked about, in order."""
+
+    def __init__(self) -> None:
+        self.accepts_calls: list[str] = []
+
+    def accepts(self, source: str) -> bool:
+        self.accepts_calls.append(source)
+        return False
+
+
+def test_a_tail_frame_is_named_by_its_producer_not_by_the_current_tail():
+    """The hand-over race (2026-12-03 review).
+
+    `_on_preview_frame` used to derive the name from whether `_live_tail` was alive AT DELIVERY. A frame the tail
+    emitted before it stopped therefore arrived as `file` once the finished-file decoder existed, and a pane whose
+    current source is `file` could accept the previous painter's picture. The emitter now supplies the name.
+    """
+    sink = _RecordingSink()
+    tab = _tab(preview=True)
+    tab._sink = sink
+    tab._live_tail = None                  # the tail stopped at the hand-over
+    tab._preview_decoder = object()        # and the finished file's decoder took over
+    tab._on_preview_frame(SimpleNamespace(), source="tail")
+
+    assert sink.accepts_calls == ["tail"], (
+        "the policy must be asked about the producer's own name, not the tail that happens to be alive now")
+
+
+def test_the_start_hold_is_applied_on_the_gui_thread(qapp):
+    """The render worker must not write the pane's transport state (2026-12-03 review).
+
+    `_hold_pane_at_the_start` used to run inside `renderToPipeThread`, a plain `threading.Thread`, writing
+    `_preview_paused` / `_preview_playhead` / `_display_seek_pending` from two writers. The worker now schedules it on
+    the pane's own thread; the state changes on the next GUI turn, not before.
+    """
+    from PySide6.QtWidgets import QWidget
+
+    pane = QWidget()
+    tab = object.__new__(ProcessTab)
+    tab.page_handles = SimpleNamespace(proc=SimpleNamespace(previewLabel=pane))
+    tab._preview_paused = False
+    tab._preview_playhead = 5.0
+    tab._display_seek_pending = True
+    tab._sync_preview_transport = lambda: None
+    tab._request_display_seek = lambda *args, **kwargs: True
+
+    tab._request_start_hold(display_fed=False)
+    assert tab._preview_paused is False, "the worker applied the hold itself instead of scheduling it"
+    qapp.processEvents()
+    assert tab._preview_paused is True and tab._preview_playhead == 0.0
+    assert tab._display_seek_pending is False
+    pane.deleteLater()

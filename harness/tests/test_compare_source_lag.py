@@ -442,3 +442,45 @@ def test_an_open_press_names_the_moment_its_flash_is_compared_at():
     tab._press.open = False
     assert tab._compare_playhead() == pytest.approx(0.042), (
         "a closed press must hand the clock back to the pane's own picture")
+
+
+def test_a_refused_press_leaves_an_earlier_loan_alone():
+    """2026-12-03 review: the export refusal cleared `_display_seek_pending` and re-asserted `wanted`.
+
+    A press nothing could answer therefore cancelled the one-frame loan an EARLIER press had in flight; its answer
+    then arrived with the pending flag gone. A refusal is a no-op for a loan it did not ask for.
+    """
+    from src.ui.preview.use_cases import seek as seek_uc
+
+    class _Ticket:
+        def refused(self, reason: str) -> None:
+            self.reason = reason
+
+        def decide(self, **kwargs) -> None:
+            pass
+
+    class _Session:
+        def press(self, **kwargs):
+            return _Ticket()
+
+        def watch(self, seconds) -> None:
+            pass
+
+    tab = types.SimpleNamespace(
+        _next_result_generation=lambda: None,
+        _seek_pressed_at=None, _seek_target_frame=None, _seek_target_s=None,
+        max_value=0, videoFrameCount=0, currentFrame=0,
+        _preview_decoder=None, _preview_duration=0.0,
+        _live_tail=None, isPreview=False, fps=24.0,
+        _press_session=lambda: _Session(),
+        _clip_duration=lambda *args, **kwargs: 0.0,
+        _live_produced_fraction=lambda: 0.0,
+        _request_display_seek=lambda fraction, hold: False,
+        _display_seek_pending=True,
+        wanted_calls=[],
+    )
+    tab._update_display_wanted = lambda: tab.wanted_calls.append(1)
+
+    assert seek_uc.on_preview_seek(tab, 0.5) is False
+    assert tab._display_seek_pending is True, "a refusal cancelled a loan it did not ask for"
+    assert tab.wanted_calls == [], "the refusal re-asserted the request byte of a different press"

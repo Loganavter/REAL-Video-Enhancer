@@ -117,11 +117,11 @@ TABLE = (
         False, False, True,
     ),
     (
-        "a finished preview file: its own decoder answers the transport",
+        "a finished preview file: its own decoder answers the transport AND can seek the whole file",
         dict(_preview_decoder=object(), isPreview=True, _preview_paused=False,
              renderProcess=_Process(alive=False)),
         PreviewBackendKind.FINISHED_FILE,
-        False, False, False,
+        False, False, True,
     ),
     (
         "an export the display block feeds (3791f9e8's other half): the feed paints and may want",

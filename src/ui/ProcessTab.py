@@ -1761,6 +1761,12 @@ class ProcessTab:
         # A preview render leaves `wanted` at 0 - its tail owns the pane - but the flags go on every job.
         self._prepare_display_state()
 
+        # A START is a still (owner, 2026-12-02 and 2026-12-03: no autoplay). The hold is GUI state and is applied
+        # HERE, before the worker exists, so no streaming frame can paint into the gap; the worker's start-hold (below)
+        # only fills in the frame-0 loan, which needs the process it has just started.
+        self._preview_paused = True
+        self._preview_playhead = 0.0
+
         self.startGUIUpdate()
         writeThread = Thread(target=lambda: self.renderToPipeThread(renderQueue))
         writeThread.start()
@@ -2605,7 +2611,10 @@ class ProcessTab:
             # render's own pace; a PREVIEW's tail now stands on the file's first frame instead of running at the media
             # rate. The tail half is read by the GUI tick that builds it (`_ensure_live_tail`); a display-fed export
             # also gets its frame 0 through the one-frame loan (see `_hold_pane_at_the_start`).
-            self._hold_pane_at_the_start(display_fed=owner.kind is PreviewBackendKind.DISPLAY_FEED)
+            # The hold itself is already applied in `run()` (GUI). What is left needs the live process - the frame-0
+            # loan - and must still be applied on the GUI thread: the worker never writes the pane's transport state
+            # (two writers lost a pause between them, 2026-12-03 review).
+            self._request_start_hold(display_fed=owner.kind is PreviewBackendKind.DISPLAY_FEED)
             if (self._preview_enabled() and self._followable(renderOptions)
                     and (bool(getattr(renderOptions, "isPreview", False)) or not owner.may_seek_any)):
                 # A PREVIEW follows its own file: the tail decodes what the renderer has written so far, which is the
@@ -2829,6 +2838,21 @@ class ProcessTab:
         self._display_loan_paid = False
         self._display_loan_asks = 0
 
+    def _request_start_hold(self, *, display_fed: bool) -> None:
+        """Apply the job's start hold ON THE GUI THREAD (called from the render's worker).
+
+        `ProcessTab` is not a `QObject`, and a bare `QTimer.singleShot(0, callable)` fired from the render's plain
+        `threading.Thread` lands in a thread with no Qt event loop and never runs (the 2026-11-23 tail bug). The pane
+        widget is the context object, exactly like `sync_preview_transport`: the retry lands on its own thread.
+        """
+        pane = getattr(getattr(getattr(self, "page_handles", None), "proc", None), "previewLabel", None)
+        if pane is None:
+            self._hold_pane_at_the_start(display_fed=display_fed)     # a harness double: there is no second thread
+            return
+        from PySide6.QtCore import QTimer
+
+        QTimer.singleShot(0, pane, lambda: self._hold_pane_at_the_start(display_fed=display_fed))
+
     def _hold_pane_at_the_start(self, *, display_fed: bool = False) -> None:
         """A render START leaves the pane a STILL picture at 0 s: no autoplay (owner, 2026-12-02).
 
@@ -2987,7 +3011,7 @@ class ProcessTab:
             # is unusable on the host's RHI backend.
             tail = LiveTailThread(path, paused=self._preview_paused, target_size=box,
                                   pixel_format="yuv420p10le")
-            tail.frame_ready.connect(self._on_preview_frame)
+            tail.frame_ready.connect(lambda frame: self._on_preview_frame(frame, source=TAIL))
             tail.error.connect(lambda message: log(f"preview tail: {message}"))
             # A press the file could not answer must be legible in log.txt: "it did nothing" and "it snapped to the
             # end of the upscale" are the same silence from the outside (owner, 2026-11-24).
@@ -3433,7 +3457,7 @@ class ProcessTab:
             # event loop a paint between frames.
             decoder = VideoDecoder(pixel_format="yuv420p10le", content_time=True,
                                    max_size=self._pane_display_box(), max_frames_per_tick=1)
-            decoder.frame_ready.connect(self._on_preview_frame)
+            decoder.frame_ready.connect(lambda frame: self._on_preview_frame(frame, source=FILE))
             decoder.opened.connect(self._on_preview_opened)
             decoder.error.connect(lambda message: log(f"preview decoder: {message}"))
             if not decoder.open(str(path)):
@@ -3553,7 +3577,9 @@ class ProcessTab:
             if source == QUEUE_SOURCE:
                 shown = str(getattr(self, "_queue_pane_path", None) or "")
                 produced = str(getattr(self, "_queue_pane_output", None) or "")
-                return bool(shown) and shown == produced
+                # ONE path identity: `owner_of` already compares `realpath`s, and a raw string compare here answered
+                # "not the result" for the same file reached through another spelling (2026-12-03 review).
+                return bool(shown) and os.path.realpath(shown) == os.path.realpath(produced)
             if source in (FEED, TAIL, FILE, "poster"):
                 return True
             process = getattr(self, "renderProcess", None)
@@ -4707,7 +4733,7 @@ class ProcessTab:
                         dropped_kind=stats["kind"], painted=stats["painted"])
         stats.update(got=0, may=0, kind=0, painted=0)
 
-    def _on_preview_frame(self, frame) -> None:
+    def _on_preview_frame(self, frame, source: str | None = None) -> None:
         """One decoded frame from a preview's live tail (or a finished file): RGB24 bytes -> QImage -> the pane.
 
         An EXPORT's pane has two possible painters if the output is followable: the display feed and the tail. One
@@ -4725,7 +4751,10 @@ class ProcessTab:
         from PySide6.QtGui import QImage
 
         owner = owner_of(self)
-        source = TAIL if getattr(self, "_live_tail", None) is not None else FILE
+        # The producer NAMES itself (2026-12-03 review): deriving the name from `_live_tail` at DELIVERY made a queued
+        # tail frame look like a finished file once the tail stopped, so the hand-over could admit the previous
+        # painter's picture. The signal connection supplies the name; the fallback is only for harness doubles.
+        source = source or (TAIL if getattr(self, "_live_tail", None) is not None else FILE)
         stats = getattr(self, "_pane_frame_stats", None)
         if stats is None:
             stats = self._pane_frame_stats = {"got": 0, "may": 0, "kind": 0, "painted": 0, "at": time.monotonic()}
