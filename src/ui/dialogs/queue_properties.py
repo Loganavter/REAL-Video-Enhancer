@@ -45,8 +45,11 @@ The report's speed is a CURVE, not an average (owner, 2026-11-28: *"а в чем
 ``(frame, seconds)`` samples turned into window rates - in a small ``QWidget`` above the document (``FpsChart``). The
 curve carries a crosshair - a vertical rule at the nearest sample, a dot on the line and a time/fps readout that
 follows the pointer - instead of a tooltip, and the per-phase averages that used to be a row are the document's first
-section, directly under the chart. A report written before that series existed shows one "Processing speed" row with
-the reason, exactly like every other unmeasured fact here.
+section, directly under the chart. The y top is the windows' 95th percentile (one 135-fps window must not flatten a
+16-fps run), so a sample can sit ABOVE the axis: it is drawn on a thin marked ceiling band under the top border and
+its spans are dashed - the curve visibly leaves the scale instead of running into the edge and being cut flat there,
+and the crosshair still reports that sample's own rate. A report written before that series existed shows one
+"Processing speed" row with the reason, exactly like every other unmeasured fact here.
 """
 
 from __future__ import annotations
@@ -1549,13 +1552,22 @@ FPS_CHART_LINE_PX = 2
 FPS_CHART_CURSOR_RADIUS_PX = 3
 FPS_CHART_CURSOR_OFFSET_PX = 8
 FPS_CHART_CURSOR_PAD_PX = 4
+#: The CEILING BAND, in DESIGN px: a sample above the axis top is drawn this far BELOW the box's top border, so the
+#: overflow is visible ("off scale") without overpainting the border and without being cut flat by the widget's clip.
+#: The band only exists when the series HAS such samples; a series inside its axis paints exactly as before.
+FPS_CHART_PEAK_INSET_PX = 4
+#: The dot on each clamped sample: it names the samples whose peak is above the axis, so a plateau on the ceiling
+#: reads as "these points left the scale", not as a genuine flat run at the top rate.
+FPS_CHART_CLIPPED_MARKER_PX = 2
 
 #: The y axis' TOP, as a percentile of the measured windows. NOT the maximum: the series is a WINDOW rate
 #: (``delta_frames / delta_seconds``), so one short window can sit far above the run's cadence. On the owner's
 #: 60-frame 160x120 clip the stride is 1, i.e. every window is a single frame - one cheap (gate-skipped) frame or a
 #: sub-frame delta reads as ``1 / 0.0074 s`` ~= 135 fps against a ~16 fps body, and taking the maximum flattened the
 #: whole curve under that one point. The 95th percentile shows the run; the true maximum is still readable through
-#: the crosshair, which reports each sample's OWN rate even when its point is clipped at the top of the box.
+#: the crosshair, which reports each sample's OWN rate even when its point is held at the ceiling (owner,
+#: 2026-12-02: *"а что за прикол что у нас график сверху обрезан?"* - above the axis the curve used to run into the
+#: top edge and be cut flat by it; it now stops on a marked ceiling band under the border).
 FPS_CHART_TOP_PERCENTILE = 95
 
 #: What the chart paints, by role: the curve is the theme's accent, the axes and labels are muted (a chart is a
@@ -1603,7 +1615,8 @@ class ChartCursor:
 
     The chart keeps the last one and paints it; a test reads this instead of pixels (the same "what it would
     paint" model the document uses). ``marker`` is the sample's point CLAMPED into the plot - a spike above the
-    robust top is drawn on the top edge - while ``fps`` is the sample's own, unclipped rate.
+    robust top is drawn on the ceiling band, never on the border - while ``fps`` is the sample's own, unclipped
+    rate: the marker may stop at the ceiling, the readout never lies about the number.
     """
 
     index: int
@@ -1673,6 +1686,70 @@ class FpsChart(QWidget):
         bottom = float(max(top + 2.0, self.height() - scaled_px(FPS_CHART_BOTTOM_PX)))
         return QRectF(left, top, right - left, bottom - top)
 
+    def ceiling_y(self) -> float:
+        """The y the axis TOP value is drawn at: the box's top border, or the ceiling band when the series overflows.
+
+        A series whose samples all sit at or under the percentile top keeps the plain range and paints exactly as it
+        did before. Once some sample is ABOVE that top, the top value moves down into the band (``inset`` px, at
+        least half the stroke plus a pixel) so the overflow has somewhere to go: the peaks stop there, the border
+        above them stays unpainted, and the curve visibly leaves the scale instead of being cut flat by it.
+        """
+        box = self.plot_box()
+        if not self.off_scale_indices():
+            return box.top()
+        inset = max(
+            float(scaled_px(FPS_CHART_PEAK_INSET_PX)),
+            float(scaled_px(FPS_CHART_LINE_PX)) / 2.0 + 1.0,
+        )
+        return box.top() + min(inset, box.height() / 2.0)
+
+    def off_scale_indices(self) -> tuple[int, ...]:
+        """The measured samples whose rate is ABOVE the axis top - the ones held at the ceiling and marked."""
+        _low, high = self.axis_range()
+        return tuple(
+            index
+            for index in range(1, len(self._series.fps))
+            if math.isfinite(self._series.fps[index]) and self._series.fps[index] > high
+        )
+
+    def curve_point(self, index: int) -> QPointF:
+        """One measured sample's painted vertex - THE mapping ``paintEvent`` draws with, not a copy of it.
+
+        x is the sample's time across the plot; y is the linear rate map, then held INSIDE the plot: a rate above
+        the axis top stops on the ceiling band (and ``off_scale_indices()`` marks it), a rate under the floor sits on
+        the bottom edge, and a non-finite rate is drawn as the floor. No vertex is ever outside the box.
+        """
+        return self._curve_point(index, *self._curve_geometry())
+
+    def curve_points(self) -> tuple[QPointF, ...]:
+        """Every vertex the polyline is built from, in order: the left-edge entry, then samples ``1..n-1``.
+
+        Sample 0 is the synthetic start (no window yet), so the curve enters at the left edge at the first window's
+        rate - exactly the path the old painter drew - and the rest are the measured samples.
+        """
+        if len(self._series.seconds) < 2:
+            return ()
+        geometry = self._curve_geometry()
+        entry = QPointF(self.plot_box().left(), self._curve_point(1, *geometry).y())
+        return (entry,) + tuple(
+            self._curve_point(index, *geometry) for index in range(1, len(self._series.seconds))
+        )
+
+    def _curve_geometry(self) -> tuple[QRectF, float, float, float, float]:
+        """The range/box the whole curve shares, resolved ONCE per paint (a per-point ``axis_range()`` sorts)."""
+        return self.plot_box(), *self.axis_range(), self._time_span(), self.ceiling_y()
+
+    def _curve_point(self, index: int, box: QRectF, low: float, high: float, span: float,
+                     value_top: float) -> QPointF:
+        rate = float(self._series.fps[index])
+        if not math.isfinite(rate):
+            rate = low
+        y = box.bottom() - (box.bottom() - value_top) * ((rate - low) / (high - low))
+        return QPointF(
+            box.left() + box.width() * (self._series.seconds[index] / span),
+            min(max(y, value_top), box.bottom()),
+        )
+
     def sample_x(self, index: int) -> float:
         """Where sample ``index`` sits on the x axis (seconds -> plot width)."""
         box = self.plot_box()
@@ -1708,7 +1785,6 @@ class FpsChart(QWidget):
         if len(series.seconds) < 2:
             return None
         box = self.plot_box()
-        low, high = self.axis_range()
         # Sample 0 is the synthetic start (no window yet), so the crosshair only addresses measured samples.
         nearest = min(
             range(1, len(series.seconds)),
@@ -1717,8 +1793,9 @@ class FpsChart(QWidget):
         seconds = series.seconds[nearest]
         fps = series.fps[nearest]
         rule_x = self.sample_x(nearest)
-        marker_y = box.bottom() - box.height() * ((fps - low) / (high - low))
-        marker_y = min(max(marker_y, box.top()), box.bottom())
+        # The dot sits ON the painted curve: for a peak above the axis that is the ceiling band, while `text` below
+        # states the sample's own rate - the marker may be clamped, the readout never is.
+        marker_y = self.curve_point(nearest).y()
         text = f"{_clock_label(seconds)} · {_fps_label(fps)} fps"
 
         metrics = QFontMetricsF(self._label_font())
@@ -1756,7 +1833,6 @@ class FpsChart(QWidget):
         box = self.plot_box()
         left, top, right, bottom = box.left(), box.top(), box.right(), box.bottom()
         low, high = self.axis_range()
-        span = self._time_span()
 
         axis = _chart_token("axis")
         painter.setPen(QPen(axis, 1))
@@ -1783,28 +1859,50 @@ class FpsChart(QWidget):
         painter.drawText(QRectF(right - end_width, x_label_top, end_width, text_height),
                          int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop), end_label)
 
-        def y_at(rate: float) -> float:
-            return bottom - (bottom - top) * ((rate - low) / (high - low))
-
-        def point(index: int) -> QPointF:
-            return QPointF(left + (right - left) * (series.seconds[index] / span), y_at(series.fps[index]))
-
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(_chart_token("line"), max(1.0, float(scaled_px(FPS_CHART_LINE_PX))),
-                            Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        # The measured points only: `fps[0]` is the synthetic start (no window yet), and drawing it would plunge the
-        # line to zero below the plot. The first WINDOW's rate covers the start, so the line enters at the left edge
-        # at that rate; the clip keeps any future series inside its box.
+        # The polyline is built from `curve_points()` - the same mapping a test reads - so no vertex can sit outside
+        # the box or on its top border: samples above the axis top are held on the ceiling band and marked, and the
+        # spans that reach them are dashed, so the curve reads as "off scale" instead of "cut flat at the top".
+        points = self.curve_points()
+        off_scale = set(self.off_scale_indices())
         plot_rect = QRectF(left, top, right - left, bottom - top)
         painter.setClipRect(plot_rect)
-        path = QPainterPath(QPointF(left, y_at(series.fps[1])))
-        for index in range(1, len(series.seconds)):
-            path.lineTo(point(index))
-        painter.drawPath(path)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        line_pen = QPen(_chart_token("line"), max(1.0, float(scaled_px(FPS_CHART_LINE_PX))),
+                        Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        solid = QPainterPath()
+        beyond = QPainterPath()
+        for position in range(1, len(points)):
+            # `points[position]` is sample `position`; `points[0]` is the left-edge entry at sample 1's rate.
+            segment = _chart_segment(points[position - 1], points[position])
+            if position in off_scale or max(1, position - 1) in off_scale:
+                beyond.addPath(segment)
+            else:
+                solid.addPath(segment)
+        painter.setPen(line_pen)
+        painter.drawPath(solid)
+
+        dashed_pen = QPen(line_pen)
+        dashed_pen.setStyle(Qt.PenStyle.DashLine)
+        painter.setPen(dashed_pen)
+        painter.drawPath(beyond)
+
+        radius = float(scaled_px(FPS_CHART_CLIPPED_MARKER_PX))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(_chart_token("line"))
+        for index in sorted(off_scale):
+            painter.drawEllipse(points[index], radius, radius)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
 
         cursor = self._cursor
         if cursor is not None:
             _paint_crosshair(painter, cursor, plot_rect)
+
+
+def _chart_segment(start: QPointF, end: QPointF) -> QPainterPath:
+    """One straight span of the curve, so the in-scale body and the off-scale overflow can take different pens."""
+    path = QPainterPath(start)
+    path.lineTo(end)
+    return path
 
 
 def _paint_crosshair(painter: QPainter, cursor: ChartCursor, plot_rect: QRectF) -> None:

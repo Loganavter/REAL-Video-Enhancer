@@ -15,15 +15,21 @@ Pinned here, offscreen, on the REAL ``FpsChart`` and the REAL dialog:
 (c) the readout is clamped inside the plot at both edges - it does not hang off the chart;
 (d) leaving the widget clears the crosshair, so the next paint draws none;
 (e) the widget carries NO tooltip, and the per-phase averages it used to hide there are document content (the first
-    RVE section, directly under the chart, also present in Copy all).
+    RVE section, directly under the chart, also present in Copy all);
+(f) a sample ABOVE that axis top (owner, 2026-12-02: *"а что за прикол что у нас график сверху обрезан?"* - the
+    curve ran into the top edge and was cut flat there) is painted on a marked ceiling band under the border: no
+    vertex leaves the box and none paints over the top border, the clamped spans are dashed, and the crosshair over
+    a clamped peak still reports the sample's own rate. A series with nothing above its top paints on the same
+    linear map as before - the fix adds a band, it does not rescale a normal curve.
 
-Each test drives the widget's own mouse handler and reads the ``ChartCursor`` the next paint would use; nothing here
-needs a window or a GPU.
+Each test drives the widget's own mouse handler and reads the ``ChartCursor`` the next paint would use; the curve's
+vertices come from ``curve_points()``, the same mapping ``paintEvent`` draws with. Nothing here needs a window or a GPU.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import sys
 import types
 from pathlib import Path
@@ -102,6 +108,40 @@ def _series(spike_index: int = SPIKE_INDEX) -> properties_module.FpsSeries:
     )
 
 
+#: The overflow fixture: a 20-fps body whose last four windows run far above the run's 95th percentile.
+OVERFLOW_BODY_FPS = 20.0
+OVERFLOW_PEAK_FPS = (88.0, 97.0, 106.0, 115.0)
+OVERFLOW_PEAK_INDICES = (30, 38, 46, 54)
+
+
+def _overflow_series() -> properties_module.FpsSeries:
+    """A body with four peaks ABOVE its percentile top - the owner's crop, in numbers.
+
+    60 measured windows: 56 at the body rate and four at 88..115 fps. The nearest-rank 95th percentile of that mix is
+    88, so the 97/106/115 windows sit off the scale - exactly the shape whose tops ran into the plot's upper edge.
+    """
+    seconds = tuple(round(index * 0.1, 2) for index in range(SAMPLE_COUNT))
+    fps = [0.0] + [OVERFLOW_BODY_FPS] * (SAMPLE_COUNT - 1)
+    for index, rate in zip(OVERFLOW_PEAK_INDICES, OVERFLOW_PEAK_FPS):
+        fps[index] = rate
+    return properties_module.FpsSeries(
+        frames=tuple(range(SAMPLE_COUNT)),
+        seconds=seconds,
+        fps=tuple(fps),
+    )
+
+
+def _calm_series() -> properties_module.FpsSeries:
+    """A two-level run with NOTHING above its own percentile top: 30 windows at 24 fps, 10 at 12."""
+    seconds = tuple(round(index * 0.1, 2) for index in range(41))
+    fps = [0.0] + [24.0] * 30 + [12.0] * 10
+    return properties_module.FpsSeries(
+        frames=tuple(range(41)),
+        seconds=seconds,
+        fps=tuple(fps),
+    )
+
+
 def _chart(series: properties_module.FpsSeries | None = None) -> properties_module.FpsChart:
     chart = properties_module.FpsChart(series if series is not None else _series())
     chart.resize(520, chart.height())
@@ -142,9 +182,10 @@ def test_a_single_spike_does_not_set_the_top_but_the_crosshair_reads_it():
     assert cursor.index == SPIKE_INDEX
     assert cursor.fps == SPIKE_FPS, "the crosshair must still report the spike's own rate, unclipped"
     assert "135" in cursor.text
-    assert cursor.marker.y() == pytest.approx(chart.plot_box().top()), (
-        "a point above the robust top is drawn on the top edge, not outside the plot"
+    assert cursor.marker.y() == pytest.approx(chart.ceiling_y()), (
+        "a point above the robust top is held on the ceiling band, not outside the plot"
     )
+    assert cursor.marker.y() > chart.plot_box().top(), "the clamped peak stops UNDER the border, not on it"
 
 
 # --- (b) pointer x -> nearest sample, readout names its time and rate ------------------------------------------
@@ -199,6 +240,138 @@ def test_leaving_the_widget_clears_the_crosshair():
     assert chart.cursor() is None, "the next paint must draw no crosshair"
     image = chart.grab().toImage()
     assert not image.isNull(), "the cleared paint still renders a valid chart"
+
+
+# --- (f) samples above the axis top stay inside the plot -------------------------------------------------------
+
+
+def test_every_painted_vertex_of_an_over_the_top_series_lies_inside_the_plot_box():
+    """The owner's clip: four peaks above the robust top. Every vertex must stay in the box.
+
+    This is the geometric statement the crop violated: the old painter mapped each sample straight through
+    ``y_at(rate)``, so a 115-fps window in an 88-fps axis painted far above the box and was cut flat by the widget's
+    edge. Vertices are read from ``curve_points()`` - the very mapping ``paintEvent`` draws with.
+    """
+    chart = _chart(_overflow_series())
+    series = chart.series()
+    box = chart.plot_box()
+    points = chart.curve_points()
+    off_scale = chart.off_scale_indices()
+
+    assert off_scale, "the fixture must really overflow the axis, or this test proves nothing"
+    assert len(points) == len(series.seconds), "the left-edge entry plus one vertex per measured sample"
+    for point in points:
+        assert box.left() - 0.01 <= point.x() <= box.right() + 0.01, f"x outside the plot: {point}"
+        assert box.top() - 0.01 <= point.y() <= box.bottom() + 0.01, f"y outside the plot: {point}"
+
+    ceiling = chart.ceiling_y()
+    assert box.top() < ceiling < box.bottom(), "the overflow band is inside the box, under the border"
+    assert min(point.y() for point in points) == pytest.approx(ceiling), (
+        "the highest painted point is the ceiling itself - nothing climbs above it"
+    )
+    _low, high = chart.axis_range()
+    for index in off_scale:
+        assert series.fps[index] > high
+        assert points[index].y() == pytest.approx(ceiling), "a clamped peak is drawn AT the ceiling, never above"
+
+
+def test_the_crosshair_over_a_clamped_peak_reports_its_real_rate():
+    """The clamp is a PAINT decision: the readout must still name the sample's own 115 fps, not the 88-fps ceiling."""
+    chart = _chart(_overflow_series())
+    series = chart.series()
+    _low, high = chart.axis_range()
+    peak = max(chart.off_scale_indices(), key=lambda index: series.fps[index])
+    assert series.fps[peak] > high
+
+    _move(chart, chart.sample_x(peak))
+    cursor = chart.cursor()
+    assert cursor is not None, "the pointer is inside the chart"
+    assert cursor.index == peak
+    assert cursor.fps == pytest.approx(series.fps[peak]), (
+        "the readout must report the sample's own rate, not the rate its clamped point is drawn at"
+    )
+    assert properties_module._fps_label(series.fps[peak]) in cursor.text
+    assert properties_module._fps_label(high) not in cursor.text, "the axis top is not this sample's rate"
+    assert cursor.marker.y() == pytest.approx(chart.ceiling_y())
+    assert cursor.marker.y() > chart.plot_box().top(), "the dot sits under the border, on the painted curve"
+
+
+def test_a_series_inside_its_axis_paints_on_the_same_linear_map_as_before():
+    """No overflow, no band, no moved point: 24 fps at the top stays 24 fps at the top, exactly as it painted."""
+    series = _calm_series()
+    chart = _chart(series)
+    box = chart.plot_box()
+    low, high = chart.axis_range()
+
+    assert chart.off_scale_indices() == ()
+    assert chart.ceiling_y() == pytest.approx(box.top()), "nothing to hold means the axis top is the box top"
+    for index in range(1, len(series.seconds)):
+        expected = box.bottom() - box.height() * ((series.fps[index] - low) / (high - low))
+        assert chart.curve_point(index).y() == pytest.approx(expected, abs=1e-9), (
+            f"sample {index} moved although nothing in this series is above the axis top"
+        )
+    entry = chart.curve_points()[0]
+    assert entry.x() == pytest.approx(box.left()), "the curve still enters at the left edge"
+    assert entry.y() == pytest.approx(chart.curve_point(1).y())
+
+    image = chart.grab().toImage()
+    assert not image.isNull()
+    accent = properties_module._chart_token("line")
+    drawn = sum(
+        1
+        for y in range(image.height())
+        for x in range(image.width())
+        if _near(image.pixelColor(x, y), accent)
+    )
+    assert drawn >= 50, f"the unchanged curve still paints ({drawn} accent pixels)"
+
+
+def _near(pixel, target, tolerance: int = 40) -> bool:
+    """Whether a grabbed pixel is the line's colour (the same tolerance the report-chart test uses)."""
+    return (
+        abs(pixel.red() - target.red()) <= tolerance
+        and abs(pixel.green() - target.green()) <= tolerance
+        and abs(pixel.blue() - target.blue()) <= tolerance
+    )
+
+
+def test_the_curve_does_not_paint_over_the_plots_top_border():
+    """A pixel proof at the box's top edge - the crop's flat cut was the curve painting AT and past it.
+
+    The chart draws no top border of its own, so the border is the box's top row: nothing in the line's colour may
+    appear there or on the row under it. The clamped peak must still be PAINTED on the band, or "nothing drawn"
+    would pass this check for the wrong reason.
+    """
+    chart = _chart(_overflow_series())
+    box = chart.plot_box()
+    ceiling = chart.ceiling_y()
+    image = chart.grab().toImage()
+    assert not image.isNull(), "an offscreen grab still renders the chart"
+    accent = properties_module._chart_token("line")
+    ratio = image.width() / float(chart.width())
+
+    def painted(x: float, y: float) -> bool:
+        column, row = int(round(x * ratio)), int(round(y * ratio))
+        if not (0 <= column < image.width() and 0 <= row < image.height()):
+            return False
+        return _near(image.pixelColor(column, row), accent)
+
+    top_row = int(math.floor(box.top()))
+    columns = range(int(math.ceil(box.left())) + 1, int(math.floor(box.right())))
+    on_border = [(x, y) for y in (top_row, top_row + 1) for x in columns if painted(x, y)]
+    assert not on_border, (
+        f"{len(on_border)} curve pixels sit on the plot's top border (y={top_row}/{top_row + 1}, first "
+        f"{on_border[:4]}): that is the cut-off curve the owner reported"
+    )
+
+    peak = max(chart.off_scale_indices(), key=lambda index: chart.series().fps[index])
+    peak_x = chart.curve_point(peak).x()
+    band = int(math.floor(ceiling))
+    assert any(
+        painted(x, y)
+        for y in range(band, band + 3)
+        for x in range(int(peak_x) - 3, int(peak_x) + 4)
+    ), "the clamped peak must be visible on the band - dropping it would also look 'not cut off', and be a lie"
 
 
 # --- (e) no tooltip; the phase averages are document content ----------------------------------------------------
