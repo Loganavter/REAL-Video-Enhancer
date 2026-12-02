@@ -99,6 +99,7 @@ class _StubReader:
     def __init__(self, *, attached: bool = True, generation: int = 0) -> None:
         self.attached = bool(attached)
         self.seq = 0
+        self.latest_seq = 0
         self.media_time = None
         self.seek_answer = None
         self.generation = int(generation)
@@ -111,6 +112,7 @@ class _StubReader:
                 seek_answer: int | None = None) -> None:
         if seq is not None:
             self.seq = int(seq)
+            self.latest_seq = int(seq)
         self.media_time = media_time
         self.seek_answer = seek_answer
         self._next = image
@@ -259,6 +261,48 @@ def test_the_identity_is_captured_when_the_picture_is_accepted():
     reader.media_time = 9.0
     assert feed.shown() == ("seq", 7)
     assert feed.shown_time() == pytest.approx(2.5)
+
+
+class _LatePublicationReader:
+    """A publication that landed after `poll` copied the picture but before the feed named it.
+
+    `seq` is the picture handed over (what the fixed reader's `seq` means); `latest_seq` is the live header counter.
+    `poll` returns one picture and then bumps `latest_seq`, the race the shadowing property made visible to `_accept`.
+    """
+
+    attached = True
+
+    def __init__(self, picture) -> None:
+        self.seq = 7
+        self.latest_seq = 7
+        self.media_time = 1.25
+        self.seek_answer = None
+        self._picture = picture
+
+    def poll(self):
+        image, self._picture = self._picture, None
+        self.latest_seq = 8          # a newer publication, never copied or polled
+        return image
+
+
+def test_a_newer_publication_never_renames_the_picture_the_feed_holds():
+    """`shown()` stays on the accepted seq; the new publication is visible only through `latest_seq()`.
+
+    Red-before (2026-12-03): on the base commit the feed had no `latest_seq()` accessor, so this test failed there;
+    the reader's `seq` could also be the newer header counter because the live property shadowed the accepted one.
+    Green after: `shown()` is the picture in hand, `latest_seq()` is the writer's newest announcement.
+    """
+    picture = _picture()
+    reader = _LatePublicationReader(picture)
+    feed = _feed(reader)
+
+    assert feed.poll() is True
+    assert feed.image() is picture
+    assert feed.shown() == ("seq", 7)
+    assert feed.shown_time() == pytest.approx(1.25)
+    assert reader.latest_seq == 8, "the writer announced a newer publication after the copy"
+    assert feed.latest_seq() == 8, "the newer counter is exposed explicitly, never as shown()"
+    assert feed.shown() == ("seq", 7), "naming the newer publication is the bug this pins"
 
 
 def test_before_the_first_picture_the_feed_names_nothing():

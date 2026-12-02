@@ -29,6 +29,12 @@ from src.utils import DisplayChannel as DC  # noqa: E402
 from src.utils.DisplayStager import DisplayStager, fit_box  # noqa: E402
 from src.utils.shm import attach as shm_attach  # noqa: E402
 
+# Both the app and the backend own a namespace submodule `src.constants`. Importing the backend modules above
+# caches the BACKEND's copy; a later app import in the same process then lacks `has_network` and fails collection
+# (measured on the base commit with the three-module acceptance list). Drop the cache as `test_display_wiring.py`
+# does; conftest rebinds the app's copy at collection_finish.
+sys.modules.pop("src.constants", None)
+
 _counter = 0
 
 
@@ -279,3 +285,44 @@ def test_the_display_size_token_is_parsed_or_refused():
                             capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-1500:]
     assert "parse ok" in result.stdout
+
+
+# --- the reader's two counters: accepted picture vs live header -------------------------------------
+
+
+def test_the_readers_seq_names_the_accepted_picture_and_latest_seq_names_the_live_header():
+    """`seq` is the picture handed over; `latest_seq` is the newest publication the writer announced.
+
+    Red-before (2026-12-03): on the base commit `seq` was defined twice and the second (live-header) definition
+    shadowed the first, and there was no `latest_seq` at all, so this test failed on the missing attribute and on
+    `seq == 2` after a publication nobody polled. Green after: one accepted `seq`, one explicit `latest_seq`.
+    """
+    pytest.importorskip("PySide6")
+    from src.ui.video.channel import DisplayReader  # the app's reader, not the backend's channel
+
+    name = _name("reader-seq")
+    channel = DC.DisplayChannel(name, box=(4, 4))
+    reader = None
+    try:
+        _ask(channel)
+        assert channel.publish(_frame(7, 2, 2), 2, 2) is True
+        reader = DisplayReader(name, box=(4, 4))
+        reader.set_wanted(True)
+
+        image = reader.poll()
+        assert image is not None, "the first publication must be copied and handed over"
+        assert reader.seq == 1, "the accepted picture is publication 1"
+        assert reader.latest_seq == 1
+
+        # The writer publishes again; nobody polls. Only the LIVE counter may move: the identity of the picture
+        # the reader still holds is publication 1, which is what the pane's shown() must keep naming.
+        assert channel.publish(_frame(9, 2, 2), 2, 2) is True
+        assert reader.latest_seq == 2
+        assert reader.seq == 1, "a publication nobody polled cannot rename the accepted picture"
+        assert reader.poll() is not None, "the next tick takes the newer publication"
+        assert reader.seq == 2
+        assert reader.latest_seq == 2
+    finally:
+        if reader is not None:
+            reader.release()
+        channel.close()

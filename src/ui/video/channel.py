@@ -268,6 +268,10 @@ class DisplayReader(QObject):
       header; this offset is the writer's own contract, pinned by `test_display_channel.py`.)
     * **One `seq` per tick.** A frame that arrived while the previous one was being copied is not chased in a loop:
       the next tick shows the newest one, which is the point of the two slots.
+
+    Two counters, two questions: :attr:`seq` is the picture this reader last handed over (pinned in `poll` after the
+    copy); :attr:`latest_seq` is the live header counter, which can name a publication nobody has polled yet. They
+    are not interchangeable: pane identity reads `seq`, "what did the writer announce" reads `latest_seq`.
     """
 
     #: One composited frame, already a Qt image owned by the GUI (the shared buffer is copied, not aliased).
@@ -391,7 +395,14 @@ class DisplayReader(QObject):
         return int(self._slot_size)
 
     @property
-    def seq(self) -> int:
+    def latest_seq(self) -> int:
+        """The header's live counter: the newest publication the writer has announced (0 when detached).
+
+        This is deliberately a DIFFERENT fact from :attr:`seq`. The writer bumps the header before the payload is
+        complete, and another publication can land after `poll` copied the picture it handed over; in that window
+        this number names a picture the pane does not have. Callers that mean "the newest thing in the block" use
+        `latest_seq`; callers that mean "the picture on screen" use `seq`, which `poll` pins after the copy.
+        """
         if not self.attached:
             return 0
         return int(DISPLAY_HEADER.unpack_from(self._shm.buf, 0)[0])
