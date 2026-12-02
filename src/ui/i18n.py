@@ -251,6 +251,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Select Input File": "Выбрать входной файл",
         "Select Output Folder": "Выбрать папку вывода",
         "Open Output Folder": "Открыть папку вывода",
+        "Open the folder": "Открыть папку",
+        "Queue menu": "Меню очереди",
         "Batch Select": "Пакетный выбор",
         "Import Custom Upscale Model": "Импорт модели увеличения",
         "Select Model (NCNN/.bin+.param)": "Выбрать модель (NCNN/.bin+.param)",
