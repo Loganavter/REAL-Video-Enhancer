@@ -466,3 +466,26 @@ def test_the_tick_hands_the_plan_to_the_pane(language, qapp):
     tab.page_handles.general.upscaleCheckBox.checked = False
     tab.updateProcessTab()
     assert calls and calls[-1].stages[-1].enabled is False
+
+
+def test_a_custom_upscale_model_states_no_native_factor():
+    """A user-imported model is tabled with a hard-coded scale of 4, which is a placeholder - not a fact.
+
+    Measured live 2026-12-02: `2x-Futsuu-Anime(1).pth` (a custom 2x file) read "4x native" in the hover while the
+    renderer reads the true factor from the file and refuses a disagreement. A hover must not repeat a placeholder.
+    """
+    from src.ui.ProcessTab import ProcessTab
+
+    tab = object.__new__(ProcessTab)
+    assert tab._model_native_scale("tensorrt", "2x-Futsuu-Anime(1).pth") is None, "a custom entry claims no factor"
+    assert tab._model_native_scale("tensorrt", "") is None
+    # An unknown backend answers None WITHOUT reaching `getModels`: that function's fallthrough opens a MODAL
+    # `RegularQTPopup`, which on a hover path blocks the UI thread forever (a hung test run, 2026-12-02).
+    assert tab._model_native_scale("nonsense-backend", "x.pth") is None, "an unknown backend must not pop a dialog"
+    # A table entry that DOES declare a factor still answers it.
+    from src.ModelHandler import getModels
+
+    _interp, upscale_models, *_ = getModels("tensorrt")
+    declared = next((name for name, entry in upscale_models.items() if entry[3] != "custom"), None)
+    assert declared is not None
+    assert tab._model_native_scale("tensorrt", declared) == int(upscale_models[declared][2])

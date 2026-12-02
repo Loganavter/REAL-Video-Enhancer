@@ -783,6 +783,11 @@ class ProcessTab:
         """
         if not model:
             return None
+        # Never hand `getModels` a token it does not know: its fallthrough raises a MODAL dialog
+        # (`RegularQTPopup`, ModelHandler.py:712), and a hover/facts path that opens a dialog blocks the UI thread
+        # forever - measured 2026-12-02 as a hung pytest run whose faulthandler stack led exactly there.
+        if backend.split(" ")[0].strip().lower() not in ("ncnn", "pytorch", "tensorrt", "directml"):
+            return None
         try:
             from ..ModelHandler import getModels
 
@@ -791,6 +796,13 @@ class ProcessTab:
         except Exception:                     # an unknown backend must not fail a ribbon repaint
             return None
         if not entry or len(entry) < 3:
+            return None
+        if len(entry) > 3 and entry[3] == "custom":
+            # A user-imported model is entered into the table with a hard-coded scale of 4
+            # (`ModelHandler.customPytorchUpscaleModels[...] = (file, file, 4, "custom")`), so that number is a
+            # placeholder, not a fact: the live engine reads the real factor from the file and refuses a disagreement
+            # (UpscaleTorch._assert_model_geometry). Measured 2026-12-02: a 2x custom model read "4x native" in the
+            # hover while the renderer would have run it at 2 - so a custom model states no native factor at all.
             return None
         try:
             return int(entry[2])
