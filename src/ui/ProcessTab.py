@@ -4550,10 +4550,15 @@ class ProcessTab:
             # there on purpose. The instrument tells the two apart (`transport.on_original_frame`: only a frame at or
             # after the asked moment closes the ask), so the owner's `6.048s for an ask of 6.548s` line was the walk's
             # start being read as a miss, not a decoder that answered half a second late (owner, 2026-12-02).
+            # A POINT ask (the LMB flash) names ONE frame: the target's own timestamp. Handing it the compare's LEAD
+            # was the walk starting at `target - lead` (the owner's `6.006s for an ask of 6.467s`, 11 frames early),
+            # so the pane's moment gate refused the only arrival and the flash stayed empty (2026-12-03). The lead is
+            # the CONTINUOUS fill's instrument (a span ask keeps the next pair's source decoded); it is not a bound on
+            # what a single asked frame means.
             decoder.request_frame(max(0.0, float(seconds)), exact=exact,
                                   seek=False,
                                   span=bool(span),
-                                  tail_s=self._compare_lead())
+                                  tail_s=(self._compare_lead() if span else 0.0))
         except Exception as exc:
             log(f"original frame failed: {exc}")
 
