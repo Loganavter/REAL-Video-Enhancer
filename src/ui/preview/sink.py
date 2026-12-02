@@ -96,6 +96,8 @@ class PreviewSink(QObject):
         self._poster_at = 0.0
         self._poster_frame: QImage | None = None
         self._poster_pending = False
+        #: An explicit `clear()` wins over a decode already in flight: a late poster must not paint the empty field.
+        self._cleared = False
         self._poster_signals = _PosterSignals()
         self._poster_signals.ready.connect(self._on_poster)
 
@@ -126,6 +128,7 @@ class PreviewSink(QObject):
         if not self.accepts(source):
             self._dropped[source] = self._dropped.get(source, 0) + 1
             return False
+        self._cleared = False           # a real picture supersedes an earlier explicit clear
         (commit or (lambda: self._commit(moment, None, generation)))()
         self._current_source = source
         self._generation = int(generation)
@@ -144,6 +147,7 @@ class PreviewSink(QObject):
         self._poster_frame = None
         self._poster_path = None
         self._poster_pending = False
+        self._cleared = True            # a late decode must not paint what was explicitly emptied
 
     def hold(self) -> None:
         """Keep the last picture. Present for symmetry: the pane already refuses-to-clear on a bad picture."""
@@ -161,6 +165,7 @@ class PreviewSink(QObject):
             return
         if self._current_source is not None:
             return                      # the real source already painted: no fallback needed
+        self._cleared = False           # the page asks for the fallback again: an explicit clear is over
         self._generation = int(generation)
         now = time.monotonic()
         if path != self._poster_path:
@@ -179,6 +184,8 @@ class PreviewSink(QObject):
     def _on_poster(self, frame) -> None:
         """The worker's answer lands on the GUI thread (the signal is queued)."""
         self._poster_pending = False
+        if self._cleared:
+            return                      # the pane was explicitly emptied while the decode ran
         if not isinstance(frame, QImage) or frame.isNull():
             self._poster_frame = None
             return
@@ -187,7 +194,7 @@ class PreviewSink(QObject):
 
     def _show_poster(self, generation: int) -> None:
         frame = self._poster_frame
-        if frame is None or self._current_source is not None or self._poster_commit is None:
+        if self._cleared or frame is None or self._current_source is not None or self._poster_commit is None:
             return
         self._poster_commit(frame, int(generation))
         self._current_source = POSTER
