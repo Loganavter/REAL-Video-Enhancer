@@ -23,6 +23,7 @@ from __future__ import annotations
 import time
 
 from ...video import telemetry
+from ..inputs import inputs_of
 from ..owner import owner_of
 from ..state import PreviewBackendKind
 
@@ -123,7 +124,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
     if total > 0:
         produced = max(0.0, min(1.0, float(getattr(tab, "currentFrame", 0) or 0) / total))
     target_s = None
-    owner = owner_of(tab)
+    owner = owner_of(inputs_of(tab))
     duration_s = float(tab._clip_duration(owner) or 0.0)
     if duration_s > 0.0:
         target_s = fraction * duration_s

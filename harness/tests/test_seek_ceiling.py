@@ -147,9 +147,10 @@ def _tab(*, pane: _Pane, preview: bool) -> ProcessTab:
 
 def _reach(tab: ProcessTab, duration: float = CLIP_SECONDS) -> float:
     """The one authority's answer for the tab's current owner, in seconds."""
+    from src.ui.preview.inputs import inputs_of
     from src.ui.preview.owner import owner_of
 
-    return tab._preview_seek_ceiling(owner_of(tab), duration)
+    return tab._preview_seek_ceiling(owner_of(inputs_of(tab)), duration)
 
 
 def test_the_deleted_push_has_no_receiver_left():
@@ -169,6 +170,7 @@ def test_a_usable_block_lifts_the_ceiling_for_both_job_kinds(monkeypatch):
     for one frame), but the block answers a press past the produced band with that requested frame, so the reach is the
     whole clip (see `test_preview_frame_on_demand.py`).
     """
+    from src.ui.preview.inputs import inputs_of
     from src.ui.preview.owner import owner_of
 
     module = sys.modules[ProcessTab.__module__]
@@ -177,8 +179,8 @@ def test_a_usable_block_lifts_the_ceiling_for_both_job_kinds(monkeypatch):
     export_pane = _Pane()
     export_tab = _tab(pane=export_pane, preview=False)
     export_tab._prepare_display_state()
-    assert owner_of(export_tab).may_paint is True, "the export's feed owns its pane"
-    assert owner_of(export_tab).may_seek_any is True, (
+    assert owner_of(inputs_of(export_tab)).may_paint is True, "the export's feed owns its pane"
+    assert owner_of(inputs_of(export_tab)).may_seek_any is True, (
         "the fact the published reach reads: the feed renders any frame on demand")
     assert _reach(export_tab) == pytest.approx(CLIP_SECONDS), (
         "an export whose block is usable seeks the whole timeline: the feed renders any frame on demand")
@@ -187,8 +189,8 @@ def test_a_usable_block_lifts_the_ceiling_for_both_job_kinds(monkeypatch):
     preview_tab = _tab(pane=preview_pane, preview=True)
     preview_tab._prepare_display_state()
     assert preview_tab._display is not None, "the block is allocated for a preview too (the command carries it)"
-    assert owner_of(preview_tab).may_paint is False, "the tail is still the preview's painter"
-    assert owner_of(preview_tab).may_seek_any is True, "the block answers one frame on demand"
+    assert owner_of(inputs_of(preview_tab)).may_paint is False, "the tail is still the preview's painter"
+    assert owner_of(inputs_of(preview_tab)).may_seek_any is True, "the block answers one frame on demand"
     assert _reach(preview_tab) == pytest.approx(CLIP_SECONDS), (
         "a press past the produced band is answered by the block with that one frame, so the strip may ask")
 
@@ -196,6 +198,7 @@ def test_a_usable_block_lifts_the_ceiling_for_both_job_kinds(monkeypatch):
 def test_a_preview_without_a_usable_block_keeps_the_produced_edge(monkeypatch):
     """The other side: no block means the tail is all there is, and the produced edge stays the honest reach (in
     seconds - `PreviewState.seekable_ceiling()` is where a `None` reading falls back to exactly this number)."""
+    from src.ui.preview.inputs import inputs_of
     from src.ui.preview.owner import owner_of
 
     module = sys.modules[ProcessTab.__module__]
@@ -213,11 +216,12 @@ def test_a_preview_without_a_usable_block_keeps_the_produced_edge(monkeypatch):
     assert tab._display is None
     assert _reach(tab) == pytest.approx(PRODUCED_SECONDS), (
         "12 % of a 5 s clip produced: 0.6 s is the furthest a press may reach")
-    assert owner_of(tab).may_seek_any is False, "nothing can serve a press past the produced edge"
+    assert owner_of(inputs_of(tab)).may_seek_any is False, "nothing can serve a press past the produced edge"
 
 
 def test_closing_the_block_restores_the_produced_edge(monkeypatch):
     """(c) The feed's reach must not outlive the feed: the closing pass puts the produced edge back."""
+    from src.ui.preview.inputs import inputs_of
     from src.ui.preview.owner import owner_of
 
     module = sys.modules[ProcessTab.__module__]
@@ -233,11 +237,12 @@ def test_closing_the_block_restores_the_produced_edge(monkeypatch):
     assert reader.released is True
     assert tab._display is None
     assert _reach(tab) == pytest.approx(PRODUCED_SECONDS), "the reach went back with the block"
-    assert owner_of(tab).may_seek_any is False, "the reach went with the block"
+    assert owner_of(inputs_of(tab)).may_seek_any is False, "the reach went with the block"
 
 
 def test_an_export_without_a_usable_block_keeps_the_tail_as_its_reach(monkeypatch):
     """The fallback export (no block) is painted by a tail, so it must keep the produced edge - not inherit a ceiling."""
+    from src.ui.preview.inputs import inputs_of
     from src.ui.preview.owner import owner_of
 
     module = sys.modules[ProcessTab.__module__]
@@ -254,7 +259,7 @@ def test_an_export_without_a_usable_block_keeps_the_tail_as_its_reach(monkeypatc
 
     assert tab._display is None
     assert _reach(tab) == pytest.approx(PRODUCED_SECONDS), "no block, no whole-clip reach: the produced edge stands"
-    assert owner_of(tab).may_seek_any is False, "nothing can serve a press past the produced edge"
+    assert owner_of(inputs_of(tab)).may_seek_any is False, "nothing can serve a press past the produced edge"
 
 
 def test_a_queue_item_reaches_its_whole_file():

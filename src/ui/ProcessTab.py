@@ -49,6 +49,7 @@ from .video.channel import (
     format_eta,
 )
 from .video.feed import PreviewFeed
+from .preview.inputs import inputs_of
 from .preview.owner import owner_of
 from .preview.session import SEEK_WATCH_TIMEOUT_S as SESSION_SEEK_WATCH_TIMEOUT_S
 from .preview.source_register import ResultPicture, SourceRegister
@@ -478,6 +479,15 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
                color_space=color_space, color_range=color_range, gui_ms=gui_ms)
 
 
+def _owner_of(tab):
+    """The one snapshot -> decision path, callable on a real page OR a harness double bound to these methods.
+
+    Frame handlers are called unbound with a duck-typed tab in the harness, so the shared path lives here rather than
+    only on the class; `ProcessTab._owner` is the page-side name for the same read.
+    """
+    return owner_of(inputs_of(tab))
+
+
 class ProcessTab:
     def __init__(self, parent, settings: Settings):
         self.parent = parent
@@ -844,6 +854,15 @@ class ProcessTab:
             self._sink = sink
         return sink
 
+    def _owner(self):
+        """The page-side name for the ONE owner read: a typed snapshot, then the pure policy.
+
+        Every call site uses `_owner_of` (this body): no second `getattr` on the live page, no two reads in one frame
+        disagreeing - including frame handlers the harness calls unbound on a duck-typed tab. The snapshot is NOT
+        cached: a one-frame loan lives for one paint, and a stale owner would refuse it (see `_push_preview_state`).
+        """
+        return _owner_of(self)
+
     def _active_picture_source(self):
         """The owner table's decision as the sink's source name (`None` = nobody may present now).
 
@@ -851,7 +870,7 @@ class ProcessTab:
         answer, where the tail owns the pane but the block may paint exactly the frame the press asked for. Without
         that frame the tail's own offers are `tail`/`file`; the queue item's decoder is `queue`.
         """
-        owner = owner_of(self)
+        owner = _owner_of(self)
         process = getattr(self, "renderProcess", None)
         rendering = process is not None and process.poll() is None
         chosen = None
@@ -2002,7 +2021,7 @@ class ProcessTab:
         display = self._display_chain()
         if display is None or not display.attached:
             return
-        display.set_wanted(owner_of(self).may_want and self._display_pane_shown())
+        display.set_wanted(_owner_of(self).may_want and self._display_pane_shown())
 
     #: The phases whose word the pane takes from the render-status block. Idle/Done are the pane's own
     #: transitions (the job's completion path sets them); taking them from the slot would announce "Idle"
@@ -2230,7 +2249,7 @@ class ProcessTab:
         display = self._display_chain()
         if display is None or not display.attached:
             return
-        wanted = owner_of(self).may_want and self._display_pane_shown()
+        wanted = _owner_of(self).may_want and self._display_pane_shown()
         if not wanted:
             # A held start whose FIRST write never went out (the reader was not attached yet right after `Popen`)
             # has `pending` False, so the owner answers `may_want` False - but the loan is exactly the request that
@@ -2270,7 +2289,7 @@ class ProcessTab:
         if sink is not None:
             if not sink.accepts(FEED):
                 return
-        elif not owner_of(self).may_paint:
+        elif not _owner_of(self).may_paint:
             return
         holding = bool(getattr(self, "_preview_paused", True))
         pending = bool(getattr(self, "_display_seek_pending", False))
@@ -2472,7 +2491,7 @@ class ProcessTab:
 
         from .preview.facts import clip_duration
 
-        owner = owner_of(self) if owner is None else owner
+        owner = _owner_of(self) if owner is None else owner
         if owner.kind is PreviewBackendKind.QUEUE_FILE:
             # The queue item's own length IS the axis - including 0.0 while its field is empty. Falling back to the
             # render's clip here is the defect this kind removes: the bar drew the render's duration over the queue
@@ -2604,7 +2623,7 @@ class ProcessTab:
                 command,
                 **kwargs,
             )
-            owner = owner_of(self)
+            owner = _owner_of(self)
             # A job STARTS HELD once its process exists: the pane is a still picture at 0 s and nothing plays by
             # itself (owner, 2026-12-02: "не включать автоматическое воспроизведение. Просто сик на 0 секунде"). An
             # EXPORT's pane used to turn the transport to "playing" here, so it followed the display feed at the
@@ -2925,7 +2944,7 @@ class ProcessTab:
         """
         if not getattr(self, "_preview_paused", False):
             return
-        owner = owner_of(self)
+        owner = _owner_of(self)
         if owner.kind is PreviewBackendKind.QUEUE_FILE:
             return
         if getattr(self, "_live_tail", None) is None and owner.kind is not PreviewBackendKind.DISPLAY_FEED:
@@ -3271,7 +3290,7 @@ class ProcessTab:
         pane = getattr(pane, "previewLabel", None)
         if pane is None:
             return
-        owner = owner_of(self)
+        owner = _owner_of(self)
         kind = owner.kind
         duration = float(self._clip_duration(owner) or 0.0)
         produced_fraction = self._live_produced_fraction()
@@ -4151,9 +4170,7 @@ class ProcessTab:
         widget is asked to paint, no ticket is moved, no state is pushed. The numbers are the state's - the same object
         the bars are painted from - so the dump cannot disagree with what the user sees.
         """
-        from .preview.owner import owner_of
-
-        owner = owner_of(self)
+        owner = _owner_of(self)
         controller = getattr(self, "_preview_controller", None)
         getter = getattr(controller, "state", None)
         state = getter() if callable(getter) else None
@@ -4750,7 +4767,7 @@ class ProcessTab:
         """
         from PySide6.QtGui import QImage
 
-        owner = owner_of(self)
+        owner = _owner_of(self)
         # The producer NAMES itself (2026-12-03 review): deriving the name from `_live_tail` at DELIVERY made a queued
         # tail frame look like a finished file once the tail stopped, so the hand-over could admit the previous
         # painter's picture. The signal connection supplies the name; the fallback is only for harness doubles.

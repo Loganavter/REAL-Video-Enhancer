@@ -260,9 +260,10 @@ def test_a_preview_press_past_the_produced_band_asks_for_exactly_one_frame():
     tab._live_tail = tail
     tab._wire_preview_strip()
 
+    from src.ui.preview.inputs import inputs_of
     from src.ui.preview.owner import owner_of
 
-    assert tab._preview_seek_ceiling(owner_of(tab), CLIP_SECONDS) == pytest.approx(CLIP_SECONDS), (
+    assert tab._preview_seek_ceiling(owner_of(inputs_of(tab)), CLIP_SECONDS) == pytest.approx(CLIP_SECONDS), (
         "a preview whose block is usable may seek the whole timeline: the renderer can render that frame")
 
     tab._on_preview_seek(0.30)
@@ -283,6 +284,7 @@ def test_a_real_press_on_a_preview_strip_writes_one_request_into_the_real_block(
     start this test, is deleted (audit 2026-11-27 §6.6). What is pinned here is everything after the gesture: the
     route writes exactly one request, with one generation bump, into a real `DisplayReader` block.
     """
+    from src.ui.preview.inputs import inputs_of
     from src.ui.preview.owner import owner_of
 
     surface = VideoPreviewSurface()
@@ -296,9 +298,9 @@ def test_a_real_press_on_a_preview_strip_writes_one_request_into_the_real_block(
         tab = _tab(pane=surface, preview=True, paused=True, reader=reader)
         tab._live_tail = tail
         tab._wire_preview_strip()
-        assert tab._preview_seek_ceiling(owner_of(tab), CLIP_SECONDS) == pytest.approx(CLIP_SECONDS), (
+        assert tab._preview_seek_ceiling(owner_of(inputs_of(tab)), CLIP_SECONDS) == pytest.approx(CLIP_SECONDS), (
             "the pane's reach is the BAR's fact now (`PreviewState.seek_ceiling`); this route reads the owner")
-        assert owner_of(tab).may_seek_any is True, (
+        assert owner_of(inputs_of(tab)).may_seek_any is True, (
             "the same owner fact feeds the published reach: a usable block can render any frame")
 
         tab._on_preview_seek(0.30)

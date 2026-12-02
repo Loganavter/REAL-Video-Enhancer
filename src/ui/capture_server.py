@@ -741,9 +741,10 @@ def _preview_owner_answer(window):
     if tab is None:
         return None
     try:
+        from src.ui.preview.inputs import inputs_of
         from src.ui.preview.owner import owner_of
 
-        owner = owner_of(tab)
+        owner = owner_of(inputs_of(tab))
     except Exception:
         return None
     return {

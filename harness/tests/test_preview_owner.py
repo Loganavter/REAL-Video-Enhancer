@@ -5,11 +5,13 @@ Why this file exists. "Who paints this pane" used to be eight predicates on `Pro
 `_display_can_seek_any_frame` and the two frame gates). Each answered a slice of the same question from the same
 handful of raw facts, and the painter races the audit records (two painters `3791f9e8`, the thumbnail `48455ff9`,
 the queue hand-back `f17cbfff`, the one-frame loan `b3e4b7b1`) are places where two of them disagreed for a frame.
-`preview.owner.owner_of(page)` is now the one answer, and this file is its table:
+`preview.inputs.inputs_of(page)` takes the one typed snapshot and `preview.owner.owner_of(inputs)` is the one answer,
+and this file is its table:
 
-* **the table** - a page shape in, an `Owner` out (`kind` / `may_paint` / `may_want` / `may_seek_any`), no Qt and no
-  window: the six shapes the deleted gates could tell apart, including the two races (a playing tail under an
-  attached export block; the queue item owning the pane) and the loan (a held preview asking for one frame);
+* **the table** - a `PreviewInputs` shape in, an `Owner` out (`kind` / `may_paint` / `may_want` / `may_seek_any`),
+  no Qt and no window: the ten shapes the deleted gates could tell apart, including the two races (a playing tail
+  under an attached export block; the queue item owning the pane) and the loan (a held preview asking for one frame);
+  each row names EVERY snapshot field, so a new input breaks this table at import time;
 * **purity** - the decision reads attributes and calls nothing: a pane whose every method raises still decides, and
   the one widget fact it may not carry (visibility) is ANDed on by the page;
 * **one owner per snapshot** - `_push_preview_state` builds exactly ONE `Owner` and reads `kind`, the band and the
@@ -32,6 +34,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.ui.preview.inputs import PreviewInputs, inputs_of
 from src.ui.preview.owner import Owner, owner_of
 from src.ui.preview.session import Painted
 from src.ui.preview.state import PreviewBackendKind, PreviewState
@@ -96,89 +99,202 @@ def _page(**fields) -> SimpleNamespace:
     return SimpleNamespace(**values)
 
 
+#: The snapshot has NO defaults: the helper names every field, and a row overrides just what its shape needs.
+#: The object fields carry `Owner.clock` / `Owner.surface`; the eleven booleans are the whole policy.
+_SNAP_DEFAULTS = dict(
+    queue_owns=False,
+    queue_has_item=False,
+    queue_is_live_job=False,
+    queue_has_decoder=False,
+    has_tail=False,
+    has_finished_decoder=False,
+    display_attached=False,
+    is_preview=False,
+    rendering=False,
+    paused=True,
+    seek_pending=False,
+    queue_decoder=None,
+    tail=None,
+    finished_decoder=None,
+    display=None,
+    feed=None,
+    surface=None,
+)
+
+
+class _TableShape(PreviewInputs):
+    """A table row is a snapshot; it also answers `.items()` as the raw page shape.
+
+    `test_preview_contracts.py` imports this TABLE (another lane's file, out of this phase's scope) and still pins
+    the sink policy by copying raw page fields onto a tab. Until that file is migrated to the snapshot, a row serves
+    both readers: policy tests take the frozen inputs, the older contract test takes an equivalent page shape. No
+    production code knows about this bridge.
+    """
+
+    def items(self):
+        return (
+            ("_queue_pane_owns", self.queue_owns),
+            ("_queue_pane_path", ""),
+            ("_queue_pane_decoder", self.queue_decoder),
+            ("_queue_pane_input", ""),
+            ("currentRenderOptions", SimpleNamespace(inputFile="")),
+            ("isPreview", self.is_preview),
+            ("_preview_paused", self.paused),
+            ("_display_seek_pending", self.seek_pending),
+            ("renderProcess", _Process(alive=self.rendering) if self.rendering else None),
+            ("_live_tail", self.tail),
+            ("_preview_decoder", self.finished_decoder),
+            ("_display", _Reader(attached=self.display_attached) if self.display_attached else None),
+            ("_feed", self.feed),
+        )
+
+
+def _snap(**fields) -> PreviewInputs:
+    """One fully-named `PreviewInputs`; a new field breaks every row here at import time."""
+    values = dict(_SNAP_DEFAULTS)
+    values.update(fields)
+    return _TableShape(**values)
+
+
+def _decide(page) -> Owner:
+    """A page double through the ONE adapter, then the pure policy - the path the app takes."""
+    return owner_of(inputs_of(page))
+
+
 def _owner(**fields) -> Owner:
-    return owner_of(_page(**fields))
+    """Build a page double from raw fields, then take the same one decision."""
+    return _decide(_page(**fields))
 
 
-# (shape name, page fields, kind, may_paint, may_want, may_seek_any)
+# (shape name, PreviewInputs, kind, may_paint, may_want, may_seek_any)
 TABLE = (
     (
         "the queue tab owns the pane (f17cbfff): its own finished file and clock, the feed stages nothing",
-        dict(_queue_pane_owns=True, _queue_pane_decoder=object(), _live_tail=object(), _display=_Reader(),
-             isPreview=True, _preview_paused=False, renderProcess=_Process(alive=True)),
+        _snap(queue_owns=True, queue_has_item=True, queue_has_decoder=True, queue_decoder=object(),
+              has_tail=True, tail=object(), display_attached=True, display=_Reader(),
+              is_preview=True, paused=False, rendering=True),
         PreviewBackendKind.QUEUE_FILE,
         False, False, True,
     ),
     (
         "a live tail over a growing file (a preview, held): the tail is the picture and nothing may want",
-        dict(_live_tail=object(), _display=_Reader(), isPreview=True, _preview_paused=True,
-             renderProcess=_Process(alive=True)),
+        _snap(has_tail=True, tail=object(), display_attached=True, display=_Reader(),
+              is_preview=True, paused=True, rendering=True),
         PreviewBackendKind.LIVE_TAIL,
         False, False, True,
     ),
     (
         "a finished preview file: its own decoder answers the transport AND can seek the whole file",
-        dict(_preview_decoder=object(), isPreview=True, _preview_paused=False,
-             renderProcess=_Process(alive=False)),
+        _snap(has_finished_decoder=True, finished_decoder=object(),
+              is_preview=True, paused=False, rendering=False),
         PreviewBackendKind.FINISHED_FILE,
         False, False, True,
     ),
     (
         "an export the display block feeds (3791f9e8's other half): the feed paints and may want",
-        dict(_display=_Reader(), isPreview=False, _preview_paused=False, renderProcess=_Process(alive=True)),
+        _snap(display_attached=True, display=_Reader(),
+              is_preview=False, paused=False, rendering=True),
         PreviewBackendKind.DISPLAY_FEED,
         True, True, True,
     ),
     (
         "an export with a block AND a playing tail (the two-painter race): the tail is the timeline, the feed stands",
-        dict(_display=_Reader(), _live_tail=object(), isPreview=False, _preview_paused=False,
-             renderProcess=_Process(alive=True)),
+        _snap(display_attached=True, display=_Reader(), has_tail=True, tail=object(),
+              is_preview=False, paused=False, rendering=True),
         PreviewBackendKind.LIVE_TAIL,
         False, False, True,
     ),
     (
         "a preview whose block is attached, held and not asking: the tail owns the pane, the block only extends reach",
-        dict(_display=_Reader(), isPreview=True, _preview_paused=True, renderProcess=_Process(alive=True)),
+        _snap(display_attached=True, display=_Reader(),
+              is_preview=True, paused=True, rendering=True),
         PreviewBackendKind.NONE,
         False, False, True,
     ),
     (
         "the one-frame loan (b3e4b7b1): the same held preview asked for exactly one frame",
-        dict(_display=_Reader(), isPreview=True, _preview_paused=True, _display_seek_pending=True,
-             renderProcess=_Process(alive=True)),
+        _snap(display_attached=True, display=_Reader(),
+              is_preview=True, paused=True, seek_pending=True, rendering=True),
         PreviewBackendKind.NONE,
         True, True, True,
     ),
     (
         "a held export with a block: the feed paints, but a held picture costs the renderer nothing",
-        dict(_display=_Reader(), isPreview=False, _preview_paused=True, renderProcess=_Process(alive=True)),
+        _snap(display_attached=True, display=_Reader(),
+              is_preview=False, paused=True, rendering=True),
         PreviewBackendKind.DISPLAY_FEED,
         True, False, True,
     ),
     (
         "nothing at all: no block, no owner, no render",
-        dict(),
+        _snap(),
         PreviewBackendKind.NONE,
         False, False, False,
     ),
     (
         "an export whose block never attached: the tail fallback is its only painter, and nothing may be staged",
-        dict(_display=_Reader(attached=False), isPreview=False, _preview_paused=False,
-             renderProcess=_Process(alive=True)),
+        _snap(display_attached=False, display=_Reader(attached=False),
+              is_preview=False, paused=False, rendering=True),
         PreviewBackendKind.NONE,
         False, False, False,
     ),
 )
 
 
-@pytest.mark.parametrize("shape,fields,kind,may_paint,may_want,may_seek_any", TABLE,
+@pytest.mark.parametrize("shape,inputs,kind,may_paint,may_want,may_seek_any", TABLE,
                          ids=[row[0] for row in TABLE])
-def test_the_table_of_page_shapes(shape, fields, kind, may_paint, may_want, may_seek_any):
-    owner = _owner(**fields)
+def test_the_table_of_page_shapes(shape, inputs, kind, may_paint, may_want, may_seek_any):
+    owner = owner_of(inputs)
     assert owner.kind is kind, shape
     assert owner.may_paint is may_paint, shape
     assert owner.may_want is may_want, shape
     assert owner.may_seek_any is may_seek_any, shape
+
+
+def test_inputs_of_maps_the_page_double_to_the_snapshot():
+    """The ONE adapter: every raw field lands in the snapshot, including the `realpath` job identity.
+
+    The item shown is spelled `/x/./a.mkv` and the render's input `/x/a.mkv`: the same file, so `queue_is_live_job`
+    is True even though the strings differ (the owner's "нет сравнения" case from 2026-12-02).
+    """
+    tail, decoder, queue_decoder, feed, pane = (object() for _ in range(5))
+    display = _Reader()
+    page = _page(
+        _queue_pane_owns=True,
+        _queue_pane_path="/x/a.mkv",
+        _queue_pane_input="/x/./a.mkv",
+        currentRenderOptions=SimpleNamespace(inputFile="/x/a.mkv"),
+        _queue_pane_decoder=queue_decoder,
+        _live_tail=tail,
+        _preview_decoder=decoder,
+        _display=display,
+        _feed=feed,
+        isPreview=True,
+        _preview_paused=False,
+        _display_seek_pending=True,
+        renderProcess=_Process(alive=True),
+        page_handles=SimpleNamespace(proc=SimpleNamespace(previewLabel=pane)),
+    )
+
+    assert inputs_of(page) == PreviewInputs(
+        queue_owns=True,
+        queue_has_item=True,
+        queue_is_live_job=True,
+        queue_has_decoder=True,
+        has_tail=True,
+        has_finished_decoder=True,
+        display_attached=True,
+        is_preview=True,
+        rendering=True,
+        paused=False,
+        seek_pending=True,
+        queue_decoder=queue_decoder,
+        tail=tail,
+        finished_decoder=decoder,
+        display=display,
+        feed=feed,
+        surface=pane,
+    )
 
 
 def test_the_surface_is_the_pane_exactly_when_the_feed_paints_it():
@@ -186,10 +302,10 @@ def test_the_surface_is_the_pane_exactly_when_the_feed_paints_it():
     pane = object()
     page = _page(_display=_Reader(), _preview_paused=False, renderProcess=_Process(alive=True),
                  page_handles=SimpleNamespace(proc=SimpleNamespace(previewLabel=pane)))
-    assert owner_of(page).surface is pane
+    assert _decide(page).surface is pane
     page.isPreview = True          # a preview's tail paints: the feed may not hand it a picture
     page._live_tail = object()
-    assert owner_of(page).surface is None
+    assert _decide(page).surface is None
 
 
 def test_the_queue_items_decoder_is_its_clock_and_its_pane_is_the_surface():
@@ -197,14 +313,14 @@ def test_the_queue_items_decoder_is_its_clock_and_its_pane_is_the_surface():
     pane, decoder = object(), object()
     page = _page(_queue_pane_owns=True, _queue_pane_decoder=decoder,
                  page_handles=SimpleNamespace(proc=SimpleNamespace(previewLabel=pane)))
-    owner = owner_of(page)
+    owner = _decide(page)
     assert owner.kind is PreviewBackendKind.QUEUE_FILE
     assert owner.clock is decoder, "the object that answers the queue item's transport is its own decoder"
     assert owner.surface is pane, "the queue item paints the pane through that decoder"
     assert owner.may_paint is False, "`may_paint` is the display feed's permission, and the feed paints nothing here"
     assert owner.may_want is False, "the renderer stages nothing for a queue item"
     assert owner.may_seek_any is True, "every frame of a finished item is reachable, even without the block"
-    assert owner_of(_page(_queue_pane_owns=True)).clock is None, "an empty field has no clock but still owns the pane"
+    assert _decide(_page(_queue_pane_owns=True)).clock is None, "an empty field has no clock but still owns the pane"
 
 
 def test_an_empty_queue_field_with_a_live_render_is_the_feed_and_paints():
@@ -216,13 +332,13 @@ def test_an_empty_queue_field_with_a_live_render_is_the_feed_and_paints():
     """
     reader = _Reader()
     page = _page(_queue_pane_owns=True, _display=reader, renderProcess=_Process(alive=True), isPreview=False)
-    owner = owner_of(page)
+    owner = _decide(page)
     assert owner.kind is PreviewBackendKind.DISPLAY_FEED, (
         f"an empty queue field swallowed the live render (kind={owner.kind})")
     assert owner.may_paint is True, "the render's feed must be allowed to paint the empty field"
     assert owner.clock is reader
 
-    idle = owner_of(_page(_queue_pane_owns=True, _display=reader, renderProcess=None, isPreview=False))
+    idle = _decide(_page(_queue_pane_owns=True, _display=reader, renderProcess=None, isPreview=False))
     assert idle.kind is PreviewBackendKind.QUEUE_FILE, "an idle empty field still owns the pane"
     assert idle.may_paint is False
 
@@ -243,12 +359,12 @@ def test_the_queue_tab_showing_the_live_job_is_the_feed_and_can_compare():
         renderProcess=_Process(alive=True),
         isPreview=False,
     )
-    owner = owner_of(live)
+    owner = _decide(live)
     assert owner.kind is PreviewBackendKind.DISPLAY_FEED, (
         f"the live job on the queue tab was handed to the input (kind={owner.kind})")
     assert owner.may_paint is True
 
-    other = owner_of(_page(
+    other = _decide(_page(
         _queue_pane_owns=True,
         _queue_pane_decoder=object(),
         _queue_pane_path="/out/other.mkv",
@@ -265,11 +381,11 @@ def test_the_clock_is_the_object_that_answers_the_transport():
     """`clock` is the transport's own object for the kind it named - not a second adapter built here."""
     tail, decoder, reader = object(), object(), _Reader()
     queue_spool = object()
-    assert owner_of(_page(_live_tail=tail, isPreview=True)).clock is tail
-    assert owner_of(_page(_preview_decoder=decoder, isPreview=True)).clock is decoder
-    assert owner_of(_page(_display=reader, _preview_paused=False)).clock is reader
-    assert owner_of(_page(_queue_pane_owns=True, _queue_pane_decoder=queue_spool)).clock is queue_spool
-    assert owner_of(_page()).clock is None, "nobody answers the transport, so there is no clock"
+    assert _decide(_page(_live_tail=tail, isPreview=True)).clock is tail
+    assert _decide(_page(_preview_decoder=decoder, isPreview=True)).clock is decoder
+    assert _decide(_page(_display=reader, _preview_paused=False)).clock is reader
+    assert _decide(_page(_queue_pane_owns=True, _queue_pane_decoder=queue_spool)).clock is queue_spool
+    assert _decide(_page()).clock is None, "nobody answers the transport, so there is no clock"
 
 
 def test_the_decision_calls_nothing_on_the_pane():
@@ -365,8 +481,9 @@ def test_the_page_builds_exactly_one_owner_per_snapshot(monkeypatch):
     calls: list[object] = []
     real = page_module.owner_of
 
-    def counting(page):
-        owner = real(page)
+    def counting(inputs):
+        # The page now hands the pure policy a typed snapshot, not the live page.
+        owner = real(inputs)
         calls.append(owner)
         return owner
 

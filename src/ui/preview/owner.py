@@ -9,15 +9,16 @@ painter races the audit records (`3791f9e8` two painters on one pane, `48455ff9`
 `f17cbfff` the queue hand-back, `b3e4b7b1` the one-frame loan) are each a place where two of those predicates disagreed
 for a frame. Nine readers of one fact is nine chances to add a tenth; one function is the guard that cannot drift.
 
-`owner_of(page)` is that function: a pure read of the page's raw inputs, in the order a painter is installed.
+`owner_of(inputs)` is that function: a pure read of one frozen `PreviewInputs`, in the order a painter is installed.
 `may_paint` answers "who paints the NEXT frame", `may_want` "may the renderer be asked to stage one", `may_seek_any`
-"is every timeline frame reachable on demand", `kind` "who answers the transport". What the owner deliberately does NOT
-answer is anything that depends on the picture's own identity (the pane's `shown`, a seek generation, a frame index):
-those checks stay in the page, at the frame they are about, because they are about THIS picture and not about the pane.
+"is every timeline frame reachable on demand", `kind` "who answers the transport". What the owner deliberately does
+NOT answer is anything that depends on the picture's own identity (the pane's `shown`, a seek generation, a frame
+index): those checks stay in the page, at the frame they are about, because they are about THIS picture and not about
+the pane.
 
-No Qt here: no widget is called and nothing is imported from PySide6, so the decision is testable as a table of page
-shapes with no window. `page` is duck-typed - any object with the raw attributes works, which is what lets the page's
-harness build one with `object.__new__` and a test build one with `SimpleNamespace`.
+No Qt here: no widget is called and nothing is imported from PySide6, so the decision is testable as a table of
+snapshots with no window. `inputs` is built by `preview.inputs.inputs_of(page)` - the ONE adapter that reads the page,
+once per field - which is what lets a test build a snapshot with a plain constructor and no page at all.
 
 The two readings that need a widget stay out on purpose:
 
@@ -29,9 +30,9 @@ The two readings that need a widget stay out on purpose:
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
+from .inputs import PreviewInputs
 from .state import PreviewBackendKind
 
 __all__ = ["Owner", "owner_of"]
@@ -58,19 +59,22 @@ class Owner:
     may_seek_any: bool
 
 
-def owner_of(page) -> Owner:
-    """The one painter decision: read the page's raw inputs, answer who paints, who may ask, how far a press reaches.
+def owner_of(inputs: PreviewInputs) -> Owner:
+    """The one painter decision: read the frozen inputs, answer who paints, who may ask, how far a press reaches.
 
-    The raw inputs, and nothing else (no widget is called, nothing is written):
+    Every input is a field of `PreviewInputs` - `inputs_of` reads the page once, so two reads in one frame cannot
+    disagree (the old code read `_queue_pane_decoder` twice). Nothing is written and no widget is called:
 
-    * `_queue_pane_owns` - the queue tab is showing one of its own items on the pane;
-    * `_queue_pane_decoder` - the queue item's own player (its transport, and the pane's painter there);
-    * `_live_tail` - the file-following thread of the current job, if one was started;
-    * `_preview_decoder` - the finished preview file's own player;
-    * `_display.attached` - the renderer's frame-on-demand block is usable;
-    * `isPreview` - this job is a preview, not an export;
-    * `renderProcess` - alive (`poll()` is None) while the renderer can answer;
-    * `_preview_paused` / `_display_seek_pending` - the transport is holding, and whether it asked for one frame anyway.
+    * **queue_owns** - the queue tab is showing one of its own items on the pane;
+    * **queue_has_item** - that field names a path or carries its own item player;
+    * **queue_is_live_job** - the item shown is the file being rendered (a `realpath` identity from the adapter);
+    * **queue_has_decoder** - the queue item's own player (its transport, and the pane's painter there);
+    * **has_tail** - the file-following thread of the current job, if one was started;
+    * **has_finished_decoder** - the finished preview file's own player;
+    * **display_attached** - the renderer's frame-on-demand block is usable;
+    * **is_preview** - this job is a preview, not an export;
+    * **rendering** - a render process is alive (`poll()` was None when the snapshot was taken);
+    * **paused** / **seek_pending** - the transport is holding, and whether it asked for one frame anyway.
 
     The answers, in the rules the deleted gates each held:
 
@@ -89,50 +93,28 @@ def owner_of(page) -> Owner:
       A queue item is a finished file, so every one of its frames is reachable without the block.
 
     The queue item's own decoder IS an input now: it is the object that answers that pane's transport (`clock`), and
-    `_queue_pane_owns` stays the only producer of "the queue is the pane's owner".
-    """
-    queue_owns = bool(getattr(page, "_queue_pane_owns", False))
-    queue_path = str(getattr(page, "_queue_pane_path", None) or "")
-    queue_decoder = getattr(page, "_queue_pane_decoder", None)
-    #: The queue tab owns the pane but shows NOTHING there (no path, no item player). That field is empty on
-    #: purpose - unless a render is live: then the only thing there is to show IS the render, and its feed/tail
-    #: must paint rather than the empty field swallowing every frame (owner, 2026-12-02: "превью не поехало" on the
-    #: Render Queue tab at 80 % - a live render behind an empty field).
-    queue_empty = queue_owns and not queue_path and queue_decoder is None
-    #: The queue tab shows the item THAT IS BEING RENDERED: the pane's only picture with a compare is the renderer's
-    #: own (the feed/tail), not the item's input file. Owning it there would hand the pane to the input, and the
-    #: compare would refuse itself ("the input beside itself is not a comparison") - the owner's "нет сравнения"
-    #: (2026-12-02) on the queue tab at 80 %.
-    queue_live_job = False
-    if queue_owns and not queue_empty:
-        shown_input = str(getattr(page, "_queue_pane_input", None) or queue_path or "")
-        render_input = str(getattr(getattr(page, "currentRenderOptions", None), "inputFile", "") or "")
-        if shown_input and render_input:
-            try:
-                queue_live_job = os.path.realpath(shown_input) == os.path.realpath(render_input)
-            except Exception:
-                queue_live_job = shown_input == render_input
-    queue_decoder = getattr(page, "_queue_pane_decoder", None)
-    tail = getattr(page, "_live_tail", None)
-    decoder = getattr(page, "_preview_decoder", None)
-    reader = getattr(page, "_display", None)
-    attached = reader is not None and bool(getattr(reader, "attached", False))
-    preview = bool(getattr(page, "isPreview", False))
-    paused = bool(getattr(page, "_preview_paused", True))
-    pending = bool(getattr(page, "_display_seek_pending", False))
-    process = getattr(page, "renderProcess", None)
-    rendering = process is not None and process.poll() is None
+    `queue_owns` stays the only producer of "the queue is the pane's owner".
 
-    if queue_owns and not ((queue_empty or queue_live_job) and rendering):
+    Two rules are carried over byte-for-byte from the old page reads:
+
+    * an EMPTY field is one that owns the pane but shows no path and no item player - unless a render is live: then
+      the only thing there is to show IS the render, and its feed/tail must paint rather than the empty field
+      swallowing every frame (owner, 2026-12-02: "превью не поехало" on the Render Queue tab at 80 %);
+    * the field showing the item THAT IS BEING RENDERED falls through too: the pane's only picture with a compare is
+      the renderer's own (the feed/tail), not the item's input. Owning it there would hand the pane to the input and
+      the compare would refuse itself ("the input beside itself is not a comparison") - the owner's "нет сравнения"
+      (2026-12-02) on the queue tab at 80 %.
+    """
+    if inputs.queue_owns and not ((not inputs.queue_has_item or inputs.queue_is_live_job) and inputs.rendering):
         # The queue item is the pane's one owner there: the feed stages nothing, the tail's frames are dropped.
         # An EMPTY field or the item ITSELF while a render is live is the exception (the render is what there is to
         # show and to compare), so that page falls through to the ordinary selection below.
         kind = PreviewBackendKind.QUEUE_FILE
-    elif decoder is not None:
+    elif inputs.has_finished_decoder:
         kind = PreviewBackendKind.FINISHED_FILE
-    elif tail is not None:
+    elif inputs.has_tail:
         kind = PreviewBackendKind.LIVE_TAIL
-    elif attached and not preview:
+    elif inputs.display_attached and not inputs.is_preview:
         kind = PreviewBackendKind.DISPLAY_FEED
     else:
         kind = PreviewBackendKind.NONE
@@ -144,39 +126,39 @@ def owner_of(page) -> Owner:
         may_want = False
         may_seek_any = True
     else:
-        if not attached:
+        if not inputs.display_attached:
             # No block, nothing to show through it.
             may_paint = False
-        elif not preview:
+        elif not inputs.is_preview:
             # An export: the feed owns the pane unless a PLAYING tail is the timeline. A held export has no tail, so the
             # one-frame loan is untouched.
-            may_paint = not (tail is not None and not paused)
+            may_paint = not (inputs.has_tail and not inputs.paused)
         else:
             # A preview: the tail is the painter, except for exactly the frame a strip press asked the block for.
-            may_paint = pending
+            may_paint = inputs.seek_pending
         # A held pane costs the renderer nothing: the transport asked for one frame, or nobody is watching. This is
         # the whole reason the request byte exists.
-        may_want = bool(may_paint and (not paused or pending) and rendering)
+        may_want = bool(may_paint and (not inputs.paused or inputs.seek_pending) and inputs.rendering)
         # ONE authority for "how far can a press reach": `facts.reach_seconds` already answers the whole clip for a
         # finished file (its own decoder seeks it) and for a queue item. `may_seek_any` said only "the block is
         # attached", so a finished preview with no block reported False while reach said duration (2026-12-03 review).
-        may_seek_any = bool(attached or decoder is not None)
+        may_seek_any = bool(inputs.display_attached or inputs.has_finished_decoder)
 
     if kind is PreviewBackendKind.QUEUE_FILE:
-        clock = queue_decoder
+        clock = inputs.queue_decoder
     elif kind is PreviewBackendKind.LIVE_TAIL:
-        clock = tail
+        clock = inputs.tail
     elif kind is PreviewBackendKind.FINISHED_FILE:
-        clock = decoder
+        clock = inputs.finished_decoder
     elif kind is PreviewBackendKind.DISPLAY_FEED:
-        clock = getattr(page, "_feed", None) or reader
+        clock = inputs.feed or inputs.display
     else:
         clock = None
 
     surface = None
     if kind is PreviewBackendKind.QUEUE_FILE or may_paint:
         # The queue item paints the pane through its own decoder; the display paints it through the feed.
-        surface = getattr(getattr(getattr(page, "page_handles", None), "proc", None), "previewLabel", None)
+        surface = inputs.surface
 
     return Owner(kind=kind, clock=clock, surface=surface, may_paint=bool(may_paint),
                  may_want=may_want, may_seek_any=may_seek_any)
