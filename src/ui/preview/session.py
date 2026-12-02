@@ -276,25 +276,6 @@ class PreviewSession:
 
     # -- the command --------------------------------------------------------------------------------
 
-    def dispatch(self, command, value: object = None) -> None:
-        """Route a `PreviewCommand` to the session's own route, using the inputs `bind()` recorded.
-
-        Only SEEK_TO is the session's: every other verb is the controller's (play/pause through a backend, the view
-        modes through the surface) and is deliberately not re-implemented here.
-        """
-        try:
-            command = PreviewCommand(command)
-        except ValueError:
-            return
-        if command is not PreviewCommand.SEEK_TO:
-            return
-        try:
-            seconds = float(value)
-        except (TypeError, ValueError):
-            self._refuse(f"not a time: {value!r}", past_reach=False)
-            return
-        self.seek_to(seconds)
-
     def seek_to(self, seconds: float, *, clock=None, duration: float | None = None,
                 reach: float | None = None, frame_interval: float | None = None) -> bool:
         """The one seek: clamp, open one ticket, ask the clock. True when the clock TAKES the target.

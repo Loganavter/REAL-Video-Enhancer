@@ -201,16 +201,6 @@ def test_snapshot_and_dump_carry_the_epoch_and_the_target():
 # --- the command route and the clock's own answer -------------------------------------------------------
 
 
-def test_dispatch_routes_seek_to_through_the_bound_inputs():
-    clock = FakeClock()
-    session = _session(clock)
-
-    session.dispatch(PreviewCommand.SEEK_TO, 6.0)
-
-    assert clock.calls == [pytest.approx(6.0)]
-    assert session.snapshot()["target"] == pytest.approx(6.0)
-
-
 def test_a_press_that_goes_through_the_clock_keeps_ONE_record(monkeypatch):
     """The real seam: `seek_to` opens the record, then the page (via the clock adapter) claims THAT one.
 

@@ -522,12 +522,6 @@ class VideoPreviewSurface(QRhiWidget):
         """The media time of the source picture, straight from the decoder that produced it."""
         return getattr(self, "_original_time", None)
 
-    def shown_fingerprint(self) -> str | None:
-        """A cheap fingerprint of the RESULT picture, for a log line that can be compared with a decode's pixels."""
-        if telemetry.level() < 1 or self._frame is None:
-            return None
-        return self._fingerprint(self._frame)
-
     def _note_original_ask(self, seconds: float) -> None:
         """Remember when the source half was asked for: the draw line reports ask -> on screen."""
         self._original_ask_time = time.perf_counter()
@@ -997,10 +991,6 @@ class VideoPreviewSurface(QRhiWidget):
             return
         self._note_original_ask(playhead)
         self.originalRequested.emit(playhead)
-
-    def set_tint(self, rgba: tuple[float, float, float, float]) -> None:
-        self._tint = tuple(float(part) for part in rgba)
-        self.update()
 
     def set_progress(self, rendered: float, total: float, playhead: float = 0.0,
                      duration: float = 0.0) -> None:
