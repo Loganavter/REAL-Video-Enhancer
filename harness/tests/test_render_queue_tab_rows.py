@@ -899,13 +899,15 @@ def test_the_menu_opens_from_the_pressed_region_not_the_rows_centre(qapp):
     assert seen, "the menu region emitted nothing"
     menu_point = seen[-1]
     menu_rect = row.region_rect(QUEUE_REGION_MENU)
-    row_centre = row.rect().center()
-    assert menu_point.x() > row_centre.x(), (
-        f"the menu anchored at {menu_point.x()}: that is the row's centre, not the pressed region "
-        f"({menu_rect.center().x()})"
+    # The signal is in the TABLE's coordinates and the region rect is the ROW's: the row is inset inside the table's
+    # frame (the frame's air), so the region's centre is mapped through the row rather than assumed to share an origin.
+    region_x = row.mapTo(table, menu_rect.center().toPoint()).x()
+    row_centre = row.mapTo(table, row.rect().center()).x()
+    assert menu_point.x() > row_centre, (
+        f"the menu anchored at {menu_point.x()}: that is the row's centre, not the pressed region ({region_x})"
     )
-    assert abs(menu_point.x() - menu_rect.center().x()) <= 2, (
-        f"the menu anchored at {menu_point.x()} instead of the region's own x ({menu_rect.center().x()})"
+    assert abs(menu_point.x() - region_x) <= 2, (
+        f"the menu anchored at {menu_point.x()} instead of the region's own x ({region_x})"
     )
     # ... and a press elsewhere still selects: the anchor change did not move the row's other jobs.
     row._on_region(QUEUE_REGION_TITLE)
@@ -1039,3 +1041,129 @@ def test_the_tab_and_the_card_resolve_the_same_badge_chip_above_their_surface(qa
         surface = QColor(manager.get_color(surface_token))
         assert abs(tab_chip.lightness() - surface.lightness()) >= 4, (
             f"the chip is {tab_chip.name()} on {surface_token} {surface.name()}: not a plate, a smudge")
+
+
+# --- 11. the frame: one rounded plate, the rows inside it, and a band that stays in the list -------
+
+
+def test_the_tables_plate_is_the_cards_rounded_one_and_the_body_paints_none(qapp):
+    """The table owns the plate (rounded at the card's radius); the body is transparent, the card keeps its own.
+
+    Owner, 2026-12-02 (a tall crop of the tab's table): the frame is square. It was the BODY's - a `SurfaceScrollArea`
+    stylesheet fill, which a `QAbstractScrollArea` cannot paint any other way, and a stylesheet fill cannot be rounded.
+    The table paints it now, at `INFO_CARD_RADIUS_PX` scaled like every card on the page, and hands the body
+    `surface_token=None` so one plate shows instead of two. The card already passed `surface_token=None` (its
+    `SurfacePanel` is the plate) - that decision must not become a second plate inside the first.
+    """
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+    from src.ui.pages.general_settings import INFO_CARD_RADIUS_PX
+
+    tab_table = _tab_page(qapp).renderQueueListWidget
+    card_table = _card_widget(qapp).infoQueueRows
+
+    assert tab_table.paints_plate() is True, "the tab's table paints no frame at all"
+    assert tab_table.body()._surface_token is None, "the body still paints its own square plate"
+    assert tab_table.plate_radius() == max(0, int(scaled_px(INFO_CARD_RADIUS_PX))), (
+        "the table's radius is not the card's number")
+    assert tab_table.plate_radius() > 0, "a zero radius is the square plate this fixes"
+
+    assert card_table.paints_plate() is False, "the card's table added a second plate inside the card's"
+    assert card_table.body()._surface_token is None
+
+
+def test_the_frame_is_painted_rounded_not_square(qapp):
+    """A pixel proof: the plate's own corners are cut, its middle is filled - a square plate fills both.
+
+    `surface.list` is used as the token because it is NOT the palette's Window colour, so a corner left unpainted by
+    the rounded path reads as the difference instead of blending into the same dark.
+    """
+    from PySide6.QtGui import QColor
+    from sli_ui_toolkit.theme import ThemeManager
+
+    from src.ui.queue_rows import RenderQueueTable
+
+    _toolkit(qapp)
+    table = RenderQueueTable(surface_token="surface.list")
+    table.resize(240, 120)
+    table.show()
+    _settle(qapp)
+    try:
+        plate = QColor(ThemeManager.get_instance().get_color("surface.list"))
+        image = table.grab().toImage()
+        corner = image.pixelColor(0, 0)
+        middle = image.pixelColor(table.width() // 2, table.height() - 2)
+        assert (middle.red(), middle.green(), middle.blue()) == (plate.red(), plate.green(), plate.blue()), (
+            f"the plate does not fill the table: {middle.name()} vs {plate.name()}")
+        assert (corner.red(), corner.green(), corner.blue()) != (plate.red(), plate.green(), plate.blue()), (
+            "the plate's corner is square")
+    finally:
+        table.deleteLater()
+
+
+def test_the_rows_sit_inside_the_frame_and_the_band_shares_the_inset(qapp):
+    """The row box is narrowed by the frame's air on BOTH sides, and the band is narrowed with it.
+
+    Owner, 2026-12-02 (the same crop): the thumbnail starts at the frame's edge and the "..." ends at it. The air is
+    `metrics.inset` (the row's own), applied by the table's layout, so the band above the rows is narrowed by the same
+    amount and both still compute `queue_row_columns()` from the width they are given - the caption stays on the column
+    it names (that is `test_queue_header_strip`'s assertion, which now runs over an inset band).
+    """
+    from PySide6.QtCore import QPoint
+
+    from src.ui.queue_rows import QueueRowMetrics
+
+    _tab_page, table, queue = _wired_tab(qapp)
+    queue.add(_job())
+    table.refresh()
+    table.resize(880, 220)
+    _settle(qapp)
+    metrics = QueueRowMetrics.resolve()
+    row = table.row_at(0)
+    assert row is not None
+
+    assert row.mapTo(table, QPoint(0, 0)).x() == metrics.inset, (
+        "the row still starts at the frame's edge")
+    assert row.mapTo(table, QPoint(row.width(), 0)).x() == table.width() - metrics.inset, (
+        "the row still ends at the frame's edge")
+    band = table.header()
+    assert band.width() == table.width() - 2 * metrics.inset, (
+        "the band did not take the frame's air with the rows")
+
+
+def test_the_selection_band_never_paints_outside_the_lists_viewport(qapp):
+    """A drag that leaves the viewport is CLIPPED to it - and still selects every row it passed.
+
+    Owner, 2026-12-02: *"исправить квадрат выделения по примерам blink table - сейчас у нас оконтовка при драге
+    выделения умеет выходить за пределы видимой области"*. The band widget's rect used to be the drag's own rect in
+    viewport coordinates, so a drag off the list asked it to cover the page around the list. The band's GEOMETRY is the
+    drag intersected with the viewport now; the hit-test still uses the raw drag rect, which is why the last row is
+    still selected.
+    """
+    from PySide6.QtCore import QRect
+
+    _tab_page, table, queue = _wired_tab(qapp)
+    for index in range(3):
+        queue.add(_job(f"D:/videos/band_{index}.mkv"))
+    table.refresh()
+    table.resize(880, 200)
+    _settle(qapp)
+    viewport = QRect(table.body().viewport().rect())
+    assert not viewport.isEmpty(), "the body has no viewport to clip against"
+
+    # a drag that starts inside the list and ends far outside it (down and to the right)
+    drag = QRect(10, 4, 4000, 4000)
+    table._on_band_update(drag)
+    _settle(qapp)
+    band = table._band.band_rect()
+    assert not band.isEmpty(), "the band vanished inside the viewport"
+    assert viewport.contains(band), f"the band {band} paints outside the viewport {viewport}"
+    assert viewport.contains(table._band.geometry()), (
+        f"the band widget {table._band.geometry()} paints outside the viewport {viewport}")
+
+    # the SELECTION is not clipped: every row the drag passed is selected
+    assert table.selection() == [0, 1, 2], f"the clipped band lost rows: {table.selection()}"
+
+    table._on_band_finish(drag)
+    _settle(qapp)
+    assert table._band.band_rect().isEmpty(), "the band stayed painted after the drag ended"

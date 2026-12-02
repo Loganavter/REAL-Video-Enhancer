@@ -1931,6 +1931,20 @@ class RenderQueueTable(QWidget):
     straight into this widget (`RenderQueue.qlistwidget`) and the capture channel reads them back by that name. Keeping
     the surface is what makes the model, `move:`, `select:renderQueueListWidget@…` and the probes work unchanged; a
     second adapter widget would have been a third renderer of one model.
+
+    THE FRAME (owner, 2026-12-02, a tall crop of the tab's table: the plate is square and the rows sit flush against
+    its edges). Two decisions, both here and nowhere else:
+
+    * **who paints the plate.** This widget does, and only when a host asked for one (`surface_token` not None). The
+      BODY is a `SurfaceScrollArea`, whose own square stylesheet fill is exactly what read as a hard-cornered frame;
+      it is handed `surface_token=None` so the ancestor's plate shows through, which is the same mechanism the card
+      already used for its `SurfacePanel`. The plate is a ROUNDED fill at the card's own radius
+      (`INFO_CARD_RADIUS_PX` through `scaled_px`, the number every card on the General page uses) - not a new number.
+      The card passes `surface_token=None`, so it keeps its single plate (a plate inside a plate is what the previous
+      wave removed).
+    * **the rows sit INSIDE the frame.** The layout keeps `metrics.inset` of air on the left and right, and the band
+      shares that inset, so the captions stay on the columns they name: both the band and the rows compute
+      `queue_row_columns()` from the SAME narrowed width. The inset narrows the row box; it never shifts a region.
     """
 
     #: The one selection announcement a host listens to. `int` is the current row (-1 when nothing is current).
@@ -1980,12 +1994,18 @@ class RenderQueueTable(QWidget):
         self.customContextMenuRequested.connect(self.context_menu_requested.emit)
 
         self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(0, 0, 0, 0)
+        # The frame's own air: the rows (and the captions band above them) keep `metrics.inset` from the left and right
+        # edges, so the row box is INSIDE the plate instead of flush against it. The band shares it, so both compute
+        # `queue_row_columns()` from the same narrowed width and the captions stay on their columns.
+        self._layout.setContentsMargins(self._inset(), 0, self._inset(), 0)
         self._layout.setSpacing(0)
         self._header = QueueHeaderStrip(self, metrics=self._metrics) if header else None
         if self._header is not None:
             self._layout.addWidget(self._header)
-        self._body = QueueRowsView(self, metrics=self._metrics, surface_token=surface_token)
+        # The plate is THIS widget's (see the class docstring): the body is transparent so one rounded fill shows
+        # behind the band and the rows instead of the body's own square one.
+        self._surface_token = surface_token
+        self._body = QueueRowsView(self, metrics=self._metrics, surface_token=None)
         # A QObject receiver: the connection is dropped with the widget, so a test that builds tables in a loop does not
         # accumulate callbacks on the theme singleton. A theme switch re-resolves the tokens the rows took as QColors.
         try:
@@ -2028,6 +2048,63 @@ class RenderQueueTable(QWidget):
     def body(self) -> QueueRowsView:
         """The scrolling row area (only a probe should need it; hosts use `refresh`/`set_rows`)."""
         return self._body
+
+    # -- the frame: one rounded plate, and the air between it and the rows -----------------------------
+
+    def _inset(self) -> int:
+        """The frame's own horizontal air - the row's `metrics.inset`, so the rows sit inside the plate."""
+        return max(0, int(getattr(self, "_metrics", QueueRowMetrics()).inset))
+
+    def plate_radius(self) -> int:
+        """The radius of the table's plate: the CARD's number (`INFO_CARD_RADIUS_PX`), scaled like every other card.
+
+        Resolved from the page that owns the cards rather than from a second constant here, so the queue table and the
+        queue card cannot drift apart. A table built without that page (a bare widget test) keeps the row's own radius,
+        which is the same design number.
+        """
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+        try:
+            from .pages.general_settings import INFO_CARD_RADIUS_PX
+        except Exception:  # pragma: no cover - a table built without the page module
+            INFO_CARD_RADIUS_PX = QUEUE_ROW_RADIUS_PX
+        try:
+            return max(0, int(scaled_px(INFO_CARD_RADIUS_PX)))
+        except Exception:  # pragma: no cover - no scale manager under a stubbed toolkit
+            return max(0, int(INFO_CARD_RADIUS_PX))
+
+    def paints_plate(self) -> bool:
+        """Whether this table paints its own frame (`surface_token`): the card lets ITS card paint one instead."""
+        return self._surface_token is not None
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+        """The table's frame: ONE rounded fill at the card's radius, behind the band and the rows.
+
+        A `QAbstractScrollArea` cannot paint in its own paint event (Qt special-cases it), which is why the body used to
+        carry the fill as a stylesheet - a SQUARE plate. This widget is a plain `QWidget`, so the plate can be the
+        rounded shape the rest of the page uses, and the body is transparent over it.
+        """
+        super().paintEvent(event)
+        if self._surface_token is None:
+            return
+        from PySide6.QtGui import QColor, QPainter
+        from sli_ui_toolkit.theme import ThemeManager
+
+        try:
+            colour = QColor(ThemeManager.get_instance().get_color(self._surface_token))
+        except Exception:  # pragma: no cover - a table built before a palette is installed
+            return
+        if not colour.isValid():
+            return
+        radius = self.plate_radius()
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(colour)
+            painter.drawRoundedRect(QRectF(self.rect()), float(radius), float(radius))
+        finally:
+            painter.end()
 
     @property
     def strip(self) -> "QueueHeaderStrip | None":
@@ -2255,6 +2332,8 @@ class RenderQueueTable(QWidget):
 
     def set_metrics(self, metrics: QueueRowMetrics) -> None:
         self._metrics = metrics
+        # The frame's air is a metric too: a scale change moves the inset, and the band follows the same margin.
+        self._layout.setContentsMargins(self._inset(), 0, self._inset(), 0)
         if self._header is not None:
             self._header.set_metrics(metrics)
         self._body.set_metrics(metrics)
@@ -2594,13 +2673,23 @@ class RenderQueueTable(QWidget):
         return set(range(min(first, last), max(first, last) + 1))
 
     def _show_band(self, rect: QRect) -> None:
+        """Paint the drag band, CLIPPED to the list's viewport - it never draws outside the visible area.
+
+        Owner, 2026-12-02: *"исправить квадрат выделения по примерам blink table - сейчас у нас оконтовка при драге
+        выделения умеет выходить за пределы видимой области"*. The band is a child of the body's viewport, but its rect
+        came straight from the drag's own points, so a drag that left the viewport asked the widget to cover the page
+        around the list. BlinkTable's rule is the one copied here: the BAND's geometry is the drag rect intersected with
+        the viewport rect. The SELECTION is untouched - `_on_band_update`/`_on_band_finish` hit-test the raw rect, so a
+        drag past the edge still selects every row it passed.
+        """
         if rect.isEmpty() or not rect.isValid():
             self._band.set_active(False)
             return
         vertical = int(self._body.verticalScrollBar().value())
         horizontal = int(self._body.horizontalScrollBar().value())
         self._band.set_active(True)
-        self._band.set_band(QRect(rect).translated(-horizontal, -vertical))
+        viewport = QRect(self._body.viewport().rect())
+        self._band.set_band(QRect(rect).translated(-horizontal, -vertical).intersected(viewport))
 
     def _on_band_update(self, rect: QRect) -> None:
         self._show_band(rect)
