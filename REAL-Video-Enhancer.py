@@ -813,6 +813,10 @@ class MainWindow(QMainWindow):
             if not added and not skipped:
                 message = "Nothing to add"
             NotificationOverlay(message, self, timeout=2000)
+            # The compact card is a VIEW of this model and the 100 ms tick that mirrors it runs with a render, not at
+            # idle: without this call a row added by the Add button sat in the tab's list while the pane still said
+            # "The render queue is empty" (measured live 2026-12-02).
+            self.processTab.refreshQueueRows()
             return
 
         # A path this app DERIVED that now exists is stale, not a choice: re-derive it, which is what bumps the
