@@ -7,10 +7,12 @@ What this module owns:
   must not perform them. The three-argument `QTimer.singleShot(0, button, fn)` is the sanctioned form - the button is
   the CONTEXT object, so the retry lands on the button's own thread;
 * the pause handler's effect on the three possible pane owners (live tail, finished-file decoder, queue item);
-* one decoder picture's arrival (`on_original_frame`): crop, offer to the compare register, and the `arrivals`
-  counter. That counter is the fix for audit §6 / `rules.md` §6: `_compare_fill_note_arrival` had lost its only write
-  site in the compare-seam refactor while the fill line kept printing `arrivals=0`, so "never asked" and "asked and
-  never answered" read the same in every log.
+* one decoder picture's arrival (`on_original_frame`): crop, offer to the compare register, the `arrivals` counter,
+  and the RE-ASK when the arrival does not answer the pane's moment. That counter is the fix for audit §6 /
+  `rules.md` §6: `_compare_fill_note_arrival` had lost its only write site in the compare-seam refactor while the fill
+  line kept printing `arrivals=0`, so "never asked" and "asked and never answered" read the same in every log.
+  The re-ask is every mode's, not a pair's: a COLD decoder publishes its file's first frame before the seek lands, so
+  a `single` flash that asked once kept the gap (owner, 2026-12-02).
 
 What it may NOT touch: signal connections, widget construction, the pane's picture APIs (`set_result`/`set_source`
 belong to the presenter), or any state of its own. Every helper it calls is a method with its current name on the tab.
@@ -172,7 +174,9 @@ def on_original_frame(tab, frame) -> None:
 
     The arrival counter (`_compare_fill_note_arrival`) is written HERE, at the decoder's arrival, because that is
     the only place a picture actually comes back (audit §6 / `rules.md` §6); a counter written anywhere else makes
-    "asked and never answered" indistinguishable from "never asked".
+    "asked and never answered" indistinguishable from "never asked". The same site re-asks the fill IN EVERY MODE when
+    the arrival did not answer the pane's moment - a cold decoder's first frame is its file's first frame, not the
+    seek's answer, and `single` used to stop after that miss (owner, 2026-12-02).
     """
     from PySide6.QtGui import QImage
 
@@ -299,9 +303,39 @@ def on_original_frame(tab, frame) -> None:
             single = mode() == "single"
         except Exception:
             single = True
-    if not single:
-        # The PANE's clock, like every other supply entry point: an arrival must not re-target the fill at a third
-        # clock (the pair queue's oldest result). That was the last path still doing it, so a source answered at the
-        # queue's moment while the pane showed another - the mismatch the fill's own target/playhead line reports
-        # (audit 2026-11-27 §4, CODE_PATTERNS §4: one clock).
-        tab._source_fill(tab._compare_playhead())
+    # The PANE's clock, like every other supply entry point: an arrival must not re-target the fill at a third clock
+    # (the pair queue's oldest result). That was the last path still doing it, so a source answered at the queue's
+    # moment while the pane showed another - the mismatch the fill's own target/playhead line reports (audit
+    # 2026-11-27 §4, CODE_PATTERNS §4: one clock).
+    playhead_of = getattr(tab, "_compare_playhead", None)
+    if not callable(playhead_of):
+        return                      # an owner that cannot name its moment has nothing to ask for
+    playhead = float(playhead_of())
+    if single and _pane_moment_is_held(tab, playhead):
+        # `single` is the LMB flash, one picture on demand: while the pane's OWN moment is answered there is nothing
+        # to ask for, and a lead there would decode frames nobody holds a button for.
+        return
+    # EVERY mode, not only a pair: an arrival that does not answer the pane's moment must not be the last word. The
+    # retry was pair-only, and the case that loses is the COLD OPEN - a press opens the decoder, the fresh file
+    # publishes its FIRST frame (0.000 s) before the seek lands, the pane's moment guard rightly refuses it, and the
+    # flash then asked once and stopped (owner, 2026-12-02: sbs/split filled, single stayed on the gap). The fill's
+    # own one-in-flight window and its per-target budget bound the retry; the flash ends on release.
+    tab._source_fill(playhead)
+
+
+def _pane_moment_is_held(tab, playhead: float) -> bool:
+    """Whether the register already holds THIS moment's picture (the one the pane is asking for).
+
+    The pane's own lookup, not a proxy: `picture_for` is the bounded match presentation applies, so "held" here means
+    exactly "the arrival above presented a picture, not a gap". An owner that cannot answer the question (no register,
+    no tolerance helper - a minimal harness double) is read as "nothing held", which is the case the retry exists for.
+    """
+    register = getattr(tab, "_source_register", None)
+    tolerance_of = getattr(tab, "_source_tolerance", None)
+    if register is None or not callable(tolerance_of):
+        return False
+    try:
+        return register.picture_for(float(playhead), float(tolerance_of()),
+                                    generation=int(getattr(tab, "_result_generation", 0))) is not None
+    except Exception:
+        return False
