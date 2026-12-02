@@ -79,12 +79,16 @@ class PreviewSink(QObject):
     def __init__(self, *, active_source: Callable[[], str | None], commit: Callable[..., None],
                  poster_commit: Callable[[QImage, int], None] | None = None,
                  poster_provider: Callable[[str], QImage | None] | None = None,
+                 decode_runner: Callable[[object], None] | None = None,
                  parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._active_source = active_source
         self._commit = commit
         self._poster_commit = poster_commit
         self._poster_provider = poster_provider
+        #: How a decode is dispatched. The app uses the global thread pool; a test injects its own so no Qt thread
+        #: outlives the test (a pool thread emitting into a torn-down sink is a segfault, measured 2026-12-02).
+        self._runner = decode_runner or (lambda runnable: QThreadPool.globalInstance().start(runnable))
         self._current_source: str | None = None
         self._generation = 0
         self._dropped: dict[str, int] = {}
@@ -170,7 +174,7 @@ class PreviewSink(QObject):
         if self._poster_pending or now - self._poster_at < self.POSTER_AFTER_S:
             return
         self._poster_pending = True
-        QThreadPool.globalInstance().start(_PosterDecode(self._poster_provider, path, self._poster_signals))
+        self._runner(_PosterDecode(self._poster_provider, path, self._poster_signals))
 
     def _on_poster(self, frame) -> None:
         """The worker's answer lands on the GUI thread (the signal is queued)."""

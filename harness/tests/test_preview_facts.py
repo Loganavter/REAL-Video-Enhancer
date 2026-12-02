@@ -153,12 +153,12 @@ def test_the_page_names_the_live_job_by_path_not_by_row():
     assert ProcessTab._queue_item_is_the_job(tab) is False
 
 
-def test_an_empty_queue_field_adopts_the_live_job_on_the_tick():
-    """The owner's "превью не поехало": the queue tab's empty field adopts the job being rendered.
+def test_the_compare_reads_the_sink_not_a_second_owner_answer():
+    """Phase 2: the compare's "is this a result" answer is the SINK's current source, not a second derivation.
 
-    Nothing is shown on the queue tab (no path, no item decoder) while a render runs - the pane stays empty. The
-    tick shows the job's source through the queue decoder, which decodes locally and works at any resolution (the
-    backend's forced seek publish is a separate defect). Once shown, the path is recorded and it does not fire again.
+    A render or a finished file on the pane is a result (the job's input is the comparison); a queue picture is one
+    only when it is the produced OUTPUT; and nothing painted yet is still the live render's result to come, so the
+    source decoder may warm for it.
     """
     import sys
     import types
@@ -173,30 +173,31 @@ def test_an_empty_queue_field_adopts_the_live_job_on_the_tick():
 
     from src.ui.ProcessTab import ProcessTab
 
-    calls = []
-    tab = SimpleNamespace(
-        _queue_pane_owns=True,
-        _queue_pane_path=None,
-        _queue_pane_decoder=None,
-        renderProcess=SimpleNamespace(poll=lambda: None),
-        currentRenderOptions=SimpleNamespace(inputFile="/in/clip.mkv"),
-        _show_queue_item=lambda path: calls.append(("show", path)),
-        _follow_queue_source=lambda: calls.append("follow"),
-    )
-    ProcessTab._adopt_live_job_into_queue_field(tab)
-    assert calls == [("show", "/in/clip.mkv"), "follow"], f"the live job was not adopted: {calls}"
+    class _Sink:
+        def __init__(self, source):
+            self._source = source
 
-    # Shown: the field is not empty any more, so a later tick must not re-open it.
-    tab._queue_pane_path = "/out/clip.mkv"
-    calls.clear()
-    ProcessTab._adopt_live_job_into_queue_field(tab)
-    assert calls == []
+        def current_source(self):
+            return self._source
 
-    # No live render: the idle empty field stays empty.
-    tab._queue_pane_path = None
-    tab.renderProcess = SimpleNamespace(poll=lambda: 0)
-    ProcessTab._adopt_live_job_into_queue_field(tab)
-    assert calls == []
+    def _tab(source, *, shown=None, produced=None, rendering=True):
+        return SimpleNamespace(
+            _sink=_Sink(source),
+            _queue_pane_path=shown,
+            _queue_pane_output=produced,
+            renderProcess=SimpleNamespace(poll=lambda: None if rendering else 0),
+            currentRenderOptions=SimpleNamespace(inputFile="/in/clip.mkv"),
+        )
+
+    assert ProcessTab._queue_pane_shows_result(_tab("feed")) is True
+    assert ProcessTab._queue_pane_shows_result(_tab("tail")) is True
+    assert ProcessTab._queue_pane_shows_result(_tab("file")) is True
+    assert ProcessTab._queue_pane_shows_result(_tab("poster")) is True
+    assert ProcessTab._queue_pane_shows_result(_tab("queue", shown="/out/o.mkv", produced="/out/o.mkv")) is True
+    assert ProcessTab._queue_pane_shows_result(_tab("queue", shown="/in/i.mkv", produced=None)) is False
+    # Nothing painted yet, render live: the result is still to come.
+    assert ProcessTab._queue_pane_shows_result(_tab(None)) is True
+    assert ProcessTab._queue_pane_shows_result(_tab(None, rendering=False)) is False
 
 
 def test_the_compare_accepts_the_live_job_on_the_queue_tab():

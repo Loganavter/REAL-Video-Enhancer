@@ -89,22 +89,25 @@ def test_the_poster_fills_an_empty_pane_once_and_only_while_empty():
     """The invalid case that made the pane empty: no source painted - the sink shows frame 0 locally."""
     calls: list[str] = []
     posters: list[int] = []
+    queued: list[object] = []
     sink = PreviewSink(
         active_source=lambda: FEED,
         commit=lambda moment, image, generation: calls.append("commit"),
         poster_commit=lambda image, generation: posters.append(int(generation)),
         poster_provider=lambda path: _image(),
+        # No Qt thread outlives this test: the app's runner is the global pool, the test's is this list.
+        decode_runner=queued.append,
     )
 
     # Inside the patience window nothing is decoded: a fast source must not flash a poster.
     sink.ensure_poster("/in/clip.mkv", generation=3)
-    assert posters == []
+    assert posters == [] and queued == []
 
     # Past it, one decode is requested; its answer arrives on the GUI thread through the queued signal.
     sink._poster_at -= sink.POSTER_AFTER_S + 0.1
     sink.ensure_poster("/in/clip.mkv", generation=3)
-    assert sink._poster_pending is True
-    sink._on_poster(_image())
+    assert sink._poster_pending is True and len(queued) == 1
+    queued.pop(0).run()              # the worker, synchronously: ready -> _on_poster (same thread)
     assert posters == [3], f"the poster never reached the pane: {posters}"
     assert sink.current_source() == POSTER
 
