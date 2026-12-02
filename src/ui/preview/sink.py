@@ -101,6 +101,10 @@ class PreviewSink(QObject):
         self._poster_at = 0.0
         self._poster_frame: QImage | None = None
         self._poster_pending = False
+        #: Paths whose local frame-0 decode came back empty. An empty answer leaves `_poster_at` untouched, so without
+        #: this record the next GUI tick (33 ms) would dispatch the same hopeless decode again - about 10/s forever.
+        #: One attempt per path; a NEW path has its own attempt and starts its own time window below.
+        self._poster_failed: set[str] = set()
         #: An explicit `clear()` wins over a decode already in flight: a late poster must not paint the empty field.
         self._cleared = False
         self._poster_signals = _PosterSignals()
@@ -174,7 +178,8 @@ class PreviewSink(QObject):
         """When nothing has painted yet, decode frame 0 of ``path`` locally and show it.
 
         Called from the page's GUI tick while a render is alive. One decode per path: the answer is cached, a missing
-        path is asked once, and a picture that arrives from the active source later simply replaces the poster.
+        path is asked once, and a picture that arrives from the active source later simply replaces the poster. A path
+        whose decode came back empty is never asked again - the alternative is a local decode on every 33 ms tick.
         """
         if not path or self._poster_commit is None or self._poster_provider is None:
             return
@@ -182,6 +187,8 @@ class PreviewSink(QObject):
             return                      # the real source already painted: no fallback needed
         self._cleared = False           # the page asks for the fallback again: an explicit clear is over
         self._generation = int(generation)
+        if path in self._poster_failed:
+            return                      # a failed decode is final for THIS path; a new path is still allowed below
         now = time.monotonic()
         if path != self._poster_path:
             self._poster_path = path
@@ -205,7 +212,10 @@ class PreviewSink(QObject):
             return                      # the pane was explicitly emptied while the decode ran
         if not isinstance(frame, QImage) or frame.isNull():
             self._poster_frame = None
-            telemetry.event("sink poster", state="empty")
+            failed = self._poster_path
+            if failed is not None and failed not in self._poster_failed:
+                self._poster_failed.add(failed)
+                telemetry.event("sink poster", state="empty")   # once per path, not once per GUI tick
             return
         self._poster_frame = frame
         self._show_poster(self._generation)
