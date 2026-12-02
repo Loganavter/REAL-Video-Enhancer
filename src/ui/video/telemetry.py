@@ -6,8 +6,11 @@ never wrote one down. This is the one place that counts them and writes them as 
 
 Levels (`RVE_PREVIEW_LOG`):
 
-* unset / `0` - **events only**: one line per action (a press, a seek, a mode change, an RHI re-init). Cheap enough
-  to leave on; `log(..., level="info")` keeps them in `log.txt` beside the rest of the app's record.
+* unset - **events + one aggregate line per second** (the default since 2026-12-02: the owner asked for the preview
+  to log its decisions permanently, so a report never needs a one-off probe again). The aggregate is one line per
+  second, so a long session stays readable.
+* `0` - **events only**: one line per action (a press, a seek, a mode change, an RHI re-init). The opt-out for a
+  session that must stay tiny.
 * `1` - events **+ one aggregate line per second**: frame/paint/upload counts, per-stage milliseconds, the interval
   between paints, drops, and the seek turnaround - plus ONE `snapshot` line per second carrying the preview state's own
   numbers (`kind, duration, produced, played, playhead, finished, ticket.open, epoch`), the same keys the control
@@ -72,7 +75,7 @@ def level() -> int:
 
     raw = str(os.environ.get(ENV_NAME) or "").strip()
     if not raw:
-        return 0
+        return 1                    # events + one aggregate per second: the preview logs its decisions by default
     try:
         value = int(raw)
     except ValueError:
@@ -101,12 +104,23 @@ def log_path() -> str:
 
 
 def _handle():
-    """The append handle, opened on first use; a directory that cannot be opened falls back to the console."""
+    """The append handle, opened on first use; a directory that cannot be opened falls back to the console.
+
+    The file ROTATES once at 32 MB (`preview-log.txt.1`): the preview logs its decisions permanently, so an unbounded
+    append would eventually be a disk problem in a long session.
+    """
     global _open_file, _opened_path
+    import os
+
     path = log_path()
     if _open_file is not None and _opened_path == path:
         return _open_file
     try:
+        try:
+            if os.path.getsize(path) > 32 * 1024 * 1024:
+                os.replace(path, path + ".1")
+        except OSError:
+            pass
         _open_file = open(path, "a", encoding="utf-8")
         _opened_path = path
         import datetime
