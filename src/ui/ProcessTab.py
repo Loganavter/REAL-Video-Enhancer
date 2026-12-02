@@ -2572,6 +2572,11 @@ class ProcessTab:
         # The job is over: no backend publishes any more, so the block and the seek request are released here (the
         # GUI thread) rather than left for a tick that may never come - and whoever followed the job's file stops
         # with it (see `_end_job_painters`). The pane's own clear below follows.
+        # Read the LAST record the backend wrote before the block is released (`_end_job_painters` drops it): the card
+        # is frozen from these counters a few lines below, and the tick that normally reads them stops with the job, so
+        # without this the frozen frame could be the last one a tick happened to catch (`492 / 493` on a final record
+        # that said 493). It is a no-op when the tick already read that generation.
+        self._sync_render_status()
         self._display_seek_pending = False
         self._end_job_painters()
         # The pane KEEPS the last picture at the end of a job. It used to be cleared here unconditionally, which left
@@ -4471,8 +4476,12 @@ class ProcessTab:
         self._push_preview_state()
 
     def onRenderCompletion(self):
-        self.eta = 0
-        self.fps = 0
+        # `eta`/`fps` are NOT zeroed here any more (owner, 2026-12-02: a finished job must leave its LAST numbers on the
+        # run card, "the final rate" included). This runs before `guiChangesOnRenderCompletion` - the thread it stops
+        # emits the signal that calls it - so zeroing here destroyed the rate before `_freeze_run_card` could keep it,
+        # and the card said `493 / 493, 100 %` with no rate after every run. The card is these fields' only reader, and
+        # the next render's `_start_run_card` states its own zero. `self.eta` stays the string the last record wrote
+        # (an elapsed total, not a countdown).
         try:
             self.renderProcess.wait()
         except Exception:
