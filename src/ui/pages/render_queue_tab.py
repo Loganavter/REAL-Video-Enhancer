@@ -15,10 +15,14 @@ from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QVBoxLayout,
 import resources_rc
 import resources_rc
 
-# The page builds the toolkit's own controls: `Button` where the Designer had a `QPushButton`, `Text` where it had a
-# `QLabel`. Nothing here needs a Qt-shaped compatibility adapter.
-from sli_ui_toolkit.widgets import SurfacePanel, TextListWidget
+from sli_ui_toolkit.widgets import SurfacePanel
+
+# The page builds ONE app widget for the queue. `RenderQueueTable` is the same class the video-info pane's compact card
+# uses (owner, 2026-12-02: *"Это что за выполнение двойной работы?"* - the tab painted text rows while the card drew
+# Buttons). It keeps the old list's call surface (`count`, `selectedRows`, `currentRowChanged`, ...), so the model, the
+# queue menu and the capture channel stay on the same names.
 from src.ui.pages.handles import RenderQueueHandles
+from src.ui.queue_rows import QueueRowMetrics, RenderQueueTable
 from src.ui import i18n
 
 
@@ -69,10 +73,12 @@ class RenderQueueTabPage:
         self.horizontalLayout_38 = QHBoxLayout(self.widget_22)
         self.horizontalLayout_38.setObjectName(u"horizontalLayout_38")
         self.horizontalLayout_38.setContentsMargins(0, 0, 0, 0)
-        # Layer B: the toolkit's compact flat list (text rows, one selection band, no per-row plate), on the token the
-        # deleted rule carried.
-        self.renderQueueListWidget = TextListWidget(self.widget_22, row_height=20, radius=10,
-            surface_token="dialog.background")
+        # ONE table for the queue, the same widget class the video-info card builds. The captions band, the scrolling
+        # row area and the rows are the table's own parts; this page only gives it the page's geometry. Rows are
+        # toolkit Buttons (thumbnail, title block, properties, status, badge, "...") at every width - the narrow case
+        # is defined in `queue_row_columns()`, the wide case is what happens when the page has room left over.
+        self.renderQueueListWidget = RenderQueueTable(self.widget_22, metrics=QueueRowMetrics.resolve(),
+            selection_mode="extended")
         self.renderQueueListWidget.setObjectName(u"renderQueueListWidget")
         sizePolicy.setHeightForWidth(self.renderQueueListWidget.sizePolicy().hasHeightForWidth())
         self.renderQueueListWidget.setSizePolicy(sizePolicy)
@@ -81,9 +87,6 @@ class RenderQueueTabPage:
         # actions live in the right-click menu now, and the rows are picked like files - click, Ctrl, Shift, or a
         # rubber band dragged across them. With the column gone the list takes the full row instead of 335 px of it.
         self.renderQueueListWidget.setMaximumSize(QSize(16777215, 16777215))
-        self.renderQueueListWidget.setSelectionMode("extended")
-        self.renderQueueListWidget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.renderQueueListWidget.setProperty(u"showDropIndicator", True)
         self.horizontalLayout_38.addWidget(self.renderQueueListWidget)
         self.verticalLayout_27.addWidget(self.widget_22, 1)
         # The bottom "Finished Output Files" list is gone (owner, 2026-11-22): a finished job stays in the queue with its

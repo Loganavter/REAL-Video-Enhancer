@@ -22,12 +22,12 @@ import resources_rc
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent
 from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, ComboBox, CustomLineEdit, DoubleSpinBox,
-    ProgressBar, SurfacePanel, SurfaceScrollArea, Text, TextListWidget)
+    ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
 from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.typography import apply, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
-from src.ui.queue_rows import (INFO_QUEUE_ROW_HEIGHT_PX as _QUEUE_ROW_HEIGHT_PX, QueueHeaderStrip, QueueRowColors,
-                              QueueRowMetrics, QueueRowsView)
+from src.ui.queue_rows import (INFO_QUEUE_ROW_HEIGHT_PX as _QUEUE_ROW_HEIGHT_PX, QueueRowColors,
+                              QueueRowMetrics, RenderQueueTable)
 from src.ui.pages.handles import GeneralSettingsHandles
 from src.ui.scale_follower import ScaleFollower
 from src.ui import i18n
@@ -1423,10 +1423,15 @@ class GeneralSettingsPage:
         self.infoQueueCard.setObjectName("videoInfoQueueCard")
         self.infoQueueLayout = QVBoxLayout(self.infoQueueCard)
         self.infoQueueLayout.setSpacing(0)
-        # The band above the rows: the three column captions on the ROWS' own columns, with the "all" button at its
-        # right end. One widget owns the band because the captions and the rows must read the same
-        # `queue_row_columns()` answer at the same width - two layouts would drift apart on the first splitter drag.
-        self.infoQueueStrip = QueueHeaderStrip(self.infoQueueCard, metrics=QueueRowMetrics.resolve())
+        # ONE widget for the queue: the SAME `RenderQueueTable` the Render Queue tab builds (owner, 2026-12-02:
+        # *"Это что за выполнение двойной работы?"*). It owns the column band, the row area and the rows, so the card
+        # states only the box it wants - FOUR rows, scrolling past that. The properties column, the fixed status block
+        # and the width thresholds all belong to `src/ui/queue_rows.py`.
+        self.infoQueueRows = RenderQueueTable(self.infoQueueCard, metrics=QueueRowMetrics.resolve(),
+                                              visible_rows=INFO_QUEUE_ROWS)
+        self.infoQueueRows.setObjectName("videoInfoQueueRows")
+        # The band and the pin are the table's own parts; the page keeps the names the glue and the probes read.
+        self.infoQueueStrip = self.infoQueueRows.header()
         self.infoQueueStrip.setObjectName("videoInfoQueueStrip")
         self.infoQueuePin = Button(parent=self.infoQueueStrip,
                                    text=QCoreApplication.translate("MainWindow", u"all", None),
@@ -1435,12 +1440,7 @@ class GeneralSettingsPage:
                                    content_padding=(10, 5, 10, 5), corner_radius=10,
                                    size=(0, ROW_HEIGHT_PX))
         self.infoQueuePin.setObjectName("videoInfoQueuePin")
-        self.infoQueueStrip.set_action(self.infoQueuePin)
-        self.infoQueueLayout.addWidget(self.infoQueueStrip)
-        # The rows: a fixed-height box of four rows that scrolls, each row one Button (thumbnail, title block,
-        # properties column, status, badge, "..."). See `src/ui/queue_rows.py` for the width decision.
-        self.infoQueueRows = QueueRowsView(self.infoQueueCard, metrics=QueueRowMetrics.resolve())
-        self.infoQueueRows.setObjectName("videoInfoQueueRows")
+        self.infoQueueRows.set_action(self.infoQueuePin)
         self.infoQueueLayout.addWidget(self.infoQueueRows)
         self.infoQueueEmpty = Text(parent=self.infoQueueCard, color_token="label.text.muted", word_wrap=True)
         self.infoQueueEmpty.setObjectName("videoInfoQueueEmpty")
@@ -1615,20 +1615,12 @@ class GeneralSettingsPage:
 
     @property
     def infoQueueList(self):
-        """The glue's name for the card's body (`ProcessTab.installQueueRows` hands it the painter).
+        """The glue's name for the card's rows (`ProcessTab.installQueueRows` hands it the painter).
 
-        The body is a `QueueRowsView` now, not a `TextListWidget`: the rows are toolkit Buttons. The property keeps
-        the one call site the page does not own working without teaching the glue about a second widget.
+        It is the card's `RenderQueueTable` itself - the same class the Render Queue tab builds. The property keeps the
+        one call site the page does not own working without teaching the glue about a second widget.
         """
         return self.infoQueueRows
-
-    def _queue_rows_height(self) -> int:
-        """The rows' box height: FOUR rows at the row height `queue_rows.py` resolved for this factor.
-
-        Derived from the view's own metrics, not stated here: the row is a Button whose height the row module
-        resolves through `scaled_px`, so a scale change moves the box with it (and four rows stay four rows).
-        """
-        return INFO_QUEUE_ROWS * self.infoQueueRows.row_height()
 
     def queue_preview_rows(self) -> int:
         """How many rows the card's box holds at the factor in force - the visible-row contract, stated."""
@@ -1654,12 +1646,11 @@ class GeneralSettingsPage:
         if names == self._queue_preview_names:
             return
         self._queue_preview_names = names
-        self.infoQueueRows.set_names(names)
+        self.infoQueueRows.set_rows(names)
         has_rows = bool(names)
-        self.infoQueueRows.setVisible(has_rows)
+        # The table hides its own row area (and its captions) when it has no rows; only the empty sentence is the
+        # page's, because it replaces the four-row hole the table would otherwise be.
         self.infoQueueEmpty.setVisible(not has_rows)
-        # The captions head a table: with no rows there is no table to head, so only the pin's band stays.
-        self.infoQueueStrip.set_captions_visible(has_rows)
         if not has_rows:
             self._render_queue_preview_text(self._info_language)
 
@@ -2243,8 +2234,7 @@ class GeneralSettingsPage:
         self.infoQueueLayout.setSpacing(scaled_px(INFO_VALUE_GAP_PX))
         metrics = QueueRowMetrics.resolve()
         self.infoQueueRows.set_metrics(metrics)
-        self.infoQueueStrip.set_metrics(metrics)
-        self.infoQueueRows.setFixedHeight(self._queue_rows_height())
+        self.infoQueueRows.set_visible_rows(INFO_QUEUE_ROWS)
         self._apply_queue_row_colors()
 
         # The plan's ribbon: one Button per stage now - its rail, the 8 px gap under it, the three rows and the chevron
