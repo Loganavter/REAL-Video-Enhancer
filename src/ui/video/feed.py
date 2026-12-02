@@ -79,6 +79,7 @@ class PreviewFeed(QObject):
         self._shown: tuple[str, int] | None = None
         self._shown_time: float | None = None
         self._shown_seek: int | None = None
+        self._latest_seq: int | None = None
         self._dropped = 0
         #: A picture counts as taken once `image()` was read for it; only an untaken one is a drop when replaced.
         self._taken = True
@@ -119,6 +120,7 @@ class PreviewFeed(QObject):
         self._shown = None
         self._shown_time = None
         self._shown_seek = None
+        self._latest_seq = None
         self._taken = True
         if reader is not None:
             releaser = getattr(reader, "release", None)
@@ -178,12 +180,20 @@ class PreviewFeed(QObject):
             self._dropped += 1
         self._image = image
         self._taken = False
+        # `seq` is the reader's ACCEPTED picture, pinned in poll after the copy - never the live header counter.
+        # A publication that lands after the copy moves `latest_seq` alone; that number is kept beside the picture
+        # under its own name so no caller can mistake it for the identity shown below.
         seq = getattr(self._reader, "seq", 0)
         try:
             seq = int(seq or 0)
         except Exception:
             seq = 0
         self._shown = ("seq", seq)
+        latest = getattr(self._reader, "latest_seq", None)
+        try:
+            self._latest_seq = None if latest is None else int(latest)
+        except Exception:
+            self._latest_seq = None
         media_time = getattr(self._reader, "media_time", None)
         try:
             self._shown_time = None if media_time is None else float(media_time)
@@ -208,8 +218,21 @@ class PreviewFeed(QObject):
         return self._image
 
     def shown(self) -> tuple[str, int] | None:
-        """`("seq", n)` for the picture `image()` returns, or None before the first one."""
+        """`("seq", n)` for the picture `image()` returns, or None before the first one.
+
+        The accepted picture's publication, captured when it was accepted: a newer publication the writer announced
+        after the copy never renames it.
+        """
         return self._shown
+
+    def latest_seq(self) -> int | None:
+        """The writer's newest announced publication at the moment the held picture was accepted.
+
+        Explicitly NOT `shown()`: this number can be newer than the picture `image()` returns, because the writer
+        may publish again after the reader copied it. None before the first picture or when the reader has no
+        live counter to read.
+        """
+        return self._latest_seq
 
     def shown_time(self) -> float | None:
         """That picture's media time in seconds, or None when the writer could not name it."""
