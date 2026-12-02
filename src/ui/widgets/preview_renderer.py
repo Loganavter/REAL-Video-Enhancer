@@ -590,12 +590,13 @@ class PreviewRenderer:
                     updates.generateMips(self._original_texture)
             self._original_dirty = False
         tint = list(scene.tint)
-        if original.format in YUV_FORMATS:
-            updates.updateDynamicBuffer(self._original_yuv_uniforms, 0, YUV_UNIFORM_BYTES,
-                                        self._yuv_uniform_block(original, scene.original_mvp, tint))
-        else:
-            updates.updateDynamicBuffer(self._original_uniforms, 0, 64, _floats(scene.original_mvp))
-            updates.updateDynamicBuffer(self._original_uniforms, 64, 16, _floats(tint))
+        if scene.original_mvp is not None:
+            if original.format in YUV_FORMATS:
+                updates.updateDynamicBuffer(self._original_yuv_uniforms, 0, YUV_UNIFORM_BYTES,
+                                            self._yuv_uniform_block(original, scene.original_mvp, tint))
+            else:
+                updates.updateDynamicBuffer(self._original_uniforms, 0, 64, _floats(scene.original_mvp))
+                updates.updateDynamicBuffer(self._original_uniforms, 64, 16, _floats(tint))
         hud_vertices = list(scene.hud_vertices)
         if hud_vertices and self._hud_pipeline is not None:
             updates.updateDynamicBuffer(self._hud_uniforms, 0, 16,
@@ -705,12 +706,13 @@ class PreviewRenderer:
                 telemetry.note_upload(upload_ms=(time.perf_counter() - upload_started) * 1000.0,
                                       size_bytes=self._pixel_bytes(original))
                 self._original_dirty = False
-            if original.format in YUV_FORMATS:
-                updates.updateDynamicBuffer(self._original_yuv_uniforms, 0, YUV_UNIFORM_BYTES,
-                                            self._yuv_uniform_block(original, scene.original_mvp, tint))
-            else:
-                updates.updateDynamicBuffer(self._original_uniforms, 0, 64, _floats(scene.original_mvp))
-                updates.updateDynamicBuffer(self._original_uniforms, 64, 16, _floats(tint))
+            if scene.original_mvp is not None:
+                if original.format in YUV_FORMATS:
+                    updates.updateDynamicBuffer(self._original_yuv_uniforms, 0, YUV_UNIFORM_BYTES,
+                                                self._yuv_uniform_block(original, scene.original_mvp, tint))
+                else:
+                    updates.updateDynamicBuffer(self._original_uniforms, 0, 64, _floats(scene.original_mvp))
+                    updates.updateDynamicBuffer(self._original_uniforms, 64, 16, _floats(tint))
         hud_vertices = list(scene.hud_vertices)
         if hud_vertices and self._hud_pipeline is not None:
             updates.updateDynamicBuffer(self._hud_uniforms, 0, 16,
