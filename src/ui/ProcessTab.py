@@ -482,6 +482,13 @@ class ProcessTab:
         #: The run-card tuple last handed to the pane (`_run_card_values`), so the 100 ms tick only repaints a card
         #: when one of its numbers moved; `("idle",)` after the reset, so the reset itself happens once.
         self._run_card_state = None
+        #: The FINISHED job's card (`_freeze_run_card`), or None. A job that ended leaves its last numbers on the card
+        #: (owner, 2026-12-02: "После конца рендера почему-то счётчик прогресса сбивается до нуля, хотя это по UX
+        #: плохо"): `493 / 493`, `100 %`, the final rate, the total elapsed - with the honest state word, never a stale
+        #: `Rendering`. It is a SNAPSHOT because `currentFrame`/`max_value`/`fps`/`eta` keep being the next job's own
+        #: numbers; the reset is the exception and has three explicit owners (another render starts, the queue is
+        #: cleared, a clip is loaded anew).
+        self._run_card_final = None
         #: The pipeline facts last handed to the video-info ribbon, and whether a coalesced repaint is already queued
         #: (see `_install_pipeline_feed`). Same gate as the run card: one repaint per actual change.
         self._pipeline_state = None
@@ -581,6 +588,16 @@ class ProcessTab:
         #: when the writer says it answers THIS one - "a named picture" is not the same thing, because the streaming
         #: path names every frame it draws.
         self._seek_generation = None
+        #: The ONE-FRAME LOAN a held pane asked for (`_request_display_seek`): the fraction it named and when it was
+        #: last written. A request written before the renderer ATTACHES is the renderer's baseline (backend
+        #: `utils/DisplayChannel.SeekState` takes `last_generation = generation()` at attach and only acts on a NEWER
+        #: one), and a render takes seconds of engine load to attach - so the still at the start of a render used to be
+        #: asked once, never answered, and every published picture was then refused by the seek gate: an empty pane for
+        #: the whole render (owner, 2026-12-02: "после начала инференса видео не открывается и превью всё ещё пустое",
+        #: with `preview: the pane holds frame 0 after the start (paused)` three times and not one frame after it).
+        self._display_loan_fraction = None
+        self._display_loan_at = 0.0
+        self._display_loan_retried = False
         #: monotonic stamp of the current render, for the "elapsed" half of the progress line
         self._render_started_mono = None
         self.animationHandler = AnimationHandler()
@@ -654,15 +671,21 @@ class ProcessTab:
     def _run_card_values(self) -> tuple:
         """The run card's numbers as ONE comparable tuple, from the state this tick already carries.
 
-        `("idle",)` means no render is live - `_render_started_mono` is the flag that tells the card so. Otherwise:
-        (frame, total, percent, eta, fps, status, elapsed). Nothing here asks
-        the backend or re-reads a label: `currentFrame`/`max_value`/`fps`/`eta` are what `_sync_render_status` just
-        wrote, the percent is that same frame/total pair, and `elapsed` is the clock the detail line uses, in the
-        card's `h:mm:ss` shape (the mockup's "0:00:08 elapsed").
+        `("idle",)` means nothing has run in this pass. Otherwise: (frame, total, percent, eta, fps, status, elapsed),
+        with one rule about WHOSE numbers they are - a live render's clock (`_render_started_mono`) while one runs, and
+        the FINISHED job's frozen snapshot (`_freeze_run_card`) when none does. The finished job's numbers are the state
+        the user asked for (owner, 2026-12-02): `493 / 493, 100 %, 24 fps, 0:12:34 elapsed, Idle` stays on the card
+        until another render starts, the queue is cleared or a clip is loaded - reading "no render is live" as "nothing
+        happened" threw exactly those numbers away.
+
+        Nothing here asks the backend or re-reads a label: `currentFrame`/`max_value`/`fps`/`eta` are what
+        `_sync_render_status` just wrote, the percent is that same frame/total pair, and `elapsed` is the clock the
+        detail line uses, in the card's `h:mm:ss` shape (the mockup's "0:00:08 elapsed").
         """
         started = self._render_started_mono
         if started is None:
-            return ("idle",)
+            frozen = getattr(self, "_run_card_final", None)
+            return frozen if frozen is not None else ("idle",)
         total = max(0, int(self.max_value or 0))
         frame = max(0, int(self.currentFrame or 0))
         if total:
@@ -678,16 +701,105 @@ class ProcessTab:
             format_eta(max(0.0, time.monotonic() - started)),
         )
 
+    def _start_run_card(self) -> None:
+        """A NEW render starts: the previous job's frozen card is replaced by this pass's own numbers.
+
+        Owner, 2026-12-02: the finished card stays "until another render starts". The counters are zeroed here rather
+        than when the first status record lands, so the card reads this pass from its first tick and can never show the
+        previous job's `100 %` under a fresh `Preparing`. `fps` is zero for the honest reason the report line gives: a
+        rate measures FRAMES, and this pass has rendered none.
+        """
+        self._run_card_final = None
+        self._run_card_state = None
+        self.currentFrame = 0
+        self.max_value = 0
+        self.fps = 0
+        self.fps_value = 0.0
+        self.eta = 0
+        self._render_started_mono = time.monotonic()
+
+    def _freeze_run_card(self, status: str) -> None:
+        """The pass is over: keep its LAST numbers on the card, with the state word the job actually ended in.
+
+        The one place that decides what a finished render leaves on the plate (owner, 2026-12-02: `frame 0 / 493`,
+        `0 %`, `0:00:00 elapsed` right after a finished 493-frame run - the numbers were never lost, the card threw
+        them away). `Idle`/`Failed` is the honest word for "this job is not running"; `Rendering` would be the lie the
+        old `_render_started_mono`-cleared branch existed to prevent. The reset this replaces is now the EXCEPTION, and
+        `_reset_run_card` is its only writer (another render starts, the queue is cleared, a clip is loaded anew).
+        """
+        started = self._render_started_mono
+        total = max(0, int(getattr(self, "max_value", 0) or 0))
+        frame = max(0, int(getattr(self, "currentFrame", 0) or 0))
+        if total:
+            frame = min(frame, total)
+        percent = int(round(100.0 * frame / total)) if total else 0
+        elapsed = format_eta(max(0.0, time.monotonic() - started)) if started is not None else "0:00:00"
+        eta = getattr(self, "eta", 0)
+        fps = getattr(self, "fps", 0)
+        self._run_card_final = (
+            frame,
+            total,
+            percent,
+            str(eta) if eta else "",
+            str(fps) if fps else "",
+            str(status),
+            elapsed,
+        )
+        self.setStatus(str(status))
+        self._render_started_mono = None
+        self._update_run_card()
+
+    def _reset_run_card(self) -> None:
+        """Return the card to its idle plate - the EXCEPTION, for the three events that make a finished job history.
+
+        The card is the transport's plate: it is on screen with no clip loaded too, so the repaint is unconditional (a
+        hidden-tree guard here would leave the last job's numbers on the one card the user can still press).
+        """
+        if getattr(self, "_run_card_final", None) is None:
+            return              # nothing frozen: the tick's own idle branch already owns the card
+        self._run_card_final = None
+        self._run_card_state = ("idle",)
+        page = self._general_settings_page()
+        if page is not None:
+            page.reset_run_status()
+
+    def _on_input_file_changed(self) -> None:
+        """A clip was loaded anew: the finished job's numbers describe the PREVIOUS file, so the card returns to idle.
+
+        The page's own `set_video_info` already resets its counters when the clip changes (a new `Frame Count:`, or no
+        clip at all), and without this the tab would re-state the old job's snapshot over it on the next tick. Wired in
+        `QConnect` to the input field's own `textChanged`, beside the window's `loadVideo`.
+        """
+        self._reset_run_card()
+
+    def _queue_rows(self):
+        """The render queue's rows, or None when this host has no queue to ask (a harness double, an unbuilt window)."""
+        queue = getattr(getattr(self, "parent", None), "renderQueue", None)
+        getter = getattr(queue, "getQueue", None)
+        if not callable(getter):
+            return None
+        try:
+            return list(getter() or ())
+        except Exception:
+            return None
+
     def _update_run_card(self) -> None:
         """Hand the pane its run card ONCE per change - the tick runs ten times a second.
 
         The page owns what the card paints (`GeneralSettingsPage.set_run_status`); this glue owns the numbers. Only
         values are set, never widgets, and the tuple compare keeps an unchanged second from repainting anything. No
-        render is live -> the card goes back to its idle state, so the last job's numbers never freeze on screen.
+        render is live -> the card keeps the FINISHED job's numbers (`_freeze_run_card`); only a cleared queue drops
+        them back to the idle plate, and that is checked here because this is the GUI thread.
         """
         page = self._general_settings_page()
         if page is None:
             return
+        if self._render_started_mono is None and getattr(self, "_run_card_final", None) is not None:
+            rows = self._queue_rows()
+            if rows is not None and not rows:
+                # "Clear queue" (a user action, never automatic - the finished job stays in the list) makes the
+                # finished card history: there is no job left for it to describe.
+                self._reset_run_card()
         values = self._run_card_values()
         if values == getattr(self, "_run_card_state", None):
             return
@@ -1180,6 +1292,10 @@ class ProcessTab:
         self.page_handles.general.inputFileSelectButton.clicked.connect(self.parent.openInputFile)
         self.page_handles.general.batchSelectButton.clicked.connect(self.parent.openBatchFiles)
         self.page_handles.general.inputFileText.textChanged.connect(self.parent.loadVideo)
+        # A clip loaded anew ends the finished job's card too (owner, 2026-12-02: the numbers stay "until ... a clip is
+        # loaded anew"): they describe the PREVIOUS file, and the pane's own `set_video_info` reset would be re-stated
+        # by this glue on the next tick. This is the GUI thread and the event that means "another file".
+        self.page_handles.general.inputFileText.textChanged.connect(self._on_input_file_changed)
         self.page_handles.general.outputFileSelectButton.clicked.connect(self.parent.openOutputFolder)
         self.page_handles.general.openOutputFolderButton.clicked.connect(self.openOutputFolderInExplorer)
         # One press handler for the transport (play / pause / resume): it dispatches on `_render_state`, so the button
@@ -1456,9 +1572,9 @@ class ProcessTab:
         # keep a state left over from the previous job (an enabled button that holds nothing is the trap this closes).
         self._sync_preview_transport()
         # gui changes
-        from time import monotonic
-
-        self._render_started_mono = monotonic()
+        # A new render REPLACES the finished job's card (owner, 2026-12-02: the numbers stay "until another render
+        # starts"), and it starts this pass's clock at zero frames - see `_start_run_card`.
+        self._start_run_card()
         self.setStatus("Preparing")
         self._set_render_controls("running")
 
@@ -1938,6 +2054,9 @@ class ProcessTab:
         display.set_wanted(wanted)
         if not wanted:
             return
+        # The held pane's one-frame loan is re-asked here while nothing answers it: the ask written at the start of a
+        # render is the renderer's baseline (see `_renew_start_loan`), and without the retry the pane stays empty.
+        self._renew_start_loan()
         display.poll()          # the feed emits `picture_changed` only when the sequence moved
 
     def _on_display_frame(self, image=None) -> None:
@@ -2462,15 +2581,14 @@ class ProcessTab:
         # wants to look at. The frame is replaced by the next job's first frame; nothing stale is left behind.
         log("preview: keeping the last painted frame at the end of the job")
         self.parent.enableProcessPage()
-        self._render_started_mono = None
-        # The run card goes back to its placeholder HERE. The 100 ms tick is the card's normal feeder, but the tick ends
-        # WITH the job (`UpdateGUIThread.finished` is this method), so a card that was counting when the render finished
-        # kept `493 / 493 · 100 % · Rendering` on screen for ever - measured live 2026-11-26, the one thing the offscreen
-        # wiring test could not see because it clears the flag itself. `_update_run_card` reads the flag that was just
-        # cleared and calls the page's `reset_run_status()`.
-        self._update_run_card()
         finished_ok = all(code == 0 or code == 3221225477 for code in self.return_codes) or self.userKilled
-        self.setStatus("Idle" if finished_ok else "Failed")
+        # THE FINISHED JOB KEEPS ITS NUMBERS ON THE CARD (owner, 2026-12-02). The 100 ms tick ends WITH the job
+        # (`UpdateGUIThread.finished` is this method), so this is the last chance to state them - and the old body
+        # stated the opposite: it cleared the render clock and let `_update_run_card` reset the card to `0 / 493`,
+        # `0 %`, `0:00:00 elapsed`, throwing away the numbers of a run that had just finished. The state word is the
+        # job's own outcome (`Idle`/`Failed`), never a stale `Rendering`; `_reset_run_card` is the exception now and
+        # fires only when another render starts, the queue is cleared or a clip is loaded anew.
+        self._freeze_run_card("Idle" if finished_ok else "Failed")
         # The failure line has to be ON SCREEN, not only in the list: the pane is fed by the update
         # thread's 100 ms tick and the last lines of a dying render can arrive after its last tick
         # (2026-11-22: the process page showed `Status: Rendering` with no error). This runs on the
@@ -2499,6 +2617,9 @@ class ProcessTab:
         self._reset_press_for_job()
         self._stop_live_tail()
         self._close_display_state()
+        # A job's one-frame loan cannot outlive its block: whoever owns the pane next asks its own question.
+        self._display_loan_fraction = None
+        self._display_loan_retried = False
 
     def _hold_pane_at_the_start(self, *, display_fed: bool = False) -> None:
         """A render START leaves the pane a STILL picture at 0 s: no autoplay (owner, 2026-12-02).
@@ -2523,6 +2644,9 @@ class ProcessTab:
         self._preview_paused = True
         self._preview_playhead = 0.0
         self._display_seek_pending = False
+        # The loan below is THIS job's question: a previous job's fraction must not be what a retry re-asks.
+        self._display_loan_fraction = None
+        self._display_loan_retried = False
         log("preview: the pane holds frame 0 after the start (paused); press Play to follow the render")
         self._sync_preview_transport()
         if display_fed:
@@ -3817,8 +3941,63 @@ class ProcessTab:
         return bool(seek.on_preview_seek(self, fraction))
 
     def _request_display_seek(self, fraction: float, *, hold: bool) -> bool:
-        """Ask the running render for one frame at `fraction`; True when the request went out. Logic: `seek`."""
-        return seek.request_display_seek(self, fraction, hold=hold)
+        """Ask the running render for one frame at `fraction`; True when the request went out. Logic: `seek`.
+
+        The ask is REMEMBERED here because a rendered pane can be empty for a while after it: a request written before
+        the renderer attaches is that process's baseline and is never acted on (see `_display_loan_fraction`), so the
+        tick re-asks until a picture answers it (`_renew_start_loan`).
+        """
+        sent = seek.request_display_seek(self, fraction, hold=hold)
+        if sent:
+            self._display_loan_fraction = float(fraction)
+            self._display_loan_at = time.monotonic()
+        return sent
+
+    #: How long an unanswered one-frame loan waits before it is written again.
+    #:
+    #: The first write is almost always the renderer's BASELINE (a render spends seconds importing and loading its
+    #: engine before it attaches the seek block), and the first write AFTER it attaches is the one it acts on. The
+    #: window is deliberately shorter than a person's patience and longer than a keyframe rewind (~176 ms median, 321
+    #: p95 measured), so a slow answer is never doubled: the moment a picture lands, the loan is closed (`pending`) and
+    #: this stops asking.
+    START_LOAN_RETRY_S = 1.0
+
+    def _renew_start_loan(self) -> None:
+        """Ask again for the one frame a HELD pane stands on, while no picture answers the ask.
+
+        The defect this closes, measured in the owner's own session (2026-12-02): the start holds the pane at 0 s and
+        asks for frame 0, but the ask is written right after `Popen` - seconds before the backend exists as a
+        process, let alone attaches the seek block. `SeekState.pending()` only acts on a generation NEWER than the one
+        it saw at attach, so that first request is silently consumed as the baseline; `_display_seek_pending` then stays
+        set for the whole render and the frame gate refuses every published picture (`seek_answer=None` is a streaming
+        frame, not an answer to a seek), leaving the pane EMPTY - log.txt said `preview: the pane holds frame 0 after
+        the start (paused)` and then not one frame. Asking again is the whole repair: the next write is a generation the
+        attached renderer has not acted on yet, it decodes frame 0 and the gate paints it.
+
+        "Answered" is `_display_seek_pending`, and nothing else: the pane can still be showing the PREVIOUS job's frame
+        when the next one starts, so a picture on the plate is not evidence that this loan was paid. Only the LOAN is
+        renewed, never a human press: a press owns its own `seek decide`/`turnaround` pair (one decision per press,
+        `LIVE-TESTING.md`) and the session's deadline to close it.
+        """
+        if not bool(getattr(self, "_display_seek_pending", False)):
+            return
+        fraction = getattr(self, "_display_loan_fraction", None)
+        if fraction is None:
+            return
+        if time.monotonic() - float(getattr(self, "_display_loan_at", 0.0) or 0.0) < self.START_LOAN_RETRY_S:
+            return
+        ticket = getattr(self, "_press", None)
+        if ticket is not None and getattr(ticket, "open", False):
+            return                  # a press owns its ask; the loan does not double it
+        if getattr(self, "_seek_pressed_at", None) is not None:
+            return                  # a strip press is in flight: its own route and settle line own the answer
+        if not seek.request_display_seek(self, float(fraction), hold=True):
+            return                  # no process, no block, no clip length: nothing would answer
+        self._display_loan_at = time.monotonic()
+        if not getattr(self, "_display_loan_retried", False):
+            self._display_loan_retried = True
+            log("preview: the one-frame loan has not been answered yet (the renderer attaches after its engine "
+                "load); asking again until it paints")
 
     def _live_timeline(self, edge: float) -> float:
         """The whole timeline a strip fraction is a share of, for the live tail.
@@ -3925,14 +4104,38 @@ class ProcessTab:
         path = self._compare_source_path()
         if not path:
             log("source decoder: this pane names no source file")
+            self._close_failed_source_open(thread, decoder)
             return False
         if not decoder.open(str(path)):
             log(f"source decoder: cannot open {path}")
+            self._close_failed_source_open(thread, decoder)
             return False
         log(f"source decoder: opened {path} at box {int(box[0])}x{int(box[1])} (content time)")
         self._source_decoder = decoder
         self._source_decoder_path = str(path)
         return True
+
+    def _close_failed_source_open(self, thread, decoder) -> None:
+        """A failed source open must not leave its thread running or its decoder half-built.
+
+        The thread is started BEFORE the file is opened (the decoder has to live in its own event loop for the walk to
+        pump), so an unreadable path left a running `QThread` that nobody owns: a `QThread` destroyed while running is a
+        hard abort, and every retry built another one. The fill's own budget made that visible - three failed opens at
+        one moment and the compare stood down for the session (owner's log 2026-12-02: `asks=0 arrivals=0 held=0`).
+        """
+        try:
+            thread.quit()
+            thread.wait(500)
+        except Exception:
+            pass                # a thread that will not stop is not worth masking the caller's log line with
+        try:
+            decoder.close()
+        except Exception:
+            pass                # a decoder that never opened has nothing to release
+        try:
+            self._source_thread = None
+        except Exception:
+            pass                # a harness double may not carry the field
 
     def _warm_source_decoder(self) -> None:
         """Open the compare decoder before the mode needs it. Logic: `supply.warm_source_decoder`."""
