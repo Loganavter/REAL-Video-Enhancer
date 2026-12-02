@@ -298,9 +298,16 @@ class TabStripHost(QObject):
         current = self._host.currentIndex()
         for index, button in enumerate(self._factory.buttons):
             selected = index == current
-            # `set_override_bg_color` is the toolkit's exact-base-fill spelling: a checked button with an override
-            # keeps the override as its plate (the variant's checked layer is skipped) and still answers hover.
+            # `set_override_bg_color` is the toolkit's exact-base-fill spelling: the selected tab's plate is the host's
+            # token, read now rather than frozen at build time.
             button.set_override_bg_color(QColor(colour) if (selected and colour is not None) else None)
+            # ... and the plate is the tab's STATE, not a hover target: without this the variant's hover layer is
+            # appended ON TOP of the override and the active tab loses its plate under the pointer (owner, 2026-12-02:
+            # "у активированной кнопки ховер снимал эффект активации"). `bg_locked` returns the base only, so the
+            # selected tab keeps the plate while an INACTIVE tab still answers hover. The toolkit's `top_tab` variant
+            # solved the same symptom for its own bars by composing checked+hover in the resolver - RVE's strip is a
+            # `surface` button with an override, so the composition has to be stopped here instead.
+            button.set_bg_locked(bool(selected))
 
 
 # --- opt-in splitter stage logging -------------------------------------------------------------------------------
