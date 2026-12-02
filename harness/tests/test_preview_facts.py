@@ -187,6 +187,47 @@ def test_a_finished_render_hands_the_pane_to_its_file_not_the_dead_feed():
     assert ProcessTab._active_picture_source(_page(SimpleNamespace(poll=lambda: None))) == "feed"
 
 
+def test_a_finished_export_is_re_shown_on_the_queue_pane(tmp_path):
+    """After a finished export on the queue tab the pane must show the PRODUCED OUTPUT, not the pre-render picture.
+
+    The stale picture kept the pane's result generation behind the tab's (probe: pane_gen=1, snap_gen=3), so every
+    LMB flash was refused as "another generation" and the held source never cleared (owner, 2026-12-03).
+    """
+    import sys
+    import types
+    from types import SimpleNamespace
+
+    try:  # pragma: no cover - the branch depends on the interpreter
+        import pypresence  # noqa: F401
+    except ModuleNotFoundError:  # pragma: no cover
+        _presence = types.ModuleType("pypresence")
+        _presence.Presence = object
+        sys.modules["pypresence"] = _presence
+
+    from src.ui.ProcessTab import ProcessTab
+
+    output = tmp_path / "out.mkv"
+    output.write_bytes(b"x")
+    calls: list[str] = []
+
+    def _tab(*, owns=True, preview=False, output_path=str(output)):
+        return SimpleNamespace(
+            _queue_pane_owns=owns,
+            currentRenderOptions=SimpleNamespace(isPreview=preview, inputFile="/in/clip.mkv",
+                                                 outputPath=output_path),
+            _show_queue_item=lambda path: calls.append(path),
+        )
+
+    ProcessTab._show_finished_job_on_queue_pane(_tab())
+    assert calls == ["/in/clip.mkv"], f"the finished output was not re-shown: {calls}"
+
+    calls.clear()
+    ProcessTab._show_finished_job_on_queue_pane(_tab(owns=False))
+    ProcessTab._show_finished_job_on_queue_pane(_tab(preview=True))
+    ProcessTab._show_finished_job_on_queue_pane(_tab(output_path="/missing/out.mkv"))
+    assert calls == [], f"a case that must not touch the pane did: {calls}"
+
+
 def test_the_compare_reads_the_sink_not_a_second_owner_answer():
     """Phase 2: the compare's "is this a result" answer is the SINK's current source, not a second derivation.
 

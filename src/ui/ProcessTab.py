@@ -2747,6 +2747,11 @@ class ProcessTab:
             output_path_io.record_export(
                 settings, str(getattr(self.currentRenderOptions, "outputPath", "") or "")
             )
+        # THE QUEUE TAB SHOWS THE PRODUCED OUTPUT after its job (owner, 2026-12-03: the LMB flash was refused there
+        # as `why=generation pane_gen=1 snap_gen=3` - the queue pane kept the pre-render picture, so its result
+        # generation never moved while the ask's snapshot came from the hand-over's new generation). Resolving the
+        # item through `_show_queue_item` opens the OUTPUT once it exists, which stamps the current generation.
+        self._show_finished_job_on_queue_pane()
         if all(return_code == 0 or return_code == 3221225477 for return_code in self.return_codes) or self.userKilled: # 3221225477 comes up when using ncnn on windows for some reason, but no error in output itself.
             log("All render processes completed successfully")
         else:
@@ -3506,6 +3511,29 @@ class ProcessTab:
             return render_input if not shown else ""
         options = getattr(self, "currentRenderOptions", None)
         return str(getattr(options, "inputFile", "") or "")
+
+    def _show_finished_job_on_queue_pane(self) -> None:
+        """A finished export on the queue tab: show its PRODUCED OUTPUT, not the pre-render picture.
+
+        `_show_queue_item` resolves a job's input to its output when the job is done; the queue decoder then stamps the
+        pane with the tab's current generation, so the LMB flash's source (same generation) is accepted and the pane
+        shows what the job actually made. A preview job is not a queue item and is left alone.
+        """
+        if not bool(getattr(self, "_queue_pane_owns", False)):
+            return
+        options = getattr(self, "currentRenderOptions", None)
+        if options is None or bool(getattr(options, "isPreview", False)):
+            return
+        source = str(getattr(options, "inputFile", "") or "")
+        output = str(getattr(options, "outputPath", "") or "")
+        if not source or not output:
+            return
+        try:
+            if not os.path.isfile(output):
+                return
+        except OSError:
+            return
+        self._show_queue_item(source)
 
     def _queue_pane_shows_result(self) -> bool:
         """Whether the pane's picture is a RESULT with a compare - the SINK is the source of truth.
