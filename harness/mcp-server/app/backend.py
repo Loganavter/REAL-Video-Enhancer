@@ -508,8 +508,16 @@ class RveBackend:
     def click_at(self, *, x: int, y: int, button: int = 1) -> dict:
         return self._xdo("mousemove", str(int(x)), str(int(y)), "click", str(int(button)))
 
-    def drag_from_to(self, *, x1: int, y1: int, x2: int, y2: int, steps: int = 8) -> dict:
+    def drag_from_to(self, *, x1: int, y1: int, x2: int, y2: int, steps: int = 8,
+                     interval_ms: int = 10) -> dict:
+        """Press, move in ``steps`` increments, release - with a real pause between the moves.
+
+        The pause is a parameter because some gestures are DEFINED by their timing: a debounced handler answers a
+        burst of moves differently from moves spaced past its delay, so a drag that only ever travels at 10 ms per
+        step cannot reproduce the slow-gesture case an owner reports. ``interval_ms=0`` keeps the historic burst.
+        """
         steps = max(1, int(steps))
+        interval = max(0, int(interval_ms)) / 1000.0
         self._xdo("mousemove", str(int(x1)), str(int(y1)))
         self._xdo("mousedown", "1")
         try:
@@ -517,7 +525,8 @@ class RveBackend:
                 x = int(x1 + (x2 - x1) * step / steps)
                 y = int(y1 + (y2 - y1) * step / steps)
                 self._xdo("mousemove", str(x), str(y))
-                time.sleep(0.01)
+                if interval:
+                    time.sleep(interval)
         finally:
             self._xdo("mouseup", "1")
         return {"ok": True}

@@ -371,13 +371,17 @@ TOOLS: list[dict] = [
         "title": "Drag between two points",
         "description": (
             "Presses at (x1,y1), moves in steps and releases at (x2,y2) - a real drag, not a synthetic event. Use it "
-            "for selection bands, split handles and scrollbars."
+            "for selection bands, split handles and scrollbars. `interval_ms` sets the pause between moves: 10 ms is "
+            "the historic burst, and a SLOW gesture (a debounced handler that answers differently when moves are "
+            "spaced apart) needs a value past that delay, e.g. 150."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {"x1": _xy("x1", "start x"), "y1": _xy("y1", "start y"),
                            "x2": _xy("x2", "end x"), "y2": _xy("y2", "end y"),
-                           "steps": {"type": "integer", "default": 8, "description": "intermediate moves"}},
+                           "steps": {"type": "integer", "default": 8, "description": "intermediate moves"},
+                           "interval_ms": {"type": "integer", "default": 10,
+                                           "description": "pause between moves; 0 = burst, 150 = a slow gesture"}},
             "required": ["x1", "y1", "x2", "y2"],
             "additionalProperties": False,
         },

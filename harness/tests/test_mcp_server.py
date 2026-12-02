@@ -402,3 +402,38 @@ def test_the_control_dir_falls_back_to_the_state_tree_not_the_checkout(app_modul
     _write_instance(fake_base, dead)
     (fake_base / "control_dir").unlink()
     assert backend.RveBackend(repo_root=ROOT).control_dir() == fake_base / "control"
+
+
+def test_a_drag_can_be_slowed_down_by_a_real_pause(app_modules, monkeypatch, tmp_path):
+    """`interval_ms` is the difference between a burst and a gesture, and a debounced handler sees the two differently.
+
+    The touch tools drive X with xdotool and used to sleep a fixed 10 ms between moves, so a slow gesture - the case
+    where a debounce fires mid-drag - could not be reproduced from an agent session at all (measured 2026-12-02: a
+    synthetic handle drag with 40 posts left the splitter at its 500 px floor while the owner's slow drag broke the
+    layout). The interval is a parameter; a burst stays a burst.
+    """
+    _catalog, backend_mod, _protocol = app_modules
+    backend = backend_mod.RveBackend(repo_root=tmp_path, state_dir=tmp_path / "state")
+    moves: list[tuple[str, ...]] = []
+    sleeps: list[float] = []
+    monkeypatch.setattr(backend, "_xdo", lambda *args: moves.append(tuple(args)) or {"ok": True})
+    monkeypatch.setattr(backend_mod.time, "sleep", sleeps.append)
+
+    backend.drag_from_to(x1=0, y1=0, x2=30, y2=0, steps=3, interval_ms=150)
+
+    assert sleeps == [0.15, 0.15, 0.15], "every move waits the stated interval"
+    assert moves[0] == ("mousemove", "0", "0") and moves[1] == ("mousedown", "1")
+    assert moves[-1] == ("mouseup", "1"), "the release is always sent"
+    assert [m for m in moves if m[0] == "mousemove"][-1] == ("mousemove", "30", "0")
+
+
+def test_a_drag_interval_of_zero_keeps_the_historic_burst(app_modules, monkeypatch, tmp_path):
+    backend_mod = app_modules[1]
+    backend = backend_mod.RveBackend(repo_root=tmp_path, state_dir=tmp_path / "state")
+    sleeps: list[float] = []
+    monkeypatch.setattr(backend, "_xdo", lambda *args: {"ok": True})
+    monkeypatch.setattr(backend_mod.time, "sleep", sleeps.append)
+
+    backend.drag_from_to(x1=0, y1=0, x2=10, y2=0, steps=5, interval_ms=0)
+
+    assert sleeps == [], "0 means no pause at all, which is what every call site did before the parameter existed"
