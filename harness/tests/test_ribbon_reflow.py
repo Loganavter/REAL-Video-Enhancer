@@ -66,6 +66,7 @@ from src.ui import i18n  # noqa: E402
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_ARROW_COLUMN_PX,
     INFO_RIBBON_BAND_ROWS,
+    INFO_RIBBON_TEXT_ROW,
     INFO_ROW_GAP_PX,
     INFO_STAGE_MIN_PX,
     INFO_STAGE_ORDER,
@@ -95,8 +96,10 @@ SHIPPED_PX = 485
 #: The narrowed column the owner drags the splitter to: three stages on the first band, two on the second.
 NARROW_PX = 380
 
-#: Every stage's four painted parts, in paint order.
-PARTS = ("rail", "name", "value", "sub")
+#: Every stage's two painted parts: the rail line and the one Button that paints its three rows.
+PARTS = ("rail", "button")
+#: The three rows inside a stage Button, in paint order.
+NAME_ROW, VALUE_ROW, SUB_ROW = 0, 1, 2
 
 
 @pytest.fixture()
@@ -150,13 +153,23 @@ def _release(page, qapp) -> None:
     _settle(qapp)
 
 
-def _text(widget) -> str:
-    """The string that was SET (a toolkit `Text` answers its ELIDED copy from `text()`)."""
-    original = getattr(widget, "get_original_text", None)
-    return original() if callable(original) else widget.text()
+def _text(page, key: str, row: int) -> str:
+    """The string a stage's button row was given - the painted statement, not a widget's display copy."""
+    return page.infoStageRows[key][row].text
 
 
-def _cell(page, key: str, part: str = "name") -> tuple[int, int, int, int]:
+def _row_width(page, key: str, row: int) -> int:
+    """The pixel width that row's text needs at the live font and factor."""
+    from PySide6.QtGui import QFontMetrics
+
+    from sli_ui_toolkit.ui.managers.ui_font import ui_font
+
+    spec = page.infoStageRows[key][row]
+    metrics = QFontMetrics(ui_font(pixel_size=spec.size, bold=(spec.weight == "bold"), family=spec.family))
+    return metrics.horizontalAdvance(spec.text or "")
+
+
+def _cell(page, key: str, part: str = "button") -> tuple[int, int, int, int]:
     """`(row, column, row_span, column_span)` of one painted part in the ribbon's grid."""
     layout = page.infoRibbonLayout
     index = layout.indexOf(page.infoStages[key][part])
@@ -202,21 +215,23 @@ def test_the_shipped_column_keeps_one_row_of_five_with_every_name_whole(language
     layout = page.infoRibbonLayout
 
     assert _bands(page) == [["Interpolate", "Decompress", "Denoise", "Deblur", "Upscale"]], "not one row of five"
-    # 8 grid rows for one band: rail, gap, name, gap, value, gap, sub, gutter - the four paint rows every stage has.
+    # 4 grid rows for one band: rail, rail gap, the stage Button, gutter.
     assert layout.rowCount() == INFO_RIBBON_BAND_ROWS, f"one band occupies {INFO_RIBBON_BAND_ROWS} grid rows"
     assert page._ribbon_columns == len(INFO_STAGE_ORDER)
 
     for index, (key, _share) in enumerate(INFO_STAGE_ORDER):
         row, column, row_span, column_span = _cell(page, key)
-        assert (row, column, row_span) == (2, 2 * index, 1), f"{key} is not in its own column on the one band"
+        assert (row, column, row_span) == (INFO_RIBBON_TEXT_ROW, 2 * index, 1), (
+            f"{key} is not in its own column on the one band")
         assert column_span == 1, f"{key} spans {column_span} slots - the shipped row gives one per stage"
-        name = page.infoStages[key]["name"]
-        assert name.width() >= name.sizeHint().width(), (
-            f"{key}'s caption needs {name.sizeHint().width()} px and its cell is {name.width()} px")
-        assert _text(name) == name.text(), f"{key} is painted elided at the shipped width: {name.text()!r}"
+        button = page.infoStages[key]["button"]
+        needed = _row_width(page, key, NAME_ROW)
+        assert needed <= button.width(), (
+            f"{key}'s caption needs {needed} px and its cell is {button.width()} px")
+        assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
 
-    # The chevrons sit between neighbours on the one row, and only there: four of them, columns 1/3/5/7, row 2.
-    assert _arrow_cells(page) == {index: (2, 2 * index + 1, 1, 1) for index in range(4)}
+    # The chevrons sit between neighbours on the one row, and only there: four of them, columns 1/3/5/7, on the button row.
+    assert _arrow_cells(page) == {index: (INFO_RIBBON_TEXT_ROW, 2 * index + 1, 1, 1) for index in range(4)}
 
 
 # --- 2. a narrow column: 3+2, every stage painted, the ribbon taller --------------------------------
@@ -237,10 +252,10 @@ def test_a_narrow_column_stacks_the_stages_and_grows_the_ribbon(language, qapp):
 
     assert _bands(page) == [["Interpolate", "Decompress", "Denoise"], ["Deblur", "Upscale"]], "not 3+2"
     assert page._ribbon_columns == 3
-    # The second band owns its own paint rows: names at row 2 and row 2 + 8, rails 2 rows above each.
-    assert _cell(page, "Deblur")[0] == 2 + INFO_RIBBON_BAND_ROWS
+    # The second band owns its own rows: buttons at row 2 and row 2 + 4, rails 4 rows above each.
+    assert _cell(page, "Deblur")[0] == INFO_RIBBON_TEXT_ROW + INFO_RIBBON_BAND_ROWS
     assert _cell(page, "Deblur", "rail")[0] == INFO_RIBBON_BAND_ROWS
-    assert _cell(page, "Upscale", "value")[0] == 4 + INFO_RIBBON_BAND_ROWS
+    assert _cell(page, "Upscale")[0] == INFO_RIBBON_TEXT_ROW + INFO_RIBBON_BAND_ROWS
 
     # Both bands start flush at column 0 and end on the ribbon's right edge (no dead space, no sliver at the left).
     assert _cell(page, "Interpolate")[1] == 0 and _cell(page, "Deblur")[1] == 0
@@ -249,23 +264,26 @@ def test_a_narrow_column_stacks_the_stages_and_grows_the_ribbon(language, qapp):
 
     # Every stage is still painted, with a caption that fits the cell it was given at this width.
     for key, _share in INFO_STAGE_ORDER:
-        name = page.infoStages[key]["name"]
-        assert not name.isHidden(), f"{key} was dropped instead of stacked"
-        assert name.width() >= name.sizeHint().width(), (
-            f"{key}'s caption needs {name.sizeHint().width()} px and its narrowed cell is {name.width()} px")
+        button = page.infoStages[key]["button"]
+        assert not button.isHidden(), f"{key} was dropped instead of stacked"
+        needed = _row_width(page, key, NAME_ROW)
+        assert needed <= button.width(), (
+            f"{key}'s caption needs {needed} px and its narrowed cell is {button.width()} px")
 
     # The chevrons separate same-row neighbours only: two on the first band, one on the second, never at a row end.
-    assert _arrow_cells(page) == {0: (2, 1, 1, 1), 1: (2, 3, 1, 1), 2: None,
-                                  3: (2 + INFO_RIBBON_BAND_ROWS, 1, 1, 1)}
+    assert _arrow_cells(page) == {0: (INFO_RIBBON_TEXT_ROW, 1, 1, 1),
+                                  1: (INFO_RIBBON_TEXT_ROW, 3, 1, 1),
+                                  2: None,
+                                  3: (INFO_RIBBON_TEXT_ROW + INFO_RIBBON_BAND_ROWS, 1, 1, 1)}
 
-    # The height is the extra band, not a repainted row: the second band's rail, its gaps, its three text rows and
-    # the gutter between the bands.
+    # The height is the extra band, not a repainted row: the second band's rail, its gap, its Button and the gutter
+    # between the bands.
     narrow_height = page.infoRibbonLayout.geometry().height()
-    name_height = page.infoStages["Interpolate"]["name"].height()
-    expected_growth = name_height + INFO_ROW_GAP_PX
+    button_height = page.infoStages["Interpolate"]["button"].height()
+    expected_growth = button_height + INFO_ROW_GAP_PX
     assert narrow_height - shipped_height >= expected_growth, (
-        f"the ribbon grew {narrow_height - shipped_height} px for a second band; its name line alone is "
-        f"{name_height} px and the gutter {INFO_ROW_GAP_PX}")
+        f"the ribbon grew {narrow_height - shipped_height} px for a second band; its Button alone is "
+        f"{button_height} px and the gutter {INFO_ROW_GAP_PX}")
     assert page.videoInfoPane.sizeHint().height() > pane_shipped, "the card did not grow with its bands"
 
 
@@ -358,10 +376,11 @@ def test_a_card_resize_reflows_even_when_the_ribbon_host_width_is_pinned(languag
         "the card narrowed but the ribbon still uses the pinned host's width")
     assert page._ribbon_columns == 3
     for key, _share in INFO_STAGE_ORDER:
-        name = page.infoStages[key]["name"]
-        assert not name.isHidden()
-        assert name.width() >= name.sizeHint().width(), f"{key} is squeezed: {name.width()} < {name.sizeHint().width()}"
-        assert _text(name) == name.text(), f"{key} is painted elided: {name.text()!r}"
+        button = page.infoStages[key]["button"]
+        assert not button.isHidden()
+        needed = _row_width(page, key, NAME_ROW)
+        assert needed <= button.width(), f"{key} is squeezed: {needed} > {button.width()}"
+        assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
 
 
 # --- 4c. the actual card at a narrow splitter: three rows' worth of names, none elided -------------
@@ -379,10 +398,11 @@ def test_the_narrow_card_keeps_every_name_whole(language, qapp):
     assert page._ribbon_columns == 3
     assert _bands(page) == [["Interpolate", "Decompress", "Denoise"], ["Deblur", "Upscale"]]
     for key, _share in INFO_STAGE_ORDER:
-        name = page.infoStages[key]["name"]
-        assert name.width() >= name.sizeHint().width(), (
-            f"{key}'s caption needs {name.sizeHint().width()} px and its card gave it {name.width()} px")
-        assert _text(name) == name.text(), f"{key} is painted elided at the narrow card: {name.text()!r}"
+        button = page.infoStages[key]["button"]
+        needed = _row_width(page, key, NAME_ROW)
+        assert needed <= button.width(), (
+            f"{key}'s caption needs {needed} px and its card gave it {button.width()} px")
+        assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
 
 
 # --- 5. a language switch repaints the text, not the grid ------------------------------------------
@@ -399,7 +419,7 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
     bands_before = _bands(page)
     arrangement_before = _arrangement(page)
     rebuilds_before = page._ribbon_rebuilds
-    values_before = {key: _text(page.infoStages[key]["value"]) for key, _share in INFO_STAGE_ORDER}
+    values_before = {key: _text(page, key, VALUE_ROW) for key, _share in INFO_STAGE_ORDER}
 
     language.emit_language_changed("ru")
     _settle(qapp)
@@ -408,19 +428,19 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
     assert _arrangement(page) == arrangement_before, "the language switch moved a stage in the grid"
     assert page._ribbon_rebuilds == rebuilds_before, "the language switch rebuilt the grid instead of the text"
     assert [key for key, _share in INFO_STAGE_ORDER] == list(page.infoStages), "the stage order moved"
-    assert _text(page.infoStages["Interpolate"]["name"]) == "Интерполяция"
-    assert _text(page.infoStages["Upscale"]["name"]) == "Увеличение"
+    assert _text(page, "Interpolate", NAME_ROW) == "Интерполяция"
+    assert _text(page, "Upscale", NAME_ROW) == "Увеличение"
     # A parameter is DATA: the switch must not touch a model name or a multiplier (`off` is a catalogue word, so the
     # disabled stages are compared by their state only).
     for key in ("Interpolate", "Denoise", "Upscale"):
-        assert _text(page.infoStages[key]["value"]) == values_before[key], f"{key}'s parameter was rewritten"
-    assert _text(page.infoStages["Upscale"]["sub"]) == "масштаб ×2"
+        assert _text(page, key, VALUE_ROW) == values_before[key], f"{key}'s parameter was rewritten"
+    assert _text(page, "Upscale", SUB_ROW) == "масштаб ×2"
 
     language.emit_language_changed("en")
     _settle(qapp)
     assert _bands(page) == bands_before and _arrangement(page) == arrangement_before
     assert page._ribbon_rebuilds == rebuilds_before
-    assert _text(page.infoStages["Interpolate"]["name"]) == "Interpolate"
+    assert _text(page, "Interpolate", NAME_ROW) == "Interpolate"
 
 
 # --- 6. the arithmetic that decides a reflow --------------------------------------------------------
@@ -483,20 +503,18 @@ def test_a_hover_states_only_what_the_cell_cannot(language, qapp):
     """
     page = _page(qapp)
     for key, _share in INFO_STAGE_ORDER:
-        widgets = page.infoStages[key]
-        tips = {widgets[part].toolTip() for part in ("name", "value", "sub")}
-        assert len(tips) == 1, f"{key}'s three painted lines disagree about the stage"
-        tip = tips.pop()
+        button = page.infoStages[key]["button"]
+        tip = button.toolTip()
         assert "<" not in tip and ">" not in tip, "the hover text is plain text, not raw markup"
 
     # Off stages say nothing at all: `off` is painted in the cell, and the accent rail is off.
     for key in ("Decompress", "Deblur"):
-        assert page.infoStages[key]["name"].toolTip() == "", f"{key} is off and has nothing to add"
+        assert page.infoStages[key]["button"].toolTip() == "", f"{key} is off and has nothing to add"
 
     # Restoration stages carry a model and nothing else - the cell already paints it.
-    assert page.infoStages["Denoise"]["name"].toolTip() == "", "Denoise has no fact beyond its model"
+    assert page.infoStages["Denoise"]["button"].toolTip() == "", "Denoise has no fact beyond its model"
 
-    interp = page.infoStages["Interpolate"]["name"].toolTip().splitlines()
+    interp = page.infoStages["Interpolate"]["button"].toolTip().splitlines()
     assert interp[0] == i18n.translate("Interpolate", "en")
     assert interp[1:] == [
         f"{i18n.translate('Model', 'en')}: rife-v4.26",
@@ -505,7 +523,7 @@ def test_a_hover_states_only_what_the_cell_cannot(language, qapp):
         f"{i18n.translate('Dynamic scaled flow', 'en')}: {i18n.translate('off', 'en')}",
     ]
 
-    upscale = page.infoStages["Upscale"]["name"].toolTip().splitlines()
+    upscale = page.infoStages["Upscale"]["button"].toolTip().splitlines()
     assert upscale[0] == i18n.translate("Upscale", "en")
     assert upscale[1] == f"{i18n.translate('Model', 'en')}: 2\u00d7 {i18n.translate('native', 'en')}"
     # requested == native, so the cell's `scale x2` is not repeated
@@ -526,7 +544,7 @@ def test_an_upscale_scale_row_appears_only_when_it_departs_from_native(language,
         stages=(PipelineStage("Upscale", True, "4xNomos8k_span_otf_medium", 2, 4),),
         backend="tensorrt", preset="best", reuse=False))
     _settle(qapp)
-    lines = page.infoStages["Upscale"]["name"].toolTip().splitlines()
+    lines = page.infoStages["Upscale"]["button"].toolTip().splitlines()
     assert f"{i18n.translate('Scale', 'en')}: \u00d72" in lines
     assert f"{i18n.translate('Model', 'en')}: 4\u00d7 {i18n.translate('native', 'en')}" in lines
     assert f"{i18n.translate('Reuse', 'en')}: {i18n.translate('off', 'en')}" in lines
@@ -538,7 +556,7 @@ def test_a_long_model_name_is_capped_in_the_hover_text(language, qapp):
     page = _page(qapp)
     page.set_pipeline(PipelineFacts(stages=(PipelineStage("Interpolate", True, model, 2),), backend="tensorrt"))
     _settle(qapp)
-    tip = page.infoStages["Interpolate"]["value"].toolTip()
+    tip = page.infoStages["Interpolate"]["button"].toolTip()
     assert model not in tip
     assert "\u2026" in tip
     model_line = tip.splitlines()[1]
@@ -547,19 +565,19 @@ def test_a_long_model_name_is_capped_in_the_hover_text(language, qapp):
     assert len(painted) <= INFO_STAGE_TOOLTIP_MODEL_CHARS, "the MODEL is capped, the label is not"
     assert painted == model[:INFO_STAGE_TOOLTIP_MODEL_CHARS - 1] + "\u2026"
     # The cell paints the multiplier only - the model is a hover fact, so the caption never carries the long name.
-    assert _text(page.infoStages["Interpolate"]["value"]) == "\u00d72"
-    assert model not in _text(page.infoStages["Interpolate"]["value"])
+    assert _text(page, "Interpolate", VALUE_ROW) == "\u00d72"
+    assert model not in _text(page, "Interpolate", VALUE_ROW)
 
 
 def test_stage_hover_follows_the_language_switch(language, qapp):
     """The hover text is catalogue-backed: a switch re-states the words, never the model or the numbers."""
     page = _page(qapp)
-    before = {key: page.infoStages[key]["name"].toolTip() for key, _share in INFO_STAGE_ORDER}
+    before = {key: page.infoStages[key]["button"].toolTip() for key, _share in INFO_STAGE_ORDER}
     assert before["Deblur"] == "", "an off stage has no hover to translate"
 
     language.emit_language_changed("ru")
     _settle(qapp)
-    after = {key: page.infoStages[key]["name"].toolTip() for key, _share in INFO_STAGE_ORDER}
+    after = {key: page.infoStages[key]["button"].toolTip() for key, _share in INFO_STAGE_ORDER}
     assert after != before
     upscale = after["Upscale"].splitlines()
     assert upscale[0] == i18n.translate("Upscale", "ru")
@@ -571,4 +589,39 @@ def test_stage_hover_follows_the_language_switch(language, qapp):
 
     language.emit_language_changed("en")
     _settle(qapp)
-    assert {key: page.infoStages[key]["name"].toolTip() for key, _share in INFO_STAGE_ORDER} == before
+    assert {key: page.infoStages[key]["button"].toolTip() for key, _share in INFO_STAGE_ORDER} == before
+
+
+# --- 8. the off stage's muted rows follow the palette ---------------------------------------------
+
+
+def test_the_off_stage_rows_resolve_their_colour_from_the_live_theme(language, qapp):
+    """An off stage's name/value are muted by a QColor, so `theme_changed` must re-resolve it, not cache it.
+
+    A `Text(color_token=...)` follows the palette by itself; a `ButtonRow.color` is a QColor taken once. This is the
+    half of the old `setColorToken(None if enabled else "muted")` rule the toolkit cannot carry, so it is pinned here:
+    the paint pass is the theme listener, and the next theme switch restates the row colours.
+    """
+    from PySide6.QtGui import QColor
+
+    from sli_ui_toolkit.theme import ThemeManager
+
+    theme = ThemeManager.get_instance()
+    before = theme.try_get_color("label.text.muted")
+    page = _page(qapp)
+    try:
+        muted_before = page.infoStageRows["Deblur"][0].color
+        assert muted_before is not None, "an off stage's name is not muted"
+        assert page.infoStageRows["Interpolate"][0].color is None, "an enabled stage's name is muted"
+        assert page.infoStageRows["Interpolate"][2].color is not None, "the sub column is always muted"
+
+        theme.set_color("label.text.muted", QColor("#123456"))
+        _settle(qapp)
+        after = page.infoStageRows["Deblur"][0].color
+        assert after is not None and after.name() == "#123456", (
+            f"the off stage kept {after.name() if after else None} across a theme switch")
+        assert page.infoStageRows["Deblur"][1].color.name() == "#123456", "the value row did not follow"
+    finally:
+        if before is not None:
+            theme.set_color("label.text.muted", before)
+        _settle(qapp)

@@ -123,7 +123,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
     from PySide6.QtWidgets import QSizePolicy
 
     from src.ui import i18n
-    from src.ui.pages.general_settings import (INFO_ARROW_COLUMN_PX, INFO_STAGE_MIN_PX,
+    from src.ui.pages.general_settings import (INFO_ARROW_COLUMN_PX, INFO_RIBBON_BAND_ROWS, INFO_STAGE_MIN_PX,
                                                INFO_STAGE_ORDER, ribbon_columns_for)
 
     shell, window, page = _shell(qapp, 1.0)
@@ -161,11 +161,11 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
         assert expected == 3
         assert general._ribbon_columns == expected, (
             f"the card is {card_during} px wide but the ribbon still lays out {general._ribbon_columns} stages per row")
-        assert general.infoStages["Deblur"]["name"].parentWidget() is general.infoRibbonHost
+        assert general.infoStages["Deblur"]["button"].parentWidget() is general.infoRibbonHost
         layout = general.infoRibbonLayout
-        second_band_row = 2 + 8
-        assert layout.indexOf(general.infoStages["Deblur"]["name"]) >= 0
-        assert layout.getItemPosition(layout.indexOf(general.infoStages["Deblur"]["name"]))[0] == second_band_row
+        second_band_row = 2 + INFO_RIBBON_BAND_ROWS
+        assert layout.indexOf(general.infoStages["Deblur"]["button"]) >= 0
+        assert layout.getItemPosition(layout.indexOf(general.infoStages["Deblur"]["button"]))[0] == second_band_row
 
         page._end_split_drag()
         _settle(qapp)
@@ -179,12 +179,16 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
             f"the {card_px} px card kept the {general._ribbon_columns}-stage row")
         assert general._ribbon_columns == expected, "the release lost the reflow"
         for key, _share in INFO_STAGE_ORDER:
-            name = general.infoStages[key]["name"]
-            original = getattr(name, "get_original_text", None)
-            painted = original() if callable(original) else name.text()
-            assert name.width() >= name.sizeHint().width(), (
-                f"{key}'s caption needs {name.sizeHint().width()} px, its card cell is {name.width()} px")
-            assert painted == name.text(), f"{key} is elided at the narrow splitter: {name.text()!r}"
+            button = general.infoStages[key]["button"]
+            row = general.infoStageRows[key][0]
+            from PySide6.QtGui import QFontMetrics
+
+            from sli_ui_toolkit.ui.managers.ui_font import ui_font
+
+            needed = QFontMetrics(ui_font(pixel_size=row.size, family=row.family)).horizontalAdvance(row.text or "")
+            assert needed <= button.width(), (
+                f"{key}'s caption needs {needed} px, its card cell is {button.width()} px")
+            assert row.elide, f"{key}'s name row cannot elide"
     finally:
         window.close()
 

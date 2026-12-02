@@ -115,19 +115,17 @@ def _settle(qapp, rounds: int = 8) -> None:
 
 
 def _text(widget) -> str:
-    """A toolkit `Text`'s stored string, not its elided display copy.
+    """A row's stored string.
 
-    The ribbon's values elide (a stage is ~80 px wide and a model name is long), and `Text.text()` answers the ELIDED
-    string; `get_original_text()` is what was set and what the pane would still state at a wider column.
+    Kept as a one-argument helper so the assertions below read like the old label reads: the caller passes the
+    `ButtonRow`, not a widget.
     """
-    original = getattr(widget, "get_original_text", None)
-    return original() if callable(original) else widget.text()
+    return getattr(widget, "text", "") or ""
 
 
 def _ribbon(page) -> dict[str, tuple[str, str, str]]:
     """`{stage key: (name, value, sub)}` as painted - the ribbon's whole visible statement per stage."""
-    return {key: (_text(widgets["name"]), _text(widgets["value"]), _text(widgets["sub"]))
-            for key, widgets in page.infoStages.items()}
+    return {key: tuple(_text(row) for row in rows[:3]) for key, rows in page.infoStageRows.items()}
 
 
 # --- 1. the stages, in render order, with their parameters ---------------------------------------
@@ -182,8 +180,8 @@ def test_switching_a_stage_off_drops_its_parameter(language, qapp):
     # no model, no factor, no stale sub line: the stage is simply off
     assert _ribbon(page)["Deblur"] == ("Deblur", "off", "")
     assert _ribbon(page)["Upscale"] == ("Upscale", "off", "")
-    assert not page.infoStages["Upscale"]["sub"].isVisible()
-    assert "scale" not in page.infoStages["Upscale"]["sub"].text()
+    assert page.infoStageRows["Upscale"][2].text == ""
+    assert "scale" not in page.infoStageRows["Upscale"][2].text
     assert page.infoStages["Upscale"]["rail"].background_token() == "separator.color"
 
 
@@ -282,25 +280,25 @@ def test_stage_hovers_follow_a_pipeline_change(language, qapp):
     page = _page(qapp)
     page.set_pipeline(CONFIGURED)
     _settle(qapp)
-    before = page.infoStages["Upscale"]["name"].toolTip()
+    before = page.infoStages["Upscale"]["button"].toolTip()
     assert "Quality Preset: Fast \u00b7 int8 body" in before
     assert "Reuse: by cel" in before
     assert "Scale" not in before, "requested == native, so the cell's scale is not repeated"
-    # Every painted line shares the same hover, so no line can hold a stale copy of it.
-    assert len({page.infoStages["Upscale"][part].toolTip() for part in ("name", "value", "sub")}) == 1
+    # The ONE button carries the hover, so no painted line can hold a stale copy of it.
+    assert page.infoStages["Upscale"]["button"].toolTip() == before
 
     page.set_pipeline(PipelineFacts(
         stages=(PipelineStage("Upscale", True, "2x-Futsuu-Anime(1).pth", 3, 2),),
         backend="pytorch", preset="best", reuse=False, by_cel=False,
     ))
     _settle(qapp)
-    after = page.infoStages["Upscale"]["name"].toolTip()
+    after = page.infoStages["Upscale"]["button"].toolTip()
     assert "Quality Preset: Best quality \u00b7 fp16 body" in after and "Fast" not in after
     assert "Reuse: off" in after and "by cel" not in after
     assert "Scale: \u00d73" in after, "3 differs from the model's native 2, so the row appears"
     assert "Backend" not in after, "the backend is a settings row, not a stage fact"
     # A stage missing from the new facts is off: it has no hover at all.
-    assert page.infoStages["Denoise"]["name"].toolTip() == ""
+    assert page.infoStages["Denoise"]["button"].toolTip() == ""
 
 
 # --- 5. the feed: ProcessTab reads the settings the command reads ---------------------------------

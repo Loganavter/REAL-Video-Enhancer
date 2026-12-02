@@ -166,14 +166,18 @@ def _ribbon_state(page) -> dict:
 
 def _elided(page) -> list[str]:
     """The stage names painted ELIDED at the current arrangement."""
+    from PySide6.QtGui import QFontMetrics
+
+    from sli_ui_toolkit.ui.managers.ui_font import ui_font
+
     general = page.generalSettings_page
     out = []
     for key, _share in INFO_STAGE_ORDER:
-        name = general.infoStages[key]["name"]
-        original = getattr(name, "get_original_text", None)
-        painted = original() if callable(original) else name.text()
-        if painted != name.text() or name.width() < name.sizeHint().width():
-            out.append(f"{key} ({name.width()} px for {name.sizeHint().width()} px: {painted!r})")
+        button = general.infoStages[key]["button"]
+        row = general.infoStageRows[key][0]
+        needed = QFontMetrics(ui_font(pixel_size=row.size, family=row.family)).horizontalAdvance(row.text or "")
+        if needed > button.width():
+            out.append(f"{key} ({button.width()} px for {needed} px: {row.text!r})")
     return out
 
 
