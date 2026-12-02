@@ -1121,6 +1121,12 @@ class ProcessTab:
             host = widget
             while host is not None and not isinstance(host, QSplitter):
                 host = host.parentWidget()
+            if host is not None:
+                # ... but NOT the splitter itself: a QSplitter lays out EVERY direct child as a pane, and the menu
+                # became one - measured live 2026-12-02: parent=Splitter gave the menu 178x954, the splitter's own
+                # height. Its PARENT is the page body, a content widget that spans the preview and manages only what
+                # is in its layout - a stray child keeps the geometry it is given.
+                host = host.parentWidget()
             menu = ContextMenu(host or widget,
                                entries=queue_menu_entries(self.parent.renderQueue,
                                                           getattr(self, "_render_state", "idle")),
