@@ -96,6 +96,10 @@ INFO_RUN_GAP_PX = 7
 #: transport's own two buttons. Both are the numbers the card shipped with (the transport row's 10/6), stated here as
 #: design lengths so a factor change re-resolves them instead of leaving them at 1.0.
 INFO_RUN_ITEM_GAP_PX = 10
+#: The gap between the fps label and its number inside the pill (design px).
+INFO_FPS_LABEL_GAP_PX = 6
+#: Digits the fps number's column always reserves: a render that climbs 9 -> 10 -> 100 must not move the plate.
+INFO_FPS_DIGITS = 3
 INFO_ACTION_GAP_PX = 6
 INFO_TAG_RADIUS_PX = 3
 INFO_TAG_INSET_X_PX = 6
@@ -1307,21 +1311,31 @@ class GeneralSettingsPage:
         self.infoRunReadoutsLayout = QHBoxLayout(self.infoRunReadouts)
         self.infoRunReadoutsLayout.setContentsMargins(0, 0, 0, 0)
         self.infoRunReadoutsLayout.setSpacing(scaled_px(INFO_RUN_ITEM_GAP_PX))
-        self.infoFpsPlate = SurfacePanel(self.infoRunReadouts, background_token="list_item.background.focused",
+        # The fps readout stands NEXT TO the transport (owner, 2026-12-02: "окошко фпс сдвинуть влево до кнопки отмены"),
+        # not with the status and the clock at the far right: it describes the render the two buttons drive. Inside it the
+        # LABEL sits left and the NUMBER right, and the number's own column reserves three digits from the start, so a
+        # render that climbs 9 -> 10 -> 100 fps never resizes the plate or shifts what is beside it.
+        self.infoFpsPlate = SurfacePanel(self.infoRunFoot, background_token="list_item.background.focused",
                                          radius=scaled_px(INFO_PILL_RADIUS_PX))
         self.infoFpsPlate.setObjectName("videoInfoFpsPlate")
         self.infoFpsLayout = QHBoxLayout(self.infoFpsPlate)
-        self.infoFpsLayout.setSpacing(0)
-        self.infoFps = Text(parent=self.infoFpsPlate, color_token="accent")
+        self.infoFpsLayout.setSpacing(scaled_px(INFO_FPS_LABEL_GAP_PX))
+        self.infoFpsLabel = Text(parent=self.infoFpsPlate, color_token="label.text.muted")
+        apply(self.infoFpsLabel, CAPTION_PT)
+        self.infoFps = Text(parent=self.infoFpsPlate, color_token="accent",
+                            alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         apply(self.infoFps, CAPTION_PT, family=INFO_MONO_FAMILY)
+        self.infoFpsLayout.addWidget(self.infoFpsLabel)
+        self.infoFpsLayout.addStretch(1)
         self.infoFpsLayout.addWidget(self.infoFps)
+        # Directly after the play/kill pair: the readout belongs to the buttons it describes.
+        self.infoRunFootLayout.addWidget(self.infoFpsPlate)
         self.infoStatus = Text(parent=self.infoRunReadouts, color_token="label.text.muted")
         apply(self.infoStatus, CAPTION_PT)
         self.infoElapsed = Text(parent=self.infoRunReadouts, color_token="label.text.muted",
                                 alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, elide=True)
         apply(self.infoElapsed, CAPTION_PT, family=INFO_MONO_FAMILY)
         self.infoRunReadoutsLayout.addStretch(1)
-        self.infoRunReadoutsLayout.addWidget(self.infoFpsPlate)
         self.infoRunReadoutsLayout.addWidget(self.infoStatus)
         self.infoRunReadoutsLayout.addStretch(1)
         self.infoRunReadoutsLayout.addWidget(self.infoElapsed)
@@ -2018,9 +2032,23 @@ class GeneralSettingsPage:
         self.infoProgress.setRange(0, max(1, total))
         self.infoProgress.setValue(frame if total else 0)
         fps = self._run_fps or u"\u2014"
-        self.infoFps.setText(f"{fps} {i18n.translate('fps', language)}")
+        # Label left, number right: the word is catalogue text set once, the value never carries it.
+        self.infoFpsLabel.setText(i18n.translate("fps", language))
+        self.infoFps.setText(str(fps))
         self.infoStatus.setText(i18n.translate(self._run_state, language))
         self.infoElapsed.setText(self._run_elapsed + i18n.translate(" elapsed", language))
+
+    def _fps_number_width_px(self) -> int:
+        """The width `INFO_FPS_DIGITS` digits take in the face the fps number is painted in at the live factor.
+
+        Measured on the widget's own font, not on a design constant: the number is mono and scaled, and a plate sized to
+        "19" jumps when the render reaches three digits. The floor is reserved on the value's column, so the label and the
+        plate around it never move.
+        """
+        from PySide6.QtGui import QFontMetrics
+
+        metrics = QFontMetrics(self.infoFps.font())
+        return metrics.horizontalAdvance("9" * max(1, INFO_FPS_DIGITS))
 
     def _apply_info_scale(self) -> None:
         """Resolve the pane's design geometry at the factor in force (called from `_apply_scale`)."""
@@ -2046,6 +2074,8 @@ class GeneralSettingsPage:
         self.infoTagPlate.set_radius(scaled_px(INFO_TAG_RADIUS_PX))
         self.infoFpsLayout.setContentsMargins(tag_x, tag_y, tag_x, tag_y)
         self.infoFpsPlate.set_radius(scaled_px(INFO_PILL_RADIUS_PX))
+        # Three digits wide from the first paint, measured in the face the number is painted in at this factor.
+        self.infoFps.setMinimumWidth(self._fps_number_width_px())
         for cell_layout in self.infoCellLayouts:
             cell_layout.setContentsMargins(inset, cell_inset, inset, cell_inset)
         for line in self.infoHairlines:
