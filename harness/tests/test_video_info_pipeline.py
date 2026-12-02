@@ -123,6 +123,22 @@ def _text(widget) -> str:
     return getattr(widget, "text", "") or ""
 
 
+def _rail(page, key: str):
+    """The stage cell's on/off line as painted: the `rail` region's exact colour.
+
+    The rail is a REGION of the stage's one Button now (owner, 2026-12-02: the whole cell is one control), so it
+    carries a QColor rather than a `SurfacePanel`'s token - `_render_pipeline` re-resolves it from the theme.
+    """
+    return page.infoStages[key]["button"].region("rail").override_bg_color
+
+
+def _token(name: str):
+    """The theme colour a token resolves to right now - what the rail must be showing."""
+    from sli_ui_toolkit.theme import ThemeManager
+
+    return ThemeManager.get_instance().try_get_color(name)
+
+
 def _ribbon(page) -> dict[str, tuple[str, str, str]]:
     """`{stage key: (name, value, sub)}` as painted - the ribbon's whole visible statement per stage."""
     return {key: tuple(_text(row) for row in rows[:3]) for key, rows in page.infoStageRows.items()}
@@ -145,8 +161,8 @@ def test_the_ribbon_names_the_enabled_stages_in_render_order(language, qapp):
         "Upscale": ("Upscale", "2x-Futsuu-Anime(1).pth", "scale ×2"),
     }
     # The rail is the mockup's on/off statement: accent for a stage that runs, the hairline token for one that does not.
-    assert page.infoStages["Interpolate"]["rail"].background_token() == "accent"
-    assert page.infoStages["Deblur"]["rail"].background_token() == "separator.color"
+    assert _rail(page, "Interpolate") == _token("accent")
+    assert _rail(page, "Deblur") == _token("separator.color")
 
 
 def test_switching_a_stage_off_drops_its_parameter(language, qapp):
@@ -182,7 +198,7 @@ def test_switching_a_stage_off_drops_its_parameter(language, qapp):
     assert _ribbon(page)["Upscale"] == ("Upscale", "off", "")
     assert page.infoStageRows["Upscale"][2].text == ""
     assert "scale" not in page.infoStageRows["Upscale"][2].text
-    assert page.infoStages["Upscale"]["rail"].background_token() == "separator.color"
+    assert _rail(page, "Upscale") == _token("separator.color")
 
 
 # --- 2. one card: plan + result + facts, and no second backend line (owner, 2026-12-02) -------------

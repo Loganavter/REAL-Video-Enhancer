@@ -119,12 +119,17 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
 
     Red before the original fix: even once released a 3-column row gives "Decompress" 85 px for an 86 px name, so it is
     painted "Decompre…". Red again if the fixed-width freeze returns: the card stays at 448 / four columns mid-drag.
+
+    The column count is measured against the floor that charges every cell its OWN chevron (82 + 12 = 94 px, see
+    `INFO_STAGE_MIN_PX`): this 350 px column leaves a 298 px card, i.e. 274 px of usable row, which holds two cells -
+    the old separate-chevron model held three there, one chevron earlier. The gate's contract is unchanged: whatever
+    the count, the names are whole and the arrangement follows the card's own width.
     """
     from PySide6.QtWidgets import QSizePolicy
 
     from src.ui import i18n
-    from src.ui.pages.general_settings import (INFO_ARROW_COLUMN_PX, INFO_RIBBON_BAND_ROWS, INFO_STAGE_MIN_PX,
-                                               INFO_STAGE_ORDER, ribbon_columns_for)
+    from src.ui.pages.general_settings import (INFO_ARROW_COLUMN_PX, INFO_RIBBON_BAND_ROWS, INFO_RIBBON_TEXT_ROW,
+                                               INFO_STAGE_MIN_PX, INFO_STAGE_ORDER, ribbon_columns_for)
 
     shell, window, page = _shell(qapp, 1.0)
     try:
@@ -144,7 +149,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
         policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
         page.processContainer.setSizePolicy(policy)
 
-        column = 350        # ~331 px card after the column's insets - the owner's narrow-ribbon screenshot
+        column = 350        # a ~298 px card after the column's insets - the owner's narrow-ribbon screenshot
         page._begin_split_drag()
         splitter.setSizes([column, splitter.width() - column - splitter.handleWidth()])
         _settle(qapp)
@@ -157,13 +162,19 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
         assert card_during < 448, f"the card kept the press width mid-drag: {card_during} px"
         assert page.bottomMenuSubContainer.width() == column
 
-        expected = ribbon_columns_for(column - 24, INFO_STAGE_MIN_PX, INFO_ARROW_COLUMN_PX, len(INFO_STAGE_ORDER))
-        assert expected == 3
+        # The decision's per-stage cost is the text floor PLUS the chevron the cell owns now (the page passes arrow=0:
+        # there is no shared chevron between two neighbours any more).
+        cell_px = INFO_STAGE_MIN_PX + INFO_ARROW_COLUMN_PX
+        # The card's OWN width, not the column's: the column's insets are ~52 px, and the decision reads the card.
+        expected = ribbon_columns_for(card_during - 24, cell_px, 0, len(INFO_STAGE_ORDER))
+        assert expected == 2
         assert general._ribbon_columns == expected, (
             f"the card is {card_during} px wide but the ribbon still lays out {general._ribbon_columns} stages per row")
         assert general.infoStages["Deblur"]["button"].parentWidget() is general.infoRibbonHost
         layout = general.infoRibbonLayout
-        second_band_row = 2 + INFO_RIBBON_BAND_ROWS
+        # The cell IS the band now (its rail, its gap and its rows are one widget), so the second band is one band
+        # lower - there is no separate rail row above it any more.
+        second_band_row = INFO_RIBBON_TEXT_ROW + INFO_RIBBON_BAND_ROWS
         assert layout.indexOf(general.infoStages["Deblur"]["button"]) >= 0
         assert layout.getItemPosition(layout.indexOf(general.infoStages["Deblur"]["button"]))[0] == second_band_row
 
@@ -175,7 +186,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
             "the one the drag already showed")
         assert card_px < 448, f"the card kept the press width after the release: {card_px}"
         assert general._ribbon_columns == ribbon_columns_for(
-            card_px - 24, INFO_STAGE_MIN_PX, INFO_ARROW_COLUMN_PX, len(INFO_STAGE_ORDER)), (
+            card_px - 24, cell_px, 0, len(INFO_STAGE_ORDER)), (
             f"the {card_px} px card kept the {general._ribbon_columns}-stage row")
         assert general._ribbon_columns == expected, "the release lost the reflow"
         for key, _share in INFO_STAGE_ORDER:
@@ -186,8 +197,10 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
             from sli_ui_toolkit.ui.managers.ui_font import ui_font
 
             needed = QFontMetrics(ui_font(pixel_size=row.size, family=row.family)).horizontalAdvance(row.text or "")
-            assert needed <= button.width(), (
-                f"{key}'s caption needs {needed} px, its card cell is {button.width()} px")
+            # The chevron is a region INSIDE the cell, so the caption's room is the rows region, not the whole cell.
+            room = button.region_rect("main").width()
+            assert needed <= room, (
+                f"{key}'s caption needs {needed} px, its card cell gives it {room} px")
             assert row.elide, f"{key}'s name row cannot elide"
     finally:
         window.close()
