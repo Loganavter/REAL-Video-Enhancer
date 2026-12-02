@@ -8,7 +8,7 @@ from multiprocessing import shared_memory
 
 from PySide6 import QtGui
 from PySide6.QtGui import QPixmap, QPainter, QPainterPath, QColor
-from PySide6.QtCore import QObject, QSize, Qt, QThread, QUrl, Slot
+from PySide6.QtCore import QObject, QPoint, QSize, Qt, QThread, QUrl, Slot
 
 from .RenderQueue import RenderQueue
 from ..render_jobs import short_duration
@@ -1117,6 +1117,10 @@ class ProcessTab:
             # `on_triggered` is constructor state (the toolkit keeps it as `_on_triggered`), so it is passed here and
             # not assigned afterwards - an attribute set after construction would never fire.
             self._queue_menu = menu
+            # A NAME for the probe: the menu sets WA_TransparentForMouseEvents on its surface (its rows take the
+            # clicks), so `probe_at` cannot see it and every live check of its geometry would be a guess from a
+            # screenshot. `state:queueMenu` answers its class, size and parent live instead.
+            menu.setObjectName("queueMenu")
             menu.popup_at(widget.mapToGlobal(point))
 
         widget.customContextMenuRequested.connect(on_context_menu)
