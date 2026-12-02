@@ -299,6 +299,20 @@ def test_a_queue_pane_showing_an_unproduced_input_says_so_and_asks_nothing(fake_
     assert fake_decoder.instances == [], "a decoder was opened to compare an input with itself"
 
 
+def test_supply_stands_down_for_a_queue_input_with_no_produced_result(fake_decoder):
+    """The pair-mode tick may not warm or ask for a half that cannot paint: the honest line, and no decode."""
+    pane = _Pane(mode="sbs", moment=2.0)
+    tab = _tab(pane=pane, input_path="/queue/pending.mkv", shown_path="/queue/pending.mkv")
+    reasons: list[str] = []
+    tab._log_queue_compare_no_result = lambda: reasons.append("logged")
+
+    supply.supply_compare_source(tab)
+
+    assert reasons == ["logged"], "the supply claimed a compare for an input with no produced result"
+    assert fake_decoder.instances == [], "a decoder was warmed for a half that can never paint"
+    assert tab._compare_fill_stats["asks"] == 0, "the fill asked the decoder about a picture with no result"
+
+
 # --- (3) supply reads the JOB's input (an empty form field does not silence it) ----------------------
 
 

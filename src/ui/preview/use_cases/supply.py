@@ -78,6 +78,21 @@ def supply_compare_source(tab) -> None:
     source = _pane_source_path(tab)
     if not source:
         return
+    # A QUEUE picture with no produced output has nothing to compare it WITH: its input beside itself is not a
+    # comparison. Say so once (the tab owns that line) and fetch/warm nothing - a decoder opened here could never
+    # paint a half, and the fill's repeated asks would only climb the counters with no arrival behind them.
+    owns = getattr(tab, "_queue_owns_pane", None)
+    shows_result = getattr(tab, "_queue_pane_shows_result", None)
+    if callable(owns) and callable(shows_result):
+        try:
+            no_result = bool(owns()) and not bool(shows_result())
+        except Exception:
+            no_result = False
+        if no_result:
+            note = getattr(tab, "_log_queue_compare_no_result", None)
+            if callable(note):
+                note()
+            return
     if mode == "single":
         # Warm first: the point of warming is to be ready when the mode CHANGES, and during a render the pane is
         # `single` - a warm-up below this return never ran, which is how the decoder ended up opening on the switch
