@@ -283,7 +283,6 @@ def test_the_shipped_column_keeps_one_row_of_five_with_every_name_whole(language
         assert (row, column, row_span) == (INFO_RIBBON_TEXT_ROW, index, 1), (
             f"{key} is not in its own column on the one band")
         assert column_span == 1, f"{key} spans {column_span} slots - the shipped row gives one per stage"
-        button = page.infoStages[key]["button"]
         needed = _row_width(page, key, NAME_ROW)
         assert needed <= _text_width(page, key), (
             f"{key}'s caption needs {needed} px and its cell gives it {_text_width(page, key)} px")
