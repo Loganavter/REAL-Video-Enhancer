@@ -598,6 +598,12 @@ class ProcessTab:
         self._display_loan_fraction = None
         self._display_loan_at = 0.0
         self._display_loan_retried = False
+        #: Whether the loan was PAID - a picture that answers it reached the pane. This, not
+        #: `_display_seek_pending`, is what stops the renewal: a seek that was answered and then
+        #: re-asked by a clock alone would supersede its own answer every window.
+        self._display_loan_paid = False
+        #: How many post-attach asks this loan has written (bounded: a lost ask gets a second, not a poll).
+        self._display_loan_asks = 0
         #: monotonic stamp of the current render, for the "elapsed" half of the progress line
         self._render_started_mono = None
         self.animationHandler = AnimationHandler()
@@ -2051,9 +2057,14 @@ class ProcessTab:
         if display is None or not display.attached:
             return
         wanted = owner_of(self).may_want and self._display_pane_shown()
-        display.set_wanted(wanted)
         if not wanted:
+            # A held start whose FIRST write never went out (the reader was not attached yet right after `Popen`)
+            # has `pending` False, so the owner answers `may_want` False - but the loan is exactly the request that
+            # has to be written. The renewal asks at most three times and sets the chain's own wanted byte when it
+            # succeeds; until then there is nothing to poll.
+            self._renew_start_loan()
             return
+        display.set_wanted(wanted)
         # The held pane's one-frame loan is re-asked here while nothing answers it: the ask written at the start of a
         # render is the renderer's baseline (see `_renew_start_loan`), and without the retry the pane stays empty.
         self._renew_start_loan()
@@ -2219,6 +2230,7 @@ class ProcessTab:
         if holding:
             # That was the requested frame (a held pane gets no other published ones): hold again from here, and let
             # the renderer stop staging for a picture nobody is following.
+            self._display_loan_paid = True
             self._display_seek_pending = False
             self._update_display_wanted()
 
@@ -2625,6 +2637,8 @@ class ProcessTab:
         # A job's one-frame loan cannot outlive its block: whoever owns the pane next asks its own question.
         self._display_loan_fraction = None
         self._display_loan_retried = False
+        self._display_loan_paid = False
+        self._display_loan_asks = 0
 
     def _hold_pane_at_the_start(self, *, display_fed: bool = False) -> None:
         """A render START leaves the pane a STILL picture at 0 s: no autoplay (owner, 2026-12-02).
@@ -2650,8 +2664,13 @@ class ProcessTab:
         self._preview_playhead = 0.0
         self._display_seek_pending = False
         # The loan below is THIS job's question: a previous job's fraction must not be what a retry re-asks.
-        self._display_loan_fraction = None
+        # The intent is recorded BEFORE the ask: the first write can fail outright (the reader is not
+        # attached yet right after `Popen`), and a renewal keyed on "the ask went out" would then never run.
+        self._display_loan_fraction = 0.0 if display_fed else None
+        self._display_loan_at = 0.0
         self._display_loan_retried = False
+        self._display_loan_paid = False
+        self._display_loan_asks = 0
         log("preview: the pane holds frame 0 after the start (paused); press Play to follow the render")
         self._sync_preview_transport()
         if display_fed:
@@ -3979,16 +3998,28 @@ class ProcessTab:
         the start (paused)` and then not one frame. Asking again is the whole repair: the next write is a generation the
         attached renderer has not acted on yet, it decodes frame 0 and the gate paints it.
 
-        "Answered" is `_display_seek_pending`, and nothing else: the pane can still be showing the PREVIOUS job's frame
-        when the next one starts, so a picture on the plate is not evidence that this loan was paid. Only the LOAN is
-        renewed, never a human press: a press owns its own `seek decide`/`turnaround` pair (one decision per press,
-        `LIVE-TESTING.md`) and the session's deadline to close it.
+        "Answered" is `_display_loan_paid` - a picture that NAMED this ask reached the pane - and nothing
+        else: the pane can still be showing the PREVIOUS job's frame when the next one starts, so a picture on
+        the plate is not evidence that this loan was paid. Only the LOAN is renewed, never a human press: a
+        press owns its own `seek decide`/`turnaround` pair (one decision per press, `LIVE-TESTING.md`) and the
+        session's deadline to close it.
+
+        The renewal WAITS for the renderer to produce (`currentFrame > 0`): before the backend's first rendered
+        frame, the seek block is not attached yet and every write is its baseline - measuring that live
+        (2026-12-02) the once-a-second renewal wrote eleven generations during one 11 s render, each of them
+        superseding the answer to the previous one (`_picture_answers_seek` refuses an answer older than the
+        newest ask), so the pane followed the render instead of holding frame 0. After the first frame, ONE ask
+        is enough and is acted on; the counter is a bound for a lost write, not a poll.
         """
-        if not bool(getattr(self, "_display_seek_pending", False)):
+        if bool(getattr(self, "_display_loan_paid", False)):
             return
         fraction = getattr(self, "_display_loan_fraction", None)
         if fraction is None:
             return
+        if int(getattr(self, "currentFrame", 0) or 0) <= 0:
+            return                  # the renderer has produced nothing: a write now is its attach-time baseline
+        if int(getattr(self, "_display_loan_asks", 0) or 0) >= 3:
+            return                  # a bounded number of asks: a poll would supersede its own answer
         if time.monotonic() - float(getattr(self, "_display_loan_at", 0.0) or 0.0) < self.START_LOAN_RETRY_S:
             return
         ticket = getattr(self, "_press", None)
@@ -3999,6 +4030,7 @@ class ProcessTab:
         if not seek.request_display_seek(self, float(fraction), hold=True):
             return                  # no process, no block, no clip length: nothing would answer
         self._display_loan_at = time.monotonic()
+        self._display_loan_asks = int(getattr(self, "_display_loan_asks", 0) or 0) + 1
         if not getattr(self, "_display_loan_retried", False):
             self._display_loan_retried = True
             log("preview: the one-frame loan has not been answered yet (the renderer attaches after its engine "
