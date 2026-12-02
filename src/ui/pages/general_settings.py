@@ -1428,12 +1428,25 @@ class GeneralSettingsPage:
         self.infoQueueCard.setObjectName("videoInfoQueueCard")
         self.infoQueueLayout = QVBoxLayout(self.infoQueueCard)
         self.infoQueueLayout.setSpacing(0)
+        # The card's own inset, stated HERE as well as on every scale pass (`_apply_info_scale`): the band may not sit
+        # flush against the rounded top edge, and the top margin is the same design inset as the other three - the
+        # owner's second half of 2026-12-02 (*"сделать закругления у окна и отступ сверху"*).
+        card_inset = scaled_px(INFO_CARD_INSET_PX)
+        self.infoQueueLayout.setContentsMargins(card_inset, card_inset, card_inset, card_inset)
         # ONE widget for the queue: the SAME `RenderQueueTable` the Render Queue tab builds (owner, 2026-12-02:
         # *"Это что за выполнение двойной работы?"*). It owns the column band, the row area and the rows, so the card
         # states only the box it wants - FOUR rows, scrolling past that. The properties column, the fixed status block
         # and the width thresholds all belong to `src/ui/queue_rows.py`.
+        #
+        # `surface_token=None` - the card paints the plate, not the table's own `dialog.background` default. Measured
+        # 2026-12-02 on the built page: the card did paint its 6 px radius and hold its 12 px margins, but the table's
+        # body painted an OPAQUE SQUARE `dialog.background` (31,35,42) block 12 px inside the rounded `surface.list`
+        # (44,49,60) card, and that block - not the card - is what the eye reads as the mini queue widget; the card's
+        # arc and the inset above the band were a 12 px halo around it. One plate instead of a plate inside a plate:
+        # the rounded card is the window, the band sits one inset below its top edge, and the rows keep their own
+        # selection/hover plates. The row height and the four-visible-rows box are untouched (`visible_rows`).
         self.infoQueueRows = RenderQueueTable(self.infoQueueCard, metrics=QueueRowMetrics.resolve(),
-                                              visible_rows=INFO_QUEUE_ROWS)
+                                              visible_rows=INFO_QUEUE_ROWS, surface_token=None)
         self.infoQueueRows.setObjectName("videoInfoQueueRows")
         # The band and the pin are the table's own parts; the page keeps the names the glue and the probes read.
         self.infoQueueStrip = self.infoQueueRows.header()

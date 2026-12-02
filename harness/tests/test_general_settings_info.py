@@ -491,3 +491,55 @@ def test_the_row_paints_a_thumbnail_the_size_of_its_region(language, qapp, unit_
     assert region.image_fill == "cover", "a crop, not a letterboxed icon"
     live = row.region_rects()[QUEUE_REGION_THUMB]
     assert (live.width(), live.height()) == (metrics.thumb_w, metrics.thumb_h)
+
+
+# --- 5. the compact queue card's own plate: radius and the inset above the band --------------------
+
+
+def test_the_queue_card_states_its_own_radius_and_top_inset(language, qapp, unit_factor):
+    """The card is ONE rounded plate and its band sits one design inset below the rounded top edge.
+
+    Owner 2026-12-02, over the compact queue widget: *"сделать закругления у окна и отступ сверху"*. The page already
+    stated `INFO_CARD_RADIUS_PX` through `scaled_px` and `_apply_info_scale` already set the inset, so the defect was
+    not the numbers: measured on the built page, the card painted its 6 px radius and held its 12 px margins, but the
+    table's body painted an OPAQUE SQUARE `dialog.background` block 12 px inside it, and that block - not the card - is
+    what reads as the mini widget (zoom of the grab: the card's arc, then a right angle 12 px in). The card's table now
+    paints no plate of its own (`surface_token=None`), so the pixmap below has the card's fill where the square block
+    used to be. The radius, the margins and the four-row box are pinned together because they are one geometry.
+    """
+    from PySide6.QtCore import QPoint
+
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+    from src.ui.pages.general_settings import INFO_CARD_INSET_PX, INFO_CARD_RADIUS_PX, INFO_QUEUE_ROWS
+
+    page, _queue = _queue_card_page(qapp)
+    card, view, band = page.infoQueueCard, page.infoQueueRows, page.infoQueueStrip
+    margins = page.infoQueueLayout.contentsMargins()
+
+    assert card.radius() == scaled_px(INFO_CARD_RADIUS_PX) > 0, "the card lost its plate radius"
+    inset = scaled_px(INFO_CARD_INSET_PX)
+    assert (margins.left(), margins.top(), margins.right(), margins.bottom()) == (inset,) * 4, (
+        f"the card's insets are {margins}, the page states {inset} px on every side")
+    assert margins.top() > 0, "the band sat flush against the rounded top edge"
+    # the band begins at the top inset: the margin is ABOVE it, not swallowed by it
+    assert band.mapTo(card, QPoint(0, 0)).y() == margins.top()
+    assert view.mapTo(card, QPoint(0, 0)).y() == margins.top()
+
+    # the row box did not move: four rows, and the card is that box plus the band plus its insets
+    assert page.queue_preview_rows() == INFO_QUEUE_ROWS == 4
+    assert view.body().height() == INFO_QUEUE_ROWS * view.row_height()
+    assert view.height() == band.height() + INFO_QUEUE_ROWS * view.row_height()
+    if not page.infoQueueEmpty.isVisible():
+        assert card.height() == view.height() + margins.top() + margins.bottom()
+
+    # ONE plate, measured on the pixels: the corner is rounded (it is not the opaque rectangle an inset child was),
+    # and the empty area below the rows wears the CARD's fill instead of a second, square one inside it.
+    image = card.grab().toImage()
+    fill = image.pixelColor(margins.left() // 2, margins.top() // 2)
+    assert fill.alpha() == 255, "the card's plate is not opaque behind its band"
+    assert image.pixelColor(0, 0).alpha() < 255, "the card's corner is square: no rounded plate at the edge"
+    empty_area = image.pixelColor(view.width() // 2, view.height() + margins.top() - 2)
+    assert empty_area == fill, (
+        f"the table's row area paints its own plate {empty_area.getRgb()} inside the card's {fill.getRgb()} - the "
+        "mini widget is a plate inside a plate again")
