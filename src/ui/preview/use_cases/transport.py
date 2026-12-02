@@ -28,6 +28,7 @@ from __future__ import annotations
 import time
 
 from ...video import telemetry
+from ..inputs import inputs_of
 from ..owner import owner_of
 from ..state import PreviewBackendKind
 
@@ -123,7 +124,7 @@ def on_preview_pause_toggled(tab, paused: bool) -> None:
     holding = bool(tab._preview_paused)
     # ONE producer at a time: while the queue tab owns the pane, pressing play starts the QUEUE item, not the
     # render's tail/decoder behind it - a decoder playing under a picture nobody shows is pure cost.
-    queue_owns = owner_of(tab).kind is PreviewBackendKind.QUEUE_FILE
+    queue_owns = owner_of(inputs_of(tab)).kind is PreviewBackendKind.QUEUE_FILE
     if holding and getattr(tab, "_playback_tail", False):
         # The tail this PLAY created exists only while the transport plays; pausing drops it and the feed's cheap
         # path (the renderer's own composited frame) takes the pane back. A PREVIEW's tail and a tail somebody else

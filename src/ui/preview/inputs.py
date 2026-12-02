@@ -1,0 +1,103 @@
+"""One typed snapshot of the page's raw owner inputs (plan P2a).
+
+`owner_of` used to reach into the live page ten-plus times with `getattr` and even read `_queue_pane_decoder` twice -
+once for "is the field empty" and again for "which object answers the transport". Between the two reads a queue
+selection could land, so the answer came from two different frames. It also hid its dependencies: adding a fact
+meant another invisible `getattr` in the policy and no construction site had to change.
+
+Now there is ONE adapter, `inputs_of(page)`, and one frozen answer, `PreviewInputs`. Every page read lives here and
+happens exactly once; the policy takes the snapshot and cannot read the page at all. `PreviewInputs` has NO defaults:
+a new input is an error at every construction site, not a field that silently answers `False` for an old caller.
+
+The eleven policy facts are all booleans. The six object fields are the carriers `Owner.clock`/`Owner.surface` need:
+the policy still decides WHICH of them answers the transport and which may take a picture, but it names them from
+this one snapshot instead of reaching back into the page. They are required for the same reason the booleans are.
+
+No Qt here: the adapter reads page attributes only (no paint, no seek), and the policy is testable with a table of
+plain snapshots and no window.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+__all__ = ["PreviewInputs", "inputs_of"]
+
+
+@dataclass(frozen=True)
+class PreviewInputs:
+    """The complete, frozen set of facts the owner decision may look at. No field has a default."""
+
+    queue_owns: bool
+    queue_has_item: bool
+    queue_is_live_job: bool
+    queue_has_decoder: bool
+    has_tail: bool
+    has_finished_decoder: bool
+    display_attached: bool
+    is_preview: bool
+    rendering: bool
+    paused: bool
+    seek_pending: bool
+
+    #: The objects the policy names as `Owner.clock` / `Owner.surface`, read here just like the booleans.
+    queue_decoder: object | None
+    tail: object | None
+    finished_decoder: object | None
+    display: object | None
+    feed: object | None
+    surface: object | None
+
+
+def inputs_of(page) -> PreviewInputs:
+    """The ONE adapter: read each page input once, answer one frozen snapshot.
+
+    The page is duck-typed (a real `ProcessTab` or a harness double); a field it does not carry answers the same
+    default `getattr` answered before. Nothing is written and no widget method is called - `renderProcess.poll()` is
+    the process's own question, not a paint or a seek.
+    """
+    queue_owns = bool(getattr(page, "_queue_pane_owns", False))
+    queue_decoder = getattr(page, "_queue_pane_decoder", None)
+    queue_path = str(getattr(page, "_queue_pane_path", None) or "")
+    queue_has_item = bool(queue_path) or queue_decoder is not None
+
+    #: The queue tab shows the very file being rendered: that picture's compare is the renderer's own (the feed/tail),
+    #: not the item's input. The `realpath` identity used to live in `owner_of`; it belongs with the page reads.
+    queue_is_live_job = False
+    if queue_owns and queue_has_item:
+        shown_input = str(getattr(page, "_queue_pane_input", None) or queue_path or "")
+        options = getattr(page, "currentRenderOptions", None)
+        render_input = str(getattr(options, "inputFile", "") or "")
+        if shown_input and render_input:
+            try:
+                queue_is_live_job = os.path.realpath(shown_input) == os.path.realpath(render_input)
+            except Exception:
+                queue_is_live_job = shown_input == render_input
+
+    tail = getattr(page, "_live_tail", None)
+    decoder = getattr(page, "_preview_decoder", None)
+    display = getattr(page, "_display", None)
+    process = getattr(page, "renderProcess", None)
+    handles = getattr(page, "page_handles", None)
+    proc = getattr(handles, "proc", None)
+
+    return PreviewInputs(
+        queue_owns=queue_owns,
+        queue_has_item=queue_has_item,
+        queue_is_live_job=queue_is_live_job,
+        queue_has_decoder=queue_decoder is not None,
+        has_tail=tail is not None,
+        has_finished_decoder=decoder is not None,
+        display_attached=display is not None and bool(getattr(display, "attached", False)),
+        is_preview=bool(getattr(page, "isPreview", False)),
+        rendering=process is not None and process.poll() is None,
+        paused=bool(getattr(page, "_preview_paused", True)),
+        seek_pending=bool(getattr(page, "_display_seek_pending", False)),
+        queue_decoder=queue_decoder,
+        tail=tail,
+        finished_decoder=decoder,
+        display=display,
+        feed=getattr(page, "_feed", None),
+        surface=getattr(proc, "previewLabel", None),
+    )
