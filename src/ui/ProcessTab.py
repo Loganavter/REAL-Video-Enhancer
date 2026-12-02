@@ -3887,6 +3887,9 @@ class ProcessTab:
             decoder.seek(position)
         except Exception as exc:
             log(f"queue pane: seek to {position:.3f}s failed ({exc})")
+        # The owner changed with the field (an empty field may have answered `may_want` for a live render):
+        # re-assert the request byte for the item now on the pane.
+        self._update_display_wanted()
 
     def _new_queue_decoder(self):
         """Build the queue decoder at the pane's box; `None` when this build has no `max_size` (an older decoder).
