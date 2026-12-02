@@ -2263,13 +2263,6 @@ class ProcessTab:
             # A new job means a new input file: the next tick warms its own compare decoder.
             self._source_warm_tried = False
             self._display_seek_pending = False
-            # An EXPORT's pane follows the feed from its first published frame: its transport starts playing. A
-            # PREVIEW keeps the owner's default (stands paused until the button is pressed) - that is the preview's
-            # whole transport. The flag is read by the GUI tick, so setting it here is enough; the button paints on
-            # the next `_sync_preview_transport`.
-            if not self.isPreview and self._preview_paused:
-                self._preview_paused = False
-                self._sync_preview_transport()
             # `take_next_pending` already marked the row rendering (status and start time are written in the same
             # critical section as the scan); the list only has to repaint the new state.
             self.refreshQueueRows()
@@ -2299,6 +2292,13 @@ class ProcessTab:
                 **kwargs,
             )
             owner = owner_of(self)
+            # A job STARTS HELD once its process exists: the pane is a still picture at 0 s and nothing plays by
+            # itself (owner, 2026-12-02: "не включать автоматическое воспроизведение. Просто сик на 0 секунде"). An
+            # EXPORT's pane used to turn the transport to "playing" here, so it followed the display feed at the
+            # render's own pace; a PREVIEW's tail now stands on the file's first frame instead of running at the media
+            # rate. The tail half is read by the GUI tick that builds it (`_ensure_live_tail`); a display-fed export
+            # also gets its frame 0 through the one-frame loan (see `_hold_pane_at_the_start`).
+            self._hold_pane_at_the_start(display_fed=owner.kind is PreviewBackendKind.DISPLAY_FEED)
             if (self._preview_enabled() and self._followable(renderOptions)
                     and (bool(getattr(renderOptions, "isPreview", False)) or not owner.may_seek_any)):
                 # A PREVIEW follows its own file: the tail decodes what the renderer has written so far, which is the
@@ -2499,6 +2499,36 @@ class ProcessTab:
         self._reset_press_for_job()
         self._stop_live_tail()
         self._close_display_state()
+
+    def _hold_pane_at_the_start(self, *, display_fed: bool = False) -> None:
+        """A render START leaves the pane a STILL picture at 0 s: no autoplay (owner, 2026-12-02).
+
+        The owner's report: "нужно ещё исправить логику включения превью после старта инференса - не включать
+        автоматическое воспроизведение. Просто сик на 0 секунде." So the transport is PAUSED and the playhead is 0 for
+        BOTH job kinds - an export's feed no longer follows the renderer frame by frame and a preview's tail no longer
+        runs at the media rate. What starts playback is exactly one thing: a press on the transport's Play
+        (`transport.on_preview_pause_toggled` -> `decoder.play()` / `tail.set_paused(False)`). The strip still scrubs
+        (a press is a one-frame loan, or a tail seek), and the tab-switch rule is untouched
+        (`_pause_pane_transport` on every inner-tab change).
+
+        `display_fed` is the EXPORT whose pane the display block feeds. A held pane paints only the one frame it ASKED
+        for, so that pane needs frame 0 through the one-frame loan - `_on_display_frame` paints it and holds again, and
+        the strip's presses use the same route. A PREVIEW is not asked: its tail owns the pane, and a tail created with
+        `paused=True` still reads until the FIRST frame exists and then holds it, which is the still at 0 s.
+
+        State only for the tail half, and deliberately so: this runs in the render's worker thread, where a widget
+        write would be a cross-thread write. The tail is built later, on the GUI tick (`_ensure_live_tail`), and reads
+        the flag when it is created.
+        """
+        self._preview_paused = True
+        self._preview_playhead = 0.0
+        self._display_seek_pending = False
+        log("preview: the pane holds frame 0 after the start (paused); press Play to follow the render")
+        self._sync_preview_transport()
+        if display_fed:
+            # Nothing is asked when the block is absent, the process is gone or the clip length is unknown - the
+            # request says so and leaves the seek slot alone.
+            self._request_display_seek(0.0, hold=True)
 
     def _start_live_tail(self, path: str) -> None:
         """Ask for the live tail; the pane's own GUI tick creates it.
@@ -3434,13 +3464,24 @@ class ProcessTab:
             log(f"queue pane: seek to {position:.3f}s failed ({exc})")
 
     def _new_queue_decoder(self):
-        """Build the queue decoder at the pane's box; `None` when this build has no `max_size` (an older decoder)."""
+        """Build the queue decoder at the pane's box; `None` when this build has no `max_size` (an older decoder).
+
+        CONTENT time, like the finished-file playback (`_start_preview_playback`) and the compare's own source decoder.
+        A render's output container starts at the encoder's B-frame delay (0.083 s = two frames at 24 fps on the owner's
+        clip) while its first frame is the SOURCE's first: a decoder opened on the container's own PTS names every
+        picture two frames late, so the pane asks the LMB compare for 0.083 s when it is showing the source's 0.000 s
+        frame - the pane's half-frame guard then refuses that picture (owner's live capture, 2026-12-02: "asked for the
+        source at 0.083s ... the source frame is 0.000s idx=0 ... -> gap", and single never painted the original). It
+        also makes the frame ORDINAL right, which is what the `.srcpts` sidecar is indexed by (`decode._pack` derives it
+        from the same content time) - on a file whose sidecar exists this named a picture two frames ahead of the one
+        on screen.
+        """
         from .video.decode import VideoDecoder
 
         try:
-            decoder = VideoDecoder(pixel_format="rgb24", max_size=self._pane_display_box())
+            decoder = VideoDecoder(pixel_format="rgb24", max_size=self._pane_display_box(), content_time=True)
         except TypeError:              # a decoder without the cap: full resolution, still one painter
-            decoder = VideoDecoder(pixel_format="rgb24")
+            decoder = VideoDecoder(pixel_format="rgb24", content_time=True)
         decoder.frame_ready.connect(self._on_queue_pane_frame)
         decoder.opened.connect(self._on_queue_pane_opened)
         decoder.error.connect(lambda message: log(f"queue pane: {message}"))
@@ -3865,7 +3906,11 @@ class ProcessTab:
         # two moments for stretches and painted on its timeout (measured 2026-11-26: `pair_off` 1-9 of 15-22
         # paints during inference, while the halves were the same picture). The decoder seeks by adding the
         # origin back (`_rewind`), so an ask in content time still lands on the right frame.
-        decoder = VideoDecoder(pixel_format="rgb24", max_size=self._pane_display_box(), content_time=True)
+        # The box the source is decoded AT, named in the open line below: a compare half that arrives at 4x2 in a
+        # 741x936 pane is either a placeholder box (a pane that was never laid out) or a 4x2 source, and the two need
+        # opposite fixes (reopen at the real box vs. accept the input). One line per open, beside the picture.
+        box = self._pane_display_box()
+        decoder = VideoDecoder(pixel_format="rgb24", max_size=box, content_time=True)
         thread = QThread()
         decoder.moveToThread(thread)
         thread.start()
@@ -3884,7 +3929,7 @@ class ProcessTab:
         if not decoder.open(str(path)):
             log(f"source decoder: cannot open {path}")
             return False
-        log(f"source decoder: opened {path}")
+        log(f"source decoder: opened {path} at box {int(box[0])}x{int(box[1])} (content time)")
         self._source_decoder = decoder
         self._source_decoder_path = str(path)
         return True

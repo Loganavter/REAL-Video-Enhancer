@@ -5,10 +5,11 @@ What this module owns:
 * `next_result_generation` - the ONE token that says "which render/file/seek is current". It is minted only by a
   landing site (a new job, a new file, a seek that was actually asked for), never by an attempt that was refused,
   and it clears the compare register because a stale source is exactly as wrong as a stale result;
-* `on_job_finished` - what happens after the job's painters are stopped: a preview starts its finished-file playback;
-  a successful export hands its finished file to the pane at the render's own position, or keeps the last painted
-  frame when there is no readable file. The thread code (`renderToPipeThread`) and the queue's own state stay in the
-  tab; this function only performs the hand-over.
+* `on_job_finished` - what happens after the job's painters are stopped: a preview opens its finished file HELD at 0 s;
+  a successful export hands its finished file to the pane the same way - held at 0 s - or keeps the last painted frame
+  when there is no readable file. Neither starts playing (owner, 2026-12-02): playback is the transport's Play and
+  nothing else. The thread code (`renderToPipeThread`) and the queue's own state stay in the tab; this function only
+  performs the hand-over.
 
 What it may NOT touch: threads (no start/stop), widgets (no signal, no picture write), or any state of its own.
 Every helper it calls is a method with its current name on the tab.
@@ -44,17 +45,26 @@ def next_result_generation(tab) -> int:
 def on_job_finished(tab) -> None:
     """The render-end hand-over: decide what the finished job leaves on the pane.
 
-    A PREVIEW job repaints from its own finished file a moment later, so the queue it set aside is restored and its
-    playback starts. An EXPORT whose render succeeded hands the output file to the pane, held at the position the
-    render stood on: the strip scrubs it, Play runs it at the media rate, and the picture is the real output rather
-    than the last live frame (the "the last seeks do nothing on a fully rendered file" report, owner 2026-11-25).
-    An unreadable output keeps the last painted frame.
+    A PREVIEW job repaints from its own finished file a moment later: the queue it set aside is restored and the file
+    is opened HELD at 0 s. An EXPORT whose render succeeded hands the output file to the pane the same way - held at
+    0 s, a still picture the strip scrubs, Play running it at the media rate - rather than the last live frame (the
+    "the last seeks do nothing on a fully rendered file" report, owner 2026-11-25). An unreadable output keeps the last
+    painted frame.
+
+    NOTHING here starts playback (owner, 2026-12-02: "не включать автоматическое воспроизведение. Просто сик на 0
+    секунде"). A hand-over opens a decoder that STANDS at 0 (`_start_preview_playback` seeks when the transport is
+    paused); the only thing that starts the media-rate player is a press on the transport's Play
+    (`transport.on_preview_pause_toggled`). The tab-switch and queue hand-back rules are unchanged - they already pause.
 
     The failure flag is recomputed from the tab's own return codes rather than passed in, so the function answers
     "did this job finish successfully" from the state the tab already owns.
     """
     tab._restoreQueueAfterPreview()
     if tab.currentRenderOptions.isPreview:
+        # The still at 0 s: the playback decoder opens where `_preview_playhead` stands, so the hand-over sets the
+        # position AND the hold before opening it.
+        tab._preview_paused = True
+        tab._preview_playhead = 0.0
         tab._start_preview_playback(tab.currentRenderOptions.outputPath)
         return
     finished_ok = all(code == 0 or code == 3221225477 for code in tab.return_codes) or tab.userKilled
@@ -63,8 +73,8 @@ def on_job_finished(tab) -> None:
     # The export is done, and its pane had NO source after this point: the display feed is released, the tail
     # was stopped, and `_request_display_seek` refuses a press because no process will answer it. That is why
     # "the last seeks do nothing on a fully rendered file" (owner, 2026-11-25). The finished file becomes the
-    # pane's source, HELD at the position the render stood on: the strip scrubs it, Play runs it at the media
-    # rate (the decoder paces by PTS), and the picture is the real output rather than the last live frame.
+    # pane's source, HELD at 0 s: the strip scrubs it, Play runs it at the media rate (the decoder paces by PTS),
+    # and the picture is the real output rather than the last live frame.
     output = str(getattr(tab.currentRenderOptions, "outputPath", "") or "")
     try:
         import os as _os
@@ -74,8 +84,9 @@ def on_job_finished(tab) -> None:
         readable = False
     if readable:
         tab._preview_paused = True
+        tab._preview_playhead = 0.0
         tab._start_preview_playback(output)
         tab._sync_preview_transport()
-        _log(f"preview: the finished file is the pane's source ({output}); the strip scrubs it")
+        _log(f"preview: the finished file is the pane's source ({output}); held at 0 s, the strip scrubs it")
     else:
         _log(f"preview: no finished file to hand the pane ({output!r}); the last painted frame stays")
