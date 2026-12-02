@@ -2581,9 +2581,10 @@ class ProcessTab:
         # THE LAST EXPORT FOLDER (owner, 2026-12-02): the Encoder page's folder row is gone, and the next export
         # defaults to where the last one went. A preview writes into `temp/` and must not move the user's folder,
         # so only a real export records it; an empty path changes nothing.
-        if not bool(getattr(self.currentRenderOptions, "isPreview", False)):
+        settings = getattr(self, "settings", None)
+        if settings is not None and not bool(getattr(self.currentRenderOptions, "isPreview", False)):
             output_path_io.record_export(
-                self.settings, str(getattr(self.currentRenderOptions, "outputPath", "") or "")
+                settings, str(getattr(self.currentRenderOptions, "outputPath", "") or "")
             )
         if all(return_code == 0 or return_code == 3221225477 for return_code in self.return_codes) or self.userKilled: # 3221225477 comes up when using ncnn on windows for some reason, but no error in output itself.
             log("All render processes completed successfully")
