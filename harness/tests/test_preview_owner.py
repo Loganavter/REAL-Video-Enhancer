@@ -227,6 +227,40 @@ def test_an_empty_queue_field_with_a_live_render_is_the_feed_and_paints():
     assert idle.may_paint is False
 
 
+def test_the_queue_tab_showing_the_live_job_is_the_feed_and_can_compare():
+    """The owner's "нет сравнения" (2026-12-02): the queue tab at 80 % handed the pane to the item's INPUT.
+
+    With the item being rendered, the pane's picture with a compare is the renderer's own (the feed/tail), and the
+    source is the job's input. A DIFFERENT finished item keeps the queue ownership (its decoder is the painter).
+    """
+    live = _page(
+        _queue_pane_owns=True,
+        _queue_pane_decoder=object(),
+        _queue_pane_path="/in/clip.mkv",
+        _queue_pane_input="/in/clip.mkv",
+        currentRenderOptions=SimpleNamespace(inputFile="/in/clip.mkv"),
+        _display=_Reader(),
+        renderProcess=_Process(alive=True),
+        isPreview=False,
+    )
+    owner = owner_of(live)
+    assert owner.kind is PreviewBackendKind.DISPLAY_FEED, (
+        f"the live job on the queue tab was handed to the input (kind={owner.kind})")
+    assert owner.may_paint is True
+
+    other = owner_of(_page(
+        _queue_pane_owns=True,
+        _queue_pane_decoder=object(),
+        _queue_pane_path="/out/other.mkv",
+        _queue_pane_input="/in/other.mkv",
+        currentRenderOptions=SimpleNamespace(inputFile="/in/clip.mkv"),
+        _display=_Reader(),
+        renderProcess=_Process(alive=True),
+        isPreview=False,
+    ))
+    assert other.kind is PreviewBackendKind.QUEUE_FILE, "a finished item nobody renders keeps its own painter"
+
+
 def test_the_clock_is_the_object_that_answers_the_transport():
     """`clock` is the transport's own object for the kind it named - not a second adapter built here."""
     tail, decoder, reader = object(), object(), _Reader()

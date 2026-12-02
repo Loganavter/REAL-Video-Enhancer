@@ -29,6 +29,7 @@ The two readings that need a widget stay out on purpose:
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 from .state import PreviewBackendKind
@@ -98,6 +99,19 @@ def owner_of(page) -> Owner:
     #: must paint rather than the empty field swallowing every frame (owner, 2026-12-02: "превью не поехало" on the
     #: Render Queue tab at 80 % - a live render behind an empty field).
     queue_empty = queue_owns and not queue_path and queue_decoder is None
+    #: The queue tab shows the item THAT IS BEING RENDERED: the pane's only picture with a compare is the renderer's
+    #: own (the feed/tail), not the item's input file. Owning it there would hand the pane to the input, and the
+    #: compare would refuse itself ("the input beside itself is not a comparison") - the owner's "нет сравнения"
+    #: (2026-12-02) on the queue tab at 80 %.
+    queue_live_job = False
+    if queue_owns and not queue_empty:
+        shown_input = str(getattr(page, "_queue_pane_input", None) or queue_path or "")
+        render_input = str(getattr(getattr(page, "currentRenderOptions", None), "inputFile", "") or "")
+        if shown_input and render_input:
+            try:
+                queue_live_job = os.path.realpath(shown_input) == os.path.realpath(render_input)
+            except Exception:
+                queue_live_job = shown_input == render_input
     queue_decoder = getattr(page, "_queue_pane_decoder", None)
     tail = getattr(page, "_live_tail", None)
     decoder = getattr(page, "_preview_decoder", None)
@@ -109,10 +123,10 @@ def owner_of(page) -> Owner:
     process = getattr(page, "renderProcess", None)
     rendering = process is not None and process.poll() is None
 
-    if queue_owns and not (queue_empty and rendering):
+    if queue_owns and not ((queue_empty or queue_live_job) and rendering):
         # The queue item is the pane's one owner there: the feed stages nothing, the tail's frames are dropped.
-        # An EMPTY field while a render is live is the exception (the render is what there is to show), so that
-        # page falls through to the ordinary selection below.
+        # An EMPTY field or the item ITSELF while a render is live is the exception (the render is what there is to
+        # show and to compare), so that page falls through to the ordinary selection below.
         kind = PreviewBackendKind.QUEUE_FILE
     elif decoder is not None:
         kind = PreviewBackendKind.FINISHED_FILE

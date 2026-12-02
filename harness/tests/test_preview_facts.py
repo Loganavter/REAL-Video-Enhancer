@@ -199,6 +199,53 @@ def test_an_empty_queue_field_adopts_the_live_job_on_the_tick():
     assert calls == []
 
 
+def test_the_compare_accepts_the_live_job_on_the_queue_tab():
+    """The owner's "нет сравнения": the live job on the queue tab has a result to compare (the render itself).
+
+    The guard used to answer "input, not the produced output" and refuse every mode - including a direct switch to
+    sbs/split - while the feed was painting the renderer's own picture. The source of that compare is the job's
+    input, which `_compare_source_path` answers even for an adopted empty field.
+    """
+    import sys
+    import types
+    from types import SimpleNamespace
+
+    try:  # pragma: no cover - the branch depends on the interpreter
+        import pypresence  # noqa: F401
+    except ModuleNotFoundError:  # pragma: no cover
+        _presence = types.ModuleType("pypresence")
+        _presence.Presence = object
+        sys.modules["pypresence"] = _presence
+
+    from src.ui.ProcessTab import ProcessTab
+
+    live = SimpleNamespace(
+        _queue_pane_path="/in/clip.mkv",
+        _queue_pane_output=None,
+        currentRenderOptions=SimpleNamespace(inputFile="/in/clip.mkv"),
+        renderProcess=SimpleNamespace(poll=lambda: None),
+        _queue_item_is_the_job=lambda: True,
+        _queue_owns_pane=lambda: True,
+        _queue_pane_input="/in/clip.mkv",
+    )
+    assert ProcessTab._queue_pane_shows_result(live) is True
+    assert ProcessTab._compare_source_path(live) == "/in/clip.mkv"
+
+    # An empty field adopted by the same live job: the source is still the render's input.
+    empty = SimpleNamespace(**{**live.__dict__, "_queue_pane_path": None, "_queue_pane_input": ""})
+    assert ProcessTab._queue_pane_shows_result(empty) is True
+    assert ProcessTab._compare_source_path(empty) == "/in/clip.mkv"
+
+    # Another item while a render runs, and any item with no render: no compare.
+    other = SimpleNamespace(**{**live.__dict__, "_queue_pane_path": "/out/other.mkv",
+                               "_queue_item_is_the_job": lambda: False})
+    assert ProcessTab._queue_pane_shows_result(other) is False
+    finished = SimpleNamespace(**{**live.__dict__, "_queue_pane_path": "/out/clip.mkv",
+                                  "_queue_pane_output": "/out/clip.mkv",
+                                  "renderProcess": SimpleNamespace(poll=lambda: 0)})
+    assert ProcessTab._queue_pane_shows_result(finished) is True, "a produced output keeps its compare"
+
+
 def test_a_preview_tails_band_is_its_progress():
     assert produced_seconds(PreviewBackendKind.LIVE_TAIL, fraction=0.25, duration=20.0,
                             rendering=True) == pytest.approx(5.0)
