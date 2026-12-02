@@ -61,7 +61,8 @@ echo "suite: $SHARDS shards, wall ${wall}s, failed shards: $failed"
 if [ "$failed" -ne 0 ]; then
     echo "--- failures ---"
     grep -hE "^FAILED|^ERROR" "$RESULTS_DIR"/shard-*.log | sort -u | head -40
-    echo "(full logs were in $RESULTS_DIR and are removed on exit; re-run the named files with -x to debug)"
+    echo "A lone failure may be load-timing or leaked state, not a regression: re-run each named test by itself"
+    echo "(and journal both runs with test-journal.sh) before calling it one; logs were in $RESULTS_DIR"
     exit 1
 fi
 exit 0
