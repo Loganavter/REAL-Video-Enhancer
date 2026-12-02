@@ -154,7 +154,11 @@ def owner_of(page) -> Owner:
         else:
             # A preview: the tail is the painter, except for exactly the frame a strip press asked the block for.
             may_paint = pending
-        may_want = bool(may_paint and (not paused or pending) and rendering)
+        # AN EXPORT WANTS ITS FEED'S FRAMES EVEN WHEN THE TRANSPORT IS PAUSED: the feed is the renderer's own edge,
+        # not a media-rate playback, and freezing it left every LMB flash comparing the 0 s still while `produced`
+        # ran to 20 s (owner, 2026-12-03: "я переключал не только на 0"). The pause is the PREVIEW's rule: there the
+        # pane belongs to its tail, and the block is asked only for the one frame a press named.
+        may_want = bool(may_paint and rendering and (not preview or not paused or pending))
         may_seek_any = bool(attached)
 
     if kind is PreviewBackendKind.QUEUE_FILE:
