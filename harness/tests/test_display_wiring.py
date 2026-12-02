@@ -1060,8 +1060,9 @@ def test_the_compare_decoder_is_really_opened_and_then_asked(monkeypatch):
         "the ask says `seek=False`: the decoder owns the read position and answers forward-vs-rewind itself. Deciding "
         "it here from the register's newest made every ask take a keyframe rewind because the register lags the GUI "
         "queue (measured 2026-11-27: held stayed at 1-3 while the playhead ran 2 s ahead)")
-    assert asked[-1][4] == pytest.approx(tab._compare_lead()), (
-        "the tail is the compare's lead: a rewind to the lead edge still hands over the frame on screen")
+    assert asked[-1][4] == 0.0, (
+        "a point ask carried the compare's lead: the walk then starts at target - lead and the pane's moment gate "
+        "refuses the only arrival (the owner's 6.006 s for an ask of 6.467 s, 2026-12-03)")
 
 
 def test_the_register_answers_only_within_the_tolerance_never_the_nearest():

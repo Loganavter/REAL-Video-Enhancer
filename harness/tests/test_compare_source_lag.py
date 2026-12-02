@@ -317,13 +317,12 @@ class _RecordingDecoder:
         self.requests.append((float(seconds), dict(kwargs)))
 
 
-def test_the_ask_keeps_its_own_moment_while_the_walk_starts_at_the_lead():
-    """The owner's 12-frame arithmetic, verified on the real ask: `6.048 == 6.548 - 12 frames / 24 fps`.
+def test_a_point_ask_names_its_own_frame_and_a_span_ask_keeps_the_lead():
+    """The owner's 11-frame case (2026-12-03): `the source frame is 6.006s for an ask of 6.467s`.
 
-    `tail_s` is the compare's lead for BOTH ask kinds (a point ask's rewind still hands the frame on screen over on
-    its way to the target - pinned by `test_display_wiring`), so the walk's first picture is always one lead behind
-    the ask. The watch stays on the ask's own moment, and the generation it belongs to travels with it; that is what
-    lets `transport.on_original_frame` tell the walk's start from the answer.
+    A point ask (the LMB flash) names ONE frame; handing it the compare's LEAD made the walk start at
+    `target - lead`, and the pane's moment gate refused the only arrival - the flash stayed empty. A SPAN ask
+    (the continuous fill) keeps the lead, because it keeps the next pair's source decoded.
     """
     from src.ui.ProcessTab import ProcessTab
 
@@ -341,11 +340,11 @@ def test_the_ask_keeps_its_own_moment_while_the_walk_starts_at_the_lead():
     seconds, kwargs = tab._source_decoder.requests[-1]
     assert seconds == pytest.approx(ASK)
     assert kwargs["span"] is False
-    assert kwargs["tail_s"] == pytest.approx(LEAD_FRAMES / FPS), (
-        "the point ask lost the lead back-walk the decoder publishes the frame on screen with")
+    assert kwargs["tail_s"] == 0.0, (
+        "a point ask carried the compare's lead: its walk starts at target - lead, not at the asked frame")
     walk_start = ASK - kwargs["tail_s"]
-    assert walk_start == pytest.approx(WALK, abs=1e-9), (
-        f"the lead is not the owner's 12 frames: the walk would start at {walk_start:.3f}s, not {WALK:.3f}s")
+    assert walk_start == pytest.approx(ASK, abs=1e-9), (
+        f"the point ask's walk starts {ASK - walk_start:.3f}s before the frame it names")
     assert tab._compare_watch == pytest.approx(ASK), "the watch moved to the walk's start instead of the ask"
     assert tab._compare_ask_generation == 7, "the ask did not record which generation it answers for"
     assert isinstance(tab._compare_watch_at, float), "the ask did not record when it was made"
@@ -354,7 +353,8 @@ def test_the_ask_keeps_its_own_moment_while_the_walk_starts_at_the_lead():
 
     seconds, kwargs = tab._source_decoder.requests[-1]
     assert kwargs["span"] is True
-    assert kwargs["tail_s"] == pytest.approx(LEAD_FRAMES / FPS)
+    assert kwargs["tail_s"] == pytest.approx(LEAD_FRAMES / FPS), (
+        "the continuous fill lost its lead: the next pair's source would not be decoded ahead")
 
 
 # --- (4) the two halves are distinct pictures; the 32x18 hash is a log key, not an identity test ----------
