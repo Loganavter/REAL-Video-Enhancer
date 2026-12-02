@@ -436,3 +436,46 @@ def test_the_badge_exists_once_inside_its_own_row(qapp):
             f"at 80 px the {region_id} rect {rect} leaves the row")
         assert rect.isEmpty() or row_box.contains(rect), f"at 80 px the {region_id} rect {rect} leaves the row"
     assert cramped.badge.width() > 0 and cramped.badge.height() > 0, "the badge vanished instead of clamping"
+
+
+
+def test_a_finished_count_states_no_rate_while_the_backend_finalises():
+    """At 100 % no frame is produced, so no rate is measured - the row states the elapsed time instead.
+
+    Owner, 2026-12-02: "а из чего там считается фпс уже после 100%? где-то секунд 5 ещё он что-то там себе считает".
+    The row divided a FROZEN frame count by a clock that kept running, so `progress * frames / elapsed` decayed for the
+    whole finalise. It now states the elapsed time and no rate - the shape a finished row already uses.
+    """
+    import types
+
+    from src.ui.queue_rows import queue_row_status
+
+    job = types.SimpleNamespace(videoFrameCount=493, interpolateTimes=1)
+    first = queue_row_status(job, types.SimpleNamespace(
+        status="rendering", progress=1.0, elapsed=lambda: 24.0, source_seconds=20.0))
+    later = queue_row_status(job, types.SimpleNamespace(
+        status="rendering", progress=1.0, elapsed=lambda: 29.0, source_seconds=20.0))
+    assert first[1] == "" and later[1] == "", f"the finalising row states a rate: {first} then {later}"
+    assert first[0] == "24s" and later[0] == "29s", f"the finalising row must state the elapsed time: {first}, {later}"
+
+    # Below 100 % the rate IS a measurement of frames and stays.
+    measuring = queue_row_status(job, types.SimpleNamespace(
+        status="rendering", progress=0.5, elapsed=lambda: 10.0, source_seconds=20.0))
+    assert measuring[1].endswith("fps"), f"a running row lost its rate: {measuring}"
+
+
+def test_no_rate_is_stated_before_the_first_frame():
+    """A row at 0 % must not state a rate: the engine is still building and no frame exists to measure.
+
+    Owner, 2026-12-02, a row at "frame 0 / 493, Building engine..." with `99.9fps`: the row divided the job's WHOLE frame
+    count by the few seconds since the start. A rate is a measurement of produced frames.
+    """
+    import types
+
+    from src.ui.queue_rows import queue_row_status
+
+    job = types.SimpleNamespace(videoFrameCount=493, interpolateTimes=1)
+    building = queue_row_status(job, types.SimpleNamespace(
+        status="rendering", progress=0.0, elapsed=lambda: 4.9, source_seconds=20.0))
+    assert building[1] == "", f"the row states a rate before any frame exists: {building}"
+    assert building[0] == "5s", f"the row must state the elapsed time instead: {building}"

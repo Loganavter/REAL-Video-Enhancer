@@ -1310,9 +1310,17 @@ class Render:
         if info is not None:
             eta = info.remaining_seconds(frames_rendered)
             if frames_rendered > 0:
-                elapsed = time() - info.startTime
-                if elapsed > 0:
-                    fps = float(round(frames_rendered / elapsed))
+                # THE RATE IS A MEASUREMENT OF FRAMES, so it only moves when a frame does. A PHASE-ONLY write (the
+                # FINALISING line after the last frame, the engine build, a status refresh) re-states the same frame
+                # count, and dividing it by a clock that kept running made the pane's fps decay for the whole
+                # finalise - the owner's "а из чего там считается фпс уже после 100%? где-то секунд 5 ещё он что-то
+                # там себе считает" (2026-12-02). The last value computed from real frames is reused instead.
+                if int(frames_rendered) != getattr(self, "_fps_frames_at", None):
+                    elapsed = time() - info.startTime
+                    if elapsed > 0:
+                        self._fps_value = float(round(frames_rendered / elapsed))
+                        self._fps_frames_at = int(frames_rendered)
+                fps = float(getattr(self, "_fps_value", 0.0))
         changes = {
             "frames_rendered": int(frames_rendered),
             "frames_total": int(frames_total or 0),

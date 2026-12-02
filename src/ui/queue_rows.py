@@ -653,8 +653,18 @@ def queue_row_status(job: Any, state: Any) -> tuple[str, str]:
         return (short_duration(elapsed), "")
     progress = float(getattr(state, "progress", 0.0) or 0.0)
     frames = _as_int(getattr(job, "videoFrameCount", 0)) * max(1, _as_int(getattr(job, "interpolateTimes", 1)) or 1)
-    if progress <= 0.0 or elapsed < 1.0:
-        return (short_duration(elapsed), _rate(frames / elapsed) if elapsed > 0 and frames else "")
+    if progress >= 1.0:
+        # EVERY frame is produced and the backend is finalising: the row must not divide a frozen frame count by a
+        # clock that keeps running (that is how the rate decayed for seconds after 100 % - owner, 2026-12-02). The
+        # honest statement is the elapsed time, exactly as a finished row states it.
+        return (short_duration(elapsed), "")
+    if progress <= 0.0:
+        # NO frame yet - the engine may still be building. Dividing the job's WHOLE frame count by a few seconds of
+        # start-up stated "99.9fps" before the first frame existed (owner, 2026-12-02: "вот о каких 100фпс речь когда
+        # ещё движок даже не построен?"). A rate is a measurement of frames, so there is none until one arrives.
+        return (short_duration(elapsed), "")
+    if elapsed < 1.0:
+        return (short_duration(elapsed), _rate(progress * frames / elapsed) if frames else "")
     return (_estimate(elapsed * (1.0 - progress) / max(progress, 1e-6)), _rate(progress * frames / elapsed))
 
 
