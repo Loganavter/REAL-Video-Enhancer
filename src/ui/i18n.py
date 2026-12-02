@@ -278,6 +278,16 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # The plan card above the headline: a stage's state word and parameter, and the footer's own labels. The stage
         # NAMES are not repeated here - the ribbon paints "Interpolate"/"Denoise"/... through the keys the General tab's
         # rows already state (`"Interpolate"`, `"Decompress"`, ..., `"Upscale"`), so a stage cannot read two ways.
+        # The stage hovers state these; each is a catalogue key like every other painted word (2026-12-02).
+        "Model": "Модель",
+        "SloMo mode": "Режим SloMo",
+        "Ensemble": "Ансамбль",
+        "Dynamic scaled flow": "Динамический масштабированный поток",
+        "native": "родной",
+        "int8 body": "тело int8",
+        "fp16 body": "тело fp16",
+        "Scale": "Масштаб",
+        "Reuse": "Переиспользование",
         "off": "выкл",
         "on": "вкл",
         "scale": "масштаб",

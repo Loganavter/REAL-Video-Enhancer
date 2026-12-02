@@ -264,6 +264,10 @@ class PipelineStage:
     enabled: bool = False
     model: str = ""
     factor: int | None = None
+    #: The model's OWN scale factor (the table's declared one), when the stage has a model. The upscale cell paints the
+    #: requested `factor`; a hover states both only when they differ, because `Scale` OVERRIDES the output size instead
+    #: of multiplying the model (`RenderVideo` resizes the frame to `input x factor` after the model's own pass).
+    native: int | None = None
 
 
 @dataclass(frozen=True)
@@ -281,6 +285,11 @@ class PipelineFacts:
     preset: str = ""
     reuse: bool = False
     by_cel: bool = False
+    #: The interpolate stage's own switches. They live on two tabs (SloMo on General, Ensemble and Dynamic scaled flow
+    #: on Advanced) and the ribbon has no room for any of them, so they are facts a hover can state and the cell cannot.
+    slomo: bool = False
+    ensemble: bool = False
+    dynamic_flow: bool = False
 
 
 def ribbon_columns_for(available: int, minimum: int, arrow: int, stages: int) -> int:
@@ -1865,6 +1874,11 @@ class GeneralSettingsPage:
         A model and a factor on one stage is the upscale case (`model` over `scale ×N`); a model alone is deblur/denoise/
         decompress; a factor alone is interpolation (`×2`); neither is a switch with no parameter.
         """
+        if stage.key == "Interpolate":
+            # The multiplier IS the interpolation cell: a factor alone, never the model. The model is a hover fact
+            # (`_stage_tooltip`) because the ribbon has no room for two parameters and "rife x2 / scale x2" read as if
+            # the model were a file the scaling applied to (owner's screenshot, 2026-12-02).
+            return (f"×{stage.factor}", "") if stage.factor is not None else (i18n.translate("on", language), "")
         if stage.model and stage.factor is not None:
             return (stage.model, f"{i18n.translate('scale', language)} ×{stage.factor}")
         if stage.model:
@@ -1875,40 +1889,61 @@ class GeneralSettingsPage:
 
     @staticmethod
     def _stage_tooltip(facts: PipelineFacts, stage: PipelineStage, language: str | None) -> str:
-        """The hover text for one stage: its stage parameter, then the SETTINGS the render actually reads.
+        """The hover for one stage: the facts the CELL cannot show, and nothing else.
 
-        One fact per line, in the order the General tab states them: the translated stage name, the parameter
-        `_stage_state` painted in the ribbon (model capped for readability, scale/factor under it), then backend,
-        quality preset, reuse and - only while reuse is on - `by cel`. The parameter comes from `_stage_state`, the
-        single source, so a hover can never name a model or factor the ribbon does not show; the shared facts come from
-        the same `PipelineFacts` the footer reads. An enabled stage does NOT say `on` (the caption already says it is
-        running); a disabled stage says only `off`, with no stale parameter. An unknown fact is omitted, never guessed.
-        No per-stage prose and no raw command flags are invented, and the caption's own elision tooltip is untouched.
+        Three rules, each measured against an owner complaint (2026-12-02):
+
+        * a stage whose only parameter is the model it paints gets NO hover - the model name, the `off` and the accent
+          rail are already on screen, and a popup that repeats its own anchor teaches the reader to stop opening them;
+        * the shared render settings (Backend, Quality Preset, Reuse) are NOT stage facts. Two of them are not even
+          global: the Best/Fast body attaches to the upscale object only, and the reuse gate is never created while
+          interpolation runs - which is why they appear under Upscale and nowhere else;
+        * Interpolate's own switches (SloMo, Ensemble, Dynamic scaled flow) and its model live on two tabs and are
+          painted nowhere in the ribbon, so they are exactly what its hover is for.
         """
         if not stage.enabled:
-            return i18n.translate("off", language)
+            return ""
 
-        lines = [i18n.translate(stage.key, language)]
-        value, sub = GeneralSettingsPage._stage_state(stage, language)
-        if stage.model and value == stage.model and len(value) > INFO_STAGE_TOOLTIP_MODEL_CHARS:
-            value = value[:INFO_STAGE_TOOLTIP_MODEL_CHARS - 1] + "\u2026"
-        # `_stage_state`'s `on` is the no-parameter fallback: an enabled stage with no model and no factor has no
-        # parameter line to state, so it is dropped rather than restating what the accent rail already says.
-        if (stage.model or stage.factor is not None) and value:
-            lines.append(value)
-        if sub:
-            lines.append(sub)
+        name = i18n.translate(stage.key, language)
+        rows: list[tuple[str, str]] = []
 
-        if facts.backend:
-            lines.append(f"{i18n.translate('Backend', language)}: {facts.backend}")
-        preset_key = INFO_PRESET_LABELS.get(facts.preset)
-        if preset_key:
-            lines.append(f"{i18n.translate('Quality Preset', language)}: {i18n.translate(preset_key, language)}")
-        if facts.reuse:
-            lines.append(i18n.translate("Reuse unchanged frames", language))
-            if facts.by_cel:
-                lines.append(i18n.translate("by cel", language))
+        if stage.key == "Interpolate":
+            if stage.model:
+                rows.append((i18n.translate("Model", language), GeneralSettingsPage._capped(stage.model)))
+            rows.append((i18n.translate("SloMo mode", language), i18n.translate("on" if facts.slomo else "off", language)))
+            rows.append((i18n.translate("Ensemble", language), i18n.translate("on" if facts.ensemble else "off", language)))
+            rows.append((i18n.translate("Dynamic scaled flow", language),
+                         i18n.translate("on" if facts.dynamic_flow else "off", language)))
+        elif stage.key == "Upscale":
+            if stage.native is not None:
+                rows.append((i18n.translate("Model", language),
+                             f"{stage.native}\u00d7 {i18n.translate('native', language)}"))
+            # The requested scale is painted in the cell; it is repeated ONLY when it departs from the model's own
+            # factor, because that is the case where the cell alone reads as if the model produced it.
+            if stage.factor is not None and stage.native is not None and stage.factor != stage.native:
+                rows.append((i18n.translate("Scale", language), f"\u00d7{stage.factor}"))
+            preset_key = INFO_PRESET_LABELS.get(facts.preset)
+            if preset_key:
+                body = i18n.translate("int8 body" if facts.preset == "fast" else "fp16 body", language)
+                rows.append((i18n.translate("Quality Preset", language),
+                             f"{i18n.translate(preset_key, language)} \u00b7 {body}"))
+            reuse = "by cel" if (facts.reuse and facts.by_cel) else ("on" if facts.reuse else "off")
+            rows.append((i18n.translate("Reuse", language), i18n.translate(reuse, language)))
+        else:
+            # Decompress / Denoise / Deblur: the model is the only parameter and the cell paints it.
+            return ""
+
+        if not rows:
+            return ""
+        lines = [name] + [f"{label}: {value}" for label, value in rows]
         return "\n".join(lines)
+
+    @staticmethod
+    def _capped(model: str) -> str:
+        """The model name as a hover states it: the whole name unless it would paint a wall of text."""
+        if len(model) <= INFO_STAGE_TOOLTIP_MODEL_CHARS:
+            return model
+        return model[:INFO_STAGE_TOOLTIP_MODEL_CHARS - 1] + "\u2026"
 
     @staticmethod
     def _footer_state(facts: PipelineFacts, key: str, language: str | None) -> tuple[str, bool]:
