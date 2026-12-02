@@ -32,7 +32,7 @@ from .utils.Encoders import EncoderSettings
 from .utils.SceneDetect import SceneDetect
 from .utils.Util import log, resize_frame_bytes, guard_render_thread, process_uptime
 from .utils.LogPolicy import JobPhases, ProgressLimiter, LEVEL_DEBUG
-from .utils.FpsSeries import MAX_POINTS as MAX_FPS_POINTS, fps_series, sample_stride
+from .utils.FpsSeries import fps_series, next_sample_frame, sample_stride
 from .utils.BorderDetect import BorderDetect, cache_location
 from .utils.VideoInfo import OpenCVInfo
 from .utils.DisplayChannel import (
@@ -1172,10 +1172,17 @@ class Render:
         frame.set_frame_tensor(corrected, sync=False)
         return frame
 
-    def _sample_fps(self, frames_rendered: int, final: bool = False) -> None:
-        """Append one ``(output frame, seconds)`` point to the run's speed series.
+    def _sample_fps(self, final: bool = False) -> None:
+        """Append one ``(delivered frame, seconds)`` point to the run's speed series.
 
-        Called once per rendered frame at most: the stride (``totalOutputFrames // 240``) decides whether this call
+        The frame number comes from ``next_sample_frame``, i.e. from ``self._profile["frames"]`` - the ONE counter
+        this loop increments per output frame it delivers (the increment at the end of the loop body) and the number
+        the report publishes as ``run.frames``. It is deliberately NOT ``frames_rendered``: that one advances by
+        ``ceilInterpolateFactor`` and again for every CFR hold copy the muxer's VFR fix inserts, so it counts pipe
+        slots. The series was keyed on it until 2026-12-02 and counted 628 frames in a 493-frame run, inflating every
+        window by 1.27x and turning a batch of held copies into a 135 fps "burst".
+
+        Called once per delivered frame at most: the stride (``totalOutputFrames // 240``) decides whether this call
         stores anything, so a whole run costs ~240 appends. The clock is read ONLY when a sample is actually taken -
         one ``perf_counter()`` per sample, never one per frame - and the append itself is one tuple, which is far
         below the millisecond timings this loop already measures around it.
@@ -1186,25 +1193,14 @@ class Render:
         prof = getattr(self, "_profile", None)
         if prof is None:
             return
-        samples = prof.get("fps_samples")
-        if samples is None:  # a profile built by something that did not opt into the series
+        frame = next_sample_frame(prof, final=final)
+        if frame is None:
             return
-        try:
-            stride = max(1, int(prof.get("fps_stride") or 1))
-        except (TypeError, ValueError):
-            stride = 1
-        if samples and int(frames_rendered) - samples[-1][0] < stride and not final:
-            return
-        if samples and int(frames_rendered) == samples[-1][0]:
-            return  # the final point is already stored under this frame number
-        if len(samples) >= MAX_FPS_POINTS:
-            # The run outlived the frame estimate the stride was cut from: widen the window rather than grow the list.
-            prof["fps_stride"] = stride * 2
         now = _perf_counter()
         origin = prof.get("fps_origin")
         if origin is None:
             prof["fps_origin"] = origin = now
-        samples.append((int(frames_rendered), now - origin))
+        prof["fps_samples"].append((frame, now - origin))
 
     def _run_report(self) -> dict:
         """What ran, on what, and what each stage cost - the machine-readable twin of the log summary."""
@@ -1666,7 +1662,7 @@ class Render:
                     # The reader is drained; the writer may still be flushing. Say so instead of leaving
                     # "Rendering" on the pane until the process exits.
                     self._write_status(frames_rendered, phase=PHASE_FINALISING)
-                    self._sample_fps(frames_rendered, final=True)
+                    self._sample_fps(final=True)
                     break
 
                 for extraRestoration in self.extraRestorationModels:
@@ -1712,7 +1708,9 @@ class Render:
                                      "up_wall": 0.0, "pack": 0.0,
                                      # the run's speed curve (`utils.FpsSeries`): sparse samples and the
                                      # clock they are measured from - the profile's start, so the first
-                                     # window has a real span instead of a zero-length one.
+                                     # window has a real span instead of a zero-length one. The sample's
+                                     # frame number is `frames` below (one per delivered frame), NEVER
+                                     # `frames_rendered` (pipe slots: 628 in a 493-frame run, 2026-12-02).
                                      "fps_samples": [], "fps_origin": _t_frame,
                                      "fps_stride": sample_stride(getattr(self, "totalOutputFrames", 0))}
                 _t_gate = _perf_counter()
@@ -1857,8 +1855,6 @@ class Render:
                 # Once per rendered frame: the counters, ETA and FPS the pane shows, beside the log line
                 # the information thread keeps printing (the slot never replaces it).
                 self._write_status(frames_rendered)
-                # The speed curve's sparse point for this frame (one tuple per `fps_stride` frames).
-                self._sample_fps(frames_rendered)
                 if not hasattr(self, "_t_first_frame"):
                     self._t_first_frame = _time.time()
                     if self._phases.first("first-frame"):
@@ -1872,6 +1868,10 @@ class Render:
                     if self._progress.allow():
                         log("reuse: " + self.temporalReuse.progress())
                 if hasattr(self, "_profile"):
+                    # THE frame counter of the whole report: one per output frame this loop delivered, the number
+                    # `run.frames` publishes, the divisor of every `phases_ms_per_frame` entry, and the x axis of
+                    # the speed curve sampled just below. `frames_rendered` (above) is the writer's slot counter -
+                    # it moves by `ceilInterpolateFactor` and by every CFR hold, so it must never reach this axis.
                     self._profile["frames"] += 1
                     self._profile["frame"] += (_perf_counter() - _t_frame) * 1000.0
                     self._profile["read"] = self._profile.get("read", 0.0) + _read_ms
@@ -1891,6 +1891,10 @@ class Render:
                         up.last_frame_ms = 0.0
                     except Exception:
                         pass
+                # The speed curve's sparse point for the frame just counted (one tuple per `fps_stride` frames).
+                # AFTER the increment on purpose: the sampler reads that counter, so the curve's x axis and
+                # `run.frames` are the same number by construction, not by two counters agreeing.
+                self._sample_fps()
             else:
                 sleep(1)
         return frames_rendered
