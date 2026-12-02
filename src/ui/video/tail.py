@@ -45,7 +45,7 @@ import time
 
 import os
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, QThread, Qt, Signal
 
 from .frame_names import read_names
 from .frames import FORMATS, frame_pts, pack_frame, stream_color_tags
@@ -675,6 +675,10 @@ class LiveTailThread(QThread):
 
     # -- pacing --------------------------------------------------------------------------------------
 
+    # Cross-thread contract: the DirectConnection in `run` puts `_present` on the reader's thread, while
+    # `set_paused`/`seek` are called from the GUI. The pacing hop reads `_paused`, `_clock`, `_sleep`, its
+    # media-clock fields and the reader's `_edge_pts`; the GUI writes `_paused` (a bool - one word under the
+    # GIL, so no torn read) and `_pending_seek` (already under `_seek_lock`). No extra lock is needed.
     def _present(self, frame) -> None:
         """Hand the frame on at its MEDIA time, not as fast as the file grew.
 
@@ -739,7 +743,12 @@ class LiveTailThread(QThread):
                             color_space=self._color_space, color_range=self._color_range,
                             **self._reader_kwargs)
         interval_of = getattr(reader, "_interval", None)
-        reader.frame_ready.connect(self._present)
+        # `_present` PACES: it may sleep up to MAX_PRESENT_WAIT_S (0.5 s) per frame. `self` was built on the GUI
+        # thread, so an AutoConnection queues this slot THERE even though the signal is emitted in the loop thread -
+        # measured 2026-12-03: that 0.5 s sleep on the GUI froze the window during a preview render. Make the hop
+        # explicit so pacing stays in the reader's thread; `self.frame_ready` (emitted from `_present`) is still
+        # queued to the GUI, which only shows the picture.
+        reader.frame_ready.connect(self._present, Qt.ConnectionType.DirectConnection)
         reader.error.connect(self.error)
         reader.seek_unavailable.connect(self.seek_unavailable)
         self._reader = reader
