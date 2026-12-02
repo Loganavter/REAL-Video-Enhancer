@@ -12,9 +12,13 @@ The contracts pinned here, and why each is a behaviour rather than a shape:
   owner already approved.
 * **a narrow column takes another row.** At 380 px the five stages become 3+2 (`INFO_STAGE_MIN_PX` per stage), every
   stage is still painted, and the ribbon's HEIGHT grows by the second band - the numbers below, not "looks wrapped".
-* **each band owns its paint rows.** A stage on the second band has its name under its own rail (grid row 10), never
-  under the first band's (row 2). Chevrons separate neighbours on the SAME row only, so a row end has none and the
-  first stage of a row starts flush at column 0.
+* **one stage is ONE widget, and the whole cell hovers.** The rail, the three rows and the chevron are REGIONS of the
+  stage's Button (owner, 2026-12-02: *"в кнопку надо было всю раскладку внести, включая горизонтальную линию и
+  стрелки"*), so a band is one grid row and the pointer lights the cell - the gap under the rail and the chevron column
+  included - not just the three rows the old ghost plate covered. Asserted on the button's own painted pixels
+  (`QWidget.grab()` renders offscreen through the painter pipeline; only the QRhi preview does not).
+* **the chevron separates neighbours on the SAME row only.** The last stage of a row has none: its chevron region is
+  given a zero-width rect (`stage_no_chevron_rect`) and the rows region takes the full width under the rail.
 * **shrinking and restoring leaves no residue.** Back at the shipped width it is one row again with the same
   arrangement a fresh build has: no orphan chevron, no stale cell, no dead height left behind by the band that went.
 * **a splitter drag is not a per-pixel rebuild.** The rebuild counter moves once per column boundary crossed, not once
@@ -77,6 +81,7 @@ from src.ui.pages.general_settings import (  # noqa: E402
     ribbon_columns_for,
     ribbon_row_spans,
 )
+from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 
 #: The owner's own pipeline: a 2x interpolation, a denoiser and a 2x upscale model - the screenshot's ribbon.
 CONFIGURED = PipelineFacts(
@@ -96,10 +101,12 @@ SHIPPED_PX = 485
 #: The narrowed column the owner drags the splitter to: three stages on the first band, two on the second.
 NARROW_PX = 380
 
-#: Every stage's two painted parts: the rail line and the one Button that paints its three rows.
-PARTS = ("rail", "button")
+#: Every stage is ONE widget: the rail, the rows and the chevron are its regions, not grid children.
+PARTS = ("button",)
 #: The three rows inside a stage Button, in paint order.
 NAME_ROW, VALUE_ROW, SUB_ROW = 0, 1, 2
+#: The three parts of the cell, in the order `_stage_regions` builds them.
+MAIN_REGION, RAIL_REGION, CHEVRON_REGION = "main", "rail", "chevron"
 
 
 @pytest.fixture()
@@ -177,14 +184,23 @@ def _cell(page, key: str, part: str = "button") -> tuple[int, int, int, int]:
     return layout.getItemPosition(index)
 
 
-def _arrow_cells(page) -> dict[int, tuple[int, int, int, int] | None]:
-    """`{chevron index: cell}` for the chevrons that are IN the grid (`None` for a hidden one)."""
-    layout = page.infoRibbonLayout
-    cells = {}
-    for index, arrow in enumerate(page.infoArrows):
-        position = layout.indexOf(arrow)
-        cells[index] = layout.getItemPosition(position) if position >= 0 else None
-    return cells
+def _text_width(page, key: str) -> float:
+    """The width a stage's rows actually paint in: its cell minus the chevron column (a row end has none).
+
+    The chevron is a region INSIDE the cell now, so the caption's room is the `main` region's own rect - the identity
+    the old test made by hand (`button.width()`), stated by the widget that paints it.
+    """
+    return page.infoStages[key]["button"].region_rect(MAIN_REGION).width()
+
+
+def _chevron_width(page, key: str) -> float:
+    """The chevron column's width: `INFO_ARROW_COLUMN_PX` scaled, or 0 for the LAST stage of a row (it has none)."""
+    return page.infoStages[key]["button"].region_rect(CHEVRON_REGION).width()
+
+
+def _chevrons(page) -> dict[str, bool]:
+    """`{stage key: has a chevron}` for the current arrangement - the row ends are the ones without one."""
+    return {key: _chevron_width(page, key) > 0 for key, _share in INFO_STAGE_ORDER}
 
 
 def _bands(page) -> list[list[str]]:
@@ -198,6 +214,45 @@ def _bands(page) -> list[list[str]]:
 def _arrangement(page) -> dict[tuple[str, str], tuple[int, int, int, int]]:
     """Where every painted part sits - the whole arrangement, for comparing two builds."""
     return {(key, part): _cell(page, key, part) for key, _share in INFO_STAGE_ORDER for part in PARTS}
+
+
+def _hover(page, key: str, point) -> str | None:
+    """Put the pointer at ``point`` in the stage's cell, through the entry a real mouse move takes, and say where it is.
+
+    `QTest.mouseMove` does not reach a widget on the offscreen platform (measured: the event is swallowed before
+    `mouseMoveEvent`, so nothing lights). The toolkit's own `mouseMoveEvent`/`enterEvent` both funnel into
+    `_update_hover_region(position)`, which is where the region under the pointer is picked and the hover group is
+    mirrored - so that is the one call made here, with the position a move inside the cell would carry.
+    """
+    from PySide6.QtCore import QPointF
+
+    button = page.infoStages[key]["button"]
+    button._update_hover_region(QPointF(point))
+    return button._hovered_region
+
+
+def _pixels(page, key: str) -> dict[str, tuple[int, int, int]]:
+    """The cell's own painted colour at four places: rail, the gap under it, the rows and the chevron column.
+
+    `QWidget.grab()` renders the toolkit's painter pipeline into a pixmap on the offscreen platform (the QRhi preview
+    is the thing that goes black, not this), so the hover proof is read off the paint the user would see.
+    """
+    button = page.infoStages[key]["button"]
+    image = button.grab().toImage()
+    rail = button.region_rect(RAIL_REGION)
+    main = button.region_rect(MAIN_REGION)
+    chevron = button.region_rect(CHEVRON_REGION)
+
+    def at(x: float, y: float) -> tuple[int, int, int]:
+        colour = image.pixelColor(int(x), int(y))
+        return (colour.red(), colour.green(), colour.blue())
+
+    return {
+        "rail": at(rail.center().x(), rail.center().y()),
+        "gap": at(main.center().x(), rail.bottom() + scaled_px(INFO_ROW_GAP_PX) / 2),
+        "rows": at(main.center().x(), main.center().y()),
+        "chevron": at(chevron.center().x(), chevron.center().y()),
+    }
 
 
 # --- 1. the shipped column: one row of five, every name whole -------------------------------------
@@ -215,23 +270,30 @@ def test_the_shipped_column_keeps_one_row_of_five_with_every_name_whole(language
     layout = page.infoRibbonLayout
 
     assert _bands(page) == [["Interpolate", "Decompress", "Denoise", "Deblur", "Upscale"]], "not one row of five"
-    # 4 grid rows for one band: rail, rail gap, the stage Button, gutter.
+    # 2 grid rows for one band: the stage's Button (the whole cell) and the gutter under it.
     assert layout.rowCount() == INFO_RIBBON_BAND_ROWS, f"one band occupies {INFO_RIBBON_BAND_ROWS} grid rows"
     assert page._ribbon_columns == len(INFO_STAGE_ORDER)
 
     for index, (key, _share) in enumerate(INFO_STAGE_ORDER):
         row, column, row_span, column_span = _cell(page, key)
-        assert (row, column, row_span) == (INFO_RIBBON_TEXT_ROW, 2 * index, 1), (
+        assert (row, column, row_span) == (INFO_RIBBON_TEXT_ROW, index, 1), (
             f"{key} is not in its own column on the one band")
         assert column_span == 1, f"{key} spans {column_span} slots - the shipped row gives one per stage"
         button = page.infoStages[key]["button"]
         needed = _row_width(page, key, NAME_ROW)
-        assert needed <= button.width(), (
-            f"{key}'s caption needs {needed} px and its cell is {button.width()} px")
+        assert needed <= _text_width(page, key), (
+            f"{key}'s caption needs {needed} px and its cell gives it {_text_width(page, key)} px")
         assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
 
-    # The chevrons sit between neighbours on the one row, and only there: four of them, columns 1/3/5/7, on the button row.
-    assert _arrow_cells(page) == {index: (INFO_RIBBON_TEXT_ROW, 2 * index + 1, 1, 1) for index in range(4)}
+    # The chevron is the cell's own right column, and only a stage that has a neighbour after it on the row carries it:
+    # four of the five do, and the shipped row's last one ends the row.
+    assert _chevrons(page) == {"Interpolate": True, "Decompress": True, "Denoise": True, "Deblur": True,
+                               "Upscale": False}
+    for key in ("Interpolate", "Decompress", "Denoise", "Deblur"):
+        assert _chevron_width(page, key) == scaled_px(INFO_ARROW_COLUMN_PX), (
+            f"{key}'s chevron column is {_chevron_width(page, key)} px, not the mockup's 12 px")
+    # The cell is the rail, the gap and the rows now - one widget, so its height is the whole band.
+    assert page.infoStages["Upscale"]["button"].height() == page._stage_cell_height()
 
 
 # --- 2. a narrow column: 3+2, every stage painted, the ribbon taller --------------------------------
@@ -252,32 +314,28 @@ def test_a_narrow_column_stacks_the_stages_and_grows_the_ribbon(language, qapp):
 
     assert _bands(page) == [["Interpolate", "Decompress", "Denoise"], ["Deblur", "Upscale"]], "not 3+2"
     assert page._ribbon_columns == 3
-    # The second band owns its own rows: buttons at row 2 and row 2 + 4, rails 4 rows above each.
+    # The second band is its own cell one band lower: the whole stage (rail and rows) moves together now.
     assert _cell(page, "Deblur")[0] == INFO_RIBBON_TEXT_ROW + INFO_RIBBON_BAND_ROWS
-    assert _cell(page, "Deblur", "rail")[0] == INFO_RIBBON_BAND_ROWS
     assert _cell(page, "Upscale")[0] == INFO_RIBBON_TEXT_ROW + INFO_RIBBON_BAND_ROWS
 
     # Both bands start flush at column 0 and end on the ribbon's right edge (no dead space, no sliver at the left).
     assert _cell(page, "Interpolate")[1] == 0 and _cell(page, "Deblur")[1] == 0
     last_band_end = _cell(page, "Upscale")[1] + _cell(page, "Upscale")[3] - 1
-    assert last_band_end == 2 * 3 - 2, f"the last band ends at column {last_band_end}, not on the ribbon's edge"
+    assert last_band_end == 3 - 1, f"the last band ends at column {last_band_end}, not on the ribbon's edge"
 
-    # Every stage is still painted, with a caption that fits the cell it was given at this width.
+    # Every stage is still painted, with a caption that fits the rows region it was given at this width.
     for key, _share in INFO_STAGE_ORDER:
         button = page.infoStages[key]["button"]
         assert not button.isHidden(), f"{key} was dropped instead of stacked"
         needed = _row_width(page, key, NAME_ROW)
-        assert needed <= button.width(), (
-            f"{key}'s caption needs {needed} px and its narrowed cell is {button.width()} px")
+        assert needed <= _text_width(page, key), (
+            f"{key}'s caption needs {needed} px and its narrowed cell gives it {_text_width(page, key)} px")
 
     # The chevrons separate same-row neighbours only: two on the first band, one on the second, never at a row end.
-    assert _arrow_cells(page) == {0: (INFO_RIBBON_TEXT_ROW, 1, 1, 1),
-                                  1: (INFO_RIBBON_TEXT_ROW, 3, 1, 1),
-                                  2: None,
-                                  3: (INFO_RIBBON_TEXT_ROW + INFO_RIBBON_BAND_ROWS, 1, 1, 1)}
+    assert _chevrons(page) == {"Interpolate": True, "Decompress": True, "Denoise": False,
+                               "Deblur": True, "Upscale": False}
 
-    # The height is the extra band, not a repainted row: the second band's rail, its gap, its Button and the gutter
-    # between the bands.
+    # The height is the extra band, not a repainted row: the second band's cell and the gutter between the bands.
     narrow_height = page.infoRibbonLayout.geometry().height()
     button_height = page.infoStages["Interpolate"]["button"].height()
     expected_growth = button_height + INFO_ROW_GAP_PX
@@ -308,9 +366,9 @@ def test_shrinking_then_restoring_returns_to_one_row_without_residue(language, q
 
     assert len(_bands(page)) == 1 and _bands(page)[0] == [key for key, _share in INFO_STAGE_ORDER]
     assert _arrangement(page) == _arrangement(fresh), "the restored ribbon is not the arrangement a fresh build makes"
-    assert _arrow_cells(page) == _arrow_cells(fresh)
-    # 5 stages x 4 painted parts + 4 chevrons: nothing else is in the grid (no residue from the second band).
-    assert page.infoRibbonLayout.count() == len(INFO_STAGE_ORDER) * len(PARTS) + 4
+    assert _chevrons(page) == _chevrons(fresh)
+    # 5 stages x 1 widget: nothing else is in the grid (no residue from the second band, no orphan chevron widget).
+    assert page.infoRibbonLayout.count() == len(INFO_STAGE_ORDER) * len(PARTS)
     assert page.infoRibbonLayout.geometry().height() == fresh.infoRibbonLayout.geometry().height(), (
         "the second band's rows still measure: the restored ribbon is taller than a fresh one-row build")
 
@@ -345,7 +403,7 @@ def test_a_splitter_drag_rebuilds_once_per_column_boundary(language, qapp):
     fresh = _page(qapp)
     _at(fresh, qapp, page.videoInfoPane.width())
     assert _arrangement(page) == _arrangement(fresh)
-    assert _arrow_cells(page) == _arrow_cells(fresh)
+    assert _chevrons(page) == _chevrons(fresh)
 
 
 # --- 4b. the pinned-size drag: the CARD narrows while the host keeps its box ------------------------
@@ -379,7 +437,8 @@ def test_a_card_resize_reflows_even_when_the_ribbon_host_width_is_pinned(languag
         button = page.infoStages[key]["button"]
         assert not button.isHidden()
         needed = _row_width(page, key, NAME_ROW)
-        assert needed <= button.width(), f"{key} is squeezed: {needed} > {button.width()}"
+        assert needed <= _text_width(page, key), (
+            f"{key} is squeezed: {needed} > {_text_width(page, key)}")
         assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
 
 
@@ -398,10 +457,9 @@ def test_the_narrow_card_keeps_every_name_whole(language, qapp):
     assert page._ribbon_columns == 3
     assert _bands(page) == [["Interpolate", "Decompress", "Denoise"], ["Deblur", "Upscale"]]
     for key, _share in INFO_STAGE_ORDER:
-        button = page.infoStages[key]["button"]
         needed = _row_width(page, key, NAME_ROW)
-        assert needed <= button.width(), (
-            f"{key}'s caption needs {needed} px and its card gave it {button.width()} px")
+        assert needed <= _text_width(page, key), (
+            f"{key}'s caption needs {needed} px and its card gave it {_text_width(page, key)} px")
         assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
 
 
@@ -418,6 +476,7 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
     _at(page, qapp, NARROW_PX)
     bands_before = _bands(page)
     arrangement_before = _arrangement(page)
+    chevrons_before = _chevrons(page)
     rebuilds_before = page._ribbon_rebuilds
     values_before = {key: _text(page, key, VALUE_ROW) for key, _share in INFO_STAGE_ORDER}
 
@@ -426,6 +485,7 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
 
     assert _bands(page) == bands_before, "the language switch changed which stages share a row"
     assert _arrangement(page) == arrangement_before, "the language switch moved a stage in the grid"
+    assert _chevrons(page) == chevrons_before, "the language switch moved a chevron between two cells"
     assert page._ribbon_rebuilds == rebuilds_before, "the language switch rebuilt the grid instead of the text"
     assert [key for key, _share in INFO_STAGE_ORDER] == list(page.infoStages), "the stage order moved"
     assert _text(page, "Interpolate", NAME_ROW) == "Интерполяция"
@@ -439,8 +499,72 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
     language.emit_language_changed("en")
     _settle(qapp)
     assert _bands(page) == bands_before and _arrangement(page) == arrangement_before
+    assert _chevrons(page) == chevrons_before
     assert page._ribbon_rebuilds == rebuilds_before
     assert _text(page, "Interpolate", NAME_ROW) == "Interpolate"
+
+
+# --- 5b. the owner's correction: the whole cell is ONE control, so the whole cell hovers -------------
+
+
+def test_a_hover_lights_the_whole_cell_rail_and_chevron_included(language, qapp):
+    """ONE cell, ONE hover surface - the rail's gap and the chevron column included, and the rail itself repainted never.
+
+    Owner, 2026-12-02, on the screenshot of the Upscale cell: *"в кнопку надо было всю раскладку внести, включая
+    горизонтальную линию и стрелки"*. The ghost plate covered only the three rows, so the rail above it and the chevron
+    beside it read as two pieces of furniture next to a button. The proof is the button's own painted pixels (its
+    `grab()` renders the toolkit's painter pipeline offscreen) plus the region states the pointer drives:
+
+    * at rest nothing is plated (the ghost variant paints nothing until it is hovered): the gap under the rail, the rows
+      and the chevron column are one colour;
+    * a pointer on ANY of the three parts lights all three (`region_states` reports HOVERED on each) - the group the
+      cell's regions share is what mirrors it;
+    * the wash is ONE colour over the whole cell, identical whichever part the pointer is on, and it covers the gap
+      under the rail and the chevron column - not just the three rows;
+    * the rail keeps its own colour on a hover (`bg_locked`): the on/off line states the stage, it is not a plate.
+    """
+    page = _page(qapp)
+    _at(page, qapp, SHIPPED_PX)
+    button = page.infoStages["Interpolate"]["button"]
+    rail = button.region_rect(RAIL_REGION)
+    main = button.region_rect(MAIN_REGION)
+    chevron = button.region_rect(CHEVRON_REGION)
+
+    rest = _pixels(page, "Interpolate")
+    assert rest["gap"] == rest["rows"] == rest["chevron"], (
+        f"the cell is plated at rest: gap {rest['gap']}, rows {rest['rows']}, chevron {rest['chevron']}")
+
+    for part, point in (("rail", rail.center()), ("main", main.center()), ("chevron", chevron.center())):
+        assert _hover(page, "Interpolate", point) == part, f"the pointer on the {part} did not land on its region"
+        _settle(qapp)
+        lit = _pixels(page, "Interpolate")
+        assert lit["gap"] == lit["rows"] == lit["chevron"], (
+            f"a hover on the {part} lights only part of the cell: gap {lit['gap']}, rows {lit['rows']}, "
+            f"chevron {lit['chevron']}")
+        assert lit["rows"] != rest["rows"], f"a hover on the {part} painted nothing"
+        assert lit["rail"] == rest["rail"], (
+            f"a hover on the {part} repainted the rail {rest['rail']} -> {lit['rail']} - the on/off line is not a plate")
+        states = {region: button.region_states(region) for region in (RAIL_REGION, MAIN_REGION, CHEVRON_REGION)}
+        for region, held in states.items():
+            assert any(state.name == "HOVERED" for state in held), (
+                f"a hover on the {part} left the {region} region unlit: {sorted(s.name for s in held)}")
+
+    # Every stage is built the same way: the three regions, in the one group, with the chevron's glyph on its own row.
+    for key, _share in INFO_STAGE_ORDER:
+        widget = page.infoStages[key]["button"]
+        assert [region.id for region in widget.regions()] == [MAIN_REGION, RAIL_REGION, CHEVRON_REGION]
+        assert {region.group for region in widget.regions()} == {"stage"}, (
+            f"{key}'s regions are not one hover surface")
+        assert widget.region(CHEVRON_REGION).rows[0].text == u"\u203a", f"{key}'s chevron has no glyph"
+
+    # A repaint must not drop the hover: every plan/language/theme pass restates the rows, the rail colour and the
+    # chevron, and the toolkit keeps a region's runtime state by id - which is what lets one control repaint itself
+    # while the pointer stays on it.
+    page._render_pipeline("en")
+    _settle(qapp)
+    assert all(any(state.name == "HOVERED" for state in button.region_states(region))
+               for region in (RAIL_REGION, MAIN_REGION, CHEVRON_REGION)), (
+        "a repaint mid-hover dropped the cell's lit state")
 
 
 # --- 6. the arithmetic that decides a reflow --------------------------------------------------------
@@ -467,15 +591,19 @@ def test_the_column_arithmetic_reflows_at_the_stated_minimum():
     assert ribbon_columns_for(0, INFO_STAGE_MIN_PX, arrow, stages) == stages
     assert ribbon_columns_for(1, INFO_STAGE_MIN_PX, arrow, stages) == 1
 
-    # Spans fill a row exactly: the first stage at column 0, the last ending on the ribbon's right edge.
+    # Spans fill a row exactly: the first stage at column 0, the last ending on the ribbon's right edge. One stage is
+    # one COLUMN now (the chevron lives inside the cell), so a span is a plain run of slots.
     for count in range(1, stages + 1):
         spans = ribbon_row_spans(count, count)
         assert spans[0][0] == 0
-        assert spans[-1][1] == 2 * count - 2
+        assert spans[-1][1] == count - 1
         assert all(span[1] >= span[0] for span in spans)
     # A short last band lets its tail stage take the leftover slots (nothing sits flush-left with dead space right).
-    assert ribbon_row_spans(2, 3) == ((0, 0), (2, 4))
-    assert ribbon_row_spans(1, 5) == ((0, 8),)
+    assert ribbon_row_spans(2, 3) == ((0, 0), (1, 2))
+    assert ribbon_row_spans(1, 5) == ((0, 4),)
+    # The reflow arithmetic still charges one chevron per separation: the chevron is inside the cell, so a row of n
+    # stages spends n - 1 chevron columns in total - the same cost the pre-region grid paid as separate columns.
+    assert ribbon_columns_for(stages * INFO_STAGE_MIN_PX + (stages - 1) * arrow, INFO_STAGE_MIN_PX, arrow, stages) == stages
 
 
 # --- 7. the footer facts and per-stage hover (supervisor steer, owner 2026-12-01) ------------------
@@ -624,4 +752,39 @@ def test_the_off_stage_rows_resolve_their_colour_from_the_live_theme(language, q
     finally:
         if before is not None:
             theme.set_color("label.text.muted", before)
+        _settle(qapp)
+
+
+def test_the_rail_states_the_live_theme_colour(language, qapp):
+    """The on/off line is an exact region colour now, so `theme_changed` must re-resolve it like the rows.
+
+    A `Text(color_token=...)` followed the palette by itself; a region's `override_bg_color` is a QColor taken once, so
+    the paint pass restates it - and this pins that it does, on both sides of the statement: the accent for a stage that
+    runs, the hairline token for one that does not.
+    """
+    from PySide6.QtGui import QColor
+
+    from sli_ui_toolkit.theme import ThemeManager
+
+    theme = ThemeManager.get_instance()
+    accent_before = theme.try_get_color("accent")
+    separator_before = theme.try_get_color("separator.color")
+    page = _page(qapp)
+
+    def rail(key: str):
+        return page.infoStages[key]["button"].region(RAIL_REGION).override_bg_color
+
+    try:
+        assert rail("Interpolate") == accent_before, "an enabled stage's rail is not the accent"
+        assert rail("Deblur") == separator_before, "an off stage's rail is not the hairline token"
+        theme.set_color("accent", QColor("#00ff00"))
+        theme.set_color("separator.color", QColor("#0000ff"))
+        _settle(qapp)
+        assert rail("Interpolate").name() == "#00ff00", "the rail kept a stale accent across a theme switch"
+        assert rail("Deblur").name() == "#0000ff", "the off rail kept a stale colour across a theme switch"
+    finally:
+        if accent_before is not None:
+            theme.set_color("accent", accent_before)
+        if separator_before is not None:
+            theme.set_color("separator.color", separator_before)
         _settle(qapp)

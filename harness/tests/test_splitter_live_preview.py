@@ -35,6 +35,7 @@ from src.ui.pages.general_settings import (  # noqa: E402
     ribbon_columns_for,
 )
 from src.ui.pages.proc_page import SPLIT_SAVE_DELAY_MS  # noqa: E402
+from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 
 WINDOW_SIZE = (1163, 900)
 
@@ -158,7 +159,9 @@ def _ribbon_state(page) -> dict:
     general = page.generalSettings_page
     margins = general.infoRibbonLayout.contentsMargins()
     available = general._ribbon_width_px() - margins.left() - margins.right()
-    arrow = general.infoArrows[0].width() if general.infoArrows else INFO_ARROW_COLUMN_PX
+    # The chevron is the cell's own right column now - the reflow arithmetic still charges one per separation (that is
+    # the decision this file must not change), and the design number it charges is the same 12 px column.
+    arrow = scaled_px(INFO_ARROW_COLUMN_PX)
     expected = ribbon_columns_for(available, general._ribbon_minimum_px(), max(1, arrow), len(INFO_STAGE_ORDER))
     return {"available": available, "expected": expected, "columns": general._ribbon_columns,
             "rebuilds": general._ribbon_rebuilds}
@@ -176,8 +179,9 @@ def _elided(page) -> list[str]:
         button = general.infoStages[key]["button"]
         row = general.infoStageRows[key][0]
         needed = QFontMetrics(ui_font(pixel_size=row.size, family=row.family)).horizontalAdvance(row.text or "")
-        if needed > button.width():
-            out.append(f"{key} ({button.width()} px for {needed} px: {row.text!r})")
+        room = button.region_rect("main").width()      # the caption's own column: the cell minus its chevron
+        if needed > room:
+            out.append(f"{key} ({room} px for {needed} px: {row.text!r})")
     return out
 
 

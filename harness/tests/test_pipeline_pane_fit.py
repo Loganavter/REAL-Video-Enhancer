@@ -123,8 +123,8 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
     from PySide6.QtWidgets import QSizePolicy
 
     from src.ui import i18n
-    from src.ui.pages.general_settings import (INFO_ARROW_COLUMN_PX, INFO_RIBBON_BAND_ROWS, INFO_STAGE_MIN_PX,
-                                               INFO_STAGE_ORDER, ribbon_columns_for)
+    from src.ui.pages.general_settings import (INFO_ARROW_COLUMN_PX, INFO_RIBBON_BAND_ROWS, INFO_RIBBON_TEXT_ROW,
+                                               INFO_STAGE_MIN_PX, INFO_STAGE_ORDER, ribbon_columns_for)
 
     shell, window, page = _shell(qapp, 1.0)
     try:
@@ -163,7 +163,9 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
             f"the card is {card_during} px wide but the ribbon still lays out {general._ribbon_columns} stages per row")
         assert general.infoStages["Deblur"]["button"].parentWidget() is general.infoRibbonHost
         layout = general.infoRibbonLayout
-        second_band_row = 2 + INFO_RIBBON_BAND_ROWS
+        # The cell IS the band now (its rail, its gap and its rows are one widget), so the second band is one band
+        # lower - there is no separate rail row above it any more.
+        second_band_row = INFO_RIBBON_TEXT_ROW + INFO_RIBBON_BAND_ROWS
         assert layout.indexOf(general.infoStages["Deblur"]["button"]) >= 0
         assert layout.getItemPosition(layout.indexOf(general.infoStages["Deblur"]["button"]))[0] == second_band_row
 
@@ -186,8 +188,10 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
             from sli_ui_toolkit.ui.managers.ui_font import ui_font
 
             needed = QFontMetrics(ui_font(pixel_size=row.size, family=row.family)).horizontalAdvance(row.text or "")
-            assert needed <= button.width(), (
-                f"{key}'s caption needs {needed} px, its card cell is {button.width()} px")
+            # The chevron is a region INSIDE the cell, so the caption's room is the rows region, not the whole cell.
+            room = button.region_rect("main").width()
+            assert needed <= room, (
+                f"{key}'s caption needs {needed} px, its card cell gives it {room} px")
             assert row.elide, f"{key}'s name row cannot elide"
     finally:
         window.close()
