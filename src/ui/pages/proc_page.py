@@ -61,8 +61,8 @@ TRANSPORT_PLATE_RADIUS_PX = 10
 
 #: The plate's gap to the splitter in DESIGN px (owner, 2026-12-01): the same six the layout policy already reserves
 #: between the two panes, so the plate stops one pane-gap short of the handle instead of painting flush against it.
-#: Resolved through `scaled_px` at apply time and subtracted from the LIVE column by `_apply_column_widths`, so a
-#: narrow drag shrinks the plate too instead of leaving it overflowing the strip. No second panel and no band return.
+#: It is the ROW LAYOUT's right margin (`_apply_plate_pad`), resolved at the factor in force - never a width written
+#: onto the plate, so a narrow pane shrinks the plate with it and nothing has to be re-stated after a gesture.
 TRANSPORT_PLATE_PAD_PX = PANE_GAP_PX
 
 #: The floating collapse toggle's inset from the page viewport's top-right corner, in DESIGN px.
@@ -93,11 +93,8 @@ PREVIEW_BAND_ASPECT_H = 9
 SPLIT_HANDLE_GAP_PX = PANE_GAP_PX
 
 #: How long a finished drag waits before its split reaches `settings.txt`: one write per drag, not one per pixel.
+#: This is the ONLY debounce on the gesture, and it gates a file write - never a width.
 SPLIT_SAVE_DELAY_MS = 400
-
-#: How long a splitter move waits before its column width reaches the strips: 0 = one apply per event-loop turn.
-#: Several `splitterMoved` in one turn (a fast drag delivers batches of mouse moves) collapse into one reflow.
-SPLIT_APPLY_DELAY_MS = 0
 
 
 class PageLayoutState(QObject):
@@ -410,9 +407,6 @@ class ProcPagePage:
     page_id = "procPage"
     #: Shared with the General tab by `build()`; None makes every logging site a single boolean check.
     _split_profile = None
-    #: Whether the two strips are currently FIXED at `_applied_column`. `_begin_split_drag` clears it, and the release
-    #: must re-pin even when the width it states equals the last one - a free strip answers its own size hint.
-    _strips_pinned = True
 
     def build(self, settings=None):
         """Build the widget tree and return the page root.
@@ -626,16 +620,17 @@ class ProcPagePage:
         # space below the controls.
         self.bottomMenuSubContainer = SurfacePanel(self.processContainer, background_token=None)
         self.bottomMenuSubContainer.setObjectName(u"bottomMenuSubContainer")
-        sizePolicy6 = QSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Preferred)
+        #: HORIZONTAL `Ignored`: the strip takes the width the column's layout gives it and never votes on it. Its own
+        #: hint is the five tab labels (measured 668 px at 1.0 against a 500 px column), so `MinimumExpanding` made the
+        #: hint the strip's minimum and the column's - the page then had to pin the strip to the pane with
+        #: `setFixedWidth` after every gesture, and a pin that outlived its pane laid the whole tab out at a width nobody
+        #: could see (the owner's clipped rows after a slow drag). The policy says it once; the width is the layout's.
+        sizePolicy6 = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         sizePolicy6.setHorizontalStretch(0)
         sizePolicy6.setVerticalStretch(0)
         sizePolicy6.setHeightForWidth(self.bottomMenuSubContainer.sizePolicy().hasHeightForWidth())
         self.bottomMenuSubContainer.setSizePolicy(sizePolicy6)
         self.bottomMenuSubContainer.setMinimumSize(QSize(0, 0))
-        # The width is stated by `_apply_column_widths` from the live split (this strip was fixed to the design column
-        # before the splitter existed, and its content hint alone - the five tab labels - would win over a narrower
-        # column).
-        self.bottomMenuSubContainer.setFixedWidth(scaled_px(PROCESS_COLUMN_PX))
 
         self.verticalLayout_21 = QVBoxLayout(self.bottomMenuSubContainer)
         self.verticalLayout_21.setSpacing(0)
@@ -676,9 +671,11 @@ class ProcPagePage:
         # (`verticalLayout_21`'s stretch on the settings block takes that space instead).
         self.widget_13 = SurfacePanel(self.bottomMenuSubContainer, background_token="dialog.background",
                                       radius=scaled_px(TRANSPORT_PLATE_RADIUS_PX))
-        self.widget_13.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
+        #: The plate's width is the row's cell, never a number: `Ignored` horizontally says "take what the layout gives
+        #: you, my controls' hint does not vote", `Fixed` vertically keeps its three-row height. The pane gap is the
+        #: row layout's right margin (`_apply_plate_pad`), so the plate follows a drag without being told its width.
+        self.widget_13.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.widget_13.setObjectName(u"widget_13")
-        self.widget_13.setFixedWidth(max(0, scaled_px(PROCESS_COLUMN_PX) - self._transport_plate_pad_px()))
         #: The typed name for the render row (Start/progress row): in stacked mode it moves into the sticky
         #: footer, in side mode it stays in the column's flow.
         self.renderRow = self.widget_13
@@ -772,7 +769,17 @@ class ProcPagePage:
         # transport's own `ToastProgressBar` is GONE - two bars showing one render could disagree (owner, 2026-12-02).
         # The handle keeps its name and its type's read API (`value()`/`maximum()`, what the control channel samples).
         self.progressBar = self.generalSettings_page.infoProgress
-        self.verticalLayout_21.addWidget(self.widget_13)
+        # The transport row's CELL: a horizontal layout whose right margin is the pane gap. The plate is its only item
+        # and takes the cell through its own `Ignored` policy, so the six pixels between the plate and the splitter are
+        # a layout fact from one design number - not a width computed from the live column and re-stated per gesture.
+        self.renderRowBox = QHBoxLayout()
+        self.renderRowBox.setObjectName(u"renderRowBox")
+        self.renderRowBox.setSpacing(0)
+        self.renderRowBox.setContentsMargins(0, 0, self._transport_plate_pad_px(), 0)
+        self.renderRowBox.addWidget(self.widget_13)
+        #: Whether `renderRowBox` currently stands in the column's flow (it leaves with the plate in stacked mode).
+        self._render_row_in_flow = True
+        self.verticalLayout_21.addLayout(self.renderRowBox)
         # There is no status line here. A `progressDetail` caption lived under the row (2026-11-22) and then under the
         # render card, and the owner has now removed it for good (2026-11-28: "подписи надо убрать было"): the run
         # card already states the frame counter, the percent, the remaining time, fps and the elapsed clock, so the
@@ -825,16 +832,9 @@ class ProcPagePage:
         self._split = None
         self._split_orientation = None
         self._applying_split = False
-        #: The column width the strips were last STATED at (`_apply_column_widths`). A drag asks for a new one every
-        #: pixel; this is what lets a repeat be recognised as a no-op instead of a layout request.
-        self._applied_column: int | None = None
-        #: The plate's splitter-side pad at the last statement. It is factor-dependent, so it is part of the no-op test.
-        self._applied_pad: int = self._transport_plate_pad_px()
-        #: The width the live drag last asked for, waiting for `_split_apply` (or the release) to state it.
-        self._pending_column: int | None = None
-        #: The boundary's gesture: the handle is under the mouse. The contents are never frozen or pinned - both panes
-        #: and the settings tab repaint and reflow on every `splitterMoved` (owner, 2026-12-01). The bracket only guards
-        #: the deferred settings write and the single width statement on release.
+        #: The boundary's gesture: the handle is under the mouse. Nothing about the geometry is bracketed by it - both
+        #: panes and the settings tab follow the splitter live (owner, 2026-12-01) - it only closes the persistence
+        #: bracket, so a drag writes its split once on release instead of once per pixel.
         self._split_drag = False
         self._pending_split: dict[str, str] = {}
         self._split_cache: dict[str, tuple[str, int | None]] = {}
@@ -842,12 +842,6 @@ class ProcPagePage:
         self._split_flush.setSingleShot(True)
         self._split_flush.setInterval(SPLIT_SAVE_DELAY_MS)
         self._split_flush.timeout.connect(self._flush_split)
-        # The width a move asks for is stated on the next turn, not inside the signal: `splitterMoved` fires per pixel,
-        # and every one of those writes reflows the whole settings tab (rows, combos, spin boxes, the ribbon grid).
-        self._split_apply = QTimer(self.procPage)
-        self._split_apply.setSingleShot(True)
-        self._split_apply.setInterval(SPLIT_APPLY_DELAY_MS)
-        self._split_apply.timeout.connect(self._flush_column_width)
         self.layoutState = PageLayoutState(self.procPage)
         self.previewBandToggle.clicked.connect(self.layoutState.toggleRequested.emit)
         self.layoutState.toggleRequested.connect(self.toggle_preview_band)
@@ -973,6 +967,7 @@ class ProcPagePage:
                 column = max(0, viewport - BODY_INSET_PX)
             # The splitter first: it owns the boundary, and the sizes applied below are the ones the panes then have.
             self._split_for(mode)
+            self._apply_plate_pad()
             self._apply_preview_band(mode, column)
             self._apply_split_floors(mode)
             column = self._apply_split_sizes(mode, column)
@@ -1112,9 +1107,11 @@ class ProcPagePage:
     def _apply_split_sizes(self, mode: str, column: int) -> int:
         """State the split: the policy's geometry by default, the mode's saved split when one is stored.
 
-        Returns the column's applied width, which is what `policy_column` reports (all three column widgets carry it).
-        In `side` the splitter's extent is the body's content width and the preview takes the remainder; in `stack`
-        the widths are the body's, so the column's width IS the extent and only the heights are split.
+        Returns the column's applied width, which is what `policy_column` reports. This is the page's ONE width
+        statement: the splitter's own `setSizes` (a pane's extent), and nothing else. The column's strips take that
+        width from their layout, the tab host from the strip, the card from the tab host and the ribbon from the card -
+        one resize chain, no number written down the chain. In `side` the splitter's extent is the body's content width
+        and the preview takes the remainder; in `stack` the widths are the body's, so only the heights are split.
         """
         splitter = self._split
         if splitter is None:                     # the page has not been laid out yet: nothing to size
@@ -1131,15 +1128,7 @@ class ProcPagePage:
                 gap = splitter.handleWidth()
                 applied = self._side_column(column, extent, gap)
                 splitter.setSizes([applied, max(1, extent - gap - applied)])
-                # The strips are stated from the pane the splitter ACTUALLY settled on, never from the prediction:
-                # the two strips are ancestors of the General tab's card (see `_apply_column_widths`), so a strip
-                # pinned to a width the pane does not have lays the whole tab out at that width and the pane cuts its
-                # right edge. Reading the pane after `setSizes` also covers a clamped split (a narrower body); a page
-                # that is not laid out yet (pane 0) keeps the prediction.
-                pane = self.processContainer.width()
-                self._apply_column_widths(pane if pane > 0 else applied)
                 return applied
-            self._apply_column_widths(column)
             natural_preview, natural_column = self._stack_natural_split()
             # A collapsed band is not part of the page's height: it is hidden, its handle is hidden with it, and the
             # column takes the whole split (this is the "collapsing reclaims the vertical space" half of the owner's
@@ -1156,6 +1145,22 @@ class ProcPagePage:
         finally:
             self._applying_split = False
 
+    def _apply_plate_pad(self) -> None:
+        """State the transport row's splitter-side gap at the factor in force.
+
+        The pad is a DESIGN number (one pane gap) resolved through the scale, and it is the LAYOUT margin of whatever
+        holds the plate - the row's cell in side mode, the sticky footer in stacked mode. The plate inside it takes
+        whatever width is left through its own `Ignored` policy. So a drag moves the pane, the strip inherits the pane's
+        width from its layout, the row inherits the strip's and the plate inherits the row's less this pad: the plate is
+        always exactly one gap short of its cell without anyone stating its width.
+
+        The stacked footer is the page viewport's full width while the column is the body's (18 px narrower), and the
+        plate kept its gap there too (owner, 2026-12-01) - so the footer's margin pays the body frame as well.
+        """
+        pad = self._transport_plate_pad_px()
+        self.renderRowBox.setContentsMargins(0, 0, pad, 0)
+        self.renderRowFooterLayout.setContentsMargins(0, 0, BODY_INSET_PX + pad, 0)
+
     def _transport_plate_pad_px(self) -> int:
         """The plate's gap to the splitter in pixels at the factor in force now.
 
@@ -1164,104 +1169,28 @@ class ProcPagePage:
         """
         return scaled_px(TRANSPORT_PLATE_PAD_PX)
 
-    def _apply_column_widths(self, column: int) -> None:
-        """State the column's width on the two strips inside it.
-
-        The column itself is sized by the splitter - that is what a drag moves - but its two inner strips state their
-        width explicitly: their content hints (the tab strip's five labels, the render row's controls) are wider than
-        the column at 1.0, and a `Minimum`/`MinimumExpanding` policy would answer that hint instead of the column.
-        The plate is one scaled pane-gap NARROWER than the strip, which is the visible gap to the splitter.
-
-        The strips are also ANCESTORS of the General tab's card (`bottomMenuSubContainer` -> `widget_2` ->
-        `TopTabHost` -> the stack -> the page), so this width is what the tab's whole layout gets. A statement that
-        outlives the pane therefore keeps the card and its rows at that width and the pane cuts their right edge (the
-        reported clipped Backend / Quality Preset rows), with the ribbon arranged for a width nobody can see. Two
-        rules bound it, and both read the LIVE state rather than the last number stated:
-
-        * the pane's own width is a ceiling - a statement made from a pending value or a policy answer can never pin
-          the strips wider than the column they live in;
-        * a strip that `_begin_split_drag` released is not "already at this width" even when the number matches, so
-          the release always re-pins. `_applied_column` alone could not tell the difference, and a gesture that came
-          back to its press width left both strips free - their own `sizeHint` then becomes the tab's box.
-
-        A write of the width already in force is skipped: every one of them is a layout request, and the tab strip's
-        reflow it starts costs real time (measured 2.8 ms per write at 1.0, `rve-splitter-drag-cost-2026-11-28`) even
-        though nothing on screen can change. The pad takes part in that decision: a factor change can move it while the
-        rounded column happens to stay the same.
-        """
-        column = max(0, int(column))
-        pane = self.processContainer.width()
-        if pane > 0 and column > pane:
-            column = pane
-        pad = self._transport_plate_pad_px()
-        if (self._strips_pinned and column == self._applied_column and pad == self._applied_pad):
-            return                          # a no-op write is not a stage: nothing is timed and no line is emitted
-        prof = self._split_profile
-        started = prof.mark() if (prof is not None and prof.step >= 0) else None
-        self._applied_column = column
-        self._applied_pad = pad
-        self.bottomMenuSubContainer.setFixedWidth(column)
-        # The plate keeps the strip's left edge and stops one scaled gap short of the splitter. Only the plate loses
-        # the pad; the tab host above it keeps the full column. A narrow column therefore shrinks the plate (floor at
-        # zero) instead of leaving it overflowing the strip.
-        self.widget_13.setFixedWidth(max(0, column - pad))
-        self._strips_pinned = True
-        # The strips ARE the card's effective width: `bottomMenuSubContainer` is an ancestor of the tab host, so a
-        # Resize carries the new width to the host, the card and the ribbon. State the arrangement through the same
-        # cached decision those events use, in case this call is the one that changed the width (a release).
-        general = getattr(self, "generalSettings_page", None)
-        if general is not None:
-            general.reflow_ribbon()
-        if started is not None:
-            prof.emit("column_width_write", started)
-
-    def _flush_column_width(self) -> None:
-        """State the width the last move asked for - once per turn (or once per gesture), never per pixel."""
-        column = self._pending_column
-        self._pending_column = None
-        if column is not None:
-            self._apply_column_widths(column)
-
     def _begin_split_drag(self) -> None:
-        """The handle is under the mouse: keep the contents live for the whole gesture.
+        """The handle is under the mouse: close the persistence bracket, and nothing else.
 
         Owner, 2026-12-01: "нужно убрать подход фриза и обновлять постоянно". The earlier cut froze the preview's
-        updates and pinned the tab host's size for the gesture; both are gone. A frozen widget that is also resized
-        loses its backing store, and the QRhi preview pane died mid-drag. Now every pane keeps its updates enabled and
-        its size unpinned, so the splitter's own per-pixel resize repaints the preview and reflows the settings tab and
-        its ribbon continuously. The bracket is kept only for persistence safety: the save debounce and the single
-        width statement on release.
+        updates and pinned the tab host's size for the gesture; both are gone, and so is the second half of the same
+        idea - releasing and re-pinning the column's strips. There is nothing to release: the strips answer their
+        layout, so the splitter's own per-pixel resize reaches the preview, the tab host, the card and the ribbon
+        continuously. A drag therefore needs no geometry bracket at all; this one exists so the split reaches the
+        settings file once, on release (`_flush_split`), instead of once per pixel.
         """
         if self._split_drag:
             return
         self._split_drag = True
-        self._strips_pinned = False
-        if self._layout_mode == SIDE:
-            # The two strips inside the column carry a fixed width (`_apply_column_widths`). Release it for the
-            # gesture: the splitter resizes its pane on every pixel and Qt then lays out the strips, the tab host and
-            # the card at that width, so their Resize events reflow the General tab and its ribbon LIVE. Releasing the
-            # constraint is what makes the reflow real - removing only the host's size pin leaves the strip, and
-            # therefore everything inside it, stuck at the press width. `_flush_column_width` re-states the fixed
-            # widths on release, so the final geometry is exactly what a single `moveSplitter` produces.
-            for strip in (self.bottomMenuSubContainer, self.widget_13):
-                strip.setMinimumWidth(0)
-                strip.setMaximumWidth(16777215)
         # The save debounce doubles as the gesture's safety net: if the release never arrives (the window is switched
         # away mid-drag), `_flush_split` ends the gesture.
         self._split_flush.start()
 
     def _end_split_drag(self) -> None:
-        """The gesture is over: state the one width it ended on and close the persistence bracket."""
+        """The gesture is over: close the persistence bracket. No width is stated - the panes already have theirs."""
         if not self._split_drag:
             return
         self._split_drag = False
-        self._flush_column_width()
-        if self._layout_mode == SIDE:
-            # The statement the release owes, from the LIVE pane. It is not a fallback for a missing pending value
-            # only: a drag that came back to the press width leaves no pending width, and the strips are still free
-            # from `_begin_split_drag` - `_apply_column_widths` re-pins them because its no-op test reads the live
-            # constraint, not the last number stated.
-            self._apply_column_widths(self.processContainer.width())
 
     # -- the split's persistence ------------------------------------------------------------------------------
 
@@ -1289,16 +1218,15 @@ class ProcPagePage:
         return parsed
 
     def _on_split_moved(self, position: int, index: int) -> None:
-        """A drag of the live boundary: remember the width it asks for and the split, for `mode`.
+        """A drag of the live boundary: record the split, and remember it for the save debounce.
 
         A programmatic `setSizes` emits this signal too, so the policy's own passes are filtered out - only a move the
         user made is a choice worth storing.
 
-        The strips are NOT explicitly written here. A move fires per pixel: during a held drag the strips were
-        unpinned by `_begin_split_drag`, so Qt lays them out with the pane and the tab and ribbon reflow LIVE from the
-        resulting Resize events. The explicit width statement is still coalesced - at the end of the turn
-        (`_split_apply`) or, while the handle is under the mouse, once on release (`_end_split_drag`) - which keeps the
-        final geometry and the profiler's stage accounting unchanged.
+        Nothing is stated here about the column's width, and that is the contract: the splitter has already resized its
+        pane (the move IS the width), the pane's layout has already resized the strips, and their Resizes have already
+        reflowed the tab and its ribbon. A handler that also wrote the width down was a second trigger for a fact
+        Qt had delivered, and every one of its writes cost a layout request.
         """
         prof = self._split_profile
         # The first measurable point inside the slot. Only a held handle creates a step; the policy's own
@@ -1318,19 +1246,10 @@ class ProcPagePage:
                 # answer without a new policy pass.
                 self._policy_column = column
                 self._remember_split(PREVIEW_SPLIT_SIDE_KEY, column)
-                if column == self._applied_column:
-                    # The strips already carry it (a drag that came back to where it started, or a move held at a
-                    # floor): nothing left to state, and a repeat would only be a layout request.
-                    self._pending_column = None
-                    self._split_apply.stop()
-                    return
-                self._pending_column = column
-                if not self._split_drag:
-                    self._split_apply.start()
                 return
             self._remember_split(PREVIEW_SPLIT_STACK_KEY, self.processInfoContainer.height())
         finally:
-            # The geometry/pending-width bookkeeping, timed around the real work and emitted on every exit path.
+            # The geometry/persistence bookkeeping, timed around the real work and emitted on every exit path.
             if geometry_start is not None:
                 prof.emit("splitter_geometry", geometry_start)
             # The slot's own clock: how much of a drag step is OUR code at all. The driver's wall clock is a
@@ -1382,8 +1301,11 @@ class ProcPagePage:
         """Move the render row into the sticky footer in stacked mode and back into the column's flow in side mode."""
         footer = self.renderRowFooter
         if mode == STACK:
-            self.verticalLayout_21.removeWidget(self.widget_13)
-            if self.widget_13.parentWidget() is not footer:
+            if self._render_row_in_flow:
+                self.verticalLayout_21.removeItem(self.renderRowBox)
+                self._render_row_in_flow = False
+            if self.renderRowFooterLayout.indexOf(self.widget_13) < 0:
+                self.renderRowBox.removeWidget(self.widget_13)
                 self.renderRowFooterLayout.addWidget(self.widget_13)
             row_height = max(self.widget_13.sizeHint().height(), self.widget_13.minimumSizeHint().height())
             footer.setFixedHeight(row_height)
@@ -1393,11 +1315,15 @@ class ProcPagePage:
             self.gridLayout_3.setContentsMargins(
                 margins.left(), margins.top(), margins.right(), self._base_grid_bottom + row_height)
         else:
-            self.renderRowFooterLayout.removeWidget(self.widget_13)
-            if self.widget_13.parentWidget() is not self.bottomMenuSubContainer:
+            if self.renderRowFooterLayout.indexOf(self.widget_13) >= 0:
+                self.renderRowFooterLayout.removeWidget(self.widget_13)
+            if self.renderRowBox.indexOf(self.widget_13) < 0:
+                self.renderRowBox.addWidget(self.widget_13)
+            if not self._render_row_in_flow:
                 # Appended, not inserted at index 1: the stretch above the row owns index 1, and the row must stay the
                 # column's LAST item so it keeps sitting on the bottom edge.
-                self.verticalLayout_21.addWidget(self.widget_13)
+                self.verticalLayout_21.addLayout(self.renderRowBox)
+                self._render_row_in_flow = True
             footer.hide()
             margins = self.gridLayout_3.contentsMargins()
             self.gridLayout_3.setContentsMargins(

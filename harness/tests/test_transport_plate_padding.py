@@ -3,13 +3,16 @@
     *"подложка у этого виджета почему-то вплотную прилегают к сплитеру - нужен пад"*
 
 The plate (`widget_13`) used to be fixed to the FULL column width while `verticalLayout_21` had zero margins, so its
-right edge painted flush against the splitter handle. The fix is one scaled DESIGN pad on the splitter side:
-`_apply_column_widths` subtracts it from the LIVE column when stating the plate's width, so a narrow drag shrinks the
-plate too instead of leaving it overflowing. The tab host above it keeps the full column (zero layout margins).
-No second panel and no band under the controls return.
+right edge painted flush against the splitter handle. The fix is one scaled DESIGN pad on the splitter side, and since
+2026-12-02 it is a LAYOUT fact rather than a width statement: the plate lives in `renderRowBox`, whose right margin is
+the pad, and its own `Ignored` policy takes whatever cell that leaves. So a narrow pane shrinks the plate with it -
+nothing has to be re-stated after a gesture, and no number is copied from the pane. The tab host above it keeps the full
+column (the pad belongs to the row, not to the strip). No second panel and no band under the controls return.
 
 The assertions measure painted facts, not proxies: the plate's right edge, the strip's width, the layout's right margin
 and the plate's own minimum width (the controls are not elided) at 1.0/1.5/2.0 and after the live column is narrowed.
+The column is driven the way the product drives it - a splitter move to the policy's column and then to the column's
+own floor - because the page no longer has a method that states a width of its own.
 
 Runs offscreen only: the rounded plate's look against the splitter at 1.5 is `LIVE-PROOF WANTED` in `DONE.md`.
 """
@@ -41,7 +44,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
 from src.ui import i18n  # noqa: E402
-from src.ui.layout_policy import PANE_GAP_PX, SIDE  # noqa: E402
+from src.ui.layout_policy import BODY_INSET_PX, PANE_GAP_PX, SIDE  # noqa: E402
 from src.ui.pages.proc_page import ProcPagePage, TRANSPORT_PLATE_PAD_PX  # noqa: E402
 
 
@@ -63,6 +66,12 @@ def _settle(qapp, rounds: int = 8) -> None:
         qapp.processEvents()
 
 
+#: A root wide enough for the SIDE layout at each factor (the policy needs the column's desired width + the preview's
+#: 320 px floor + the 24 px side cost). At 2.0 a 900 px root stacks, and a stacked page has the boundary under the
+#: column - the pad-to-splitter case does not exist there.
+ROOT_WIDTH = {1.0: 900, 1.5: 1200, 2.0: 1400}
+
+
 def _page(qapp, factor: float) -> ProcPagePage:
     """The real process page at `factor`, shown, with the plate in the column's side-mode flow."""
     from src.ui import toolkit_boot, toolkit_theme
@@ -75,13 +84,10 @@ def _page(qapp, factor: float) -> ProcPagePage:
     page = ProcPagePage()
     root = page.build()
     i18n.install(root)
-    root.resize(900, 900)
+    root.resize(ROOT_WIDTH[factor], 900)
     root.show()
     _settle(qapp)
-    # A 900 px viewport stacks the page at 2.0; the owner's screenshot is the side-mode column next to the splitter,
-    # so state that flow explicitly instead of depending on the viewport's layout decision.
-    page._apply_render_row(SIDE)
-    _settle(qapp)
+    assert page.layout_mode == SIDE, f"the fixture stacks at {factor}; the pad case needs the side column"
     page._test_root = root  # keep the root alive for the duration of the test
     return page
 
@@ -107,12 +113,17 @@ def test_the_plate_stops_a_scaled_pad_short_of_the_splitter(qapp, process_state,
         f"the splitter's floor at {factor} is {floor} px but the merged card needs {plate.minimumSizeHint().width()} px "
         "- the transport controls would be elided at the narrowest column the product can produce")
 
+    splitter = page.preview_splitter
+    extent = page.pageScroll.viewport().width() - BODY_INSET_PX
     for column in (page.policy_column, floor):
-        page._apply_column_widths(column)
+        # The product's own drive: the splitter states the column, and the page records it as the user's choice.
+        splitter.setSizes([column, max(1, extent - splitter.handleWidth() - column)])
+        page._on_split_moved(column, 1)
         _settle(qapp)
         applied = strip.width()
-        assert applied == min(column, page.processContainer.width()), (
-            f"the strip does not follow the splitter column: asked {column}, applied {applied}")
+        assert applied == page.processContainer.width(), (
+            f"the strip is {applied} px for a {page.processContainer.width()} px pane")
+        assert applied <= column, f"the strip is wider than the column the splitter was asked for ({column} px)"
         assert page.verticalLayout_21.contentsMargins().right() == 0, "the gap belongs to the plate, not the tab host"
         assert plate.pos().x() == 0, "the plate keeps the strip's left edge"
         assert plate.width() == applied - pad, "the plate is one scaled pad narrower than the strip"

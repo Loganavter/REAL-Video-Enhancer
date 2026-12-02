@@ -291,7 +291,8 @@ def test_a_move_that_changes_nothing_writes_nothing(qapp, process_state):
 
     The old slot re-stated both widths on every `splitterMoved`, and a drag held against a floor keeps emitting moves
     with the same position - a write whose value did not change is still a layout request, so the strip is watched
-    directly: the settled width is re-stated through `_apply_column_widths`, and the strip must stay silent.
+    directly. Since 2026-12-02 there is nothing to re-state (the strip answers its layout), and the invariant survives
+    in the stronger form: repeating the move itself must not post one either.
     """
     shell, window, page = _shell(qapp, 1.0)
     try:
@@ -307,7 +308,6 @@ def test_a_move_that_changes_nothing_writes_nothing(qapp, process_state):
             _settle(qapp)
             counter.count = 0
             for _ in range(5):
-                page._apply_column_widths(column)
                 page.preview_splitter.moveSplitter(column, 1)
                 _settle(qapp)
             assert counter.count == 0, (

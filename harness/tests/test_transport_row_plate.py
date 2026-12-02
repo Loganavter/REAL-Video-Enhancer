@@ -165,7 +165,12 @@ def test_the_row_stays_anchored_to_the_columns_bottom(qapp):
         layout = page.bottomMenuSubContainer.layout()
         row = page.widget_13
 
-        assert layout.indexOf(row) == layout.count() - 1, (
+        # The row's CELL is the column's last item: the plate itself sits in `renderRowBox`, the layout whose right
+        # margin is the pane gap, and that box is what stands last in the column's flow (since 2026-12-02 the plate's
+        # width is the cell's, not a number copied from the pane).
+        assert page.renderRowBox.indexOf(row) >= 0, "the plate is not in the row's cell"
+        last = layout.itemAt(layout.count() - 1)
+        assert last is not None and last.layout() is page.renderRowBox, (
             "the transport row must be the column's last item, not a middle one")
         # The leftover height belongs to the SETTINGS BLOCK (owner, 2026-11-28: the content area did not stretch down
         # to the row), so the layout states it on that widget; a spacer would leave the content at its hint and put
@@ -180,7 +185,8 @@ def test_the_row_stays_anchored_to_the_columns_bottom(qapp):
         page._apply_render_row(STACK)
         page._apply_render_row("side")
         _settle(qapp)
-        assert layout.indexOf(row) == layout.count() - 1, (
+        last = layout.itemAt(layout.count() - 1)
+        assert page.renderRowBox.indexOf(row) >= 0 and last is not None and last.layout() is page.renderRowBox, (
             "returning from stacked mode must append the row, not insert it above the stretch")
     finally:
         window.close()

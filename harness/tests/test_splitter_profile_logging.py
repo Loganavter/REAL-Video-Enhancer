@@ -3,14 +3,19 @@
 Every number here is a fixture (600 px columns, 6 px pads, fake millisecond values), never a timing
 claim about the app. The lines are what the LIVE gesture writes; `harness/scripts/splitter_profile.py`
 reads them offline and never boots the app. The supervisor's driver supplies `step_total` and
-`repaint` per step; this file pins only the five part stages the app itself measures.
+`repaint` per step; this file pins only the part stages the app itself measures.
+
+Since 2026-12-02 the gesture has one stage fewer: `column_width_write` measured the explicit strip width
+statement (`_apply_column_widths`), and that statement is gone - the strips answer their layout, so a move's
+own geometry IS the width. The corpus still parses a log that carries the retired stage, so old rounds stay
+comparable.
 
 Pinned here:
 
 * flag off -> no file, no clock call, no logging call, and the gesture's own bookkeeping is unchanged;
 * flag on  -> one correctly formatted line per site, with the env's round and a per-move step index;
 * release/tail work attaches to the last step instead of opening a new one, and never duplicates a stage;
-* a width write the no-op guard skips emits no line at all.
+* a move states no strip width at all, so no width stage can be emitted.
 """
 
 from __future__ import annotations
@@ -39,7 +44,9 @@ from src.ui.pages.general_settings import GeneralSettingsPage  # noqa: E402
 from src.ui.settings_store import PREVIEW_SPLIT_SIDE_KEY  # noqa: E402
 
 #: Fixture stages - deliberately the five the app writes, without the driver's total/repaint (not a measurement).
-PART_STAGES = ("event_delivery", "splitter_geometry", "column_width_write", "ribbon_reflow", "settings_write")
+#: The part stages the app still writes. `column_width_write` is retired (2026-12-02, the strip statement is gone); its
+#: name is still accepted by `splitter_profile.parse`, so a log from an older round reads the same way.
+PART_STAGES = ("event_delivery", "splitter_geometry", "ribbon_reflow", "settings_write")
 ALL_STAGES = PART_STAGES + ("step_total",)  # the slot clock is emitted at the end of every move
 ROUND = 2
 WIDTH = 600
@@ -125,7 +132,8 @@ def _general(profile) -> GeneralSettingsPage:
     page = object.__new__(GeneralSettingsPage)
     page._split_profile = profile
     page.infoRibbonLayout = _RibbonLayout()
-    page._ribbon_effective_width = lambda: 500
+    # The card IS the ribbon's width source now: no chain, no accessor to fake.
+    page.infoPipelineCard = _Widget(500)
     page._ribbon_minimum_px = lambda: 50
     page._ribbon_width_known = True
     page._ribbon_reflow_key = None
@@ -136,7 +144,7 @@ def _general(profile) -> GeneralSettingsPage:
     return page
 
 
-def _page(profile, *, general=None, applied_column: int = 500, drag: bool = True):
+def _page(profile, *, general=None, drag: bool = True):
     """A real ProcPagePage method set on synthetic widgets - the gesture is driven by calling the real slots."""
     page = object.__new__(proc_page.ProcPagePage)
     page._split_profile = profile
@@ -151,10 +159,6 @@ def _page(profile, *, general=None, applied_column: int = 500, drag: bool = True
     page.bottomMenuSubContainer = _Widget()
     page.widget_13 = _Widget()
     page._policy_column = None
-    page._applied_column = applied_column
-    page._applied_pad = PAD
-    page._pending_column = None
-    page._split_apply = _Timer()
     page._split_flush = _Timer()
     page._pending_split = {}
     page._settings = None
@@ -210,16 +214,15 @@ def test_flag_off_writes_no_file_makes_no_logging_call_and_leaves_the_gesture_al
 
     page._on_split_moved(WIDTH, 1)
     assert page._policy_column == WIDTH
-    assert page._pending_column == WIDTH
     assert page.remembered == [(PREVIEW_SPLIT_SIDE_KEY, WIDTH)]
-    assert page._split_apply.starts == 0        # a held handle defers the width to release
     page._split_drag = False
     page._on_split_moved(WIDTH, 1)
-    assert page._split_apply.starts == 1        # a programmatic move still states it on the next turn
+    assert page.remembered == [(PREVIEW_SPLIT_SIDE_KEY, WIDTH)] * 2
 
-    page._apply_column_widths(WIDTH)
-    assert page.bottomMenuSubContainer.fixed_width == WIDTH
-    assert page.widget_13.fixed_width == WIDTH - PAD
+    # Nothing writes a strip width any more: the fake widgets record every `setFixedWidth`, and none arrives.
+    assert page.bottomMenuSubContainer.fixed_width is None
+    assert page.widget_13.fixed_width is None
+    general._reflow_ribbon(WIDTH)               # the card's Resize is the ribbon's one trigger
     assert general.rebuilt, "the real reflow path still ran with the flag off"
 
     page._settings = _Settings()
@@ -259,7 +262,7 @@ def test_each_site_emits_one_exact_line_and_the_corpus_parses(tmp_path, monkeypa
     page._pending_split = {PREVIEW_SPLIT_SIDE_KEY: "500"}
 
     page._on_split_moved(WIDTH, 1)        # event_delivery + splitter_geometry
-    page._apply_column_widths(WIDTH)      # column_width_write + ribbon_reflow
+    general._reflow_ribbon(WIDTH)         # ribbon_reflow (the card's Resize, the one trigger)
     page._flush_split()                   # settings_write
     profile.close()
 
@@ -291,7 +294,7 @@ def test_round_step_and_release_tail_never_double_log(tmp_path, monkeypatch):
         page._on_split_moved(position, 1)
     assert profile.step == 2
 
-    page._end_split_drag()                # release: the pending width and the final reflow
+    page._end_split_drag()                # release: closes the bracket, states no width
     page._on_split_moved(WIDTH, 1)        # a stray signal after release opens no new step
     page._pending_split = {PREVIEW_SPLIT_SIDE_KEY: "500"}
     page._flush_split()                   # tail settings write attaches to step 2
@@ -302,21 +305,29 @@ def test_round_step_and_release_tail_never_double_log(tmp_path, monkeypatch):
     assert profile.step == 2, "release/tail work must not increment the step counter"
     for step in (0, 1):
         assert set(parsed[("default", 7, step)]) == {"event_delivery", "splitter_geometry", "step_total"}
-    assert set(parsed[("default", 7, 2)]) == set(ALL_STAGES)
+    # The release's own work: the tail settings write. It states no width, so no reflow line rides on it either -
+    # the ribbon reflows from the card's Resize, which is a widget event and not a gesture stage.
+    assert set(parsed[("default", 7, 2)]) == {"event_delivery", "splitter_geometry", "settings_write", "step_total"}
     for line in _lines(path):
         assert "round=7" in line
         assert "step=-1" not in line
 
 
-def test_a_no_op_width_write_emits_no_line_and_writes_nothing(tmp_path, monkeypatch):
+def test_a_move_states_no_strip_width_and_emits_no_width_line(tmp_path, monkeypatch):
+    """A move writes no strip width at all - the removed statement's absence, measured on the gesture's own slot.
+
+    The retired `column_width_write` stage timed `_apply_column_widths`, which pinned both strips to a number taken
+    from the pane. The strips answer their layout now, so the slot must touch neither of them: the fakes record any
+    `setFixedWidth` and the assertion is that none was recorded, which is what would catch the mechanism's return even
+    if a future cut spelled it with a different method name.
+    """
     profile, path = _opt_in(tmp_path, monkeypatch)
-    page = _page(profile, applied_column=WIDTH)   # strip already states this width and pad
+    page = _page(profile)
     page._on_split_moved(WIDTH, 1)
-    page._apply_column_widths(WIDTH)
     profile.close()
 
-    assert page.bottomMenuSubContainer.fixed_width is None
-    assert page.widget_13.fixed_width is None
-    assert page.generalSettings_page.rebuilt == []
+    assert page.bottomMenuSubContainer.fixed_width is None, "the move pinned the strip's width again"
+    assert page.widget_13.fixed_width is None, "the move pinned the plate's width again"
+    assert page.generalSettings_page.rebuilt == [], "the move hand-cranked a ribbon reflow"
     assert set(_stages_at(path, 0)) == {"event_delivery", "splitter_geometry", "step_total"}
     assert all("stage=column_width_write" not in line for line in _lines(path))
