@@ -482,13 +482,8 @@ def _tab(*, pane=None, preview=False, paused=False, alive=True, reader=None) -> 
     return tab
 
 
-def test_wanted_follows_an_export_and_keeps_wanting_its_edge_while_held():
-    """An EXPORT's feed is the renderer's own edge, not a media-rate playback: a pause does not clear the byte.
-
-    Owner, 2026-12-03 ("я переключал не только на 0"): freezing the export's feed left the pane on the 0 s still while
-    `produced` ran to 20 s, so every LMB flash compared frame 0. A PREVIEW keeps the old rule (its tail owns the pane;
-    the block is asked only for a pressed frame) - `test_a_preview_never_asks_the_renderer_for_display_frames`.
-    """
+def test_wanted_follows_a_visible_playing_pane_and_stops_when_paused():
+    """A held pane costs the renderer nothing: the pause is what the request byte exists for (owner, 2026-12-02)."""
     reader = _Reader()
     pane = _Pane(visible=True)
     tab = _tab(pane=pane, preview=False, paused=False, alive=True, reader=reader)
@@ -497,7 +492,7 @@ def test_wanted_follows_an_export_and_keeps_wanting_its_edge_while_held():
     assert reader.wants[-1] is True
 
     tab._on_preview_pause_toggled(True)
-    assert reader.wants[-1] is True, "a paused EXPORT still follows the render's edge"
+    assert reader.wants[-1] is False, "a held picture must clear the request byte"
     tab._on_preview_pause_toggled(False)
     assert reader.wants[-1] is True
 
@@ -600,8 +595,8 @@ def test_four_presses_leave_four_records_and_no_silence(monkeypatch):
         "three ended as superseded, the last one is still waiting for its picture"
 
 
-def test_a_seek_while_paused_answers_and_the_feed_keeps_following():
-    """An export's seek answer paints; the feed keeps wanting its edge (the paused still is a PREVIEW rule)."""
+def test_a_seek_while_paused_buys_exactly_that_one_frame():
+    """A held pane has `wanted` 0; the requested frame is the one exception, then the hold resumes."""
     pane = _Pane()
     reader = _Reader()
     tab = _tab(pane=pane, paused=True, reader=reader)
@@ -617,7 +612,7 @@ def test_a_seek_while_paused_answers_and_the_feed_keeps_following():
     tab._on_display_frame(QImage(2, 2, QImage.Format.Format_RGB888))
     assert pane.frames, "a press while held still shows its target"
     assert tab._display_seek_pending is False
-    assert reader.wants[-1] is True, "the export's feed keeps following after the answer"
+    assert reader.wants[-1] is False, "after that one frame the hold costs the renderer nothing again"
 
 
 def test_a_preview_without_a_usable_block_never_writes_the_renderer_seek_block():

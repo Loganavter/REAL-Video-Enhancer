@@ -2268,11 +2268,12 @@ class ProcessTab:
             return
         holding = bool(getattr(self, "_preview_paused", True))
         pending = bool(getattr(self, "_display_seek_pending", False))
-        # The export's feed FOLLOWS the render (owner, 2026-12-03: "я переключал не только на 0" - the pane stood on
-        # the 0 s still while `produced` ran to 8/12/20 s, so every LMB flash compared frame 0). The start's still is
-        # the FIRST picture, not a freeze: the feed keeps painting the renderer's own edge, and the transport's playhead
-        # follows it. A PREVIEW's pane is owned by its tail (the sink refuses the feed except a pressed frame), so this
-        # gate only ever described the export.
+        # A HELD pane paints nothing the feed streams: the picture stands where the press left it. The gate applies to
+        # BOTH job kinds - an export's pane is a still at 0 after the start (owner, 2026-12-02: "не включать
+        # автоматическое воспроизведение. Просто сик на 0 секунде"), and a preview's tail is its painter anyway. What
+        # may paint through this route while held is exactly the ONE frame a press asked for (`pending`).
+        if holding and not pending:
+            return
         if pending and not self._picture_answers_seek():
             # A seek is pending and this is not its answer: paint NOTHING. A held pane waits for one picture, and
             # showing the in-flight streaming frame first is the flash this gate exists to stop - measured live
@@ -4591,6 +4592,14 @@ class ProcessTab:
         2026-11-26, 135 source pictures in 4 s against ~96 result frames, a third of them one frame behind. The pane's own
         time wins when it has one; the transport's is the fallback for a pane that names nothing.
         """
+        # A PRESS names the moment before its picture lands: the pane still holds the previous frame, and the pair
+        # would be asked for that frame instead of the one the person scrubbed to (owner, 2026-12-03: "я переключал
+        # не только на 0" - every flash compared the held 0 s still). While the ticket is open its target is the
+        # result's stand, exactly as the marker's own fallback (`_result_playhead`) already reads it; once the answer
+        # paints, the pane's own time takes over again.
+        spot = getattr(self, "_press", None)
+        if spot is not None and spot.open and getattr(spot, "target_s", None) is not None:
+            return float(spot.target_s)
         pane = self.page_handles.proc.previewLabel
         shown = getattr(pane, "shown_time", None)
         if callable(shown):

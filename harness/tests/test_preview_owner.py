@@ -150,10 +150,10 @@ TABLE = (
         True, True, True,
     ),
     (
-        "a held export with a block: the feed paints AND keeps wanting its own edge (2026-12-03)",
+        "a held export with a block: the feed paints, but a held picture costs the renderer nothing",
         dict(_display=_Reader(), isPreview=False, _preview_paused=True, renderProcess=_Process(alive=True)),
         PreviewBackendKind.DISPLAY_FEED,
-        True, True, True,
+        True, False, True,
     ),
     (
         "nothing at all: no block, no owner, no render",

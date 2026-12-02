@@ -415,3 +415,30 @@ def test_the_two_halves_are_distinct_pictures_although_the_32x18_hash_can_collid
                  if fitted_source.pixelColor(*point) != result.pixelColor(*point)]
     assert differing == list(points), (
         "the fitted source and the 2x result agree at the sampled pixels; they are the same picture")
+
+
+# --- the clock a press is compared at: the asked moment, before its picture lands ---------------------
+
+
+def test_an_open_press_names_the_moment_its_flash_is_compared_at():
+    """Owner, 2026-12-03: "я переключал не только на 0" - and every flash compared the held 0 s still.
+
+    The pane names the picture on screen, which while a press is in flight is still the PREVIOUS one. The pair then
+    asked for that frame's source instead of the frame the person scrubbed to. While the ticket is open its target is
+    the result's stand (the marker already reads it that way); once the answer paints, the pane's own time wins again.
+    """
+    from types import SimpleNamespace
+
+    from src.ui.ProcessTab import ProcessTab
+
+    pane = SimpleNamespace(shown_time=lambda: 0.042)
+    tab = object.__new__(ProcessTab)
+    tab.page_handles = SimpleNamespace(proc=SimpleNamespace(previewLabel=pane))
+    tab._press = SimpleNamespace(open=True, target_s=6.548)
+
+    assert tab._compare_playhead() == pytest.approx(6.548), (
+        "the flash was compared at the held picture, not at the moment the press named")
+
+    tab._press.open = False
+    assert tab._compare_playhead() == pytest.approx(0.042), (
+        "a closed press must hand the clock back to the pane's own picture")
