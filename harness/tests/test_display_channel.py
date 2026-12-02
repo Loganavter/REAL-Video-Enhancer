@@ -16,8 +16,10 @@ import os
 import struct
 import subprocess
 import sys
+import types
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 _ROOT = str(Path(__file__).resolve().parents[2])
@@ -65,19 +67,21 @@ def _frame(seed: int, width: int = 2, height: int = 2) -> bytes:
 
 
 def test_the_header_is_the_literal_struct_and_wanted_sits_at_offset_nine():
-    assert DC.HEADER.format == "<IHHBBBI d"
-    # the literal struct: 4 + 2 + 2 + 1 + 1 + 1 + 4 + 8 - the `I` is the reserved word, the `d` the picture's time
-    assert DC.HEADER.size == DC.HEADER_SIZE == 23
+    assert DC.HEADER.format == "<IHHBBBI d I"
+    # the literal struct: 4 + 2 + 2 + 1 + 1 + 1 + 4 + 8 + 4 - the `I` is the reserved word, the `d` the picture's
+    # time, the trailing `I` the original's source frame
+    assert DC.HEADER.size == DC.HEADER_SIZE == 27
     assert (DC.OFFSET_SEQ, DC.OFFSET_WIDTH, DC.OFFSET_HEIGHT, DC.OFFSET_FMT,
             DC.OFFSET_WANTED, DC.OFFSET_FLAGS, DC.OFFSET_RESERVED) == (0, 4, 6, 8, 9, 10, 11)
     assert DC.OFFSET_TIME == 15
-    packed = DC.HEADER.pack(7, 640, 360, DC.FMT_RGB888, 3, 0, 0, 3.5)
-    assert len(packed) == 23
+    assert DC.OFFSET_ORIGINAL_INDEX == 23
+    packed = DC.HEADER.pack(7, 640, 360, DC.FMT_RGB888, 3, 0, 0, 3.5, 9)
+    assert len(packed) == 27
     # the pane's poll is a single byte at 9; every field BEFORE it must stay where it is
     assert packed[DC.OFFSET_WANTED] == 3
-    assert DC.HEADER.unpack(packed) == (7, 640, 360, 1, 3, 0, 0, 3.5)
+    assert DC.HEADER.unpack(packed) == (7, 640, 360, 1, 3, 0, 0, 3.5, 9)
     # the slots start where the struct ends, never at a hard-coded offset
-    assert DC.HEADER_SIZE == DC.OFFSET_TIME + 8
+    assert DC.HEADER_SIZE == DC.OFFSET_TIME + 8 + 4
 
 
 # --- the writer's side -----------------------------------------------------------------------------
@@ -119,7 +123,7 @@ def test_a_payload_larger_than_the_slot_is_refused_not_truncated():
     channel = _channel(box=(2, 2))
     try:
         _ask(channel)
-        assert channel.slot_size == 12
+        assert channel.slot_size == 2 * 12, "a slot holds the result AND its original"
         assert channel.publish(_frame(0, 4, 4), 4, 4) is False
         assert channel.seq == 0
     finally:
@@ -189,10 +193,10 @@ def test_a_full_publish_read_round_trip_through_shared_memory():
         assert channel.publish(payload, 3, 2) is True
 
         reader = shm_attach(name)
-        seq, width, height, fmt, wanted, flags, reserved, stamp = DC.HEADER.unpack_from(reader.buf, 0)
+        seq, width, height, fmt, wanted, flags, reserved, stamp, index = DC.HEADER.unpack_from(reader.buf, 0)
         assert (width, height, fmt) == (3, 2, DC.FMT_RGB888)
         assert wanted == 1, "the writer must leave the pane's own byte alone"
-        assert (flags, reserved) == (0, 0)
+        assert (flags, reserved, index) == (0, 0, 0), "a single picture claims no original"
         assert stamp == DC.TIME_UNSET, "a publish without a time must say so, not claim second zero"
         slot = (seq - 1) & 1
         start = DC.HEADER_SIZE + slot * ((len(reader.buf) - DC.HEADER_SIZE) // 2)
@@ -200,6 +204,95 @@ def test_a_full_publish_read_round_trip_through_shared_memory():
     finally:
         if reader is not None:
             reader.close()
+        channel.close()
+
+
+# --- the pair: one publication carries the result and its original [p4-pair] -------------------------
+
+
+def test_a_pair_publication_carries_the_result_then_the_original_in_one_slot():
+    """One slot holds ``result || original``: the result FIRST, so a reader that predates the flag still copies it."""
+    channel = _channel(box=(2, 2))
+    try:
+        _ask(channel)
+        result, original = _frame(0), _frame(100)
+        assert channel.publish(result, 2, 2, original=original, original_index=11) is True
+        seq, width, height, fmt, wanted, flags, reserved, stamp, index = DC.HEADER.unpack_from(channel._shm.buf, 0)
+        assert (width, height, fmt) == (2, 2, DC.FMT_RGB888)
+        assert flags == DC.DISPLAY_FLAG_HAS_ORIGINAL, "bit 1 says the slot holds a pair; bit 0 stays clear"
+        assert (reserved, index) == (0, 11)
+        assert stamp == DC.TIME_UNSET
+        assert channel.published_original_index() == 11
+        start = DC.HEADER_SIZE + ((int(seq) - 1) & 1) * channel.slot_size
+        assert bytes(channel._shm.buf[start:start + 12]) == result
+        assert bytes(channel._shm.buf[start + 12:start + 24]) == original
+    finally:
+        channel.close()
+
+
+def test_a_single_publication_keeps_the_original_flag_off_and_the_index_zero():
+    channel = _channel(box=(2, 2))
+    try:
+        _ask(channel)
+        assert channel.publish(_frame(0), 2, 2) is True
+        fields = DC.HEADER.unpack_from(channel._shm.buf, 0)
+        assert fields[5] == 0, "no original: neither bit is set"
+        assert fields[8] == 0, "the pair word stays zero, so an old header reader sees what it always saw"
+        assert channel.published_original_index() is None
+    finally:
+        channel.close()
+
+
+def test_an_old_reader_still_gets_the_result_out_of_a_pair_payload():
+    """The compatibility the layout is built on: a reader that never looks at the flag copies ``w * h * 3`` from the
+    start of the slot and draws exactly the picture it drew before the pair existed."""
+    channel = _channel(box=(2, 2))
+    try:
+        _ask(channel)
+        result, original = _frame(3), _frame(200)
+        assert channel.publish(result, 2, 2, original=original, original_index=4) is True
+        seq = channel.seq
+        start = DC.HEADER_SIZE + ((int(seq) - 1) & 1) * channel.slot_size
+        first_half = bytes(channel._shm.buf[start:start + 2 * 2 * 3])
+        assert first_half == result, "the first picture is the result, byte for byte"
+        # and the header's first eight fields are where they always were: an old reader's offsets still land.
+        old_fields = DC.HEADER.unpack_from(channel._shm.buf, 0)[:8]
+        assert old_fields[1:4] == (2, 2, DC.FMT_RGB888)
+        assert channel.slot_size == 2 * 2 * 2 * 3, "the slot holds a pair, so an old reader's picture fits twice"
+    finally:
+        channel.close()
+
+
+def test_a_pair_round_trip_through_a_real_block_hands_over_both_images_and_the_index():
+    pytest.importorskip("PySide6")
+    from src.ui.video.channel import DisplayReader  # the app's reader, not the backend's channel
+
+    name = _name("pair-roundtrip")
+    channel = DC.DisplayChannel(name, box=(2, 2))
+    reader = None
+    try:
+        assert channel.attached and channel.created
+        reader = DisplayReader(name, box=(2, 2))
+        reader.set_wanted(True)
+        result, original = _frame(5), _frame(180)
+        assert channel.publish(result, 2, 2, time_s=1.25, original=original, original_index=13) is True
+
+        image = reader.poll()
+        assert image is not None
+        assert image.pixelColor(0, 0).getRgb()[:3] == tuple(result[:3]), "poll still hands over the RESULT"
+        assert reader.original_image is not None, "the same publication carries the original"
+        assert reader.original_image.pixelColor(0, 0).getRgb()[:3] == tuple(original[:3])
+        assert reader.original_index == 13
+        assert reader.media_time == pytest.approx(1.25), "the pair did not disturb the picture's own time"
+
+        # A publication with the flag off is the single-picture case: both answers go back to None.
+        assert channel.publish(_frame(9), 2, 2) is True
+        assert reader.poll() is not None
+        assert reader.original_image is None
+        assert reader.original_index is None
+    finally:
+        if reader is not None:
+            reader.release()
         channel.close()
 
 
@@ -247,6 +340,147 @@ def test_the_stager_imports_without_torch_and_answers_the_empty_cases():
     assert stager.busy() is False
     assert stager.take() is None
     assert stager.submit(None) is False, "no frame means no copy, not an exception"
+    assert stager.submit_pair(None, None) is False, "a pair needs at least a result"
+
+
+class _FakeTensor:
+    """The slice of a torch tensor the stager uses, over numpy: no CUDA, deterministic bytes."""
+
+    def __init__(self, array):
+        self.array = array
+
+    @property
+    def shape(self):
+        return self.array.shape
+
+    @property
+    def dtype(self):
+        return self.array.dtype
+
+    def dim(self):
+        return self.array.ndim
+
+    def numel(self):
+        return int(self.array.size)
+
+    def __getitem__(self, key):
+        return _FakeTensor(self.array[key])
+
+    def permute(self, *axes):
+        return _FakeTensor(self.array.transpose(axes))
+
+    def contiguous(self):
+        return self
+
+    def reshape(self, *shape):
+        return _FakeTensor(self.array.reshape(*shape))
+
+    def expand(self, *shape):
+        return _FakeTensor(np.broadcast_to(self.array, shape))
+
+    def copy_(self, other, non_blocking=False):
+        self.array[...] = other.array
+        return self
+
+    def numpy(self):
+        return self.array
+
+
+class _FakeEvent:
+    def __init__(self):
+        self.records = 0
+        self.synchronised = 0
+
+    def record(self):
+        self.records += 1
+
+    def query(self):
+        return True
+
+    def synchronize(self):
+        self.synchronised += 1
+
+
+class _FakeCuda:
+    def __init__(self):
+        self.events = []
+
+    def is_available(self):
+        return True
+
+    def Event(self):                     # noqa: N802 - torch spelling
+        event = _FakeEvent()
+        self.events.append(event)
+        return event
+
+
+class _FakeFrame:
+    def __init__(self, tensor):
+        self._tensor = tensor
+
+    def _is_raw_payload(self):
+        return False
+
+
+@pytest.fixture()
+def fake_torch(monkeypatch):
+    """A torch good enough for the stager's resize/copy path, installed only for one test."""
+    fake = types.SimpleNamespace(
+        uint8=np.uint8,
+        cuda=_FakeCuda(),
+        empty=lambda n, dtype=None, pin_memory=False: _FakeTensor(np.zeros(int(n), dtype=np.uint8)),
+    )
+    functional = types.SimpleNamespace(interpolate=lambda image, size=None, mode=None: image)
+    fake.nn = types.SimpleNamespace(functional=functional)
+    for name, module in (("torch", fake), ("torch.nn", fake.nn), ("torch.nn.functional", functional)):
+        monkeypatch.setitem(sys.modules, name, module)
+    # The stager reads its torch handle lazily off `utils.Frame`; point that at the fake, not at a real install.
+    monkeypatch.setattr(sys.modules[DisplayStager.__module__].frame_module, "_torch", fake, raising=False)
+    return fake
+
+
+def test_a_pair_is_one_copy_with_the_result_first_and_one_event(fake_torch):
+    """The stager stages ``result || original`` into ONE pinned buffer and records ONE event for both.
+
+    A fake torch keeps this honest without a device: the bytes that come back are the ones the two tensors
+    held, so the order is the slot's order, not a comment. One event matters as much as the order - two
+    would make the loop drain the same pair twice through a single `busy()` slot.
+    """
+    stager = DisplayStager(2, 2)
+    result = _FakeFrame(_FakeTensor(np.full((1, 3, 2, 2), 7, dtype=np.uint8)))
+    original = _FakeFrame(_FakeTensor(np.full((1, 3, 2, 2), 9, dtype=np.uint8)))
+
+    assert stager.submit_pair(result, original, time_s=1.5, original_index=42) is True
+    assert stager.busy() is True
+    taken = stager.take()
+    assert taken is not None
+    payload, fmt, width, height, stamp, has_original, index = taken
+    assert (width, height, fmt) == (2, 2, 1)
+    assert stamp == pytest.approx(1.5)
+    assert has_original is True
+    assert index == 42
+    assert payload == bytes([7] * 12) + bytes([9] * 12), "the result first, the original after it, in one buffer"
+    assert len(fake_torch.cuda.events) == 1 and fake_torch.cuda.events[0].records == 1, "one event for the pair"
+
+
+def test_a_single_submission_answers_has_original_false(fake_torch):
+    stager = DisplayStager(2, 2)
+    frame = _FakeFrame(_FakeTensor(np.full((1, 3, 2, 2), 5, dtype=np.uint8)))
+    assert stager.submit(frame, time_s=0.5) is True
+    payload, _fmt, _width, _height, stamp, has_original, index = stager.take()
+    assert payload == bytes([5] * 12), "one picture, not half of a pair"
+    assert (has_original, index) == (False, None)
+    assert stamp == pytest.approx(0.5)
+
+
+def test_a_pair_whose_source_cannot_be_read_still_shows_the_result(fake_torch):
+    """A raw-payload source costs the original, never the picture - the same rule the channel applies to a small slot."""
+    stager = DisplayStager(2, 2)
+    result = _FakeFrame(_FakeTensor(np.full((1, 3, 2, 2), 3, dtype=np.uint8)))
+    assert stager.submit_pair(result, None, time_s=2.0, original_index=8) is True
+    payload, _fmt, _width, _height, _stamp, has_original, index = stager.take()
+    assert payload == bytes([3] * 12)
+    assert (has_original, index) == (False, None), "no partner means no claim of one"
 
 
 @pytest.mark.parametrize("source,box,expected", [

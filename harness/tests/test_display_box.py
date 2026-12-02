@@ -100,9 +100,12 @@ def test_a_block_too_small_for_the_request_is_clamped_with_the_aspect_kept():
 
     from src.utils.DisplayChannel import DisplayChannel
 
-    channel = SimpleNamespace(slot_size=421 * 512 * 3, fit_announced_box=DisplayChannel.fit_announced_box)
+    # `slot_size` is a PAIR of pictures now (the result and its original), so ONE picture's area is slot_size // 6:
+    # the box a pane can have is the slot divided by both halves, otherwise a fitted result could never be published
+    # with its own original in the same slot.
+    channel = SimpleNamespace(slot_size=2 * 421 * 512 * 3, fit_announced_box=DisplayChannel.fit_announced_box)
     real_w, real_h = DisplayChannel.fit_announced_box(channel, 1920, 1080)
-    assert real_w * real_h <= channel.slot_size // 3
+    assert real_w * real_h <= channel.slot_size // 6
     assert real_w % 2 == 0 and real_h % 2 == 0
     assert abs((real_w / real_h) - (1920 / 1080)) < 0.05, "the aspect survives the clamp"
 
