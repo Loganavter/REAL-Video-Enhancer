@@ -29,10 +29,12 @@ from src.ui.preview.engine import (
     JobStarted,
     PauseToggled,
     Press,
+    SerialMinted,
     SetPaused,
     SetSerial,
     SetSource,
     Source,
+    SourceOpened,
     TabChanged,
     step,
 )
@@ -44,9 +46,11 @@ PLAYING_TAIL = EngineState(source=Source.TAIL, serial=7, paused=False, has_pictu
 #: The same pane held (`_preview_paused`), with no ask outstanding: it may paint nothing.
 HELD_TAIL = replace(PLAYING_TAIL, paused=True)
 #: The held pane that asked the block for exactly one frame (`b3e4b7b1`).
-LOANED_TAIL = replace(HELD_TAIL, loan_pending=True)
+LOANED_TAIL = replace(HELD_TAIL, loan_pending=True, loan_source=Source.TAIL)
 #: An export whose display block paints it (`FEED`), playing.
 PLAYING_FEED = EngineState(source=Source.FEED, serial=4, paused=False, has_picture=True, moment=2.0)
+#: The same feed held (an export's pane after the start hold), with no ask outstanding.
+HELD_FEED = replace(PLAYING_FEED, paused=True)
 #: A finished preview file held on a picture: the hand-over's destination.
 HELD_FILE = EngineState(source=Source.FILE, serial=4, paused=True, has_picture=True, moment=4.25)
 #: The Render Queue tab showing one of its own items over that finished file (`f17cbfff`).
@@ -64,8 +68,10 @@ EVERY_EVENT = (
     JobStarted(preview=False, display_attached=True, rendering=True),
     FrameArrived(source=Source.TAIL, serial=9, moment=5.0),
     FrameArrived(source=Source.FEED, serial=9, moment=5.0),
+    FrameArrived(source=Source.FEED, serial=9, moment=5.0, seek_answer=4),
     FrameArrived(source=Source.TAIL, serial=8, moment=5.0),
     Press(serial=9, target_s=5.0, served=True),
+    Press(serial=9, target_s=5.0, served=True, seek=7),
     Press(serial=9, target_s=5.0, served=False),
     PauseToggled(paused=True),
     PauseToggled(paused=False),
@@ -74,6 +80,10 @@ EVERY_EVENT = (
     JobFinished(readable=True),
     JobFinished(readable=False),
     Cleared(),
+    SerialMinted(serial=12),
+    SerialMinted(serial=3),
+    SourceOpened(Source.FILE),
+    SourceOpened(Source.QUEUE),
 )
 
 
@@ -229,6 +239,21 @@ TABLE = (
         dict(source=Source.QUEUE, covered=Source.FEED, serial=5, paused=True, moment=4.25),
         ("set_serial",), False,
     ),
+    (
+        "the page's mint raises the engine's epoch and says nothing (P3d)",
+        PLAYING_TAIL, SerialMinted(serial=12),
+        dict(serial=12, source=Source.TAIL, paused=False, moment=1.5), (), False,
+    ),
+    (
+        "a mint older than the epoch cannot take the engine's serial back (P3d)",
+        replace(PLAYING_TAIL, serial=12), SerialMinted(serial=3),
+        dict(serial=12), (), True,
+    ),
+    (
+        "a newly opened source earns exactly one frame on a held pane (P3d)",
+        HELD_FILE, SourceOpened(Source.FILE),
+        dict(open_frame=Source.FILE, source=Source.FILE, paused=True, moment=4.25), (), False,
+    ),
 )
 
 
@@ -272,6 +297,7 @@ def test_the_serial_never_decreases_over_a_long_sequence():
     state = EMPTY
     script = (
         JobStarted(preview=True, display_attached=True, rendering=True),
+        SerialMinted(serial=1),
         FrameArrived(source=Source.TAIL, serial=1, moment=0.1),
         Press(serial=1, target_s=0.5, served=True),
         Press(serial=2, target_s=0.5, served=False),
@@ -279,8 +305,10 @@ def test_the_serial_never_decreases_over_a_long_sequence():
         PauseToggled(paused=False),
         FrameArrived(source=Source.TAIL, serial=2, moment=0.5),
         TabChanged(queue_shows_item=True),
+        SourceOpened(Source.QUEUE),
         TabChanged(queue_shows_item=False),
         JobFinished(readable=True),
+        SerialMinted(serial=2),
         FrameArrived(source=Source.FILE, serial=2, moment=0.9),
         Cleared(),
         FrameArrived(source=Source.FILE, serial=2, moment=0.9),
@@ -313,6 +341,102 @@ def test_a_clear_is_not_a_second_admission_rule():
     assert cleared.loan_pending is held.loan_pending, "a clear must not touch the loan"
     back, _ = step(cleared, FrameArrived(source=Source.TAIL, serial=held.serial, moment=3.0))
     assert back.has_picture is True and back.moment == pytest.approx(3.0)
+
+
+# --- phase 3d: the page's mint, the decoder's open frame, and the loan's seek answer -----------------------
+
+
+def test_a_mint_of_the_page_admits_a_frame_of_the_new_epoch():
+    """Red before: `SerialMinted` was not an event at all (a TypeError), and a frame of the page's newer epoch
+    was refused as a stranger's picture.
+
+    The page mints a result generation in places the engine could not see (a hand-over to a finished file, a file
+    opening), so its frames arrived one epoch ahead and were refused with `why=serial`. The mint is now an event:
+    it raises the epoch, never lowers it, and carries no effect - nothing about it is the pane's to do.
+    """
+    minted, effects = step(PLAYING_TAIL, SerialMinted(serial=12))
+    assert effects == (), "a mint is a fact, not a command"
+    assert minted.serial == 12 and minted.source is Source.TAIL
+
+    older, effects = step(minted, SerialMinted(serial=3))
+    assert older is minted and effects == (), "a late mint of an older epoch is a no-op, not a rollback"
+
+    admitted, _ = step(minted, FrameArrived(source=Source.TAIL, serial=12, moment=2.5))
+    assert admitted is not minted, "the frame of the page's own epoch is admitted"
+    assert admitted.moment == pytest.approx(2.5) and admitted.has_picture is True
+
+
+def test_a_held_pane_admits_the_open_frame_of_a_newly_opened_source_once():
+    """Red before: a held pane refused the FIRST picture of a freshly opened decoder (`why=paused`).
+
+    A decoder publishes its own open/seek frame while the transport is already holding; the page admits it (it is
+    the picture the pane stands on). `SourceOpened` buys exactly one such frame, and the next streamed picture is
+    refused again.
+    """
+    opened, effects = step(HELD_FILE, SourceOpened(Source.FILE))
+    assert effects == () and opened.open_frame is Source.FILE
+
+    first, _ = step(opened, FrameArrived(source=Source.FILE, serial=4, moment=0.0))
+    assert first is not opened, "the decoder's own frame is admitted"
+    assert first.has_picture is True and first.moment == pytest.approx(0.0)
+    assert first.open_frame is None, "the allowance is spent by the frame that used it"
+
+    streamed, effects = step(first, FrameArrived(source=Source.FILE, serial=4, moment=0.5))
+    assert streamed is first and effects == (), "the pane is held again: not one more frame for free"
+
+
+def test_a_pending_loan_is_paid_only_by_the_seek_answer_it_asked_for():
+    """Red before: a held pane with a loan admitted ANY frame, so an answer to an older ask closed it.
+
+    The page admits only the picture whose seek generation is the one its ask went out with
+    (`ProcessTab._picture_answers_seek`). An earlier answer, and a streaming frame that names no answer, are
+    refused here and leave the loan pending for the frame that is coming.
+    """
+    loaned = replace(HELD_FEED, loan_pending=True, loan_source=Source.FEED, loan_seek=5)
+
+    earlier, effects = step(loaned, FrameArrived(source=Source.FEED, serial=4, seek_answer=4))
+    assert earlier is loaned and effects == (), "an older answer is not this ask's answer"
+    unnamed, _ = step(loaned, FrameArrived(source=Source.FEED, serial=4, seek_answer=None))
+    assert unnamed is loaned, "a streaming frame answers no request"
+
+    paid, _ = step(loaned, FrameArrived(source=Source.FEED, serial=4, moment=1.25, seek_answer=5))
+    assert paid is not loaned and paid.loan_pending is False
+    assert paid.moment == pytest.approx(1.25)
+
+
+def test_a_display_loan_whose_generation_is_unnamed_still_refuses_a_streaming_frame():
+    """Red before: the start's loan admitted the renderer's first streaming frame (`engine=admit page=refuse`).
+
+    The page cannot name the generation of the frame-0 ask it writes before the renderer attaches, so the loan
+    carries no seek generation. The display route names EVERY picture it publishes (`seek_answer=None` is a
+    streaming frame), so an unnamed answer is still not this ask's answer; a named one is.
+    """
+    start = replace(HELD_FEED, loan_pending=True, loan_source=Source.FEED, loan_seek=None)
+    streamed, effects = step(start, FrameArrived(source=Source.FEED, serial=4))
+    assert streamed is start and effects == ()
+
+    answer, _ = step(start, FrameArrived(source=Source.FEED, serial=4, moment=0.0, seek_answer=3))
+    assert answer is not start and answer.loan_pending is False
+
+
+def test_the_moment_does_not_move_on_a_mint_or_an_open():
+    """Rule 7 extended: the two facts the page announces cost nothing on the picture."""
+    for event in (SerialMinted(serial=42), SourceOpened(Source.FILE)):
+        new, _ = step(HELD_FILE, event)
+        assert new.moment == HELD_FILE.moment and new.has_picture is HELD_FILE.has_picture
+
+
+def test_a_finish_hands_the_pane_to_the_file_and_admits_the_first_frame_of_its_epoch():
+    """Rule 6 with the decoder's open: a readable finish names FILE, and the file's own first picture is admitted."""
+    finished, effects = step(PLAYING_FEED, JobFinished(readable=True))
+    assert finished.source is Source.FILE and finished.covered is Source.FILE
+    assert finished.loan_pending is True and finished.loan_source is Source.FILE
+    assert tuple(effect.kind for effect in effects) == ("set_source", "set_paused", "ask_loan")
+
+    opened, _ = step(finished, SourceOpened(Source.FILE))
+    frame, _ = step(opened, FrameArrived(source=Source.FILE, serial=4, moment=0.0))
+    assert frame.has_picture is True and frame.moment == pytest.approx(0.0)
+    assert frame.loan_pending is False
 
 
 def test_step_rejects_an_event_it_does_not_know():
@@ -383,7 +507,7 @@ def test_the_engine_imports_the_standard_library_only():
 
 def test_every_effect_has_its_own_kind_string():
     """The log reads the effect off `kind`: two effects sharing one name would be an unreadable line."""
-    effects = (SetSource(Source.FEED), SetSerial(3), SetPaused(True), AskLoan(3, 1.0), Clear())
+    effects = (SetSource(Source.FEED), SetSerial(3), SetPaused(True), AskLoan(Source.FEED, 3, 1.0, 7), Clear())
     kinds = [effect.kind for effect in effects]
     assert all(isinstance(kind, str) and kind for kind in kinds)
     assert len(set(kinds)) == len(kinds), f"two effects answer to one name: {kinds}"
