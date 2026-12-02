@@ -1373,7 +1373,11 @@ class GeneralSettingsPage:
         Returned rather than applied, so the caller states it on the widget itself
         (`self.group.setSizePolicy(self._shrinkable(...))`) and a reader can see which widget carries it.
         """
-        relaxed = QSizePolicy(policy)
+        # `QSizePolicy(policy)` is NOT portable: the copy constructor is rejected by the PySide6 the live window runs
+        # (measured 2026-12-02: `QSizePolicy.__init__(QSizePolicy)` TypeError on startup, live.sh never reached the
+        # control channel) while the test interpreter accepted it, so an offscreen-green tree could not boot. State the
+        # three fields explicitly through the constructor signature every binding supports.
+        relaxed = QSizePolicy(policy.horizontalPolicy(), policy.verticalPolicy(), policy.controlType())
         relaxed.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
         return relaxed
 
