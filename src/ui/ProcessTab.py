@@ -845,14 +845,20 @@ class ProcessTab:
         return sink
 
     def _active_picture_source(self):
-        """The owner table's decision as the sink's source name (`None` = nobody may present now)."""
-        kind = owner_of(self).kind
+        """The owner table's decision as the sink's source name (`None` = nobody may present now).
+
+        `may_paint` is the feed's permission (`owner_of`), so it maps to `feed` - including a PREVIEW's one-frame seek
+        answer, where the tail owns the pane but the block may paint exactly the frame the press asked for. Without
+        that frame the tail's own offers are `tail`/`file`; the queue item's decoder is `queue`.
+        """
+        owner = owner_of(self)
+        if owner.may_paint:
+            return FEED
         return {
-            PreviewBackendKind.DISPLAY_FEED: FEED,
             PreviewBackendKind.LIVE_TAIL: TAIL,
             PreviewBackendKind.FINISHED_FILE: FILE,
             PreviewBackendKind.QUEUE_FILE: QUEUE_SOURCE,
-        }.get(kind)
+        }.get(owner.kind)
 
     def _commit_result(self, moment, image, generation) -> None:
         """One QImage picture into the pane's result API - the sink's only commit for that half."""
