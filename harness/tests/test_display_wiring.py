@@ -672,26 +672,28 @@ def _painters(*, preview: bool, reader) -> ProcessTab:
 def _tail_runs(tab: ProcessTab, job) -> bool:
     """The tail decision the render loop now carries (plan P2 folded `_tail_should_run` into it).
 
-    Transcribed from `renderToPipeThread`, at the job's `Popen`: the DECISION is `owner_of(page).may_seek_any` (the
+    Transcribed from `renderToPipeThread`, at the job's `Popen`: the DECISION is `owner_of(inputs_of(page)).may_seek_any` (the
     block feeds the pane, so an export starts no tail), and the other two facts are the job's own
     (`_preview_enabled`, `_followable`) plus its kind. Nothing about painting is re-derived here - a test that
     re-derived `may_seek_any` from `attached` would be the second copy this phase deletes.
     """
+    from src.ui.preview.inputs import inputs_of
     from src.ui.preview.owner import owner_of
 
     if not tab._preview_enabled() or not tab._followable(job):
         return False
     if bool(getattr(job, "isPreview", False)):
         return True
-    return not owner_of(tab).may_seek_any
+    return not owner_of(inputs_of(tab)).may_seek_any
 
 
 def test_an_export_whose_pane_is_fed_by_the_display_starts_no_tail():
     """The invariant is not "the display wins by arriving later": this job's tail is never built."""
+    from src.ui.preview.inputs import inputs_of
     from src.ui.preview.owner import owner_of
 
     tab = _painters(preview=False, reader=_Reader())
-    assert owner_of(tab).may_seek_any is True, "the block feeds this pane, so no tail may run beside it"
+    assert owner_of(inputs_of(tab)).may_seek_any is True, "the block feeds this pane, so no tail may run beside it"
     assert _tail_runs(tab, _job()) is False, (
         "an export whose pane the display block feeds must not also decode its own growing file")
 
@@ -702,19 +704,21 @@ def test_a_preview_still_follows_its_own_file():
     Even with a usable block: the block is a preview's REACH (`may_seek_any`), not its painter, so the job's kind
     alone decides this branch.
     """
+    from src.ui.preview.inputs import inputs_of
     from src.ui.preview.owner import owner_of
 
     tab = _painters(preview=True, reader=_Reader())
-    assert owner_of(tab).may_seek_any is True, "the block only extends the reach here"
+    assert owner_of(inputs_of(tab)).may_seek_any is True, "the block only extends the reach here"
     assert _tail_runs(tab, _job(preview=True, path="/tmp/preview.mp4")) is True
 
 
 def test_an_export_without_a_usable_display_block_keeps_the_tail_as_its_fallback():
     """A pane with no block would otherwise stay black on a plain render (the reason the tail was added)."""
+    from src.ui.preview.inputs import inputs_of
     from src.ui.preview.owner import owner_of
 
     tab = _painters(preview=False, reader=None)
-    assert owner_of(tab).may_seek_any is False, "nothing can render a frame on demand for this pane"
+    assert owner_of(inputs_of(tab)).may_seek_any is False, "nothing can render a frame on demand for this pane"
     assert _tail_runs(tab, _job()) is True
 
 

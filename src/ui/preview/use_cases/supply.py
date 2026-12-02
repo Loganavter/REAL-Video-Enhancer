@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import time
 
+from ..inputs import inputs_of
 from ..owner import owner_of
 from ..state import PreviewBackendKind
 
@@ -65,7 +66,7 @@ def _pane_source_path(tab) -> str:
             return str(answer() or "")
         except Exception:
             return ""
-    if owner_of(tab).kind is PreviewBackendKind.QUEUE_FILE:
+    if owner_of(inputs_of(tab)).kind is PreviewBackendKind.QUEUE_FILE:
         return str(getattr(tab, "_queue_pane_input", "") or "")
     options = getattr(tab, "currentRenderOptions", None)
     return str(getattr(options, "inputFile", "") or "")
