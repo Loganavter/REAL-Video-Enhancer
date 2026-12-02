@@ -1064,6 +1064,7 @@ class ProcessTab:
         selected row. The entries themselves live in `queue_menu_entries` (module level) because their enabled state
         depends on the selection and on the render lock, and the harness pins exactly the rows the app shows.
         """
+        from PySide6.QtWidgets import QSplitter
         from sli_ui_toolkit.widgets import ContextMenu
 
         widget = self.page_handles.queue.renderQueueListWidget
@@ -1107,10 +1108,20 @@ class ProcessTab:
             # opaque black, existing QRhiWidgets slow down" (blinktable docs/dev/investigations/
             # inv-2026-10-06-ql-rhi-menu-first.md, Root cause RESOLVED). The toolkit's default surface is the in-window
             # one, which is what every other menu in that app uses; the popup mode is opt-in and we opted in by accident.
-            # Parented to the WINDOW, not to the list: the in-window surface clips at its parent, so a menu owned by
-            # the queue column could never open to the right over the preview (owner, 2026-12-02: "почему не
-            # открывается вправо поверх превью"). The anchor point is global, so the window is the right owner.
-            menu = ContextMenu(widget.window() or widget,
+            # Parented to a CONTENT widget that spans the preview - never to the window. Two facts decide this:
+            # * the in-window surface clips at its parent, so a menu owned by the 500 px column can never open to the
+            #   right over the preview (owner, 2026-12-02: "почему не открывается вправо поверх превью");
+            # * a menu whose QWidget parent is the top-level window BREAKS this stack's compositing - framework
+            #   investigation `inv-2026-10-06-ql-rhi-menu-first` records the one-frame flash on the first open
+            #   (OBS-blind), in-window translucent surfaces going opaque and QRhi canvases slowing down; its fix was
+            #   to parent the menu to the CARD instead of `card.window()`, and every other menu in this app family
+            #   parents to a content widget. That is also why the owner's symptom is invisible in an OBS capture.
+            # The splitter holds the settings column AND the preview, so the menu may leave the column while the
+            # parent stays a content widget.
+            host = widget
+            while host is not None and not isinstance(host, QSplitter):
+                host = host.parentWidget()
+            menu = ContextMenu(host or widget,
                                entries=queue_menu_entries(self.parent.renderQueue,
                                                           getattr(self, "_render_state", "idle")),
                                on_triggered=on_action)
