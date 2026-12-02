@@ -130,14 +130,6 @@ def _ribbon(page) -> dict[str, tuple[str, str, str]]:
             for key, widgets in page.infoStages.items()}
 
 
-def _footer(page) -> tuple[dict[str, str], dict[str, bool]]:
-    """The footer's painted `(label, value)` pairs and which pairs are visible."""
-    values = {key: (_text(label), _text(value))
-              for key, (label, value, _host) in page.infoFooterValues.items()}
-    visible = {key: host.isVisible() for key, (_label, _value, host) in page.infoFooterValues.items()}
-    return values, visible
-
-
 # --- 1. the stages, in render order, with their parameters ---------------------------------------
 
 
@@ -195,28 +187,26 @@ def test_switching_a_stage_off_drops_its_parameter(language, qapp):
     assert page.infoStages["Upscale"]["rail"].background_token() == "separator.color"
 
 
-# --- 2. the footer: backend only (owner, 2026-12-01) --------------------------------------------
+# --- 2. one card: plan + result + facts, and no second backend line (owner, 2026-12-02) -------------
 
 
-def test_the_footer_states_only_the_backend(language, qapp):
+def test_the_plan_and_the_facts_are_one_card_with_no_footer(language, qapp):
+    """`infoPipelineCard` holds the ribbon AND the clip block; the Backend footer is gone.
+
+    The footer printed `Backend: tensorrt` two rows under the Backend settings control that already says the same
+    thing - a duplicate inside the widget that exists to summarise the plan. The facts block is now the card's lower
+    half (a plain widget: a second `SurfacePanel` there would draw a second plate inside the first).
+    """
     page = _page(qapp)
     page.set_pipeline(CONFIGURED)
     _settle(qapp)
 
-    values, visible = _footer(page)
-    # Owner 2026-12-01: the ribbon states ONLY the backend. The preset and reuse facts still live in the
-    # Quality Preset row / settings and in the command, not as a second summary line on this card.
-    assert values == {"Backend": ("Backend", "tensorrt")}
-    assert all(visible.values())
-    page.set_pipeline(PipelineFacts(backend="pytorch", preset="best", reuse=True))
-    _settle(qapp)
-    assert _footer(page)[0] == {"Backend": ("Backend", "pytorch")}
-
-    # Preset and reuse are no longer footer facts (owner, 2026-12-01) - the switch and the command still read them.
-    page.set_pipeline(PipelineFacts(backend="pytorch", preset="best", reuse=False, by_cel=False))
-    _settle(qapp)
-    values, visible = _footer(page)
-    assert set(values) == {"Backend"} and visible["Backend"] is True
+    assert not hasattr(page, "infoFooterValues"), "the footer is gone, not merely empty"
+    assert page.infoPipelineCard.isAncestorOf(page.infoFactsCard), "the facts are inside the plan card"
+    assert not isinstance(page.infoFactsCard, type(page.infoPipelineCard)), "no plate inside a plate"
+    # The backend is stated where it belongs - the settings row - and nowhere twice. The combo is empty in this fixture
+    # (the page is built without a backend list), so the assertion is about the card, not about the widget's text.
+    assert not hasattr(page, "infoFooterLayout"), "no footer row was left behind"
 
 
 # --- 3. idle: the plan is the page, the measurement is not ----------------------------------------
@@ -270,8 +260,6 @@ def test_a_language_switch_repaints_the_ribbon(language, qapp):
     assert ribbon["Upscale"][0] == "Увеличение"
     assert ribbon["Deblur"][1] == "выкл"
     assert ribbon["Upscale"][2] == "масштаб ×2"
-    footer, _visible = _footer(page)
-    assert footer == {"Backend": ("Бэкенд", "tensorrt")}, "only the backend remains in the footer"
     assert page.infoIdleNote.text().startswith("Видео не загружено"), "the note follows the catalogue too"
 
     # The pipeline itself did not move: a parameter is a DATA value (a model file name, a multiplier), so it survives
@@ -284,7 +272,6 @@ def test_a_language_switch_repaints_the_ribbon(language, qapp):
     language.emit_language_changed("en")
     _settle(qapp)
     assert _ribbon(page)["Interpolate"][0] == "Interpolate"
-    assert _footer(page)[0] == {"Backend": ("Backend", "tensorrt")}
 
 
 # --- 4b. the hover mirrors the LIVE settings, not a snapshot taken at build time --------------------
@@ -454,7 +441,7 @@ def test_the_tick_hands_the_plan_to_the_pane(language, qapp):
     assert ribbon["Interpolate"] == ("Interpolate", "×3", "")
     assert ribbon["Denoise"] == ("Denoise", "drunet_color.pth", "")
     assert ribbon["Upscale"] == ("Upscale", "2x-Futsuu-Anime(1).pth", "scale ×2")
-    assert _footer(page)[0]["Backend"] == ("Backend", "tensorrt")
+    assert page.infoPipelineCard.isAncestorOf(page.infoFactsCard)
 
     # The gate: an unchanged configuration repaints nothing (the pane's setter is not called a second time).
     calls = []

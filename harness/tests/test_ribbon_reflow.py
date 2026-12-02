@@ -461,14 +461,11 @@ def test_the_column_arithmetic_reflows_at_the_stated_minimum():
 # --- 7. the footer facts and per-stage hover (supervisor steer, owner 2026-12-01) ------------------
 
 
-def test_the_footer_states_only_the_backend(language, qapp):
-    """Preset and reuse are settings-row controls, not a second summary line under the ribbon."""
+def test_the_card_has_no_footer(language, qapp):
+    """The Backend line under the ribbon repeated the Backend control two rows above it (owner, 2026-12-02)."""
     page = _page(qapp)
-    assert tuple(page.infoFooterValues) == ("Backend",)
-    label, value, host = page.infoFooterValues["Backend"]
-    assert host.isVisible()
-    assert _text(value) == CONFIGURED.backend
-    assert "Preset" not in page.infoFooterValues and "Reuse" not in page.infoFooterValues
+    assert not hasattr(page, "infoFooterValues"), "the footer is gone, not merely empty"
+    assert page.infoPipelineCard.isAncestorOf(page.infoFactsCard)
     # The controls themselves are untouched.
     assert page.qualityPresetComboBox.objectName() == "qualityPresetComboBox"
     assert page.qualityPresetComboBox.count() == 2
