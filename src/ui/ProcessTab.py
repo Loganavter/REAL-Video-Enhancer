@@ -867,16 +867,6 @@ class ProcessTab:
                 PreviewBackendKind.FINISHED_FILE: FILE,
                 PreviewBackendKind.QUEUE_FILE: QUEUE_SOURCE,
             }.get(owner.kind)
-        # PERMANENT: one line per CHANGE of who owns the pane (owner, 2026-12-02: full logging on, always).
-        if chosen != getattr(self, "_last_picture_source", "unset"):
-            self._last_picture_source = chosen
-            try:
-                from .video import telemetry as _telemetry
-
-                _telemetry.event("pane owner", source=chosen or "-", kind=str(owner.kind),
-                                 rendering=bool(rendering), may_paint=bool(owner.may_paint))
-            except Exception:
-                pass
         return chosen
 
     def _commit_result(self, moment, image, generation) -> None:

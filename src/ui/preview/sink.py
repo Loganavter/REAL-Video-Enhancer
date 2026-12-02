@@ -33,6 +33,8 @@ from typing import Callable
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 from PySide6.QtGui import QImage
 
+from ..video import telemetry
+
 #: The four real producers, plus the local poster the sink itself supplies.
 FEED = "feed"
 TAIL = "tail"
@@ -108,9 +110,15 @@ class PreviewSink(QObject):
 
     def active_source(self) -> str | None:
         try:
-            return self._active_source()
+            source = self._active_source()
         except Exception:
-            return None
+            source = None
+        # PERMANENT: one line per CHANGE of who may paint (owner, 2026-12-02: full logging, always on). Emitted HERE
+        # because the sink is the presenter and its telemetry path is the one every producer already reaches.
+        if source != getattr(self, "_last_active_source", "unset"):
+            self._last_active_source = source
+            telemetry.event("pane owner", source=source or "-")
+        return source
 
     def accepts(self, source: str) -> bool:
         """Whether the policy names `source` right now (the ONE gate a frame path asks).
@@ -133,12 +141,7 @@ class PreviewSink(QObject):
             key = (source, self.active_source())
             if key not in self._logged_drops:
                 self._logged_drops.add(key)
-                try:
-                    from ..video import telemetry as _telemetry
-
-                    _telemetry.event("sink drop", source=source, active=key[1] or "-", total=self._dropped[source])
-                except Exception:
-                    pass
+                telemetry.event("sink drop", source=source, active=key[1] or "-", total=self._dropped[source])
             return False
         self._cleared = False           # a real picture supersedes an earlier explicit clear
         (commit or (lambda: self._commit(moment, None, generation)))()
@@ -191,33 +194,18 @@ class PreviewSink(QObject):
         if self._poster_pending or now - self._poster_at < self.POSTER_AFTER_S:
             return
         self._poster_pending = True
-        try:
-            from ..video import telemetry as _telemetry
-
-            _telemetry.event("sink poster", state="request", path=os.path.basename(str(path)))
-        except Exception:
-            pass
+        telemetry.event("sink poster", state="request", path=os.path.basename(str(path)))
         self._runner(_PosterDecode(self._poster_provider, path, self._poster_signals))
 
     def _on_poster(self, frame) -> None:
         """The worker's answer lands on the GUI thread (the signal is queued)."""
         self._poster_pending = False
         if self._cleared:
-            try:
-                from ..video import telemetry as _telemetry
-
-                _telemetry.event("sink poster", state="dropped", why="cleared")
-            except Exception:
-                pass
+            telemetry.event("sink poster", state="dropped", why="cleared")
             return                      # the pane was explicitly emptied while the decode ran
         if not isinstance(frame, QImage) or frame.isNull():
             self._poster_frame = None
-            try:
-                from ..video import telemetry as _telemetry
-
-                _telemetry.event("sink poster", state="empty")
-            except Exception:
-                pass
+            telemetry.event("sink poster", state="empty")
             return
         self._poster_frame = frame
         self._show_poster(self._generation)
@@ -228,9 +216,4 @@ class PreviewSink(QObject):
             return
         self._poster_commit(frame, int(generation))
         self._current_source = POSTER
-        try:
-            from ..video import telemetry as _telemetry
-
-            _telemetry.event("sink poster", state="painted", generation=int(generation))
-        except Exception:
-            pass
+        telemetry.event("sink poster", state="painted", generation=int(generation))
