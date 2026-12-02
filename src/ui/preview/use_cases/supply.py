@@ -8,7 +8,8 @@ May not touch: the pane (no `set_source`, no picture is handed over here - prese
 the register's contents (producers `offer`, this module only asks), the result generation, or any state the tab does not
 already own. No widget is constructed and no signal is connected: the tab keeps its wiring and its state.
 
-Reads from the tab: `page_handles.proc.previewLabel`, `currentRenderOptions.inputFile`, `isPreview`, `_source_decoder`,
+Reads from the tab: `page_handles.proc.previewLabel`, `_compare_source_path()` (the JOB's input while the queue owns
+the pane, the form's field otherwise), `_queue_pane_input` (for a bare owner), `currentRenderOptions.inputFile`, `isPreview`, `_source_decoder`,
 `_source_warm_tried`, `_source_register`, `_source_fill_pending`, `_result_generation`, `_preview_paused`,
 `_compare_fill_stats`, `_compare_from_tick`, and the methods `_compare_playhead()`, `_compare_fps()`,
 `_compare_lead()`, `_on_original_requested()`, `_open_source_decoder()`. It writes exactly what the tab already wrote:
@@ -36,21 +37,46 @@ __all__ = ["COMPARE_FILL_WINDOW_S", "source_fill", "source_tolerance", "supply_c
 COMPARE_FILL_WINDOW_S = 0.08
 
 
+def _pane_source_path(tab) -> str:
+    """The file the compare decodes for THIS pane: the tab's one answer, or its raw state for a bare owner.
+
+    The tab's `_compare_source_path()` is the interface (`ProcessTab`): the selected queue JOB's input while the queue
+    owns the pane, the form's `currentRenderOptions.inputFile` otherwise. A `SimpleNamespace` owner that predates that
+    method is answered from the raw state with the same rule: while the queue owns the pane the form's field is NOT a
+    source (it describes another job), so the queue's remembered input is read instead - and an owner that names none
+    has nothing to decode.
+    """
+    answer = getattr(tab, "_compare_source_path", None)
+    if callable(answer):
+        try:
+            return str(answer() or "")
+        except Exception:
+            return ""
+    if owner_of(tab).kind is PreviewBackendKind.QUEUE_FILE:
+        return str(getattr(tab, "_queue_pane_input", "") or "")
+    options = getattr(tab, "currentRenderOptions", None)
+    return str(getattr(options, "inputFile", "") or "")
+
+
 def supply_compare_source(tab) -> None:
     """Warm the compare decoder and ask for the lead while the register does not hold what it would ask for.
 
-    `single` keeps the LMB flash (one picture on demand, no standing fill); a queue item IS the source and has no
-    second surface. Those are SUPPLY decisions, not presentation ones - `sync_compare_source` above needs none.
+    `single` keeps the LMB flash (one picture on demand, no standing fill). A queue item is the RESULT of its own job,
+    so its INPUT is the compare's source like a render's input is - the pane's source is whatever `_pane_source_path`
+    names (the JOB's file while the queue owns the pane). An owner that names no file has nothing to decode.
     """
     pane = getattr(getattr(getattr(tab, "page_handles", None), "proc", None), "previewLabel", None)
     view_mode = getattr(pane, "view_mode", None)
     if view_mode is None:
         return
-    if owner_of(tab).kind is PreviewBackendKind.QUEUE_FILE:
-        return
     try:
         mode = view_mode()
     except Exception:
+        return
+    # WHICH FILE: asked before the warm, because warming must not open the form's field over a queue item (that was
+    # exactly the wrong-source bug the queue tab's compare had). One answer, used by the warm and the guard below.
+    source = _pane_source_path(tab)
+    if not source:
         return
     if mode == "single":
         # Warm first: the point of warming is to be ready when the mode CHANGES, and during a render the pane is
@@ -59,9 +85,6 @@ def supply_compare_source(tab) -> None:
         warm_source_decoder(tab)
         return
     warm_source_decoder(tab)
-    options = getattr(tab, "currentRenderOptions", None)
-    if not (getattr(options, "inputFile", "") or ""):
-        return
     # The SAME clock presentation uses: the pane's own moment. `_result_playhead` prefers the transport while a tail
     # or a file decoder exists, and after a render hands over the finished file it reads 0.0 while the pane already
     # paints its first frame - so this guard returned before asking, and the source half never arrived (found live
@@ -268,8 +291,7 @@ def warm_source_decoder(tab) -> None:
     """
     if getattr(tab, "_source_decoder", None) is not None or getattr(tab, "_source_warm_tried", False):
         return
-    options = getattr(tab, "currentRenderOptions", None)
-    if not (getattr(options, "inputFile", "") or ""):
+    if not _pane_source_path(tab):
         return
     tab._source_warm_tried = True
     if getattr(tab, "isPreview", False):

@@ -115,6 +115,35 @@ def pytest_configure(config):
             file=sys.stderr, flush=True)
 
 
+def pytest_collection_finish(session):
+    """Re-bind `src.constants` to the APP's module once every test module is imported.
+
+    Both the app (`src/constants.py`) and the backend (`backend/src/constants.py`) are namespace submodules named
+    `src.constants`, and the path setup above resolves the backend's first. The app's modules each work around that
+    by dropping the cache entry and importing under the app root - but a module that drops it LAST leaves no entry,
+    and the next lazy import (`src.ui.render_command` -> `..constants`) then binds the BACKEND's module, which has no
+    `BACKEND_PATH`. Which module is last depends on the file list, so a run that adds one test file can move the leak
+    into a shard that previously healed itself (measured 2026-12-02: shard 0 of `run_suite_shards.sh 4` failed
+    `test_display_wiring::test_the_process_tab_points_the_command_at_its_own_block` with `ImportError: cannot import
+    name 'BACKEND_PATH' from 'src.constants'`).
+    """
+    import importlib
+
+    app_constants = os.path.join(_ROOT, "src", "constants.py")
+    current = sys.modules.get("src.constants")
+    if current is not None and os.path.abspath(getattr(current, "__file__", "") or "") == app_constants:
+        return
+    stored = list(sys.path)
+    try:
+        sys.path.insert(0, _ROOT)
+        sys.modules.pop("src.constants", None)
+        importlib.import_module("src.constants")
+    except Exception:
+        pass
+    finally:
+        sys.path[:] = stored
+
+
 @pytest.fixture(scope="session")
 def qapp():
     """One ``QApplication`` for the session, built on demand.
