@@ -85,8 +85,22 @@ def on_job_finished(tab) -> None:
         readable = False
     if readable:
         # The render's own position, NOT 0: a person who rendered to the end expects the finished file where the
-        # render stopped (owner, 2026-11-25). Today's request is the hold, not the position.
+        # render stopped (owner, 2026-11-25). Today's request is the hold, not the position. Measured live
+        # (2026-12-02): the hold leaves `_preview_playhead` at 0 for a paused export, so a hand-over that read the
+        # playhead alone opened a 60 s render at frame 0; the produced counters are the render's own answer.
         tab._preview_paused = True
+        # The position is the render's PRODUCED edge when the counters name one (the hold leaves the playhead at 0
+        # for a paused export), and the playhead when a double has no counters to offer.
+        position = None
+        try:
+            fraction = float(tab._live_produced_fraction())
+            duration = float(tab._clip_duration())
+            if fraction > 0.0 and duration > 0.0:
+                position = fraction * duration
+        except Exception:
+            position = None
+        tab._preview_playhead = (position if position is not None
+                                 else float(getattr(tab, "_preview_playhead", 0.0) or 0.0))
         tab._start_preview_playback(output)
         tab._sync_preview_transport()
         _log(f"preview: the finished file is the pane's source ({output}); held where the render stopped, "

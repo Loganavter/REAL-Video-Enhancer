@@ -402,6 +402,36 @@ def test_on_job_finished_hands_a_finished_export_to_the_pane(tmp_path):
     assert tab._preview_paused is True, "the finished file is held at the render's position"
 
 
+def test_on_job_finished_opens_an_export_where_the_render_stopped(tmp_path):
+    """The export hand-over's POSITION is the render's own produced edge, not the hold's 0 (owner, 2026-11-25).
+
+    Measured live (2026-12-02): the start's hold leaves `_preview_playhead` at 0, so a 60 s export opened its
+    finished file at frame 0 - the "held where the render stopped" line was true only when the feed happened to
+    have moved the playhead. The produced counters are the render's answer, and they survive the hold.
+    """
+    output = tmp_path / "finished.mkv"
+    output.write_bytes(b"not empty")
+    calls = []
+    tab = _owner(
+        currentRenderOptions=SimpleNamespace(isPreview=False, outputPath=str(output)),
+        return_codes=[0],
+        userKilled=False,
+        _preview_paused=True,
+        _restoreQueueAfterPreview=lambda: calls.append("restore"),
+        _start_preview_playback=lambda path: calls.append(("play", path)),
+        _sync_preview_transport=lambda: calls.append("sync"),
+        _live_produced_fraction=lambda: 0.75,
+        _clip_duration=lambda owner=None: 8.0,
+    )
+
+    job.on_job_finished(tab)
+
+    assert calls == ["restore", ("play", str(output)), "sync"]
+    assert abs(float(tab._preview_playhead) - 6.0) < 1e-9, (
+        f"the export opened at {tab._preview_playhead!r}s instead of where the render stopped (6.0s)")
+    assert tab._preview_paused is True
+
+
 def test_on_job_finished_starts_a_preview_job_from_its_own_file():
     calls = []
     tab = _owner(

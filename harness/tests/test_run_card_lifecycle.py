@@ -398,6 +398,8 @@ def _still_tab(pane=None, channel=None) -> ProcessTab:
     tab._display_loan_fraction = None
     tab._display_loan_at = 0.0
     tab._display_loan_retried = False
+    tab._display_loan_paid = False
+    tab._display_loan_asks = 0
     tab._press = None
     tab._seek_pressed_at = None
     tab.currentFrame = 0
@@ -457,7 +459,10 @@ def test_the_start_loan_is_asked_again_and_the_returned_frame_paints_the_pane():
     tab._on_display_frame()
     assert pane.moments == [], f"a streaming frame was painted as the still: {pane.moments}"
 
-    # The renderer has attached late: the loan is older than its retry window, so the tick asks again.
+    # The renderer has attached late and is now PRODUCING (its first frame is on the status block): the loan is
+    # older than its retry window, so the tick asks again. Before that first frame the block is still the writer's
+    # baseline and the renewal deliberately waits (the supersede row below pins that half).
+    tab.currentFrame = 3
     tab._display_loan_at = time.monotonic() - (ProcessTab.START_LOAN_RETRY_S + 1.0)
     tab._tick_display()
     assert len(channel.seeks) == 2, f"the unanswered loan was not asked again: {channel.seeks}"
@@ -533,6 +538,54 @@ def test_an_answered_start_loan_is_not_asked_again():
     tab._tick_display()
     tab._tick_display()
     assert len(channel.seeks) == 1, f"an answered loan was asked again: {channel.seeks}"
+
+
+def test_the_renewal_waits_for_the_first_frame_and_never_supersedes_its_own_ask():
+    """The renewal is a bounded repair, not a poll: it waits for the renderer, asks once, and stops on payment.
+
+    Measured live (2026-12-02, a 96-frame 1080p export): the once-a-second renewal wrote ELEVEN generations during
+    one 11 s render, every one of them before the backend's first frame - so each write was the seek block's
+    attach-time baseline, and every answer to a previous write was refused as older than the newest ask
+    (`_picture_answers_seek` is `>=` the current generation). The pane followed the render instead of holding
+    frame 0.
+
+    Breaks it: a renewal keyed on a clock alone (the eleven-write render), one that asks while `currentFrame` is 0
+    (a write nobody will ever act on), and one that keeps asking after the answer painted (a standing decode per
+    window). The cap is asserted too: a lost write gets a second chance, not a poll.
+    """
+    pane = _Pane()
+    channel = _Channel()
+    tab = _still_tab(pane=pane, channel=channel)
+
+    tab._hold_pane_at_the_start(display_fed=True)
+    assert channel.seeks == [0.0], f"the still at 0 s was not asked for: {channel.seeks}"
+    asked = len(channel.seeks)
+
+    # The renderer has produced nothing yet: the seek block is not attached, so this write would be its baseline.
+    tab._display_loan_at = time.monotonic() - (ProcessTab.START_LOAN_RETRY_S + 1.0)
+    tab._tick_display()
+    assert len(channel.seeks) == asked, (
+        f"the renewal wrote before the renderer's first frame (it would be the baseline): {channel.seeks}")
+
+    # The first frame is on the status block: ONE post-attach ask goes out.
+    tab.currentFrame = 1
+    tab._tick_display()
+    assert len(channel.seeks) == asked + 1, "the first post-attach ask was not written"
+    answered = tab._seek_generation
+
+    # A second tick inside the window must not supersede it: an answer older than the newest ask is refused.
+    tab._tick_display()
+    assert len(channel.seeks) == asked + 1, f"the renewal superseded its own ask: {channel.seeks}"
+
+    channel.publish(0.0, answers=answered)
+    tab._on_display_frame()
+    assert pane.moments == [pytest.approx(0.0)], f"the loan's answer did not reach the pane: {pane.moments}"
+    assert tab._display_loan_paid is True
+
+    tab._display_loan_at = time.monotonic() - (ProcessTab.START_LOAN_RETRY_S + 1.0)
+    tab._tick_display()
+    assert len(channel.seeks) == asked + 1, f"a paid loan was asked again: {channel.seeks}"
+    assert tab._display_loan_asks <= 3, "the ask cap was not honoured"
 
 
 # --- 3. the compare: a paused pane asks its own moment again in a NEW generation ---------------------
