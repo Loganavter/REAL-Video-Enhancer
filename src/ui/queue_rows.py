@@ -106,6 +106,12 @@ QUEUE_FOLDER_ICON = ":/icons/icons/folder.svg"
 QUEUE_MENU_ICON = ":/icons/icons/more-horizontal.svg"
 
 #: Region ids: one row is one Button, so every painted part is a region of it.
+#:
+#: `QUEUE_REGION_PLATE` is the row's ONE background: its rect is the whole row, it paints first (`z_index` below every
+#: content region) and it is the only region that carries the selection override or the hover colour. A BUTTON-level
+#: `set_override_bg_color` is inherited by every region (`DrawContext.effective_override_bg`), which is what painted one
+#: capsule per column - the owner's "а нахер оно всё выделяется когда контекстное меню открыто?".
+QUEUE_REGION_PLATE = "plate"
 QUEUE_REGION_THUMB = "thumb"
 QUEUE_REGION_TITLE = "main"
 QUEUE_REGION_PROPS = "props"
@@ -114,6 +120,12 @@ QUEUE_REGION_PATH = "path"
 QUEUE_REGION_STATUS = "status"
 QUEUE_REGION_BADGE = "badge"
 QUEUE_REGION_MENU = "menu"
+
+#: The row's one hover group: every region belongs to it, so the pointer anywhere in the row mirrors HOVERED onto the
+#: whole set - the plate lights the cell once, and moving from the title to the status is not a reach/clear pair (the
+#: toolkit skips that repaint when the pointer stays in one group). The owner (2026-12-02): *"Лучше чтобы вся ячейка уж
+#: тогда имела общий ховер."*
+QUEUE_ROW_GROUP = "row"
 
 #: The three column captions (catalogue keys, resolved by the page).
 QUEUE_CAPTION_EXPORTS = "Exports"
@@ -702,9 +714,9 @@ class QueueRowColors:
     selected: QColor | None = None
     thumb_bg: QColor | None = None
     badge_bg: QColor | None = None
-    #: The plate ONLY the two pressable sub-controls light up under the pointer - the "..." and the folder glyph
-    #: (owner, 2026-12-02: "оставить непрозрачным только три точки и кнопку папки"). The rest of the row paints nothing
-    #: on hover: the row is the card's surface, not a button that washes a plate over itself.
+    #: The plate the WHOLE row lights up under the pointer (`button.toggle.background.hover` is the toolkit's own hover
+    #: fill). It lives on `QUEUE_REGION_PLATE` only: the "..." and the folder glyph are presses inside the cell, not
+    #: cells of their own (owner, 2026-12-02: "Лучше чтобы вся ячейка уж тогда имела общий ховер").
     hover: QColor | None = None
 
 
@@ -740,8 +752,8 @@ def queue_row_colors() -> "QueueRowColors":
         selected=token("list_item.background.focused") or token("button.toggle.background.checked"),
         thumb_bg=token("dialog.background"),
         badge_bg=token("list_item.background.focused") or token("dialog.background"),
-        # The plate the "..." and the folder glyph light up under the pointer (`button.toggle.background.hover` is
-        # the toolkit's own hover fill) - the only two parts of a row that paint anything on hover.
+        # The plate the whole row lights up under the pointer (`button.toggle.background.hover` is the toolkit's own
+        # hover fill) - the only region that paints a background on hover.
         hover=token("button.toggle.background.hover"),
     )
 
@@ -792,6 +804,11 @@ def _row(region_id: str, metrics: QueueRowMetrics) -> Callable[[QRectF], QRectF]
         return queue_row_columns(int(rect.width()), int(rect.height()), metrics).rect(region_id)
 
     return rect_fn
+
+
+def _full_row(rect: QRectF) -> QRectF:
+    """The plate's rect: the row's WHOLE box, not a column - one background for the cell."""
+    return QRectF(rect)
 
 
 def _title_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
@@ -854,12 +871,13 @@ class QueueRowButton(Button):
     `queue_row_columns()`; this class only states what each region paints, and re-states it when the text, the palette
     or the width moved.
 
-    The row wears RVE's `bare` variant, not the toolkit's `ghost` (owner, 2026-12-02, on the queue screenshot: "вот тут
-    ... оставить непрозрачным только три точки и кнопку папки"). A ghost hover washes a plate over the whole control;
-    a row IS the table's surface, so the plate covered the title, the properties and the status for as long as the
-    pointer was over it. Two sub-controls keep a plate because they are pressable on their own and do nothing else:
-    the "..." (the queue menu) and the folder glyph (reveal the file). Everything else paints exactly one thing on
-    selection - the row's plate, an exact override, never a tint.
+    The row wears RVE's `bare` variant, not the toolkit's `ghost`: a ghost hover washes a plate over the whole control,
+    content included, and the row states its own feedback instead. `QUEUE_REGION_PLATE` is the full-row plate BEHIND
+    the content, and it is the only region that carries the selection override and the hover colour. Both hosts draw
+    one capsule per cell instead of one per column (owner: "а нахер оно всё выделяется когда контекстное меню
+    открыто?"), and every region shares one `group`, so a pointer anywhere in the row lights that one plate ("вся
+    ячейка ... общий ховер"). The "..." and the folder glyph keep their presses (menu / reveal the file) but no plate of
+    their own.
     """
 
     def __init__(self, parent: QWidget, *, index: int, metrics: QueueRowMetrics, text: QueueRowText,
@@ -867,6 +885,14 @@ class QueueRowButton(Button):
         # The regions are built from the ARGUMENTS (not from `self`): the base constructor already asks the rect
         # functions for a rect, so nothing here may depend on state that only exists after it returns.
         regions = [
+            # THE plate: the row's whole box, painted before every content region (`z_index=-1`) and the only region
+            # that carries the selection override or the hover colour. It is also what a press in a GAP between regions
+            # hits, so a click anywhere in the cell selects the row.
+            ButtonRegion(id=QUEUE_REGION_PLATE, rect_fn=_full_row,
+                         override_bg_color=colors.selected if text.selected else None,
+                         hover_color=None if text.selected else colors.hover,
+                         corner_radii=(QUEUE_ROW_RADIUS_PX,) * 4, group=QUEUE_ROW_GROUP, z_index=-1,
+                         clip_content=True),
             ButtonRegion(id=QUEUE_REGION_THUMB, rect_fn=_row(QUEUE_REGION_THUMB, metrics),
                          # A PIXMAP, not a 16 px icon in the middle of a 64x36 box: the region is a thumbnail of that
                          # size (owner, 2026-12-02 - the mockup's "64 px rounded crop"), so the plate it paints must
@@ -875,28 +901,36 @@ class QueueRowButton(Button):
                          pixmap=_thumb_pixmap(metrics, colors),
                          image_fill="cover",
                          override_bg_color=colors.thumb_bg, corner_radii=(QUEUE_THUMB_RADIUS_PX,) * 4,
-                         clip_content=True),
+                         group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_TITLE, rect_fn=_row(QUEUE_REGION_TITLE, metrics),
-                         rows=_title_rows(text, metrics, colors) + _meta_rows(text, metrics, colors)),
+                         rows=_title_rows(text, metrics, colors) + _meta_rows(text, metrics, colors),
+                         group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_PROPS, rect_fn=_row(QUEUE_REGION_PROPS, metrics),
-                         rows=_props_rows(text, metrics, colors)),
+                         rows=_props_rows(text, metrics, colors),
+                         group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_PATH_ICON, rect_fn=_row(QUEUE_REGION_PATH_ICON, metrics),
                          icon=QIcon(QUEUE_FOLDER_ICON), icon_size_px=QUEUE_PATH_ICON_PX,
-                         # A pressable sub-control (reveal the file): the only two parts of the row that keep a
-                         # hover plate (owner, 2026-12-02). `hover_color` is per REGION, so the plate is the glyph's
-                         # own box, not the row.
-                         hover_color=colors.hover, corner_radii=(QUEUE_ICON_PLATE_RADIUS_PX,) * 4),
+                         # A pressable sub-control (reveal the file), NOT its own hover plate: the pointer lights the
+                         # row's one plate (owner, 2026-12-02). The radii stay, so its press ripple keeps the glyph's
+                         # small rounded shape.
+                         corner_radii=(QUEUE_ICON_PLATE_RADIUS_PX,) * 4,
+                         group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_PATH, rect_fn=_row(QUEUE_REGION_PATH, metrics),
-                         rows=_path_rows(text, metrics, colors)),
+                         rows=_path_rows(text, metrics, colors),
+                         group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_STATUS, rect_fn=_row(QUEUE_REGION_STATUS, metrics),
-                         rows=_status_rows(text, metrics, colors)),
+                         rows=_status_rows(text, metrics, colors),
+                         group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_BADGE, rect_fn=_row(QUEUE_REGION_BADGE, metrics),
                          rows=_badge_rows(text, metrics, colors),
                          override_bg_color=colors.badge_bg if text.percent else None,
-                         corner_radii=(QUEUE_BADGE_RADIUS_PX,) * 4, clip_content=True),
+                         corner_radii=(QUEUE_BADGE_RADIUS_PX,) * 4,
+                         group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_MENU, rect_fn=_row(QUEUE_REGION_MENU, metrics),
                          icon=QIcon(QUEUE_MENU_ICON), icon_size_px=QUEUE_MENU_ICON_PX,
-                         hover_color=colors.hover, corner_radii=(QUEUE_ICON_PLATE_RADIUS_PX,) * 4),
+                         # The queue menu's press, with no plate of its own: the row's common hover covers it.
+                         corner_radii=(QUEUE_ICON_PLATE_RADIUS_PX,) * 4,
+                         group=QUEUE_ROW_GROUP, clip_content=True),
         ]
         super().__init__(parent=parent, variant=BARE_VARIANT, size=(0, metrics.height), content_padding=0.0,
                          content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
@@ -944,6 +978,20 @@ class QueueRowButton(Button):
         """The text this row currently paints ("Untitled" and the state line included, unelided)."""
         return self._text
 
+    def _plate_override(self, selected: bool) -> QColor | None:
+        """The plate's base fill: the exact selection colour, or nothing at all."""
+        return self._colors.selected if selected else None
+
+    def _plate_hover(self, selected: bool) -> QColor | None:
+        """The plate's common hover fill - OFF while the row is selected.
+
+        Selection is already the cell's whole marker, and the plate has to stay PIXEL-EXACT when selected: the previous
+        change fixed a derived tint (18 % of the selection plus a 30 % hover wash, measured live 2026-12-02), so a
+        hover overlay on top of a selected plate would bring the same complaint back. An unselected row lights the one
+        plate under the pointer.
+        """
+        return None if selected else self._colors.hover
+
     def set_row_text(self, text: QueueRowText) -> None:
         """Restate the row from a new `QueueRowText` - only the parts that moved are rebuilt."""
         previous = self._text
@@ -962,7 +1010,10 @@ class QueueRowButton(Button):
             self.update_region(QUEUE_REGION_BADGE, rows=self._rows_for(QUEUE_REGION_BADGE),
                                override_bg_color=self._colors.badge_bg if text.percent else None)
         if previous.selected != text.selected:
-            self.set_override_bg_color(self._colors.selected if text.selected else None)
+            # ONE region changes: the plate. A button-level override would be inherited by every region of the row.
+            self.update_region(QUEUE_REGION_PLATE,
+                               override_bg_color=self._plate_override(text.selected),
+                               hover_color=self._plate_hover(text.selected))
         if previous.tooltip != text.tooltip:
             self.setToolTip(text.tooltip)
         self._restate()
@@ -977,11 +1028,11 @@ class QueueRowButton(Button):
         self.update_region(QUEUE_REGION_BADGE, rows=self._rows_for(QUEUE_REGION_BADGE),
                            override_bg_color=colors.badge_bg if self._text.percent else None)
         self.update_region(QUEUE_REGION_THUMB, override_bg_color=colors.thumb_bg)
-        # The two pressable sub-controls own the only hover plates the row has; a theme switch restates them with the
-        # other QColors (`ButtonRow.color` and `hover_color` are taken once, not read from tokens at paint time).
-        for region_id in (QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON):
-            self.update_region(region_id, hover_color=colors.hover)
-        self.set_override_bg_color(colors.selected if self._text.selected else None)
+        # The row's ONE plate owns both the selection fill and the common hover; the "..." and the folder glyph own no
+        # colour of their own (`ButtonRow.color` and `hover_color` are taken once, not read from tokens at paint time).
+        selected = bool(self._text.selected)
+        self.update_region(QUEUE_REGION_PLATE, override_bg_color=self._plate_override(selected),
+                           hover_color=self._plate_hover(selected))
 
     def set_metrics(self, metrics: QueueRowMetrics) -> None:
         """A scale change: the row's height moves, and every column with it."""
@@ -1010,7 +1061,9 @@ class QueueRowButton(Button):
 
         The "..." asks the queue for its menu and the folder glyph reveals the file's folder (owner, 2026-12-02: "кнопку
         папки (её надо будет настроить чтобы по клику отправляло в папку с видео)"). Both are presses on the ROW, which is
-        one control: the sub-control's job is decided here, by its region, not by a second widget.
+        one control: the sub-control's job is decided here, by its region, not by a second widget. `QUEUE_REGION_PLATE`
+        is the row's own background, so a press in a GAP between the columns lands on it and selects the row too -
+        which is what makes a click anywhere in the cell one gesture.
         """
         if self._source is None:
             return
@@ -1019,6 +1072,7 @@ class QueueRowButton(Button):
         elif region_id == QUEUE_REGION_PATH_ICON:
             self._source.open_folder(self._index)
         else:
+            # The plate and every content region: the row is one selectable cell.
             self._source.select(self._index)
 
 class QueueRowsView(SurfaceScrollArea):
@@ -1873,7 +1927,26 @@ class RenderQueueTable(QWidget):
         self.setSelectedRows(range(len(self._items)))
 
     def clearSelection(self) -> None:  # noqa: N802 - QListWidget spelling
+        """Clear the selection where it LIVES: the MODEL's list when this table mirrors one.
+
+        A card's rows paint what `QueueRowSource.selected()` answers, so emptying the card's own `_selected` would leave
+        the selection plate on screen. The model's list is the owner, and this is its own call - the same one the tab's
+        Escape key makes - not a second selection mechanism.
+        """
         self._anchor = None
+        model_list = getattr(self, "_model_list", None)
+        if model_list is not None and model_list is not self:
+            clearer = getattr(model_list, "clearSelection", None)
+            if callable(clearer):
+                try:
+                    clearer()
+                except Exception:  # pragma: no cover - a list double without the call
+                    pass
+            self._selected = set()
+            self._body.restate()
+            self.selectionChanged.emit()
+            self.selection_changed.emit(self._current)
+            return
         self.setSelectedRows(())
 
     def isSelected(self, row: int) -> bool:  # noqa: N802 - QListWidget spelling
@@ -1969,6 +2042,12 @@ class RenderQueueTable(QWidget):
             self._press_modifiers = event.modifiers()
             self._suppress_click = False
             if event.button() == Qt.MouseButton.LeftButton:
+                pos = self._content_pos(event)
+                if self._index_at(pos) is None and pos.y() >= self.rows_height():
+                    # A press on the empty area BELOW the rows is the list's "click nothing": the selection is cleared
+                    # in the model, so no plate is left behind (owner, 2026-12-02: *"это голубое выделение не пропадает
+                    # никогда"*). `clearSelection()` is the model's own call - see its docstring.
+                    self.clearSelection()
                 if self._selection_mode != "single":
                     self._band_base = set(self._selected)
                     self._band_additive = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
