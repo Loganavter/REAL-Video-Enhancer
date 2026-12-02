@@ -3978,6 +3978,14 @@ class ProcessTab:
         # pane was paused (measured 2026-11-26: `compare: asked for the source at 0.125s ... mode split` with no
         # "source frame" line after it, and no divider, because the divider is drawn only when the source exists).
         self._compare_watch = float(seconds)
+        # WHEN the ask went out, and WHICH generation it belongs to. The watch is the ask's instrument: an arrival
+        # BEHIND the asked moment is a walk frame (the compare's lead, published on the way to the target) and must not
+        # close it, so the deadline needs a start (`transport.COMPARE_WATCH_DEADLINE_S`). The generation travels with
+        # the ask because an arrival after a seek's `_next_result_generation` answers the PREVIOUS ask: stamping it with
+        # the tab's current generation made a picture of the previous moment answerable in the new one, and the paused
+        # pane then held the result alone (`pair hold half=result why=no-source`, owner 2026-12-02).
+        self._compare_watch_at = time.monotonic()
+        self._compare_ask_generation = int(getattr(self, "_result_generation", 0))
         # The compare's own instrument: what was asked, and (in `_on_original_frame`) what came back. The owner's
         # report was "a couple of frames after the right one" and neither number existed anywhere before this line.
         if not getattr(self, "_compare_from_tick", False):
@@ -4014,6 +4022,13 @@ class ProcessTab:
             # end of the source and disable the decoder for the rest of the session - measured 2026-11-26: `arrivals=57`
             # for two seconds, then `arrivals=0` while the asks kept coming. Half a frame of slack picks the same frame.
             exact = not bool(getattr(self, "_compare_from_tick", False))
+            # `tail_s` is the compare's LEAD, and it is the same for a point ask and a span ask: a rewind to the lead
+            # edge still hands the frame on screen over (`decode._seek_and_publish` publishes every walked frame at or
+            # after `target - tail_s`), which is pinned by `test_the_compare_decoder_is_really_opened_and_then_asked`.
+            # That is also why an ask's FIRST arrival is the moment `target - lead` and not the answer: the walk starts
+            # there on purpose. The instrument tells the two apart (`transport.on_original_frame`: only a frame at or
+            # after the asked moment closes the ask), so the owner's `6.048s for an ask of 6.548s` line was the walk's
+            # start being read as a miss, not a decoder that answered half a second late (owner, 2026-12-02).
             decoder.request_frame(max(0.0, float(seconds)), exact=exact,
                                   seek=False,
                                   span=bool(span),

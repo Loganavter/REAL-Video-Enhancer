@@ -252,8 +252,18 @@ def source_fill(tab, playhead: float) -> None:
         target = playhead
         span = False
     elif paused:
-        # The pane holds the moment it is showing and is not moving: there is nothing to ask for.
-        return
+        # The pane holds the moment it is showing and is not moving - but "holds" has to be the PANE's answer, not the
+        # loose 1.5-frame coverage above. A seek leaves the pane paused with whatever the ask in flight before it had
+        # decoded, and after the seek's `_next_result_generation` that picture belongs to the previous generation; if it
+        # still sat in the register one source frame away from the new moment, `covered` was true and this branch stood
+        # down - the pane's half-frame identity refused it, so nothing ever asked for the picture the pane shows and the
+        # left half stayed EMPTY for the rest of the hold (owner, 2026-12-02: `pair hold half=result why=no-source` at
+        # five moments, `held_newest=6.548 playhead=6.548` while the pair never committed). A paused pane whose own
+        # moment is a gap asks ONCE for it, and the per-target budget (`COMPARE_FILL_MAX_TRIES`) bounds the asking.
+        if strict:
+            return
+        target = playhead
+        span = False
     elif newest is None:
         target = playhead
         span = False
