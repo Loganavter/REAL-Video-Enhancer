@@ -125,8 +125,6 @@ INFO_RAIL_GAP_PX = 8
 INFO_VALUE_GAP_PX = 4
 INFO_SUB_GAP_PX = 2
 INFO_ARROW_COLUMN_PX = 12
-INFO_FOOTER_GAP_PX = 12
-INFO_FOOTER_KV_GAP_PX = 6
 
 #: The narrowest a stage may average before the ribbon reflows to another row, in DESIGN px: the shipped 485 px card
 #: gives five stages 413 px (485 - 2 x 12 inset - 4 x 12 chevron), i.e. 82 px each - so 82 is not a guess, it is what
@@ -174,7 +172,6 @@ INFO_STAGE_ORDER = (("Interpolate", 13), ("Decompress", 14), ("Denoise", 10), ("
 
 #: The ribbon footer's one fact (owner, 2026-12-01): the preset and reuse switches stay on the settings rows, but their
 #: duplicated summary is gone from the footer. The key is a catalogue entry, like the stage names.
-INFO_FOOTER_LABELS = ("Backend",)
 
 #: A model file name is a fact, not a prose line: a long filename would paint a wall of text in a hover tooltip. Cap the
 #: name at this many characters (48) with an ellipsis; the full name is still the one in the combo and the render command.
@@ -1091,24 +1088,6 @@ class GeneralSettingsPage:
         self.infoPipelineRule.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         pipeline_layout.addWidget(self.infoPipelineRule)
 
-        foot_host = QWidget(self.infoPipelineCard)
-        self.infoFooterLayout = QHBoxLayout(foot_host)
-        #: catalogue key -> (its label, its value, the pair's host widget) - the host is what hides with the fact.
-        self.infoFooterValues: dict[str, tuple[Text, Text, QWidget]] = {}
-        for label_key in INFO_FOOTER_LABELS:
-            pair = QWidget(foot_host)
-            pair_layout = QHBoxLayout(pair)
-            pair_layout.setContentsMargins(0, 0, 0, 0)
-            label = Text(parent=pair, color_token="label.text.muted")
-            apply(label, CAPTION_PT)
-            value = Text(parent=pair, elide=True)
-            apply(value, CAPTION_PT, family=INFO_MONO_FAMILY)
-            pair_layout.addWidget(label)
-            pair_layout.addWidget(value)
-            self.infoFooterLayout.addWidget(pair)
-            self.infoFooterValues[label_key] = (label, value, pair)
-        self.infoFooterLayout.addStretch(1)
-        pipeline_layout.addWidget(foot_host)
         self.videoInfoLayout.addWidget(self.infoPipelineCard)
 
         # -- the filled state: the facts card, which describes a clip ---------------------------------
@@ -1121,10 +1100,12 @@ class GeneralSettingsPage:
         filled_layout.setSpacing(scaled_px(INFO_BLOCK_GAP_PX))
 
         # Block 1 + 2 share one card: the headline, a hairline, then two columns x three rows of facts.
-        self.infoFactsCard = SurfacePanel(self.infoFilled, background_token="surface.list",
-                                          radius=scaled_px(INFO_CARD_RADIUS_PX))
-        self.infoFactsCard.setObjectName("videoInfoFactsCard")
-        facts_card_layout = QVBoxLayout(self.infoFactsCard)
+        # The facts are the BOTTOM HALF of the plan card, not a plate of their own: one card states the result, the
+        # stage path and the clip's own facts (owner, 2026-12-02, `design/mockups/panel-2026-12-02/panel.html`).
+        # `infoFilled` IS that half - no second widget stands between it and the rows, so the bare-wrapper ratchet
+        # (`test_no_new_bare_wrapper_widgets`) does not grow for a container that already exists.
+        self.infoFactsCard = self.infoFilled
+        facts_card_layout = filled_layout
         facts_card_layout.setContentsMargins(0, 0, 0, 0)
         facts_card_layout.setSpacing(0)
 
@@ -1209,7 +1190,9 @@ class GeneralSettingsPage:
             facts_card_layout.addWidget(fact_row)
             if index < len(fact_pairs) - 1:
                 add_hairline()
-        filled_layout.addWidget(self.infoFactsCard)
+        # The clip block (result header + facts) is the card's lower half; `_render_video_info` hides it when there is
+        # nothing to describe, and the card then holds the plan alone - the state the owner painted before any clip.
+        pipeline_layout.addWidget(self.infoFilled)
 
         # Block 3: the run card - the counters, the toolkit bar, then the transport itself with fps/status/elapsed.
         #
@@ -1309,7 +1292,7 @@ class GeneralSettingsPage:
         self.infoRunFootLayout.addWidget(self.infoRunReadouts)
         self.infoRunLayout.addWidget(self.infoRunFoot)
 
-        self.videoInfoLayout.addWidget(self.infoFilled)
+        # (`infoFilled` is inside the plan card now - see the block above.)
         if self._run_card_host is None:
             # The standalone page's card sits where the transport stands on the real page: under the facts.
             self.videoInfoLayout.addWidget(self.infoRunCard)
@@ -1588,6 +1571,8 @@ class GeneralSettingsPage:
         self._info_language = i18n.current_language() if language is None else language
         language = self._info_language
         self._render_pipeline(language)
+        # ONE card holds the plan and the clip block; it is on screen when either has something to state.
+        self.infoPipelineCard.setVisible(self._pipeline is not None or self._video_values is not None)
         # Rebuilt on every pass so it is already correct when a clip is dropped and the note comes back.
         self.infoIdleNote.setText(i18n.translate(INFO_IDLE_NOTE, language))
         # The queue card's one sentence follows the same rule (a language switch must not touch its list).
@@ -1647,7 +1632,9 @@ class GeneralSettingsPage:
         model or factor on screen.
         """
         facts = self._pipeline
-        self.infoPipelineCard.setVisible(facts is not None)
+        # The card is visible when it has ANYTHING to say: the plan, or the clip's own facts. The clip block lives
+        # inside it now, so hiding the card with "no plan stated yet" would take a loaded clip's facts off screen -
+        # `_render_video_info` owns the card's visibility, this pass only paints what it has.
         if facts is None:
             return
 
@@ -1672,11 +1659,6 @@ class GeneralSettingsPage:
             for widget in (widgets["name"], widgets["value"]):
                 widget.setColorToken(None if stage.enabled else "label.text.muted")
 
-        for label_key, (label, value_widget, host) in self.infoFooterValues.items():
-            label.setText(i18n.translate(label_key, language))
-            text, visible = self._footer_state(facts, label_key, language)
-            value_widget.setText(text)
-            host.setVisible(visible)
         # A language switch only repaints text: the stage names can change width, so the count is recomputed through
         # the one reflow path - and rebuilt only if the column could hold a different number of stages now.
         self._reflow_ribbon()
@@ -1915,13 +1897,6 @@ class GeneralSettingsPage:
             return model
         return model[:INFO_STAGE_TOOLTIP_MODEL_CHARS - 1] + "\u2026"
 
-    @staticmethod
-    def _footer_state(facts: PipelineFacts, key: str, language: str | None) -> tuple[str, bool]:
-        """`(value, visible)` for the footer's one fact - a backend that was not chosen is not painted at all."""
-        if key == "Backend":
-            return (facts.backend, bool(facts.backend))
-        return ("", False)
-
     def _render_run_status(self, language: str | None = None) -> None:
         """Paint the run card: the counter line, the ONE bar, then fps/status/elapsed.
 
@@ -1958,8 +1933,8 @@ class GeneralSettingsPage:
         # The run card's plate belongs to its HOST when one handed it in (`proc_page.widget_13`, whose radius is the
         # transport plate's own design 10): restating it here would repaint the transport's plate in the info card's
         # radius. Only a card this page built is its to round.
-        for card in (self.infoFactsCard, self.infoPipelineCard):
-            card.set_radius(radius)
+        # ONE card now: the facts block is a plain widget inside the plan card, so only the card has a plate to round.
+        self.infoPipelineCard.set_radius(radius)
         if self._run_card_host is None:
             self.infoRunCard.set_radius(radius)
         self.infoTransitionLayout.setContentsMargins(inset, inset, inset, inset)
@@ -1995,10 +1970,6 @@ class GeneralSettingsPage:
         self._apply_ribbon_rows()
         self._reflow_ribbon()
         self.infoPipelineRule.setFixedHeight(hairline)
-        self.infoFooterLayout.setContentsMargins(inset, cell_inset, inset, cell_inset)
-        self.infoFooterLayout.setSpacing(scaled_px(INFO_FOOTER_GAP_PX))
-        for pair in self.infoFooterValues.values():
-            pair[2].layout().setSpacing(scaled_px(INFO_FOOTER_KV_GAP_PX))
 
     def _apply_scale(self) -> None:
         """Resolve this page's design numbers at the factor in force now.
