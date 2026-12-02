@@ -1,15 +1,25 @@
-"""One queue row = one toolkit `Button` (and the tab's painted row, which stays a painter).
+"""One queue row = one toolkit `Button`, and ONE table widget that shows those rows in both hosts.
 
-`RenderQueue` is the one owner of the rows, their job states and the render lock. This module is the VIEW half, and
-it holds the two views of one model:
+`RenderQueue` is the one owner of the rows, their job states and the render lock. This module is the VIEW half:
 
-* `queue_row_painter` / `queue_tooltip` - the Render Queue TAB's list. `TextListWidget` stays a text list; the painter
-  draws the name, the thin progress bar and the percentage, and the tooltip provider spells a row's state out.
-* `QueueRowsView` - the video-info pane's compact card. The owner (2026-12-02, two screenshots): *"в виджете queue
-  нужно тоже всё переделать на кнопки"* - every row there is a `Button` in a three-column table (Exports /
-  Properties / Status), not a painted list row. It is the SAME model and the SAME painter object: the painter carries
-  the model it paints (`QueueRowPainter.source`), and the card binds to that handle, so the two views cannot end up
-  reading two different queues (and the tab's list keeps its painted rows - that is not this change).
+* `RenderQueueTable` - the app widget. It owns the column-caption band, the scrolling row area and the rows, and it
+  states one API for a host: `bind(source)`, `set_rows(names)`, `refresh()`, `select(index)` / `selection()`,
+  `set_selection_mode(...)`, `set_colors` / `set_metrics` / `set_language`, `count()` / `row_at(index)` /
+  `row_height()`, plus `selection_changed`, `context_menu_requested` and `row_activated`. Its BODY is a fixed
+  `queue_row_columns()` layout, so the same class works at the compact card's ~480 px and at the tab's full width -
+  the narrow case is the defined one and the wide case is what happens when there is room left over.
+* `QueueRowsView` - the table's body: the scroll area and the `QueueRowButton`s inside it.
+* `QueueHeaderStrip` - the captions band, on the rows' own columns (and the page's "all" pin at its right edge).
+* `queue_row_painter` / `queue_tooltip` - kept for the model's own handle: the glue builds ONE painter, the painter
+  carries the queue it paints (`QueueRowPainter.source`), and the table binds to that handle. That is how both hosts
+  are guaranteed to read the same queue instead of two copies of its names.
+
+Why one widget (owner, 2026-12-02, screenshot of the Render Queue tab): *"ты на вкладке render queue оставил прошлый
+дизайн ... Это что за выполнение двойной работы? Нужно исправлять и выделять это в отдельный виджет в аппе с апи
+каким-никаким"*. The tab used to paint `TextListWidget` rows through a painter while the card drew Buttons - two
+renderers of one model. There is one renderer now, and `RenderQueueTable` keeps the old list's call surface
+(`count`, `selectedRows`, `setItems`, `addItem`, `clear`, `currentRow`, `currentRowChanged`, `update`, the context
+menu signal) so the model, the capture channel and the probes did not have to move with it.
 
 The card's own geometry is the point of the exercise, because the pane is ~480 px at 1.0 and narrower after a splitter
 drag. So the NARROW case is defined first and the wide case is what happens when there is room left over:
@@ -31,9 +41,10 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from PySide6.QtCore import QRect, QRectF, Qt, QThread, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
+from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
 from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea, Text
 
 from ..render_jobs import percentage, short_duration, state_text
@@ -507,12 +518,21 @@ class QueueRowSource:
         return getattr(self.queue, "qlistwidget", None)
 
     def select(self, row: int) -> None:
-        """Select `row` in the MODEL's own list, which is what every context-menu action reads."""
+        """Select `row` in the MODEL's own list, which is what every context-menu action reads.
+
+        The list is a `RenderQueueTable`, whose `select()` takes the modifiers of the press that caused it (Ctrl
+        toggles, Shift extends). A bare `QListWidget`-shaped double only has `setCurrentRow`, which is the same thing
+        for a single click - so the fallback stays.
+        """
         widget = self.list_widget()
         if widget is None:
             return
+        selector = getattr(widget, "select", None)
         try:
-            widget.setCurrentRow(int(row))
+            if callable(selector):
+                selector(int(row))
+            else:
+                widget.setCurrentRow(int(row))
         except Exception:  # pragma: no cover - a list double without selection
             pass
 
@@ -884,9 +904,9 @@ class QueueRowButton(Button):
             self._source.select(self._index)
 
 class QueueRowsView(SurfaceScrollArea):
-    """The compact card's body: every queued job as a `QueueRowButton`, scrolling inside a fixed-height box.
+    """The table's BODY: every queued job as a `QueueRowButton`, scrolling inside the table's row box.
 
-    Three things are worth stating because they are what the card must not lose:
+    Three things are worth stating because they are what the table must not lose:
 
     * **the model is the owner.** Rows are built from `QueueRowSource.jobs()` and refreshed from it; nothing is parsed
       back out of a painted line, and no row stores a status of its own.
@@ -898,13 +918,19 @@ class QueueRowsView(SurfaceScrollArea):
 
     refresh_requested = Signal()
 
-    def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None):
-        super().__init__(parent, surface_token="dialog.background", reserve_scrollbar_space=True,
+    def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None,
+                 surface_token: str = "dialog.background", reserve_scrollbar: bool = True):
+        super().__init__(parent, surface_token=surface_token, reserve_scrollbar_space=reserve_scrollbar,
                          scrollbar_width=QUEUE_SCROLLBAR_W_PX, widget_resizable=True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        #: The table's answer to "which rows are selected": a table that OWNS the model's list answers from its own
+        #: selection, the mirrored one reads the model. Set by `RenderQueueTable`; a body built alone reads its source.
+        self.selection_provider: Callable[[], set[int]] | None = None
+        #: Called whenever the row widgets were rebuilt - the table hooks its own event filters there.
+        self.row_hook: Callable[[], None] | None = None
         self._metrics = metrics or QueueRowMetrics.resolve()
         self._colors = QueueRowColors()
         self._source: QueueRowSource | None = None
@@ -970,6 +996,10 @@ class QueueRowsView(SurfaceScrollArea):
                     pass
         self.set_names([str(getattr(job, "inputFile", "") or "") for job in (source.jobs() if source else [])])
 
+    def detach(self) -> None:
+        """Drop the model handle but KEEP the rows: the names belong to the model's own writes, not to the painter."""
+        self._source = None
+
     def set_colors(self, colors: QueueRowColors) -> None:
         self._colors = colors
         for row in self._rows:
@@ -1023,8 +1053,16 @@ class QueueRowsView(SurfaceScrollArea):
     def count(self) -> int:
         return len(self._rows)
 
+    def rows(self) -> list["QueueRowButton"]:
+        """The live row widgets, in model order (the table's own rows are the same objects)."""
+        return list(self._rows)
+
     def row_widget(self, index: int) -> QueueRowButton | None:
         return self._rows[index] if 0 <= index < len(self._rows) else None
+
+    def row_at(self, index: int) -> QueueRowButton | None:
+        """`row_widget` under the table API's name: the row at `index`, index-addressed, never a y coordinate."""
+        return self.row_widget(index)
 
     def row_height(self) -> int:
         return int(self._metrics.height)
@@ -1032,16 +1070,39 @@ class QueueRowsView(SurfaceScrollArea):
     def content_height(self) -> int:
         return len(self._rows) * self.row_height()
 
+    def rows_height(self) -> int:
+        """The row BOX height: how much of the body the rows ask for (the host may fix it lower to scroll)."""
+        return self.content_height()
+
     def visible_rows(self) -> int:
-        """How many whole rows the card's box holds - FOUR unless the card is laid out smaller."""
+        """How many whole rows the box holds - FOUR unless the card is laid out smaller."""
         height = self.viewport().height()
         return max(0, height // self.row_height()) if height > 0 else 0
 
     def scroll_maximum(self) -> int:
         return int(self.verticalScrollBar().maximum())
 
+    def scroll_to(self, index: int) -> None:
+        """Bring `index` into the viewport (a selection from the menu or the model must be visible)."""
+        row = self.row_widget(int(index))
+        if row is not None:
+            try:
+                self.ensureWidgetVisible(row, 0, 0)
+            except Exception:  # pragma: no cover - a scroll area before its first layout
+                pass
+
     def selected_rows(self) -> set[int]:
+        provider = getattr(self, "selection_provider", None)
+        if provider is not None:
+            try:
+                return {int(row) for row in provider()}
+            except Exception:  # pragma: no cover - a provider double
+                return set()
         return self._source.selected() if self._source is not None else set()
+
+    def restate(self) -> None:
+        """Re-state the rows' text and plates from the current model state, WITHOUT rebuilding them."""
+        self._apply()
 
     # -- internals ---------------------------------------------------------------------------------
 
@@ -1060,6 +1121,8 @@ class QueueRowsView(SurfaceScrollArea):
             self._layout.insertWidget(index, row)
             self._rows.append(row)
         self._body.setMinimumHeight(self.content_height())
+        if self.row_hook is not None:
+            self.row_hook()
         self._apply()
 
     def _apply(self, force: bool = False) -> None:
@@ -1220,3 +1283,665 @@ class QueueHeaderStrip(QWidget):
         from . import i18n
 
         return i18n.translate(key, self._language)
+
+
+# =====================================================================================================================
+# the app widget: ONE queue table, for the Render Queue tab and the video-info pane's compact card
+# =====================================================================================================================
+
+
+class RenderQueueTable(QWidget):
+    """The queue as ONE widget: a column band, a scrolling row area and one `QueueRowButton` per job.
+
+    The owner (2026-12-02): the Render Queue tab still painted `TextListWidget` rows while the video-info card drew
+    Buttons - *"Это что за выполнение двойной работы? Нужно исправлять и выделять это в отдельный виджет в аппе с апи
+    каким-никаким"*. This is that widget, and both hosts build it: the tab passes a size policy and nothing else, the
+    card fixes it to four visible rows. There is one row layout (`queue_row_columns()`), so the 480 px card and the
+    full-width tab are the same table at two widths, not two renderers.
+
+    The API a host uses (and nothing else):
+
+    ``bind(source)``                 the `QueueRowSource` the glue already carries;
+    ``set_rows(names)``              mirror the model's names; an unchanged list is a no-op;
+    ``refresh()``                    restate progress/status in place, never rebuild the rows;
+    ``select(i)`` / ``selection()``  move the selection (the model's own list reads it back);
+    ``set_selection_mode(mode)``     ``"single"`` (the card) or ``"extended"`` (the tab);
+    ``set_colors`` / ``set_metrics`` / ``set_language``;
+    ``count()`` / ``row_at(i)`` / ``row_height()``.
+
+    Signals: ``selection_changed(int)``, ``context_menu_requested(QPoint)``, ``row_activated(int)``.
+
+    It also KEEPS the `TextListWidget` call surface the app grew around the old tab list - `count`, `selectedRows`,
+    `setSelectedRows`, `setItems`, `addItem`, `insertItem`, `clear`, `currentRow`, `setCurrentRow`, `itemText`,
+    `currentRowChanged`, `customContextMenuRequested`, `update`, `set_row_painter` - because the model writes its rows
+    straight into this widget (`RenderQueue.qlistwidget`) and the capture channel reads them back by that name. Keeping
+    the surface is what makes the model, `move:`, `select:renderQueueListWidget@…` and the probes work unchanged; a
+    second adapter widget would have been a third renderer of one model.
+    """
+
+    #: The one selection announcement a host listens to. `int` is the current row (-1 when nothing is current).
+    selection_changed = Signal(int)
+    #: A context menu was asked for at this table-local point (a right press on a row, or the row's "..." region).
+    context_menu_requested = Signal(QPoint)
+    #: A row was activated by a double click.
+    row_activated = Signal(int)
+    #: The old list's spelling, kept because `ProcessTab.QConnect` connects to it and the model relies on it.
+    currentRowChanged = Signal(int)
+    #: The old list's selection announcement (`TextListWidget.selectionChanged`).
+    selectionChanged = Signal()
+
+    def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None,
+                 header: bool = True, selection_mode: str = "single", visible_rows: int | None = None,
+                 surface_token: str = "dialog.background"):
+        super().__init__(parent)
+        self._metrics = metrics or QueueRowMetrics.resolve()
+        self._colors = QueueRowColors()
+        self._items: list[str] = []
+        self._current = -1
+        self._selected: set[int] = set()
+        self._anchor: int | None = None
+        self._selection_mode = "single"
+        self._visible_rows = visible_rows
+        self._language: str | None = None
+        self._source: QueueRowSource | None = None
+        self._model_list: Any = None
+        self._foreign_list: Any = None
+        self._press_modifiers = Qt.KeyboardModifier.NoModifier
+        self._suppress_click = False
+        self._band_base: set[int] = set()
+        self._band_additive = False
+        self._refreshing = False
+        self._action: QWidget | None = None
+        # The table is a SELECTABLE control: it takes focus for the keyboard selection and it states its own plate, so
+        # the empty area below the rows is the table's, not whatever sits behind it.
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        # ONE context-menu path, stated below: the rows' `rightClicked` signal. Leaving the policy at Custom would let
+        # the platform's own ContextMenu event emit `customContextMenuRequested` a second time and open two menus.
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
+        self.setSizePolicy(QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred))
+        # One context-menu emission, two spellings: the old list's signal is what the app connects to, and the table's
+        # API mirrors it, so `QueueRowSource.open_menu` and a right press reach a host by either name.
+        self.customContextMenuRequested.connect(self.context_menu_requested.emit)
+
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
+        self._header = QueueHeaderStrip(self, metrics=self._metrics) if header else None
+        if self._header is not None:
+            self._layout.addWidget(self._header)
+        self._body = QueueRowsView(self, metrics=self._metrics, surface_token=surface_token)
+        self._layout.addWidget(self._body, 1)
+        self._body.selection_provider = self._rows_selection
+        self._body.row_hook = self._on_rows_rebuilt
+
+        # The drag: the toolkit's ONE marquee mechanism tracks the band, the table hit-tests the rows and owns the
+        # selection (the file-manager gesture the owner asked for on 2026-11-22, kept because the rows are Buttons and
+        # a Button's own press would otherwise be the only thing a drag did).
+        self._marquee = MarqueeState(self._body.widget(), on_update=self._on_band_update,
+                                     on_finish=self._on_band_finish)
+        self._band = MarqueeBandWidget(self._body.viewport())
+        self._band.hide()
+
+        self._install_filters()
+        self.setSelectionMode(selection_mode)
+        self.set_visible_rows(visible_rows)
+
+    # -- the two parts a host may reach for -------------------------------------------------------------
+
+    def header(self) -> "QueueHeaderStrip | None":
+        """The captions band - the card puts its "all" pin on it (`set_action`)."""
+        return self._header
+
+    def body(self) -> QueueRowsView:
+        """The scrolling row area (only a probe should need it; hosts use `refresh`/`set_rows`)."""
+        return self._body
+
+    @property
+    def strip(self) -> "QueueHeaderStrip | None":
+        """`header()` under the card's old attribute name (`infoQueueStrip`)."""
+        return self._header
+
+    # -- wiring ----------------------------------------------------------------------------------------
+
+    def bind(self, source: QueueRowSource | None) -> None:
+        """Bind the model: the SAME `QueueRowSource` the tab's painter carries.
+
+        Two cases, one widget: the table that IS the model's own list (`RenderQueue.qlistwidget`) answers selection
+        from itself, because it is where the model writes its rows; the mirrored one (the card) follows the model's
+        list, so a click on either view lights both. Binding the source is also what gives a row its resolution,
+        properties and status - a row never re-parses a painted line.
+
+        `None` unbinds the model WITHOUT touching the rows: a painter that carries no source must not wipe the tab's
+        names (the model writes those, not the painter).
+        """
+        if source is None:
+            self._source = None
+            self._model_list = None
+            self._foreign_list = None
+            self._body.detach()
+            return
+        self._source = source
+        model_list = source.list_widget()
+        foreign = model_list is not None and model_list is not self
+        self._model_list = model_list
+        self._body.attach(source, selected_handler=foreign)
+        self._body.selection_provider = self._rows_selection
+        signal = getattr(model_list, "currentRowChanged", None) if foreign else None
+        if signal is not None and model_list is not self._foreign_list:
+            try:
+                signal.connect(self._on_foreign_selection)
+                self._foreign_list = model_list
+            except Exception:  # pragma: no cover - a list double without the signal
+                pass
+        elif not foreign:
+            self._foreign_list = None
+        self._body.restate()
+
+    def attach(self, source: QueueRowSource | None) -> None:
+        """`bind()` under the glue's old name (`QueueRowsView.attach`)."""
+        self.bind(source)
+
+    def set_row_painter(self, painter) -> None:
+        """A SHIM that carries the model, never a second painting path.
+
+        The glue builds ONE painter and hands the same object to both hosts (`ProcessTab.installQueueRows`); the painter
+        carries the queue it draws from (`QueueRowPainter.source`). This method takes that handle and `bind()`s it - it
+        does not call the painter, does not store a paint callback and has no code path that draws a row with it. The
+        object itself is kept so `row_painter()` can prove both hosts were handed the SAME one. A painter with no
+        `source` binds None (see `bind`).
+        """
+        self._row_painter = painter
+        self.bind(getattr(painter, "source", None))
+
+    def row_painter(self):
+        """The painter object the glue handed over (one factory call feeds both views)."""
+        return getattr(self, "_row_painter", None)
+
+    def set_row_tooltip_provider(self, provider) -> None:
+        """The tab's tooltip provider - one provider for both views, like the painter."""
+        self._body.set_row_tooltip_provider(provider)
+
+    def row_tooltip(self, index: int) -> str:
+        """The state line the glue's provider states for `index`."""
+        return self._body.row_tooltip(int(index))
+
+    # -- the content -----------------------------------------------------------------------------------
+
+    def set_rows(self, names) -> None:
+        """The glue's one content writer: the model's names, in order. An unchanged list is a NO-OP.
+
+        A progress tick calls this on every pass, so it must not reset the scroll position or rebuild the rows; the
+        row text/status is restated by `refresh()` from the model. The names are what the caller already has (they are
+        the model's own rows); a table bound to a source reads the jobs from that source.
+        """
+        names = [str(name) for name in (names or ())]
+        if names == self._items:
+            self._body.set_names(names)
+            return
+        self._replace_items(names, announce=False)
+
+    def refresh(self) -> None:
+        """Restate every row's live state (progress, ETA, status) WITHOUT rebuilding the rows.
+
+        Safe from the render thread: the body posts the restating to the GUI thread instead of writing a widget from a
+        worker (the old painted list only needed `update()`, which was thread-safe by construction).
+        """
+        self._body.refresh()
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def row_at(self, index: int) -> QueueRowButton | None:
+        """The row widget at `index` (the model's position), or None."""
+        return self._body.row_at(int(index))
+
+    def row_widget(self, index: int) -> QueueRowButton | None:
+        """`row_at` under the card's old name (`infoQueueRows.row_widget(i)`)."""
+        return self._body.row_widget(int(index))
+
+    def rows(self) -> list[QueueRowButton]:
+        return self._body.rows()
+
+    def row_height(self) -> int:
+        return int(self._metrics.height)
+
+    def rows_height(self) -> int:
+        """The row BOX: how tall the rows themselves are (four rows in the card, whatever fits in the tab)."""
+        return len(self._items) * self.row_height()
+
+    def visible_rows(self) -> int:
+        return self._body.visible_rows()
+
+    def scroll_maximum(self) -> int:
+        return self._body.scroll_maximum()
+
+    def scroll_to(self, index: int) -> None:
+        self._body.scroll_to(int(index))
+
+    def rows_visible(self) -> bool:
+        """Whether the rows area is shown - a table with no rows hides it and leaves the band (and the pin)."""
+        return not self._body.isHidden()
+
+    def itemText(self, index: int) -> str:  # noqa: N802 - QListWidget spelling
+        return self._items[index] if 0 <= index < len(self._items) else ""
+
+    # -- selection -------------------------------------------------------------------------------------
+
+    def select(self, index: int, *, modifiers=None) -> None:
+        """Select `index` the way the press that caused it meant: plain, Ctrl (toggle) or Shift (extend).
+
+        A mirrored table (the card) does not own the model's selection: it asks the model's own list, which is what
+        every context-menu action reads back.
+        """
+        index = int(index)
+        if not 0 <= index < len(self._items) or self._suppress_click:
+            return
+        if self._model_list is not None and self._model_list is not self and self._source is not None:
+            self._source.select(index)
+            return
+        mods = self._press_modifiers if modifiers is None else modifiers
+        additive = bool(mods & Qt.KeyboardModifier.ControlModifier) and self._selection_mode != "single"
+        extend = (bool(mods & Qt.KeyboardModifier.ShiftModifier)
+                  and self._anchor is not None and self._selection_mode != "single")
+        self._current = index
+        if additive:
+            toggled = set(self._selected)
+            toggled.symmetric_difference_update({index})
+            self._set_selected(toggled)
+            self._anchor = index
+        elif extend:
+            low, high = sorted((self._anchor, index))
+            self._set_selected(set(range(low, high + 1)))
+        else:
+            self._set_selected({index})
+            self._anchor = index
+        self._body.scroll_to(index)
+        self.currentRowChanged.emit(index)
+        self.selection_changed.emit(index)
+
+    def selection(self) -> list[int]:
+        """The selected rows, ascending - the same answer the model's `selectedRows()` gives."""
+        return self.selectedRows()
+
+    def set_selection_mode(self, mode) -> None:
+        """``"single"`` (the card) or ``"extended"`` (the tab): Ctrl toggles, Shift extends, a drag draws a band."""
+        self.setSelectionMode(mode)
+
+    # -- the palette / the scale / the catalogue -------------------------------------------------------
+
+    def set_colors(self, colors: QueueRowColors) -> None:
+        self._colors = colors
+        self._body.set_colors(colors)
+        accent = getattr(colors, "accent", None)
+        if isinstance(accent, QColor):
+            self._band.set_accent(accent)
+            self._marquee.set_accent(accent)
+
+    def set_metrics(self, metrics: QueueRowMetrics) -> None:
+        self._metrics = metrics
+        if self._header is not None:
+            self._header.set_metrics(metrics)
+        self._body.set_metrics(metrics)
+        self._sync_height()
+
+    def set_language(self, language: str | None) -> None:
+        self._language = language
+        if self._header is not None:
+            self._header.set_language(language)
+        self._body.set_language(language)
+
+    def language(self) -> str | None:
+        return self._language
+
+    # -- the band and the fixed-height box -------------------------------------------------------------
+
+    def set_action(self, action: QWidget | None) -> None:
+        """Hand the band its action widget (the card's "all" pin): it is placed at the band's right edge."""
+        self._action = action
+        if self._header is not None:
+            self._header.set_action(action)
+        self._sync_height()
+
+    def set_captions_visible(self, visible: bool) -> None:
+        """The card's old switch; the table derives it from its own rows and keeps it for the page."""
+        if self._header is not None:
+            self._header.set_captions_visible(bool(visible) and bool(self._items))
+
+    def captions_visible(self) -> bool:
+        return bool(self._header is not None and self._header.captions_visible())
+
+    def set_visible_rows(self, rows: int | None) -> None:
+        """Fix the row box to `rows` rows (the card's four); `None` lets the layout hand it the whole height."""
+        self._visible_rows = None if rows is None else max(0, int(rows))
+        self._body.setSizePolicy(QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding
+                                             if self._visible_rows is None else QSizePolicy.Policy.Fixed))
+        if self._visible_rows is None:
+            # Back to the layout's hand: undo a fixed box a previous host decision left on this widget.
+            self.setMinimumHeight(0)
+            self.setMaximumHeight(16777215)
+        self._sync_height()
+
+    def header_height(self) -> int:
+        if self._header is None or self._header.isHidden():
+            return 0
+        return max(1, int(self._header.height() or self._header.heightHint()))
+
+    def _sync_height(self) -> None:
+        """Keep the parts and the host's fixed box in step: hidden rows, the band, and the four-row card."""
+        has_rows = bool(self._items)
+        self._body.setVisible(has_rows)
+        if self._visible_rows is not None:
+            if has_rows:
+                self._body.setFixedHeight(self._visible_rows * self.row_height())
+            else:
+                self._body.setMinimumHeight(0)
+        if self._header is not None:
+            self._header.set_captions_visible(has_rows)
+            self._header.setVisible(has_rows or self._action is not None)
+        if self._visible_rows is not None:
+            total = self.header_height()
+            if has_rows:
+                total += self._visible_rows * self.row_height()
+            self.setFixedHeight(total)
+
+    # -- the model's own list surface (`RenderQueue.qlistwidget`) --------------------------------------
+
+    def setItems(self, items) -> None:  # noqa: N802 - QListWidget spelling
+        """Replace the rows from the model: a `-1` announcement, exactly like the list this replaced."""
+        self._replace_items([str(item) for item in items], announce=True)
+
+    def addItem(self, text: str) -> None:  # noqa: N802
+        self.insertItem(len(self._items), text)
+
+    def insertItem(self, index: int, text: str) -> None:  # noqa: N802
+        index = max(0, min(int(index), len(self._items)))
+        self._items.insert(index, str(text))
+        if self._current >= index:
+            self._current += 1
+        self._selected = {row + 1 if row >= index else row for row in self._selected}
+        if self._anchor is not None and self._anchor >= index:
+            self._anchor += 1
+        self._body.set_names(self._items)
+        self._sync_height()
+
+    def takeItem(self, index: int) -> str | None:  # noqa: N802
+        index = int(index)
+        if not 0 <= index < len(self._items):
+            return None
+        removed = self._items.pop(index)
+        self._selected.discard(index)
+        self._selected = {row - 1 if row > index else row for row in self._selected}
+        if self._anchor is not None and self._anchor > index:
+            self._anchor -= 1
+        if self._current == index:
+            self._current = -1
+            self.currentRowChanged.emit(-1)
+        elif self._current > index:
+            self._current -= 1
+        self._body.set_names(self._items)
+        self._sync_height()
+        return removed
+
+    def clear(self) -> None:
+        self._items.clear()
+        self._current = -1
+        self._selected.clear()
+        self._anchor = None
+        self._body.set_names([])
+        self._sync_height()
+        self.currentRowChanged.emit(-1)
+
+    def currentRow(self) -> int:  # noqa: N802 - QListWidget spelling
+        return self._current
+
+    def setCurrentRow(self, index: int) -> None:  # noqa: N802
+        index = int(index)
+        if index < -1 or index >= len(self._items):
+            return
+        self._current = index
+        if index >= 0:
+            self._set_selected({index})
+            self._anchor = index
+            self._body.scroll_to(index)
+        else:
+            self._set_selected(set())
+            self._anchor = None
+        self._body.restate()
+        self.currentRowChanged.emit(index)
+
+    def selectedRows(self) -> list[int]:  # noqa: N802 - QListWidget spelling
+        if self._model_list is not None and self._model_list is not self and self._source is not None:
+            return sorted(self._source.selected())
+        return sorted(self._selected)
+
+    def setSelectedRows(self, rows) -> None:
+        wanted = {int(row) for row in rows if 0 <= int(row) < len(self._items)}
+        if wanted == self._selected:
+            return
+        self._selected = wanted
+        self._body.restate()
+        self.selectionChanged.emit()
+        self.selection_changed.emit(self._current)
+
+    def selectAll(self) -> None:  # noqa: N802 - QListWidget spelling
+        self.setSelectedRows(range(len(self._items)))
+
+    def clearSelection(self) -> None:  # noqa: N802 - QListWidget spelling
+        self._anchor = None
+        self.setSelectedRows(())
+
+    def isSelected(self, row: int) -> bool:  # noqa: N802 - QListWidget spelling
+        return int(row) in self.selectedRows()
+
+    def selectedItems(self) -> list[str]:  # noqa: N802 - QListWidget spelling
+        return [self._items[row] for row in self.selectedRows()]
+
+    def selectedCount(self) -> int:  # noqa: N802 - QListWidget spelling
+        return len(self.selectedRows())
+
+    def selectionMode(self) -> str:  # noqa: N802 - QListWidget spelling
+        return self._selection_mode
+
+    def setSelectionMode(self, mode) -> None:  # noqa: N802 - QListWidget spelling
+        """``Single``/``Multi``/``Extended`` as Qt enums or strings; anything unrecognised means single."""
+        name = getattr(mode, "name", None) or str(mode)
+        name = name.lower().replace("selection", "")
+        self._selection_mode = name if name in ("single", "multi", "extended") else "single"
+        if self._selection_mode == "single" and len(self._selected) > 1:
+            keep = self._current if self._current in self._selected else max(self._selected)
+            self._selected = {keep}
+        self._body.restate()
+
+    def update(self, *args) -> None:
+        """`QWidget.update()` is the app's "repaint the queue" call (`ProcessTab.refreshQueueRows`, `job:` in the
+        capture channel). A painted list re-read the model on a repaint; Button rows carry their own text, so an
+        explicit repaint restates them first - otherwise the state the model just changed would not reach the plate.
+        """
+        if not args and not getattr(self, "_refreshing", True) and getattr(self, "_body", None) is not None:
+            self._refreshing = True
+            try:
+                self.refresh()
+            finally:
+                self._refreshing = False
+        super().update(*args)
+
+    # -- internals -------------------------------------------------------------------------------------
+
+    def _replace_items(self, names: list[str], *, announce: bool) -> None:
+        changed = names != self._items
+        self._items = list(names)
+        self._current = -1
+        self._selected.clear()
+        self._anchor = None
+        if changed or announce:
+            self._body.set_names(self._items)
+        self._sync_height()
+        if announce:
+            self.currentRowChanged.emit(-1)
+
+    def _rows_selection(self) -> set[int]:
+        """What the rows paint as selected: this table's own when it IS the model's list, the model's otherwise."""
+        model_list = getattr(self, "_model_list", None)
+        if model_list is None or model_list is self:
+            return set(self._selected)
+        if self._source is None:
+            return set()
+        return {int(row) for row in self._source.selected()}
+
+    def _set_selected(self, rows) -> None:
+        wanted = {int(row) for row in rows if 0 <= int(row) < len(self._items)}
+        if wanted == self._selected:
+            return
+        self._selected = wanted
+        self._body.restate()
+        self.selectionChanged.emit()
+
+    def _on_foreign_selection(self, row: int = -1) -> None:
+        """The model's own list moved its cursor: restate the mirrored rows and announce it under the table's API."""
+        self._body.restate()
+        self.selection_changed.emit(int(row))
+
+    def _install_filters(self) -> None:
+        for target in (self._body, self._body.viewport(), self._body.widget()):
+            if target is not None:
+                target.installEventFilter(self)
+
+    def _on_rows_rebuilt(self) -> None:
+        """Every rebuilt row is watched for the press that starts a band, and for its right click."""
+        for row in self._body.rows():
+            row.installEventFilter(self)
+            try:
+                row.rightClicked.connect(self._on_row_right_clicked)
+            except Exception:  # pragma: no cover - a row double without the signal
+                pass
+
+    # -- the gestures (press / band / context menu / keyboard) ----------------------------------------
+
+    def eventFilter(self, watched, event) -> bool:
+        etype = event.type()
+        if etype == QEvent.Type.MouseButtonPress:
+            self._press_modifiers = event.modifiers()
+            self._suppress_click = False
+            if event.button() == Qt.MouseButton.LeftButton:
+                if self._selection_mode != "single":
+                    self._band_base = set(self._selected)
+                    self._band_additive = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+                    self._marquee.start(self._content_pos(event))
+            elif event.button() == Qt.MouseButton.RightButton:
+                # A right press outside the selection moves it to the row under the cursor (file-manager behaviour),
+                # so the menu acts on what the user pointed at - and, like the list this replaced, it does NOT
+                # announce a selection: a right click opens a menu, it does not open the file in the pane.
+                index = self._index_at(self._content_pos(event))
+                if index is not None and index not in self._selected:
+                    self._current = index
+                    self._anchor = index
+                    self._selected = {index}
+                    self._body.restate()
+            return False
+        if etype == QEvent.Type.MouseButtonDblClick:
+            index = self._index_at(self._content_pos(event))
+            if index is not None:
+                self.row_activated.emit(index)
+                return True
+            return False
+        if etype == QEvent.Type.ContextMenu:
+            # Consumed: the row's own `rightClicked` is the ONE path that emits the menu, so the platform event
+            # cannot produce a second one.
+            return True
+        return False
+
+    def _on_row_right_clicked(self) -> None:
+        from PySide6.QtGui import QCursor
+
+        self._emit_context_menu(self.mapFromGlobal(QCursor.pos()))
+
+    def _emit_context_menu(self, point: QPoint) -> None:
+        point = QPoint(point)
+        # The signal `ProcessTab.installQueueMenu` connects to - the old list's spelling, emitted on purpose (this is
+        # the compat surface, and the card's "..." region reaches the menu through `QueueRowSource.open_menu`).
+        # `context_menu_requested` mirrors it (wired in `__init__`), so there is one emission, whichever path asked.
+        self.customContextMenuRequested.emit(point)
+
+    def _content_pos(self, event) -> QPoint:
+        try:
+            return self._body.widget().mapFromGlobal(event.globalPosition().toPoint())
+        except Exception:  # pragma: no cover - a body whose content widget is gone
+            return QPoint(0, 0)
+
+    def _index_at(self, pos: QPoint) -> int | None:
+        if not self._items:
+            return None
+        index = int(pos.y()) // max(1, self.row_height())
+        return index if 0 <= index < len(self._items) else None
+
+    def _rows_touched_by(self, rect: QRect) -> set[int]:
+        """The rows a content-space band rect touches (a zero-height band still takes the row under it)."""
+        if rect.isEmpty() or not rect.isValid():
+            return set()
+        first = self._index_at(QPoint(rect.left(), rect.top()))
+        last = self._index_at(QPoint(rect.left(), rect.bottom()))
+        if first is None:
+            first = 0 if rect.top() < self.rows_height() else None
+        if last is None:
+            last = len(self._items) - 1 if rect.bottom() >= 0 else None
+        if first is None or last is None:
+            return set()
+        return set(range(min(first, last), max(first, last) + 1))
+
+    def _show_band(self, rect: QRect) -> None:
+        if rect.isEmpty() or not rect.isValid():
+            self._band.set_active(False)
+            return
+        vertical = int(self._body.verticalScrollBar().value())
+        horizontal = int(self._body.horizontalScrollBar().value())
+        self._band.set_active(True)
+        self._band.set_band(QRect(rect).translated(-horizontal, -vertical))
+
+    def _on_band_update(self, rect: QRect) -> None:
+        self._show_band(rect)
+        # A press alone must not touch the selection: the click logic already decided it (a Ctrl+click toggles a row
+        # OFF, and re-applying the one-pixel band would put it back).
+        if rect.width() < 3 and rect.height() < 3:
+            return
+        touched = set(self._band_base) if self._band_additive else set()
+        touched.update(self._rows_touched_by(rect))
+        self._set_selected(touched)
+
+    def _on_band_finish(self, rect: QRect) -> None:
+        """Commit the band; a tiny drag is a CLICK and leaves the press-time selection alone."""
+        if not rect.isEmpty() and rect.isValid():
+            touched = set(self._band_base) if self._band_additive else set()
+            touched.update(self._rows_touched_by(rect))
+            self._set_selected(touched)
+            # The row that took the press still gets its release and would collapse the band to one row.
+            self._suppress_click = True
+        self._band.set_active(False)
+        self._band_base = set()
+        self._band_additive = False
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
+        key = event.key()
+        if (event.modifiers() & Qt.KeyboardModifier.ControlModifier) and key == Qt.Key.Key_A:
+            if self._selection_mode != "single":
+                self.selectAll()
+                event.accept()
+                return
+        if key == Qt.Key.Key_Escape:
+            self.clearSelection()
+            event.accept()
+            return
+        if key in (Qt.Key.Key_Down, Qt.Key.Key_Up) and self._items:
+            if self._current < 0:
+                self.setCurrentRow(0)
+                return
+            step = 1 if key == Qt.Key.Key_Down else -1
+            target = max(0, min(len(self._items) - 1, self._current + step))
+            if (event.modifiers() & Qt.KeyboardModifier.ShiftModifier) and self._anchor is not None:
+                self._current = target
+                low, high = sorted((self._anchor, target))
+                self._set_selected(set(range(low, high + 1)))
+                self.currentRowChanged.emit(target)
+                return
+            self.setCurrentRow(target)
+            return
+        super().keyPressEvent(event)

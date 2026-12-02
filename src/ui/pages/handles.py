@@ -171,7 +171,8 @@ class ProcPageHandles:
 class RenderQueueHandles:
     """The Render Queue tab (`src/ui/pages/render_queue_tab.py`)."""
 
-    renderQueueListWidget: "TextListWidget"
+    #: `src.ui.queue_rows.RenderQueueTable` - the same widget class the video-info pane's compact card builds.
+    renderQueueListWidget: "RenderQueueTable"
 
 
 @dataclass(frozen=True)

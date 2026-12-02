@@ -91,9 +91,9 @@ from src.ui.queue_rows import (  # noqa: E402
     QueueRowMetrics,
 )
 
-#: The tab's own row height (`render_queue_tab.py` builds its list with 20): the two views are DIFFERENT shapes now -
-#: the tab keeps the painted 20 px row, the card draws a Button row - so this is pinned as "the tab did not move".
-TAB_ROW_HEIGHT = 20
+#: The tab and the card are ONE widget class now (`RenderQueueTable`), so there is no per-host row height to pin:
+#: both read `QueueRowMetrics.resolve().height`, and the shared class is asserted in `test_render_queue_tab_rows.py`.
+TAB_ROW_HEIGHT = None
 
 
 @pytest.fixture()
@@ -165,11 +165,15 @@ def _process_tab():
 
 
 def _wired(qapp):
-    """The page, a real `RenderQueue`, and the glue's queue methods over them - the card's production path."""
-    from sli_ui_toolkit.widgets import TextListWidget
+    """The page, a real `RenderQueue`, and the glue's queue methods over them - the card's production path.
+
+    The tab's list is a real `RenderQueueTable` now (the same class the card builds), in the tab's extended selection
+    mode - that is what `RenderQueue.qlistwidget` writes its rows into and what the model's selection reads back.
+    """
+    from src.ui.queue_rows import QueueRowMetrics, RenderQueueTable
 
     page = _page(qapp)
-    tab_list = TextListWidget(row_height=TAB_ROW_HEIGHT, radius=10)
+    tab_list = RenderQueueTable(metrics=QueueRowMetrics.resolve(), selection_mode="extended")
     tab_list.resize(320, 240)
     tab_list.show()
     queue = RenderQueue(tab_list)
@@ -208,9 +212,9 @@ def test_an_empty_queue_shows_the_one_line_and_no_rows(qapp, language):
     assert page.infoQueueCard.isVisible(), "the card is part of the pane even with nothing queued"
     assert page.infoQueueEmpty.isVisible()
     assert page.infoQueueEmpty.text() == i18n.translate(INFO_QUEUE_EMPTY, i18n.current_language())
-    assert not page.infoQueueRows.isVisible(), "an empty four-row hole is what the empty line replaces"
+    assert not page.infoQueueRows.rows_visible(), "an empty four-row hole is what the empty line replaces"
     assert page.infoQueueRows.count() == 0
-    assert not page.infoQueueStrip.captions_visible(), "an empty table has no columns to head"
+    assert not page.infoQueueRows.captions_visible(), "an empty table has no columns to head"
     # one line, not a four-row card: the empty card is shorter than the row budget it would need
     assert page.infoQueueCard.height() < INFO_QUEUE_ROWS * page.infoQueueRows.row_height()
 
@@ -233,21 +237,23 @@ def test_six_items_scroll_inside_a_four_row_card(qapp, language):
     metrics = QueueRowMetrics.resolve()
     assert row_height == metrics.height, "the card states a row height the row module does not resolve"
     assert view.count() == 6
-    assert view.isVisible()
+    assert view.rows_visible()
     # the row arithmetic, not a pixel: FOUR rows is the whole visible height of the box
     assert page.queue_preview_rows() == INFO_QUEUE_ROWS == 4
-    assert view.height() == INFO_QUEUE_ROWS * row_height, (
-        f"the box is {view.height()} px for {INFO_QUEUE_ROWS} x {row_height} px rows")
+    rows_box = view.body().height()
+    assert rows_box == INFO_QUEUE_ROWS * row_height, (
+        f"the box is {rows_box} px for {INFO_QUEUE_ROWS} x {row_height} px rows")
+    assert view.height() == rows_box + view.header_height(), (
+        "the table is its four-row box plus the column band - one widget, two parts")
     assert page.queue_preview_scroll_maximum() > 0, "six rows in a four-row box must scroll, not clip"
 
     card_height_with_six = page.infoQueueCard.height()
-    # the card's whole height is that four-row box plus the column band and the card's insets - derived, not stored.
-    # ONE gap: the empty-state sentence is hidden, so the layout spaces the two visible children once.
+    # the card's whole height is that table plus the card's insets; ONE gap is the layout spacing (the empty-state
+    # sentence is hidden, so the table is the card's only visible child).
     margins = page.infoQueueLayout.contentsMargins()
     assert card_height_with_six == (
-        view.height() + page.infoQueueStrip.height() + margins.top() + margins.bottom()
-        + page.infoQueueLayout.spacing()
-    ), "the card's height is not the row arithmetic plus its band and insets"
+        view.height() + margins.top() + margins.bottom()
+    ), "the card's height is not the table's arithmetic plus its insets"
 
     # four items fit in the whole budget: no range, and the card is exactly as tall as it was with six
     queue.clear()

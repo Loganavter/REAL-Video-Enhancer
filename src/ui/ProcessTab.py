@@ -928,12 +928,14 @@ class ProcessTab:
                 subprocess.Popen(["xdg-open", output_folder])
 
     def installQueueRows(self) -> None:
-        """Queue rows carry a job's state: a thin progress bar, the percentage, and a hover line.
+        """One painter object feeds BOTH views of the queue - and it is a model handle, not a painter.
 
-        The rows are painted by the host - `TextListWidget` stays a text list (see `src/ui/render_jobs.py`). One
-        painter factory feeds BOTH views of the queue: the Render Queue tab's list and the video-info pane's compact
-        card, so the two can never drift into two renderers. The card's pin is wired here too, because selecting an
-        inner tab is the page's glue business, not the page's (the page does not know `processSettingsContainer`).
+        Both hosts are `RenderQueueTable` now (the Render Queue tab and the video-info pane's compact card; owner,
+        2026-12-02: one widget, not two renderers). The glue still builds ONE `queue_row_painter`, because the painter
+        carries the queue it was built for (`QueueRowPainter.source`): handing the same object to both tables is what
+        binds them to one model, and `RenderQueueTable.set_row_painter` takes that `.source` and nothing else - neither
+        table calls the painter to draw a row. The card's pin is wired here too, because selecting an inner tab is the
+        page's glue business, not the page's (the page does not know `processSettingsContainer`).
         """
         from .queue_rows import queue_row_painter, queue_tooltip
 
@@ -1020,11 +1022,12 @@ class ProcessTab:
         page.set_queue_preview_names([getattr(job, "inputFile", "") for job in queue.getQueue()])
 
     def refreshQueueRows(self) -> None:
-        """Repaint the queue after a state change (a tick, a finish): the painter reads the model, no row rebuild.
+        """Restate the queue after a state change (a tick, a finish): both tables read the model, no row rebuild.
 
-        Both views answer here - the tab's list and the pane's compact card - because this is the one refresh call a
-        state change already makes. `update()` is safe from the render thread; the name mirror is not, and
-        `_sync_queue_preview` keeps it on the GUI thread.
+        Both views answer here - the tab's table and the pane's compact card - because this is the one refresh call a
+        state change already makes. `update()` on a `RenderQueueTable` restates its rows from the model before it asks
+        Qt to repaint (a Button row carries its own text, unlike the painted list it replaced); it is safe from the
+        render thread, and the name mirror is not, so `_sync_queue_preview` keeps that on the GUI thread.
         """
         try:
             self.page_handles.queue.renderQueueListWidget.update()
