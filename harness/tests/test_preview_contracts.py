@@ -1,0 +1,698 @@
+"""The preview's contract: what reached the PANE, in which order, and was it allowed.
+
+This is not a wiring suite (``test_display_wiring`` pins the byte/flag wiring) and not a state
+matrix of flags (``test_preview_state_matrix``). Every row below is an OFFER to the pane's one
+result API, and the verdict is read from the PANE's own state — an accepted picture appends a
+commit, a refused one appends a refusal — never from a counter beside the pane. The pane is the
+real ``VideoPreviewSurface`` subclassed only to keep that ledger, so the generation and moment
+guards under test are the shipped ones, not a re-implementation in a double.
+
+The tab is built with ``object.__new__`` (the house style): the widget/thread edges are stubbed,
+every routing/guard method is the shipped method. Offscreen, no GPU, no decoder and no app boot.
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+_ROOT = str(Path(__file__).resolve().parents[2])
+_ORIGINAL_SYS_PATH = list(sys.path)
+if _ROOT in sys.path:
+    sys.path.remove(_ROOT)
+sys.path.insert(0, _ROOT)
+sys.modules.pop("src.constants", None)
+
+for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
+                      ("pypresence", {"Presence": object})):
+    try:  # pragma: no cover - the branch depends on the interpreter
+        __import__(_name)
+    except ModuleNotFoundError:  # pragma: no cover
+        _module = types.ModuleType(_name)
+        for _attr, _value in _attrs.items():
+            setattr(_module, _attr, _value)
+        sys.modules[_name] = _module
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtGui import QColor, QImage  # noqa: E402
+
+from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.preview.sink import FEED, FILE, POSTER, QUEUE, TAIL, PreviewSink  # noqa: E402
+from src.ui.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
+from src.ui.preview.state import PreviewBackendKind  # noqa: E402
+from src.ui.preview.use_cases import present  # noqa: E402
+from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
+
+# The owner table is the single source of truth for scenario 9; import it, never retype it.
+_TESTS_DIR = str(Path(__file__).resolve().parent)
+if _TESTS_DIR not in sys.path:
+    sys.path.insert(0, _TESTS_DIR)
+from test_preview_owner import TABLE as OWNER_TABLE  # noqa: E402
+
+sys.path[:] = _ORIGINAL_SYS_PATH
+
+
+# --- the recording pane: the ledger IS the pane ----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Row:
+    """One picture offered: who offered it, what it claimed, what the PANE did about it, and why."""
+
+    source: str
+    moment: float | None
+    generation: int | None
+    verdict: str          # "accepted" | "refused"
+    reason: str
+
+
+class _RecordingPane(VideoPreviewSurface):
+    """The shipped pane, plus a ledger appended by its OWN accept/refuse decisions.
+
+    ``offers`` records the verdict from what actually happened at the pane: an accepted picture
+    grows ``commits`` (the one write site, ``_accept_result``), a refused one grows ``refusals``
+    (``_refuse_result``). A route that refuses BEFORE the pane (the sink's policy, the hold gate)
+    produces no commit, so it is recorded as a refusal too. No assertion in this file reads a
+    private tab counter.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.resize(160, 90)
+        self.rows: list[Row] = []
+        self.commits: list[tuple[float | None, int, object]] = []
+        self.refusals: list[tuple[float | None, int, str]] = []
+
+    def _accept_result(self, moment, image, generation, *args, **kwargs) -> None:
+        if image is not None or kwargs.get("planes_frame") is not None:
+            self.commits.append((moment, int(generation), image))
+        super()._accept_result(moment, image, generation, *args, **kwargs)
+
+    def _refuse_result(self, moment, generation, reason) -> None:
+        self.refusals.append((moment, int(generation), str(reason)))
+        super()._refuse_result(moment, generation, reason)
+
+    def offer(self, source: str, moment: float | None, generation: int, produce, *, why="-") -> bool:
+        """Offer one picture through `produce`, then record what the PANE did with it."""
+        commits, refusals = len(self.commits), len(self.refusals)
+        produce()
+        accepted = len(self.commits) > commits
+        if accepted:
+            reason = "-"
+        elif len(self.refusals) > refusals:
+            reason = self.refusals[-1][2]
+        else:
+            reason = why() if callable(why) else why
+        self.rows.append(Row(source, moment, int(generation),
+                             "accepted" if accepted else "refused", reason))
+        return accepted
+
+    @property
+    def painted(self) -> list[tuple[float | None, int]]:
+        """The pictures that actually reached the pane's result half, in order."""
+        return [(moment, generation) for moment, generation, _ in self.commits]
+
+
+# --- fakes ------------------------------------------------------------------------------------------
+
+
+def _picture(colour: str, size: tuple[int, int] = (4, 4)) -> QImage:
+    image = QImage(size[0], size[1], QImage.Format.Format_RGBA8888)
+    image.fill(QColor(colour))
+    return image
+
+
+def _frame(pts: float, *, index: int = 0):
+    """One decoder frame as the page's preview/queue routes read it (RGB24 bytes + content time)."""
+    return SimpleNamespace(buffer=bytes(4 * 2 * 3), width=4, height=2, stride=4 * 3,
+                           format="rgb24", pts=float(pts), index=int(index))
+
+
+class _Process:
+    def __init__(self, alive: bool = True) -> None:
+        self.alive = bool(alive)
+
+    def poll(self):
+        return None if self.alive else 0
+
+
+class _Reader:
+    """The display block's seek/wanted/answer side, without shared memory."""
+
+    attached = True
+
+    def __init__(self) -> None:
+        self.seeks: list[float] = []
+        self.wants: list[bool] = []
+        self.generation = 0
+        self.seek_answer: int | None = None
+        self.media_time: float | None = None
+        self.seq: int | None = None
+
+    def set_wanted(self, wanted: bool) -> None:
+        self.wants.append(bool(wanted))
+
+    def request_seek(self, seconds: float) -> int:
+        self.seeks.append(float(seconds))
+        self.generation += 1
+        return self.generation
+
+    def seek_generation(self) -> int:
+        return self.generation
+
+
+class _Decoder:
+    """A finished file's player (or the queue item's), as the hand-over reads it."""
+
+    def __init__(self, duration: float = 10.0) -> None:
+        self.duration = float(duration)
+        self.plays = 0
+        self.pauses = 0
+        self.seeks: list[float] = []
+        self.closed = False
+        self.opened_path: str | None = None
+
+    def open(self, path: str) -> bool:
+        self.opened_path = str(path)
+        return True
+
+    def play(self) -> None:
+        self.plays += 1
+
+    def pause(self) -> None:
+        self.pauses += 1
+
+    def seek(self, seconds: float) -> bool:
+        self.seeks.append(float(seconds))
+        return True
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _Ticket:
+    """The press record the routes decide on; only the fields the shipped routes touch."""
+
+    def __init__(self, **fields) -> None:
+        self.open = True
+        self.route: str | None = None
+        self.generation: int | None = None
+        self.target_s: float | None = None
+        self.__dict__.update(fields)
+
+    def decide(self, **fields) -> None:
+        self.__dict__.update(fields)
+
+    def refused(self, reason: str) -> None:
+        self.open = False
+        self.reason = reason
+
+    def note_stream(self, **fields) -> None:
+        self.stream = fields
+
+    def close_display(self, **fields) -> bool:
+        self.open = False
+        self.closed = fields
+        return True
+
+    def settled(self, **fields) -> None:
+        self.open = False
+
+
+class _Session:
+    """The pane's press session, reduced to the three calls the routes make."""
+
+    def press(self, **fields):
+        return _Ticket(**fields)
+
+    def watch(self, seconds) -> None:
+        pass
+
+    def observe(self, event) -> None:
+        pass
+
+
+def _tab(pane: _RecordingPane, *, reader: _Reader | None = None, preview: bool = False,
+         paused: bool = True, alive: bool = True, tail=None, decoder=None) -> ProcessTab:
+    """A page with the shipped methods and only the fields those methods read."""
+    tab = object.__new__(ProcessTab)
+    tab.page_handles = SimpleNamespace(proc=SimpleNamespace(previewLabel=pane))
+    tab.isPreview = bool(preview)
+    tab._preview_paused = bool(paused)
+    tab.renderProcess = _Process(alive)
+    tab._display = reader if reader is not None else _Reader()
+    tab._feed = None
+    tab._live_tail = tail
+    tab._preview_decoder = decoder
+    tab._queue_pane_decoder = None
+    tab._queue_pane_decoder_path = None
+    tab._queue_pane_owns = False
+    tab._queue_pane_path = None
+    tab._queue_pane_input = None
+    tab._queue_pane_position = 0.0
+    tab._queue_pane_positions = {}
+    tab._queue_pane_duration = 0.0
+    tab._display_seek_pending = False
+    tab._preview_playhead = 0.0
+    tab._preview_duration = 10.0
+    tab._result_generation = 0
+    tab._source_register = SourceRegister(32)
+    tab._source_fill_pending = None
+    tab._compare_ask_seen = set()
+    tab._source_decoder = None
+    tab._source_crop = None
+    tab._source_crop_path = None
+    tab._compare_watch = None
+    tab._compare_from_tick = False
+    tab._press = None
+    tab._seek_pressed_at = None
+    tab._seek_generation = None
+    tab._seek_target_frame = None
+    tab._seek_target_s = None
+    tab._display_loan_paid = False
+    tab.currentFrame = 0
+    tab.max_value = 100
+    tab.videoFrameCount = 100
+    tab.fps = 24.0
+    tab.currentRenderOptions = SimpleNamespace(videoFrameCount=100, videoFps=24, fps=24.0,
+                                               inputFile="/in/clip.mkv", outputPath="/out/clip.mkv",
+                                               isPreview=bool(preview))
+    tab.parent = None
+    tab._pane_frame_stats = None
+    tab._press_session = _Session
+    tab._live_produced_fraction = lambda: 0.0
+    tab._live_duration_estimate = lambda: 10.0
+    tab._update_display_wanted = lambda: None
+    tab._sync_preview_transport = lambda: None
+    tab._push_preview_state = lambda: None
+    tab._source_fill = lambda *a, **k: None
+    tab._source_paint_pair = lambda *a, **k: None
+    tab._on_preview_pause_toggled = lambda paused: None
+    tab._wire_preview_strip = lambda: None
+    tab._queue_jobs = lambda: []
+    tab._queue_selection = lambda: tab._queue_pane_path or None
+    tab._new_queue_decoder = lambda: _Decoder()
+    tab._repaint_render_owner = lambda: None
+    tab._stop_preview_playback = lambda: None
+    # The sink, wired exactly as `_preview_sink` wires it, with a local (synchronous) poster job
+    # queue so no Qt pool thread outlives the test (test_preview_sink's measured hazard).
+    queued: list[object] = []
+    tab._sink = PreviewSink(
+        active_source=tab._active_picture_source,
+        commit=tab._commit_result,
+        poster_commit=lambda image, generation: tab._commit_result(0.0, image, generation),
+        poster_provider=lambda path: _picture("#607020"),
+        decode_runner=queued.append,
+    )
+    tab._poster_jobs = queued
+    return tab
+
+
+# --- 1. the start is a still ------------------------------------------------------------------------
+
+
+def test_a_start_is_a_still_and_only_the_one_frame_loan_answers_it(qapp):
+    """A start pause paints NOTHING from the stream; the loan's answer paints; then the still returns.
+
+    Breaks it: removing `if holding and not pending: return` in `_on_display_frame` (the third
+    offer then paints over the held picture), or removing the pending answer check (the FIRST
+    offer paints a streaming frame as the loan's answer).
+    """
+    pane = _RecordingPane()
+    tab = _tab(pane, preview=False, paused=False, alive=True)
+    tab._hold_pane_at_the_start(display_fed=True)
+    reader = tab._display
+    assert reader.seeks == [0.0] and reader.wants[-1] is True
+    assert tab._preview_paused is True and tab._display_seek_pending is True
+
+    def why():
+        if not tab._display_seek_pending:
+            return "held"                 # the loan is paid; the HOLD gate is what refuses now
+        if tab._display.seek_answer is None:
+            return "no-seek-answer"
+        return "-"
+
+    # The renderer streams while the loan is outstanding: not its answer, so no picture.
+    pane.offer(FEED, 3.5, tab._result_generation,
+               lambda: tab._on_display_frame(_picture("#102030")), why=why)
+    # The one frame the loan asked for does paint.
+    reader.seek_answer = 1                      # the generation the start's request minted
+    reader.media_time = 0.0
+    reader.seq = 4
+    pane.offer(FEED, 0.0, tab._result_generation,
+               lambda: tab._on_display_frame(_picture("#306090")), why=why)
+    # The loan is paid; a later streaming frame finds a held pane and paints nothing.
+    reader.seek_answer = None
+    reader.seq = 5
+    pane.offer(FEED, 4.0, tab._result_generation,
+               lambda: tab._on_display_frame(_picture("#a0b0c0")), why=why)
+
+    assert [row.verdict for row in pane.rows] == ["refused", "accepted", "refused"]
+    assert [row.reason for row in pane.rows] == ["no-seek-answer", "-", "held"]
+    assert pane.painted == [(0.0, 0)], "the pane holds the loan's picture, not the stream's"
+
+
+# --- 2. a press moves the pane ----------------------------------------------------------------------
+
+
+def test_a_press_paints_only_its_own_answer_not_a_stream_or_a_stale_generation(qapp):
+    """A held pane moved by a press accepts the answer frame and refuses everything around it.
+
+    Breaks it: a hold gate that lets streaming frames through, or an answer check that compares
+    the picture's time instead of the seek generation it names.
+    """
+    pane = _RecordingPane()
+    reader = _Reader()
+    tab = _tab(pane, preview=False, paused=True, alive=True, reader=reader)
+    assert tab._on_preview_seek(0.5) is True
+    assert reader.seeks == [pytest.approx(5.0)]
+    wanted = tab._seek_generation
+    assert wanted is not None and tab._display_seek_pending is True
+    generation = tab._result_generation
+
+    def why():
+        answer = tab._display.seek_answer
+        if answer is None:
+            return "no-seek-answer"
+        if int(answer) < int(wanted):
+            return "wrong-generation"
+        return "-"
+
+    pane.offer(FEED, 8.0, generation, lambda: tab._on_display_frame(_picture("#111111")), why=why)
+    reader.seek_answer = int(wanted) - 1                  # a picture answering an OLDER press
+    pane.offer(FEED, 5.0, generation, lambda: tab._on_display_frame(_picture("#222222")), why=why)
+    reader.seek_answer = int(wanted)
+    reader.media_time = 5.0
+    pane.offer(FEED, 5.0, generation, lambda: tab._on_display_frame(_picture("#333333")), why=why)
+
+    assert [row.verdict for row in pane.rows] == ["refused", "refused", "accepted"]
+    assert [row.reason for row in pane.rows] == ["no-seek-answer", "wrong-generation", "-"]
+    assert pane.painted == [(5.0, generation)], "the pressed moment is the one on the pane"
+
+
+# --- 3. frequent seeks: the newest generation wins ---------------------------------------------------
+
+
+def test_three_presses_leave_only_the_newest_generation_on_the_pane(qapp):
+    """Three presses mint 1/2/3; answer 3 lands first, then 1 and 2 are refused BY GENERATION.
+
+    The late pictures deliberately name NEWER moments (9 s and 8 s vs the winner's 2 s): a
+    time-based guard would admit them, so a refusal here can only be the generation identity.
+
+    Breaks it: removing `if generation < self._result_generation: return "older generation"` in
+    `VideoPreviewSurface._result_refusal`.
+    """
+    pane = _RecordingPane()
+    reader = _Reader()
+    tab = _tab(pane, preview=False, paused=True, alive=True, reader=reader)
+    for fraction in (0.2, 0.5, 0.8):
+        assert tab._on_preview_seek(fraction) is True
+    assert tab._result_generation == 3
+    assert reader.seeks == [pytest.approx(2.0), pytest.approx(5.0), pytest.approx(8.0)]
+
+    reader.seek_answer = 3
+    reader.media_time = 2.0
+    pane.offer(FEED, 2.0, 3, lambda: tab._on_display_frame(_picture("#204060")))
+    # Pictures captured by the earlier asks, delivered late straight to the pane's one API.
+    for generation, moment in ((1, 9.0), (2, 8.0)):
+        pane.offer(FEED, moment, generation,
+                   lambda g=generation, m=moment: pane.set_result(
+                       ResultPicture(m, _picture("#8090a0"), g)))
+
+    assert [row.verdict for row in pane.rows] == ["accepted", "refused", "refused"]
+    assert [row.reason for row in pane.rows[1:]] == ["older generation", "older generation"]
+    assert pane.painted == [(2.0, 3)]
+
+
+# --- 4. a refused press changes nothing --------------------------------------------------------------
+
+
+def test_a_refused_press_leaves_the_pane_the_loan_and_the_wanted_byte_alone(qapp):
+    """With no tail, no file decoder and no process the press is refused — the whole state stands.
+
+    This extends the wave-0 "a refusal cannot cancel a loan" row to the pane's own content and to
+    the result generation: nothing is painted, no token is minted, no request byte is rewritten.
+    """
+    pane = _RecordingPane()
+    reader = _Reader()
+    tab = _tab(pane, preview=False, paused=True, alive=True, reader=reader)
+    tab._on_preview_seek(0.5)                       # first press buys a frame
+    reader.seek_answer = tab._seek_generation
+    reader.media_time = 5.0
+    tab._on_display_frame(_picture("#204060"))     # and it paints: the pane holds a picture
+    tab._on_preview_seek(0.8)                       # a second loan is outstanding
+    assert tab._display_seek_pending is True
+
+    rows, painted = list(pane.rows), list(pane.painted)
+    wants, seeks = list(reader.wants), list(reader.seeks)
+    generation, pending = tab._result_generation, tab._display_seek_pending
+    registered = len(tab._source_register)
+
+    tab.renderProcess = _Process(alive=False)       # nobody can answer the third press
+    assert tab._on_preview_seek(0.9) is False
+
+    assert pane.rows == rows and pane.painted == painted, "a refused press painted over the held picture"
+    assert tab._display_seek_pending is pending is True
+    assert reader.wants == wants and reader.seeks == seeks, "the refusal rewrote the one-frame loan"
+    assert tab._result_generation == generation, "a refused press minted a generation"
+    assert len(tab._source_register) == registered, "a refused press emptied the compare register"
+
+
+# --- 5. tab switch: pause and hand the pane to the item ----------------------------------------------
+
+
+def test_entering_the_queue_tab_refuses_the_render_and_leaving_repairs_the_render_file(qapp):
+    """The queue item owns the pane there: a render frame cannot paint over it.
+
+    Leaving stops the item's decoder and hands the pane back to the finished render file, HELD at
+    the render's own playhead — never at the item's moment — and that file paints again.
+    """
+    pane = _RecordingPane()
+    reader = _Reader()
+    render = _Decoder(duration=10.0)
+    # The render has finished, so its FILE decoder is the painter the pane is handed back to.
+    tab = _tab(pane, preview=False, paused=True, alive=False, reader=reader, decoder=render)
+    tab._queue_pane_path = "/items/clip.mkv"
+    # A DIFFERENT finished item: the one being rendered would hand the pane back to the render's
+    # feed (owner's "нет сравнения" rule), which is not the tab-switch case under test here.
+    tab._queue_pane_input = "/in/other.mkv"
+    tab._preview_playhead = 3.0
+    tab._repaint_render_owner = lambda: ProcessTab._repaint_render_owner(tab)   # the real hand-back
+
+    tab._enter_queue_pane()
+    assert tab._queue_pane_owns is True
+    item = pane.offer(QUEUE, 1.0, tab._result_generation,
+                      lambda: tab._on_queue_pane_frame(_frame(1.0, index=5)))
+    assert item is True, "the selected item is the picture on its own tab"
+    held = list(pane.painted)
+
+    pane.offer(FEED, 6.0, tab._result_generation,
+               lambda: tab._on_display_frame(_picture("#a02020")),
+               why=lambda: "active=" + str(tab._sink.active_source()))
+    assert pane.rows[-1].verdict == "refused" and pane.rows[-1].reason == "active=queue"
+    assert pane.painted == held, "a render frame painted over the queue item"
+
+    tab._leave_queue_pane()
+    assert tab._queue_pane_owns is False
+    assert render.pauses >= 1 and render.seeks[-1] == pytest.approx(3.0), \
+        "the render's file came back held where the RENDER stood, not at the item's 1 s"
+    pane.offer(FILE, 6.0, tab._result_generation, lambda: tab._on_preview_frame(_frame(6.0), source=FILE))
+    assert pane.rows[-1].verdict == "accepted", f"the returned render file is the painter again: {pane.rows}"
+
+
+# --- 6. a clear beats late pictures from every producer ----------------------------------------------
+
+
+def test_a_clear_refuses_late_pictures_from_every_producer_including_the_poster(qapp):
+    """An empty field stays empty: no feed/tail/file/queue frame and no decode in flight repaints it.
+
+    The poster is the interesting row: its decode was started BEFORE the clear, so `_cleared` is
+    still set when the worker's answer lands and it must be dropped, not painted back.
+
+    Breaks it: removing the `if self._cleared: return` early drop in `PreviewSink._on_poster`.
+    """
+    pane = _RecordingPane()
+    tab = _tab(pane, preview=False, paused=False, alive=False)
+    tab._queue_pane_owns = True                     # the empty Render Queue field
+    tab._queue_pane_path = None
+    tab._queue_pane_decoder = None
+
+    sink = tab._sink
+    sink.ensure_poster("/in/clip.mkv", generation=1)   # starts this path's patience window
+    sink._poster_at -= sink.POSTER_AFTER_S + 0.1
+    sink.ensure_poster("/in/clip.mkv", generation=1)   # dispatches the one decode
+    assert len(tab._poster_jobs) == 1, "the poster decode is in flight when the pane is cleared"
+    tab._clear_pane()
+    assert not pane.has_frame()
+
+    pane.offer(FEED, 2.0, 1, lambda: tab._on_display_frame(_picture("#101010")))
+    pane.offer(TAIL, 2.0, 1, lambda: tab._on_preview_frame(_frame(2.0), source=TAIL))
+    pane.offer(FILE, 2.0, 1, lambda: tab._on_preview_frame(_frame(2.0), source=FILE))
+    pane.offer(QUEUE, 2.0, 1, lambda: tab._on_queue_pane_frame(_frame(2.0, index=1)))
+    pane.offer(POSTER, 0.0, 1, lambda: tab._poster_jobs.pop(0).run())
+
+    assert [row.verdict for row in pane.rows] == ["refused"] * 5, f"a late picture painted: {pane.rows}"
+    assert pane.painted == [] and not pane.has_frame()
+
+
+# --- 7. a hand-over names its frames by producer ------------------------------------------------------
+
+
+def test_a_tail_frame_delivered_after_the_file_hand_over_is_refused_as_tail(qapp):
+    """A queued tail picture must carry the TAIL name even after the environment became a FILE.
+
+    The delivery site supplies the producer's name. Deriving it from the current `_live_tail`
+    instead would call this picture `file` and let the finished decoder's frame paint over it.
+    """
+    pane = _RecordingPane()
+    decoder = _Decoder()
+    tab = _tab(pane, preview=True, paused=False, alive=False, decoder=decoder)
+    assert tab._sink.active_source() == FILE
+
+    pane.offer(TAIL, 4.0, tab._result_generation,
+               lambda: tab._on_preview_frame(_frame(4.0, index=1), source=TAIL),
+               why=lambda: "active=" + str(tab._sink.active_source()))
+    assert pane.rows[-1] == Row(TAIL, 4.0, 0, "refused", "active=file")
+    assert pane.painted == []
+    # The SAME picture, honestly offered by the decoder that now owns the pane, does paint.
+    pane.offer(FILE, 4.0, tab._result_generation,
+               lambda: tab._on_preview_frame(_frame(4.0, index=1), source=FILE))
+    assert pane.rows[-1].verdict == "accepted" and pane.painted == [(4.0, 0)]
+
+
+# --- 8. a slow source cannot paint the moment that moved ----------------------------------------------
+
+
+def test_a_source_for_the_previous_moment_never_paints_beside_the_new_result(qapp):
+    """A source of moment M arriving after the pane moved to N is a gap, not M beside N."""
+    pane = _RecordingPane()
+    pane.set_view_mode("sbs")
+    pane.set_result(ResultPicture(moment=1.0, picture=_picture("#204060"), generation=1))
+    register = SourceRegister(32)
+    register.offer(1.0, _picture("#a0b0c0"), "decoder", generation=1)
+    owner = SimpleNamespace(
+        page_handles=SimpleNamespace(proc=SimpleNamespace(previewLabel=pane)),
+        _source_register=register,
+        _result_generation=1,
+        _source_tolerance=lambda: pane.source_half_frame_s(),
+        _compare_playhead=lambda: float(pane.shown_moment()),
+        _preview_playhead=1.0,
+        _compare_ask_seen=set(),
+    )
+    present.sync_compare_source(owner)
+    assert pane.original_shown_time() == pytest.approx(1.0)
+
+    # The result moves to N in a new generation while the old source is still in flight.
+    pane.set_result(ResultPicture(moment=2.0, picture=_picture("#406080"), generation=2))
+    owner._result_generation = 2
+    assert pane.shown_time() == pytest.approx(2.0)
+
+    # A slow decoder answers with the OLD moment but stamps it in the CURRENT generation, so the
+    # generation guard alone cannot save the pane: the MOMENT guard is the one under test here.
+    pane.set_source(SourcePicture(moment=1.0, picture=_picture("#c0a0b0"),
+                                  origin="decoder", generation=2))
+    assert pane.original_shown_time() is None, "the source half is a gap, not the previous moment"
+    assert pane._original is None and pane.shown_time() == pytest.approx(2.0)
+    painted = pane.painted_pair()
+    assert painted is None or not (painted.moment == 2.0 and painted.source is not None), \
+        "a source of M was committed beside the result of N"
+
+    # The one presentation path agrees: at N the register has no picture of N, so it hands a gap.
+    present.sync_compare_source(owner)
+    assert pane.original_shown_time() is None and pane.shown_time() == pytest.approx(2.0)
+
+
+# --- 9. one table: the page shape and the sink's policy agree -----------------------------------------
+
+
+@pytest.mark.parametrize("shape,fields,kind,may_paint,may_want,may_seek_any", OWNER_TABLE,
+                         ids=[row[0] for row in OWNER_TABLE])
+def test_the_owner_table_and_the_sinks_policy_are_one_decision(shape, fields, kind,
+                                                               may_paint, may_want, may_seek_any):
+    """`accepts(name)` is True for exactly the source the table's page shape hands the pane.
+
+    The expected name is derived from the SAME table columns the owner test asserts (kind,
+    may_paint), and from the render being alive; a second mapping in the sink would diverge here.
+    """
+    tab = object.__new__(ProcessTab)
+    for name, value in dict(_queue_pane_owns=False, _queue_pane_decoder=None, _live_tail=None,
+                            _preview_decoder=None, _display=None, _feed=None, isPreview=False,
+                            _preview_paused=True, _display_seek_pending=False, renderProcess=None,
+                            page_handles=SimpleNamespace(proc=SimpleNamespace(previewLabel=object()))).items():
+        setattr(tab, name, value)
+    for name, value in fields.items():
+        setattr(tab, name, value)
+
+    process = tab.renderProcess
+    rendering = process is not None and process.poll() is None
+    if may_paint and rendering:
+        expected = FEED
+    else:
+        expected = {
+            PreviewBackendKind.LIVE_TAIL: TAIL,
+            PreviewBackendKind.FINISHED_FILE: FILE,
+            PreviewBackendKind.QUEUE_FILE: QUEUE,
+        }.get(kind)
+
+    sink = PreviewSink(active_source=tab._active_picture_source, commit=lambda *a, **k: None)
+    for name in (FEED, TAIL, QUEUE, FILE, POSTER):
+        assert sink.accepts(name) is (name == expected), f"{shape}: {name} vs policy {expected}"
+
+
+# --- 10. the poster may not compare with itself (known defect, strict xfail) --------------------------
+
+
+class _SourceHalf:
+    """What the RENDERER's source half was handed, in order — the path that paints."""
+
+    def __init__(self, pane) -> None:
+        self.calls: list[float | None] = []
+        self._setter = pane._renderer.set_original
+        pane._renderer.set_original = self._record
+
+    def _record(self, frame) -> None:
+        self.calls.append(None if frame is None else float(getattr(frame, "pts", 0.0) or 0.0))
+        self._setter(frame)
+
+
+@pytest.mark.xfail(strict=True, reason="known: poster paints into the result half; owner decision pending")
+def test_the_poster_never_compares_against_the_same_input_frame(qapp):
+    """With only the poster painted, the source half must not be the very frame it fell back to.
+
+    The poster decodes frame 0 of the source path locally and commits it as the RESULT at 0 s. The
+    compare decoder is pointed at that same input; today its 0 s arrival is accepted as this
+    moment's source, so the pane compares the poster with itself. Strict xfail until the owner
+    decides whether the compare half must be refused or the poster must be stamped differently.
+    """
+    pane = _RecordingPane()
+    pane.set_view_mode("sbs")
+    poster = _picture("#506070")
+    pane.set_result(ResultPicture(moment=0.0, picture=poster, generation=1))
+    source_half = _SourceHalf(pane)
+    register = SourceRegister(8)
+    tab = object.__new__(ProcessTab)
+    tab.page_handles = SimpleNamespace(proc=SimpleNamespace(previewLabel=pane))
+    tab._source_register = register
+    tab._result_generation = 1
+    tab._source_tolerance = lambda: pane.source_half_frame_s()
+    tab._compare_playhead = lambda: float(pane.shown_moment())
+    tab._compare_from_tick = False
+    tab._preview_playhead = 0.0
+    tab._compare_ask_seen = set()
+    # The compare decoder answers for the poster's own moment with the SAME input frame.
+    tab._source_fill = lambda seconds: (
+        register.offer(seconds, _picture("#506070"), "decoder", generation=1),
+        present.sync_compare_source(tab),
+    )
+
+    tab._on_original_requested(0.0)
+
+    assert source_half.calls == [], "the poster was compared with the input it was decoded from"
+    assert pane.original_shown_time() is None
