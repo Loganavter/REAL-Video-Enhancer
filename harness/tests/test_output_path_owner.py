@@ -11,7 +11,9 @@ hidden one always wipes the choice made in the previous session.* Measured on th
 
 What this file pins, in the order the acceptance names them:
 
-1. a non-empty user path survives an option change (the reported bug);
+1. a non-empty user path survives an option change (the reported bug) - and a path the app derived, or one chosen for
+   another input, does not: the name follows the options (owner, 2026-12-02: a `drunet` tag with Denoise off, and the
+   folder's existing file shown as the default);
 2. an empty field is filled from the directory default - and only an empty one;
 3. the path persists and restores across a settings round-trip, while an OLD `settings.txt` (no path key) still feeds
    the directory fallback;
@@ -19,8 +21,8 @@ What this file pins, in the order the acceptance names them:
    the mirror follows the path's directory);
 5. the path's directory is what the open-folder button opens, not the legacy key's.
 
-Red-before (`harness/docs/CODE_PATTERNS.md` §9 - a test that cannot go red pins nothing): removing the `stored_path`
-branch of `output_path.apply_default` fails 1 and 3; removing read-only from the Encoder row fails 4; pointing the
+Red-before (`harness/docs/CODE_PATTERNS.md` §9 - a test that cannot go red pins nothing): removing the `chosen_for`
+branch of `output_path.apply_default` (back to `stored_path`) fails §3's three tests and 1; removing read-only from the Encoder row fails 4; pointing the
 open-folder handler back at the settings key fails 5. The runs are recorded in `DONE.md`.
 
 The window methods are exercised as the shipped source, not a re-implementation: `MainWindow`'s body is extracted from
@@ -106,10 +108,12 @@ def _page(field: str = "", *, upscale: bool = True) -> SimpleNamespace:
         interpolateCheckBox=_Check(True),
         decompressCheckBox=_Check(False),
         denoiseCheckBox=_Check(False),
+        deblurCheckBox=_Check(False),
         upscaleCheckBox=_Check(upscale),
         interpolateModelComboBox=_Combo("RIFE 4.25"),
         decompressModelComboBox=_Combo("None"),
         denoiseModelComboBox=_Combo("None"),
+        deblurModelComboBox=_Combo("NAFNet GoPro (Deblur) (Fast)"),
         upscaleModelComboBox=_Combo("realesrgan x4"),
         interpolationMultiplierSpinBox=_Spin(2),
         upscaleScaleSpinBox=_Spin(2),
@@ -155,6 +159,8 @@ _METHODS = (
     "derivedOutputFile",
     "_outputDerivation",
     "_output_path_tags",
+    "_output_stages",
+    "_active_stages",
     "getInterpolationMultiplier",
     "getUpscaleModelScale",
     "openOutputFolder",
@@ -288,7 +294,107 @@ def test_a_batch_add_derives_per_file_instead_of_reusing_the_field(tmp_path):
     assert _field_of(window).text() == "/mine/custom.mkv", "the batch add wrote over the user's path"
 
 
-# --- 3. persistence, the round-trip, and the old key's migration ----------------------------------------------
+# --- 3. the name belongs to ONE input: a stored path is a choice for its own input, never a folder's file -----
+
+
+def test_a_path_chosen_for_another_input_does_not_name_this_one(tmp_path):
+    """Owner, 2026-12-02: *the name is always the one that already exists in the folder*.
+
+    A path recorded for `/videos/old.mkv` names THAT video's render. Loading `clip.mkv` derives its own name -
+    carrying this input's stage tags and this input's size - instead of showing the other video's file (which is
+    what the folder already holds). The stored record itself is not destroyed; it is simply not this input's name.
+    """
+    settings = _settings(tmp_path)
+    other = "/out/old_rife-4.25_48.0fps_2880x2160.mkv"
+    output_path.store_user_path(settings, other, "/videos/old.mkv")
+    window = _window(tmp_path, field=other, settings=settings)
+
+    shown = window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos")
+
+    assert shown == "/fixed/Videos/clip_rife-4.25_realesrgan-x4_48.0fps_2880x2160.mkv", shown
+    assert _field_of(window).text() == shown
+    assert output_path.stored_path(settings) == other, "the other input's choice was erased, not just refused"
+    assert output_path.chosen_for(settings, "/videos/old.mkv") == other
+
+
+def test_a_path_with_no_record_is_not_a_choice_and_the_folder_still_migrates(tmp_path):
+    """The reported screen: a `drunet` name on a machine with no restoration stage ticked.
+
+    The value has no record (a build before 2026-12-02 stored DERIVED names here), so it cannot be this input's
+    choice and the name is derived from the options - while its DIRECTORY survives, so an upgraded installation
+    keeps the folder it exported to (rule 4).
+    """
+    settings = _settings(tmp_path)
+    folder = tmp_path / "old export"
+    folder.mkdir()
+    stale = str(folder / "native1440_20s_drunet_2x-futsuu-anime(6).pth_24.0fps_2880x2160.mkv")
+    settings.writeSetting(output_path.KEY_PATH, stale)          # exactly what the old build wrote: the path, no record
+    window = _window(tmp_path, field=stale, settings=settings)
+
+    shown = window.setDefaultOutputFile("/videos/native1440_20s.mkv", output_path.stored_directory(settings))
+
+    assert "_drunet" not in os.path.basename(shown), f"a disabled stage survives in the name: {shown}"
+    assert os.path.dirname(shown) == str(folder), f"the upgraded installation lost its folder: {shown}"
+    assert output_path.stored_input(settings) is None, "a record-less value must not be adopted as this input's choice"
+    assert _field_of(window).text() == shown
+
+
+def test_a_typed_path_is_tied_to_the_input_it_is_shown_for(tmp_path):
+    """A hand-typed path is a choice for the video it was typed under, not a policy for every render.
+
+    The field's `textEdited` handler stores the text without naming an input; `setDefaultOutputFile` is the one call
+    that knows both halves and ties them. The next video then gets its own derived name instead of the previous
+    video's path.
+    """
+    settings = _settings(tmp_path)
+    output_path.store_user_path(settings, "/mine/custom.mkv")   # as the typing handler stores it
+    window = _window(tmp_path, field="/mine/custom.mkv", settings=settings)
+
+    first = window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos")
+    assert first == "/mine/custom.mkv"
+    assert output_path.stored_input(settings) == "/videos/clip.mkv", "the choice was never tied to its input"
+
+    second = window.setDefaultOutputFile("/videos/other.mkv", "/fixed/Videos")
+    assert second.startswith("/fixed/Videos/other_"), second
+
+
+def test_changing_the_upscale_scale_re_derives_the_name(tmp_path):
+    """A fresh store: the size in the name follows the scale, because nothing was chosen."""
+    settings = _settings(tmp_path)
+    window = _window(tmp_path, field="", settings=settings)
+
+    first = window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos")
+    assert first.endswith("_2880x2160.mkv"), first
+
+    window.page_handles.general.upscaleScaleSpinBox = _Spin(1)
+    second = window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos")
+
+    assert second != first
+    assert second.endswith("_1440x1080.mkv"), second
+    assert output_path.stored_path(settings) == ""
+
+
+def test_changing_the_container_re_derives_the_extension(tmp_path):
+    """The container enters the name; the field follows the Encoder row's value like every other option."""
+    settings = _settings(tmp_path)
+    window = _window(tmp_path, field="", settings=settings)
+
+    assert window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos").endswith(".mkv")
+    settings.writeSetting("video_container", "mp4")
+    assert window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos").endswith(".mp4")
+
+
+def test_the_container_row_lands_on_the_option_change_handler():
+    """The wiring behind the test above: `video_container` is an option that enters the name, so it re-derives."""
+    source = (ROOT / "REAL-Video-Enhancer.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    window = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "MainWindow")
+    bodies = {node.name: ast.get_source_segment(source, node) or ""
+              for node in window.body if isinstance(node, ast.FunctionDef)}
+    assert "video_container.currentIndexChanged.connect(self.updateVideoGUIDetails)" in bodies["__init__"]
+
+
+# --- 4. persistence, the round-trip, and the old key's migration ----------------------------------------------
 
 
 def test_the_path_persists_and_restores_across_a_settings_round_trip(tmp_path):
@@ -340,7 +446,7 @@ def test_clearing_the_field_hands_the_name_back_to_the_derivation(tmp_path):
     assert window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos").startswith("/fixed/Videos/")
 
 
-# --- 4. the Encoder row: a read-only mirror, asserted exactly --------------------------------------------------
+# --- 5. the Encoder row: a read-only mirror, asserted exactly --------------------------------------------------
 
 
 def test_the_encoder_row_cannot_be_edited(qapp):
@@ -391,7 +497,7 @@ def test_the_encoder_row_follows_the_path_s_directory(qapp, tmp_path):
     assert mirror.text() == "/old/place/Videos"
 
 
-# --- 5. the open-folder buttons go to the path's directory -----------------------------------------------------
+# --- 6. the open-folder buttons go to the path's directory -----------------------------------------------------
 
 
 def _processtab_method(*name: str):
@@ -461,7 +567,7 @@ def test_a_cancelled_folder_dialog_changes_nothing(tmp_path):
     assert output_path.stored_path(settings) == "/mine/custom.mkv"
 
 
-# --- the invariant behind all five: one writer of the field ----------------------------------------------------
+# --- the invariant behind all of it: one writer of the field ----------------------------------------------------
 
 
 def test_the_app_entry_point_never_writes_the_path_field_itself():

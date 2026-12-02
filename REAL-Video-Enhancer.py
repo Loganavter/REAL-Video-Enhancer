@@ -332,6 +332,12 @@ class MainWindow(QMainWindow):
             ncnn_gpu_count=ncnn_gpu_count,
             pytorch_gpu_count=pytorch_gpu_count,
         )
+        # The container is part of the derived file NAME (`<name>_<tags>_<fps>fps_<wxh>.<container>`, `output_path.derive`),
+        # so choosing another one re-derives the name like every other option that enters it. The Encoder row's own
+        # handler only writes the setting; without this line the field kept `.mkv` after the user picked `.mp4`
+        # (owner, 2026-12-02: the name must follow the options, all of them). Connected after the tab, whose handler
+        # writes the setting, so the derivation reads the value the user just chose.
+        self.page_handles.encoder.video_container.currentIndexChanged.connect(self.updateVideoGUIDetails)
         downloadDeps = DownloadDependencies(False)
         self.downloadTab.hideUninstallButtons()
         self.downloadTab.showUninstallButton(self.backends)
@@ -472,19 +478,44 @@ class MainWindow(QMainWindow):
             scale = int(self.page_handles.general.upscaleScaleSpinBox.value())
         return scale
 
-    def _output_path_tags(self):
-        """`_<model display name>` for each enabled stage, in the order a file name has always carried them."""
+    def _output_stages(self):
+        """Every stage that can enter the file name, as `(switch, model combo)` in the order the name carries them.
+
+        The order is the one file names have always had - interpolate, decompress, denoise, upscale - with Deblur
+        inserted before Upscale: a configuration without deblur keeps byte-identical names, and Deblur, which the name
+        never carried at all, joins the restoration tags instead of silently disappearing from them.
+        """
         general = self.page_handles.general
-        stages = (
+        return (
             (general.interpolateCheckBox, general.interpolateModelComboBox),
             (general.decompressCheckBox, general.decompressModelComboBox),
             (general.denoiseCheckBox, general.denoiseModelComboBox),
+            (general.deblurCheckBox, general.deblurModelComboBox),
             (general.upscaleCheckBox, general.upscaleModelComboBox),
         )
+
+    def _active_stages(self):
+        """The `(switch, combo)` pairs whose stage the render WILL run - the only stages a file name may advertise.
+
+        `getCurrentRenderOptions` (:626 below) turns a stage off by its switch and hands the combo's text to the
+        backend as the model, so a stage runs when its checkbox is checked AND the combo names a model: the "None" and
+        "" entries are the combo's absence of a model (`ProcessTab.pipeline_facts.chosen` reads the same two), and a
+        stage that does not run cannot be in the name.
+
+        Visibility is NOT part of the test. The Deblur row's checkbox is hidden at startup (`deblurCheckBoxContainer`,
+        :359) while its stage still runs if that checkbox is checked - the switch is the option, the row's visibility
+        is only the layout's - and that and only that is the rule `_output_path_tags` follows.
+        """
         return tuple(
-            f"_{getModelDisplayName(combo.currentText())}"
-            for checked, combo in stages
-            if checked.isChecked()
+            (switch, combo)
+            for switch, combo in self._output_stages()
+            if switch.isChecked() and str(combo.currentText() or "").strip() not in ("", "None")
+        )
+
+    def _output_path_tags(self):
+        """`_<model display name>` for each stage the render will run (see `_active_stages`)."""
+        return tuple(
+            f"_{getModelDisplayName(combo.currentText())}" for _, combo in self._active_stages()
         )
 
     def _outputDerivation(self, outputDirectory, inputFile=None):
@@ -522,18 +553,25 @@ class MainWindow(QMainWindow):
         return output_path_io.derive(self._outputDerivation(outputDirectory, inputFile=inputFile))
 
     def setDefaultOutputFile(self, inputFile, outputDirectory):
-        """Derive the output path for `inputFile` in `outputDirectory` and show it when the user has not chosen one.
+        """Derive the output path for `inputFile` in `outputDirectory` and show it unless it is this input's choice.
 
         Called from every option change (`updateVideoGUIDetails`). It is the one place an option change may reach the
-        path field, and it never replaces a path the user set (`src/ui/output_path.py::apply_default`) - which was the
-        owner's report: the derived path used to overwrite the choice made in the previous session.
+        path field, and it never replaces a path the user chose FOR THIS INPUT (`src/ui/output_path.py::apply_default`)
+        - which was the owner's report: the derived path used to overwrite the choice made in the previous session, and
+        a path derived in a session with different stages outlived those stages.
 
         Returns the path the field now carries, or `None` when no video is loaded.
         """
         if not self.isVideoLoaded:
             return None
-        return output_path_io.apply_default(
-            self.page_handles.general, self._outputDerivation(outputDirectory), self.settings)
+        general = self.page_handles.general
+        derivation = self._outputDerivation(outputDirectory, inputFile=inputFile or None)
+        # A hand-typed path cannot name its input (the field's `textEdited` handler sees text only), so the one call
+        # site that knows both halves ties it here - before the guard asks, so a choice does not follow the next video.
+        output_path_io.adopt_choice_input(
+            self.settings, derivation.input_file, general.outputFileText.text()
+        )
+        return output_path_io.apply_default(general, derivation, self.settings)
 
     def updateVideoGUIDetails(self):
         isInterpolate = self.page_handles.general.interpolateCheckBox.isChecked()
@@ -822,8 +860,9 @@ class MainWindow(QMainWindow):
         # A path this app DERIVED that now exists is stale, not a choice: re-derive it, which is what bumps the
         # `_(n)` suffix past the files already on disk. Without this the field kept the name a previous run wrote, so
         # queueing the same job again asked "overwrite?" instead of picking the next free name (owner, 2026-11-28:
-        # "почему он не умеет циферку в скобочках сам менять на незанятую"). A path the USER chose is never touched.
-        if output_path and not output_path_io.user_set(self.settings) and os.path.isfile(output_path):
+        # "почему он не умеет циферку в скобочках сам менять на незанятую"). A path the USER chose for THIS input is
+        # never touched; one recorded for another input is stale by the same rule (`output_path.is_choice_for`).
+        if output_path and not output_path_io.is_choice_for(self.settings, input_file) and os.path.isfile(output_path):
             refreshed = self.setDefaultOutputFile(
                 input_file,
                 output_path_io.directory_for(output_path, self.settings.settings["output_folder_location"]),
