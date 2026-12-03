@@ -28,18 +28,32 @@ The rules, and where each comes from:
    A press is not the only mint: the page mints a result generation where IT landed (a hand-over to a finished file, a
    file opening) and says so with `SerialMinted(serial)` - the engine's serial follows that too, never backwards.
 3. **A held pane paints one frame per ask.** While `paused`, a frame is admitted only when it answers the outstanding
-   ask (`loan_pending`, `loan_source`, `loan_seek`) - the one-frame loan of `b3e4b7b1` - or when it is the first
-   picture of a source that was just opened (`open_frame`, `SourceOpened`): a decoder publishes its own open/seek frame
-   while the transport already holds, and the page admits exactly that one. A streaming frame is refused and the loan
-   stays pending, so the ask outlives the publications that arrive instead of it. The loan lives only while paused: a
-   resume drops it, because a frame that answers it while playing would be admitted anyway and a stale flag would later
-   admit one streaming frame for free.
+   ask (`loan_pending`, `loan_source`, `loan_seek`, `loan_target`) - the one-frame loan of `b3e4b7b1` - or when it is
+   the first picture of a source that was just opened (`open_frame`, `SourceOpened`): a decoder publishes its own
+   open/seek frame while the transport already holds, and the page admits exactly that one. A streaming frame is
+   refused and the loan stays pending, so the ask outlives the publications that arrive instead of it. The loan lives
+   only while paused: a resume drops it, because a frame that answers it while playing would be admitted anyway and a
+   stale flag would later admit one streaming frame for free.
+   The answer itself is judged by the PANE's two gates (`VideoPreviewSurface._result_refusal`, which
+   `ProcessTab._picture_answers_seek` repeats for the display route): a picture of an older epoch is not this pane's
+   (rule 1), an answer naming another seek generation is not this ask's, and a moment older than the picture on
+   screen by more than half a frame is a picture the pane has already passed.
 4. **A tab switch moves the pane and never starts it.** `TabChanged(queue_shows_item=True)` makes the queue the
    painter (`QUEUE`) and holds; leaving restores what the queue covered - `FILE` when the job's file is readable,
    `FEED` while a render can feed it - and holds. A switch is never a play.
-5. **A clear touches the picture, not the gates.** `Cleared()` empties `has_picture`/`moment` and leaves `source`,
-   `serial` and the loan exactly as they were, so a later frame of the same serial is admitted exactly as it would
-   have been. There is no second clear rule in here: what is drawn after a clear is the pane's own business.
+5. **A clear empties the picture AND the ask.** `Cleared()` drops `has_picture`/`moment`, the open-frame allowance and
+   the outstanding loan, and leaves `source` and `serial` exactly as they were. There is no second admission rule in
+   here: what may paint after a clear is what the page asks for next.
+   That is what the page does: `ProcessTab._clear_pane` is only reached where NOTHING may paint (the empty Render
+   Queue field, whose `_queue_field_is_empty` refuses every publication; an item that would not open; no render owner
+   at all), it drops the sink's painter (`PreviewSink.clear`: `_current_source = None`) and the pair
+   (`VideoPreviewSurface._accept_result(None)`), whose SOURCE half is then refused until a result is offered again
+   (`preview/pair.py`, `_cleared`/`_cleared_moment`). An ask that outlived the picture would admit exactly the frame
+   `_queue_field_is_empty` refuses.
+   The PANE's own result gate has no cleared latch - `_result_refusal` measures a moment only against the picture on
+   screen, and a clear leaves none - so a result of the same generation would still be accepted INTO the widget. The
+   refusal modelled here is the page's, not the widget's; the source-half latch is a third mechanism the engine has no
+   event for. The tests name all three so a later pass does not have to rediscover them.
 6. **A finish is a hand-over, not a replay.** `JobFinished(readable=True)` makes the finished file the source, holds
    the pane, and leaves `moment` where the picture stood (the owner's hand-over rule): the one frame it asks for is
    asked FOR that moment, so a decoder that answers it does not move the picture. An unreadable finish keeps the last
@@ -47,11 +61,14 @@ The rules, and where each comes from:
 7. **Two counters never lie.** `serial` never decreases and `moment` changes only on an admitted frame or an explicit
    clear: a job start, a press, a tab switch, a mint, an open and a pause all leave the picture where it stood.
 
-The loan also carries the SEEK GENERATION it went out with (`AskLoan.seek`, `EngineState.loan_seek`), because the
-page's held pane admits only the picture whose seek answer is the one it asked for (`ProcessTab._picture_answers_seek`):
-an answer to an older ask is not this ask's answer. A display ask always names its generation - the display route names
-every picture it publishes, so an unnamed picture is a streaming frame, not an answer; an ask the page could not name
-(the frame-0 request written before the renderer attaches) carries `None` and admits any NAMED answer.
+The loan also carries the SEEK GENERATION it went out with (`AskLoan.seek`, `EngineState.loan_seek`) and the moment
+it asked for (`loan_target`), because the page's held pane admits only the picture its ask names - and a moment it has
+not passed. The ask is a fact the page WRITES, so the page announces it (`LoanAsked`): `_request_display_seek` (the
+frame-0 ask of a start, and every press) and `_renew_start_loan` (each re-ask writes a NEW generation) both name the
+generation that went out. An ask the page could not name (a block that answered no generation) carries `None`, and
+then the MOMENT is the evidence: the display route names every picture it publishes, so a streaming frame (`None`)
+still answers no ask, and a named one is admitted only at or after the moment that was asked for - which is the pane's
+own gate (`_result_refusal`: a moment older than the picture, or than the ask, is a picture already passed).
 
 `EngineState.covered` is the one field the rules need that the page has no name for yet: `source` becomes `QUEUE`
 while the queue tab shows its item, so "what leaving restores" has to be remembered somewhere else. It carries the
@@ -80,6 +97,7 @@ __all__ = [
     "FrameArrived",
     "JobFinished",
     "JobStarted",
+    "LoanAsked",
     "PauseToggled",
     "Press",
     "SerialMinted",
@@ -116,11 +134,16 @@ class EngineState:
     * `serial` - the mint of the current epoch: raised by a served press and by the page's `SerialMinted`, never
       decreased;
     * `paused` - the transport is holding; a held pane admits only the one-frame ask or an opened source (rule 3);
-    * `loan_pending` / `loan_source` / `loan_seek` - one frame was asked of `loan_source`, answering seek generation
-      `loan_seek` (`None` = an ask the page could not name), and no frame has answered it yet;
+    * `loan_pending` / `loan_source` / `loan_seek` / `loan_target` - one frame was asked of `loan_source`, answering
+      seek generation `loan_seek` (`None` = an ask the page could not name) at content time `loan_target` (`None` =
+      wherever it stood), and no frame has answered it yet;
+    * `half_frame` - the pane's own tolerance (`VideoPreviewSurface.source_half_frame_s`, half of its learned result
+      cadence): an answer further behind the picture on screen than this is a picture the pane has passed;
     * `open_frame` - the source of a decoder that was just opened: its own first picture may paint once (rule 3);
-    * `has_picture` / `moment` - a picture is on the pane, and where in content time it is. `moment` moves only on an
-      admitted frame or an explicit clear (rule 7);
+    * `has_picture` / `moment` / `picture_serial` - a picture is on the pane, where in content time it is, and the
+      epoch it was minted in. `moment` moves only on an admitted frame or an explicit clear (rule 7), and
+      `picture_serial` is what makes the pane's "older than the picture" gate an IN-EPOCH rule: a mint resets the
+      pane's baseline (`VideoPreviewSurface._accept_result` drops `_result_moment` when the generation rises);
     * `covered` - the source the queue tab covers, i.e. what leaving the queue tab restores (rule 4). It is `NONE`
       whenever no tab switch is covering anything.
     """
@@ -131,9 +154,12 @@ class EngineState:
     loan_pending: bool = False
     loan_source: Source = Source.NONE
     loan_seek: int | None = None
+    loan_target: float | None = None
+    half_frame: float = 0.0
     open_frame: Source | None = None
     has_picture: bool = False
     moment: float | None = None
+    picture_serial: int = 0
     covered: Source = Source.NONE
 
 
@@ -199,6 +225,23 @@ class SourceOpened:
     """A decoder was opened for `source`: it publishes its own first picture, even on a held pane (rule 3)."""
 
     source: Source = Source.NONE
+
+
+@dataclass(frozen=True)
+class LoanAsked:
+    """The page WROTE an ask: one frame of `source`, at `target_s`, answering seek generation `seek`.
+
+    `seek` is `None` when the route named none (a block that answered no generation), and `target_s` is the content
+    time the ask named, or `None` when it asked wherever the pane stood. `half_frame` is the pane's tolerance at the
+    ask, so the answer is judged by the same gate the pane uses. The ask is a fact, not a command: nothing is
+    performed for it, and a page that asks twice says so twice - the second ask supersedes the first.
+    """
+
+    source: Source = Source.NONE
+    serial: int = 0
+    target_s: float | None = None
+    seek: int | None = None
+    half_frame: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -276,7 +319,8 @@ class Clear:
     kind: str = field(default="clear", init=False)
 
 
-Event = JobStarted | FrameArrived | Press | PauseToggled | TabChanged | JobFinished | Cleared | SerialMinted | SourceOpened
+Event = (JobStarted | FrameArrived | Press | PauseToggled | TabChanged | JobFinished | Cleared | SerialMinted
+         | SourceOpened | LoanAsked)
 Effect = SetSource | SetSerial | SetPaused | AskLoan | Clear
 
 
@@ -305,6 +349,8 @@ def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, .
         return _serial_minted(state, event)
     if isinstance(event, SourceOpened):
         return _source_opened(state, event)
+    if isinstance(event, LoanAsked):
+        return _loan_asked(state, event)
     raise TypeError(f"step() does not know {type(event).__name__}")
 
 
@@ -313,8 +359,9 @@ def _frame_arrived(state: EngineState, event: FrameArrived) -> tuple[EngineState
     if not _frame_admitted(state, event):
         # A stranger's picture, or one no ask of this pane names: nothing to undo, so nothing happens.
         return state, ()
-    return replace(state, has_picture=True, moment=event.moment, loan_pending=False,
-                   loan_source=Source.NONE, loan_seek=None, open_frame=None), ()
+    return replace(state, has_picture=True, moment=event.moment, picture_serial=int(event.serial),
+                   loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None,
+                   open_frame=None), ()
 
 
 def _frame_admitted(state: EngineState, event: FrameArrived) -> bool:
@@ -330,12 +377,44 @@ def _frame_admitted(state: EngineState, event: FrameArrived) -> bool:
         return False
     if event.source is Source.FEED:
         # The display route names every picture it publishes, so an unnamed one is a streaming frame and answers
-        # no ask. The ask's own generation, when the page could name it, must be the answer's.
+        # no ask.
         if event.seek_answer is None:
             return False
-        return state.loan_seek is None or int(event.seek_answer) == int(state.loan_seek)
-    # A decoder's picture answers its own open/seek: there is no display generation to compare it with.
-    return True
+        if state.loan_seek is not None:
+            # The ask named its generation: only the answer to THIS ask paints. An answer to an older one is not
+            # this ask's answer (and a re-ask writes a newer generation, so the old answer must not close it).
+            return int(event.seek_answer) == int(state.loan_seek) and _not_passed(state, event)
+        # The ask named no generation: the MOMENT is the only evidence there is, and the pane refuses a picture it
+        # has already passed (rule 3's second paragraph).
+        return _at_or_after_the_ask(state, event) and _not_passed(state, event)
+    # A decoder's picture answers its own open/seek: there is no display generation to compare it with, but the
+    # pane's own moment gate still applies to the picture it hands over.
+    return _not_passed(state, event)
+
+
+def _not_passed(state: EngineState, event: FrameArrived) -> bool:
+    """The pane's "older than the picture on screen" gate, within one epoch (`_result_refusal`)."""
+    if not state.has_picture or state.moment is None or event.moment is None:
+        return True
+    if int(state.picture_serial) != int(event.serial):
+        # A mint resets the pane's baseline: the standing picture belongs to the previous epoch.
+        return True
+    return float(event.moment) >= float(state.moment) - max(0.0, float(state.half_frame))
+
+
+def _at_or_after_the_ask(state: EngineState, event: FrameArrived) -> bool:
+    """An unnamed ask admits a named answer only at or after the moment it asked for (the pane's own gate)."""
+    if state.loan_target is None or event.moment is None:
+        return True
+    return float(event.moment) >= float(state.loan_target) - max(0.0, float(state.half_frame))
+
+
+def _loan_asked(state: EngineState, event: LoanAsked) -> tuple[EngineState, tuple[Effect, ...]]:
+    """Rule 3: the page wrote one ask; the loan names its generation and its moment, and supersedes the last one."""
+    if event.source is Source.NONE:
+        return state, ()                 # nobody can answer an ask of nobody: no loan, no line
+    return replace(state, loan_pending=True, loan_source=event.source, loan_seek=event.seek,
+                   loan_target=event.target_s, half_frame=max(0.0, float(event.half_frame))), ()
 
 
 def _serial_minted(state: EngineState, event: SerialMinted) -> tuple[EngineState, tuple[Effect, ...]]:
@@ -362,7 +441,8 @@ def _pressed(state: EngineState, event: Press) -> tuple[EngineState, tuple[Effec
     new = replace(state, serial=serial)
     if new.paused:
         # Rule 3: a press into a held pane IS the one-frame ask, under the serial this press just minted.
-        new = replace(new, loan_pending=True, loan_source=new.source, loan_seek=event.seek)
+        new = replace(new, loan_pending=True, loan_source=new.source, loan_seek=event.seek,
+                      loan_target=event.target_s)
         effects.append(AskLoan(new.source, serial, event.target_s, event.seek))
     return new, tuple(effects)
 
@@ -373,7 +453,8 @@ def _pause_toggled(state: EngineState, event: PauseToggled) -> tuple[EngineState
     new = replace(state, paused=paused,
                   loan_pending=state.loan_pending if paused else False,
                   loan_source=state.loan_source if paused else Source.NONE,
-                  loan_seek=state.loan_seek if paused else None)
+                  loan_seek=state.loan_seek if paused else None,
+                  loan_target=state.loan_target if paused else None)
     if new == state:
         return state, ()
     return new, (SetPaused(paused),)
@@ -384,7 +465,7 @@ def _tab_changed(state: EngineState, event: TabChanged) -> tuple[EngineState, tu
     if event.queue_shows_item:
         covered = state.covered if state.source is Source.QUEUE else state.source
         new = replace(state, source=Source.QUEUE, covered=covered, paused=True,
-                      loan_pending=True, loan_source=Source.QUEUE, loan_seek=None)
+                      loan_pending=True, loan_source=Source.QUEUE, loan_seek=None, loan_target=None)
         effects: list[Effect] = [SetSource(Source.QUEUE)]
         if not state.paused:
             effects.append(SetPaused(True))
@@ -392,9 +473,13 @@ def _tab_changed(state: EngineState, event: TabChanged) -> tuple[EngineState, tu
         return new, tuple(effects)
     # Leaving: the covered source paints again - FILE for a job that finished, FEED while a render feeds, TAIL for a
     # preview still writing. NONE when nothing was covered (the pane simply stops owning anything).
+    #
+    # Neither direction names a MOMENT for its ask: a queue item stands at its own remembered position and a hand-back
+    # at the RENDER's, which is not the moment the pane was showing, so `state.moment` would be a guess the engine
+    # cannot check. A display ask is named by the page itself (`LoanAsked`, from `_request_display_seek`).
     source = state.covered
     new = replace(state, source=source, covered=Source.NONE, paused=True,
-                  loan_pending=True, loan_source=source, loan_seek=None)
+                  loan_pending=True, loan_source=source, loan_seek=None, loan_target=None)
     effects = [SetSource(source)]
     if not state.paused:
         effects.append(SetPaused(True))
@@ -419,13 +504,13 @@ def _job_started(state: EngineState, event: JobStarted) -> tuple[EngineState, tu
     if state.source is Source.QUEUE:
         # The queue tab still owns the pane: only what it covers changes (leaving must restore the new shape).
         new = replace(state, serial=serial, covered=covered, paused=True,
-                      loan_pending=True, loan_source=Source.QUEUE, loan_seek=None)
+                      loan_pending=True, loan_source=Source.QUEUE, loan_seek=None, loan_target=None)
         effects: list[Effect] = [SetSerial(serial)]
         if not state.paused:
             effects.append(SetPaused(True))
         return new, tuple(effects)
     new = replace(state, serial=serial, source=shape, covered=covered, paused=True,
-                  loan_pending=True, loan_source=shape, loan_seek=None)
+                  loan_pending=True, loan_source=shape, loan_seek=None, loan_target=None)
     effects = [SetSerial(serial)]
     if shape != state.source:
         effects.append(SetSource(shape))
@@ -443,13 +528,13 @@ def _job_finished(state: EngineState, event: JobFinished) -> tuple[EngineState, 
     if state.source is Source.QUEUE:
         # The queue tab still owns the pane; what leaving restores becomes the file.
         new = replace(state, covered=Source.FILE, paused=True,
-                      loan_pending=True, loan_source=Source.QUEUE, loan_seek=None)
+                      loan_pending=True, loan_source=Source.QUEUE, loan_seek=None, loan_target=state.moment)
         effects: list[Effect] = []
         if not state.paused:
             effects.append(SetPaused(True))
         return new, tuple(effects)
     new = replace(state, source=Source.FILE, covered=Source.FILE, paused=True,
-                  loan_pending=True, loan_source=Source.FILE, loan_seek=None)
+                  loan_pending=True, loan_source=Source.FILE, loan_seek=None, loan_target=state.moment)
     effects: list[Effect] = []
     if state.source is not Source.FILE:
         effects.append(SetSource(Source.FILE))
@@ -461,5 +546,11 @@ def _job_finished(state: EngineState, event: JobFinished) -> tuple[EngineState, 
 
 
 def _pane_cleared(state: EngineState) -> tuple[EngineState, tuple[Effect, ...]]:
-    """Rule 5: the picture goes, the gates stay. Nothing here decides whether the next frame is admitted."""
-    return replace(state, has_picture=False, moment=None), (Clear(),)
+    """Rule 5: the picture AND the ask go; the painter decision and the epoch stay.
+
+    What may paint after a clear is what the page asks for next - the page's clear path is only reached where nobody
+    may paint, and it drops the sink's painter with the picture.
+    """
+    return replace(state, has_picture=False, moment=None, picture_serial=0,
+                   loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None,
+                   open_frame=None), (Clear(),)

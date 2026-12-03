@@ -56,8 +56,8 @@ from .preview.source_register import ResultPicture, SourceRegister
 from .preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
-from .preview.engine import (Cleared, FrameArrived, JobFinished, JobStarted, PauseToggled, Press, SerialMinted,
-                             Source, SourceOpened, TabChanged)
+from .preview.engine import (Cleared, FrameArrived, JobFinished, JobStarted, LoanAsked, PauseToggled, Press,
+                             SerialMinted, Source, SourceOpened, TabChanged)
 from .preview.shadow import MismatchView, ShadowEngine, source_of
 from .preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL, PreviewSink
 from .preview.use_cases import job, present, seek, supply, transport
@@ -471,8 +471,9 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
             admitted = False
         if admitted and getattr(page, "_shadow", None) is not None:
             # The page's own verdict, recorded for the shadow only. `present`'s return was discarded before this wave;
-            # recording it writes no picture, no gate and no generation.
-            page._shadow_frame_admitted = True
+            # recording it writes no picture, no gate and no generation. The PANE has the last word on the picture
+            # (`_result_refusal` runs inside the commit), so a committed picture the pane refused is a refusal here.
+            page._shadow_frame_admitted = _pane_took_it(pane, moment)
         return
     setter = getattr(pane, "set_result", None)
     if callable(setter):
@@ -481,6 +482,28 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
     legacy = getattr(pane, "set_frame", None)
     if callable(legacy):
         legacy(image, gui_ms=gui_ms, index=index, seq=seq, media_time=moment, generation=generation)
+
+
+def _pane_took_it(pane, moment) -> bool:
+    """Whether the PANE accepted the picture the sink committed - the shadow's verdict, nothing else reads it.
+
+    The sink's `present` answers "may this producer paint now" and then calls the commit; the pane's `set_result`
+    applies its own gate (an older generation, a moment it has already passed) INSIDE that commit and its answer is
+    not returned. `shown_time()` is the moment of the picture the pane took, so a committed picture whose moment is not
+    the shown time was refused by the pane - and the pane's verdict is what the engine's question ("what may the pane
+    show now?") is about. A pane that cannot say (an older widget, a double) leaves the sink's answer standing: `None`
+    is "not reported", never a guess.
+    """
+    shown = getattr(pane, "shown_time", None)
+    if moment is None or not callable(shown):
+        return True
+    try:
+        named = shown()
+        if named is None:
+            return True
+        return abs(float(named) - float(moment)) <= 1e-6
+    except Exception:
+        return True
 
 
 def _publication_pair(feed) -> tuple[object | None, int | None]:
@@ -534,7 +557,7 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
         except Exception:
             admitted = False
         if admitted and getattr(page, "_shadow", None) is not None:
-            page._shadow_frame_admitted = True
+            page._shadow_frame_admitted = _pane_took_it(pane, pts)
         return
     setter = getattr(pane, "set_frame_planes", None)
     if not callable(setter):
@@ -981,6 +1004,58 @@ class ProcessTab:
             serial = int(getattr(self, "_result_generation", 0))
         return MismatchView(admitted=admitted, source=source, paused=paused,
                             serial=serial, minted=minted)
+
+    def _shadow_policy_source(self):
+        """The OWNER table's answer right now (`feed`/`tail`/`file`/`queue`/`None`) - a decision, not a memory.
+
+        `_shadow_sink_source` answers with the producer of the last picture. For an event that is about WHO
+        owns the pane (a tab hand-over, a clear) that is the picture being dropped, so comparing against it would report
+        a disagreement the page does not have; the owner table is the page's answer to the same question the engine's
+        `source` asks.
+        """
+        reader = getattr(self, "_active_picture_source", None)
+        if not callable(reader):
+            return None
+        try:
+            return reader()
+        except Exception:
+            return None
+
+    def _shadow_owner_view(self) -> MismatchView:
+        """A `MismatchView` for an OWNERSHIP event: the policy's name, the page's hold and its generation."""
+        return self._shadow_view(source=self._shadow_policy_source())
+
+    def _shadow_half_frame(self) -> float:
+        """The pane's own tolerance (half its learned result cadence), 0.0 when the pane cannot say."""
+        pane = getattr(getattr(getattr(self, "page_handles", None), "proc", None), "previewLabel", None)
+        reader = getattr(pane, "source_half_frame_s", None)
+        if not callable(reader):
+            return 0.0
+        try:
+            return float(reader())
+        except Exception:
+            return 0.0
+
+    def _shadow_loan_asked(self, fraction: float) -> None:
+        """Tell the engine which generation the ask it just wrote went out with (plan P3d).
+
+        The ask is a FACT the page writes, and it is the only fact that makes the ask decidable: an answer to an older
+        ask is not this ask's answer. `_request_display_seek` (the start's frame-0 ask, every press that needs the
+        block) and `_renew_start_loan` (each re-ask writes a NEW generation, superseding the last) both call this after
+        the write went out. The target is the ask's own moment, so an ask the block could not name is still judged by
+        when it asked for.
+        """
+        if getattr(self, "_shadow", None) is None:
+            return
+        try:
+            clip = float(self._clip_duration() or 0.0)
+        except Exception:
+            clip = 0.0
+        target = float(fraction) * clip if clip > 0.0 else None
+        self._shadow_observe(
+            LoanAsked(Source.FEED, int(getattr(self, "_result_generation", 0)), target,
+                      getattr(self, "_seek_generation", None), self._shadow_half_frame()),
+            MismatchView())
 
     def _shadow_observe(self, event, view: MismatchView) -> None:
         """Hand one event and the page's verdict to the shadow; its effects are discarded, never performed."""
@@ -3879,9 +3954,8 @@ class ProcessTab:
             self._enter_queue_pane()
         elif leaving:
             self._leave_queue_pane()
-        # The page's ownership AFTER the switch is the fact the shadow compares; it never asks the pane to change.
-        self._shadow_observe(TabChanged(queue_shows_item=bool(getattr(self, "_queue_pane_owns", entering))),
-                             self._shadow_view())
+        # Plan P3d: the OWNERSHIP event is observed where the ownership flips, not here - `_enter_queue_pane` /
+        # `_leave_queue_pane` name the painter before their hand-over can publish (or refuse) a single picture.
 
     def _pause_pane_transport(self) -> None:
         """Pause whoever paints: the tail, the finished-file playback and the queue decoder, in one place."""
@@ -3913,6 +3987,12 @@ class ProcessTab:
         """The queue tab now owns the pane: the remembered item at its playhead, or an EMPTY field."""
         self._reset_press_for_job()
         self._queue_pane_owns = True
+        # Plan P3d: the tab IS this pane's owner from the line above, and the engine has to know it BEFORE the
+        # hand-over publishes anything: the item's seek, an empty field's clear and a hand-back seek all reach the
+        # pane from here, and the first picture gated as the queue's would otherwise be judged against the painter
+        # this tab just covered (live 2026-12-03: `pane owner source=queue`, then `frame engine=refuse page=admit
+        # why=source`). `_shadow_owner_view` reports the OWNER table's answer, not the sink's last painter.
+        self._shadow_observe(TabChanged(queue_shows_item=True), self._shadow_owner_view())
         # The strip's signals are wired by the render owners (`_prepare_display_state`, the tail, the finished-file
         # playback), so on an instance that has not rendered yet the queue item's strip was deaf: a press was accepted by
         # the widget and emitted into nothing (measured live 2026-11-24: the queue item showed its first frame and a press
@@ -4002,6 +4082,10 @@ class ProcessTab:
         self._reset_press_for_job()
         self._remember_queue_position()
         self._queue_pane_owns = False
+        # Plan P3d: the painter the tab covered owns the pane from the line above, and the engine hears it BEFORE the
+        # hand-back runs - a synchronous tail/file seek or a clear repaints from inside `_repaint_render_owner`, and
+        # that picture is the RESTORED painter's.
+        self._shadow_observe(TabChanged(queue_shows_item=False), self._shadow_owner_view())
         self._stop_queue_decoder()
         self._repaint_render_owner()
         self._sync_preview_transport()
@@ -4329,7 +4413,9 @@ class ProcessTab:
         """
         pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
         if pane is None:
-            self._shadow_observe(Cleared(), self._shadow_view())
+            # The OWNER's answer, not the sink's: `clear()` empties the sink's painter (`_current_source = None`) by
+            # definition, so comparing the engine's source with it would report a disagreement the page created itself.
+            self._shadow_observe(Cleared(), self._shadow_owner_view())
             return
         try:
             # The pane's PUBLIC clear, first: `set_result(None)` empties the picture, drops the pair AND refuses a
@@ -4357,7 +4443,7 @@ class ProcessTab:
                 pane.set_progress(rendered=0, total=0, playhead=0.0, duration=0.0)
         except Exception:
             pass
-        self._shadow_observe(Cleared(), self._shadow_view())
+        self._shadow_observe(Cleared(), self._shadow_owner_view())
 
     def _preview_session(self):
         """The pane's press session: the controller's one, or a page-local one for a tab wired by hand.
@@ -4548,6 +4634,9 @@ class ProcessTab:
         if sent:
             self._display_loan_fraction = float(fraction)
             self._display_loan_at = time.monotonic()
+            # Plan P3d: the ask IS the fact, and its generation is the only thing that makes it decidable - the
+            # engine's loan must follow the generation this write went out with.
+            self._shadow_loan_asked(float(fraction))
         return sent
 
     #: How long an unanswered one-frame loan waits before it is written again.
@@ -4603,6 +4692,8 @@ class ProcessTab:
         if not seek.request_display_seek(self, float(fraction), hold=True):
             return                  # no process, no block, no clip length: nothing would answer
         self._display_loan_at = time.monotonic()
+        # A re-ask writes a NEW generation, superseding the answer to the previous one: the engine's ask follows it.
+        self._shadow_loan_asked(float(fraction))
         self._display_loan_asks = int(getattr(self, "_display_loan_asks", 0) or 0) + 1
         if not getattr(self, "_display_loan_retried", False):
             self._display_loan_retried = True
