@@ -256,7 +256,10 @@ def test_tail_ensure_builds_once_and_delegates_the_loop_frame_with_the_tail_name
     built.frame_ready.emit(_Frame(1.25))
     assert host.names[-1] == TAIL, "the producer name travels with the loop's frame"
     assert host.commits == [(TAIL, 1.25, False)], "the loop's frame reaches the host's commit with the tail's name"
-    assert host.observed == [TAIL], "the frame reaches the page's exit as a tail frame"
+    # 3f step 2/4: the frame's admission is the ENGINE's, decided once at the commit funnel (`_pane_result` ->
+    # `_decide_frame`). The follower no longer reports the picture at the page's exit - a second observation would move
+    # the same fact twice, which is the `engine=refuse page=admit` line this wave removed.
+    assert host.observed == [], "the follower does not report the frame a second time"
     assert host._preview_playhead == 1.25, "the frame names the playhead"
 
 

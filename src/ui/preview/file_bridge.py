@@ -68,20 +68,6 @@ class _FileFollower(QObject):
         """Where the picture stands, in seconds - the page's clock, which the frame itself sets."""
         return float(getattr(self._host, "_preview_playhead", 0.0) or 0.0)
 
-    def observe(self, source: str) -> None:
-        """Tell the page's shadow that this producer's frame reached its exit."""
-        getter = getattr(self._host, "observe", None)
-        if callable(getter):
-            return getter(source)
-        # A hand-built tab has no host method; observe on its own fields, like the page's module-level `_shadow_frame`.
-        observer = getattr(self._host, "_shadow_observe_frame", None)
-        if callable(observer):
-            return observer(source)
-        try:
-            self._host._shadow_frame_admitted = False
-        except Exception:
-            pass
-
     def wire_strip(self) -> None:
         """The strip's signals are wired once per pane, on the GUI thread."""
         getter = getattr(self._host, "wire_strip", None)
@@ -215,7 +201,6 @@ class _FileFollower(QObject):
             pane.setPixmap(self._call("getRoundedPixmap", pixmap, corner_radius=10, default=pixmap))
         # The frame names the playhead; the readout and the scrubber follow the picture, not a timer.
         self._call("_push_preview_state")
-        self.observe(source)
 
 
 class TailBridge(_FileFollower):
