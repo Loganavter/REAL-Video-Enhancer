@@ -54,11 +54,12 @@ import os
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage
-from PySide6.QtWidgets import QRhiWidget
+from PySide6.QtWidgets import QLabel, QRhiWidget
 
 from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
+from src.ui.i18n import tr
 from src.ui.video import telemetry
 from src.ui.preview.pair import CommittedPair, Half, PairWriter
 from src.ui.preview.source_register import ResultPicture, SourcePicture
@@ -201,6 +202,17 @@ class VideoPreviewSurface(QRhiWidget):
         self._left_press = None
         self._pan_anchor = QPointF()
         self._showing_original = False
+        #: The LMB compare's own label. The flash paints the SOURCE, and on a faithful upscale that picture differs
+        #: from the result by only a few levels per channel - measured 2026-12-04 at the owner's pane size: 2.59 % of
+        #: pixels above 8 levels, 0.00 % on a small one. A state the eye cannot verify reads as "it did not switch",
+        #: so the pane says it: a plate in the corner while the hold is on, with the moment being compared.
+        self._original_badge = QLabel(self)
+        self._original_badge.setObjectName("previewOriginalBadge")
+        # A label over the picture must never take the press that owns the flash, and never take focus.
+        self._original_badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._original_badge.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._original_badge.setVisible(False)
+        self._style_original_badge()
         #: which surfaces the pane shows: "single" (today), "sbs" or "split" - see `set_view_mode`
         self._view_mode = "single"
         #: where the split divider sits, as a share of the picture's width; the pane's rule, not a per-frame value
@@ -763,6 +775,9 @@ class VideoPreviewSurface(QRhiWidget):
             # The GAP is handed over, not acted on: in a compare mode the pair already painted stays on screen (that is
             # what stops a strip drag blanking the left half), while `single` drops its LMB flash at once.
             self._pair.offer_source(None)
+            # The picture the plate was announcing is gone: the plate goes with it, or it would name a half that is
+            # no longer on screen.
+            self._update_original_badge()
             self._request_frame_paint()
             return
         moment = float(snapshot.moment)
@@ -810,6 +825,8 @@ class VideoPreviewSurface(QRhiWidget):
                                     frame=f"{target.width()}x{target.height()}",
                                     diff_pct=f"{relative * 100.0:.2f}")
         self._original = picture
+        # The source landed: the plate can now name it (it was already up, naming the MOMENT the press asked for).
+        self._update_original_badge(moment)
         # Offered by its OWN moment, not by the pane's: the writer pairs a source with the result of the same moment
         # within the tolerance the pane states, so a picture that merely believes it belongs here cannot be drawn as a
         # neighbour. The picture's own moment travels in the payload, so the draw line stays honest.
@@ -846,6 +863,7 @@ class VideoPreviewSurface(QRhiWidget):
         self._stop_divider_fade(reset=True)
         # Leaving "single" ends a flash: the source becomes the standing pane instead of a held picture.
         self._showing_original = False
+        self._update_original_badge()
         # Both textures get re-uploaded once: `single` may have left the source in the shared one, and the compare
         # modes keep the result there. Cheap (one upload) and it removes a whole class of "stale half" readings. The
         # The renderer owns those flags and the mode they depend on, so it hears the mode change before any frame
@@ -1076,6 +1094,49 @@ class VideoPreviewSurface(QRhiWidget):
         self.zoomChanged.emit(self._zoom)
         event.accept()
 
+    def _style_original_badge(self) -> None:
+        """A readable plate in the pane's own palette: dark on a dark theme, light on a light one.
+
+        The colours come from the widget palette, not from literals: the pane paints its picture with its own clear
+        colour, and a hard-coded plate would look pasted on one of the two themes.
+        """
+        palette = self.palette()
+        back = palette.color(palette.ColorRole.Window)
+        text = palette.color(palette.ColorRole.WindowText)
+        self._original_badge.setStyleSheet(
+            "QLabel#previewOriginalBadge {"
+            f" background: rgba({back.red()}, {back.green()}, {back.blue()}, 210);"
+            f" color: rgba({text.red()}, {text.green()}, {text.blue()}, 235);"
+            " border-radius: 6px; padding: 3px 9px; font-weight: 600;"
+            "}"
+        )
+        font = self._original_badge.font()
+        font.setPointSizeF(max(8.0, font.pointSizeF()))
+        self._original_badge.setFont(font)
+
+    def _update_original_badge(self, moment: float | None = None) -> None:
+        """THE one writer of the badge's state - the compare flag, the picture in hand and the moment decide.
+
+        Called from every place `_showing_original` or the source picture changes, so the plate cannot outlive the
+        hold or appear before there is an original to show.
+        """
+        showing = bool(self._showing_original and self._original is not None)
+        if not showing:
+            self._original_badge.setVisible(False)
+            return
+        if moment is None:
+            moment = self.shown_moment()
+        label = tr("ORIGINAL")
+        if moment is not None:
+            label = f"{label}  {float(moment):.2f} s"
+        self._original_badge.setText(label)
+        self._original_badge.adjustSize()
+        margin = scaled_px(10)
+        x = int(min(max(margin, 0), max(0, self.width() - self._original_badge.width() - margin)))
+        self._original_badge.move(x, margin)
+        self._original_badge.raise_()
+        self._original_badge.setVisible(True)
+
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt spelling
         position = event.position()
         if event.button() == Qt.MouseButton.MiddleButton:
@@ -1128,6 +1189,9 @@ class VideoPreviewSurface(QRhiWidget):
             ask = float(named) if named is not None else float(self._progress[2])
             telemetry.event("hold on", playhead=f"{ask:.3f}")
             self._note_original_ask(ask)
+            # The plate NAMES the moment now; it becomes visible when the source picture lands (`_apply_source_picture`),
+            # because while the RESULT is still the picture on screen a plate saying ORIGINAL would be a lie.
+            self._update_original_badge(ask)
             self.originalRequested.emit(ask)
             self.update()
             event.accept()
@@ -1192,7 +1256,8 @@ class VideoPreviewSurface(QRhiWidget):
             self._start_divider_fade()
         if self._showing_original and not self._panning and not self._mouse_held():
             self._showing_original = False
-            telemetry.event("hold off", lost_release=1)
+            self._update_original_badge()
+            telemetry.event("hold off", why="leave", lost_release=1)
             self.set_original(None)
         super().leaveEvent(event)
 
@@ -1221,7 +1286,8 @@ class VideoPreviewSurface(QRhiWidget):
                 # place that clears the flag and calls `set_original(None)` was never reached (owner, 2026-11-25:
                 # "после отжимания панорамирования кадр к апскейлу не возвращается").
                 self._showing_original = False
-                telemetry.event("hold off")
+                self._update_original_badge()
+                telemetry.event("hold off", why="pan-release")
                 self.set_original(None)
             event.accept()
             return
@@ -1229,7 +1295,10 @@ class VideoPreviewSurface(QRhiWidget):
             self._left_press = None
             if self._showing_original:
                 self._showing_original = False
-                telemetry.event("hold off")
+                self._update_original_badge()
+                # WHY the flash ended is the whole diagnosis of "it sticks on the upscale": a release the user never
+                # made must read differently from the one they did.
+                telemetry.event("hold off", why="release", held=int(self._mouse_held()))
                 self.set_original(None)   # one frame is held at a time; the next press asks again
             event.accept()
             return
