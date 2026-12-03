@@ -555,6 +555,28 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
                color_space=color_space, color_range=color_range, gui_ms=gui_ms)
 
 
+def _owner_table_source(tab):
+    """The owner table's decision as a sink source name, callable on a real page OR a duck-typed harness page.
+
+    Same reason as `_owner_of`: the frame routes are called unbound with a `SimpleNamespace` carrying only the fields
+    the body reads (`test_a_finished_render_hands_the_pane_to_its_file_not_the_dead_feed` drives it that way).
+    """
+    owner = _owner_of(tab)
+    process = getattr(tab, "renderProcess", None)
+    rendering = process is not None and process.poll() is None
+    if owner.may_paint and rendering:
+        # `may_paint` is a PERMISSION, not a producer: after the job the block may still be attached and the owner
+        # still says the feed may paint, but the process that wrote it is gone. Handing the pane to the feed then left
+        # the finished file's decoder refused, so the pane kept the last feed frame and its generation never moved -
+        # the flash's answer looked like "another generation" (2026-12-02).
+        return FEED
+    return {
+        PreviewBackendKind.LIVE_TAIL: TAIL,
+        PreviewBackendKind.FINISHED_FILE: FILE,
+        PreviewBackendKind.QUEUE_FILE: QUEUE_SOURCE,
+    }.get(owner.kind)
+
+
 def _owner_of(tab):
     """The one snapshot -> decision path, callable on a real page OR a harness double bound to these methods.
 
@@ -1513,7 +1535,8 @@ class ProcessTab:
         """The pane's ONE presenter (`preview.sink`), created lazily once the page handles exist.
 
         Every picture route (`_pane_result`, `_pane_result_planes`) hands the sink a `source` name; the sink asks
-        `_active_picture_source` (the owner table, mapped) and refuses a source it did not name. That is the guard
+        `_active_picture_source` (the engine's name once it has spoken, the owner table as its seed) and refuses a
+        source it did not name. That is the guard
         the owner asked for (2026-12-02): a producer cannot paint around the decision by existing. Logic:
         `PreviewHost.sink` - the presenter's state lives there since phase 5b-6, and this is its name on the page.
         """
@@ -1551,7 +1574,16 @@ class ProcessTab:
         a disagreement the page does not have; the owner table is the page's answer to the same question the engine's
         `source` asks.
         """
-        reader = getattr(self, "_active_picture_source", None)
+        # The SEED, not the adopted name: `_active_picture_source` answers the engine once it has spoken, and comparing
+        # the engine with itself hides every disagreement (3f step 1).
+        reader = getattr(self, "_owner_table_source", None)
+        override = self.__dict__.get("_active_picture_source")
+        if callable(override):
+            # A harness double replaces the page's whole answer on the INSTANCE (it has no adoption and no owner
+            # table fields); its own name IS the policy the engine must be told about.
+            reader = override
+        if not callable(reader):
+            reader = getattr(self, "_active_picture_source", None)
         if not callable(reader):
             return None
         try:
@@ -1571,7 +1603,10 @@ class ProcessTab:
         if shadow is None:
             return
         try:
-            source = source_of(self._active_picture_source())
+            # The SEED, not the adopted name (3f step 1): after adoption `_active_picture_source` answers the engine,
+            # so reading it here would compare the engine with itself and never report the owner change this exists
+            # for. `_shadow_policy_source` is the owner table's own answer, which is what `OwnerNamed` carries.
+            source = source_of(self._shadow_policy_source())
             current = shadow.state.source
         except Exception:
             return
@@ -1650,29 +1685,35 @@ class ProcessTab:
         return self._ensure_host().owner()
 
     def _active_picture_source(self):
-        """The owner table's decision as the sink's source name (`None` = nobody may present now).
+        """The painter's NAME for the sink: the ENGINE's answer once it has spoken, else the owner table's.
 
         `may_paint` is the feed's permission (`owner_of`), so it maps to `feed` - including a PREVIEW's one-frame seek
         answer, where the tail owns the pane but the block may paint exactly the frame the press asked for. Without
         that frame the tail's own offers are `tail`/`file`; the queue item's decoder is `queue`.
+
+        PLAN 3F STEP 1 (adoption): the engine is fed every owner change (`OwnerNamed`, `TabChanged`, `JobStarted`,
+        `JobFinished`) and its `source` is the one decision, so it names the painter here once it has one; the owner
+        table stays as the SEED for the first frame of a job and for a page that never observed (a harness double).
+        `NONE` means "nobody named yet" and falls through - it never means "refuse everything".
         """
-        owner = _owner_of(self)
-        process = getattr(self, "renderProcess", None)
-        rendering = process is not None and process.poll() is None
-        chosen = None
-        if owner.may_paint and rendering:
-            # `may_paint` is a PERMISSION, not a producer: after the job the block may still be attached and the
-            # owner still says the feed may paint, but the process that wrote it is gone. Handing the pane to the
-            # feed then left the finished file's decoder refused, so the pane kept the last feed frame and its
-            # generation never moved - the flash's answer looked like "another generation" (2026-12-02).
-            chosen = FEED
-        else:
-            chosen = {
-                PreviewBackendKind.LIVE_TAIL: TAIL,
-                PreviewBackendKind.FINISHED_FILE: FILE,
-                PreviewBackendKind.QUEUE_FILE: QUEUE_SOURCE,
-            }.get(owner.kind)
-        return chosen
+        shadow = getattr(self, "_shadow", None)
+        if shadow is not None:
+            try:
+                source = shadow.state.source
+            except Exception:
+                source = None
+            if source is not None and getattr(source, "value", "none") not in (None, "none"):
+                return str(source.value)
+        return _owner_table_source(self)
+
+    def _owner_table_source(self):
+        """The OWNER TABLE's decision as a sink source name (`None` = nobody may present now) - the adoption's seed.
+
+        This is the page's own answer, before the engine is consulted: `_shadow_policy_source` compares the engine
+        against this, never against the adopted name (reading `_active_picture_source` there would compare the engine
+        with itself and hide the very disagreement the shadow exists to report).
+        """
+        return _owner_table_source(self)
 
     def _commit_result(self, moment, image, generation) -> None:
         """One QImage picture into the pane's result API - the sink's only commit for that half."""

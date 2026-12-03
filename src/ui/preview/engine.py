@@ -150,6 +150,10 @@ class EngineState:
     """
 
     source: Source = Source.NONE
+    #: The queue tab owns the field but shows NO item: the sink is named `queue` (the owner table does the same) and
+    #: nothing may paint until an item fills the field or another painter is named. Without this fact step 1 of 3f
+    #: either refused the name (`engine=queue page=feed`) or admitted a picture the page's gate refuses.
+    queue_empty: bool = False
     serial: int = 0
     paused: bool = True
     loan_pending: bool = False
@@ -275,6 +279,8 @@ class TabChanged:
     """The page tab changed: `queue_shows_item` is True while the Render Queue tab is showing one of its own items."""
 
     queue_shows_item: bool = False
+    #: ... and its field is EMPTY (no item to show): the name is `queue`, the pane paints nothing.
+    queue_empty: bool = False
 
 
 @dataclass(frozen=True)
@@ -387,6 +393,9 @@ def _frame_arrived(state: EngineState, event: FrameArrived) -> tuple[EngineState
 
 def _frame_admitted(state: EngineState, event: FrameArrived) -> bool:
     """Whether this picture may paint now: the passport (rule 1) and, while held, the ask or the open (rule 3)."""
+    if state.queue_empty:
+        # The field has no item: the name exists (the sink is told `queue`) but there is no picture to paint.
+        return False
     if event.serial != state.serial or event.source != state.source:
         return False
     if not state.paused:
@@ -503,7 +512,7 @@ def _tab_changed(state: EngineState, event: TabChanged) -> tuple[EngineState, tu
     """Rule 4: the queue tab takes the pane and holds; leaving restores what it covered and holds too."""
     if event.queue_shows_item:
         covered = state.covered if state.source is Source.QUEUE else state.source
-        new = replace(state, source=Source.QUEUE, covered=covered, paused=True,
+        new = replace(state, source=Source.QUEUE, queue_empty=bool(event.queue_empty), covered=covered, paused=True,
                       loan_pending=True, loan_source=Source.QUEUE, loan_seek=None, loan_target=None)
         effects: list[Effect] = [SetSource(Source.QUEUE)]
         if not state.paused:
@@ -517,7 +526,7 @@ def _tab_changed(state: EngineState, event: TabChanged) -> tuple[EngineState, tu
     # at the RENDER's, which is not the moment the pane was showing, so `state.moment` would be a guess the engine
     # cannot check. A display ask is named by the page itself (`LoanAsked`, from `_request_display_seek`).
     source = state.covered
-    new = replace(state, source=source, covered=Source.NONE, paused=True,
+    new = replace(state, source=source, queue_empty=False, covered=Source.NONE, paused=True,
                   loan_pending=True, loan_source=source, loan_seek=None, loan_target=None)
     effects = [SetSource(source)]
     if not state.paused:
@@ -603,6 +612,14 @@ def _pane_cleared(state: EngineState) -> tuple[EngineState, tuple[Effect, ...]]:
     # route asks the sink for the name: a cleared pane admits nothing until a new painter is named (a tab, a start, an
     # owner change) or asked for. Keeping `source` made the engine admit a decoder frame the page refuses
     # (`engine=admit page=refuse why=loan source=file->-`, live 2026-12-03 3d run 3).
+    if state.queue_empty:
+        # The EMPTY queue field clears its picture but not its NAME: the tab still owns the field (the owner table
+        # answers `QUEUE_FILE` there, pinned), it simply has no item to show. Dropping the name made the tab's own
+        # clear a disagreement (`engine=none page=queue`) and left the engine unable to name the painter the page
+        # shows; `queue_empty` already refuses every picture, so the name paints nothing by construction.
+        return replace(state, has_picture=False, moment=None, picture_serial=0,
+                       loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None,
+                       open_frame=None), (Clear(),)
     return replace(state, has_picture=False, moment=None, picture_serial=0, source=Source.NONE,
                    loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None,
                    open_frame=None), (Clear(),)
