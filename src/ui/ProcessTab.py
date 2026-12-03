@@ -42,7 +42,6 @@ from .video.channel import (
     PHASE_PREPARING,
     PHASE_RENDERING,
     SEEK_STATE_SHARED_MEMORY_ID,
-    SOURCE_STATE_SHARED_MEMORY_ID,
     STATUS_STATE_SHARED_MEMORY_ID,
     DisplayReader,
     format_eta,
@@ -2646,20 +2645,9 @@ class ProcessTab:
         box = self._display_allocation_box()
         # A new pass starts at generation 0 of a fresh record, whatever the last render left in the readouts.
         self._status_generation = None
-        #: The COMPARE's block: the renderer publishes the source picture of each composited frame into it, so `sbs` and
-        #: `split` need no second decode of the input. Allocated with the display block (same box, same lifetime), and an
-        #: unattached one is simply absent - every reader then falls back to its own decoder.
-        self._source_feed = None
-        try:
-            source_feed = DisplayReader(SOURCE_STATE_SHARED_MEMORY_ID, box=box)
-            if source_feed.attached:
-                source_feed.display_frame.connect(self._on_source_feed_frame)
-                self._source_feed = source_feed
-            else:
-                source_feed.release()
-        except Exception as exc:
-            log(f"source: the compare's block is not usable ({exc}); compare modes decode their own half")
-            self._source_feed = None
+        # Phase 4b2: the compare's own block is GONE. The pair's publication carries the original half beside the
+        # result (`_publish_display`), so `sbs`/`split` no longer attach a second segment or pay a second read; a
+        # picture the pair did not carry is supplied by the decoder like any other miss.
         # The block, the chain over it and the announced box are the bridge's facts; their bodies and comments
         # moved to `preview/display_bridge.py::prepare`. The strip is still wired here: it is the host's surface.
         self._display_bridge.prepare(
@@ -2674,18 +2662,7 @@ class ProcessTab:
         # pushed to the pane: the reach is derived from the owner on the next state push (`_preview_seek_ceiling`).
 
     def _close_display_state(self) -> None:
-        """Release the frame, seek, announced-box and compare blocks; safe twice, and safe when nothing was prepared."""
-        source_feed = getattr(self, "_source_feed", None)
-        self._source_feed = None
-        register = getattr(self, "_source_register", None)
-        if register is not None:
-            # The block's pictures belong to this render pass: once it closes they are not answers for anything.
-            register.drop_origin("block")
-        if source_feed is not None:
-            try:
-                source_feed.release()
-            except Exception:
-                pass
+        """Release the frame, seek and announced-box blocks; safe twice, and safe when nothing was prepared."""
         # The frame, seek and announced-box blocks are the bridge's; `close` is safe twice and releases them in the
         # same order as before. Their comments moved with the body.
         self._display_bridge.close()
@@ -2805,7 +2782,6 @@ class ProcessTab:
     def _picture_tick(self) -> None:
         """The PICTURE path's own clock: the export's feed and the compare's standing original."""
         self._tick_display()
-        self._tick_source_feed()
         self._tick_second_surface()
         self._compare_fill_report()
 
@@ -2841,7 +2817,7 @@ class ProcessTab:
             newest = register.newest_moment(generation=int(getattr(self, "_result_generation", 0)))
             newest = "-" if newest is None else round(float(newest), 3)
         telemetry.event("compare fill", asks=stats["asks"], arrivals=stats["arrivals"], held=held,
-                        held_block=by_origin.get("block", 0), held_decoder=by_origin.get("decoder", 0),
+                        held_decoder=by_origin.get("decoder", 0),
                         playhead=ph, held_newest=newest, target=stats.get("target"), span=stats.get("span"))
         stats["asks"] = 0
         stats["arrivals"] = 0
@@ -2849,66 +2825,6 @@ class ProcessTab:
     def _compare_fill_note_arrival(self) -> None:
         """Count one decoder picture that came back. Logic: `preview/compare.py::note_arrival` (phase 5b-5)."""
         self._ensure_compare().note_arrival()
-
-    def _tick_source_feed(self) -> None:
-        """Ask the renderer for the compare's picture, but only in a compare mode with the pane on screen.
-
-        One byte of request and one `poll` per picture tick while `sbs`/`split` is up; nothing at all otherwise, which is
-        the whole cost of the block when nobody compares. The picture arrives with the renderer's own media time, i.e.
-        the SAME time as the composited frame it belongs to - the two halves are one moment by construction.
-        """
-        feed = getattr(self, "_source_feed", None)
-        if feed is None or not getattr(feed, "attached", False):
-            return
-        pane = getattr(getattr(getattr(self, "page_handles", None), "proc", None), "previewLabel", None)
-        mode = getattr(pane, "view_mode", None)
-        comparing = False
-        if callable(mode):
-            try:
-                comparing = mode() in ("sbs", "split")
-            except Exception:
-                comparing = False
-        try:
-            visible = bool(pane.isVisible()) if pane is not None else False
-        except Exception:
-            visible = True
-        wanted = bool(comparing and visible)
-        feed.set_wanted(wanted)
-        if wanted:
-            feed.poll()
-
-    def _on_source_feed_frame(self, image) -> None:
-        """The renderer's own source picture for the composited frame it just published: OFFER, never write the pane.
-
-        The block names the picture with the RENDERER's media time (the input frame's own PTS), while the pane's clock
-        is the TAIL's content time (the output file's start subtracted). The source is moved onto the pane's clock here,
-        with the same origin the tail subtracts, so both producers name the same moments.
-
-        Whether this picture is the PANE's own moment is no longer decided here. The register answers it by identity:
-        a picture of the render head is held and answerable, but `picture_for(pane moment)` will not return it - and an
-        old block offer cannot make the decoder stand down either (`owner_of` is derived from what is held, not from a
-        timestamp).
-        """
-        feed = getattr(self, "_source_feed", None)
-        if feed is None or image is None:
-            return
-        named = getattr(feed, "media_time", None)
-        if named is None:
-            return
-        tail = getattr(self, "_live_tail", None)
-        origin = getattr(tail, "media_origin", None) if tail is not None else None
-        try:
-            if origin is not None:
-                named = float(named) - float(origin)
-        except Exception:
-            pass
-        register = getattr(self, "_source_register", None)
-        if register is None:
-            return
-        register.offer(float(named), image, "block",
-                       generation=int(getattr(self, "_result_generation", 0)))
-        self._drain_register_trace(register)
-        self._sync_compare_source()
 
     def _drain_register_trace(self, register) -> None:
         """Log the register's level-2 trace (offers, evictions) through the pane's telemetry.
@@ -4784,7 +4700,4 @@ class ProcessTab:
             seek_state_id=SEEK_STATE_SHARED_MEMORY_ID,
             display_box_id=DISPLAY_BOX_SHARED_MEMORY_ID,
             status_state_id=STATUS_STATE_SHARED_MEMORY_ID,
-            #: The compare's own block, allocated with the pane's so the renderer can publish the source picture of each
-            #: composited frame beside the display one (`--source_state_id`).
-            source_state_id=SOURCE_STATE_SHARED_MEMORY_ID,
         )

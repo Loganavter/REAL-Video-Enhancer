@@ -159,10 +159,6 @@ def source_fill(tab, playhead: float) -> None:
         return
     interval = 1.0 / tab._compare_fps()
     generation = int(getattr(tab, "_result_generation", 0))
-    if register.owner_of(playhead, generation=generation) == "block":
-        # The renderer is publishing THIS moment's source: decoding the same file a second time is exactly the cost
-        # this block exists to remove. An older block offer owns nothing, so it cannot suppress the decoder.
-        return
     newest = register.newest_moment(generation=generation)
     # ONE ask in flight at a time: the arrival of each frame calls this again, and without the guard a burst would
     # start a second span for the same moment (the decoder keeps only the last request, so the work is wasted).

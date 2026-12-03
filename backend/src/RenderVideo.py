@@ -198,7 +198,6 @@ class Render:
         display_size: tuple[int, int] | None = None,
         seek_state_id: str | None = None,
         display_box_id: str | None = None,
-        source_state_id: str | None = None,
         #: The render-status record (see utils/DisplayChannel.py), a GUI-owned pid-scoped segment.
         status_state_id: str | None = None,
         sceneDetectMethod: str = "pyscenedetect",
@@ -619,31 +618,6 @@ class Render:
                 log(f"display: channel setup failed ({_display_exc}); the render runs without it")
                 self.displayChannel = None
                 self.displayStager = None
-        #: The compare's OWN half: the source picture of the frame just composited, published beside the display block
-        #: with the same media time. The pane's `sbs`/`split` then needs no second decode of the input file - the frame
-        #: this loop already holds IS the source, and one decode instead of two is the whole point (owner, 2026-11-26:
-        #: "особенно когда два видео разом проигрываются"). Its own segment, same block contract; the pane allocates it
-        #: and the renderer only attaches, so a run with no viewer pays one byte read per frame.
-        self.sourceChannel = None
-        self.sourceStager = None
-        if source_state_id:
-            try:
-                from .utils.DisplayChannel import DisplayChannel
-                from .utils.DisplayStager import DisplayStager
-
-                box = tuple(display_size) if display_size else (640, 360)
-                self.sourceChannel = DisplayChannel(source_state_id, box=box)
-                if not self.sourceChannel.attached:
-                    self.sourceChannel = None
-                    log(f"source: block '{source_state_id}' is not usable; the pane decodes its own half")
-                else:
-                    # Same one-frame-late staging as the display half: the loop submits, never copies synchronously.
-                    self.sourceStager = DisplayStager(box[0], box[1])
-                    log(f"source: publishing the compare's half to '{source_state_id}', box {box[0]}x{box[1]}")
-            except Exception as _source_exc:   # a pane must never cost the export
-                log(f"source: channel setup failed ({_source_exc}); the pane decodes its own half")
-                self.sourceChannel = None
-                self.sourceStager = None
         # Newest-wins seek request. One slot: a newer request overwrites an older one, and an iteration
         # that finds nothing pays a 12-byte read before it blocks on the reader.
         self.seekState = None
@@ -1425,34 +1399,6 @@ class Render:
                 stager.submit(frame, getattr(frame, "width", None), getattr(frame, "height", None), time_s=time_s)
         return published
 
-    def _publish_source(self, frame, time_s: float | None) -> None:
-        """Offer this frame's SOURCE picture to the compare half; never touches the export's own path.
-
-        Same one-frame-late shape as the display half: the loop only submits, and publishes the PREVIOUS staged
-        payload. The device-side resize and the non-blocking copy-back live in the stager, so no rendered frame
-        pays a synchronous D2H here. The media time travels with the staged payload: a late picture keeps the
-        time of the frame it actually shows, so lateness never renames it to the newest frame's time. One frame
-        is in flight at a time; a busy stager keeps the previous one rather than dropping it.
-
-        A failure falls back to the pane's own decoder: a courtesy must never break a render.
-        """
-        channel, stager = getattr(self, "sourceChannel", None), getattr(self, "sourceStager", None)
-        if channel is None or stager is None or not channel.attached or not channel.wanted():
-            return
-        try:
-            previous = stager.take()
-            if previous is not None:
-                # One picture: this half is published alone until the pane reads the pair instead (phase 4b).
-                payload, _original, fmt, width, height, stamp, _index = _staged_picture(previous)
-                channel.publish(payload, width, height, fmt=fmt, time_s=stamp)
-            if not stager.busy():
-                stager.submit(frame, time_s=time_s)
-        except Exception as exc:
-            if not getattr(self, "_sourcePublishWarned", False):
-                self._sourcePublishWarned = True
-                log(f"source: the compare's picture could not be published ({exc}); the pane decodes its own half")
-            self.sourceChannel = None
-
     def _apply_announced_box(self) -> None:
         """Fit the next frames into the box the pane last announced. A frame boundary, never mid-frame.
 
@@ -1472,11 +1418,6 @@ class Render:
         generation, want_w, want_h = announced
         real_w, real_h = channel.fit_announced_box(want_w, want_h)
         stager.set_box(real_w, real_h)
-        # The compare's half is fitted to the same announced box: one pane resize, both stagers reshaped at the
-        # frame boundary, with each staged frame still carrying its own geometry in the payload header.
-        source_stager = getattr(self, "sourceStager", None)
-        if source_stager is not None:
-            source_stager.set_box(real_w, real_h)
         box.answer(generation, want_w, want_h, real_w, real_h)
         if (real_w, real_h) == (want_w, want_h):
             log(f"display: pane announced {want_w}x{want_h}; fitting it (generation {generation})")
@@ -1697,7 +1638,8 @@ class Render:
                     continue
                 _t_read = _perf_counter()
                 frame = self.readBuffer.get()
-                #: The SOURCE of this output frame, captured before any model touches `frame` (see `_publish_source`).
+                #: The SOURCE of this output frame, captured before any model touches `frame`: the pair's original
+                #: half travels with the display publication (`_publish_display`), so the compare needs no second block.
                 source_frame = frame
                 _read_ms = (_perf_counter() - _t_read) * 1000.0
                 #self.write_bytes_to_cv2_frame_debug(frame)
@@ -1841,8 +1783,6 @@ class Render:
                         f"{'' if source_pts is None else f' (pts {source_pts:.3f}s)'}")
                 self._publish_display(frame, time_s=named, source_frame=source_frame,
                                       original_index=frames_rendered)
-                if source_frame is not None:
-                    self._publish_source(source_frame, named)
 
                 if self.override_upscale_scale:
                     # Source geometry comes from the frame the upscaler returned, never from
@@ -1996,8 +1936,7 @@ class Render:
         self._close_encoder_and_settle(frames_rendered)
         # Detach the GUI-owned blocks: closing never unlinks a segment we did not create. A block the
         # backend created as a fallback (the window had not attached yet) is removed by close().
-        for _block in (self.displayChannel, self.seekState, getattr(self, "statusChannel", None),
-                       getattr(self, "sourceChannel", None)):
+        for _block in (self.displayChannel, self.seekState, getattr(self, "statusChannel", None)):
             if _block is not None:
                 try:
                     _block.close()

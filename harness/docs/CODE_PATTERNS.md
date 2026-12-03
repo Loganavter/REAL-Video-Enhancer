@@ -125,7 +125,7 @@ seek on a paused pane        a gap, then the new moment; left and right are the 
 render end -> finished file  no frame of the previous file; the first pair of the new generation is whole
 cleared pane                 empty at 2 s and at 10 s
 refused press                generation and register unchanged
-export, sbs                  both halves from one owner; held_block only while the render is alive
+export, sbs                  both halves from the pair's one publication (half=pair, asks=0); no second block
 ```
 
 ## 9. Red-before by reverting, not by describing

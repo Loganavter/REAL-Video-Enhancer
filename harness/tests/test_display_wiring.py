@@ -190,22 +190,6 @@ def test_the_pane_flags_are_absent_when_the_paths_model_no_pane():
     assert "--seek_state_id" not in command
 
 
-def test_the_command_carries_the_compare_block_when_the_paths_name_one():
-    """`--source_state_id` is the compare's own block: the renderer publishes the source of each composited frame there.
-
-    Its own flag, not part of the display trio: a paths object that models no pane must still produce the command it
-    always had (the golden above), and a job without the block falls back to the pane's own decoder.
-    """
-    paths = _paths(display_state_id="/image_display77", display_size="640x360", seek_state_id="/seek_state77",
-                   source_state_id="/image_source77")
-    command = _command(is_preview=True, paths=paths)
-    assert _flag_value(command, "--source_state_id") == "/image_source77"
-
-    without = _command(is_preview=True, paths=_paths(display_state_id="/image_display77", display_size="640x360",
-                                                     seek_state_id="/seek_state77"))
-    assert "--source_state_id" not in without
-
-
 def test_the_process_tab_points_the_command_at_its_own_block():
     tab = object.__new__(ProcessTab)
     tab._display_box = (1280, 720)
@@ -1298,20 +1282,15 @@ def test_the_fill_asks_the_decoder_only_when_nobody_holds_the_moment():
     asked = []
     tab._on_original_requested = lambda seconds, **_: asked.append(float(seconds))
 
-    tab._source_register.offer(5.0, "block-pic", "block")
+    tab._source_register.offer(5.0, "decoder-pic", "decoder")
     tab._source_fill(5.0)
-    assert asked == [], "the block holds THIS moment: decoding it again is the cost the block removes"
+    assert asked == [pytest.approx(5.0 + COMPARE_LEAD_FRAMES / 24.0)], (
+        "the held moment is not decoded again; only the lead AHEAD of it is asked")
 
     # The same register entry does not answer for another moment - and its age is irrelevant.
-    tab._source_fill(6.0)
-    assert asked == [pytest.approx(6.0)], "the block's old picture is not an owner at 6.0"
-
-    # A decoder offer owns it too: the fill does not ask twice for the moment it already holds - only for the lead.
     tab._source_fill_pending = None
-    tab._source_register.offer(6.0, "decoder-pic", "decoder")
     tab._source_fill(6.0)
-    assert asked == [pytest.approx(6.0), pytest.approx(6.0 + COMPARE_LEAD_FRAMES / 24.0)], (
-        "the held moment is never re-asked; the lead AHEAD of it still is")
+    assert asked[-1] == pytest.approx(6.0), "an old picture is not an owner at 6.0"
 
 
 def test_the_default_box_is_the_probe_constant():
@@ -1690,22 +1669,16 @@ def test_the_renderers_block_picture_is_held_but_only_the_panes_moment_is_shown(
     pane was replaying the written file while the render stood at its head. The block's picture is an OFFER: it is held
     for its own moment, and only `picture_for(pane moment)` decides whether the pane ever sees it.
     """
-    from src.ui.ProcessTab import ProcessTab
-
-    class _Feed:
-        media_time = 9.635
-        attached = True
-
     pane = _Pane()
     pane.mode = "split"
     tab = _tab(pane=pane, preview=False, paused=False, alive=True)
-    tab._source_feed = _Feed()
     pane.set_frame(object(), media_time=0.125)
     image = QImage(4, 4, QImage.Format.Format_RGB888)
 
-    ProcessTab._on_source_feed_frame(tab, image)
+    tab._source_register.offer(9.635, image, "decoder")
+    tab._sync_compare_source()
 
-    assert tab._source_register.owner_of(9.635) == "block", "the headline picture is held for ITS moment"
+    assert tab._source_register.owner_of(9.635) == "decoder", "the headline picture is held for ITS moment"
     assert pane._original is None, "the head's picture is a different moment: the pane gets a gap"
     assert pane.source_gaps >= 1
 

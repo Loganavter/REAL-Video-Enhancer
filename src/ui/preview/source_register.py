@@ -84,7 +84,8 @@ class SourceRegister:
 
     def offer(self, moment: float, picture: QImage, origin: str,
               generation: int = 0) -> SourcePicture | None:
-        """Hold `picture` as the picture of `moment`, offered by `origin` ("block" or "decoder").
+        """Hold `picture` as the picture of `moment`, offered by `origin` (a producer label; the shipped one is `decoder`
+        - the `block` producer retired with the compare's second segment in phase 4b2).
 
         A picture without a moment or without pixels cannot be matched to anything, so it is refused rather than
         stored under a lie. Re-offering the same moment replaces the picture (the last answer wins) and bumps the
@@ -228,7 +229,7 @@ class SourceRegister:
         return best
 
     def owner_of(self, moment: float, generation: int | None = None) -> str | None:
-        """Which producer holds a picture FOR THIS MOMENT ("block"/"decoder"), or `None`.
+        """Which producer holds a picture FOR THIS MOMENT (its offer label), or `None`.
 
         Identity, not adjacency: the moment is looked up on the register's millisecond grid. A block that last
         published five seconds ago - or one moment ago, at a different moment - owns nothing here. That is the fact

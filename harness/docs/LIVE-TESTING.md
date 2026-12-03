@@ -90,7 +90,7 @@ run is still the final word for the shipped platform.
 # preview telemetry session 2026-11-24T20:45:41 level=1 pid=3103220
 preview: session file=/…/preview-log.txt pane_w=504 pane_h=721 dpr=1.0 mode=single
 preview: stats frames=24 paints=27 up=24 up_ms=0.01/0.02/1.34 pass_ms=0.40/0.52/0.98 gui_ms=0.62/0.71/0.98 int_ms=41.2/44.0/90.1 shown=f209 pair_off=0/27 pair_lone=0 pair_sub=2 pair_ahead=1 pair_behind=1 seek_ms=38.4/… mb=1.2 window_s=1.0
-preview: compare fill asks=0 arrivals=2 held=27 held_block=0 held_decoder=27 playhead=3.560 held_newest=3.583 target=- span=-
+preview: compare fill asks=0 arrivals=2 held=27 held_decoder=27 playhead=3.560 held_newest=3.583 target=- span=-
 preview: draw mode=sbs half=pair result_t=3.560 result_idx=208 result_moment=3.560 generation=3 … original_t=3.560 … record=delta
 preview: seek press fraction=0.4210 produced=0.3800 target_s=3.542 target_frame=208
 preview: seek decide press=7 route=display target_s=3.542 target_frame=208 produced=0.3800 edge_s=7.845 answerable=1 generation=3
@@ -191,8 +191,9 @@ One line per second of the compare's source supply, written by `ProcessTab._comp
   renamed from `pool=`, which before `6c8f54b8` meant only decoded frames pruned to a +-0.5 s window - a note written
   before that commit and a line written after it quote different quantities, which is why the name changed rather than
   the number.
-* `held_block` / `held_decoder` - `held` split by producer (`block` = the render's own pictures, `decoder` = the
-  comparison decoder). `held_block=24` while a render is alive and `0` after it is a healthy end of render.
+* `held_decoder` - how many of `held` the comparison decoder offered. The `held_block` split retired in phase 4b2
+  (2026-12-03) with the renderer's second segment: the pair's publication carries the original half, so the register has
+  one producer and a block field would always read 0. A line written before that commit may still print `held_block=`.
 * `held_newest` - the newest moment held **for the result's current generation**; the field was `newest=` and the filter
   was invisible, so `held=24 held_newest=-` read as an empty pool. It is not: 24 pictures are held, none of them from
   this generation. A dash is that answer, not a measurement failure.

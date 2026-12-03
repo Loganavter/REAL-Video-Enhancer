@@ -256,25 +256,6 @@ class _Tail:
         self.stops += 1
 
 
-class _Feed:
-    """The compare's block: one picture for one media time, offered by `_on_source_feed_frame`."""
-
-    def __init__(self, media_time: float) -> None:
-        self.media_time = float(media_time)
-        self.attached = True
-        self.released = 0
-        self.wants: list[bool] = []
-
-    def set_wanted(self, wanted) -> None:
-        self.wants.append(bool(wanted))
-
-    def poll(self):
-        return None
-
-    def release(self) -> None:
-        self.released += 1
-
-
 class _Tab:
     """The real `ProcessTab`, built without a window, with a real pane on it (the house `object.__new__` style)."""
 
@@ -826,65 +807,5 @@ def test_a_refused_press_leaves_the_generation_and_the_register_untouched(monkey
     assert paints.calls == [], "a refused press repainted the pane"
 
 
-# --- row 9: export, sbs -----------------------------------------------------------------------------------------------
-
-
-def test_an_export_in_sbs_takes_both_halves_from_the_block_while_the_render_is_alive(monkeypatch):
-    """`export, sbs`: both halves from one owner; `held_block` only while the render is alive.
-
-    Pins `harness/docs/CODE_PATTERNS.md` §6 and `code-patterns.md` §2: during an export the renderer publishes the SOURCE of each
-    composited frame into its own block, so both halves come from one production at one media time - the decoder must
-    not spend a second decode on the moment the block already answers. The register's count is split by producer
-    (`held_block`/`held_decoder`) so "24 held" cannot be read as "24 source frames", and the block's pictures belong to
-    the render pass: `_close_display_state` drops them when the job ends.
-
-    Breaks it: the `owner_of(playhead) == "block"` early return in `_source_fill` (the compare re-decodes the moment the
-    block owns), or `register.drop_origin("block")` in `_close_display_state` (`held_block` outlives the render).
-    """
-    pane = _surface("sbs", playhead=5.0)
-    paints = _Paints(pane)
-    feed = _Feed(media_time=5.0)
-    tab = _Tab.build(pane=pane, preview=False, paused=False, alive=True, reader=_Reader())
-    tab._source_feed = feed
-    tab._result_generation = 0
-
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr("src.ui.video.telemetry.event", lambda kind, **fields: events.append((kind, fields)))
-    monkeypatch.setattr("src.ui.ProcessTab.time.monotonic", lambda: 5000.0)
-
-    # The export's own picture: the feed publishes the result, the block publishes the source of the same moment.
-    _pane_result(tab, pane, 5.0, _picture(colour="#3060a0"))
-    block_picture = _picture(colour="#402060")
-    tab._on_source_feed_frame(block_picture)
-
-    assert paints.calls == [("frame", 5.0, None), ("orig", 5.0, None)], (
-        f"the block's own picture is paired with the feed's frame, got {paints.calls}")
-    assert _colour_of(pane._original) == QColor("#402060").name(), (
-        "both halves come from one moment, one producer")
-    assert tab._source_register.counts() == {"block": 1}
-
-    # The fill must not pay for a decode of the moment the block already owns.
-    tab._source_fill(5.0)
-    assert tab._asked == [], f"the compare decoded the moment the block owns: {tab._asked}"
-
-    # The fill line reports the register by producer while the render is alive.
-    tab._compare_fill_stats["at"] = 5000.0 - 2.0
-    tab._compare_fill_report()
-    fills = [fields for kind, fields in events if kind == "compare fill"]
-    assert fills and fills[-1]["held_block"] == 1 and fills[-1]["held_decoder"] == 0, (
-        f"the register count is not split by producer: {fills[-1] if fills else None}")
-
-    # The render ends: the block's pictures are not answers any more.
-    tab._close_display_state()
-    assert tab._source_feed is None and feed.released == 1
-    assert tab._source_register.counts() == {}, "the block's pictures outlived the render that produced them"
-
-    tab._compare_fill_stats["at"] = 5000.0 - 2.0
-    tab._compare_fill_report()
-    fills = [fields for kind, fields in events if kind == "compare fill"]
-    assert fills[-1]["held_block"] == 0 and fills[-1]["held"] == 0, (
-        f"a finished render still reports source pictures: {fills[-1]}")
-
-    # And the pane keeps the last pair it was given (a job's end does not blank the picture).
-    assert pane.committed_time() == pytest.approx(5.0)
-    assert _colour_of(pane._original) == QColor("#402060").name()
+# --- row 9 (export, sbs) was RETIRED in phase 4b2: the compare's own block is gone, and the pair's publication carries
+# the original half beside the result (`test_pair_*`, `test_compare_*`). A second producer would be a second decode.

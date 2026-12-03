@@ -156,7 +156,10 @@ def test_the_register_count_is_not_called_a_pool(fresh):
     fields = _fill_line(fresh)
     assert "pool" not in fields and "pool_min" not in fields, fields
     assert fields["held"] == "2", fields
-    assert fields["held_block"] == "1" and fields["held_decoder"] == "1", fields
+    # `held_block` retired with the compare's block (phase 4b2, 2026-12-03): the pair carries the original half, so the
+    # register has one producer and a block/decoder split would always read 0/n - a field that lies is worse than none.
+    assert "held_block" not in fields, fields
+    assert fields["held_decoder"] == "1", fields
 
 
 def test_newest_says_in_its_name_that_it_is_generation_filtered(fresh):

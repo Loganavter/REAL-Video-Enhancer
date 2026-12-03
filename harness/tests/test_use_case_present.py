@@ -386,16 +386,9 @@ def test_an_unanswered_ask_is_re_sent_after_the_window():
     assert owner._asked == [(pytest.approx(5.0 + LEAD), True)], f"a dead ask blocked the fill for ever: {owner._asked}"
 
 
-def test_the_block_owns_the_moment_and_the_decoder_stays_silent():
-    """The renderer's block publishing THIS moment's source means no decode: that is the cost the block removes."""
-    owner = _owner(pane=_Pane(moment=5.0, mode="sbs"),
-                   register=_register_with({5.0: "P5.0"}, origin="block"), paused=False)
-
-    supply.source_fill(owner, 5.0)
-
-    assert owner._asked == [], "the compare decoded the moment the block already owns"
-    assert owner._source_fill_pending is None
-
+# PHASE 4B2 (2026-12-03): the "block owns the moment -> no decode" row retired with the compare's block.
+# The pair's publication carries the original half, so the register has one producer; the decoder-owned
+# moment is still pinned by the row below.
 
 def test_a_moving_playhead_with_nothing_held_asks_at_its_own_moment():
     """A scrub where the register answers nothing: ONE picture at the new moment, not a burst from the decoder's stand.
