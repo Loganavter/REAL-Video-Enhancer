@@ -1,0 +1,308 @@
+"""The tail/file split: the two followers own their decoder, and the page owns the picture path.
+
+Offscreen, no GPU and no decoder: the three rows drive the bridges with a small host that implements the six accessors
+the page exposes (`pane`, `commit_planes`, `observe`, `wire_strip`, `produced_fraction`, `paused`). What is pinned is
+the seam phase 5b-3 moved out of `ProcessTab`: a tail is built on the GUI tick, once; a stopped tail publishes nothing;
+a finished file opens HELD at the page's position and closes with its decoder. The unchanged four contract suites pin
+the page still calls the bridges correctly.
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+_ROOT = str(Path(__file__).resolve().parents[2])
+_ORIGINAL_SYS_PATH = list(sys.path)
+if _ROOT in sys.path:
+    sys.path.remove(_ROOT)
+sys.path.insert(0, _ROOT)
+sys.modules.pop("src.constants", None)
+
+try:  # pragma: no cover - the branch depends on the interpreter
+    import cpuinfo  # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    _cpuinfo = types.ModuleType("cpuinfo")
+    _cpuinfo.get_cpu_info = lambda *args, **kwargs: {}
+    sys.modules["cpuinfo"] = _cpuinfo
+try:  # pragma: no cover
+    import pypresence  # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    _presence = types.ModuleType("pypresence")
+    _presence.Presence = object
+    sys.modules["pypresence"] = _presence
+
+pytest.importorskip("PySide6")
+
+from src.ui.preview.file_bridge import FileBridge, TailBridge  # noqa: E402
+from src.ui.preview.sink import FILE, TAIL  # noqa: E402
+import src.ui.video.decode as decode_module  # noqa: E402
+import src.ui.video.tail as tail_module  # noqa: E402
+
+sys.path[:] = _ORIGINAL_SYS_PATH
+
+
+class _Signal:
+    """A Qt signal's connect/emit for the injected loop and decoder."""
+
+    def __init__(self) -> None:
+        self.slots = []
+
+    def connect(self, slot) -> None:
+        self.slots.append(slot)
+
+    def emit(self, *args) -> None:
+        for slot in list(self.slots):
+            slot(*args)
+
+
+class _Frame:
+    def __init__(self, pts: float) -> None:
+        self.pts = pts
+        self.index = 1
+        self.format = "rgb24"
+        self.buffer = bytes(2 * 2 * 3)
+        self.width = 2
+        self.height = 2
+        self.stride = 6
+
+
+class _Tail:
+    """`LiveTailThread` as `TailBridge.ensure` drives it."""
+
+    def __init__(self, path, *, paused, target_size, pixel_format, **kwargs) -> None:
+        self.path = path
+        self.paused = paused
+        self.target_size = target_size
+        self.pixel_format = pixel_format
+        self.frame_ready = _Signal()
+        self.error = _Signal()
+        self.seek_unavailable = _Signal()
+        self.started = 0
+        self.seeks: list[tuple] = []
+        self.released = False
+        self.media_origin = None
+
+    def start(self) -> None:
+        self.started += 1
+
+    def seek(self, seconds, *, attempt_past_edge=False) -> None:
+        self.seeks.append((seconds, attempt_past_edge))
+
+    def stop_and_wait(self) -> None:
+        self.released = True
+
+
+class _Decoder:
+    """`VideoDecoder` as `FileBridge.start` drives it."""
+
+    made: list["_Decoder"] = []
+
+    def __init__(self, **kwargs) -> None:
+        self.kwargs = dict(kwargs)
+        self.frame_ready = _Signal()
+        self.opened = _Signal()
+        self.error = _Signal()
+        self.opened_path: str | None = None
+        self.seeks: list[float] = []
+        self.plays = 0
+        self.closed = False
+        _Decoder.made.append(self)
+
+    def open(self, path: str) -> bool:
+        self.opened_path = str(path)
+        return True
+
+    def seek(self, seconds: float) -> bool:
+        self.seeks.append(float(seconds))
+        return True
+
+    def play(self) -> None:
+        self.plays += 1
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _Pane:
+    """The pane's API as the follower's commit uses it."""
+
+    def __init__(self) -> None:
+        self.progress: list[dict] = []
+
+    def set_progress(self, **values) -> None:
+        self.progress.append(values)
+
+    def set_frame_planes(self, *args, **kwargs) -> None:
+        pass
+
+    def set_frame(self, *args, **kwargs) -> None:
+        pass
+
+
+class _Process:
+    def poll(self):
+        return None
+
+
+class _Host:
+    """The page surface the six accessors and the page-work calls land on."""
+
+    def __init__(self) -> None:
+        self.pane_obj = _Pane()
+        self._preview_paused = True
+        self._preview_playhead = 3.0
+        self._preview_duration = 0.0
+        self.currentFrame = 0
+        self.max_value = 0
+        self.renderProcess = _Process()
+        self.calls: list = []
+        self.commits: list[tuple] = []
+        self.observed: list[str] = []
+        self.names: list[str | None] = []
+        self.wired = 0
+        self.generations = 0
+        self.tail: TailBridge | None = None
+        self.file: FileBridge | None = None
+
+    # the six named host accessors
+    def pane(self):
+        return self.pane_obj
+
+    def commit_planes(self, frame, source, gui_ms, *, pane=None, planes_frame=None) -> None:
+        self.commits.append((source, getattr(frame, "pts", None), planes_frame))
+
+    def observe(self, source) -> None:
+        self.observed.append(source)
+
+    def wire_strip(self) -> None:
+        self.wired += 1
+
+    def produced_fraction(self) -> float:
+        return 0.5
+
+    def paused(self) -> bool:
+        return bool(self._preview_paused)
+
+    # the page work the bridge bodies call through `self._host`
+    def _on_preview_frame(self, frame, source=None) -> None:
+        self.names.append(source)
+        if source == TAIL and self.tail is not None:
+            self.tail.on_frame(frame)
+        elif source == FILE and self.file is not None:
+            self.file.on_frame(frame)
+
+    def _pane_display_box(self):
+        return (320, 180)
+
+    def _clip_duration(self) -> float:
+        return 10.0
+
+    def _live_duration_estimate(self) -> float:
+        return 5.0
+
+    def _push_preview_state(self) -> None:
+        self.calls.append("push_state")
+
+    def _sync_preview_transport(self) -> None:
+        self.calls.append("sync_transport")
+
+    def _reset_press_for_job(self) -> None:
+        self.calls.append("reset_press")
+
+    def _shadow_observe(self, event, view=None) -> None:
+        self.calls.append(("shadow_opened", event))
+
+    def _next_result_generation(self) -> int:
+        self.generations += 1
+        return self.generations
+
+    def _ensure_queue(self):
+        return SimpleNamespace(forget_released_playback=lambda: self.calls.append("forget"))
+
+    def _stop_source_decoder(self) -> None:
+        self.calls.append("stop_source")
+
+    def _warm_source_decoder(self) -> None:
+        self.calls.append("warm_source")
+
+
+def _host_with_followers() -> tuple[_Host, TailBridge, FileBridge]:
+    host = _Host()
+    tail = TailBridge(host)
+    file = FileBridge(host)
+    host.tail, host.file = tail, file
+    return host, tail, file
+
+
+def test_tail_ensure_builds_once_and_delegates_the_loop_frame_with_the_tail_name(monkeypatch):
+    monkeypatch.setattr(tail_module, "LiveTailThread", _Tail)
+    host, tail, _ = _host_with_followers()
+
+    tail.start("/out/clip.mkv")
+    tail.ensure()
+    tail.ensure()
+
+    built = tail._field("_live_tail")
+    assert isinstance(built, _Tail) and built.started == 1, "ensure builds the loop once, on the GUI tick"
+    assert host.wired == 1, "the strip is wired with the loop, not once per tick"
+    assert built.seeks == [(3.0, True)], "playback starts at the page's held position"
+    assert host._preview_playhead == 3.0, "a build does not move the picture"
+
+    built.frame_ready.emit(_Frame(1.25))
+    assert host.names[-1] == TAIL, "the producer name travels with the loop's frame"
+    assert host.commits == [(TAIL, 1.25, False)], "the loop's frame reaches the host's commit with the tail's name"
+    assert host.observed == [TAIL], "the frame reaches the page's exit as a tail frame"
+    assert host._preview_playhead == 1.25, "the frame names the playhead"
+
+
+def test_tail_stop_releases_the_loop_and_a_later_frame_is_a_no_op(monkeypatch):
+    monkeypatch.setattr(tail_module, "LiveTailThread", _Tail)
+    host, tail, _ = _host_with_followers()
+    tail.start("/out/clip.mkv")
+    tail.ensure()
+    built = tail._field("_live_tail")
+
+    tail.stop()
+    assert built.released is True, "stop releases the loop"
+    assert tail._field("_live_tail") is None, "the tail is no longer the pane's owner"
+    assert tail._field("_tail_origin_logged") is False, "the next tail gets its own origin line"
+    assert "sync_transport" in host.calls
+
+    commits = list(host.commits)
+    observed = list(host.observed)
+    built.frame_ready.emit(_Frame(2.0))
+    assert host.commits == commits, "a frame emitted before the stop paints nothing"
+    assert host.observed == observed, "and is not reported at the page's exit"
+
+
+def test_file_start_opens_held_at_the_page_position_and_stop_closes(monkeypatch):
+    _Decoder.made = []
+    monkeypatch.setattr(decode_module, "VideoDecoder", _Decoder)
+    host, _, file = _host_with_followers()
+
+    file.start("/out/clip.mkv")
+
+    decoder = file._field("_preview_decoder")
+    assert decoder.opened_path == "/out/clip.mkv"
+    assert decoder.kwargs["content_time"] is True and decoder.kwargs["max_frames_per_tick"] == 1
+    assert decoder.seeks == [3.0] and decoder.plays == 0, "a finished file opens HELD at the page's position"
+    assert file._field("_preview_playback_path") == "/out/clip.mkv"
+    assert "forget" in host.calls and host.wired == 1
+
+    decoder.opened.emit(10.0, 24.0, 240)
+    assert file._field("_preview_duration") == 10.0 and "warm_source" in host.calls
+
+    file.stop()
+    assert decoder.closed is True and "stop_source" in host.calls
+    assert file._field("_preview_decoder") is None
+    assert file._field("_preview_playback_path") is None
+
+    # a decoder frame emitted before the close has no owner left to paint it
+    commits = list(host.commits)
+    decoder.frame_ready.emit(_Frame(4.0))
+    assert host.commits == commits
