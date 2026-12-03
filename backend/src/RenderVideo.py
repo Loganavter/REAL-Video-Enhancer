@@ -1139,6 +1139,20 @@ class Render:
                     f"above 8 levels (worst {stale[-1]:.3f}% over {total} samples){tail} - dust dots and the "
                     f"scan's registration, which the coarse certification is built to ignore")
 
+    def _reuse_picture(self, source_frame, lr_tensor):
+        """The picture a REUSE emits: the cached one, NAMED by the source frame it stands for.
+
+        The cached picture carries the pts of the frame it was rendered from. Emitting that name made the CFR filler
+        read every reuse as a hole (`missing = round(delta*fps)-1`) and insert a held duplicate: measured on a
+        493-frame CFR source with temporal reuse on - 630 output frames, 142 reuses, 137 extra, and a `.srcpts` that
+        stepped BACKWARD 107 times. A queue item then ran to 26.276 s in its container while its content ended at
+        20.395 s, and every seek past the real content had no frame to answer with (owner, 2026-12-03). The picture
+        stands FOR this source moment, so this is its name.
+        """
+        from .utils.ReuseTime import stamp_reuse
+
+        return stamp_reuse(source_frame, self._reuse_frame(lr_tensor))
+
     def _reuse_frame(self, lr_tensor):
         """The frame a reuse emits: the last rendered frame plus the correction for what changed.
 
@@ -1733,7 +1747,16 @@ class Render:
                         # The gate only decides *whether*. What is emitted is the last rendered
                         # frame plus the correction for what changed since - verbatim when the
                         # corrector has no pair to work from (first frame, seek, shape change).
-                        frame = self._reuse_frame(frame_tensor)
+                        #
+                        # THE PICTURE STANDS FOR **THIS** SOURCE FRAME, so it must be NAMED by this frame's pts. The
+                        # cached picture carries the pts of the frame it was rendered from, and emitting that name made
+                        # the CFR filler below read every reuse as a hole (`missing = round(delta*fps)-1`) and insert a
+                        # held duplicate for it: 493 source frames -> 630 output frames, 142 reuses -> 137 extra, a
+                        # `.srcpts` that stepped BACKWARD 107 times, and a queue item whose container ran to 26.276 s
+                        # while its content ended at 20.395 s - so every seek past the real content was unanswerable
+                        # (owner, 2026-12-03: "сик вообще не работает"). One name fixes the count, the sidecar and
+                        # the seek at once.
+                        frame = self._reuse_picture(frame, frame_tensor)
                     else:
                         _t_up = _perf_counter()
                         frame = self.upscaleOption(

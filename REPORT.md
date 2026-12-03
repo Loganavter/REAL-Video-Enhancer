@@ -61,16 +61,16 @@ frame/body call; **250f** = every 250 rendered frames.
 | 1042/1046/1374/1382 | reuse/correction/calibration failures | job (on failure) | info |
 | 1115/1117 | run report written / failed | job | info |
 | 1165/1226/1232/1252/1254 | seek request/preview lines | req | info |
-| 1853 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
-| 1861 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
-| 1898 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
+| 1876 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
+| 1884 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
+| 1921 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
 | 1465/1467/1487/1503 | temporal-reuse, tuner, tile and seek-reader summaries | job | info |
-| 1910 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
+| 1933 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
 | 1512 | pyinstrument dump (inside a `"""` block, dead) | never | - |
-| 2092/2100/2205 | `Setting up ...` | job | info |
+| 2115/2123/2228 | `Setting up ...` | job | info |
 | 1611/1617 | int8 calibration frames / forced fit | job | info |
 | 1637/1648/1651 | determinism diagnostics (`RVE_DIAG_*`) | job, env-gated | info |
-| 2178 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
+| 2201 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
 | 1692/1695 | scene detection on/off | job | info |
 
 ### `backend/src/utils/Util.py`
