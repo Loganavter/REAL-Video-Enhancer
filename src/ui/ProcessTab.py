@@ -49,7 +49,7 @@ from .video.channel import (
     DisplayReader,
     format_eta,
 )
-from .video.feed import PreviewFeed
+from .preview.display_bridge import DisplayBridge, owner_policy
 from .preview.inputs import inputs_of
 from .preview.queue_pane import QueuePaneController
 from .preview.owner import owner_of
@@ -606,7 +606,228 @@ def _shadow_frame(tab, source: str) -> None:
         pass
 
 
+def _bridge_for(page) -> DisplayBridge:
+    """The page's display bridge, or a host-backed one over a hand-wired harness tab's plain fields.
+
+    Frame handlers are also invoked unbound on `SimpleNamespace` tabs that carry the page's FIELDS but not its
+    methods; such a tab has no bridge, and the rules read/write its own fields instead. A real page always owns a
+    bridge (created lazily here for a `object.__new__` double in the harness).
+    """
+    bridge = getattr(page, "_display_bridge", None)
+    if bridge is None:
+        bridge = DisplayBridge(page, host_backed=True)
+    return bridge
+
+
+def _bridge_field(name: str):
+    """A page property that reads/writes the bridge's field, so `inputs_of`/`owner_of` keep their raw names."""
+    def getter(self):
+        return getattr(_bridge_for(self), name, None)
+
+    def setter(self, value):
+        setattr(_bridge_for(self), name, value)
+
+    return property(getter, setter)
+
+
+def _display_commit(page, source: str, moment, image) -> None:
+    """Paint one admitted display picture and do the page's own work around it (the bridge calls this via `commit`).
+
+    Module-level for the same reason as `_pane_result`: frame slots are driven unbound on tabs that carry the page's
+    FIELDS but not its methods. Everything here is the host's - the pane, the compare, the press and the shadow - so
+    it stays on this side of the bridge. Only the admission gates live in `display_bridge.present`.
+    """
+    pane = getattr(getattr(getattr(page, "page_handles", None), "proc", None), "previewLabel", None)
+    bridge = _bridge_for(page)
+    if hasattr(pane, "set_frame"):
+        # Only the seek's clock is closed here: the FRAME itself is counted by the pane (`set_frame`), because this
+        # function and the panel would otherwise count the same picture twice (measured 2026-11-24: `frames=2`
+        # for one frame on screen).
+        pressed_at = getattr(page, "_seek_pressed_at", None)
+        # The display channel's own sequence is the identity of a composited picture: the renderer's frame counter
+        # is a different fact (it is what the log used to print, and it named frames the pane was not showing).
+        # The feed read that identity when it accepted this picture, so a repaint cannot pair a picture with the
+        # counter of the one that replaced it.
+        named = bridge.shown()
+        seq = named[1] if named else None
+        media_time = bridge.shown_time()
+        _pane_result(page, pane, media_time, image, source=FEED, seq=seq)
+        # ONE publication, two halves (plan P4b): when the renderer sent the input frame it composited, this
+        # picture's source half comes from THAT picture - no register lookup, no second decode, no asking the
+        # source decoder for a moment the renderer has just handed over. The presentation rules (the pane's own
+        # moment, a GAP instead of a neighbour, nothing at all while the poster is up) are `present`'s, and a
+        # publication without an original (a forced seek frame, an old writer) falls through to today's path.
+        feed = getattr(page, "_feed", None)
+        source_picture, source_index = _publication_pair(feed)
+        paired = False
+        if source_picture is not None:
+            try:
+                paired = present.paint_publication_pair(page, pane, media_time, source_picture,
+                                                        index=source_index)
+            except Exception:
+                paired = False
+        if media_time is not None and not paired:
+            # ASK on the RESULT's clock, from the result's own arrival: the 10 Hz tick samples the pane's moment
+            # between two results, so it asked for the PREVIOUS picture and the register never held the one on
+            # screen (`compare gap wanted=13.388`, with NO offer of 13.388 in the whole window - measured
+            # 2026-11-27). Here the moment is the picture just painted, and the fill's pending guard still keeps
+            # one ask in flight. NOT from `paint_pair`: that is a paint-path callback and asking there re-enters
+            # the paint (set_source -> update -> paint) - it crashed the suite.
+            try:
+                page._source_fill(float(media_time))
+            except Exception:
+                pass
+        if media_time is not None:
+            # The picture's own time IS the pane's position. Without this the feed's pane left the position at
+            # 0.0 and Play then started the file at its beginning instead of where the render stood (measured
+            # 2026-11-25: an export at 21 % and a Play that replayed from 0.000 s).
+            page._preview_playhead = float(media_time)
+        # The pair paints together: the source for this moment is already in the pool, so it is handed over in the
+        # same repaint instead of letting the source's own arrival repaint the picture a moment later - which is
+        # the "one drawn, then the other" the owner sees (2026-11-26). A publication that carried its own original
+        # has already painted both halves above; re-presenting the moment from the register there would replace
+        # the publication's picture with a second decode of the same moment (or blank it with a gap).
+        if not paired:
+            paint_pair = getattr(page, "_source_paint_pair", None)
+            if callable(paint_pair):
+                paint_pair()
+        # A picture with NO media time is a streaming frame, not this press's answer; opening this
+        # block to it closed the wrong seek (test_display_wiring, 2026-12-01). Keep the original gate.
+        pending = bool(bridge._field("_display_seek_pending", False))
+        if pressed_at is not None and pending and media_time is not None:
+            # Close the seek here, and only here: the gate above already refused every picture that does not
+            # answer the request, so this publication IS the answer. The log names both generations as well as the
+            # two times, because a press -> answer turnaround is only a cost when the picture is the right one.
+            shown = getattr(pane, "shown", None)
+            shown_time = getattr(pane, "shown_time", None)
+            fields = dict(target=getattr(page, "_seek_target_frame", None),
+                          landed=shown() if callable(shown) else None,
+                          target_s=getattr(page, "_seek_target_s", None),
+                          landed_time=shown_time() if callable(shown_time) else None,
+                          target_gen=getattr(page, "_seek_generation", None),
+                          landed_gen=bridge.picture_seek_answer())
+            turnaround_ms = (time.perf_counter() - pressed_at) * 1000.0
+            # The display route's own settlement (E1, 2026-12-01): `settled()` writes the legacy
+            # ts-before-target_gen shape that seek_profile cannot join; `settle_display_answer`
+            # emits ONE parser-friendly close line and fails closed when the picture is not the
+            # press's answer. Decoder/tail/queue routes do not pass through this handler.
+            closed = seek.settle_display_answer(
+                page,
+                landed=fields["landed"],
+                landed_gen=fields["landed_gen"],
+                landed_time=fields["landed_time"],
+                turnaround_ms=turnaround_ms,
+            )
+            if not closed:
+                # Hand-built producers (tests, stub feeds) may omit `route`, which makes the new
+                # settle helper fail closed even on the ANSWER. Keep their legacy close, but never
+                # close on a generation OLDER than the one asked for - that is the streaming flash.
+                asked_gen = fields["target_gen"]
+                landed_gen = fields["landed_gen"]
+                stale = (landed_gen is not None and asked_gen is not None
+                         and int(landed_gen) < int(asked_gen))
+                if stale:
+                    _shadow_frame(page, FEED)
+                    return
+                ticket = getattr(page, "_press", None)
+                if ticket is not None and ticket.open:
+                    ticket.settled(landed=fields["landed"], landed_time=fields["landed_time"],
+                                   turnaround_ms=turnaround_ms, landed_gen=fields["landed_gen"])
+                else:
+                    telemetry.note_seek(turnaround_ms, **fields)
+            page._seek_pressed_at = None
+            page._seek_generation = None
+        if media_time is not None:
+            # The painter reports the picture to the pane's press session (plan P2), AFTER this slot's own settle
+            # block has run: the press telemetry keeps its order and its one line per press, and the session then
+            # records the picture that stands (or answers) as the pane's position. A display picture's identity is
+            # the channel's `seq`, not a frame index, so no index is claimed here; the producers that number
+            # frames report theirs in `_on_preview_frame`.
+            from .preview.session import Painted
+
+            session_of = getattr(page, "_press_session", None)
+            if callable(session_of):
+                session_of().observe(Painted(media_time=media_time))
+        if hasattr(pane, "set_progress"):
+            pane.set_progress(
+                rendered=page.currentFrame,
+                total=page.max_value,
+                playhead=page._result_playhead(),
+                duration=page._clip_duration(),
+            )
+    else:
+        image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
+                       QImage.Format.Format_RGB888).copy()
+        pixmap = QtGui.QPixmap.fromImage(image)
+        pane.setPixmap(page.getRoundedPixmap(pixmap, corner_radius=10))
+
+
+def _note_stream_refusal(page, bridge) -> None:
+    """Log the streaming picture a pending press REFUSED, once per press, when it has a ticket to write to."""
+    ticket = getattr(page, "_press", None)
+    if ticket is None or not ticket.open:
+        return
+    named = bridge.shown()
+    ticket.note_stream(seq=named[1] if named else None,
+                       media_time=bridge.shown_time(),
+                       landed_gen=bridge.picture_seek_answer())
+
+
 class ProcessTab:
+    #: Kept here as well so the page's tick and the harness read the same constant the bridge renews with.
+    START_LOAN_RETRY_S = DisplayBridge.START_LOAN_RETRY_S
+
+    # -- the bridge seam -----------------------------------------------------------------------------
+    # The eleven fields below belong to `DisplayBridge`; these properties are the only way the page (and the
+    # `inputs_of`/`owner_of` readers that keep their old names) reach them. `object.__new__` doubles in the harness
+    # get a bridge lazily, so assigning one of these fields before `__init__` still works.
+    @property
+    def _display_bridge(self):
+        bridge = self.__dict__.get("_bridge")
+        if bridge is None:
+            bridge = self.__dict__["_bridge"] = DisplayBridge(self)
+        return bridge
+
+    @_display_bridge.setter
+    def _display_bridge(self, bridge) -> None:
+        self.__dict__["_bridge"] = bridge
+
+    _display = _bridge_field("_display")
+    _feed = _bridge_field("_feed")
+    _display_box = _bridge_field("_display_box")
+    _display_box_writer = _bridge_field("_display_box_writer")
+    _announced_box = _bridge_field("_announced_box")
+    _display_seek_pending = _bridge_field("_display_seek_pending")
+    _seek_generation = _bridge_field("_seek_generation")
+    _display_loan_fraction = _bridge_field("_display_loan_fraction")
+    _display_loan_at = _bridge_field("_display_loan_at")
+    _display_loan_retried = _bridge_field("_display_loan_retried")
+    _display_loan_paid = _bridge_field("_display_loan_paid")
+    _display_loan_asks = _bridge_field("_display_loan_asks")
+
+    # -- the five host accessors the bridge calls ----------------------------------------------------
+
+    def pane(self):
+        """The painted widget - the bridge never constructs or imports a widget."""
+        return getattr(getattr(getattr(self, "page_handles", None), "proc", None), "previewLabel", None)
+
+    def commit(self, source: str, moment, image) -> None:
+        """The one painter's whole path: result, pair, seek settlement, press session and strip progress."""
+        return _display_commit(self, source, moment, image)
+
+    def policy_source(self):
+        """The one presenter that decides whether a producer may paint; the owner table when there is no sink."""
+        sink = getattr(self, "_sink", None)
+        return sink if sink is not None else owner_policy(self)
+
+    def paused(self) -> bool:
+        """Whether the transport holds a frame (the bridge only reads this)."""
+        return bool(getattr(self, "_preview_paused", True))
+
+    def pane_visible(self) -> bool:
+        """Whether somebody is there to see the picture - the one widget read the owner may not carry."""
+        return self._display_pane_shown()
+
     def __init__(self, parent, settings: Settings):
         self.parent = parent
         #: The typed page surface (`window.page_handles`): every control this glue touches is a required field on
@@ -697,19 +918,12 @@ class ProcessTab:
         self._queue = QueuePaneController(self)
         #: The index of the Render Queue page in `processSettingsContainer`, resolved by identity in `QConnect`.
         self._queue_tab_index: int | None = None
-        #: The export pane's display channel (`video.channel.DisplayReader`): the block the GUI allocates before the backend
-        #: starts and the renderer publishes into while `wanted` is 1. `None` when no render has run. The attachment
-        #: itself stays the reader's fact, and it is one of the raw inputs `preview.owner.owner_of` reads: that function
-        #: is the ONE answer to "who paints, who may ask for a frame, how far may a press reach" (plan P2), and the
-        #: seek/wanted writes reach the block through this object.
-        self._display = None
-        #: The chain over that block (`video.feed.PreviewFeed`): the newest picture, its identity, its drop count and
-        #: the seek request. Built with the reader in `_prepare_display_state`, so the two describe one block; `None`
-        #: whenever `_display` is (see `_display_chain`).
-        self._feed = None
-        #: The box the block was allocated at (the pane's device pixels, or `DEFAULT_DISPLAY_BOX`); the command's
-        #: `--display_size` has to be the same box, so it is kept for the whole render pass.
-        self._display_box = DEFAULT_DISPLAY_BOX
+        #: The export pane's display channel: ONE object now owns the block the GUI allocates before the backend
+        #: starts (`video.channel.DisplayReader`), the chain over it (`video.feed.PreviewFeed`), the announced box,
+        #: the pending seek and the one-frame loan. The page reaches those facts through the bridge properties above;
+        #: the reader's attachment stays its own fact and is one of the raw inputs `preview.owner.owner_of` reads -
+        #: the ONE answer to "who paints, who may ask for a frame, how far may a press reach" (plan P2).
+        self._display_bridge = DisplayBridge(self)
         #: The last render-status generation applied to the readouts: the record is rewritten every frame, so
         #: an unchanged one must not repaint the pane - and must not overwrite a status the pane itself set
         #: after it (Paused, Failed) with a stale "Rendering".
@@ -733,29 +947,9 @@ class ProcessTab:
         #: read and cleared by `_shadow_observe_frame` after the page's frame slot has decided. It is the page's own
         #: verdict, not a second decision about the picture.
         self._shadow_frame_admitted = False
-        #: A paused pane may still be shown ONE frame - the one a strip press asked for. While this is set the request
-        #: byte stays 1 and the next published frame paints even though the transport is holding.
-        self._display_seek_pending = False
-        #: The seek generation the pane is waiting for (`None` before the first press): a picture closes the seek only
-        #: when the writer says it answers THIS one - "a named picture" is not the same thing, because the streaming
-        #: path names every frame it draws.
-        self._seek_generation = None
-        #: The ONE-FRAME LOAN a held pane asked for (`_request_display_seek`): the fraction it named and when it was
-        #: last written. A request written before the renderer ATTACHES is the renderer's baseline (backend
-        #: `utils/DisplayChannel.SeekState` takes `last_generation = generation()` at attach and only acts on a NEWER
-        #: one), and a render takes seconds of engine load to attach - so the still at the start of a render used to be
-        #: asked once, never answered, and every published picture was then refused by the seek gate: an empty pane for
-        #: the whole render (owner, 2026-12-02: "после начала инференса видео не открывается и превью всё ещё пустое",
-        #: with `preview: the pane holds frame 0 after the start (paused)` three times and not one frame after it).
-        self._display_loan_fraction = None
-        self._display_loan_at = 0.0
-        self._display_loan_retried = False
-        #: Whether the loan was PAID - a picture that answers it reached the pane. This, not
-        #: `_display_seek_pending`, is what stops the renewal: a seek that was answered and then
-        #: re-asked by a clock alone would supersede its own answer every window.
-        self._display_loan_paid = False
-        #: How many post-attach asks this loan has written (bounded: a lost ask gets a second, not a poll).
-        self._display_loan_asks = 0
+        #: The pending seek, its generation and the six facts of the one-frame loan live on the bridge now (their
+        #: comments moved with them, into `preview/display_bridge.py`). The page keeps the transport, the compare,
+        #: the queue and the job; it reaches those facts only through the properties above.
         #: monotonic stamp of the current render, for the "elapsed" half of the progress line
         self._render_started_mono = None
         self.animationHandler = AnimationHandler()
@@ -2206,9 +2400,9 @@ class ProcessTab:
         """
         self._close_display_state()
         # The block is allocated for a MAXIMUM and the pane announces its real box through the record; a resize inside
-        # the maximum then needs no reallocation (see `_display_allocation_box`).
+        # the maximum then needs no reallocation (see `_display_allocation_box`). The allocation, the chain over it
+        # and the announced box belong to the bridge now (their comments moved with the bodies).
         box = self._display_allocation_box()
-        self._display_box = box
         # A new pass starts at generation 0 of a fresh record, whatever the last render left in the readouts.
         self._status_generation = None
         #: The COMPARE's block: the renderer publishes the source picture of each composited frame into it, so `sbs` and
@@ -2225,65 +2419,18 @@ class ProcessTab:
         except Exception as exc:
             log(f"source: the compare's block is not usable ({exc}); compare modes decode their own half")
             self._source_feed = None
-        try:
-            reader = DisplayReader(
-                DISPLAY_STATE_SHARED_MEMORY_ID,
-                box=box,
-                seek_name=SEEK_STATE_SHARED_MEMORY_ID,
-            )
-        except Exception as exc:  # a pane that cannot allocate must not take the export down
-            log(f"display: cannot allocate the pane's block ({exc}); the export runs without it")
-            self._display = None
-            self._feed = None
-            return
-        # The pane's own box, announced through its own record: the writer fits into it and answers with what the
-        # allocated block really holds. Created with the state so the FIRST frame is already the right size.
-        try:
-            from .video.channel import DisplayBoxWriter
-
-            self._display_box_writer = DisplayBoxWriter(DISPLAY_BOX_SHARED_MEMORY_ID)
-            if self._display_box_writer.attached:
-                pane_box = self._pane_display_box()
-                self._display_box_writer.announce(*pane_box)
-                self._announced_box = pane_box
-            else:
-                self._announced_box = None
-        except Exception as exc:
-            log(f"display: the announced-box record is not usable ({exc}); the block keeps its allocation size")
-            self._display_box_writer = None
-            self._announced_box = None
-        if not reader.attached:
-            log("display: the pane's block is not usable; the export runs without it")
-            reader.release()
-            self._display = None
-            self._feed = None
-            return
-        # The chain over that block: it decides what the newest picture is, reads its identity off the reader at the
-        # moment it is accepted, counts the pictures it replaces, and writes the seek request. The pane paints from
-        # `picture_changed`, so nothing has to re-derive "which frame is this" mid-paint any more.
-        feed = PreviewFeed(
-            DISPLAY_STATE_SHARED_MEMORY_ID,
-            box=box,
-            seek_name=SEEK_STATE_SHARED_MEMORY_ID,
-            reader=reader,
+        # The block, the chain over it and the announced box are the bridge's facts; their bodies and comments
+        # moved to `preview/display_bridge.py::prepare`. The strip is still wired here: it is the host's surface.
+        self._display_bridge.prepare(
+            box,
+            pane_box=self._pane_display_box(),
+            on_picture=self._on_display_frame,
+            wire_strip=self._wire_preview_strip,
+            reader_factory=DisplayReader,
         )
-        if not feed.attach():  # the block is usable (checked above), so this only fails on a broken reader
-            log("display: the pane's feed cannot take the block; the export runs without it")
-            feed.detach()
-            self._display = None
-            self._feed = None
-            return
-        feed.picture_changed.connect(self._on_display_frame)
-        self._display = reader
-        self._feed = feed
-        # The strip and the compare need their signals for an export too: without this only a preview ever wire them,
-        # and a strip press during an export reached nothing (the seek then had two routes, neither connected).
-        self._wire_preview_strip()
         # An export's feed renders any frame on demand, so the strip may seek the whole timeline instead of only the
         # produced band (measured live, 2026-11-24: a 30 % drag during a 7.5 %-produced export did nothing). Nothing is
         # pushed to the pane: the reach is derived from the owner on the next state push (`_preview_seek_ceiling`).
-        log(f"display: block {DISPLAY_STATE_SHARED_MEMORY_ID} at {box[0]}x{box[1]}, "
-            f"seek {SEEK_STATE_SHARED_MEMORY_ID}, status {STATUS_STATE_SHARED_MEMORY_ID}")
 
     def _close_display_state(self) -> None:
         """Release the frame, seek, announced-box and compare blocks; safe twice, and safe when nothing was prepared."""
@@ -2298,29 +2445,9 @@ class ProcessTab:
                 source_feed.release()
             except Exception:
                 pass
-        announcer = getattr(self, "_display_box_writer", None)
-        self._display_box_writer = None
-        self._announced_box = None
-        if announcer is not None:
-            try:
-                announcer.release()
-            except Exception:
-                pass
-        feed = getattr(self, "_feed", None)
-        reader = getattr(self, "_display", None)
-        self._feed = None
-        self._display = None
-        if feed is not None:
-            try:
-                feed.detach()           # releases the reader's two blocks
-            except Exception:
-                pass
-        elif reader is not None:
-            # A tab a test wired by hand (or one whose feed never attached): the reader is still the block's owner.
-            try:
-                reader.release()
-            except Exception:
-                pass
+        # The frame, seek and announced-box blocks are the bridge's; `close` is safe twice and releases them in the
+        # same order as before. Their comments moved with the body.
+        self._display_bridge.close()
         # Whoever owns the pane next (a tail, a finished file) decides its own reach: the feed's ceiling must not
         # outlive the feed, or a live tail would accept seeks into frames nobody has written. That reach is derived
         # from the owner on the next state push (`_preview_seek_ceiling`), not pushed to the pane.
@@ -2342,9 +2469,10 @@ class ProcessTab:
         """The object that carries the picture and the seek request: the feed when there is one, else the reader.
 
         Both answer the same calls (`attached`, `set_wanted`, `poll`, `status`), which is why one expression is enough:
-        the feed composes the reader, and a tab wired by hand (a test stub) has the reader alone.
+        the feed composes the reader, and a tab wired by hand (a test stub) has the reader alone. The bridge owns the
+        choice now; this name stays for the status reader and the seek use case.
         """
-        return getattr(self, "_feed", None) or getattr(self, "_display", None)
+        return _bridge_for(self).chain()
 
     def _update_display_wanted(self) -> None:
         """Re-assert the request byte after anything that changes the answer (pause, job start, page hide).
@@ -2352,10 +2480,8 @@ class ProcessTab:
         The answer is the owner's (`may_want`: paints, the transport is not holding, a render is alive) ANDed with the
         one widget fact it may not carry (the pane is on screen).
         """
-        display = self._display_chain()
-        if display is None or not display.attached:
-            return
-        display.set_wanted(_owner_of(self).may_want and self._display_pane_shown())
+        # The answer stays the owner's ANDed with the one widget fact; only the byte write moved into the bridge.
+        self._display_bridge.set_wanted(_owner_of(self).may_want and self._display_pane_shown())
 
     #: The phases whose word the pane takes from the render-status block. Idle/Done are the pane's own
     #: transitions (the job's completion path sets them); taking them from the slot would announce "Idle"
@@ -2413,15 +2539,8 @@ class ProcessTab:
         The pane is a widget and knows nothing about shared memory; the tab reads its box on the clock it already runs.
         A miss of one tick is 100 ms of the old size, which is the same latency the picture itself has.
         """
-        writer = getattr(self, "_display_box_writer", None)
-        if writer is None or not getattr(writer, "attached", False):
-            return
-        box = self._pane_display_box()
-        if box == getattr(self, "_announced_box", None):
-            return
-        generation = writer.announce(*box)
-        self._announced_box = box
-        log(f"display: pane box {box[0]}x{box[1]} announced (generation {generation})")
+        # The writer and its last announced box belong to the bridge; the page still owns the widget read.
+        self._display_bridge.announce_box(self._pane_display_box())
 
     #: The picture clock, in ms. `updateProcessTab` is the page's 100 ms READOUT tick; the export pane's feed used to ride
     #: it, which capped the preview at 10 pictures a second during a render no matter how fast the model was (measured
@@ -2580,8 +2699,8 @@ class ProcessTab:
     def _tick_display(self) -> None:
         """One 100 ms tick of the export feed: ask, read at most one new `seq`, paint (GUI thread)."""
         self._announce_pane_box()
-        display = self._display_chain()
-        if display is None or not display.attached:
+        bridge = self._display_bridge
+        if not bridge.installed():
             return
         wanted = _owner_of(self).may_want and self._display_pane_shown()
         if not wanted:
@@ -2589,228 +2708,55 @@ class ProcessTab:
             # has `pending` False, so the owner answers `may_want` False - but the loan is exactly the request that
             # has to be written. The renewal asks at most three times and sets the chain's own wanted byte when it
             # succeeds; until then there is nothing to poll.
-            self._renew_start_loan()
+            bridge._renew_start_loan()
             return
-        display.set_wanted(wanted)
+        bridge.set_wanted(wanted)
         # The held pane's one-frame loan is re-asked here while nothing answers it: the ask written at the start of a
         # render is the renderer's baseline (see `_renew_start_loan`), and without the retry the pane stays empty.
-        self._renew_start_loan()
-        display.poll()          # the feed emits `picture_changed` only when the sequence moved
+        bridge._renew_start_loan()
+        bridge.poll()           # the feed emits `picture_changed` only when the sequence moved
 
     def _on_display_frame(self, image=None) -> None:
         """The renderer's composited frame for the pane (one picture, one painter).
 
-        The owner decides whether the feed may paint at all (`may_paint`): an export's feed does whenever the block is
-        usable, a preview's tail is that pane's painter - except the ONE frame a strip press asked for, which the owner
-        admits while `_display_seek_pending` is set. While the transport holds a frame, display frames are dropped too
-        and the picture stays. The progress is republished with every fresh frame because the strip's produced band is
-        the render's own counters, not the picture's timestamp.
-
-        The two checks that follow are about THIS picture, not about the pane, so they stay here: a held pane paints
-        only when it asked for one frame, and a pending seek paints only the picture that ANSWERS it (its generation,
-        see `_picture_answers_seek`).
+        The picture, its identity and the gates that decide whether it may be shown belong to the display bridge
+        now (`preview/display_bridge.py::present`). The page keeps this name - the feed's signal and the harness call
+        it by name - and the page-side work around a committed picture (`_display_commit`): the sink's shadow note,
+        the compare's pair, the press settlement, the session and the strip. One refusal, one shadow note; one
+        committed picture, one paint path.
 
         `image` is passed only by a caller that already holds the picture (a test's stub reader emitting its own
-        signal); the feed's `picture_changed` carries nothing, so the feed is where the picture and its identity are
-        read from.
+        signal); the feed's `picture_changed` carries nothing, so the bridge reads the picture and its identity from
+        the feed it owns.
         """
-        feed = getattr(self, "_feed", None)
-        if image is None and feed is not None:
-            image = feed.image()
-        if image is None:
-            return                      # no picture arrived: no FrameArrived for the shadow either
         self._shadow_frame_admitted = False
-        sink = getattr(self, "_sink", None)
-        if sink is not None:
-            if not sink.accepts(FEED):
-                _shadow_frame(self, FEED)
-                return
-        elif not _owner_of(self).may_paint:
-            _shadow_frame(self, FEED)
-            return
-        holding = bool(getattr(self, "_preview_paused", True))
-        pending = bool(getattr(self, "_display_seek_pending", False))
-        # A HELD pane paints nothing the feed streams: the picture stands where the press left it. The gate applies to
-        # BOTH job kinds - an export's pane is a still at 0 after the start (owner, 2026-12-02: "не включать
-        # автоматическое воспроизведение. Просто сик на 0 секунде"), and a preview's tail is its painter anyway. What
-        # may paint through this route while held is exactly the ONE frame a press asked for (`pending`).
-        if holding and not pending:
-            _shadow_frame(self, FEED)
-            return
-        if pending and not self._picture_answers_seek():
-            # A seek is pending and this is not its answer: paint NOTHING. A held pane waits for one picture, and
-            # showing the in-flight streaming frame first is the flash this gate exists to stop - measured live
-            # (2026-11-24): a press at 1.888 s painted the streaming frame at 4.046 s, then the answer at 1.888 s.
-            # The request byte stays 1, so the answer still arrives - and the log names the picture it refused, once
-            # per press, because "the pane painted something else than my press" has to be readable afterwards.
-            ticket = getattr(self, "_press", None)
-            if ticket is not None and ticket.open:
-                feed_named = getattr(self, "_feed", None)
-                if feed_named is not None and callable(getattr(feed_named, "shown", None)):
-                    named = feed_named.shown()
-                    ticket.note_stream(seq=named[1] if named else None,
-                                       media_time=feed_named.shown_time(),
-                                       landed_gen=self._picture_seek_answer())
-                else:
-                    reader_named = getattr(self, "_display", None)
-                    ticket.note_stream(seq=getattr(reader_named, "seq", None),
-                                       media_time=getattr(reader_named, "media_time", None),
-                                       landed_gen=self._picture_seek_answer())
-            _shadow_frame(self, FEED)
-            return
-        pane = self.page_handles.proc.previewLabel
-        if hasattr(pane, "set_frame"):
-            # Only the seek's clock is closed here: the FRAME itself is counted by the pane (`set_frame`), because this
-            # function and the panel would otherwise count the same picture twice (measured 2026-11-24: `frames=2`
-            # for one frame on screen).
-            pressed_at = getattr(self, "_seek_pressed_at", None)
-            # The display channel's own sequence is the identity of a composited picture: the renderer's frame counter
-            # is a different fact (it is what the log used to print, and it named frames the pane was not showing).
-            # The feed read that identity when it accepted this picture, so a repaint cannot pair a picture with the
-            # counter of the one that replaced it.
-            if feed is not None and callable(getattr(feed, "shown", None)):
-                named = feed.shown()
-                seq = named[1] if named else None
-                media_time = feed.shown_time()
-            else:
-                # A tab wired by hand (a test's stub reader): the reader still carries the two attributes.
-                reader = getattr(self, "_display", None)
-                seq = getattr(reader, "seq", None)
-                media_time = getattr(reader, "media_time", None)
-            _pane_result(self, pane, media_time, image, source=FEED, seq=seq)
-            # ONE publication, two halves (plan P4b): when the renderer sent the input frame it composited, this
-            # picture's source half comes from THAT picture - no register lookup, no second decode, no asking the
-            # source decoder for a moment the renderer has just handed over. The presentation rules (the pane's own
-            # moment, a GAP instead of a neighbour, nothing at all while the poster is up) are `present`'s, and a
-            # publication without an original (a forced seek frame, an old writer) falls through to today's path.
-            source_picture, source_index = _publication_pair(feed)
-            paired = False
-            if source_picture is not None:
-                try:
-                    paired = present.paint_publication_pair(self, pane, media_time, source_picture,
-                                                            index=source_index)
-                except Exception:
-                    paired = False
-            if media_time is not None and not paired:
-                # ASK on the RESULT's clock, from the result's own arrival: the 10 Hz tick samples the pane's moment
-                # between two results, so it asked for the PREVIOUS picture and the register never held the one on
-                # screen (`compare gap wanted=13.388`, with NO offer of 13.388 in the whole window - measured
-                # 2026-11-27). Here the moment is the picture just painted, and the fill's pending guard still keeps
-                # one ask in flight. NOT from `paint_pair`: that is a paint-path callback and asking there re-enters
-                # the paint (set_source -> update -> paint) - it crashed the suite.
-                try:
-                    self._source_fill(float(media_time))
-                except Exception:
-                    pass
-            if media_time is not None:
-                # The picture's own time IS the pane's position. Without this the feed's pane left the position at
-                # 0.0 and Play then started the file at its beginning instead of where the render stood (measured
-                # 2026-11-25: an export at 21 % and a Play that replayed from 0.000 s).
-                self._preview_playhead = float(media_time)
-            # The pair paints together: the source for this moment is already in the pool, so it is handed over in the
-            # same repaint instead of letting the source's own arrival repaint the picture a moment later - which is
-            # the "one drawn, then the other" the owner sees (2026-11-26). A publication that carried its own original
-            # has already painted both halves above; re-presenting the moment from the register there would replace
-            # the publication's picture with a second decode of the same moment (or blank it with a gap).
-            if not paired:
-                paint_pair = getattr(self, "_source_paint_pair", None)
-                if callable(paint_pair):
-                    paint_pair()
-            # A picture with NO media time is a streaming frame, not this press's answer; opening this
-            # block to it closed the wrong seek (test_display_wiring, 2026-12-01). Keep the original gate.
-            if pressed_at is not None and pending and media_time is not None:
-                # Close the seek here, and only here: the gate above already refused every picture that does not
-                # answer the request, so this publication IS the answer. The log names both generations as well as the
-                # two times, because a press -> answer turnaround is only a cost when the picture is the right one.
-                shown = getattr(pane, "shown", None)
-                shown_time = getattr(pane, "shown_time", None)
-                fields = dict(target=getattr(self, "_seek_target_frame", None),
-                              landed=shown() if callable(shown) else None,
-                              target_s=getattr(self, "_seek_target_s", None),
-                              landed_time=shown_time() if callable(shown_time) else None,
-                              target_gen=getattr(self, "_seek_generation", None),
-                              landed_gen=self._picture_seek_answer())
-                turnaround_ms = (time.perf_counter() - pressed_at) * 1000.0
-                # The display route's own settlement (E1, 2026-12-01): `settled()` writes the legacy
-                # ts-before-target_gen shape that seek_profile cannot join; `settle_display_answer`
-                # emits ONE parser-friendly close line and fails closed when the picture is not the
-                # press's answer. Decoder/tail/queue routes do not pass through this handler.
-                closed = seek.settle_display_answer(
-                    self,
-                    landed=fields["landed"],
-                    landed_gen=fields["landed_gen"],
-                    landed_time=fields["landed_time"],
-                    turnaround_ms=turnaround_ms,
-                )
-                if not closed:
-                    # Hand-built producers (tests, stub feeds) may omit `route`, which makes the new
-                    # settle helper fail closed even on the ANSWER. Keep their legacy close, but never
-                    # close on a generation OLDER than the one asked for - that is the streaming flash.
-                    asked_gen = fields["target_gen"]
-                    landed_gen = fields["landed_gen"]
-                    stale = (landed_gen is not None and asked_gen is not None
-                             and int(landed_gen) < int(asked_gen))
-                    if stale:
-                        _shadow_frame(self, FEED)
-                        return
-                    ticket = getattr(self, "_press", None)
-                    if ticket is not None and ticket.open:
-                        ticket.settled(landed=fields["landed"], landed_time=fields["landed_time"],
-                                       turnaround_ms=turnaround_ms, landed_gen=fields["landed_gen"])
-                    else:
-                        telemetry.note_seek(turnaround_ms, **fields)
-                self._seek_pressed_at = None
-                self._seek_generation = None
-            if media_time is not None:
-                # The painter reports the picture to the pane's press session (plan P2), AFTER this slot's own settle
-                # block has run: the press telemetry keeps its order and its one line per press, and the session then
-                # records the picture that stands (or answers) as the pane's position. A display picture's identity is
-                # the channel's `seq`, not a frame index, so no index is claimed here; the producers that number
-                # frames report theirs in `_on_preview_frame`.
-                from .preview.session import Painted
-
-                session_of = getattr(self, "_press_session", None)
-                if callable(session_of):
-                    session_of().observe(Painted(media_time=media_time))
-            if hasattr(pane, "set_progress"):
-                pane.set_progress(
-                    rendered=self.currentFrame,
-                    total=self.max_value,
-                    playhead=self._result_playhead(),
-                    duration=self._clip_duration(),
-                )
-        else:
-            image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
-                           QImage.Format.Format_RGB888).copy()
-            pixmap = QtGui.QPixmap.fromImage(image)
-            pane.setPixmap(self.getRoundedPixmap(pixmap, corner_radius=10))
-        if holding:
-            # That was the requested frame (a held pane gets no other published ones): hold again from here, and let
-            # the renderer stop staging for a picture nobody is following.
-            self._display_loan_paid = True
-            self._display_seek_pending = False
-            self._update_display_wanted()
+        bridge = getattr(self, "_display_bridge", None)
+        if bridge is None:
+            # A hand-built harness tab has plain fields instead of a bridge; give the same rules a view over them.
+            bridge = _bridge_for(self)
+            self._display_bridge = bridge
+            bridge._commit_fn = lambda source, moment, picture: _display_commit(self, source, moment, picture)
+        verdict = bridge.present(image)
+        if verdict is None:
+            return                      # no picture arrived: no FrameArrived for the shadow either
+        if bridge._refused_stream:
+            # The press's note is the page's (transport state), not the bridge's; the page writes it once per press.
+            _note_stream_refusal(self, bridge)
         _shadow_frame(self, FEED)
 
     def _picture_seek_answer(self) -> int | None:
         """The seek generation the pane's current picture answers, or None when it is a streaming frame."""
-        feed = getattr(self, "_feed", None)
-        getter = getattr(feed, "shown_seek", None)
-        if callable(getter):
-            return getter()
-        return getattr(getattr(self, "_display", None), "seek_answer", None)
+        return _bridge_for(self).picture_seek_answer()
 
     def _picture_names_its_seek(self) -> bool:
         """Whether this producer can say WHICH request a picture answers at all.
 
         A stub reader and a backend older than the header field cannot, and there the media time is the only evidence
         there is. The real `DisplayReader` and `PreviewFeed` always can - and then `None` means "a streaming frame",
-        which is the distinction that was missing.
+        which is the distinction that was missing. The rule lives with the bridge; these names stay for the harness
+        tabs that bind them onto a duck-typed page.
         """
-        feed = getattr(self, "_feed", None)
-        if callable(getattr(feed, "shown_seek", None)):
-            return True
-        return hasattr(getattr(self, "_display", None), "seek_answer")
+        return _bridge_for(self).picture_names_its_seek()
 
     def _picture_answers_seek(self) -> bool:
         """Whether the picture on hand is the answer to the seek the pane asked for.
@@ -2820,18 +2766,7 @@ class ProcessTab:
         the defect this rule replaces - measured live (2026-11-24): a press at 1.888 s was closed by the streaming
         frame at 4.046 s (+2.158 s), because the streaming path names every frame it draws.
         """
-        if not self._picture_names_its_seek():
-            return True                     # an older producer: a named picture is all the evidence there is
-        answer = self._picture_seek_answer()
-        if answer is None:
-            return False                    # a streaming frame answers no request, whatever it names
-        wanted = getattr(self, "_seek_generation", None)
-        if wanted is None:
-            return True
-        try:
-            return int(answer) >= int(wanted)
-        except (TypeError, ValueError):
-            return True
+        return _bridge_for(self).picture_answers_seek()
 
     def _clip_duration(self, owner=None) -> float:
         """The clip's length in seconds (`preview.facts.clip_duration` is the one derivation; the page names inputs).
@@ -2962,7 +2897,7 @@ class ProcessTab:
             self._next_result_generation()
             # A new job means a new input file: the next tick warms its own compare decoder.
             self._source_warm_tried = False
-            self._display_seek_pending = False
+            self._display_bridge.clear_pending()
             # `take_next_pending` already marked the row rendering (status and start time are written in the same
             # critical section as the scan); the list only has to repaint the new state.
             self.refreshQueueRows()
@@ -3174,7 +3109,7 @@ class ProcessTab:
         # without this the frozen frame could be the last one a tick happened to catch (`492 / 493` on a final record
         # that said 493). It is a no-op when the tick already read that generation.
         self._sync_render_status()
-        self._display_seek_pending = False
+        self._display_bridge.clear_pending()
         self._end_job_painters()
         # The pane KEEPS the last picture at the end of a job. It used to be cleared here unconditionally, which left
         # an empty pane after every plain render - "the preview is cleared when processing ends, even when it is the
@@ -3231,10 +3166,7 @@ class ProcessTab:
         self._stop_live_tail()
         self._close_display_state()
         # A job's one-frame loan cannot outlive its block: whoever owns the pane next asks its own question.
-        self._display_loan_fraction = None
-        self._display_loan_retried = False
-        self._display_loan_paid = False
-        self._display_loan_asks = 0
+        self._display_bridge.reset_loan()
 
     def _request_start_hold(self, *, display_fed: bool) -> None:
         """Apply the job's start hold ON THE GUI THREAD (called from the render's worker).
@@ -3273,15 +3205,10 @@ class ProcessTab:
         """
         self._preview_paused = True
         self._preview_playhead = 0.0
-        self._display_seek_pending = False
         # The loan below is THIS job's question: a previous job's fraction must not be what a retry re-asks.
-        # The intent is recorded BEFORE the ask: the first write can fail outright (the reader is not
-        # attached yet right after `Popen`), and a renewal keyed on "the ask went out" would then never run.
-        self._display_loan_fraction = 0.0 if display_fed else None
-        self._display_loan_at = 0.0
-        self._display_loan_retried = False
-        self._display_loan_paid = False
-        self._display_loan_asks = 0
+        # The intent is recorded BEFORE the ask (the first write can fail right after `Popen`); the body and its
+        # comments moved to `preview/display_bridge.py::start_loan`.
+        self._display_bridge.start_loan(0.0 if display_fed else None)
         log("preview: the pane holds frame 0 after the start (paused); press Play to follow the render")
         # Plan P3b: a job is a new epoch for the shadow too. A FRESH engine, so the previous job's serial and loan
         # cannot colour this job's lines. The page keeps deciding; the engine only watches and speaks.
@@ -4566,79 +4493,20 @@ class ProcessTab:
     def _request_display_seek(self, fraction: float, *, hold: bool) -> bool:
         """Ask the running render for one frame at `fraction`; True when the request went out. Logic: `seek`.
 
-        The ask is REMEMBERED here because a rendered pane can be empty for a while after it: a request written before
-        the renderer attaches is that process's baseline and is never acted on (see `_display_loan_fraction`), so the
-        tick re-asks until a picture answers it (`_renew_start_loan`).
+        The bridge remembers the ask and renews it while nothing answers it: a request written before the renderer
+        attaches is that process's baseline and is never acted on (see `display_bridge._display_loan_fraction`), so
+        the tick re-asks until a picture answers it (`DisplayBridge._renew_start_loan`). The seek use case remains
+        the one writer of the block and the transport.
         """
-        sent = seek.request_display_seek(self, fraction, hold=hold)
-        if sent:
-            self._display_loan_fraction = float(fraction)
-            self._display_loan_at = time.monotonic()
-            # Plan P3d: the ask IS the fact, and its generation is the only thing that makes it decidable - the
-            # engine's loan must follow the generation this write went out with.
-            self._shadow_loan_asked(float(fraction))
-        return sent
-
-    #: How long an unanswered one-frame loan waits before it is written again.
-    #:
-    #: The first write is almost always the renderer's BASELINE (a render spends seconds importing and loading its
-    #: engine before it attaches the seek block), and the first write AFTER it attaches is the one it acts on. The
-    #: window is deliberately shorter than a person's patience and longer than a keyframe rewind (~176 ms median, 321
-    #: p95 measured), so a slow answer is never doubled: the moment a picture lands, the loan is closed (`pending`) and
-    #: this stops asking.
-    START_LOAN_RETRY_S = 1.0
+        return self._display_bridge.ask(fraction, hold=hold)
 
     def _renew_start_loan(self) -> None:
         """Ask again for the one frame a HELD pane stands on, while no picture answers the ask.
 
-        The defect this closes, measured in the owner's own session (2026-12-02): the start holds the pane at 0 s and
-        asks for frame 0, but the ask is written right after `Popen` - seconds before the backend exists as a
-        process, let alone attaches the seek block. `SeekState.pending()` only acts on a generation NEWER than the one
-        it saw at attach, so that first request is silently consumed as the baseline; `_display_seek_pending` then stays
-        set for the whole render and the frame gate refuses every published picture (`seek_answer=None` is a streaming
-        frame, not an answer to a seek), leaving the pane EMPTY - log.txt said `preview: the pane holds frame 0 after
-        the start (paused)` and then not one frame. Asking again is the whole repair: the next write is a generation the
-        attached renderer has not acted on yet, it decodes frame 0 and the gate paints it.
-
-        "Answered" is `_display_loan_paid` - a picture that NAMED this ask reached the pane - and nothing
-        else: the pane can still be showing the PREVIOUS job's frame when the next one starts, so a picture on
-        the plate is not evidence that this loan was paid. Only the LOAN is renewed, never a human press: a
-        press owns its own `seek decide`/`turnaround` pair (one decision per press, `LIVE-TESTING.md`) and the
-        session's deadline to close it.
-
-        The renewal WAITS for the renderer to produce (`currentFrame > 0`): before the backend's first rendered
-        frame, the seek block is not attached yet and every write is its baseline - measuring that live
-        (2026-12-02) the once-a-second renewal wrote eleven generations during one 11 s render, each of them
-        superseding the answer to the previous one (`_picture_answers_seek` refuses an answer older than the
-        newest ask), so the pane followed the render instead of holding frame 0. After the first frame, ONE ask
-        is enough and is acted on; the counter is a bound for a lost write, not a poll.
+        The whole rule, its measured history and its bounded retry live with the bridge now
+        (`preview/display_bridge.py::_renew_start_loan`); this name stays for the tick, the harness and the shadow.
         """
-        if bool(getattr(self, "_display_loan_paid", False)):
-            return
-        fraction = getattr(self, "_display_loan_fraction", None)
-        if fraction is None:
-            return
-        if int(getattr(self, "currentFrame", 0) or 0) <= 0:
-            return                  # the renderer has produced nothing: a write now is its attach-time baseline
-        if int(getattr(self, "_display_loan_asks", 0) or 0) >= 3:
-            return                  # a bounded number of asks: a poll would supersede its own answer
-        if time.monotonic() - float(getattr(self, "_display_loan_at", 0.0) or 0.0) < self.START_LOAN_RETRY_S:
-            return
-        ticket = getattr(self, "_press", None)
-        if ticket is not None and getattr(ticket, "open", False):
-            return                  # a press owns its ask; the loan does not double it
-        if getattr(self, "_seek_pressed_at", None) is not None:
-            return                  # a strip press is in flight: its own route and settle line own the answer
-        if not seek.request_display_seek(self, float(fraction), hold=True):
-            return                  # no process, no block, no clip length: nothing would answer
-        self._display_loan_at = time.monotonic()
-        # A re-ask writes a NEW generation, superseding the answer to the previous one: the engine's ask follows it.
-        self._shadow_loan_asked(float(fraction))
-        self._display_loan_asks = int(getattr(self, "_display_loan_asks", 0) or 0) + 1
-        if not getattr(self, "_display_loan_retried", False):
-            self._display_loan_retried = True
-            log("preview: the one-frame loan has not been answered yet (the renderer attaches after its engine "
-                "load); asking again until it paints")
+        return self._display_bridge._renew_start_loan()
 
     def _live_timeline(self, edge: float) -> float:
         """The whole timeline a strip fraction is a share of, for the live tail.
