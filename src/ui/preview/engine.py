@@ -547,33 +547,39 @@ def _job_started(state: EngineState, event: JobStarted) -> tuple[EngineState, tu
         shape = Source.FEED
     else:
         shape = Source.NONE
-    serial = state.serial + 1
+    # 3f STEP 3b (the mint): a start does not mint a number the engine does not own - the PAGE's
+    # `_next_result_generation` is the one writer (the job mints at pick, the hold announces it). The start ASKS for the
+    # next serial through `SetSerial` and keeps its own copy until the page reports it, so a hand-built start (a harness
+    # row, a caller that holds the pane directly) cannot leave the engine one epoch ahead of the page - which made every
+    # picture of that job a stranger (`serial=1` against page `0`).
+    serial = state.serial
+    next_serial = serial + 1
     covered = shape
     if event.queue_owns:
         # A fresh engine has no history: the queue tab is the painter NOW, and `covered` is what leaving restores.
         new = replace(state, serial=serial, source=Source.QUEUE, covered=covered, paused=True,
                       loan_pending=True, loan_source=Source.QUEUE, loan_seek=None, loan_target=None)
-        effects: list[Effect] = [SetSerial(serial), SetSource(Source.QUEUE)]
+        effects: list[Effect] = [SetSerial(next_serial), SetSource(Source.QUEUE)]
         if not state.paused:
             effects.append(SetPaused(True))
-        effects.append(AskLoan(Source.QUEUE, serial, None))
+        effects.append(AskLoan(Source.QUEUE, next_serial, None))
         return new, tuple(effects)
     if state.source is Source.QUEUE:
         # The queue tab still owns the pane: only what it covers changes (leaving must restore the new shape).
         new = replace(state, serial=serial, covered=covered, paused=True,
                       loan_pending=True, loan_source=Source.QUEUE, loan_seek=None, loan_target=None)
-        effects: list[Effect] = [SetSerial(serial)]
+        effects: list[Effect] = [SetSerial(next_serial)]
         if not state.paused:
             effects.append(SetPaused(True))
         return new, tuple(effects)
     new = replace(state, serial=serial, source=shape, covered=covered, paused=True,
                   loan_pending=True, loan_source=shape, loan_seek=None, loan_target=None)
-    effects = [SetSerial(serial)]
+    effects = [SetSerial(next_serial)]
     if shape != state.source:
         effects.append(SetSource(shape))
     if not state.paused:
         effects.append(SetPaused(True))
-    effects.append(AskLoan(shape, serial, None))
+    effects.append(AskLoan(shape, next_serial, None))
     return new, tuple(effects)
 
 
