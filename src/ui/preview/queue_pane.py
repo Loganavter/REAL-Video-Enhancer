@@ -361,8 +361,15 @@ class QueuePaneController(QObject):
         """
         from ..video.decode import VideoDecoder
 
+        #: The queue reader's decode budget. The codec pool is capped so decode never competes with inference
+        #: (`VideoDecoder(codec_threads=2)`), but a PRESS is a short burst on a FINISHED file, and the walk from the
+        #: keyframe is the whole latency: measured 2026-12-03 on a 2880x2160 HEVC output, a 59-frame walk takes
+        #: 782 ms on two frame-threaded decoders, 528 on three and **504 on four** - the knee. Four is a burst, not a
+        #: stream: the decoder spends its life paused on one held picture.
+        decode_threads = 4
         try:
-            decoder = VideoDecoder(pixel_format="rgb24", max_size=self._host.pane_box(), content_time=True)
+            decoder = VideoDecoder(pixel_format="rgb24", max_size=self._host.pane_box(), content_time=True,
+                                   codec_threads=decode_threads)
         except TypeError:              # a decoder without the cap: full resolution, still one painter
             decoder = VideoDecoder(pixel_format="rgb24", content_time=True)
         decoder.frame_ready.connect(self.on_frame)

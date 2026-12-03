@@ -290,3 +290,49 @@ def test_a_step_that_finds_a_dead_stream_records_eof_so_the_next_ask_rewinds():
     decoder._request = (5.5, False, False, False)
     decoder._pump()
     assert rewinds == [5.5], "the ask after a dead walk rewinds"
+
+
+def test_a_seek_a_little_ahead_steps_forward_and_publishes_one_picture():
+    """A strip DRAG sends a press per movement, and each press must not pay a keyframe walk (2026-12-03).
+
+    Measured on a 2880x2160 HEVC output: a seek from 18.065 s costs a 59-frame keyframe walk, while a seek that is
+    0.4 s AHEAD decodes ~10 frames. `seek()` therefore routes a close-forward target through the forward step - but a
+    SEEK's rounding is the playback one (the LAST frame at or before the target), and it publishes exactly ONE picture:
+    the streaming branch below belongs to the compare, which wants the intermediates.
+    """
+    decoder, published = _decoder_with([_Frame(1.0), _Frame(1.0417), _Frame(1.0833), _Frame(1.125)],
+                                       position=1.0)
+    rewinds = []
+    decoder._seek_and_publish = lambda target, **kw: rewinds.append(round(target, 3))
+
+    decoder._step_and_publish(1.09, announce=True)
+
+    assert [round(frame.pts, 3) for frame in published] == [1.083], (
+        "a seek publishes the last frame at or before its target, and nothing else")
+    assert rewinds == [], "a close-forward seek must not rewind"
+
+
+def test_a_seek_routes_forward_only_when_the_target_is_close_ahead():
+    """The routing itself: close ahead -> the forward step; backwards or far -> the keyframe rewind."""
+    decoder = VideoDecoder()
+    decoder._container = object()
+    decoder._packed = 1
+    decoder._decode_pts = 18.065
+    decoder._origin = 0.0
+    decoder._interval = 1.0 / 24.0
+    decoder._at_eof = False
+    decoder._playing = False
+    # `_kick` only queues the pump; the ROUTE is what this row reads, in the field the pump consumes.
+    decoder._kick = lambda: None
+
+    decoder.seek(18.5)                       # +0.4 s, inside the cheap window
+    assert decoder._pending_step == 18.5 and decoder._pending_seek is None, (
+        f"a close-forward seek must take the forward step (step={decoder._pending_step})")
+
+    decoder.seek(5.0)                        # backwards: the walk has no cheap answer
+    assert decoder._pending_seek == 5.0, "a backwards seek must rewind"
+
+    decoder._pending_seek = None
+    decoder.seek(24.0)                       # far ahead: the rewind is cheaper than 140 frames
+    assert decoder._pending_step == 18.5 and decoder._pending_seek == 24.0, (
+        "a far-forward seek keeps the keyframe rewind")

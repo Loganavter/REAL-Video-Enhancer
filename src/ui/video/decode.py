@@ -157,6 +157,9 @@ class VideoDecoder(QObject):
         self._playing = False
         self._held: FrameRef | None = None
         self._pending_seek: float | None = None
+        #: A CLOSE-FORWARD jump: answered by decoding the frames between the read position and the target instead of
+        #: rewinding to a keyframe (see `seek`).
+        self._pending_step: float | None = None
         #: A one-off decode request ("the original at this PTS"), independent of the play position.
         self._request: float | None = None
         self._pumps = 0
@@ -211,9 +214,13 @@ class VideoDecoder(QObject):
             return False
 
         stream = container.streams.video[0]
-        # The plan's budget: decode may not compete with inference, so the codec thread pool is
-        # capped. `thread_type` stays libavcodec's default; only the count is ours.
+        # The plan's budget: decode may not compete with inference, so the codec thread pool is CAPPED. The TYPE is
+        # ours too, and it is the whole difference on a 4K seek: libavcodec's default is SLICE threading, which does
+        # not parallelise this stream at all - measured on a 2880x2160 HEVC output, a 59-frame keyframe walk took
+        # 1347 ms (22.8 ms a frame), 773 ms with FRAME threading on the SAME two threads, and 295 ms with eight. The
+        # queue pane's press is exactly that walk, so the type is set to FRAME; the count stays the configured budget.
         stream.codec_context.thread_count = self._codec_threads
+        stream.codec_context.thread_type = "FRAME"
 
         duration = 0.0
         if container.duration:
@@ -301,13 +308,24 @@ class VideoDecoder(QObject):
         self._playing = False
 
     def seek(self, seconds: float) -> None:
-        """Jump to `seconds`: keyframe rewind, decode forward, publish, then continue if playing."""
+        """Jump to `seconds`: forward from the read position when it is CLOSE AHEAD, else a keyframe rewind.
+
+        A strip DRAG sends a press per movement, and every press used to rewind to its keyframe and walk back - the
+        expensive half of a 4K seek (measured 2026-12-03: 59 frames, 1.3 s with slice threading). When the target is
+        ahead of the read position and inside the cheap window, `_step_and_publish` decodes only the frames between
+        the two moments, which is the same picture for a fraction of the work.
+        """
         if self._container is None:
             self.error.emit("seek() called before open()")
             return
         target = self._clamp(seconds)
         self._held = None
         self._at_eof = False
+        position = self._decode_pts - self._origin
+        if self._packed and not self._playing and target >= position - 0.5 * self._interval \
+                and target <= position + FORWARD_WALK_LIMIT_S:
+            self._kick_step(target)
+            return
         self._pending_seek = target
         now = time.monotonic()
         self._clock.start(now, target)
@@ -407,6 +425,11 @@ class VideoDecoder(QObject):
                     self._step_and_publish(target, exact=exact, span=span, tail_s=tail_s)
                 if self._playing:
                     self._pending_seek = resume_at
+                continue
+            if self._pending_step is not None:
+                target, self._pending_step = self._pending_step, None
+                # `announce=True`: a seek keeps the playback rounding - the last frame at or before the target.
+                self._step_and_publish(target, announce=True)
                 continue
             if self._pending_seek is not None:
                 target, self._pending_seek = self._pending_seek, None
@@ -594,7 +617,7 @@ class VideoDecoder(QObject):
             self.seeked.emit(float(target))
 
     def _step_and_publish(self, target: float, *, exact: bool = False, span: bool = False,
-                          tail_s: float = 0.0) -> None:
+                          tail_s: float = 0.0, announce: bool = False) -> None:
         """Publish the frame at `target` by decoding forward from the read position (no keyframe rewind).
 
         The cheap half of `_seek_and_publish`: the LAST frame at or before the target for a playback step, the FIRST at
@@ -614,7 +637,34 @@ class VideoDecoder(QObject):
         # deliver the same frame, one of them is simply faster.
         if self._at_eof or target < position - 0.5 * self._interval \
                 or target > position + FORWARD_WALK_LIMIT_S:
-            self._seek_and_publish(target, announce=False, exact=exact, tail_s=tail_s)
+            self._seek_and_publish(target, announce=announce, exact=exact, tail_s=tail_s)
+            return
+        if announce:
+            # A SEEK's rounding, forward: keep decoding while the frame is at or before the target, publish the LAST
+            # such frame and hold the first one after it. Emitting the intermediates (what the streaming branch below
+            # does for a compare) would paint a burst of pictures the press never asked for.
+            published: FrameRef | None = None
+            started = time.monotonic()
+            while True:
+                frame = self._take()
+                if frame is None:
+                    break
+                if frame_belongs_to(frame.pts, target):
+                    published = frame
+                    continue
+                self._held = frame
+                break
+            if published is None:
+                self._at_eof = published is None and self._held is None
+                published = self._held
+                self._held = None
+            if published is not None:
+                self.frame_ready.emit(published)
+                self.seeked.emit(float(target))
+            if self._trace_on:
+                self.trace.emit(f"seek-step target={float(target):.3f} "
+                                f"landed={'-' if published is None else format(float(published.pts), '.3f')} "
+                                f"walk_ms={round((time.monotonic() - started) * 1000.0, 1)} ms={self._since_open()}")
             return
         walked: list[FrameRef] = []
         started = time.monotonic()
@@ -692,6 +742,11 @@ class VideoDecoder(QObject):
         if self._duration > 0:
             target = min(target, self._duration)
         return target
+
+    def _kick_step(self, target: float) -> None:
+        """Ask for a CLOSE-FORWARD seek: the pump decodes to `target` from where it is, no keyframe rewind."""
+        self._pending_step = float(target)
+        self._kick()
 
     def _kick(self) -> None:
         """Ask for a tick in the decoder's own thread; the caller may be the GUI thread."""
