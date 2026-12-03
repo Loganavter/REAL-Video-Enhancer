@@ -27,6 +27,7 @@ from src.ui.preview.engine import (
     FrameArrived,
     JobFinished,
     JobStarted,
+    LoanAsked,
     PauseToggled,
     Press,
     SerialMinted,
@@ -42,17 +43,20 @@ from src.ui.preview.engine import (
 _ROOT = Path(__file__).resolve().parents[2]
 
 #: A preview whose tail is painting and the transport is playing: the ordinary streamed frame.
-PLAYING_TAIL = EngineState(source=Source.TAIL, serial=7, paused=False, has_picture=True, moment=1.5)
+PLAYING_TAIL = EngineState(source=Source.TAIL, serial=7, paused=False, has_picture=True, moment=1.5,
+                           picture_serial=7)
 #: The same pane held (`_preview_paused`), with no ask outstanding: it may paint nothing.
 HELD_TAIL = replace(PLAYING_TAIL, paused=True)
 #: The held pane that asked the block for exactly one frame (`b3e4b7b1`).
 LOANED_TAIL = replace(HELD_TAIL, loan_pending=True, loan_source=Source.TAIL)
 #: An export whose display block paints it (`FEED`), playing.
-PLAYING_FEED = EngineState(source=Source.FEED, serial=4, paused=False, has_picture=True, moment=2.0)
+PLAYING_FEED = EngineState(source=Source.FEED, serial=4, paused=False, has_picture=True, moment=2.0,
+                           picture_serial=4)
 #: The same feed held (an export's pane after the start hold), with no ask outstanding.
 HELD_FEED = replace(PLAYING_FEED, paused=True)
 #: A finished preview file held on a picture: the hand-over's destination.
-HELD_FILE = EngineState(source=Source.FILE, serial=4, paused=True, has_picture=True, moment=4.25)
+HELD_FILE = EngineState(source=Source.FILE, serial=4, paused=True, has_picture=True, moment=4.25,
+                        picture_serial=4)
 #: The Render Queue tab showing one of its own items over that finished file (`f17cbfff`).
 QUEUE_OVER_FILE = replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE)
 #: Nothing has happened yet.
@@ -60,7 +64,7 @@ EMPTY = EngineState()
 
 #: A state built from every field at once, for the sweeps: a picture that a careless transition could move.
 CATALOGUE_STATE = EngineState(source=Source.TAIL, serial=9, paused=False, loan_pending=False,
-                              has_picture=True, moment=3.75, covered=Source.FILE)
+                              has_picture=True, moment=3.75, picture_serial=9, covered=Source.FILE)
 
 #: Every event the engine knows, one of each, with the fields set. The sweeps run all of them.
 EVERY_EVENT = (
@@ -84,6 +88,7 @@ EVERY_EVENT = (
     SerialMinted(serial=3),
     SourceOpened(Source.FILE),
     SourceOpened(Source.QUEUE),
+    LoanAsked(Source.FEED, 9, 2.0, 5, 0.02),
 )
 
 
@@ -196,9 +201,10 @@ TABLE = (
         dict(source=Source.TAIL, paused=False, moment=1.5), (), True,
     ),
     (
-        "rule 5: a clear empties the picture, keeps the source and the serial, and does not un-gate the pane",
-        replace(HELD_FILE, loan_pending=True), Cleared(),
-        dict(has_picture=False, moment=None, source=Source.FILE, serial=4, covered=Source.NONE, loan_pending=True),
+        "rule 5: a clear empties the picture and the ask, and keeps the source and the serial",
+        replace(HELD_FILE, loan_pending=True, loan_source=Source.FILE, loan_seek=3), Cleared(),
+        dict(has_picture=False, moment=None, source=Source.FILE, serial=4, covered=Source.NONE,
+             loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None),
         ("clear",), False,
     ),
     (
@@ -334,13 +340,36 @@ def test_a_refused_press_never_moves_the_mint_or_the_loan():
         assert new.loan_pending == state.loan_pending
 
 
-def test_a_clear_is_not_a_second_admission_rule():
-    """Rule 5: after a clear, the very next frame of the same serial is admitted exactly as before it."""
-    held = replace(LOANED_TAIL, has_picture=True, moment=1.5)
-    cleared, _ = step(held, Cleared())
-    assert cleared.loan_pending is held.loan_pending, "a clear must not touch the loan"
-    back, _ = step(cleared, FrameArrived(source=Source.TAIL, serial=held.serial, moment=3.0))
-    assert back.has_picture is True and back.moment == pytest.approx(3.0)
+def test_a_clear_drops_the_ask_with_the_picture_the_pane_no_longer_has():
+    """Rule 5 as the page really is: a clear empties the picture AND the outstanding ask.
+
+    Red before: the clear kept `loan_pending`, so a held pane went on admitting the next picture of the same serial
+    (`engine=admit page=refuse why=loan`) while the page's clear path had already taken the painter away.
+
+    The page's clear (`ProcessTab._clear_pane`) is only ever reached where NOTHING may paint - the empty Render
+    Queue field (`_queue_field_is_empty` refuses every publication after it), an item that would not open, or no
+    render owner at all - and it also drops the sink's painter (`PreviewSink.clear`: `_current_source = None`) and
+    the pair (`VideoPreviewSurface._accept_result(None)`: a source half is refused until a result is offered again,
+    `pair.py:222`). What may paint again is exactly what the page asks for next, so the ask does not survive either.
+    """
+    loaned = replace(LOANED_TAIL, has_picture=True, moment=1.5, loan_seek=4, loan_target=1.5, half_frame=0.02)
+    cleared, effects = step(loaned, Cleared())
+
+    assert tuple(effect.kind for effect in effects) == ("clear",)
+    assert cleared.has_picture is False and cleared.moment is None
+    assert cleared.loan_pending is False and cleared.loan_source is Source.NONE
+    assert cleared.loan_seek is None and cleared.loan_target is None
+    assert cleared.source is Source.TAIL and cleared.serial == loaned.serial, \
+        "a clear is not a painter decision and not a mint"
+    assert cleared.open_frame is None
+
+    again, effects = step(cleared, FrameArrived(source=Source.TAIL, serial=loaned.serial, moment=3.0))
+    assert again is cleared and effects == (), "a held pane with nothing asked paints nothing after a clear"
+
+    playing, _ = step(replace(cleared, paused=False), FrameArrived(source=Source.TAIL, serial=loaned.serial,
+                                                                  moment=3.0))
+    assert playing.has_picture is True and playing.moment == pytest.approx(3.0), \
+        "a PLAYING pane still admits: the clear takes the picture, not rule 1"
 
 
 # --- phase 3d: the page's mint, the decoder's open frame, and the loan's seek answer -----------------------
@@ -399,9 +428,57 @@ def test_a_pending_loan_is_paid_only_by_the_seek_answer_it_asked_for():
     unnamed, _ = step(loaned, FrameArrived(source=Source.FEED, serial=4, seek_answer=None))
     assert unnamed is loaned, "a streaming frame answers no request"
 
-    paid, _ = step(loaned, FrameArrived(source=Source.FEED, serial=4, moment=1.25, seek_answer=5))
+    paid, _ = step(loaned, FrameArrived(source=Source.FEED, serial=4, moment=2.5, seek_answer=5))
     assert paid is not loaned and paid.loan_pending is False
-    assert paid.moment == pytest.approx(1.25)
+    assert paid.moment == pytest.approx(2.5)
+
+
+def test_a_loan_answer_is_judged_by_the_panes_moment_and_generation_gate():
+    """Change 3 / key `loan`: the answer must also be a picture the PANE would take.
+
+    `VideoPreviewSurface._result_refusal` refuses a result of an OLDER generation, and within one generation a
+    moment older than the picture on screen by more than half a frame. The engine said nothing about either, so an
+    answer that named the ask's own generation but a moment the pane had already passed was admitted here and
+    dropped there.
+
+    Red before: the loan branch compared `seek_answer` only, so both pictures below were admitted.
+    """
+    loaned = replace(HELD_FEED, loan_pending=True, loan_source=Source.FEED, loan_seek=5,
+                     loan_target=0.0, half_frame=0.02)
+
+    older, effects = step(loaned, FrameArrived(source=Source.FEED, serial=4, moment=1.0, seek_answer=5))
+    assert older is loaned and effects == (), "a moment the picture has already passed is not this answer"
+    assert older.loan_pending is True, "and the ask survives the picture that could not answer it"
+
+    just_passed, _ = step(loaned, FrameArrived(source=Source.FEED, serial=4, moment=2.0 - 0.02,
+                                               seek_answer=5))
+    assert just_passed is not loaned, "within the pane's half frame it is still the same picture"
+
+    # A picture of an OLDER GENERATION is refused by the passport before any ask is consulted (rule 1), and a
+    # NEWER epoch is not this pane's either: the answer has to be this ask's epoch and this ask's generation.
+    older_serial, _ = step(loaned, FrameArrived(source=Source.FEED, serial=3, moment=1.0, seek_answer=5))
+    assert older_serial is loaned
+
+
+def test_an_unnamed_ask_admits_only_an_answer_at_or_after_the_moment_it_asked_for():
+    """Change 2 / key `loan`: an ask the page cannot name has no generation, so its MOMENT is the evidence.
+
+    Red before: with `loan_seek is None` the engine admitted any NAMED answer - including the renderer's stream,
+    which names every picture it publishes. The page's own gate (`ProcessTab._picture_answers_seek` with no wanted
+    generation) accepts any named picture, and the pane then refuses a moment older than the one on screen, so the
+    ask must be judged by the moment it asked for.
+    """
+    asked = replace(HELD_FEED, loan_pending=True, loan_source=Source.FEED, loan_seek=None,
+                    loan_target=2.0, half_frame=0.0)
+
+    before, effects = step(asked, FrameArrived(source=Source.FEED, serial=4, moment=1.5, seek_answer=3))
+    assert before is asked and effects == (), "a named picture before the asked moment is not the answer"
+
+    at, _ = step(asked, FrameArrived(source=Source.FEED, serial=4, moment=2.0, seek_answer=3))
+    assert at is not asked and at.loan_pending is False, "at the asked moment is the answer"
+
+    after, _ = step(asked, FrameArrived(source=Source.FEED, serial=4, moment=2.75, seek_answer=3))
+    assert after is not asked, "and so is anything past it"
 
 
 def test_a_display_loan_whose_generation_is_unnamed_still_refuses_a_streaming_frame():
@@ -411,7 +488,8 @@ def test_a_display_loan_whose_generation_is_unnamed_still_refuses_a_streaming_fr
     carries no seek generation. The display route names EVERY picture it publishes (`seek_answer=None` is a
     streaming frame), so an unnamed answer is still not this ask's answer; a named one is.
     """
-    start = replace(HELD_FEED, loan_pending=True, loan_source=Source.FEED, loan_seek=None)
+    start = replace(HELD_FEED, loan_pending=True, loan_source=Source.FEED, loan_seek=None,
+                    has_picture=False, moment=None, picture_serial=0)
     streamed, effects = step(start, FrameArrived(source=Source.FEED, serial=4))
     assert streamed is start and effects == ()
 
@@ -424,6 +502,48 @@ def test_the_moment_does_not_move_on_a_mint_or_an_open():
     for event in (SerialMinted(serial=42), SourceOpened(Source.FILE)):
         new, _ = step(HELD_FILE, event)
         assert new.moment == HELD_FILE.moment and new.has_picture is HELD_FILE.has_picture
+
+
+def test_the_page_announces_each_ask_with_the_generation_it_went_out_with():
+    """Change 2 / key `loan`: the ask is a FACT the page writes, so the page names its generation.
+
+    `_request_display_seek` (the start's frame-0 ask and every press) and `_renew_start_loan` (each re-ask writes a
+    NEW generation) both hand the engine the generation the ask went out with; without it the engine's loan named
+    nothing and it admitted the answer to the PREVIOUS ask (`engine=admit page=refuse why=loan`).
+
+    Red before: `LoanAsked` did not exist, so the engine only ever heard the ask its own rules guessed - always
+    unnamed.
+    """
+    start = replace(HELD_FEED, loan_pending=True, loan_source=Source.FEED,
+                    has_picture=False, moment=None, picture_serial=0)
+    asked, effects = step(start, LoanAsked(Source.FEED, 4, 0.0, 7, 0.02))
+    assert effects == (), "an ask is a fact, not a command"
+    assert asked.loan_pending is True and asked.loan_seek == 7
+    assert asked.loan_target == pytest.approx(0.0) and asked.half_frame == pytest.approx(0.02)
+
+    reasked, _ = step(asked, LoanAsked(Source.FEED, 4, 0.0, 8, 0.02))
+    assert reasked.loan_seek == 8, "a re-ask writes a newer generation and the loan follows it"
+
+    stale, _ = step(reasked, FrameArrived(source=Source.FEED, serial=4, moment=0.0, seek_answer=7))
+    assert stale is reasked, "the answer to the superseded ask is not this ask's answer"
+
+    paid, _ = step(reasked, FrameArrived(source=Source.FEED, serial=4, moment=0.0, seek_answer=8))
+    assert paid is not reasked and paid.loan_pending is False
+
+
+def test_a_new_epoch_resets_the_panes_moment_baseline():
+    """`VideoPreviewSurface._accept_result` drops `_result_moment` when the generation RISES.
+
+    A picture standing from the previous epoch is not this epoch's baseline, so the frame-0 answer of the new job is
+    not "older than the picture on screen". Without that the engine refused exactly the answer the pane painted.
+    """
+    standing = replace(HELD_FEED, loan_pending=False, has_picture=True, moment=9.0, picture_serial=4)
+    minted, _ = step(standing, SerialMinted(serial=5))
+    asked, _ = step(minted, LoanAsked(Source.FEED, 5, 0.0, 2, 0.02))
+    answer, _ = step(asked, FrameArrived(source=Source.FEED, serial=5, moment=0.0, seek_answer=2))
+
+    assert answer.has_picture is True and answer.moment == pytest.approx(0.0)
+    assert answer.loan_pending is False
 
 
 def test_a_finish_hands_the_pane_to_the_file_and_admits_the_first_frame_of_its_epoch():
