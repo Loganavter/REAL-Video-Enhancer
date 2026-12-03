@@ -164,6 +164,12 @@ TABLE = (
         dict(paused=True), (), True,
     ),
     (
+        "3f 3b: the page's `SerialMinted` is what moves the epoch - a start's ask is not a mint",
+        replace(EMPTY, source=Source.TAIL, paused=True, loan_pending=True),
+        SerialMinted(serial=6),
+        dict(serial=6), (), False,
+    ),
+    (
         "rule 4: the queue tab takes the pane, holds it and asks the item's one frame",
         HELD_FILE, TabChanged(queue_shows_item=True),
         dict(source=Source.QUEUE, covered=Source.FILE, paused=True, loan_pending=True, moment=4.25),
@@ -233,36 +239,36 @@ TABLE = (
         dict(has_picture=False, moment=None, source=Source.NONE, paused=False), ("clear",), False,
     ),
     (
-        "a preview start mints, names the tail, holds and asks its first frame",
+        "a preview start ASKS for the next serial (the page mints), names the tail, holds and asks its first frame",
         EMPTY, JobStarted(preview=True, display_attached=True, rendering=True),
-        dict(source=Source.TAIL, serial=1, paused=True, loan_pending=True, has_picture=False, moment=None),
+        dict(source=Source.TAIL, serial=0, paused=True, loan_pending=True, has_picture=False, moment=None),
         ("set_serial", "set_source", "ask_loan"), False,
     ),
     (
-        "an export start with a block names the feed and holds",
+        "an export start with a block names the feed and holds (the epoch moves when the page mints)",
         EMPTY, JobStarted(preview=False, display_attached=True, rendering=True),
-        dict(source=Source.FEED, serial=1, paused=True), ("set_serial", "set_source", "ask_loan"), False,
+        dict(source=Source.FEED, serial=0, paused=True), ("set_serial", "set_source", "ask_loan"), False,
     ),
     (
         "an export start with no block has nobody to paint (the pane keeps what it had)",
         EMPTY, JobStarted(preview=False, display_attached=False, rendering=True),
-        dict(source=Source.NONE, serial=1, has_picture=False, moment=None), ("set_serial", "ask_loan"), False,
+        dict(source=Source.NONE, serial=0, has_picture=False, moment=None), ("set_serial", "ask_loan"), False,
     ),
     (
         "a start of anything with nothing rendering is nobody",
         EMPTY, JobStarted(preview=True, display_attached=True, rendering=False),
-        dict(source=Source.NONE, serial=1), ("set_serial", "ask_loan"), False,
+        dict(source=Source.NONE, serial=0), ("set_serial", "ask_loan"), False,
     ),
     (
         "rule 7: a start does not move the picture - the old one stays and the new epoch refuses it",
         replace(PLAYING_TAIL, moment=6.5), JobStarted(preview=True, display_attached=True, rendering=True),
-        dict(source=Source.TAIL, serial=8, paused=True, has_picture=True, moment=6.5),
+        dict(source=Source.TAIL, serial=7, paused=True, has_picture=True, moment=6.5),
         ("set_serial", "set_paused", "ask_loan"), False,
     ),
     (
         "rule 4 + a start under the queue tab: only what the queue covers changes",
         QUEUE_OVER_FILE, JobStarted(preview=False, display_attached=True, rendering=True),
-        dict(source=Source.QUEUE, covered=Source.FEED, serial=5, paused=True, moment=4.25),
+        dict(source=Source.QUEUE, covered=Source.FEED, serial=4, paused=True, moment=4.25),
         ("set_serial",), False,
     ),
     (

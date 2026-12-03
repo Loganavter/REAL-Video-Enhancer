@@ -120,6 +120,8 @@ def test_a_scripted_sequence_reports_only_real_disagreements():
 
     script = (
         (JobStarted(preview=False, display_attached=True, rendering=True), MismatchView(paused=True)),
+        # 3f 3b: a production start is the hold the page runs - `JobStarted` and then the page's own mint.
+        (SerialMinted(serial=1), MismatchView()),
         # The loan's one frame: the engine admits, the page dropped it. This is the only lie in the script.
         (FrameArrived(source=Source.FEED, serial=1, seek_answer=1), MismatchView(admitted=False)),
         (FrameArrived(source=Source.FEED, serial=1, seek_answer=1), MismatchView(admitted=False)),
@@ -147,6 +149,7 @@ def test_a_frame_refused_by_the_page_but_admitted_by_the_engine_logs_exactly_one
     rows, clock = [], _Clock()
     shadow = ShadowEngine(rows.append, clock=clock)
     shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    shadow.observe(SerialMinted(serial=1), page=MismatchView())   # the page's mint (3f 3b)
 
     for _ in range(3):
         shadow.observe(FrameArrived(source=Source.FEED, serial=1, seek_answer=1), page=MismatchView(admitted=False))
@@ -223,6 +226,7 @@ def test_the_open_frame_of_a_newly_opened_decoder_is_the_only_frame_a_held_pane_
     rows, clock = [], _Clock()
     shadow = ShadowEngine(rows.append, clock=clock)
     shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    shadow.observe(SerialMinted(serial=1), page=MismatchView())                  # the page's mint (3f 3b)
     shadow.observe(FrameArrived(source=Source.FEED, serial=1, seek_answer=1),
                    page=MismatchView(admitted=True))
     shadow.observe(JobFinished(readable=True), page=MismatchView(source="feed", paused=True))
@@ -277,6 +281,7 @@ def test_a_finish_compares_only_the_hold_and_the_next_frame_compares_the_source(
     rows, clock = [], _Clock()
     shadow = ShadowEngine(rows.append, clock=clock)
     shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    shadow.observe(SerialMinted(serial=1), page=MismatchView())                  # the page's mint (3f 3b)
 
     shadow.observe(JobFinished(readable=True), page=MismatchView(source="feed", paused=True))
     assert rows == [], f"a finish does not compare the sink's source: {rows}"
@@ -299,6 +304,7 @@ def test_the_five_second_dedupe_is_per_mismatch_key():
     rows, clock = [], _Clock()
     shadow = ShadowEngine(rows.append, clock=clock)
     shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    shadow.observe(SerialMinted(serial=1), page=MismatchView())                  # the page's mint (3f 3b)
     shadow.observe(PauseToggled(paused=False), page=MismatchView(paused=False))  # playing: every frame admits
     mismatch = FrameArrived(source=Source.FEED, serial=1)
     view = MismatchView(admitted=False)
@@ -328,6 +334,7 @@ def test_the_default_logger_writes_one_engine_mismatch_line_at_level_one(monkeyp
         monkeypatch.setattr(telemetry, "level", lambda: level)
         fresh = ShadowEngine()
         fresh.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+        fresh.observe(SerialMinted(serial=1), page=MismatchView())               # the page's mint (3f 3b)
         fresh.observe(PauseToggled(paused=False), page=MismatchView(paused=False))
         fresh.observe(FrameArrived(source=Source.FEED, serial=1), page=MismatchView(admitted=False))
 
@@ -363,6 +370,8 @@ def _primed_tab(pane, rows, *, accepting: bool):
     tab._shadow = ShadowEngine(rows.append)
     tab._result_generation = 1
     tab._shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    # 3f 3b: the production start also announces the PAGE's mint; a hand-built page must say the same number.
+    tab._shadow.observe(SerialMinted(serial=int(tab._result_generation)), page=MismatchView())
     tab._shadow.observe(PauseToggled(paused=bool(tab._preview_paused)),
                         page=MismatchView(paused=bool(tab._preview_paused)))
     return tab
