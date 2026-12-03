@@ -404,11 +404,7 @@ class QueuePaneController(QObject):
         The raw ownership flag is the right read HERE and only here: this is a FRAME gate (does the picture that just
         arrived still have a painter), while every decision about the pane reads the owner's kind.
         """
-        facts = self._host.facts()
-        if facts.has_sink:
-            if not self._host.sink_accepts(QUEUE_SOURCE):
-                return
-        elif not self.owns():
+        if not self._may_paint():
             return
         if frame is None:
             return                      # no picture arrived: no FrameArrived for the shadow either
@@ -419,20 +415,37 @@ class QueuePaneController(QObject):
         # (or the whole frame when there is no crop) is copied.
         raw = bytes(frame.buffer)
         image = QImage(raw, frame.width, frame.height, frame.stride, QImage.Format.Format_RGB888)
-        self._host.show_picture(QUEUE_SOURCE, getattr(frame, "pts", None), image,
-                                index=getattr(frame, "index", None),
-                                gui_ms=(time.perf_counter() - path_started) * 1000.0)
-        pts = float(getattr(frame, "pts", 0.0) or 0.0)
-        self._queue_pane_position = pts
+        self.show_still(getattr(frame, "pts", None), image, index=getattr(frame, "index", None),
+                        gui_ms=(time.perf_counter() - path_started) * 1000.0)
+
+    def show_still(self, pts, image, *, index=None, gui_ms: float | None = None) -> None:
+        """Paint ONE picture through the queue pane's OWN bookkeeping - the decoder's frames and a one-shot still.
+
+        A paused press is answered by `ffmpeg -ss` when the GOP is long (`video/fast_seek.py`), and that picture must
+        land exactly where a decoded frame lands: the same frame gate, the same playhead, the same `FrameArrived` for
+        the shadow, the same state push. The decoder is the caller for a walk; the page is the caller for the still.
+        """
+        if not self._may_paint():
+            return
+        self._host.show_picture(QUEUE_SOURCE, pts, image, index=index, gui_ms=gui_ms)
+        moment = float(pts or 0.0)
+        self._queue_pane_position = moment
         path = getattr(self, "_queue_pane_path", None)
         if path:
-            self._queue_pane_positions[path] = pts
-        # A press on the queue item is answered by the frame its decoder publishes: the session closes the ticket on
-        # the picture, the same closure the tail and the finished file use (plan P4).
-        self._host.observe_painted(pts, getattr(frame, "index", None))
+            self._queue_pane_positions[path] = moment
+        # A press on the queue item is answered by the picture its painter publishes: the session closes the ticket
+        # on it, the same closure the tail and the finished file use (plan P4).
+        self._host.observe_painted(moment, index)
         # The queue's numbers reach the bar through the SNAPSHOT: the pane's hidden strip is fed from that same
         # snapshot inside the host's state push, so no queue-specific `set_progress` overwrites the next owner's.
         self._host.push_state()
+
+    def _may_paint(self) -> bool:
+        """Whether a picture arriving now still has a painter: the sink's answer when it exists, else ownership."""
+        facts = self._host.facts()
+        if facts.has_sink:
+            return bool(self._host.sink_accepts(QUEUE_SOURCE))
+        return self.owns()
 
     def _remember_queue_position(self) -> None:
         path = getattr(self, "_queue_pane_path", None)
