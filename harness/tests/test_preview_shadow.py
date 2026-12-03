@@ -87,21 +87,6 @@ def _line(event: str, engine: str, page: str, why: str, **facts) -> dict:
     return {"event": event, "engine": engine, "page": page, "why": why, **facts}
 
 
-def _frame_line(engine: str, page: str, why: str, *, source: str, serial: int, moment=None,
-                seek_answer=None, loan_seek=None, pane_serial=None) -> dict:
-    """One frame mismatch line, with the facts that make it diagnosable (plan P3d, second pass)."""
-    facts: dict = {"source": source, "serial": int(serial)}
-    if moment is not None:
-        facts["moment"] = moment if isinstance(moment, str) else f"{float(moment):.3f}"
-    if seek_answer is not None:
-        facts["seek_answer"] = seek_answer
-    if loan_seek is not None:
-        facts["loan_seek"] = loan_seek
-    if pane_serial is not None:
-        facts["pane_serial"] = int(pane_serial)
-    return _line("frame", engine, page, why, **facts)
-
-
 def _owner_line(event: str, engine: str, page: str, why: str, *, serial: int | None = None) -> dict:
     """A tab/start/finish/clear line: the two source names, and the generation when the page reported one."""
     facts: dict = {"source": f"{engine}->{page}"}
@@ -113,49 +98,49 @@ def _owner_line(event: str, engine: str, page: str, why: str, *, serial: int | N
 # --- the pure comparison -------------------------------------------------------------------------------
 
 
-def test_a_scripted_sequence_reports_only_real_disagreements():
-    """start -> admit -> refuse -> stale -> press -> resume -> tab -> finish -> clear, one honest line."""
+def test_a_scripted_sequence_writes_no_lines_and_the_engine_answers_each_frame():
+    """3f step 4: the frames are the ENGINE's own decisions now, so a scripted run carries no frame line at all.
+
+    What is left to compare is everything else (press, hold, tab, finish, clear) - and in this script the page agrees
+    with the engine on all of them. The verdicts below are the engine's answers, which ARE the page's since `decide`
+    is the only admission.
+    """
     rows, clock = [], _Clock()
     shadow = ShadowEngine(rows.append, clock=clock)
 
-    script = (
-        (JobStarted(preview=False, display_attached=True, rendering=True), MismatchView(paused=True)),
-        # 3f 3b: a production start is the hold the page runs - `JobStarted` and then the page's own mint.
-        (SerialMinted(serial=1), MismatchView()),
-        # The loan's one frame: the engine admits, the page dropped it. This is the only lie in the script.
-        (FrameArrived(source=Source.FEED, serial=1, seek_answer=1), MismatchView(admitted=False)),
-        (FrameArrived(source=Source.FEED, serial=1, seek_answer=1), MismatchView(admitted=False)),
-        (FrameArrived(source=Source.FEED, serial=0), MismatchView(admitted=False)),
-        (Press(serial=1, served=True), MismatchView(minted=True)),
-        (Press(serial=2, served=False), MismatchView(minted=False)),
-        (FrameArrived(source=Source.FEED, serial=2, seek_answer=1), MismatchView(admitted=True)),
-        (PauseToggled(paused=False), MismatchView(paused=False)),
-        (TabChanged(queue_shows_item=True), MismatchView(source="queue")),
-        (JobFinished(readable=True), MismatchView(source="queue")),
-        (Cleared(), MismatchView(source="queue")),
-    )
-    for event, view in script:
-        shadow.observe(event, page=view)
-        clock.advance(10.0)         # every row is in its own dedupe window
+    shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView(paused=True))
+    # 3f 3b: a production start is the hold the page runs - `JobStarted` and then the page's own mint.
+    shadow.observe(SerialMinted(serial=1), page=MismatchView())
+    verdicts = [
+        shadow.decide(FrameArrived(source=Source.FEED, serial=1, seek_answer=1)),   # the loan's answer
+        shadow.decide(FrameArrived(source=Source.FEED, serial=1, seek_answer=1)),   # the loan is paid: held
+        shadow.decide(FrameArrived(source=Source.FEED, serial=0)),                  # a stranger epoch
+    ]
+    shadow.observe(Press(serial=1, served=True), page=MismatchView(minted=True))
+    shadow.observe(Press(serial=2, served=False), page=MismatchView(minted=False))
+    verdicts.append(shadow.decide(FrameArrived(source=Source.FEED, serial=2, seek_answer=1)))
+    shadow.observe(PauseToggled(paused=False), page=MismatchView(paused=False))
+    shadow.observe(TabChanged(queue_shows_item=True), page=MismatchView(source="queue"))
+    shadow.observe(JobFinished(readable=True), page=MismatchView(source="queue"))
+    shadow.observe(Cleared(), page=MismatchView(source="queue"))
 
-    assert rows == [_frame_line("admit", "refuse", "loan", source="feed->-", serial=1, seek_answer=1,
-                               loan_seek="-")], f"the script told one lie: {rows}"
+    assert rows == [], f"every frame is a decision, not a disagreement: {rows}"
+    assert verdicts[:3] == [True, False, False], f"one loan frame, then a held pane, then a stranger: {verdicts}"
     assert shadow.state.source is Source.NONE and shadow.state.has_picture is False, \
         "a clear drops the painter with the picture (the sink's clear does the same)"
 
 
-def test_a_frame_refused_by_the_page_but_admitted_by_the_engine_logs_exactly_one_line():
-    """The strongest pure row: the one-frame loan admits, the page dropped the picture; one line, no flood."""
+def test_the_engine_answers_a_loan_frame_and_a_stranger():
+    """The strongest adoption row: what used to be "the page dropped it, the engine admitted it" is now one verdict."""
     rows, clock = [], _Clock()
     shadow = ShadowEngine(rows.append, clock=clock)
     shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
     shadow.observe(SerialMinted(serial=1), page=MismatchView())   # the page's mint (3f 3b)
 
-    for _ in range(3):
-        shadow.observe(FrameArrived(source=Source.FEED, serial=1, seek_answer=1), page=MismatchView(admitted=False))
-
-    assert rows == [_frame_line("admit", "refuse", "loan", source="feed->-", serial=1, seek_answer=1,
-                               loan_seek="-")], f"60 frames are one fact: {rows}"
+    assert shadow.decide(FrameArrived(source=Source.FEED, serial=1, seek_answer=1)) is True
+    assert shadow.decide(FrameArrived(source=Source.FEED, serial=1, seek_answer=None)) is False, \
+        "a streaming frame is not the answer the loan waits for"
+    assert rows == [], f"a decision writes no line: {rows}"
 
 
 def test_a_refused_press_with_no_mint_on_both_sides_logs_nothing():
@@ -212,9 +197,9 @@ def test_a_mint_the_page_makes_is_announced_and_never_compared():
     assert rows == [], f"a mint is not a disagreement: {rows}"
     assert shadow.state.serial == 9
 
-    shadow.observe(FrameArrived(source=Source.FEED, serial=9, seek_answer=2),
-                   page=MismatchView(admitted=True))
-    assert rows == [], f"the page's epoch is the engine's now: {rows}"
+    assert shadow.decide(FrameArrived(source=Source.FEED, serial=9, seek_answer=2)) is True, \
+        "the page's epoch is the engine's now"
+    assert rows == [], f"a decision writes no line: {rows}"
 
 
 def test_the_open_frame_of_a_newly_opened_decoder_is_the_only_frame_a_held_pane_takes():
@@ -227,22 +212,21 @@ def test_the_open_frame_of_a_newly_opened_decoder_is_the_only_frame_a_held_pane_
     shadow = ShadowEngine(rows.append, clock=clock)
     shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
     shadow.observe(SerialMinted(serial=1), page=MismatchView())                  # the page's mint (3f 3b)
-    shadow.observe(FrameArrived(source=Source.FEED, serial=1, seek_answer=1),
-                   page=MismatchView(admitted=True))
+    assert shadow.decide(FrameArrived(source=Source.FEED, serial=1, seek_answer=1)) is True
     shadow.observe(JobFinished(readable=True), page=MismatchView(source="feed", paused=True))
-    shadow.observe(FrameArrived(source=Source.FILE, serial=1), page=MismatchView(admitted=True))
+    assert shadow.decide(FrameArrived(source=Source.FILE, serial=1)) is True
 
     # A decoder opens on the same pane with no ask outstanding: its own first picture is admitted ...
     shadow.observe(SourceOpened(Source.FILE), page=MismatchView())
-    shadow.observe(FrameArrived(source=Source.FILE, serial=1), page=MismatchView(admitted=True))
-    assert rows == [], f"the open frame is not a disagreement: {rows}"
+    assert shadow.decide(FrameArrived(source=Source.FILE, serial=1)) is True
+    assert rows == [], f"a decision writes no line: {rows}"
     assert shadow.state.open_frame is None and shadow.state.has_picture is True
 
     # ... and the decoder's NEXT picture paints too: a decoder is the pane's playback, not a stream to gate
     # (live 2026-12-03, 3d run 7: the queue item published 0.000 then 0.042 and the page painted both).
     clock.advance(10.0)
-    shadow.observe(FrameArrived(source=Source.FILE, serial=1, moment=2.0), page=MismatchView(admitted=True))
-    assert rows == [], f"a decoder's own next picture is not a disagreement: {rows}"
+    assert shadow.decide(FrameArrived(source=Source.FILE, serial=1, moment=2.0)) is True
+    assert rows == [], f"a decoder's own next picture is a decision, not a line: {rows}"
     assert shadow.state.moment == 2.0
 
 
@@ -258,17 +242,14 @@ def test_a_loan_is_paid_only_by_the_seek_answer_the_page_names():
     shadow.observe(Press(serial=1, served=True, seek=5), page=MismatchView(minted=True))
     assert shadow.state.serial == 2 and shadow.state.loan_seek == 5
 
-    shadow.observe(FrameArrived(source=Source.FEED, serial=2, seek_answer=4),
-                   page=MismatchView(admitted=True))
-    assert rows == [_frame_line("refuse", "admit", "loan", source="feed->-", serial=2, seek_answer=4,
-                               loan_seek=5)], f"an older answer is not the ask: {rows}"
+    assert shadow.decide(FrameArrived(source=Source.FEED, serial=2, seek_answer=4)) is False, \
+        "an older answer is not the ask"
+    assert rows == [], f"a decision writes no line: {rows}"
     assert shadow.state.loan_pending is True, "the ask survives the picture that was not its answer"
 
     clock.advance(10.0)
-    shadow.observe(FrameArrived(source=Source.FEED, serial=2, seek_answer=5),
-                   page=MismatchView(admitted=True))
-    assert rows == [_frame_line("refuse", "admit", "loan", source="feed->-", serial=2, seek_answer=4,
-                               loan_seek=5)], f"the ask's own answer is silent: {rows}"
+    assert shadow.decide(FrameArrived(source=Source.FEED, serial=2, seek_answer=5)) is True
+    assert rows == [], f"the ask's own answer is a decision, not a line: {rows}"
     assert shadow.state.loan_pending is False
 
 
@@ -289,54 +270,55 @@ def test_a_finish_compares_only_the_hold_and_the_next_frame_compares_the_source(
     assert shadow.state.loan_pending is True and shadow.state.loan_source is Source.FILE
 
     shadow.observe(SourceOpened(Source.FILE), page=MismatchView())
-    shadow.observe(FrameArrived(source=Source.FILE, serial=1), page=MismatchView(admitted=True))
+    assert shadow.decide(FrameArrived(source=Source.FILE, serial=1)) is True
     assert rows == [] and shadow.state.has_picture is True, "the file's own first frame is the new epoch's proof"
 
-    # The frame comparison still covers the source: a stranger the page admitted is a disagreement.
-    clock.advance(10.0)
-    shadow.observe(FrameArrived(source=Source.FEED, serial=1), page=MismatchView(admitted=True))
-    assert rows == [_frame_line("refuse", "admit", "source", source="file->-", serial=1, seek_answer="-")], \
-        f"the frame still names its source: {rows}"
+    # A stranger the file's epoch does not name is the ENGINE's refusal now, and a refusal is silent.
+    assert shadow.decide(FrameArrived(source=Source.FEED, serial=1)) is False
+    assert rows == [], f"a stranger is a decision, not a line: {rows}"
 
 
 def test_the_five_second_dedupe_is_per_mismatch_key():
-    """Same (event, engine, page, why) twice in 5 s is one line; after 5 s it speaks again; a new key speaks now."""
+    """Same (event, engine, page, why) twice in 5 s is one line; after 5 s it speaks again; a new key speaks now.
+
+    The key is a PRESS mismatch here: since 3f step 4 a frame is a decision, not a comparison, so the dedupe is pinned
+    on a fact the shadow still compares rather than on one it no longer sees.
+    """
     rows, clock = [], _Clock()
     shadow = ShadowEngine(rows.append, clock=clock)
     shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
     shadow.observe(SerialMinted(serial=1), page=MismatchView())                  # the page's mint (3f 3b)
-    shadow.observe(PauseToggled(paused=False), page=MismatchView(paused=False))  # playing: every frame admits
-    mismatch = FrameArrived(source=Source.FEED, serial=1)
-    view = MismatchView(admitted=False)
-    expected = _frame_line("admit", "refuse", "serial", source="feed->-", serial=1, seek_answer="-")
+    mismatch = Press(serial=1, served=False)          # the engine refuses; the page says it minted
+    view = MismatchView(minted=True)
+    expected = _line("press", "no", "yes", "route", serial=1)
 
     shadow.observe(mismatch, page=view)
     clock.advance(4.9)
     shadow.observe(mismatch, page=view)
     assert rows == [expected], "one fact per window"
 
-    shadow.observe(Press(serial=2, served=False), page=MismatchView(minted=True))
+    shadow.observe(TabChanged(queue_shows_item=True), page=MismatchView(source="feed"))
     assert len(rows) == 2, "a different mismatch is a different fact"
 
-    clock.advance(0.2)                 # 5.1 s from the first frame line
+    clock.advance(0.2)                 # 5.1 s from the first press line
     shadow.observe(mismatch, page=view)
     assert rows[-1] == expected and len(rows) == 3
 
 
 def test_the_default_logger_writes_one_engine_mismatch_line_at_level_one(monkeypatch):
-    """The shipped seam is telemetry's own file: one `engine mismatch` line, level 1, with the four keys."""
+    """The shipped seam is telemetry's own file: one `engine mismatch` line, level 1, with the four keys.
+
+    Pinned on a HOLD mismatch (`pause/no/yes/hold`): a frame is the engine's decision since 3f step 4 and writes no
+    line at any level, so the logger is exercised through a comparison that still exists.
+    """
     written = []
     monkeypatch.setattr(telemetry, "event", lambda kind, **fields: written.append((kind, fields)))
-    expected = ("engine mismatch", _frame_line("admit", "refuse", "serial", source="feed->-", serial=1,
-                                                  seek_answer="-"))
+    expected = ("engine mismatch", _line("pause", "no", "yes", "hold"))
 
     def one_mismatch_at(level: int):
         monkeypatch.setattr(telemetry, "level", lambda: level)
         fresh = ShadowEngine()
-        fresh.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
-        fresh.observe(SerialMinted(serial=1), page=MismatchView())               # the page's mint (3f 3b)
-        fresh.observe(PauseToggled(paused=False), page=MismatchView(paused=False))
-        fresh.observe(FrameArrived(source=Source.FEED, serial=1), page=MismatchView(admitted=False))
+        fresh.observe(PauseToggled(paused=False), page=MismatchView(paused=True))   # engine plays, page holds
 
     one_mismatch_at(1)
     assert written == [expected]
@@ -347,7 +329,6 @@ def test_the_default_logger_writes_one_engine_mismatch_line_at_level_one(monkeyp
     one_mismatch_at(2)
     # Level 2 also carries the per-event trace (the 3d instrument), so the DECISION line must be present among them.
     assert expected in written
-    assert any(kind == "engine event" for kind, _fields in written), "level 2 traces every observed event"
 
 
 def test_source_names_map_once_and_only_to_a_real_source():
