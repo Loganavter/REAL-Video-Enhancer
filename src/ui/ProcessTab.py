@@ -224,19 +224,17 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         ContextMenuAction("queue.properties", "Properties…", enabled=has_selection),
         ContextMenuSeparator(),
         ContextMenuAction("queue.pause", pause_label, enabled=pausable and not locked),
-        ContextMenuAction("queue.cancel", "Cancel", enabled=cancellable and not locked, danger=True),
+        # NO `danger` on the queue's destructive rows (owner, 2026-12-03: *"убрать выделение красным"*): the toolkit
+        # paints a danger row's TEXT in its own hardcoded red, and in this menu three rows did, so the menu read as a
+        # red list. The rows keep their words and their enabled state; the colour cue is gone.
+        ContextMenuAction("queue.cancel", "Cancel", enabled=cancellable and not locked),
         ContextMenuSeparator(),
-        ContextMenuAction(
-            "queue.remove", "Remove from queue",
-            enabled=has_selection and not locked, danger=True,
-        ),
+        ContextMenuAction("queue.remove", "Remove from queue", enabled=has_selection and not locked),
         ContextMenuSeparator(),
         ContextMenuAction("queue.up", "Move Up", enabled=has_selection and not locked),
         ContextMenuAction("queue.down", "Move Down", enabled=has_selection and not locked),
         ContextMenuSeparator(),
-        ContextMenuAction(
-            "queue.clear", "Clear queue", enabled=bool(queue.getQueue()) and not locked, danger=True,
-        ),
+        ContextMenuAction("queue.clear", "Clear queue", enabled=bool(queue.getQueue()) and not locked),
     )
 
 

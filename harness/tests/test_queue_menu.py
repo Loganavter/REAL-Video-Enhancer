@@ -104,7 +104,13 @@ def test_a_locked_queue_shows_the_rows_but_refuses_them():
     assert "queue.pause" in entries and "queue.cancel" in entries, "the rows stay visible while the render runs"
 
 
-def test_cancel_is_dangerous_and_pause_is_not():
+def test_no_entry_is_painted_red():
+    """The queue's rows carry no `danger` (owner, 2026-12-03: *"убрать выделение красным"*).
+
+    The toolkit paints a danger row's text in its own hardcoded red, so three red rows made the whole menu read as a
+    red list. The words and the enabled states still say what each row does; the colour cue is gone from this menu.
+    """
     entries = _entries(_Queue(["rendering"]))
-    assert entries["queue.cancel"].danger is True
-    assert entries["queue.pause"].danger is False
+    red = [action_id for action_id, entry in entries.items() if getattr(entry, "danger", False)]
+    assert red == [], f"rows painted red: {red}"
+    assert entries["queue.cancel"].enabled is True and entries["queue.remove"].enabled is True

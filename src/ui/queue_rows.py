@@ -934,6 +934,10 @@ class QueueRowColors:
     #: toolkit's own hover fill): the folder glyph and the "..." only. The row itself paints nothing under the
     #: pointer - the plate region carries the SELECTION colour and no hover at all (owner, 2026-12-02).
     hover: QColor | None = None
+    #: The "..." at rest wears a NORMAL button's plate, not a ghost (owner, 2026-12-03: *"сделать троеточие не гост, а
+    #: цвета обычной кнопки"*). `dialog.button.background` is exactly the token a `QPushButton` paints its face with in
+    #: this app's theme (`toolkit_theme.py` maps it), so the glyph sits on the same plate as every ordinary button.
+    menu_bg: QColor | None = None
 
 
 def queue_row_colors() -> "QueueRowColors":
@@ -981,6 +985,8 @@ def queue_row_colors() -> "QueueRowColors":
         # The plate the whole row lights up under the pointer (`button.toggle.background.hover` is the toolkit's own
         # hover fill) - the only region that paints a background on hover.
         hover=token("button.toggle.background.hover"),
+        # A NORMAL button's face (the `QPushButton` mapping above), so the "..." reads as a button and not as a ghost.
+        menu_bg=(token("dialog.button.background") or token("dialog.background")),
     )
 
 
@@ -1264,8 +1270,9 @@ class QueueRowButton(Button):
                          group=QUEUE_ROW_GROUP, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_MENU, rect_fn=_row(QUEUE_REGION_MENU, metrics),
                          icon=QIcon(QUEUE_MENU_ICON), icon_size_px=QUEUE_MENU_ICON_PX,
-                         # The queue menu's press, with its own hover plate (the row's second, with the folder glyph),
-                         # and its own group so only a pointer ON it lights it.
+                         # A NORMAL button's plate at rest (owner, 2026-12-03) - the "..." is a control, not a ghost
+                         # glyph - and its own hover plate, in a group of its own so only a pointer ON it lights it.
+                         override_bg_color=colors.menu_bg,
                          hover_color=colors.hover,
                          corner_radii=(QUEUE_ICON_PLATE_RADIUS_PX,) * 4,
                          group=None, clip_content=True),
@@ -1470,7 +1477,7 @@ class QueueRowButton(Button):
         self.update_region(QUEUE_REGION_PLATE, override_bg_color=self._plate_override(selected),
                            hover_color=None)
         self.update_region(QUEUE_REGION_PATH_ICON, hover_color=colors.hover)
-        self.update_region(QUEUE_REGION_MENU, hover_color=colors.hover)
+        self.update_region(QUEUE_REGION_MENU, override_bg_color=colors.menu_bg, hover_color=colors.hover)
 
     def set_metrics(self, metrics: QueueRowMetrics) -> None:
         """A scale change: the row's height moves, and every column with it."""
