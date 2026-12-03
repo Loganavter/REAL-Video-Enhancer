@@ -633,3 +633,28 @@ def test_the_observed_event_sequence_is_logged_at_level_two_only(monkeypatch):
     monkeypatch.setattr(telemetry, "level", lambda: 2)
     engine.observe(FrameArrived(source=Source.FEED, serial=engine.state.serial, moment=1.0), page=MismatchView())
     assert lines.count("engine event") == 1, "level 2 must name every observed event"
+
+
+def test_the_page_names_an_owner_change_that_happened_without_a_tab_switch():
+    """3d run 6: the Render Queue tab is already current when its field fills, so no `TabChanged` is emitted.
+
+    `_shadow_owner_named` compares the POLICY's painter with the engine's and sends `OwnerNamed` on a change. It is
+    idempotent: the same painter twice is not an event, so a page tick cannot flood the engine with the same fact.
+    """
+    from src.ui.preview.engine import Source
+    from src.ui.preview.shadow import ShadowEngine
+    from src.ui.ProcessTab import ProcessTab
+
+    tab = object.__new__(ProcessTab)
+    tab._shadow = ShadowEngine()
+    policy = {"source": "feed"}
+    tab._active_picture_source = lambda: policy["source"]
+
+    tab._shadow_owner_named()
+    assert tab._shadow.state.source is Source.FEED, "the first owner read is adopted"
+    tab._shadow_owner_named()
+    assert tab._shadow.state.source is Source.FEED, "the same painter is not a change"
+
+    policy["source"] = "queue"                      # the queue field filled while its tab was already current
+    tab._shadow_owner_named()
+    assert tab._shadow.state.source is Source.QUEUE, "an owner change without a tab switch must reach the engine"
