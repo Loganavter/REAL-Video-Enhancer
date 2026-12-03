@@ -57,16 +57,27 @@ def inputs_of(page) -> PreviewInputs:
     default `getattr` answered before. Nothing is written and no widget method is called - `renderProcess.poll()` is
     the process's own question, not a paint or a seek.
     """
-    queue_owns = bool(getattr(page, "_queue_pane_owns", False))
-    queue_decoder = getattr(page, "_queue_pane_decoder", None)
-    queue_path = str(getattr(page, "_queue_pane_path", None) or "")
+    #: The queue's fields now live on `page._queue` (the controller is their one writer). Read them through its one
+    #: `inputs()` adapter. A page double without a controller - the harness's counted page - still answers the same
+    #: four fields directly, so the read-once contract is unchanged. `__dict__` is used for the probe so a counting
+    #: double never sees an extra `page._queue` read.
+    queue = getattr(page, "__dict__", {}).get("_queue")
+    if queue is not None and callable(getattr(queue, "inputs", None)):
+        queue_owns, queue_path, shown_input, _queue_output, queue_decoder = queue.inputs()
+        queue_owns, queue_decoder = bool(queue_owns), queue_decoder
+        queue_path = str(queue_path or "")
+    else:
+        queue_owns = bool(getattr(page, "_queue_pane_owns", False))
+        queue_decoder = getattr(page, "_queue_pane_decoder", None)
+        queue_path = str(getattr(page, "_queue_pane_path", None) or "")
+        shown_input = getattr(page, "_queue_pane_input", None)
     queue_has_item = bool(queue_path) or queue_decoder is not None
 
     #: The queue tab shows the very file being rendered: that picture's compare is the renderer's own (the feed/tail),
     #: not the item's input. The `realpath` identity used to live in `owner_of`; it belongs with the page reads.
     queue_is_live_job = False
     if queue_owns and queue_has_item:
-        shown_input = str(getattr(page, "_queue_pane_input", None) or queue_path or "")
+        shown_input = str(shown_input or queue_path or "")
         options = getattr(page, "currentRenderOptions", None)
         render_input = str(getattr(options, "inputFile", "") or "")
         if shown_input and render_input:
