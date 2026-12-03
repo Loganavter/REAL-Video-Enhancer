@@ -50,6 +50,7 @@ from typing import Callable
 from ..video import telemetry
 from .engine import (
     Cleared,
+    OwnerNamed,
     Effect,
     EngineState,
     FrameArrived,
@@ -210,6 +211,8 @@ class ShadowEngine:
             if engine != observed:
                 self._mismatch("tab", engine, observed, "owner", self._owner_facts(new, page))
             return
+        if isinstance(event, OwnerNamed):
+            return                      # a fact the page observed; nothing to compare (see `_owner_named`)
         if isinstance(event, (JobStarted, JobFinished, Cleared)):
             # Only the fields the page named: a start with no sink source yet, or a clear whose hold was not pushed,
             # is "nothing to compare" and must stay silent. A FINISH names the hold only: it runs before the hand-over

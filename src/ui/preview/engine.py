@@ -98,6 +98,7 @@ __all__ = [
     "JobFinished",
     "JobStarted",
     "LoanAsked",
+    "OwnerNamed",
     "PauseToggled",
     "Press",
     "SerialMinted",
@@ -250,6 +251,19 @@ class LoanAsked:
 
 
 @dataclass(frozen=True)
+class OwnerNamed:
+    """The page's painter changed WITHOUT a tab switch: the Render Queue tab is already current when its field fills.
+
+    Measured live 2026-12-03 (3d run 6, level 2): the app opens the Render Queue tab on start, so a job begins with
+    the tab already current; the pane's owner becomes `QUEUE_FILE` later, when a row fills the field, and no
+    `TabChanged` is ever emitted. The engine heard nothing and kept `FILE` while the page painted the item
+    (`source=file->queue`). This event carries the fact the page OBSERVED (the policy's own answer), not a guess.
+    """
+
+    source: Source = Source.NONE
+
+
+@dataclass(frozen=True)
 class PauseToggled:
     """The user toggled the transport, or the page reported the hold it decided."""
 
@@ -340,6 +354,8 @@ def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, .
         return _frame_arrived(state, event)
     if isinstance(event, Press):
         return _pressed(state, event)
+    if isinstance(event, OwnerNamed):
+        return _owner_named(state, event)
     if isinstance(event, PauseToggled):
         return _pause_toggled(state, event)
     if isinstance(event, TabChanged):
@@ -450,6 +466,18 @@ def _pressed(state: EngineState, event: Press) -> tuple[EngineState, tuple[Effec
                       loan_target=event.target_s)
         effects.append(AskLoan(new.source, serial, event.target_s, event.seek))
     return new, tuple(effects)
+
+
+def _owner_named(state: EngineState, event: OwnerNamed) -> tuple[EngineState, tuple[Effect, ...]]:
+    """The page named a new painter: adopt it, keep the picture, do not touch `covered` or the epoch.
+
+    A tab switch is a hand-over with its own covered/restore rules; this is the plainer fact "the owner table answers
+    differently now" (the queue field filled while its tab was already current). The first picture of the new painter
+    is admitted by the ask/open the page emits (`SourceOpened`, `LoanAsked`), never by this event alone.
+    """
+    if event.source is state.source:
+        return state, ()
+    return replace(state, source=event.source), (SetSource(event.source),)
 
 
 def _pause_toggled(state: EngineState, event: PauseToggled) -> tuple[EngineState, tuple[Effect, ...]]:

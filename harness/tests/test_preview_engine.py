@@ -661,3 +661,24 @@ def test_a_job_started_from_the_queue_tab_keeps_the_queue_as_the_painter():
 
     refused, none = step(state, FrameArrived(source=Source.FEED, serial=state.serial, moment=1.0))
     assert refused is state and none == (), "the renderer's feed must not paint over the queue item"
+
+
+def test_an_owner_change_without_a_tab_switch_is_carried_by_owner_named():
+    """Live 2026-12-03 (3d run 6, level 2): the Render Queue tab is already current when its field fills.
+
+    The page's owner table flips `FEED`/`FILE` -> `QUEUE_FILE` with NO tab change, so a `TabChanged` never happens and
+    the engine used to keep the old painter (`source=file->queue`, `engine=refuse page=admit`). `OwnerNamed` carries
+    the fact the page observed; it adopts the painter, keeps the picture and the epoch, and touches no `covered`.
+    """
+    from src.ui.preview.engine import EngineState, OwnerNamed, SetSource, Source, step
+
+    state = EngineState(source=Source.FILE, serial=4, paused=True, has_picture=True, moment=0.042)
+    next_state, effects = step(state, OwnerNamed(source=Source.QUEUE))
+
+    assert next_state.source is Source.QUEUE, "the owner table's answer is the engine's painter"
+    assert next_state.serial == 4 and next_state.moment == 0.042, "an owner change names no new epoch and moves no picture"
+    assert next_state.covered is Source.NONE, "only a tab switch covers a painter"
+    assert any(isinstance(effect, SetSource) and effect.source is Source.QUEUE for effect in effects)
+
+    same, none = step(next_state, OwnerNamed(source=Source.QUEUE))
+    assert same is next_state and none == (), "the same painter is not a change"
