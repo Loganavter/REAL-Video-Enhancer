@@ -286,11 +286,19 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
         ahead = target > produced_s + 1e-6
         spot.decide(route="display", answerable=True, ahead=ahead,
                     why="decoded-on-demand" if ahead else None, generation=generation)
-    if hold or bool(getattr(tab, "_preview_paused", True)):
+    held_ask = hold or bool(getattr(tab, "_preview_paused", True))
+    if held_ask:
         # A held pane has `wanted` 0, so the renderer would stage the requested frame and never publish it. Ask
         # for exactly that one frame: `_on_display_frame` paints it and clears this again.
         tab._display_seek_pending = True
         chain.set_wanted(True)
+        # 3f STEP 3 (the single-writer loan): THIS is where a loan exists - it is the one place the generation the
+        # ask went out with is written - so it is the one place the engine hears about it. `bridge.ask` and
+        # `_renew_start_loan` used to announce it after each of their own writes, which left a harness path driving
+        # the bridge directly with a pending seek the engine had never been told about (step 2's four failing rows).
+        announce = getattr(tab, "_shadow_loan_asked", None)
+        if callable(announce):
+            announce(float(fraction))
     if hold:
         # The marker and the compare's source clock stand on the requested frame; the produced band keeps
         # advancing from the renderer's own counters (republished with the frame).
