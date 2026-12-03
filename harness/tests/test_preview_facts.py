@@ -232,6 +232,19 @@ def test_a_finished_export_is_re_shown_on_the_queue_pane(tmp_path):
     ProcessTab._show_finished_job_on_queue_pane(_tab(output_path="/missing/out.mkv"))
     assert calls == [], f"a case that must not touch the pane did: {calls}"
 
+    # THE OUTPUT ARRIVES AFTER THE FIRST CALL. `finish` re-shows once the hand-over has run, and that is the call
+    # that actually finds the file - the owner's log ended with a FINISHED item being refused as "has no produced
+    # output yet" because the early call (before the muxer renamed the file) was the only one (2026-12-04).
+    late = tmp_path / "late.mkv"
+    assert [c for c in calls] == []
+    ProcessTab._show_finished_job_on_queue_pane(_tab(output_path=str(late)))
+    assert calls == [], "an output that is still not there must not be shown"
+    late.write_bytes(b"x")
+    ProcessTab._show_finished_job_on_queue_pane(_tab(output_path=str(late), playhead=0.668))
+    assert calls == ["/in/clip.mkv"], f"the second call is the one that finds the file: {calls}"
+    assert moments == [pytest.approx(10.306), pytest.approx(0.668)], (
+        f"and each show carries ITS moment (the first phase 10.306, the late one 0.668): {moments}")
+
 
 def test_the_compare_reads_the_sink_not_a_second_owner_answer():
     """Phase 2: the compare's "is this a result" answer is the SINK's current source, not a second derivation.

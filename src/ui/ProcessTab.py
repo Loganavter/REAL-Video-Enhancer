@@ -3696,16 +3696,25 @@ class ProcessTab:
         shows what the job actually made. A preview job is not a queue item and is left alone.
         """
         if not bool(getattr(self, "_queue_pane_owns", False)):
+            log("queue pane: the finished job is not re-shown - the queue tab does not own the pane")
             return
         options = getattr(self, "currentRenderOptions", None)
         if options is None or bool(getattr(options, "isPreview", False)):
+            log("queue pane: the finished job is not re-shown - a preview is not a queue item")
             return
         source = str(getattr(options, "inputFile", "") or "")
         output = str(getattr(options, "outputPath", "") or "")
         if not source or not output:
+            log(f"queue pane: the finished job is not re-shown - no input/output path ({source!r}, {output!r})")
             return
         try:
             if not os.path.isfile(output):
+                # THE OUTPUT ARRIVES LATE: the muxer gives the file its final name after the process exits, and this
+                # runs BEFORE the hand-over (`finish` calls it first so the generation moves while the feed still owns
+                # the picture). A silent return here left the pane on the job's INPUT for ever - the compare then
+                # refused a FINISHED item with "has no produced output yet" (owner's log, 2026-12-04, and the same
+                # sentence is the last line of it). `finish` calls this again after the hand-over.
+                log(f"queue pane: the finished job is not re-shown yet - {output!r} is not readable at this moment")
                 return
         except OSError:
             return
