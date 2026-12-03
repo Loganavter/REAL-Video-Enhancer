@@ -590,3 +590,47 @@ def test_the_fps_plate_is_as_wide_as_its_label_and_three_digits(language, qapp):
         "spare width")
     # ... and the number's three-digit reserve is what makes the width stable, not the plate growing.
     assert page.infoFps.minimumWidth() == QFontMetrics(page.infoFps.font()).horizontalAdvance("999")
+
+
+def test_the_pipeline_is_a_deck_of_five_stages(qapp):
+    """The inference stages are TILES, not ten stacked rows (owner, 2026-12-03).
+
+    Each tile owns the SAME widgets the form had - its row (the checkbox) and its parameter container - so every
+    handle, signal and connection the app already made keeps working. Red before: the five stages were
+    `verticalLayout_32` rows and the parameters were always visible.
+    """
+    from PySide6.QtWidgets import QWidget
+
+    page = _page(qapp)
+    deck = page.pipelineDeck
+    ids = [tile.tile_id() for tile in deck.tiles()]
+    assert ids == ["interpolate", "decompress", "denoise", "deblur", "upscale"], ids
+
+    # The panel holds the stage's own controls: identity, not a copy.
+    upscale = deck.tile("upscale")
+    panel = upscale.panel()
+    assert panel is not None
+    assert panel.isAncestorOf(page.upscaleModelComboBox), "the model combo left the stage the tile opens"
+    assert panel.isAncestorOf(page.upscaleScaleSpinBox)
+    assert isinstance(panel, QWidget)
+
+
+def test_opening_a_stage_shows_its_controls_and_closing_hides_them(qapp):
+    page = _page(qapp)
+    deck = page.pipelineDeck
+    model = page.upscaleModelComboBox
+
+    assert model.isVisible() is False, "a closed stage hides its controls"
+
+    deck.open("upscale")
+    _settle(qapp)
+
+    assert page.generalUpscaleContainer.isVisible() is True, "the opened stage did not show its parameters"
+    assert model.isVisible() is True
+    assert deck.tile("upscale").state() == "open"
+    assert [tile.state() for tile in deck.tiles()].count("mini") == 4
+
+    deck.close()
+    _settle(qapp)
+    assert model.isVisible() is False
+    assert deck.current() is None

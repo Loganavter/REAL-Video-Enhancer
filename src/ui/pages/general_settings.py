@@ -688,7 +688,6 @@ class GeneralSettingsPage:
         self.interpolateCheckBox.setTristate(False)
         self.horizontalLayout_56.addWidget(self.interpolateCheckBox)
         self.horizontalLayout_7.addWidget(self.widget_37)
-        self.verticalLayout_32.addWidget(self.widget_35)
         self.interpolationContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.interpolationContainer.setObjectName(u"interpolationContainer")
         self.interpolationContainer.setEnabled(True)
@@ -762,7 +761,6 @@ class GeneralSettingsPage:
         self.sloMoModeCheckBox.setObjectName(u"sloMoModeCheckBox")
         self.horizontalLayout_31.addWidget(self.sloMoModeCheckBox)
         self.verticalLayout_38.addWidget(self.sloMoModeContainer)
-        self.verticalLayout_32.addWidget(self.interpolationContainer)
         self.decompressModelContainer_2 = QWidget(self.scrollAreaWidgetContents_4)
         self.decompressModelContainer_2.setObjectName(u"decompressModelContainer_2")
         self.horizontalLayout_65 = QHBoxLayout(self.decompressModelContainer_2)
@@ -777,7 +775,6 @@ class GeneralSettingsPage:
         self.decompressCheckBox = _row_checkbox(self.decompressModelContainer_2)
         self.decompressCheckBox.setObjectName(u"decompressCheckBox")
         self.horizontalLayout_65.addWidget(self.decompressCheckBox)
-        self.verticalLayout_32.addWidget(self.decompressModelContainer_2)
         self.decompressContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.decompressContainer.setObjectName(u"decompressContainer")
         self.horizontalLayout_66 = QHBoxLayout(self.decompressContainer)
@@ -794,7 +791,6 @@ class GeneralSettingsPage:
         self.decompressModelComboBox.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self.decompressModelComboBox.setMinimumSize(QSize(0, 0))
         self.horizontalLayout_66.addWidget(self.decompressModelComboBox)
-        self.verticalLayout_32.addWidget(self.decompressContainer)
         self.denoiseCheckBoxContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.denoiseCheckBoxContainer.setObjectName(u"denoiseCheckBoxContainer")
         self.horizontalLayout_62 = QHBoxLayout(self.denoiseCheckBoxContainer)
@@ -809,7 +805,6 @@ class GeneralSettingsPage:
         self.denoiseCheckBox = _row_checkbox(self.denoiseCheckBoxContainer)
         self.denoiseCheckBox.setObjectName(u"denoiseCheckBox")
         self.horizontalLayout_62.addWidget(self.denoiseCheckBox)
-        self.verticalLayout_32.addWidget(self.denoiseCheckBoxContainer)
         self.denoiseContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.denoiseContainer.setObjectName(u"denoiseContainer")
         self.horizontalLayout_64 = QHBoxLayout(self.denoiseContainer)
@@ -832,7 +827,6 @@ class GeneralSettingsPage:
         self.denoiseModelComboBox.setMinimumSize(QSize(0, 0))
         self.horizontalLayout_63.addWidget(self.denoiseModelComboBox)
         self.horizontalLayout_64.addWidget(self.widget_44)
-        self.verticalLayout_32.addWidget(self.denoiseContainer)
         self.deblurCheckBoxContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.deblurCheckBoxContainer.setObjectName(u"deblurCheckBoxContainer")
         self.horizontalLayout_59 = QHBoxLayout(self.deblurCheckBoxContainer)
@@ -847,7 +841,6 @@ class GeneralSettingsPage:
         self.deblurCheckBox = _row_checkbox(self.deblurCheckBoxContainer)
         self.deblurCheckBox.setObjectName(u"deblurCheckBox")
         self.horizontalLayout_59.addWidget(self.deblurCheckBox)
-        self.verticalLayout_32.addWidget(self.deblurCheckBoxContainer)
         self.deblurContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.deblurContainer.setObjectName(u"deblurContainer")
         self.verticalLayout_41 = QVBoxLayout(self.deblurContainer)
@@ -871,7 +864,6 @@ class GeneralSettingsPage:
         self.deblurModelComboBox.setMinimumSize(QSize(0, 0))
         self.horizontalLayout_60.addWidget(self.deblurModelComboBox)
         self.verticalLayout_41.addWidget(self.widget_43)
-        self.verticalLayout_32.addWidget(self.deblurContainer)
         self.widget_38 = QWidget(self.scrollAreaWidgetContents_4)
         self.widget_38.setObjectName(u"widget_38")
         self.horizontalLayout_58 = QHBoxLayout(self.widget_38)
@@ -892,7 +884,6 @@ class GeneralSettingsPage:
         self.upscaleCheckBox.setObjectName(u"upscaleCheckBox")
         self.horizontalLayout_57.addWidget(self.upscaleCheckBox)
         self.horizontalLayout_58.addWidget(self.widget_39)
-        self.verticalLayout_32.addWidget(self.widget_38, 0, Qt.AlignmentFlag.AlignTop)
         self.generalUpscaleContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.generalUpscaleContainer.setObjectName(u"generalUpscaleContainer")
         self.verticalLayout_39 = QVBoxLayout(self.generalUpscaleContainer)
@@ -939,7 +930,48 @@ class GeneralSettingsPage:
         self.upscaleScaleSpinBox.setValue(2.000000000000000)
         self.horizontalLayout_50.addWidget(self.upscaleScaleSpinBox)
         self.verticalLayout_39.addWidget(self.widget_42)
-        self.verticalLayout_32.addWidget(self.generalUpscaleContainer, 0, Qt.AlignmentFlag.AlignTop)
+        # -- the pipeline deck: the five stages as tiles, one of them open at a time ---------------------------
+        # Owner, 2026-12-03 ("наподобие этого", a page of tiles that opens one into a rail + stage): the stages were
+        # ten stacked rows, so "what is my pipeline" cost a scroll and an eye. A tile says the stage, whether it is on
+        # and which model; the stage's own controls sit in the panel it opens into. Each panel holds the SAME widgets
+        # the form had - they are reparented, so every handle, signal and test that reaches them keeps working.
+        from sli_ui_toolkit.widgets import TileDeck
+
+        self.pipelineDeck = TileDeck(self.scrollAreaWidgetContents_4)
+        self.pipelineDeck.setObjectName(u"pipelineDeck")
+        #: (tile id, the stage's checkbox row, its parameter container, the row's title label, its checkbox, its combo)
+        self._deck_stages = (
+            ("interpolate", self.widget_35, self.interpolationContainer, self.label_76,
+             self.interpolateCheckBox, self.interpolateModelComboBox),
+            ("decompress", self.decompressModelContainer_2, self.decompressContainer, self.label_86,
+             self.decompressCheckBox, self.decompressModelComboBox),
+            ("denoise", self.denoiseCheckBoxContainer, self.denoiseContainer, self.label_82,
+             self.denoiseCheckBox, self.denoiseModelComboBox),
+            ("deblur", self.deblurCheckBoxContainer, self.deblurContainer, self.label_78,
+             self.deblurCheckBox, self.deblurModelComboBox),
+            ("upscale", self.widget_38, self.generalUpscaleContainer, self.label_77,
+             self.upscaleCheckBox, self.upscaleModelComboBox),
+        )
+        for tile_id, row, params, title_label, check, combo in self._deck_stages:
+            panel = QWidget()
+            panel.setObjectName(f"{tile_id}StagePanel")
+            panel_layout = QVBoxLayout(panel)
+            panel_layout.setContentsMargins(0, 0, 0, 0)
+            panel_layout.setSpacing(scaled_px(6))
+            # The tile's header names the stage, so the row's own caption would say it twice: the checkbox stays.
+            title_label.setVisible(False)
+            panel_layout.addWidget(row)
+            panel_layout.addWidget(params)
+            panel_layout.addStretch(1)
+            tile = self.pipelineDeck.add_tile(tile_id)
+            tile.set_panel(panel)
+            check.toggled.connect(lambda _on, name=tile_id: self._restate_deck_tile(name))
+            combo.currentIndexChanged.connect(lambda _index, name=tile_id: self._restate_deck_tile(name))
+        # A stage's controls are this panel's reason to exist: whatever hid them in the flat form (a fit rule, a
+        # restated option) must not leave an empty stage. The deck names the tile; the page shows its parameters.
+        self.pipelineDeck.opened.connect(self._deck_opened)
+        self.verticalLayout_32.addWidget(self.pipelineDeck, 0, Qt.AlignmentFlag.AlignTop)
+
         self.qualityPresetContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.qualityPresetContainer.setObjectName(u"qualityPresetContainer")
         self.verticalLayout_qualityPreset = QVBoxLayout(self.qualityPresetContainer)
@@ -2320,6 +2352,44 @@ class GeneralSettingsPage:
         # elapsed) are rebuilt so nothing is left frozen from the previous language/scale pass.
         self._render_video_info(i18n.current_language())
 
+    def _restate_deck_tile(self, tile_id: str) -> None:
+        """One tile's detail line: on/off, the model, and the factor that stage applies.
+
+        The face is the "at a glance" half of the deck, so it states the three facts a pipeline question is about -
+        and it is restated from the WIDGETS, never from a second copy of the settings.
+        """
+        for name, _row, _params, _label, check, combo in self._deck_stages:
+            if name != tile_id:
+                continue
+            tile = self.pipelineDeck.tile(tile_id)
+            if tile is None:
+                return
+            model = combo.currentText() if hasattr(combo, "currentText") else ""
+            state = i18n.tr("On") if check.isChecked() else i18n.tr("Off")
+            parts = [state]
+            if model:
+                parts.append(model)
+            if tile_id == "upscale":
+                parts.append(f"{int(round(float(self.upscaleScaleSpinBox.value())))}x")
+            elif tile_id == "interpolate":
+                parts.append(f"{int(round(float(self.interpolationMultiplierSpinBox.value())))}x")
+            tile.set_detail(" · ".join(parts))
+            return
+
+    def _deck_opened(self, tile_id: str) -> None:
+        """A stage came up: its parameters are shown and the face's detail is current."""
+        for name, _row, params, _label, _check, _combo in self._deck_stages:
+            if name != tile_id:
+                continue
+            params.setVisible(True)
+            params.updateGeometry()
+            self._restate_deck_tile(tile_id)
+            return
+
+    def _restate_deck(self) -> None:
+        for tile_id, *_rest in self._deck_stages:
+            self._restate_deck_tile(tile_id)
+
     def retranslate(self, language: str | None = None) -> None:
         self.inputFileSelectButton.setText(QCoreApplication.translate("MainWindow", u"Select Input File", None))
         self.batchSelectButton.setText(QCoreApplication.translate("MainWindow", u"Batch Select", None))
@@ -2348,6 +2418,19 @@ class GeneralSettingsPage:
         self.label_77.setText(QCoreApplication.translate("MainWindow", u"Upscale", None))
         self.upscaleCheckBox.setText("")
         self.label_7.setText(QCoreApplication.translate("MainWindow", u"Upscale Model", None))
+        # The deck's faces carry the stage names: ONE catalogue key each, the same ones the rows use.
+        for tile_id, title in (("interpolate", self.label_76.text()), ("decompress", self.label_86.text()),
+                               ("denoise", self.label_82.text()), ("deblur", self.label_78.text()),
+                               ("upscale", self.label_77.text())):
+            tile = getattr(self, "pipelineDeck", None)
+            if tile is None:
+                continue
+            deck_tile = tile.tile(tile_id)
+            if deck_tile is not None:
+                # The title alone: the detail line belongs to the settings, and `set_content` would blank it.
+                deck_tile.set_title(title)
+        if hasattr(self, "pipelineDeck"):
+            self._restate_deck()
         self.label_72.setText(QCoreApplication.translate("MainWindow", u"Upscale Scale", None))
         self.upscaleScaleSpinBox.setToolTip(i18n.tooltip(
             'Upscale Scale:',
