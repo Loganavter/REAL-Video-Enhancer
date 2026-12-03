@@ -337,7 +337,9 @@ def test_the_default_logger_writes_one_engine_mismatch_line_at_level_one(monkeyp
     assert written == [], "level 0 opts out of the shadow's decision lines"
     written.clear()
     one_mismatch_at(2)
-    assert written == [expected]
+    # Level 2 also carries the per-event trace (the 3d instrument), so the DECISION line must be present among them.
+    assert expected in written
+    assert any(kind == "engine event" for kind, _fields in written), "level 2 traces every observed event"
 
 
 def test_source_names_map_once_and_only_to_a_real_source():
@@ -608,3 +610,26 @@ def test_a_clear_on_an_empty_field_refuses_on_both_sides(qapp):
                why=lambda: "the empty field refuses every publication")
     assert pane.painted == [], "the empty field stays empty"
     assert rows == [], f"both sides refused the late picture: {rows}"
+
+
+def test_the_observed_event_sequence_is_logged_at_level_two_only(monkeypatch):
+    """3d adoption needs the SEQUENCE, not only the disagreements (five sessions inferred it from the page log).
+
+    The tracer is opt-in: level 2 writes one `engine event` line per observed event; level 1 writes none, because one
+    line per frame is the flood the default level exists to avoid.
+    """
+    from src.ui.video import telemetry          # the module the shadow itself imports
+    from src.ui.preview.engine import FrameArrived, JobStarted, Source
+    from src.ui.preview.shadow import MismatchView, ShadowEngine
+
+    lines: list[str] = []
+    monkeypatch.setattr(telemetry, "event", lambda kind, **fields: lines.append(kind))
+    engine = ShadowEngine()
+
+    monkeypatch.setattr(telemetry, "level", lambda: 1)
+    engine.observe(JobStarted(rendering=True), page=MismatchView())
+    assert "engine event" not in lines, "level 1 must not carry the per-event trace"
+
+    monkeypatch.setattr(telemetry, "level", lambda: 2)
+    engine.observe(FrameArrived(source=Source.FEED, serial=engine.state.serial, moment=1.0), page=MismatchView())
+    assert lines.count("engine event") == 1, "level 2 must name every observed event"

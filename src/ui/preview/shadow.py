@@ -142,8 +142,36 @@ class ShadowEngine:
         before = self._state
         new, effects = step(before, event)
         self._state = new
+        self._trace(event, before, new)
         self._compare(event, before, new, effects, page)
         return effects
+
+    def _trace(self, event, before: EngineState, new: EngineState) -> None:
+        """Level 2 only: the event the shadow ACTUALLY received, with the state it produced.
+
+        A mismatch line names the disagreement, not the sequence that led to it: five live sessions were spent
+        inferring the order from the surrounding page log (3d adoption, 2026-12-03). At level 2 (`RVE_PREVIEW_LOG=2`)
+        every observed event is one line, so the next session can be read instead of reconstructed. Off by default:
+        one line per frame at 24-60 fps is exactly the flood level 1 exists to avoid.
+        """
+        try:
+            if telemetry.level() < 2:
+                return
+            serial = getattr(event, "serial", None)
+            source = getattr(event, "source", None)
+            # `what=`, not `kind=`: the first positional of `telemetry.event` IS the kind, and a field with the same
+            # name raises inside the guarded call (measured while writing the tracer: the line silently vanished).
+            telemetry.event(
+                "engine event", what=type(event).__name__,
+                event_source=getattr(source, "value", source) or "-",
+                event_serial="-" if serial is None else int(serial),
+                state_source=new.source.value, state_serial=int(new.serial),
+                paused=int(bool(new.paused)), loan=int(bool(new.loan_pending)),
+                loan_seek="-" if new.loan_seek is None else int(new.loan_seek),
+                moment="-" if new.moment is None else round(float(new.moment), 3),
+            )
+        except Exception:
+            pass        # a trace line may never change what the shadow observes
 
     # -- the seven comparisons ------------------------------------------------------------------------
 
