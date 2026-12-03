@@ -368,6 +368,22 @@ class QueuePaneController(QObject):
         decoder.frame_ready.connect(self.on_frame)
         decoder.opened.connect(self.on_decoder_opened)
         decoder.error.connect(lambda message: log(f"queue pane: {message}"))
+        # The decoder's own census (`request`/`pump`/`walk`/`rewind`) at level 2. A queue-item press was measured at
+        # 6049 ms with NOTHING in either file saying whether the pump ran, was busy, or never got the seek (owner,
+        # 2026-12-03) - the same blind spot the preview's trace closed for the source decoder. The handler drops the
+        # line below level 2, so level 1 pays nothing.
+        from ..video import telemetry
+
+        def report(line: str) -> None:
+            if telemetry.level() >= 2:
+                telemetry.event("queue decoder", what=line)
+
+        try:
+            # A decoder DOUBLE (the harness) has no trace channel: the instrument is a bonus, never a requirement.
+            decoder.trace.connect(report)
+            decoder.set_trace(True)
+        except AttributeError:
+            pass
         return decoder
 
     def on_decoder_opened(self, duration: float, fps: float, frames_total: float) -> None:
