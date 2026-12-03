@@ -306,7 +306,11 @@ class JobState:
     and wall clock for "18hr ago" (a monotonic origin means nothing to a human).
     """
 
-    status: str = "pending"          # pending | rendering | done | failed
+    #: `cancelled` is a STOPPED job that is still in the queue: the owner's rule (2026-12-03) is that a cancel
+    #: keeps the row and it can be put back to work (`requeue_selected`). It is terminal for the pass
+    #: (`take_next_pending` takes `pending` only) and it outranks the process's own exit code - a killed render must
+    #: not become `done`/`failed` behind the user's back.
+    status: str = "pending"          # pending | rendering | done | failed | cancelled
     progress: float | None = None    # 0..1 while rendering, 1.0 when done
     added_mono: float | None = None   # when the item entered the queue
     added_wall: float | None = None
@@ -474,6 +478,12 @@ class RenderQueue:
             state = getattr(renderable, "state", None)
             if state is None:
                 return
+            if getattr(state, "status", "") == "cancelled":
+                # A CANCELLED job's process ends too (SIGTERM looks like a clean exit to `userKilled`), and the end of
+                # a job must not turn the user's cancel into `done` - the row stays cancelled until it is re-queued.
+                state.finished_mono = _monotonic()
+                state.finished_wall = _wallclock()
+                return
             state.status = "done" if ok else "failed"
             state.progress = 1.0 if ok else state.progress
             state.finished_mono = _monotonic()
@@ -497,6 +507,54 @@ class RenderQueue:
             # Up and saw one highlighted (2026-11-22).
             self.qlistwidget.setCurrentRow(valid[0] if current is None else current)
             self.qlistwidget.setSelectedRows(valid)
+
+    def cancel_selected(self) -> int:
+        """Mark the selected pending/rendering rows CANCELLED - the rows STAY in the queue (owner, 2026-12-03).
+
+        Cancelling a row used to delete it when it had not started yet and leave a running one to end as `done`, so
+        neither could be rendered again. A cancelled row is terminal for the pass, keeps its place and its numbers,
+        and `requeue_selected` puts it back.
+        """
+        with self._lock:
+            rows = sorted({row for row in self.selectedRows() if 0 <= row < len(self.queue)})
+            cancelled = 0
+            for row in rows:
+                state = getattr(self.queue[row], "state", None)
+                if state is None or getattr(state, "status", "pending") not in ("pending", "rendering"):
+                    continue
+                state.status = "cancelled"
+                state.finished_mono = _monotonic()
+                state.finished_wall = _wallclock()
+                state.error = ""
+                cancelled += 1
+            if cancelled:
+                self._refresh(list(self.selectedRows()))
+            return cancelled
+
+    def requeue_selected(self) -> int:
+        """Put the selected CANCELLED/FAILED rows back into the pass: `pending`, no leftovers of the old run.
+
+        The row keeps its place in the queue; the next `take_next_pending` picks it. Progress, error and the run's
+        clock are cleared, so the row reads "Not yet started" again instead of a half-finished bar.
+        """
+        with self._lock:
+            rows = sorted({row for row in self.selectedRows() if 0 <= row < len(self.queue)})
+            requeued = 0
+            for row in rows:
+                state = getattr(self.queue[row], "state", None)
+                if state is None or getattr(state, "status", "pending") not in ("cancelled", "failed"):
+                    continue
+                state.status = "pending"
+                state.progress = None
+                state.error = ""
+                state.started_mono = None
+                state.started_wall = None
+                state.finished_mono = None
+                state.finished_wall = None
+                requeued += 1
+            if requeued:
+                self._refresh(list(self.selectedRows()))
+            return requeued
 
     def removeSelected(self) -> int:
         """Remove every selected row (descending, so the indices stay valid); returns how many went.

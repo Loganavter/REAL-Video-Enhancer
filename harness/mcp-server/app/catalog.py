@@ -46,6 +46,7 @@ VERB_KINDS = {
     "repaint": "write", "click": "write", "hover": "write", "drag": "write", "wheel": "write", "hold": "write",
     "release": "write",
     "queue": "write", "select": "write", "move": "write", "job": "write", "render": "write", "rhi": "write",
+    "canceljob": "write", "requeue": "write",
     "preview": "write", "input": "write", "scale": "write", "tab": "write", "start": "write", "page": "write",
 }
 

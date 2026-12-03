@@ -283,6 +283,54 @@ def test_a_live_row_restates_progress_without_rebuilding(qapp):
     assert row_before.row_text().percent == "50%"
 
 
+def test_a_cancelled_row_states_itself_and_has_no_chip(qapp):
+    """A cancelled job keeps its row (owner, 2026-12-03) and says so: the status column reads "Cancelled", the
+    percentage chip is gone - a stopped bar is not a measurement of anything current."""
+    tab_page, table, queue = _wired_tab(qapp)
+    job = _job()
+    queue.add(job)                 # `add` attaches the job's JobState
+    job.state.status = "cancelled"
+    job.state.progress = 0.42
+    table.refresh()
+    _settle(qapp)
+
+    text = table.row_at(0).row_text()
+    assert text.status_top == "Cancelled"
+    assert text.percent == "", "a cancelled row must not carry a progress chip"
+
+
+def test_a_right_click_opens_the_menu_for_the_row_under_the_cursor(qapp):
+    """The menu's Pause/Cancel/Remove act on the SELECTION, so a right click must select its own row first.
+
+    Owner, 2026-12-03: the pause/cancel rows looked missing from the queue's menu. They were there and DISABLED - a
+    right click on an unselected row left `selectedRows()` empty (and aimed every action at somebody else's row). The
+    card's `open_menu` always selected first; this pins the tab's half of that rule.
+    """
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QCursor
+
+    tab_page, table, queue = _wired_tab(qapp)
+    for index in range(3):
+        queue.add(_job(f"D:/videos/clip_{index}.mkv"))
+    table.refresh()
+    _settle(qapp)
+    table.select(2)
+    _settle(qapp)
+    assert queue.selectedRows() == [2]
+
+    body = table._body.widget()
+    target = QPoint(20, table.row_height() + table.row_height() // 2)     # the SECOND row, from the body's origin
+    QCursor.setPos(body.mapToGlobal(target))
+    opened: list = []
+    table.customContextMenuRequested.connect(lambda point: opened.append(point))
+
+    table._on_row_right_clicked()
+    _settle(qapp)
+
+    assert queue.selectedRows() == [1], "the right-clicked row is the one the menu acts on"
+    assert opened, "no menu request was emitted"
+
+
 # --- 3. selection reaches the model ---------------------------------------------------------------
 
 

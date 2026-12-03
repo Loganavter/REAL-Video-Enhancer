@@ -73,6 +73,7 @@ def _entries(queue, render_state: str = "idle"):
 @pytest.mark.parametrize("status,pause,cancel", [
     ("pending", False, True),
     ("rendering", True, True),
+    ("cancelled", False, False),
     ("done", False, False),
     ("failed", False, False),
 ])
@@ -102,6 +103,25 @@ def test_a_locked_queue_shows_the_rows_but_refuses_them():
     assert entries["queue.pause"].enabled is False
     assert entries["queue.cancel"].enabled is False
     assert "queue.pause" in entries and "queue.cancel" in entries, "the rows stay visible while the render runs"
+
+
+@pytest.mark.parametrize("status,requeue", [
+    ("cancelled", True),
+    ("failed", True),
+    ("pending", False),
+    ("rendering", False),
+    ("done", False),
+])
+def test_put_back_to_work_is_offered_for_a_stopped_row_only(status, requeue):
+    """A cancelled or failed row can be put back; a pending one never left and a done one is history."""
+    entries = _entries(_Queue([status]))
+    assert "queue.requeue" in entries, "the row is missing from the menu"
+    assert entries["queue.requeue"].enabled is requeue, f"put-back-to-work for a {status} row"
+
+
+def test_put_back_to_work_follows_the_render_lock_like_every_mutation():
+    entries = _entries(_Queue(["cancelled"], locked=True))
+    assert entries["queue.requeue"].enabled is False
 
 
 def test_no_entry_is_painted_red():

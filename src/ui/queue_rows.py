@@ -649,6 +649,10 @@ def queue_row_status(job: Any, state: Any) -> tuple[str, str]:
         return ("\u2014", "")
     elapsed = float(state.elapsed()) if hasattr(state, "elapsed") else 0.0
     status = getattr(state, "status", "pending")
+    if status == "cancelled":
+        # A stopped job stays in the queue (owner, 2026-12-03) and can be put back: the column says WHAT happened,
+        # not an estimate it does not have.
+        return ("Cancelled", "")
     if status in ("done", "failed"):
         return (short_duration(elapsed), "")
     progress = float(getattr(state, "progress", 0.0) or 0.0)
@@ -679,7 +683,8 @@ def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Calla
     state = getattr(job, "state", None)
     top, bottom = queue_row_status(job, state)
     percent = ""
-    if state is not None and getattr(state, "status", "pending") != "pending":
+    if state is not None and getattr(state, "status", "pending") not in ("pending", "cancelled"):
+        # A cancelled job's bar is not a measurement of anything current: the chip is absent, like a pending row's.
         percent = f"{percentage(state)}%"
     text = QueueRowText(
         title=queue_row_title(job, untitled),
@@ -2655,9 +2660,25 @@ class RenderQueueTable(QWidget):
         return False
 
     def _on_row_right_clicked(self) -> None:
+        """A right click on a row OPENS THE MENU FOR THAT ROW: the row under the cursor is selected first.
+
+        The menu's Pause/Cancel/Remove act on the selection (`queue_menu_entries` reads `selectedRows`), and a right
+        click used to arrive without touching it - so right-clicking an unselected row opened the menu with the
+        transport rows disabled and every action aimed at somebody else's row (owner, 2026-12-03: the pause/cancel
+        rows "missing" from the menu). The card's `open_menu` always selected first; this is the tab's half of the
+        same rule.
+        """
         from PySide6.QtGui import QCursor
 
-        self._emit_context_menu(self.mapFromGlobal(QCursor.pos()))
+        point = self.mapFromGlobal(QCursor.pos())
+        try:
+            content = self._body.widget().mapFromGlobal(QCursor.pos())
+        except Exception:  # pragma: no cover - a body whose content widget is gone
+            content = point
+        index = self._index_at(content)
+        if index is not None:
+            self.select(index)
+        self._emit_context_menu(point)
 
     def _emit_context_menu(self, point: QPoint) -> None:
         point = QPoint(point)

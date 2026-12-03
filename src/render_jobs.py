@@ -40,6 +40,10 @@ def state_text(state, *, now: float | None = None) -> str:
     if state.status == "failed":
         tail = f" {state.error}" if state.error else ""
         return f"{percentage(state)}% failed after {short_duration(state.elapsed())}.{tail}".strip()
+    if state.status == "cancelled":
+        # The row stays in the queue: say how far it got and what to do next (owner, 2026-12-03).
+        return (f"Cancelled at {percentage(state)}% after {short_duration(state.elapsed())}. "
+                f"Put it back to work from the queue menu.")
     if state.status == "done":
         age = 0.0 if state.finished_wall is None else max(0.0, now - state.finished_wall)
         ended = "just now" if age < 5 else f"{short_duration(age)} ago"

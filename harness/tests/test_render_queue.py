@@ -148,3 +148,47 @@ def test_clear_resets_all_three_lists():
     assert queue.getQueue() == []
     assert queue.inputNameList == []
     assert rows.items == []
+
+
+def test_cancel_keeps_the_row_and_requeue_puts_it_back():
+    """Cancel STOPS a job; the row stays and can be put back to work (owner, 2026-12-03).
+
+    It used to delete a pending row and let a running one end as `done`, so neither could be rendered again - the
+    owner's rule is "отмену можно потом вернуть в работу заново".
+    """
+    queue, rows = _queue("a", "b")
+    rows.setSelectedRows([0])
+    queue.mark_rendering(queue.getQueue()[0])
+
+    assert queue.cancel_selected() == 1
+
+    state = queue.getQueue()[0].state
+    assert state.status == "cancelled", "the cancelled row must not be deleted or marked done"
+    assert rows.items == ["a", "b"], "the cancelled row keeps its place in the list"
+    assert [job.inputFile for job in queue.pending_jobs()] == ["b"], "a cancelled row is not picked by the pass"
+
+    # The process's own end (a SIGTERM reads as a clean exit) must not overwrite the user's cancel.
+    queue.mark_finished(queue.getQueue()[0], ok=True)
+    assert queue.getQueue()[0].state.status == "cancelled"
+
+    rows.setSelectedRows([0])
+    assert queue.requeue_selected() == 1
+    state = queue.getQueue()[0].state
+    assert state.status == "pending" and state.progress is None and state.finished_mono is None
+    assert [job.inputFile for job in queue.pending_jobs()] == ["a", "b"], "the row is work again"
+
+
+def test_cancel_refuses_a_finished_row_and_does_not_mark_it_cancelled():
+    queue, rows = _queue("a")
+    queue.mark_finished(queue.getQueue()[0], ok=True)
+    rows.setSelectedRows([0])
+    assert queue.cancel_selected() == 0
+    assert queue.getQueue()[0].state.status == "done"
+
+
+def test_requeue_only_takes_cancelled_or_failed_rows():
+    queue, rows = _queue("a", "b")
+    queue.mark_finished(queue.getQueue()[1], ok=False, error="boom")
+    rows.setSelectedRows([0, 1])
+    assert queue.requeue_selected() == 1, "a pending row is not 'put back' - it never left"
+    assert [getattr(job.state, "status", "pending") for job in queue.getQueue()] == ["pending", "pending"]
