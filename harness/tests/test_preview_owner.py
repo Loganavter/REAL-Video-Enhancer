@@ -472,14 +472,14 @@ def test_the_page_builds_exactly_one_owner_per_snapshot(monkeypatch):
     """One snapshot, one decision: `_push_preview_state` reads `owner_of` once and hands the result down.
 
     This is the guard the plan asks for ("a phase that adds a `may_paint` short-circuit must add a row"): a new gate
-    added beside the snapshot would either call `owner_of` a second time (this fails) or read the one object.
+    added beside the snapshot would either call `owner_of` a second time (this fails) or read the one object. Phase
+    5b-6 moved the read into `PreviewHost.owner`, so the patched name is the host module's - the SAME rule, at the one
+    place it is now asked.
     """
-    import sys as _sys
-
-    page_module = _sys.modules[_import_process_tab().__module__]
+    from src.ui.preview import host as host_module
 
     calls: list[object] = []
-    real = page_module.owner_of
+    real = host_module.owner_of
 
     def counting(inputs):
         # The page now hands the pure policy a typed snapshot, not the live page.
@@ -487,7 +487,7 @@ def test_the_page_builds_exactly_one_owner_per_snapshot(monkeypatch):
         calls.append(owner)
         return owner
 
-    monkeypatch.setattr(page_module, "owner_of", counting)
+    monkeypatch.setattr(host_module, "owner_of", counting)
     controller = _RecordingController()
     tab = _snapshot_tab(controller)
 

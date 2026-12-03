@@ -50,6 +50,7 @@ from .video.channel import (
 from .preview.display_bridge import DisplayBridge, owner_policy
 from .preview.compare import COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES, CompareController
 from .preview.file_bridge import FileBridge, TailBridge
+from .preview.host import PreviewHost
 from .preview.inputs import inputs_of
 from .preview.queue_pane import QueuePaneController
 from .preview.render_job import RenderJobController
@@ -59,10 +60,10 @@ from .preview.source_register import ResultPicture
 from .preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
-from .preview.engine import (Cleared, FrameArrived, JobFinished, JobStarted, LoanAsked, OwnerNamed, PauseToggled,
+from .preview.engine import (Cleared, FrameArrived, JobFinished, JobStarted, LoanAsked, OwnerNamed,
                              Press, SerialMinted, Source, SourceOpened, TabChanged)
-from .preview.shadow import MismatchView, ShadowEngine, source_of
-from .preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL, PreviewSink
+from .preview.shadow import MismatchView, source_of
+from .preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL
 from .preview.use_cases import job, present, seek, supply, transport
 from .preview.state import PreviewBackendKind
 from ..constants import (
@@ -927,8 +928,8 @@ class ProcessTab:
         return sink if sink is not None else owner_policy(self)
 
     def paused(self) -> bool:
-        """Whether the transport holds a frame (the bridge only reads this)."""
-        return bool(getattr(self, "_preview_paused", True))
+        """Whether the transport holds a frame (the bridge only reads this). Logic: `PreviewHost.paused`."""
+        return self._ensure_host().paused()
 
     def generation(self) -> int:
         """The result generation both pictures must belong to - the job's token, read, never minted by a reader."""
@@ -938,20 +939,98 @@ class ProcessTab:
         """The producer of the picture the sink last committed, or None when no presenter has run yet.
 
         The sink is the only writer of "what is on the pane", so this is the one honest answer to "is the picture a
-        frame whose original exists, or the POSTER fallback" (the compare's poster rule reads it).
+        frame whose original exists, or the POSTER fallback" (the compare's poster rule reads it). Logic:
+        `PreviewHost.sink_source`.
         """
-        sink = getattr(self, "_sink", None)
-        source = getattr(sink, "current_source", None)
-        if not callable(source):
-            return None
-        try:
-            return source()
-        except Exception:
-            return None
+        return self._ensure_host().sink_source()
 
     def pane_visible(self) -> bool:
         """Whether somebody is there to see the picture - the one widget read the owner may not carry."""
         return self._display_pane_shown()
+
+    # -- the presenter's state (phase 5b-6): `PreviewHost` owns it, these names are the delegators ---------
+
+    def _ensure_host(self) -> PreviewHost:
+        """The presenter's ONE state, built in `__init__` - or seeded from a hand-built page's own fields.
+
+        A harness page (`object.__new__(ProcessTab)`) carries the page's FIELDS and none of its construction, and it
+        sets them by the old names (`tab._preview_paused`, `tab._sink`, `tab._shadow`). The host is therefore created
+        on first use and ADOPTS what those fields held, so a double keeps answering exactly what it carried while the
+        shipped page has one owner from its first line. The popped keys are the same names the properties below read
+        when there is no host yet.
+        """
+        host = self.__dict__.get("_host")
+        if host is None:
+            host = PreviewHost(
+                self,
+                paused=bool(self.__dict__.pop("_preview_paused", True)),
+                sink=self.__dict__.pop("_sink", None),
+                shadow=self.__dict__.pop("_shadow", None),
+            )
+            self.__dict__["_host"] = host
+        return host
+
+    @property
+    def _preview_paused(self) -> bool:
+        """The transport hold: `PreviewHost`'s field, reached by the name every reader already uses.
+
+        A read-only fact with one writer (`PreviewHost.set_paused` / `set_held`); the property exists because the
+        bridges, `inputs_of` and the seek use case read `_preview_paused` by name and because a hand-built harness page
+        stores it by that name before it has a host. Assigning it delegates to the host's state-only write.
+        """
+        host = self.__dict__.get("_host")
+        if host is not None:
+            return bool(host.paused())
+        return bool(self.__dict__.get("_preview_paused", True))
+
+    @_preview_paused.setter
+    def _preview_paused(self, paused: bool) -> None:
+        host = self.__dict__.get("_host")
+        if host is not None:
+            host.set_held(bool(paused))
+            return
+        self.__dict__["_preview_paused"] = bool(paused)
+
+    @property
+    def _sink(self):
+        """The pane's ONE presenter: `PreviewHost`'s field, under the name the page and its callers read."""
+        host = self.__dict__.get("_host")
+        if host is not None:
+            return host.present_sink()
+        return self.__dict__.get("_sink")
+
+    @_sink.setter
+    def _sink(self, sink) -> None:
+        host = self.__dict__.get("_host")
+        if host is not None:
+            host.set_sink(sink)
+            return
+        self.__dict__["_sink"] = sink
+
+    @property
+    def _shadow(self):
+        """The engine in SHADOW: `PreviewHost`'s field, under the name the page and its callers read."""
+        host = self.__dict__.get("_host")
+        if host is not None:
+            return host.shadow()
+        return self.__dict__.get("_shadow")
+
+    @_shadow.setter
+    def _shadow(self, engine) -> None:
+        host = self.__dict__.get("_host")
+        if host is not None:
+            host.set_shadow(engine)
+            return
+        self.__dict__["_shadow"] = engine
+
+    @_shadow.deleter
+    def _shadow(self) -> None:
+        """A harness page may drop the shadow to pin the old no-engine path; the host answers `None` after it."""
+        host = self.__dict__.get("_host")
+        if host is not None:
+            host.set_shadow(None)
+            return
+        self.__dict__.pop("_shadow", None)
 
     def __init__(self, parent, settings: Settings):
         self.parent = parent
@@ -1014,8 +1093,10 @@ class ProcessTab:
         #: properties above. The request is made from the render's worker thread, which has no Qt event loop
         #: (see `TailBridge.start`), and the loop is built on the pane's GUI tick (`TailBridge.ensure`).
         #: A preview does not run away by itself: it stands paused on a frame until the transport is pressed (owner,
-        #: 2026-11-23: "добавь паузу и чтобы изначально на ней и стояло"). One flag for both owners of the pane.
-        self._preview_paused = True
+        #: 2026-11-23: "добавь паузу и чтобы изначально на ней и стояло"). One flag for both owners of the pane, and
+        #: its owner is the presenter's state object (phase 5b-6): `PreviewHost` holds the hold, the sink and the
+        #: shadow, and this page reaches them through the accessors below. `PreviewHost.set_paused` is the ONE writer.
+        self._host = PreviewHost(self)
         #: The control surface's one source of truth (`src/ui/preview/`): the page feeds it facts, the bars render it.
         #: Built in `_install_preview_controls` (QConnect) once the page's widgets exist; `None` on a page without a
         #: preview surface (the raster fallback or a stub in a test).
@@ -1064,9 +1145,8 @@ class ProcessTab:
         #: job, a new file and a served seek mint it, and both pictures must belong to it. The pane enforces the rule;
         #: the page's `_next_result_generation` is still the one place it is announced to the shadow.
         #: The engine runs in SHADOW here (plan P3b): it has its own state and its own effects, and NOTHING it computes
-        #: is performed by this page. It is replaced by a fresh engine on every job start (see
-        #: `_hold_pane_at_the_start`), so one job's epoch cannot leak into the next one's log.
-        self._shadow = ShadowEngine()
+        #: is performed by this page. The engine belongs to `PreviewHost` (phase 5b-6) and is replaced by a fresh one on
+        #: every job start (`PreviewHost.set_shadow`), so one job's epoch cannot leak into the next one's log.
         #: Set by the ONE publication point (`_pane_result` / `_pane_result_planes`) when the sink committed a picture;
         #: read and cleared by `_shadow_observe_frame` after the page's frame slot has decided. It is the page's own
         #: verdict, not a second decision about the picture.
@@ -1434,21 +1514,10 @@ class ProcessTab:
 
         Every picture route (`_pane_result`, `_pane_result_planes`) hands the sink a `source` name; the sink asks
         `_active_picture_source` (the owner table, mapped) and refuses a source it did not name. That is the guard
-        the owner asked for (2026-12-02): a producer cannot paint around the decision by existing.
+        the owner asked for (2026-12-02): a producer cannot paint around the decision by existing. Logic:
+        `PreviewHost.sink` - the presenter's state lives there since phase 5b-6, and this is its name on the page.
         """
-        sink = getattr(self, "_sink", None)
-        if sink is None:
-            sink = PreviewSink(
-                active_source=self._active_picture_source,
-                # The sink compares each picture's passport against the page's epoch through this callable:
-                # it never imports the page, and there is no second generation counter to keep in step.
-                current_serial=lambda: int(getattr(self, "_result_generation", 0)),
-                commit=self._commit_result,
-                poster_commit=lambda image, generation: self._commit_result(0.0, image, generation),
-                poster_provider=self._decode_poster_frame,
-            )
-            self._sink = sink
-        return sink
+        return self._ensure_host().sink()
 
     # -- the engine in shadow (plan P3b): OBSERVE, never perform ----------------------------------------
 
@@ -1547,14 +1616,11 @@ class ProcessTab:
             MismatchView())
 
     def _shadow_observe(self, event, view: MismatchView) -> None:
-        """Hand one event and the page's verdict to the shadow; its effects are discarded, never performed."""
-        shadow = getattr(self, "_shadow", None)
-        if shadow is None:
-            return
-        try:
-            shadow.observe(event, page=view)
-        except Exception:
-            pass                      # a diagnostic beside the page must never change the page
+        """Hand one event and the page's verdict to the shadow; its effects are discarded, never performed.
+
+        Logic: `PreviewHost.observe` - the engine and its reader are the presenter's state since phase 5b-6.
+        """
+        self._ensure_host().observe(event, view)
 
     def _shadow_observe_frame(self, source: str) -> None:
         """Observe ONE frame at each of the page's frame exits, including its refusals.
@@ -1579,8 +1645,9 @@ class ProcessTab:
         Every call site uses `_owner_of` (this body): no second `getattr` on the live page, no two reads in one frame
         disagreeing - including frame handlers the harness calls unbound on a duck-typed tab. The snapshot is NOT
         cached: a one-frame loan lives for one paint, and a stale owner would refuse it (see `_push_preview_state`).
+        Logic: `PreviewHost.owner` - the snapshot is the presenter's read since phase 5b-6.
         """
-        return _owner_of(self)
+        return self._ensure_host().owner()
 
     def _active_picture_source(self):
         """The owner table's decision as the sink's source name (`None` = nobody may present now).
@@ -2253,14 +2320,11 @@ class ProcessTab:
         # connect up pausing
         self._set_render_controls("idle")
         self.page_handles.proc.killRenderButton.clicked.connect(self.killRenderProcess)
-        # The preview's own transport: it stands PAUSED until this is pressed (owner, 2026-11-23), and the toggle's
-        # checked state is the truth for both owners of the pane (the live tail and the finished-file decoder).
-        # `toggled(bool)` rather than `clicked()`: the handler then receives the state the user asked for instead of
-        # reading it back out of the widget - a read-back depends on when the toolkit lands its own toggle, and one
-        # early run showed a click that left the button checked with nothing moved (2026-11-23, not reproduced after
-        # the switch, and the state can no longer disagree with the signal that carries it).
-        self.page_handles.proc.previewPauseButton.toggled.connect(self._on_preview_pause_toggled)
-        # The new transport (plan-rve-preview-controls-frame-path-2026-11-25, layout E): the floating tools over the
+        # ONE transport (phase 5b-6): the pane's hidden pause button is GONE - construction, handle and `toggled`
+        # connection - so a press can only reach the state machine through the bar's PLAY_PAUSE
+        # (`PreviewController` -> the backend -> `PreviewHost.set_paused`). `_on_preview_pause_toggled` stays as the
+        # page's named entry (the backends call it) but it is now a delegator to that one writer.
+        # The transport (plan-rve-preview-controls-frame-path-2026-11-25, layout E): the floating tools over the
         # picture and the transport in the letterbox replace the painted strip and the page's one pause button.
         self._install_preview_controls()
         self._sync_preview_transport()
@@ -3213,12 +3277,16 @@ class ProcessTab:
             f"(pane {pane:.3f}s, render head {head:.3f}s = {produced:.1%} of {clip:.3f}s)")
 
     def _on_preview_pause_toggled(self, paused: bool) -> None:
-        """The user held or released the picture. Logic: `transport.on_preview_pause_toggled`."""
-        transport.on_preview_pause_toggled(self, paused)
-        self._shadow_observe(PauseToggled(paused=bool(paused)), self._shadow_view())
+        """The user held or released the picture: THE writer is `PreviewHost.set_paused` (phase 5b-6).
+
+        Kept as a method because it is the page's named entry: the backends' `play`/`pause` call `_set_preview_paused`,
+        and the harness drives this name unbound on a hand-built tab. It does nothing but delegate - the flag, the
+        owner-specific effects and the shadow's `PauseToggled` all happen inside the presenter's state object.
+        """
+        self._ensure_host().set_paused(bool(paused))
 
     def _sync_preview_transport(self) -> None:
-        """Paint the transport toggle's state and whether it can do anything. Logic: `transport`."""
+        """Push the transport's state to the one bar. Logic: `transport.sync_preview_transport`."""
         transport.sync_preview_transport(self)
 
     # -- the control surface (plan-rve-preview-controls-frame-path-2026-11-25) -------------------------
@@ -3226,21 +3294,16 @@ class ProcessTab:
     def _install_preview_controls(self) -> None:
         """Build the controller, the backend adapters and the two bars over the pane.
 
-        The page's one pause button stands down here: the transport is the bar's now, and the button is hidden rather
-        than removed because the page owns it. The pane's painted strip is gone entirely (2026-11-27, plan P3), so there
-        is nothing to switch off. The page keeps its own LMB compare/pan: the bars are children of the pane and only the
-        controls take the mouse.
+        The bar is the ONE transport (phase 5b-6): the page's hidden pause button was deleted, construction and handle
+        included, so there is nothing to stand down here. The pane's painted strip is gone entirely (2026-11-27, plan
+        P3) as well. The page keeps its own LMB compare/pan: the bars are children of the pane and only the controls
+        take the mouse.
         """
         pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
         if pane is None or not hasattr(pane, "set_view_mode"):
             return
         from .preview.controller import PreviewController
 
-        legacy = getattr(self.page_handles.proc, "previewPauseButton", None)
-        if legacy is not None:
-            # The new transport replaces it. Its `toggled` connection stays (unused while hidden) so `_sync_preview_transport`
-            # keeps painting a widget somebody may still show for an A/B.
-            legacy.setVisible(False)
         controller = PreviewController(self)
         controller.set_logger(log)
         self._preview_surface = _PreviewSurfacePort(self)
@@ -3364,7 +3427,7 @@ class ProcessTab:
     def _push_preview_state(self) -> None:
         """Feed the controller the facts it cannot see: the pane's numbers, its owners, the probe's frame counts.
 
-        ONE owner per snapshot: `preview.owner.owner_of` is read once here, at the top, and every decision this push
+        ONE owner per snapshot: `PreviewHost.owner` is read once here, at the top, and every decision this push
         makes (the backend kind, the produced band, the reach) reads that one object. The frame branches that run on
         their own signals build their own read, at their own frame - a cached owner would go stale exactly where a
         one-frame loan lives.
@@ -3376,7 +3439,7 @@ class ProcessTab:
         pane = getattr(pane, "previewLabel", None)
         if pane is None:
             return
-        owner = _owner_of(self)
+        owner = self._ensure_host().owner()
         kind = owner.kind
         duration = float(self._clip_duration(owner) or 0.0)
         produced_fraction = self._live_produced_fraction()
@@ -3959,7 +4022,11 @@ class ProcessTab:
         return self._request_display_seek(fraction, hold=True)
 
     def hold_render(self) -> None:
-        self._preview_paused = True
+        """Hold the picture without running the transport's effects (the queue's tab switch owns its own pause).
+
+        Logic: `PreviewHost.set_held` - the state-only write; the flag has exactly one owner since phase 5b-6.
+        """
+        self._ensure_host().set_held(True)
 
     def item_is_the_job(self) -> bool:
         return self._queue_item_is_the_job()

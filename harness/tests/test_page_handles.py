@@ -132,7 +132,10 @@ def test_every_handle_the_glue_reads_resolves() -> None:
     }, f"unexpected handle groups: {sorted(groups)}"
 
     names = {name for _group, name in reads}
-    assert len(names) >= 60, f"only {len(names)} handle names are read - the migration was reverted?"
+    # 60 before phase 5b-6: the page's hidden `previewPauseButton` was one of the names the glue read, and that
+    # transport was DELETED (the bar's PLAY_PAUSE is the only one). The floor follows the glue's real surface; what it
+    # guards is a rewrite that skips a whole group, not a handle the plan removed.
+    assert len(names) >= 59, f"only {len(names)} handle names are read - the migration was reverted?"
     assert PRIORITY_NAMES <= names, f"the glue stopped reading: {sorted(PRIORITY_NAMES - names)}"
 
     missing = [

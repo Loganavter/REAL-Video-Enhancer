@@ -54,7 +54,6 @@ except ModuleNotFoundError:  # pragma: no cover
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QThread  # noqa: E402
 
 from src.ui.preview.backends import HostPlaybackBackend  # noqa: E402
 from src.ui.preview.controller import PreviewController  # noqa: E402
@@ -304,30 +303,16 @@ def test_a_pause_toggle_leaves_an_in_flight_display_request_pending():
 
 # --- one pass-replacement test per extracted function ---------------------------------------------
 
-class _Button:
-    def __init__(self) -> None:
-        self.checked = []
-        self.tooltips: list[str] = []
-        self.enabled: list[bool] = []
+def test_sync_preview_transport_pushes_the_bar_state_and_paints_no_second_widget(qapp):
+    """ONE transport (phase 5b-6): the sync publishes the bar's state; there is no page-owned button to paint.
 
-    def thread(self):
-        return QThread.currentThread()
-
-    def setChecked(self, value, **_kwargs) -> None:      # noqa: N802 - Qt spelling
-        self.checked.append(bool(value))
-
-    def setToolTip(self, text: str) -> None:             # noqa: N802 - Qt spelling
-        self.tooltips.append(str(text))
-
-    def setEnabled(self, enabled: bool) -> None:         # noqa: N802 - Qt spelling
-        self.enabled.append(bool(enabled))
-
-
-def test_sync_preview_transport_paints_the_button_and_its_reach(qapp):
-    button = _Button()
+    Replaces `test_sync_preview_transport_paints_the_button_and_its_reach`: the hidden pause button was deleted from
+    the page (construction, handle and `toggled` connection), so the bar's PLAY_PAUSE is the only transport and this
+    function's whole job is the state push the bars render.
+    """
     pushes = []
     tab = _owner(
-        page_handles=SimpleNamespace(proc=SimpleNamespace(previewPauseButton=button, previewLabel=None)),
+        page_handles=SimpleNamespace(proc=SimpleNamespace(previewLabel=None)),
         _preview_paused=True,
         renderProcess=_Process(alive=True),
         _push_preview_state=lambda: pushes.append(1),
@@ -335,10 +320,9 @@ def test_sync_preview_transport_paints_the_button_and_its_reach(qapp):
 
     transport.sync_preview_transport(tab)
 
-    assert button.checked == [True]
-    assert "Paused" in button.tooltips[-1]
-    assert button.enabled == [True], "a running render owns a picture the transport can hold"
-    assert pushes == [1]
+    assert pushes == [1], "the bar reads one state push per change, and no second timer"
+    assert not hasattr(tab.page_handles.proc, "previewPauseButton"), (
+        "the page owns no pause button: the bar's PLAY_PAUSE is the one transport")
 
 
 def test_on_original_frame_offers_the_decoder_picture_and_counts_the_arrival():
