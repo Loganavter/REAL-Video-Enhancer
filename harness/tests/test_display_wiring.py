@@ -1800,3 +1800,26 @@ def test_the_start_hold_is_applied_on_the_gui_thread(qapp):
     assert tab._preview_paused is True and tab._preview_playhead == 0.0
     assert tab._display_seek_pending is False
     pane.deleteLater()
+
+
+def test_a_display_frame_is_dropped_while_the_pane_pans():
+    """A pan runs alone: each feed frame is a full-size upload on the GPU the inference is using.
+
+    Measured from the owner's own log (2026-12-04): the pan ran at 17.7 draws/s during a render and 48.7/s right
+    after it, with the CPU pass at 0.03 ms - the competing work was the feed's 1720x1290 uploads, not the drawing.
+    Dropping them for the length of the gesture is safe: the picture the gesture inspects does not move while the view
+    does, and the next publication after the release paints.
+    """
+    image = QImage(2, 2, QImage.Format.Format_RGB888)
+
+    panning = _Pane()
+    panning.is_panning = lambda: True
+    tab = _tab(pane=panning, preview=False, paused=False, reader=_Reader())
+    tab._on_display_frame(image)
+    assert panning.frames == [], "a frame that arrives mid-pan must not reach the pane"
+
+    still = _Pane()
+    still.is_panning = lambda: False
+    after = _tab(pane=still, preview=False, paused=False, reader=_Reader())
+    after._on_display_frame(image)
+    assert still.frames == [image], "the release's next publication paints"
