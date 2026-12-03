@@ -63,6 +63,10 @@ LANGUAGE_NAMES: dict[str, str] = {
 #: catalogue is filled in slices.
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "ru": {
+        # --- The pipeline deck's faces (`general_settings.py::_restate_deck_tile`) --------------------------
+        # A stage's state in one word: the tile's detail line starts with it.
+        "On": "Вкл",
+        "Off": "Выкл",
         # --- Process page chrome (`src/ui/pages/proc_page.py::retranslate`) -------------------------------
         "Start Time (seconds)": "Начало (секунды)",
         "End Time (seconds)": "Конец (секунды)",
