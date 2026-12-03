@@ -111,6 +111,7 @@ class _Host:
         object.__setattr__(self, "released", released)
         object.__setattr__(self, "live_tail", None)
         object.__setattr__(self, "preview_decoder", None)
+        object.__setattr__(self, "painted", [])
         object.__setattr__(self, "controller", None)
 
     def __setattr__(self, name, value) -> None:
@@ -191,7 +192,7 @@ class _Host:
         pass
 
     def observe_painted(self, pts, index) -> None:
-        pass
+        self.painted.append((pts, index))
 
     def clear_pane(self) -> None:
         pass
@@ -302,3 +303,36 @@ def test_a_frame_after_the_handover_is_refused():
     controller.on_frame(frame)
 
     assert host.pictures == [], "a pane the controller does not own refused the late picture"
+
+
+def test_a_one_shot_still_lands_where_a_decoded_frame_lands():
+    """The paused press's still is a PICTURE like the decoder's - it must move the same playhead and close the press.
+
+    `show_still` exists so the one-shot (`video/fast_seek.py`) paints through the queue pane's own bookkeeping
+    instead of a second publication point: the frame gate, the per-path playhead, `observe_painted` and the state
+    push. Without that, a still would paint while the bar stayed on the previous moment.
+    """
+    host = _Host()
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_path = "/out/job.mkv"
+
+    controller.show_still(12.5, image=object(), index=301)
+
+    assert host.pictures == [(QUEUE_SOURCE, 12.5)], "a still uses the queue pane's own publication point"
+    assert controller.playhead() == pytest.approx(12.5), "the still moves the item's playhead"
+    assert controller._queue_pane_positions["/out/job.mkv"] == pytest.approx(12.5), (
+        "and the per-path memory, which is what a tab switch returns to")
+    assert host.painted == [(12.5, 301)], "the press closes on the picture"
+
+
+def test_a_still_after_the_handover_is_refused_like_a_frame():
+    """The one-shot runs on a worker: a tab switch between the press and the picture must drop it, not paint it."""
+    host = _Host()
+    controller = QueuePaneController(host)
+    host.controller = controller
+
+    controller.show_still(3.0, image=object())
+
+    assert host.pictures == [] and host.painted == []

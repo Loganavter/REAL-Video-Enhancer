@@ -46,6 +46,18 @@ _MICROS = 1_000_000
 #: second - the constant is set below that to keep the normal lead ask on the cheap branch.
 FORWARD_WALK_LIMIT_S = 0.75
 
+def forward_walk_is_cheap(position: float, target: float, interval: float) -> bool:
+    """Whether a seek lands close enough AHEAD that decoding forward beats rewinding to a keyframe.
+
+    One rule, two readers: the decoder chooses its own route with it (`seek`), and the press path reads it to know
+    whether a still is worth a separate `ffmpeg -ss` run (`preview/use_cases/seek.py`). A drag presses once per
+    movement and every one of those is a cheap forward step - asking a whole second process for each would put two
+    decodes on the card for a picture the decoder already has on the way.
+    """
+    return (target >= float(position) - 0.5 * float(interval)
+            and target <= float(position) + FORWARD_WALK_LIMIT_S)
+
+
 #: Text used by the surface to tell "no decoder here" from "this file is broken".
 NO_PYAV = "PyAV is not installed: the file player needs `pip install av`"
 
@@ -322,8 +334,7 @@ class VideoDecoder(QObject):
         self._held = None
         self._at_eof = False
         position = self._decode_pts - self._origin
-        if self._packed and not self._playing and target >= position - 0.5 * self._interval \
-                and target <= position + FORWARD_WALK_LIMIT_S:
+        if self._packed and not self._playing and forward_walk_is_cheap(position, target, self._interval):
             self._kick_step(target)
             return
         self._pending_seek = target

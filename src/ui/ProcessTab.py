@@ -2867,6 +2867,66 @@ class ProcessTab:
         # adopted decision), so observing it again would move the same fact twice - the second time with the loan
         # already paid, which reads as `engine=refuse page=admit why=paused` for a frame that just painted.
 
+    def _seek_fast_frame(self, path: str, seconds: float, source: str) -> bool:
+        """Answer a PAUSED press from ffmpeg's own seek, off the GUI thread (see `video/fast_seek.py`).
+
+        A decoder's seek walks from the nearest keyframe; on the owner's own 4K output that is 2.4-3.2 s per press,
+        against 0.3-0.75 s for ffmpeg's `-ss` on the same moments. The picture is painted through the page's ONE
+        result funnel, so the sink's source gate and the frame's epoch still decide whether it may be shown.
+        """
+        pane = self.pane()
+        if pane is None or not path:
+            return False
+        from PySide6.QtCore import QThreadPool, QRunnable, QTimer
+
+        from .video import fast_seek
+
+        box = self._pane_display_box()
+        # The picture's aspect comes from the FILE being shown: the render's options for the finished file, the JOB's
+        # own options for a queue item (a row may target another resolution than the one currently in the form).
+        options = getattr(self, "currentRenderOptions", None)
+        if source == QUEUE_SOURCE:
+            for job in self._queue_jobs():
+                if str(getattr(job, "outputPath", "") or "") == str(path):
+                    options = job
+                    break
+        video_size = (int(getattr(options, "videoWidth", 0) or 0), int(getattr(options, "videoHeight", 0) or 0))
+        moment = float(seconds)
+        generation = int(getattr(self, "_result_generation", 0))
+        # The press's own line: a still that arrives by another road must be attributable to that road in the log, or
+        # a reader cannot tell a one-shot from the decoder's walk (2026-11-24: "write what is shown, and from where").
+        telemetry.event("seek one-shot", source=source, seconds=f"{moment:.3f}")
+
+        class _OneShot(QRunnable):
+            def run(inner) -> None:  # pragma: no cover - a worker hop, exercised live
+                image = fast_seek.decode_once(str(path), moment, box, video_size=video_size)
+                if image is None:
+                    return
+                # The three-argument form: the pane is the CONTEXT, so the paint lands on the GUI thread.
+                QTimer.singleShot(0, pane, lambda: self._paint_fast_frame(pane, moment, generation, image, source))
+
+        QThreadPool.globalInstance().start(_OneShot())
+        return True
+
+    def _paint_fast_frame(self, pane, moment: float, generation: int, image, source: str) -> None:
+        """Paint one one-shot seek picture - unless the epoch moved (another file, another press) while ffmpeg ran.
+
+        A QUEUE picture goes through the queue pane's own `show_still`: its playhead, the bar's snapshot and the
+        press's closure are the pane's bookkeeping, and a still that skipped them would paint while the bar stayed
+        on the previous moment. A FILE picture uses the different publication point the finished file already has.
+        """
+        if int(getattr(self, "_result_generation", 0)) != int(generation):
+            return
+        if source == QUEUE_SOURCE:
+            controller = getattr(self, "_queue", None)
+            show_still = getattr(controller, "show_still", None)
+            if callable(show_still):
+                show_still(moment, image)
+                return
+        _pane_result(self, pane, moment, image, source=source)
+        fps = float(getattr(self, "fps", 0) or 0.0)
+        self.observe_painted(moment, int(round(moment * fps)) if fps > 0 else None)
+
     def _picture_seek_answer(self) -> int | None:
         """The seek generation the pane's current picture answers, or None when it is a streaming frame."""
         return _bridge_for(self).picture_seek_answer()

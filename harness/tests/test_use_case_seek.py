@@ -667,3 +667,112 @@ def test_the_controller_playhead_does_not_stand_on_a_refused_press(qapp):
     controller.dispatch(PreviewCommand.SEEK_TO, 6.0)
     assert controller.state().playhead == pytest.approx(6.0), "an accepted press still stands on its request"
 
+
+
+def test_a_paused_finished_file_press_is_answered_by_the_one_shot_seek_too():
+    """The decoder's walk is seconds on a long GOP; the one-shot answers the same moment in under one.
+
+    Owner's own 4K output (2026-12-03): keyframes at 8.43 and 15.77 s, presses at 13.3 / 14.8 s measured 2564 / 3232
+    ms, while `ffmpeg -ss` read 607 / 748 ms. The decoder still gets its own seek - playback continues from there - but
+    the still the press settles on comes from the one-shot.
+    """
+    session = _Session()
+    decoder = SimpleNamespace(fps=24.0, duration=10.0, seeks=[], seek=lambda seconds: decoder.seeks.append(float(seconds)))
+    fast: list[tuple] = []
+    tab = _owner(
+        _preview_decoder=decoder,
+        _preview_duration=10.0,
+        _preview_playback_path="/out/render.mkv",
+        _preview_paused=True,
+        _press_session=lambda: session,
+        _next_result_generation=lambda: 1,
+        _clip_duration=lambda owner=None: 10.0,
+        _seek_fast_frame=lambda path, seconds, source: fast.append((path, round(float(seconds), 3), source)),
+    )
+
+    assert seek.on_preview_seek(tab, 0.5) is True
+
+    assert fast == [("/out/render.mkv", 5.0, seek.FILE)], "the paused press must ask the one-shot for its still"
+    assert decoder.seeks == pytest.approx([5.0]), "and the decoder is still repositioned for playback"
+
+
+def test_a_playing_finished_file_press_stays_with_its_decoder():
+    """A playing pane is a stream, not a still: the one-shot would paint one frame into a running picture."""
+    session = _Session()
+    decoder = SimpleNamespace(fps=24.0, duration=10.0, seeks=[], seek=lambda seconds: decoder.seeks.append(float(seconds)))
+    fast: list[tuple] = []
+    tab = _owner(
+        _preview_decoder=decoder,
+        _preview_duration=10.0,
+        _preview_playback_path="/out/render.mkv",
+        _preview_paused=False,
+        _press_session=lambda: session,
+        _next_result_generation=lambda: 1,
+        _clip_duration=lambda owner=None: 10.0,
+        _seek_fast_frame=lambda path, seconds, source: fast.append((path, round(float(seconds), 3), source)),
+    )
+
+    assert seek.on_preview_seek(tab, 0.5) is True
+
+    assert fast == [], "a playing pane must not get a one-shot still"
+    assert decoder.seeks == pytest.approx([5.0])
+
+
+def _queue_owner(**overrides):
+    """A page whose owner is a queue ITEM (the item's own decoder is the clock and the painter)."""
+    queue_decoder = SimpleNamespace(fps=24.0, duration=20.6, seeks=[],
+                                    seek=lambda seconds: queue_decoder.seeks.append(float(seconds)))
+    fields = dict(
+        _queue_pane_owns=True,
+        _queue_pane_decoder=queue_decoder,
+        _queue_pane_path="/out/job.mkv",
+        _queue_pane_output="/out/job.mkv",
+        _preview_paused=True,
+        _press_session=_Session,
+        _clip_duration=lambda owner=None: 20.6,
+    )
+    fields.update(overrides)
+    return _owner(**fields), queue_decoder
+
+
+def test_a_finished_queue_item_press_is_answered_by_the_one_shot_too():
+    """A queue item is a finished file with the SAME long-GOP walk (live 1257 ms at 14.968 s, 2026-12-03)."""
+    fast: list[tuple] = []
+    tab, queue_decoder = _queue_owner(
+        _seek_fast_frame=lambda path, seconds, source: fast.append((path, round(float(seconds), 3), source)))
+
+    assert seek.on_preview_seek(tab, 0.5) is True
+
+    assert fast == [("/out/job.mkv", 10.3, seek.QUEUE)], "the shown OUTPUT asks the one-shot for its still"
+    assert queue_decoder.seeks == pytest.approx([10.3]), "and the item's decoder is still repositioned"
+
+
+def test_a_queue_item_still_being_written_keeps_its_decoder():
+    """A file mid-render has no index a one-shot could trust; the decoder holding it is the only safe answer."""
+    fast: list[tuple] = []
+    tab, queue_decoder = _queue_owner(
+        _queue_pane_path="/in/source.mkv", _queue_pane_output="",
+        _seek_fast_frame=lambda path, seconds, source: fast.append((path, round(float(seconds), 3), source)))
+
+    assert seek.on_preview_seek(tab, 0.5) is True
+
+    assert fast == [], "an unfinished item must not be answered by ffmpeg's seek"
+    assert queue_decoder.seeks == pytest.approx([10.3])
+
+
+def test_a_drag_step_ahead_keeps_the_decoder_alone():
+    """A drag is many presses a few frames apart, and the decoder answers each in ~100-160 ms forward.
+
+    Asking `ffmpeg -ss` for every one of those would run two decodes for a picture already on its way (measured
+    crossover: a forward step of twelve frames costs less than one process start), so the cheap window stays the
+    decoder's. The same rule decides the route inside `VideoDecoder.seek` - one predicate, two readers.
+    """
+    fast: list[tuple] = []
+    tab, queue_decoder = _queue_owner(
+        _queue_pane_position=16.9, _preview_playhead=16.9,
+        _seek_fast_frame=lambda path, seconds, source: fast.append((path, round(float(seconds), 3), source)))
+
+    assert seek.on_preview_seek(tab, 0.85) is True     # 17.51 s: 0.61 s ahead, inside the cheap window
+
+    assert fast == [], "a cheap forward step must not spawn a second decoder"
+    assert queue_decoder.seeks == pytest.approx([17.51], abs=1e-3), "the decoder still takes the press"

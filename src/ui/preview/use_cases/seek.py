@@ -23,8 +23,10 @@ from __future__ import annotations
 import time
 
 from ...video import telemetry
+from ...video.decode import forward_walk_is_cheap
 from ..inputs import inputs_of
 from ..owner import owner_of
+from ..sink import FILE, QUEUE
 from ..state import PreviewBackendKind
 
 __all__ = ["on_preview_seek", "request_display_seek", "settle_display_answer"]
@@ -129,9 +131,14 @@ def on_preview_seek(tab, fraction: float) -> bool:
     if duration_s > 0.0:
         target_s = fraction * duration_s
     tab._seek_target_s = target_s
+    # Where the pane STANDS goes with the press: the one-shot is declined for a close forward step, and without the
+    # position a reader cannot tell "declined because cheap" from "the route never ran" (same reasoning as the target).
+    standing = float(getattr(tab, "_preview_playhead", 0.0) or 0.0)
+    if owner.kind is PreviewBackendKind.QUEUE_FILE:
+        standing = float(getattr(tab, "_queue_pane_position", 0.0) or 0.0)
     telemetry.event("seek press", fraction=f"{fraction:.4f}", produced=f"{produced:.4f}",
                     target_s=None if target_s is None else f"{target_s:.3f}",
-                    target_frame=target_frame)
+                    target_frame=target_frame, at=f"{standing:.3f}")
     # One record per press, created BEFORE a route is chosen: the intent, the route it took, whether that route
     # can answer it, and (from whichever painter answers) the picture. Without this a press could end in silence -
     # the owner's three sessions pressed four times each and left no line about the result at all (2026-11-24).
@@ -148,9 +155,21 @@ def on_preview_seek(tab, fraction: float) -> bool:
             ticket.decide(route="queue", answerable=True)
             # The queue item is a finished file: the frame that lands answers the press, so the session watches
             # the same seconds the decoder is asked for (plan P4).
-            tab._press_session().watch(fraction * duration)
+            target = fraction * duration
+            tab._press_session().watch(target)
+            # The same one-shot as the finished file's route, for the same reason: a walk from the nearest KEYFRAME.
+            # Measured live on the owner's own 2880x2160 output (2026-12-03): a press at 14.968 s sits behind a 6.5 s
+            # GOP, 1257 ms on the queue reader with four frame threads, and `ffmpeg -ss` answers that file's moments
+            # in 580-748 ms. Asked only for the job's FINISHED output - a file still being written has no index yet,
+            # so a decoder holding it is the only safe answer.
+            fast = getattr(tab, "_seek_fast_frame", None)
+            path = str(getattr(tab, "_queue_pane_path", "") or "")
+            shown_output = str(getattr(tab, "_queue_pane_output", "") or "")
+            if callable(fast) and path and path == shown_output and bool(getattr(tab, "_preview_paused", True)) \
+                    and not _is_a_cheap_step(getattr(tab, "_queue_pane_position", 0.0), target, decoder):
+                fast(path, target, QUEUE)
             try:
-                decoder.seek(fraction * duration)
+                decoder.seek(target)
             except Exception as exc:
                 ticket.refused(f"queue-decode-failed: {exc}")
                 _log(f"queue pane: seek failed ({exc})")
@@ -209,10 +228,21 @@ def on_preview_seek(tab, fraction: float) -> bool:
         # The same landing instrument as the tail's: the session watches the time the decoder was asked for, and
         # the frame it publishes closes the press - not the page's timeout.
         bump_generation()
-        ping_source_half(tab, fraction * duration)
-        tab._press_session().watch(fraction * duration)
-        decoder.seek(fraction * duration)
-        _log(f"seek: decoder asked for {fraction * duration:.3f}s")
+        target = fraction * duration
+        ping_source_half(tab, target)
+        tab._press_session().watch(target)
+        # A PAUSED pane wants ONE still, and a keyframe walk on a long GOP costs seconds (the owner's own 4K output:
+        # 2393-3232 ms at presses 4.7 / 13.3 / 14.8 s, keyframes at 8.43 s and 15.77 s). ffmpeg's own `-ss` answers
+        # those moments in 580-748 ms, so the still is decoded from there and the decoder is repositioned BEHIND it
+        # for playback's sake. A playing pane keeps the decoder alone: its frames are seconds apart from a walk.
+        fast = getattr(tab, "_seek_fast_frame", None)
+        playback_paused = bool(getattr(tab, "_preview_paused", True))
+        path = str(getattr(tab, "_preview_playback_path", "") or "")
+        if callable(fast) and playback_paused and path \
+                and not _is_a_cheap_step(getattr(tab, "_preview_playhead", 0.0), target, decoder):
+            fast(path, target, FILE)
+        decoder.seek(target)
+        _log(f"seek: decoder asked for {target:.3f}s")
         return True                    # the file's own decoder took the target
     # EXPORT, third route: no tail and no file decoder, but a renderer is alive and publishing into the pane's
     # block. The strip's share becomes a newest-wins request - `(seconds, generation + 1)` - and the renderer
@@ -345,3 +375,13 @@ def settle_display_answer(tab, *, landed_gen: int | None, landed=None,
         tab._seek_pressed_at = None
         tab._seek_generation = None
     return bool(closed)
+
+
+def _is_a_cheap_step(position, target: float, decoder) -> bool:
+    """Whether this press is a drag step the decoder answers on its own (see `decode.forward_walk_is_cheap`)."""
+    try:
+        fps = float(getattr(decoder, "fps", 0) or 0) or 24.0
+        current = float(position or 0.0)
+    except (TypeError, ValueError):
+        return False
+    return forward_walk_is_cheap(current, float(target), 1.0 / max(1.0, fps))
