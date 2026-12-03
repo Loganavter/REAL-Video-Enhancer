@@ -25,13 +25,20 @@ The comparisons are deliberately only the ones the plan names; nothing speculati
 * `JobFinished` - the engine's HOLD vs the page's, and the source is deliberately NOT compared: this runs inside
   `on_job_finished`, before the hand-over has painted, so the sink still names the painter that is being replaced.
   The new source is the next `FrameArrived`'s fact, and that comparison already covers the producer.
-* `SerialMinted` / `SourceOpened` - nothing to compare: the page announced a fact only the engine models (its epoch,
-  a decoder's own first picture). They never write a line, and `None` means "not reported" everywhere else.
+* `SerialMinted` / `SourceOpened` / `LoanAsked` - nothing to compare: the page announced a fact only the engine
+  models (its epoch, a decoder's own first picture, the generation an ask went out with). They never write a line,
+  and `None` means "not reported" everywhere else.
 
-Every disagreement is ONE line through the injected logger with the keys `event`, `engine`, `page`, `why` (the default
-writes `telemetry.event("engine mismatch", ...)`, which lands in `preview-log.txt`). A `(event, engine, page, why)`
-seen in the last five seconds is not written again: one mismatch per frame is one fact, not sixty identical lines.
-The clock is injectable so a test can cross that window without sleeping.
+Every disagreement is ONE line through the injected logger with the keys `event`, `engine`, `page`, `why` - and the
+facts that make it diagnosable without the session: `source` (the engine's painter and the page's, `feed->-` when the
+page reported none), `serial` (the epoch the picture/event named) with `pane_serial` (the page's generation, when it
+reported one), `moment` (the picture's content time, to the millisecond), `seek_answer` (the generation the picture
+answers, `-` for a display picture that names none) and `loan_seek` (the generation the outstanding ask went out with,
+`-` when the ask named none). Without them a live line says "these two disagreed" and leaves the reader to reproduce
+the session to find out about what; the second live session (2026-12-03) needed exactly that. The default writes
+`telemetry.event("engine mismatch", ...)`, which lands in `preview-log.txt`. A `(event, engine, page, why)` seen in
+the last five seconds is not written again: one mismatch per frame is one fact, not sixty identical lines. The clock
+is injectable so a test can cross that window without sleeping.
 """
 
 from __future__ import annotations
@@ -48,6 +55,7 @@ from .engine import (
     FrameArrived,
     JobFinished,
     JobStarted,
+    LoanAsked,
     PauseToggled,
     Press,
     SetSerial,
@@ -103,6 +111,13 @@ def _yes_no(value: bool) -> str:
     return "yes" if value else "no"
 
 
+def _page_name(page: MismatchView) -> str:
+    """The page's own painter name, `-` when it reported none (`None` is "not reported", never a guess)."""
+    if page.source is None:
+        return "-"
+    return source_of(page.source).value
+
+
 class ShadowEngine:
     """`engine.step` beside the page, with a frozen state of its own and no way to touch the page.
 
@@ -140,14 +155,16 @@ class ShadowEngine:
             engine = "admit" if new is not before else "refuse"
             observed = "admit" if page.admitted else "refuse"
             if engine != observed:
-                self._mismatch("frame", engine, observed, self._frame_why(before, event))
+                self._mismatch("frame", engine, observed, self._frame_why(before, event),
+                               self._frame_facts(before, event, page))
             return
         if isinstance(event, Press):
             if page.minted is None:
                 return
             minted = any(isinstance(effect, SetSerial) for effect in effects)
             if minted != bool(page.minted):
-                self._mismatch("press", _yes_no(minted), _yes_no(page.minted), "route")
+                self._mismatch("press", _yes_no(minted), _yes_no(page.minted), "route",
+                               {"serial": int(event.serial)})
             return
         if isinstance(event, PauseToggled):
             if page.paused is None:
@@ -163,7 +180,7 @@ class ShadowEngine:
             engine = new.source.value
             observed = source_of(page.source).value
             if engine != observed:
-                self._mismatch("tab", engine, observed, "owner")
+                self._mismatch("tab", engine, observed, "owner", self._owner_facts(new, page))
             return
         if isinstance(event, (JobStarted, JobFinished, Cleared)):
             # Only the fields the page named: a start with no sink source yet, or a clear whose hold was not pushed,
@@ -174,9 +191,36 @@ class ShadowEngine:
             if page.source is not None and not isinstance(event, JobFinished):
                 engine, observed = new.source.value, source_of(page.source).value
                 if engine != observed:
-                    self._mismatch(name, engine, observed, "source")
+                    self._mismatch(name, engine, observed, "source", self._owner_facts(new, page))
             if page.paused is not None and new.paused != bool(page.paused):
-                self._mismatch(name, _yes_no(new.paused), _yes_no(page.paused), "paused")
+                self._mismatch(name, _yes_no(new.paused), _yes_no(page.paused), "paused",
+                               self._owner_facts(new, page, with_source=False))
+
+    @staticmethod
+    def _frame_facts(before: EngineState, event: FrameArrived, page: MismatchView) -> dict:
+        """What a frame disagreement is ABOUT: both painter names, the epoch, the moment, and the ask it names."""
+        facts: dict = {"source": f"{before.source.value}->{_page_name(page)}",
+                       "serial": int(event.serial)}
+        if page.serial is not None:
+            facts["pane_serial"] = int(page.serial)
+        if event.moment is not None:
+            facts["moment"] = f"{float(event.moment):.3f}"
+        if event.source is Source.FEED:
+            # The display route names every picture it publishes: `-` is a streaming frame, not a missing fact.
+            facts["seek_answer"] = "-" if event.seek_answer is None else int(event.seek_answer)
+        if before.loan_pending:
+            facts["loan_seek"] = "-" if before.loan_seek is None else int(before.loan_seek)
+        return facts
+
+    @staticmethod
+    def _owner_facts(new: EngineState, page: MismatchView, *, with_source: bool = True) -> dict:
+        """A tab/start/clear disagreement: the two names, and the generation the page reported."""
+        facts: dict = {}
+        if with_source:
+            facts["source"] = f"{new.source.value}->{_page_name(page)}"
+        if page.serial is not None:
+            facts["serial"] = int(page.serial)
+        return facts
 
     @staticmethod
     def _frame_why(state: EngineState, event: FrameArrived) -> str:
@@ -194,14 +238,19 @@ class ShadowEngine:
 
     # -- one line per fact ----------------------------------------------------------------------------
 
-    def _mismatch(self, event: str, engine: str, page: str, why: str) -> None:
+    def _mismatch(self, event: str, engine: str, page: str, why: str,
+                  facts: dict | None = None) -> None:
         key = (event, engine, page, why)
         now = self._clock()
         last = self._seen.get(key)
         if last is not None and now - last < DEDUPE_WINDOW_S:
             return
         self._seen[key] = now
-        self._log({"event": event, "engine": engine, "page": page, "why": why})
+        line = {"event": event, "engine": engine, "page": page, "why": why}
+        for name, value in (facts or {}).items():
+            if value is not None:
+                line[name] = value
+        self._log(line)
 
 
 _JOB_EVENT = {

@@ -58,14 +58,14 @@ from src.ui.preview.engine import (  # noqa: E402
     Cleared,
 )
 from src.ui.preview.shadow import MismatchView, ShadowEngine, source_of  # noqa: E402
-from src.ui.preview.sink import FEED  # noqa: E402
+from src.ui.preview.sink import FEED, QUEUE  # noqa: E402
 from src.ui.video import telemetry  # noqa: E402
 
 # The recording pane and the page double are the SAME helpers the contracts suite uses: one lead, one page shape.
 _TESTS_DIR = str(Path(__file__).resolve().parent)
 if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
-from test_preview_contracts import _RecordingPane, _picture, _tab  # noqa: E402
+from test_preview_contracts import _RecordingPane, _frame, _picture, _tab  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 
@@ -83,8 +83,31 @@ class _Clock:
         self.now += float(seconds)
 
 
-def _line(event: str, engine: str, page: str, why: str) -> dict:
-    return {"event": event, "engine": engine, "page": page, "why": why}
+def _line(event: str, engine: str, page: str, why: str, **facts) -> dict:
+    return {"event": event, "engine": engine, "page": page, "why": why, **facts}
+
+
+def _frame_line(engine: str, page: str, why: str, *, source: str, serial: int, moment=None,
+                seek_answer=None, loan_seek=None, pane_serial=None) -> dict:
+    """One frame mismatch line, with the facts that make it diagnosable (plan P3d, second pass)."""
+    facts: dict = {"source": source, "serial": int(serial)}
+    if moment is not None:
+        facts["moment"] = moment if isinstance(moment, str) else f"{float(moment):.3f}"
+    if seek_answer is not None:
+        facts["seek_answer"] = seek_answer
+    if loan_seek is not None:
+        facts["loan_seek"] = loan_seek
+    if pane_serial is not None:
+        facts["pane_serial"] = int(pane_serial)
+    return _line("frame", engine, page, why, **facts)
+
+
+def _owner_line(event: str, engine: str, page: str, why: str, *, serial: int | None = None) -> dict:
+    """A tab/start/finish/clear line: the two source names, and the generation when the page reported one."""
+    facts: dict = {"source": f"{engine}->{page}"}
+    if serial is not None:
+        facts["serial"] = int(serial)
+    return _line(event, engine, page, why, **facts)
 
 
 # --- the pure comparison -------------------------------------------------------------------------------
@@ -113,7 +136,8 @@ def test_a_scripted_sequence_reports_only_real_disagreements():
         shadow.observe(event, page=view)
         clock.advance(10.0)         # every row is in its own dedupe window
 
-    assert rows == [_line("frame", "admit", "refuse", "loan")], f"the script told one lie: {rows}"
+    assert rows == [_frame_line("admit", "refuse", "loan", source="feed->-", serial=1, seek_answer=1,
+                               loan_seek="-")], f"the script told one lie: {rows}"
     assert shadow.state.source is Source.QUEUE and shadow.state.has_picture is False
 
 
@@ -126,7 +150,8 @@ def test_a_frame_refused_by_the_page_but_admitted_by_the_engine_logs_exactly_one
     for _ in range(3):
         shadow.observe(FrameArrived(source=Source.FEED, serial=1, seek_answer=1), page=MismatchView(admitted=False))
 
-    assert rows == [_line("frame", "admit", "refuse", "loan")], f"60 frames are one fact: {rows}"
+    assert rows == [_frame_line("admit", "refuse", "loan", source="feed->-", serial=1, seek_answer=1,
+                               loan_seek="-")], f"60 frames are one fact: {rows}"
 
 
 def test_a_refused_press_with_no_mint_on_both_sides_logs_nothing():
@@ -140,7 +165,7 @@ def test_a_refused_press_with_no_mint_on_both_sides_logs_nothing():
 
     # The mirror case: the engine refuses but the page minted - one line, not a silence.
     shadow.observe(Press(serial=0, served=False), page=MismatchView(minted=True))
-    assert rows == [_line("press", "no", "yes", "route")]
+    assert rows == [_line("press", "no", "yes", "route", serial=0)]
 
 
 def test_each_named_event_kind_has_its_own_comparison():
@@ -163,8 +188,8 @@ def test_each_named_event_kind_has_its_own_comparison():
     shadow.observe(Cleared(), page=MismatchView(source="tail"))
     assert rows == [
         _line("pause", "no", "yes", "hold"),
-        _line("tab", "queue", "feed", "owner"),
-        _line("clear", "queue", "tail", "source"),
+        _owner_line("tab", "queue", "feed", "owner"),
+        _owner_line("clear", "queue", "tail", "source"),
     ], f"each event kind names one comparison: {rows}"
 
 
@@ -212,7 +237,8 @@ def test_the_open_frame_of_a_newly_opened_decoder_is_the_only_frame_a_held_pane_
     # ... and the pane is held again for everything after it.
     clock.advance(10.0)
     shadow.observe(FrameArrived(source=Source.FILE, serial=1), page=MismatchView(admitted=True))
-    assert rows == [_line("frame", "refuse", "admit", "paused")], f"one frame, not two: {rows}"
+    assert rows == [_frame_line("refuse", "admit", "paused", source="file->-", serial=1)], \
+        f"one frame, not two: {rows}"
 
 
 def test_a_loan_is_paid_only_by_the_seek_answer_the_page_names():
@@ -229,13 +255,15 @@ def test_a_loan_is_paid_only_by_the_seek_answer_the_page_names():
 
     shadow.observe(FrameArrived(source=Source.FEED, serial=2, seek_answer=4),
                    page=MismatchView(admitted=True))
-    assert rows == [_line("frame", "refuse", "admit", "loan")], f"an older answer is not the ask: {rows}"
+    assert rows == [_frame_line("refuse", "admit", "loan", source="feed->-", serial=2, seek_answer=4,
+                               loan_seek=5)], f"an older answer is not the ask: {rows}"
     assert shadow.state.loan_pending is True, "the ask survives the picture that was not its answer"
 
     clock.advance(10.0)
     shadow.observe(FrameArrived(source=Source.FEED, serial=2, seek_answer=5),
                    page=MismatchView(admitted=True))
-    assert rows == [_line("frame", "refuse", "admit", "loan")], f"the ask's own answer is silent: {rows}"
+    assert rows == [_frame_line("refuse", "admit", "loan", source="feed->-", serial=2, seek_answer=4,
+                               loan_seek=5)], f"the ask's own answer is silent: {rows}"
     assert shadow.state.loan_pending is False
 
 
@@ -261,7 +289,8 @@ def test_a_finish_compares_only_the_hold_and_the_next_frame_compares_the_source(
     # The frame comparison still covers the source: a stranger the page admitted is a disagreement.
     clock.advance(10.0)
     shadow.observe(FrameArrived(source=Source.FEED, serial=1), page=MismatchView(admitted=True))
-    assert rows == [_line("frame", "refuse", "admit", "source")], f"the frame still names its source: {rows}"
+    assert rows == [_frame_line("refuse", "admit", "source", source="file->-", serial=1, seek_answer="-")], \
+        f"the frame still names its source: {rows}"
 
 
 def test_the_five_second_dedupe_is_per_mismatch_key():
@@ -272,7 +301,7 @@ def test_the_five_second_dedupe_is_per_mismatch_key():
     shadow.observe(PauseToggled(paused=False), page=MismatchView(paused=False))  # playing: every frame admits
     mismatch = FrameArrived(source=Source.FEED, serial=1)
     view = MismatchView(admitted=False)
-    expected = _line("frame", "admit", "refuse", "serial")
+    expected = _frame_line("admit", "refuse", "serial", source="feed->-", serial=1, seek_answer="-")
 
     shadow.observe(mismatch, page=view)
     clock.advance(4.9)
@@ -291,7 +320,8 @@ def test_the_default_logger_writes_one_engine_mismatch_line_at_level_one(monkeyp
     """The shipped seam is telemetry's own file: one `engine mismatch` line, level 1, with the four keys."""
     written = []
     monkeypatch.setattr(telemetry, "event", lambda kind, **fields: written.append((kind, fields)))
-    expected = ("engine mismatch", _line("frame", "admit", "refuse", "serial"))
+    expected = ("engine mismatch", _frame_line("admit", "refuse", "serial", source="feed->-", serial=1,
+                                                  seek_answer="-"))
 
     def one_mismatch_at(level: int):
         monkeypatch.setattr(telemetry, "level", lambda: level)
@@ -350,7 +380,8 @@ def test_a_refused_display_frame_is_the_only_line_and_the_page_fact_never_moves(
 
     tab._on_display_frame(_picture("#203040"))
 
-    assert rows == [_line("frame", "admit", "refuse", "loan")], f"the refusal is the one line: {rows}"
+    assert rows == [_frame_line("admit", "refuse", "loan", source="feed->-", serial=1, seek_answer=1,
+                               loan_seek="-", pane_serial=1)], f"the refusal is the one line: {rows}"
     after = (list(pane.painted), list(pane.refusals), sink.dropped(FEED), sink.current_source(),
              tab._result_generation, tab._preview_paused)
     assert after == before, "the shadow refused nothing, painted nothing and minted nothing"
@@ -451,3 +482,129 @@ def test_the_pause_wiring_feeds_the_shadow_the_page_hold_after_the_event(qapp):
 
     assert rows == [], "the page applied the same hold the engine chose"
     assert tab._shadow.state.paused is True and tab._preview_paused is True
+
+
+# --- the second live session (2026-12-03): the two remaining keys, one row each -------------------------
+
+
+def test_the_start_loan_names_the_generation_it_asked_for(qapp, monkeypatch):
+    """Key `loan`: `_request_display_seek` writes a generation, and the engine hears it.
+
+    Red before: the engine's start loan carried `loan_seek=None`, so it admitted the answer to the PREVIOUS ask
+    (`engine=admit page=refuse why=loan`) - and the second live session shows exactly that pair of lines, each one
+    followed by `source decision why=gap`.
+
+    The page's ask is the fact; `_request_display_seek` now says which generation went out.
+    """
+    written = []
+    monkeypatch.setattr(telemetry, "event", lambda kind, **fields: written.append((kind, fields)))
+    monkeypatch.setattr(telemetry, "level", lambda: 1)
+
+    pane = _RecordingPane()
+    tab = _tab(pane, preview=False, paused=True, alive=True)
+    tab._hold_pane_at_the_start(display_fed=True)          # mints a fresh engine, then asks frame 0
+
+    assert tab._seek_generation is not None, "the display route always names the ask it writes"
+    state = tab._shadow.state
+    assert state.loan_pending is True and tab._display_loan_fraction == 0.0
+    assert state.loan_seek == int(tab._seek_generation), "the engine's ask names the page's generation"
+    assert state.loan_target == pytest.approx(0.0), "and the moment it asked for"
+
+    # An answer that names an OLDER generation: the page's own gate refuses it, and so must the engine.
+    tab._display.seek_answer = int(tab._seek_generation) - 1
+    tab._display.media_time = 0.042
+    tab._display.seq = 2
+    pane.offer(FEED, 0.042, tab._result_generation, lambda: tab._on_display_frame(_picture("#203040")),
+               why="superseded-generation")
+
+    assert pane.painted == [], "the pane refused the superseded answer"
+    assert [kind for kind, _ in written if kind == "engine mismatch"] == [], \
+        f"both sides refused it: {written}"
+
+    # And the re-ask writes a NEW generation - the loan must follow it, not the one it superseded.
+    tab.currentFrame = 5
+    tab._display_loan_at = 0.0
+    tab._renew_start_loan()
+    assert int(tab._seek_generation) == 2, "the re-ask wrote the next generation"
+    assert tab._shadow.state.loan_seek == 2, "the engine's ask follows the re-ask it just wrote"
+    assert tab._shadow.state.loan_pending is True, "the ask is still outstanding"
+
+
+def test_the_queue_tab_names_its_painter_before_the_hand_over_publishes(qapp):
+    """Key `frame why=source`: the tab is observed BEFORE the hand-over paints, not after it runs.
+
+    The live session's line is right after `pane owner source=queue`: the first picture the hand-over published was
+    already gated as the queue's, while the engine still named the painter the tab had covered.
+
+    Red before: `TabChanged` was observed at the END of `_on_inner_tab_changed`, after `_enter_queue_pane` /
+    `_leave_queue_pane` had published (a synchronous decoder seek, a clear, a hand-back seek).
+    """
+    pane = _RecordingPane()
+    rows = []
+    tab = _tab(pane, preview=False, paused=True, alive=True)
+    tab._shadow = ShadowEngine(rows.append)
+    tab._shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    tab._shadow.observe(PauseToggled(paused=True), page=MismatchView(paused=True))
+    tab._result_generation = 1
+    tab._shadow.observe(SerialMinted(serial=1), page=MismatchView())
+    assert tab._shadow.state.source is Source.FEED
+
+    tab._queue_tab_index = 1
+    tab._queue_pane_path = "/items/clip.mkv"
+    seen = []
+
+    def hand_over(path):
+        # The FIRST thing the hand-over does: publish the item's picture (a decoder seek is queued, but a
+        # hand-back seek / a clear is not, and the gate that names the source runs on both).
+        seen.append(tab._shadow.state.source)
+        pane.offer(QUEUE, 1.0, tab._result_generation,
+                   lambda: tab._on_queue_pane_frame(_frame(1.0, index=1)))
+
+    tab._show_queue_item = hand_over
+    tab._follow_queue_source = lambda: None
+    tab._on_inner_tab_changed(1)
+
+    assert seen == [Source.QUEUE], f"the engine named the queue before the hand-over painted: {seen}"
+    assert rows == [], f"the queue frame is not a disagreement: {rows}"
+    assert tab._shadow.state.source is Source.QUEUE and tab._shadow.state.covered is Source.FEED
+
+    # Leaving: the hand-back runs under the source the tab covered, not under the queue.
+    restored = []
+    tab._repaint_render_owner = lambda: restored.append(tab._shadow.state.source)
+    tab._on_inner_tab_changed(0)
+
+    assert restored == [Source.FEED], f"the engine restored the painter before the hand-back ran: {restored}"
+    assert rows == [], f"the hand-back is not a disagreement either: {rows}"
+
+
+def test_a_clear_on_an_empty_field_refuses_on_both_sides(qapp):
+    """Key `frame why=loan` after a clear: the ask does not outlive the picture the pane lost.
+
+    The live session's `frame cleared gen=5` is a clear on an empty field: `_clear_pane` empties the pane, drops the
+    sink's painter and the pair, and `_queue_field_is_empty` refuses EVERY publication after it. An engine that kept
+    the tab's ask admitted the next picture (`engine=admit page=refuse why=loan`).
+
+    Red before: `Cleared()` left `loan_pending` set, so the engine admitted the queue frame the page refused.
+    """
+    pane = _RecordingPane()
+    rows = []
+    tab = _tab(pane, preview=False, paused=True, alive=False)     # no render: the empty field keeps everyone out
+    tab._shadow = ShadowEngine(rows.append)
+    tab._shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    tab._shadow.observe(PauseToggled(paused=True), page=MismatchView(paused=True))
+    tab._result_generation = 1
+    tab._shadow.observe(SerialMinted(serial=1), page=MismatchView())
+
+    tab._queue_tab_index = 1
+    tab._queue_pane_path = None                                   # an EMPTY field
+    tab._on_inner_tab_changed(1)                                  # -> _take_the_empty_field -> _clear_pane
+
+    assert not pane.has_frame() and tab._sink.current_source() is None
+    assert tab._shadow.state.loan_pending is False, "the clear took the ask with the picture"
+    assert tab._shadow.state.has_picture is False
+
+    pane.offer(QUEUE, 2.0, tab._result_generation,
+               lambda: tab._on_queue_pane_frame(_frame(2.0, index=1)),
+               why=lambda: "the empty field refuses every publication")
+    assert pane.painted == [], "the empty field stays empty"
+    assert rows == [], f"both sides refused the late picture: {rows}"
