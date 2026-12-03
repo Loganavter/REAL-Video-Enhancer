@@ -17,6 +17,7 @@ Every helper it calls is a method with its current name on the tab.
 
 from __future__ import annotations
 
+from ..host import hold
 
 __all__ = ["next_result_generation", "on_job_finished"]
 
@@ -63,7 +64,7 @@ def on_job_finished(tab) -> None:
     if tab.currentRenderOptions.isPreview:
         # The still at 0 s: the playback decoder opens where `_preview_playhead` stands, so the hand-over sets the
         # position AND the hold before opening it.
-        tab._preview_paused = True
+        hold(tab, True)
         tab._preview_playhead = 0.0
         tab._start_preview_playback(tab.currentRenderOptions.outputPath)
         return
@@ -88,7 +89,7 @@ def on_job_finished(tab) -> None:
         # render stopped (owner, 2026-11-25). Today's request is the hold, not the position. Measured live
         # (2026-12-02): the hold leaves `_preview_playhead` at 0 for a paused export, so a hand-over that read the
         # playhead alone opened a 60 s render at frame 0; the produced counters are the render's own answer.
-        tab._preview_paused = True
+        hold(tab, True)
         # The position is the render's PRODUCED edge when the counters name one (the hold leaves the playhead at 0
         # for a paused export), and the playhead when a double has no counters to offer.
         position = None

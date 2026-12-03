@@ -21,7 +21,7 @@ and no signal is connected: the tab keeps its wiring and its state.
 
 Reads from the tab: `page_handles.proc.previewLabel`, `_source_register`, `_result_generation`,
 `_compare_playhead()`, `_source_tolerance()`, `_preview_playhead` (the fallback when `_compare_playhead` raises),
-`_sink` (the poster question: what did the one presenter paint).
+`sink_source()` (the poster question: what did the one presenter paint, through `PreviewHost.sink_source`).
 """
 
 from __future__ import annotations
@@ -315,18 +315,27 @@ def _result_is_a_fallback(tab) -> bool:
     """Whether the picture on the pane is the sink's POSTER (a fallback, not a frame with an original of its own).
 
     Asked of the ONE presenter that painted it (`PreviewSink.current_source`), never of a page field: the sink is the
-    only writer of "what is on the pane", so a flag beside it could disagree with the picture.
+    only writer of "what is on the pane", so a flag beside it could disagree with the picture. Read through the host's
+    declared surface (`PreviewHost.sink_source`, phase 5b-6); a hand-built owner without it falls back to its field.
     """
-    sink = getattr(tab, "_sink", None)
-    current_of = getattr(sink, "current_source", None)
-    if not callable(current_of):
-        return False
+    reader = getattr(tab, "sink_source", None)
+    if callable(reader):
+        try:
+            source = reader()
+        except Exception:
+            return False
+    else:
+        sink = getattr(tab, "_sink", None)
+        current_of = getattr(sink, "current_source", None)
+        if not callable(current_of):
+            return False
+        try:
+            source = current_of()
+        except Exception:
+            return False
     from ..sink import POSTER
 
-    try:
-        return str(current_of() or "") == POSTER
-    except Exception:
-        return False
+    return str(source or "") == POSTER
 
 
 def _log_pair_gap(tab, moment, index, result_moment) -> None:
