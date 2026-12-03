@@ -524,6 +524,11 @@ class RenderJobController(QObject):
         # What the finished job leaves on the pane (queue restored, playback or output file). The logic - and the
         # success rule it re-derives - lives in `preview.use_cases.job`.
         job.on_job_finished(host)
+        # AND AGAIN NOW: the first call ran before the muxer had given the file its final name, so on a real render it
+        # declined ("is not readable at this moment") and the pane stayed on the job's INPUT while the pane state said
+        # the item was done - `compare.ask` then refused the finished item. Idempotent: the same path reuses the open
+        # decoder and the hand-over's moment is the position it opens at.
+        host._show_finished_job_on_queue_pane()
         host._shadow_observe(JobFinished(readable=host._shadow_job_readable()), host._shadow_view())
 
     # -- the job's painters and the start hold ---------------------------------------------------------
