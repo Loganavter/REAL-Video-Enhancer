@@ -1157,6 +1157,9 @@ class VideoPreviewSurface(QRhiWidget):
                 return
             self._panning = True
             self._pan_anchor = position
+            # The hand belongs to the GESTURE, not to one button: a middle-button pan that kept the arrow read as
+            # "the picture did not take the press" (owner, 2026-12-04: "курсор на руку то не меняется").
+            self._set_pan_cursor(True)
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton:
@@ -1179,7 +1182,7 @@ class VideoPreviewSurface(QRhiWidget):
                     return
                 self._panning = True
                 self._pan_anchor = position
-                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+                self._set_pan_cursor(True)
                 event.accept()
                 return
             # LMB = "show the original": the surface asks the host for the source frame at the playhead and draws it as
@@ -1231,7 +1234,13 @@ class VideoPreviewSurface(QRhiWidget):
             event.accept()
             return
         if self._panning:
-            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            if not (event.buttons() & (Qt.MouseButton.LeftButton | Qt.MouseButton.MiddleButton)):
+                # A LOST RELEASE: the gesture ended outside the widget and no release will arrive. Without this the next
+                # move over the pane kept panning (and showed the hand) with no button down.
+                self._end_pan()
+                event.accept()
+                return
+            self._set_pan_cursor(True)
             delta = position - self._pan_anchor
             self._pan_anchor = position
             self.pan_by(delta.x(), delta.y())
@@ -1246,7 +1255,7 @@ class VideoPreviewSurface(QRhiWidget):
                 # geometry is shared, so the result appears where the drag left the picture.
                 self._left_press = None
                 self._panning = True
-                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+                self._set_pan_cursor(True)
                 self._pan_anchor = position
                 # The distance already travelled counts: without this the first move of every drag was a dead zone,
                 # which reads as "the picture sticks for a moment before it follows".
@@ -1267,7 +1276,12 @@ class VideoPreviewSurface(QRhiWidget):
         ends with the pointer.
         """
         if not self._dragging_split:
-            self.unsetCursor()
+            # The gesture owns the cursor while it runs: unsetting it here left a pan in flight with an arrow (and
+            # `_panning` still armed). A pan whose button is already up has ended - the release happened outside.
+            if self._panning and not self._mouse_held():
+                self._end_pan()
+            elif not self._panning:
+                self.unsetCursor()
             self._start_divider_fade()
         if self._showing_original and not self._panning and not self._mouse_held():
             self._showing_original = False
@@ -1293,9 +1307,7 @@ class VideoPreviewSurface(QRhiWidget):
             event.accept()
             return
         if event.button() in (Qt.MouseButton.MiddleButton, Qt.MouseButton.LeftButton) and self._panning:
-            self._panning = False
-            self._left_press = None
-            self.unsetCursor()
+            self._end_pan()
             if self._showing_original:
                 # The drag KEEPS the compare on (it inspects the original), so the release is what ends it. Without
                 # this the pane stayed on the original for ever: `_panning` took the early return above, and the only
@@ -1401,11 +1413,48 @@ class VideoPreviewSurface(QRhiWidget):
         self._pan = [0.0, 0.0]
         self.update()
 
-    def pan_by(self, dx: float, dy: float) -> None:
+    def _set_pan_cursor(self, panning: bool) -> None:
+        """The pan's cursor, in one place: the hand while the gesture runs, the pointer's own cursor after it.
+
+        Two bugs came from setting it ad hoc (owner, 2026-12-04): a middle-button pan never took the hand at all, and
+        a hold that ended OUTSIDE the widget left `_panning` armed - the next move over the pane then painted a hand
+        with no button down and moved the picture under it.
+        """
+        if panning:
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        else:
+            self.unsetCursor()
+
+    def _end_pan(self) -> None:
+        """Stop the gesture: the flag, the anchor and the cursor together, so no half can outlive the other."""
+        if not self._panning:
+            return
+        self._panning = False
+        self._left_press = None
+        self._set_pan_cursor(False)
+
+    def pan_by(self, dx: float, dy: float) -> bool:
+        """Move the view; False when the clamp ate it, so a dead pan costs no repaint.
+
+        The clamp is not a corner case: a queue item is decoded AT THE PANE'S BOX, so at Fit and at 1:1 the picture is
+        exactly the pane and `_clamp_pan` pins the pan to zero - every drag over it was a full RHI pass for a movement
+        that never happened (owner, 2026-12-04: "панорамирование сильно подлагивает хотя операция должна быть крайне
+        лёгкой"; his own stats show the pass is 0.03-0.05 ms, so the cost was the repaints, not the drawing).
+        """
+        before = (self._pan[0], self._pan[1])
         self._pan[0] += float(dx)
         self._pan[1] += float(dy)
         self._clamp_pan()
+        if (self._pan[0], self._pan[1]) == before:
+            return False
+        # Level 2 only: one line per motion event is a flood, and a pan that LOOKS slow is either "the moves are not
+        # arriving" or "the clamp swallowed them" - both are visible here and nowhere else (owner, 2026-12-04).
+        if telemetry.level() >= 2:
+            telemetry.event("pan", dx=f"{float(dx):.1f}", dy=f"{float(dy):.1f}",
+                            x=f"{self._pan[0]:.1f}", y=f"{self._pan[1]:.1f}",
+                            moved=int((self._pan[0], self._pan[1]) != before))
         self.update()
+        return True
 
     # -- geometry ---------------------------------------------------------
 
