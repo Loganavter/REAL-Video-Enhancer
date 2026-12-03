@@ -394,6 +394,12 @@ def _frame_admitted(state: EngineState, event: FrameArrived) -> bool:
     if state.open_frame is not None and state.open_frame is event.source:
         # The decoder that was just opened publishes its own first picture; that is the one it may paint.
         return True
+    if event.source is not Source.FEED:
+        # A DECODER's picture is its own playback: the tail, the finished file and the queue item publish at their own
+        # position while the pane is held (that IS the still), so the one-frame-per-ask rule is the FEED's alone - the
+        # renderer streams, and only the answer to an ask may paint over a held pane. Measured live 2026-12-03 (3d
+        # run 7): the queue item published 0.000 then 0.042 with no ask between them and the page painted both.
+        return _not_passed(state, event)
     if not state.loan_pending or state.loan_source is not event.source:
         return False
     if event.source is Source.FEED:
@@ -593,6 +599,10 @@ def _pane_cleared(state: EngineState) -> tuple[EngineState, tuple[Effect, ...]]:
     What may paint after a clear is what the page asks for next - the page's clear path is only reached where nobody
     may paint, and it drops the sink's painter with the picture.
     """
-    return replace(state, has_picture=False, moment=None, picture_serial=0,
+    # The sink's `clear()` empties its PAINTER as well as the picture (`_current_source = None`), and every frame
+    # route asks the sink for the name: a cleared pane admits nothing until a new painter is named (a tab, a start, an
+    # owner change) or asked for. Keeping `source` made the engine admit a decoder frame the page refuses
+    # (`engine=admit page=refuse why=loan source=file->-`, live 2026-12-03 3d run 3).
+    return replace(state, has_picture=False, moment=None, picture_serial=0, source=Source.NONE,
                    loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None,
                    open_frame=None), (Clear(),)

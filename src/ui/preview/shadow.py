@@ -218,8 +218,11 @@ class ShadowEngine:
             # is "nothing to compare" and must stay silent. A FINISH names the hold only: it runs before the hand-over
             # paints, so the sink still says `feed` while the engine has already named the file - the source belongs
             # to the next frame, which compares it as `frame`/`source`.
+            # A FINISH runs before the hand-over paints (the sink still says `feed`); a CLEAR drops the sink's painter
+            # on purpose (`_current_source = None`) while the owner table still names the tab. Neither names a source
+            # disagreement: the next frame's own `source` comparison covers the real thing.
             name = _JOB_EVENT[type(event)]
-            if page.source is not None and not isinstance(event, JobFinished):
+            if page.source is not None and not isinstance(event, (JobFinished, Cleared)):
                 engine, observed = new.source.value, source_of(page.source).value
                 if engine != observed:
                     self._mismatch(name, engine, observed, "source", self._owner_facts(new, page))

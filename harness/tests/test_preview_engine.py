@@ -123,8 +123,8 @@ TABLE = (
         dict(source=Source.NONE, has_picture=False, moment=None), (), True,
     ),
     (
-        "rule 3: a held pane refuses a streamed frame and keeps the loan pending",
-        HELD_TAIL, FrameArrived(source=Source.TAIL, serial=7, moment=2.5),
+        "rule 3: a held pane refuses a streamed FEED frame and keeps the loan pending",
+        replace(HELD_TAIL, source=Source.FEED), FrameArrived(source=Source.FEED, serial=7, moment=2.5),
         dict(paused=True, loan_pending=False, moment=1.5), (), True,
     ),
     (
@@ -201,16 +201,16 @@ TABLE = (
         dict(source=Source.TAIL, paused=False, moment=1.5), (), True,
     ),
     (
-        "rule 5: a clear empties the picture and the ask, and keeps the source and the serial",
+        "rule 5: a clear empties the picture, the ask AND the painter (the sink's clear drops its source)",
         replace(HELD_FILE, loan_pending=True, loan_source=Source.FILE, loan_seek=3), Cleared(),
-        dict(has_picture=False, moment=None, source=Source.FILE, serial=4, covered=Source.NONE,
+        dict(has_picture=False, moment=None, source=Source.NONE, serial=4, covered=Source.NONE,
              loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None),
         ("clear",), False,
     ),
     (
-        "rule 5: a clear on a PLAYING pane leaves the stream admitting frames",
+        "rule 5: a clear on a PLAYING pane still names no painter: the next frame is refused until one is named",
         PLAYING_FEED, Cleared(),
-        dict(has_picture=False, moment=None, source=Source.FEED, paused=False), ("clear",), False,
+        dict(has_picture=False, moment=None, source=Source.NONE, paused=False), ("clear",), False,
     ),
     (
         "a preview start mints, names the tail, holds and asks its first frame",
@@ -359,8 +359,8 @@ def test_a_clear_drops_the_ask_with_the_picture_the_pane_no_longer_has():
     assert cleared.has_picture is False and cleared.moment is None
     assert cleared.loan_pending is False and cleared.loan_source is Source.NONE
     assert cleared.loan_seek is None and cleared.loan_target is None
-    assert cleared.source is Source.TAIL and cleared.serial == loaned.serial, \
-        "a clear is not a painter decision and not a mint"
+    assert cleared.source is Source.NONE, "the sink's clear drops the painter too: nothing is named to paint"
+    assert cleared.serial == loaned.serial, "a clear is not a mint"
     assert cleared.open_frame is None
 
     again, effects = step(cleared, FrameArrived(source=Source.TAIL, serial=loaned.serial, moment=3.0))
@@ -368,8 +368,13 @@ def test_a_clear_drops_the_ask_with_the_picture_the_pane_no_longer_has():
 
     playing, _ = step(replace(cleared, paused=False), FrameArrived(source=Source.TAIL, serial=loaned.serial,
                                                                   moment=3.0))
-    assert playing.has_picture is True and playing.moment == pytest.approx(3.0), \
-        "a PLAYING pane still admits: the clear takes the picture, not rule 1"
+    assert playing.has_picture is False, \
+        "a cleared pane names NO painter: even a playing pane admits nothing until one is named again"
+
+    named, _ = step(replace(cleared, paused=False, source=Source.TAIL),
+                    FrameArrived(source=Source.TAIL, serial=loaned.serial, moment=3.0))
+    assert named.has_picture is True and named.moment == pytest.approx(3.0), \
+        "once a new painter is named, a playing pane paints its frames"
 
 
 # --- phase 3d: the page's mint, the decoder's open frame, and the loan's seek answer -----------------------
@@ -395,12 +400,12 @@ def test_a_mint_of_the_page_admits_a_frame_of_the_new_epoch():
     assert admitted.moment == pytest.approx(2.5) and admitted.has_picture is True
 
 
-def test_a_held_pane_admits_the_open_frame_of_a_newly_opened_source_once():
-    """Red before: a held pane refused the FIRST picture of a freshly opened decoder (`why=paused`).
+def test_a_held_pane_takes_a_decoders_frames_by_the_moment_gate_not_by_an_ask():
+    """A decoder's pictures are its own playback (live 2026-12-03, 3d run 7).
 
-    A decoder publishes its own open/seek frame while the transport is already holding; the page admits it (it is
-    the picture the pane stands on). `SourceOpened` buys exactly one such frame, and the next streamed picture is
-    refused again.
+    The queue item published 0.000 then 0.042 with no ask between them and the page painted both; the one-frame-per-ask
+    rule is the FEED's, where the renderer streams. A decoder's frame is admitted while held as long as it is not older
+    than the picture on screen - the pane's own `_result_refusal` gate - and `SourceOpened` is no longer what buys it.
     """
     opened, effects = step(HELD_FILE, SourceOpened(Source.FILE))
     assert effects == () and opened.open_frame is Source.FILE
@@ -408,10 +413,12 @@ def test_a_held_pane_admits_the_open_frame_of_a_newly_opened_source_once():
     first, _ = step(opened, FrameArrived(source=Source.FILE, serial=4, moment=0.0))
     assert first is not opened, "the decoder's own frame is admitted"
     assert first.has_picture is True and first.moment == pytest.approx(0.0)
-    assert first.open_frame is None, "the allowance is spent by the frame that used it"
 
-    streamed, effects = step(first, FrameArrived(source=Source.FILE, serial=4, moment=0.5))
-    assert streamed is first and effects == (), "the pane is held again: not one more frame for free"
+    later, _ = step(first, FrameArrived(source=Source.FILE, serial=4, moment=0.5))
+    assert later is not first and later.moment == pytest.approx(0.5),         "the next picture of the same decoder paints: it is the pane's playback, not a stream to gate"
+
+    older, none = step(later, FrameArrived(source=Source.FILE, serial=4, moment=0.2))
+    assert older is later and none == (), "the pane's moment gate still refuses a picture it has passed"
 
 
 def test_a_pending_loan_is_paid_only_by_the_seek_answer_it_asked_for():

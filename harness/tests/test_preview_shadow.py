@@ -138,7 +138,8 @@ def test_a_scripted_sequence_reports_only_real_disagreements():
 
     assert rows == [_frame_line("admit", "refuse", "loan", source="feed->-", serial=1, seek_answer=1,
                                loan_seek="-")], f"the script told one lie: {rows}"
-    assert shadow.state.source is Source.QUEUE and shadow.state.has_picture is False
+    assert shadow.state.source is Source.NONE and shadow.state.has_picture is False, \
+        "a clear drops the painter with the picture (the sink's clear does the same)"
 
 
 def test_a_frame_refused_by_the_page_but_admitted_by_the_engine_logs_exactly_one_line():
@@ -189,8 +190,7 @@ def test_each_named_event_kind_has_its_own_comparison():
     assert rows == [
         _line("pause", "no", "yes", "hold"),
         _owner_line("tab", "queue", "feed", "owner"),
-        _owner_line("clear", "queue", "tail", "source"),
-    ], f"each event kind names one comparison: {rows}"
+    ], f"each event kind names one comparison (a clear names no source: it drops the painter on purpose): {rows}"
 
 
 # --- the four keys the live session (2026-12-03) reported, one rule each ---------------------------------
@@ -234,11 +234,12 @@ def test_the_open_frame_of_a_newly_opened_decoder_is_the_only_frame_a_held_pane_
     assert rows == [], f"the open frame is not a disagreement: {rows}"
     assert shadow.state.open_frame is None and shadow.state.has_picture is True
 
-    # ... and the pane is held again for everything after it.
+    # ... and the decoder's NEXT picture paints too: a decoder is the pane's playback, not a stream to gate
+    # (live 2026-12-03, 3d run 7: the queue item published 0.000 then 0.042 and the page painted both).
     clock.advance(10.0)
-    shadow.observe(FrameArrived(source=Source.FILE, serial=1), page=MismatchView(admitted=True))
-    assert rows == [_frame_line("refuse", "admit", "paused", source="file->-", serial=1)], \
-        f"one frame, not two: {rows}"
+    shadow.observe(FrameArrived(source=Source.FILE, serial=1, moment=2.0), page=MismatchView(admitted=True))
+    assert rows == [], f"a decoder's own next picture is not a disagreement: {rows}"
+    assert shadow.state.moment == 2.0
 
 
 def test_a_loan_is_paid_only_by_the_seek_answer_the_page_names():
