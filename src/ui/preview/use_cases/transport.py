@@ -2,10 +2,11 @@
 
 What this module owns:
 
-* the button's painted state (`_sync_preview_transport`), including the cross-thread hand-off: `.setChecked`, the
-  tooltip and `setEnabled` are widget writes, so a caller on a worker thread (the render's `Thread` starting a tail)
-  must not perform them. The three-argument `QTimer.singleShot(0, button, fn)` is the sanctioned form - the button is
-  the CONTEXT object, so the retry lands on the button's own thread;
+* the transport state push (`_sync_preview_transport`), including the cross-thread hand-off: the bars read widget
+  facts, so a caller on a worker thread (the render's `Thread` starting a tail) must not push from there. The
+  three-argument `QTimer.singleShot(0, context, fn)` is the sanctioned form - the controller is the CONTEXT object, so
+  the push lands on the GUI thread (the page's hidden pause button was deleted in phase 5b-6: the bar is the one
+  transport, and its hold is written by `PreviewHost.set_paused`);
 * the pause handler's effect on the three possible pane owners (live tail, finished-file decoder, queue item);
 * one decoder picture's arrival (`on_original_frame`): crop, offer to the compare register, the `arrivals` counter,
   and the RE-ASK when the arrival does not answer the pane's moment. That counter is the fix for audit §6 /
@@ -54,74 +55,47 @@ def _log(message: str) -> None:
 
 
 def sync_preview_transport(tab) -> None:
-    """Paint the toggle's state, its tooltip and whether it can do anything at all (GUI thread only).
+    """Push the transport's state to the one bar (GUI thread only).
 
-    The glyphs are the ACTION a press performs, like a player's own button: playing shows a pause symbol, paused
-    shows a play symbol. `enabled` is honest about the idle pane - there is nothing to hold when nothing owns it.
+    Since phase 5b-6 the bar's PLAY_PAUSE is the ONLY transport: the page's hidden pause button is gone, so there is no
+    widget to paint here - the state the bars render is what `_push_preview_state` publishes.
+
+    A caller on a worker thread must still not read widgets from there (`_push_preview_state` reads the pane's numbers).
+    `_stop_live_tail` runs in the render's worker thread, which has no event loop to paint from, and that thread starts
+    the job's tail (`_start_live_tail` -> `_stop_live_tail` -> here). The three-argument
+    `QTimer.singleShot(0, context, fn)` is the sanctioned form: the controller is the CONTEXT object, so the push lands
+    on the GUI thread. A hand-built harness tab has no controller and no pane thread, and pushes directly.
     """
-    button = getattr(tab.page_handles.proc, "previewPauseButton", None)
-    if button is None:
-        tab._push_preview_state()
-        return
-    from PySide6.QtCore import QThread, QTimer
-
-    if QThread.currentThread() != button.thread():
-        # `_stop_live_tail` runs in the render's worker thread, which has no event loop to paint from: hand the
-        # widget work to the button's own thread instead of writing to a widget cross-thread.
-        #
-        # This branch is NOT about the tick: the 100 ms tick already arrives on the GUI thread (its plain-callable
-        # connection is queued there - see `startGUIUpdate`, plan P6), so `updateProcessTab` never takes it. It is
-        # for the other callers of this method: `renderToPipeThread` starts the job's tail from a plain `Thread`
-        # (`_start_live_tail` -> `_stop_live_tail` -> here, ProcessTab.py:781/1432), and a widget write from there
-        # is a cross-thread write whatever the tick does. The three-argument `singleShot` is the sanctioned form:
-        # `button` is the CONTEXT object, so the retry lands on the button's thread and not on the caller's.
-        QTimer.singleShot(0, button, lambda: sync_preview_transport(tab))
-        return
-    paused = bool(getattr(tab, "_preview_paused", True))
-    try:
-        # `emit=False`: painting the state must not look like a user toggle (that would call this handler again).
-        button.setChecked(paused, emit=False)
-    except TypeError:      # a toolkit older than the keyword
-        button.blockSignals(True)
-        try:
-            button.setChecked(paused)
-        finally:
-            button.blockSignals(False)
-    button.setToolTip(
-        "Paused: the preview holds this frame. Press to follow the render."
-        if paused else "Following the render. Press to hold this frame."
-    )
-    # A render paints the pane through the thumbnail even before a tail exists, so a running render is an owner
-    # too: the transport must be able to hold THAT picture, and must not look pressable when nothing paints.
-    process = getattr(tab, "renderProcess", None)
-    rendering = process is not None and process.poll() is None
-    owns_picture = (getattr(tab, "_live_tail", None) is not None
-                    or getattr(tab, "_preview_decoder", None) is not None
-                    or getattr(tab, "_queue_pane_decoder", None) is not None
-                    or rendering)
-    button.setEnabled(bool(owns_picture))
-    # The bars read the same truth the legacy button does: one push per change, no second timer.
+    context = getattr(tab, "_preview_controller", None)
+    if context is None:
+        proc = getattr(getattr(tab, "page_handles", None), "proc", None)
+        context = getattr(proc, "previewLabel", None)
+    thread_of = getattr(context, "thread", None)
+    if callable(thread_of):
+        from PySide6.QtCore import QThread, QTimer
+        if QThread.currentThread() != thread_of():
+            QTimer.singleShot(0, context, lambda: sync_preview_transport(tab))
+            return
     tab._push_preview_state()
 
 
 def on_preview_pause_toggled(tab, paused: bool) -> None:
-    telemetry.event("transport", paused=int(bool(paused)))
-    """Hold the preview on this frame, or let it follow the render again (the button's `toggled(bool)`).
+    """Apply the hold `PreviewHost.set_paused` has ALREADY written to whichever owner paints the pane.
 
     One state for both owners of the pane: the live tail simply stops polling (no decode, no I/O, the picture
-    stands, and a strip press still repositions it), the finished-file decoder pauses on its frame. The state
-    comes IN with the signal, so the handler cannot act on a half-applied toggle.
+    stands, and a strip press still repositions it), the finished-file decoder pauses on its frame. The state comes IN
+    with the signal, so the handler cannot act on a half-applied toggle; the flag itself is written once, by the
+    presenter's state object (`PreviewHost`), which calls this for the effects.
     """
-    tab._preview_paused = bool(paused)
-    # A one-shot seek frame belongs to the state it was asked in: leaving or re-entering the hold ends it.
+    telemetry.event("transport", paused=int(bool(paused)))
     tab._display_seek_pending = False
     # One line per change, with the owner: the pane can be painted by three different things, and "the button did
     # nothing" needs to be answerable from log.txt alone.
     owner = "tail" if getattr(tab, "_live_tail", None) is not None else (
         "queue" if getattr(tab, "_queue_pane_decoder", None) is not None else (
             "file" if getattr(tab, "_preview_decoder", None) is not None else "thumbnail"))
-    _log(f"preview transport: {'paused' if tab._preview_paused else 'playing'} (owner={owner})")
-    holding = bool(tab._preview_paused)
+    holding = bool(paused)
+    _log(f"preview transport: {'paused' if holding else 'playing'} (owner={owner})")
     # ONE producer at a time: while the queue tab owns the pane, pressing play starts the QUEUE item, not the
     # render's tail/decoder behind it - a decoder playing under a picture nobody shows is pure cost.
     queue_owns = owner_of(inputs_of(tab)).kind is PreviewBackendKind.QUEUE_FILE

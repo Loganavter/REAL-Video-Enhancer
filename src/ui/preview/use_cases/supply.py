@@ -10,8 +10,8 @@ already own. No widget is constructed and no signal is connected: the tab keeps 
 
 Reads from the tab: `page_handles.proc.previewLabel`, `_compare_source_path()` (the JOB's input while the queue owns
 the pane, the form's field otherwise), `_queue_pane_input` (for a bare owner), `currentRenderOptions.inputFile`, `isPreview`, `_source_decoder`,
-`_source_warm_tried`, `_source_register`, `_source_fill_pending`, `_result_generation`, `_preview_paused`,
-`_compare_fill_stats`, `_compare_from_tick`, and the methods `_compare_playhead()`, `_compare_fps()`,
+`_source_warm_tried`, `_source_register`, `_source_fill_pending`, `_result_generation`, `paused()` (the host's transport
+hold, phase 5b-6), `_compare_fill_stats`, `_compare_from_tick`, and the methods `_compare_playhead()`, `_compare_fps()`,
 `_compare_lead()`, `_on_original_requested()`, `_open_source_decoder()`. It writes exactly what the tab already wrote:
 `_source_fill_pending`, `_source_warm_tried`, `_compare_fill_stats["asks"/"target"/"span"/"newest"]`, `_compare_from_tick`,
 plus the retry budget that bounds the arrival re-ask (`_source_fill_tries`, `_source_fill_gave_up`).
@@ -27,6 +27,21 @@ from ..state import PreviewBackendKind
 
 __all__ = ["COMPARE_FILL_WINDOW_S", "COMPARE_FILL_MAX_TRIES", "source_fill", "source_tolerance",
            "supply_compare_source", "warm_source_decoder"]
+
+
+def _host_paused(tab) -> bool:
+    """The transport's hold, through the host's declared surface (`PreviewHost.paused`), not the page's field.
+
+    The default for an owner that cannot answer is `False` - the same answer the field read gave (`getattr(..., False)`)
+    and the honest one: an owner that has never told us it holds must not silently stop asking for the lead.
+    """
+    reader = getattr(tab, "paused", None)
+    if callable(reader):
+        try:
+            return bool(reader())
+        except Exception:
+            pass
+    return bool(getattr(tab, "_preview_paused", False))
 
 #: How long one source ask counts as "in flight". A span of `COMPARE_LEAD_FRAMES` costs ~40 ms of decode, so this is a
 #: retry deadline, not a throttle: an ask nothing answers is re-sent on the next tick after it, which keeps a paused
@@ -180,7 +195,8 @@ def source_fill(tab, playhead: float) -> None:
     # frames nobody will see - and, because the oldest entry went first, every lead walk used to evict the very
     # picture the pane was showing (owner, 2026-11-27: the original blinked a couple of times with playback never
     # started). The register's own anchor rule now protects that picture; this one stops the waste at the ask.
-    paused = bool(getattr(tab, "_preview_paused", False))
+    # The hold is the HOST's answer (`PreviewHost.paused`), never a field read: one writer, one fact (phase 5b-6).
+    paused = _host_paused(tab)
     # IS THE PLAYHEAD MOVING, or did it JUMP? Both are "not paused", and the difference decides what to ask for: a
     # continuous advance (~a frame per tick) is playback and needs the LEAD, or every ask chases a moment that has
     # already moved on - measured live 2026-11-27 in the owner's session: the source lagged 21 frames, 29 results were

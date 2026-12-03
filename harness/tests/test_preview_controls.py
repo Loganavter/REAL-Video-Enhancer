@@ -838,8 +838,7 @@ def _fake_page(pane, controller):
     from src.ui.ProcessTab import ProcessTab
 
     page = ProcessTab.__new__(ProcessTab)
-    page.page_handles = types.SimpleNamespace(
-        proc=types.SimpleNamespace(previewLabel=pane, previewPauseButton=None))
+    page.page_handles = types.SimpleNamespace(proc=types.SimpleNamespace(previewLabel=pane))
     page.currentRenderOptions = types.SimpleNamespace(videoFrameCount=493, interpolateTimes=2, videoFps=24.0)
     page.max_value = 990          # 495 CFR frames x 2
     page.currentFrame = 500       # output frames processed
@@ -900,9 +899,10 @@ def test_the_page_reports_a_finished_file_backend(controls):
     assert controller.state().seek_ceiling == pytest.approx(20.0)
 
 
-def test_installing_the_controls_retires_the_old_strip_and_hides_the_button():
-    """The install makes the bar the only transport: the page's pause button stands down, and the pane's own painted
-    strip does not exist to hide (it is deleted, audit 2026-11-27 §6.6) - only its named, inert entry point remains.
+def test_installing_the_controls_retires_the_old_strip_and_leaves_one_transport():
+    """The install makes the bar the ONLY transport: the page builds no pause button of its own (phase 5b-6 deleted
+    it, construction and handle included), and the pane's own painted strip does not exist to hide (it is deleted,
+    audit 2026-11-27 §6.6) - only its named, inert entry point remains.
     """
     from src.ui.ProcessTab import ProcessTab
     from src.ui.widgets.video_preview import VideoPreviewSurface
@@ -910,11 +910,8 @@ def test_installing_the_controls_retires_the_old_strip_and_hides_the_button():
     _app()
     pane = VideoPreviewSurface()
     pane.resize(*PANE_SIZE)
-    legacy = Button(icon=None, text="", size=(40, 40))
-    legacy.setVisible(True)
     page = ProcessTab.__new__(ProcessTab)
-    page.page_handles = types.SimpleNamespace(
-        proc=types.SimpleNamespace(previewLabel=pane, previewPauseButton=legacy))
+    page.page_handles = types.SimpleNamespace(proc=types.SimpleNamespace(previewLabel=pane))
     page.currentRenderOptions = None
     page.max_value = 0
     page.currentFrame = 0
@@ -936,8 +933,11 @@ def test_installing_the_controls_retires_the_old_strip_and_hides_the_button():
     page._press = None
 
     page._install_preview_controls()
-    assert legacy.isVisible() is False
     assert page._preview_controls is not None
+    # ONE transport: the bar over the picture. A page-owned pause button would be a second widget carrying the same
+    # state, which is exactly the second organ this wave removed - so the tree the install touches names no such thing.
+    assert not hasattr(page.page_handles.proc, "previewPauseButton"), (
+        "the page tree builds no pause button: the bar's PLAY_PAUSE is the one transport")
     # The pane's own painted strip is DELETED (audit 2026-11-27 §6.6), so there is nothing to hide: the page's call
     # is the named, inert survivor, and the bar is the only strip. What must never come back is the second organ.
     assert not hasattr(pane, "_strip_visible") and not hasattr(pane, "seekRequested"), (
