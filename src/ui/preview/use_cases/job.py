@@ -90,18 +90,37 @@ def on_job_finished(tab) -> None:
         # (2026-12-02): the hold leaves `_preview_playhead` at 0 for a paused export, so a hand-over that read the
         # playhead alone opened a 60 s render at frame 0; the produced counters are the render's own answer.
         hold(tab, True)
-        # The position is the render's PRODUCED edge when the counters name one (the hold leaves the playhead at 0
-        # for a paused export), and the playhead when a double has no counters to offer.
-        position = None
+        # THE MOMENT ON SCREEN WINS (owner, 2026-12-04: "по концу рендера он сам по себе сикается ... а не сохраняет
+        # тот, что был"). A person who scrubbed to 10 s while the render still wrote expects the finished file where
+        # their picture was, and that picture IS the playhead - the pane stamps it on every frame it paints, whichever
+        # route painted it. The render's PRODUCED edge is the fallback, and it is the right one for the case that made
+        # this rule exist: a hold can leave the playhead at 0 with the render at 100 %, and a hand-over at 0 then
+        # opened a completed 60 s render at frame 0 (2026-12-02). Zero is what a pane with nothing named answers, and
+        # only then does the edge speak.
+        edge = None
         try:
             fraction = float(tab._live_produced_fraction())
             duration = float(tab._clip_duration())
             if fraction > 0.0 and duration > 0.0:
-                position = fraction * duration
+                edge = fraction * duration
         except Exception:
-            position = None
-        tab._preview_playhead = (position if position is not None
-                                 else float(getattr(tab, "_preview_playhead", 0.0) or 0.0))
+            edge = None
+        playhead = float(getattr(tab, "_preview_playhead", 0.0) or 0.0)
+        if playhead > 0.0:
+            position, source = playhead, "the pane's moment"
+        elif edge is not None:
+            position, source = edge, "the produced edge"
+        else:
+            position, source = 0.0, "zero"
+        tab._preview_playhead = position
+        # The instrument for "it jumps to the start at the end of a render": the inputs the position is chosen from, so
+        # the next session reads the decision instead of replaying it.
+        try:
+            _log(f"preview: hand-over position={position:.3f}s "
+                 f"(playhead {playhead:.3f}s, produced edge "
+                 f"{'-' if edge is None else format(edge, '.3f')}s, source={source})")
+        except Exception:
+            pass
         tab._start_preview_playback(output)
         tab._sync_preview_transport()
         _log(f"preview: the finished file is the pane's source ({output}); held where the render stopped, "

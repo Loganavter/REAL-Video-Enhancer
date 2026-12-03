@@ -280,7 +280,7 @@ class QueuePaneController(QObject):
         self._host.show_item(input_path)
         self._host.follow_source()
 
-    def show_item(self, path: str) -> None:
+    def show_item(self, path: str, position: float | None = None) -> None:
         """One decoder on the selected file, held at its remembered playhead.
 
         Re-entering the same path reuses the open decoder; a different file closes the previous one first, so exactly
@@ -288,8 +288,13 @@ class QueuePaneController(QObject):
 
         `path` may be a job's INPUT: a finished job is shown as its OUTPUT (the result the pane's compare is against),
         so the job is resolved here as well - `_on_queue_row_changed` and the hand-back both land on this funnel.
+
+        `position` is the moment the caller KNOWS the pane stands on, used only when the resolved file has no
+        remembered playhead. The finish hand-over passes it because its file is new to the pane (the output replaces
+        the input); a selection passes nothing and the file opens where it stood before.
         """
         path = str(path or "")
+        asked = path
         for job in self._host.queue_jobs():
             input_path, shown_path = self.job_paths(job)
             if path and path == input_path:
@@ -306,7 +311,18 @@ class QueuePaneController(QObject):
             # Another item on the pane is another job: a press that was open on the previous file cannot answer here.
             self._reset_press_for_job()
         self._queue_pane_path = path
-        position = float(self._queue_pane_positions.get(path, 0.0) or 0.0)
+        remembered = self._queue_pane_positions.get(path)
+        if position is None:
+            position = remembered
+        landing = "asked" if remembered is None and position is not None else (
+            "remembered" if remembered is not None else "zero")
+        position = float(position or 0.0)
+        # The instrument: which file was asked for, which file opens, and where. A finished job arrives as its INPUT
+        # and resolves to its OUTPUT - a different path with no memory of its own - so the caller that KNOWS the moment
+        # (the finish hand-over) states it instead of leaving the pane to open at 0 s, which reads as "at the end of
+        # the render it seeks itself back to the start" (owner, 2026-12-04).
+        log(f"queue pane: show_item {path!r} asked={asked!r} remembered={remembered!r} "
+            f"position={position:.3f}s ({landing})")
         if self._queue_pane_decoder is None or self._queue_pane_decoder_path != path:
             self._stop_queue_decoder()
             decoder = self._host.new_decoder()
