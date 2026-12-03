@@ -58,8 +58,8 @@ from .preview.source_register import ResultPicture, SourceRegister
 from .preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
-from .preview.engine import (Cleared, FrameArrived, JobFinished, JobStarted, LoanAsked, PauseToggled, Press,
-                             SerialMinted, Source, SourceOpened, TabChanged)
+from .preview.engine import (Cleared, FrameArrived, JobFinished, JobStarted, LoanAsked, OwnerNamed, PauseToggled,
+                             Press, SerialMinted, Source, SourceOpened, TabChanged)
 from .preview.shadow import MismatchView, ShadowEngine, source_of
 from .preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL, PreviewSink
 from .preview.use_cases import job, present, seek, supply, transport
@@ -1104,6 +1104,26 @@ class ProcessTab:
             return reader()
         except Exception:
             return None
+
+    def _shadow_owner_named(self) -> None:
+        """Tell the engine when the OWNER TABLE's painter changed without a tab switch (3d run 6, level 2).
+
+        The app opens the Render Queue tab on start, so a job can begin with that tab already current and the pane's
+        owner flips to `QUEUE_FILE` later, when a row fills the field - no `TabChanged` is ever emitted, and the engine
+        kept the old painter (`source=file->queue`, `engine=refuse page=admit`). This observes the policy's own answer,
+        idempotently: a change is an event, the same painter is nothing.
+        """
+        shadow = getattr(self, "_shadow", None)
+        if shadow is None:
+            return
+        try:
+            source = source_of(self._active_picture_source())
+            current = shadow.state.source
+        except Exception:
+            return
+        if source is current:
+            return
+        self._shadow_observe(OwnerNamed(source=source), MismatchView(source=source.value))
 
     def _shadow_owner_view(self) -> MismatchView:
         """A `MismatchView` for an OWNERSHIP event: the policy's name, the page's hold and its generation."""
@@ -3667,6 +3687,8 @@ class ProcessTab:
         their own signals build their own read, at their own frame - a cached owner would go stale exactly where a
         one-frame loan lives.
         """
+        # The painter can change without a tab switch (the queue field fills while its tab is already current).
+        self._shadow_owner_named()
         controller = getattr(self, "_preview_controller", None)
         pane = getattr(getattr(self, "page_handles", None), "proc", None)
         pane = getattr(pane, "previewLabel", None)
@@ -4090,6 +4112,8 @@ class ProcessTab:
     def _on_queue_row_changed(self, row: int) -> None:
         """A queue row was selected (a click, or the list's own selection move): that file goes on the pane."""
         self._ensure_queue().on_row_changed(row)
+        # The field may have filled while the queue tab was already current: the engine hears the new painter here.
+        self._shadow_owner_named()
 
     def _follow_queue_source(self) -> None:
         """Point the compare's own decoder at THIS picture's source; reopen when another file was open."""
@@ -4113,6 +4137,7 @@ class ProcessTab:
     def _show_queue_item(self, path: str) -> None:
         """One decoder on the selected file, held at its remembered playhead (`self._queue_pane_positions`)."""
         self._ensure_queue().show_item(path)
+        self._shadow_owner_named()
 
     def _new_queue_decoder(self):
         """Build the queue decoder at the pane's box; `None` when this build has no `max_size` (an older decoder)."""
