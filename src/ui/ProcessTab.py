@@ -228,6 +228,10 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         # paints a danger row's TEXT in its own hardcoded red, and in this menu three rows did, so the menu read as a
         # red list. The rows keep their words and their enabled state; the colour cue is gone.
         ContextMenuAction("queue.cancel", "Cancel", enabled=cancellable and not locked),
+        # A cancelled (or failed) row STAYS in the queue and this puts it back to work (owner, 2026-12-03: *"отмену -
+        # можно потом вернуть в работу заново"*). Enabled exactly for the states `requeue_selected` accepts.
+        ContextMenuAction("queue.requeue", "Put back to work",
+                          enabled=has_selection and status in ("cancelled", "failed") and not locked),
         ContextMenuSeparator(),
         ContextMenuAction("queue.remove", "Remove from queue", enabled=has_selection and not locked),
         ContextMenuSeparator(),
@@ -2186,12 +2190,16 @@ class ProcessTab:
                 else:
                     self.pauseRender()
             elif action_id == "queue.cancel":
-                if queue_job_status(self.parent.renderQueue) == "rendering":
-                    # A running job is cancelled where it runs: the kill the transport's cross does.
+                # Cancel STOPS the job and KEEPS the row (owner, 2026-12-03 - it must be possible to put it back to
+                # work). It used to delete a pending row and let a running one end as `done`; neither could be
+                # rendered again. The model marks the rows cancelled, and a killed process keeps that status.
+                was_rendering = queue_job_status(self.parent.renderQueue) == "rendering"
+                self.parent.renderQueue.cancel_selected()
+                if was_rendering:
+                    # A running job is stopped where it runs: the kill the transport's cross does.
                     self.killRenderProcess()
-                else:
-                    # A pending row that is gone never runs - that IS its cancellation, and it keeps the history clean.
-                    self.parent.renderQueue.removeSelected()
+            elif action_id == "queue.requeue":
+                self.parent.renderQueue.requeue_selected()
             # A menu action mutates the model directly (the tab's list is refreshed by the model itself), so this is
             # the GUI-thread point where the pane's compact card catches up at once instead of on the next tick.
             self.refreshQueueRows()

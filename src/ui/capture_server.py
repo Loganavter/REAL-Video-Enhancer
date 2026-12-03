@@ -1633,6 +1633,45 @@ def install(window) -> None:
                  "changed": before != [row.inputFile for row in queue_model.getQueue()]})
         print(f"capture-server: move {direction} -> moved={moved} selected={widget.selectedRows()}", flush=True)
 
+    def cancel_job(spec: str = "") -> None:
+        """Cancel the selected row and KEEP it in the queue: `canceljob:` (a running job is stopped too).
+
+        The menu performs the same two acts on `queue.cancel`; this verb exists so a live session can verify the MODEL
+        path without pixel-hunting a popup (the menu's own rows are pinned by `test_queue_menu`).
+        """
+        from .ProcessTab import queue_job_status
+
+        queue_model = window.renderQueue
+        rendering = queue_job_status(queue_model) == "rendering"
+        cancelled = queue_model.cancel_selected()
+        if rendering and cancelled:
+            tab = getattr(window, "processTab", None)
+            killer = getattr(tab, "killRenderProcess", None)
+            if callable(killer):
+                killer()
+        for _ in range(10):
+            QApplication.processEvents()
+        widget = window.page_handles.queue.renderQueueListWidget
+        _finish({"stamp": _stamp(), "kind": "canceljob", "cancelled": int(cancelled),
+                 "was_rendering": bool(rendering), "rows": widget.count(),
+                 "statuses": [getattr(getattr(row, "state", None), "status", "pending")
+                              for row in queue_model.getQueue()],
+                 "selectedRows": widget.selectedRows()})
+        print(f"capture-server: canceljob -> cancelled={cancelled} was_rendering={rendering}", flush=True)
+
+    def requeue_job(_spec: str = "") -> None:
+        """Put the selected cancelled/failed row back to work: `requeue:`."""
+        queue_model = window.renderQueue
+        requeued = queue_model.requeue_selected()
+        for _ in range(8):
+            QApplication.processEvents()
+        widget = window.page_handles.queue.renderQueueListWidget
+        _finish({"stamp": _stamp(), "kind": "requeue", "requeued": int(requeued),
+                 "statuses": [getattr(getattr(row, "state", None), "status", "pending")
+                              for row in queue_model.getQueue()],
+                 "selectedRows": widget.selectedRows()})
+        print(f"capture-server: requeue -> {requeued}", flush=True)
+
     def where(_spec: str = "") -> None:
         """Which code is actually RUNNING: `where:` - paths, commits, and the revision of the toolkit in memory.
 
@@ -1969,6 +2008,12 @@ def install(window) -> None:
             return
         if wanted.startswith("move:"):
             move(wanted[len("move:"):])
+            return
+        if wanted.startswith("canceljob:"):
+            cancel_job(wanted[len("canceljob:"):])
+            return
+        if wanted.startswith("requeue:"):
+            requeue_job(wanted[len("requeue:"):])
             return
         if wanted == "stack":
             # Every thread's Python stack, written next to the server's other answers. The render runs in a worker, and
