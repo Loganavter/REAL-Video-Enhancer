@@ -12,9 +12,7 @@ from PySide6.QtGui import QImage, QPixmap, QPainter, QPainterPath, QColor
 from PySide6.QtCore import QObject, QPoint, QSize, Qt, QThread, QUrl, Slot
 
 from .RenderQueue import RenderQueue
-from . import output_path as output_path_io
 from ..render_jobs import short_duration
-from .render_failure import describe_exit, describe_failure
 from .render_log import (
     BuildHistory,
     LiveStatus,
@@ -53,6 +51,7 @@ from .preview.display_bridge import DisplayBridge, owner_policy
 from .preview.file_bridge import FileBridge, TailBridge
 from .preview.inputs import inputs_of
 from .preview.queue_pane import QueuePaneController
+from .preview.render_job import RenderJobController
 from .preview.owner import owner_of
 from .preview.session import SEEK_WATCH_TIMEOUT_S as SESSION_SEEK_WATCH_TIMEOUT_S
 from .preview.source_register import ResultPicture, SourceRegister
@@ -648,6 +647,21 @@ def _bridge_field(name: str, which: str | None = None):
     return property(getter, setter)
 
 
+def _job_field(name: str):
+    """A page property that reads/writes the render job's field, so the old raw names keep their one owner.
+
+    Same seam as `_bridge_field`, with the controller created lazily on the page (`_ensure_job`), so a tab built with
+    `object.__new__` by the harness - which never ran `__init__` - still reads and writes ONE field, not a copy.
+    """
+    def getter(self):
+        return getattr(self._ensure_job(), name, None)
+
+    def setter(self, value):
+        setattr(self._ensure_job(), name, value)
+
+    return property(getter, setter)
+
+
 def _display_commit(page, source: str, moment, image) -> None:
     """Paint one admitted display picture and do the page's own work around it (the bridge calls this via `commit`).
 
@@ -923,9 +937,9 @@ class ProcessTab:
         #: The curated lines (`LogLine`: text + level) behind `renderTextOutputList`; the console paints these.
         self.renderLogLines: list[LogLine] | None = None
         self._log_filter = RenderLogFilter()
-        #: The once-a-second status row the tick appends and `_log_status_entry` remembers, so the next second
-        #: REPLACES it instead of stacking another one (a 30-minute render leaves one row, not 1800).
-        self._live_status = LiveStatus()
+        #: The once-a-second status row is the JOB's clock (`LiveStatus`, moved to `preview/render_job.py` in phase
+        #: 5b-4); the entry the tick appends is remembered here, so the next second REPLACES it instead of stacking
+        #: another one (a 30-minute render leaves one row, not 1800).
         self._log_status_entry: LogLine | None = None
         #: The GPU the backend named (`Using Device: ...`), read from the stream for the engine-build estimate's slot.
         self._gpu_name = ""
@@ -944,18 +958,13 @@ class ProcessTab:
         self.max_value = 0
         self.isPreview = False
         self.userKilled = False
-        self.currentRenderOptions = None
+        #: The queue row the live job came from belongs to the job controller now (`currentRenderOptions`, phase
+        #: 5b-4), together with its process, its return codes and its generation; the page reads them through the
+        #: properties below.
         self.status = "Idle"
-        #: The run-card tuple last handed to the pane (`_run_card_values`), so the 100 ms tick only repaints a card
-        #: when one of its numbers moved; `("idle",)` after the reset, so the reset itself happens once.
-        self._run_card_state = None
-        #: The FINISHED job's card (`_freeze_run_card`), or None. A job that ended leaves its last numbers on the card
-        #: (owner, 2026-12-02: "После конца рендера почему-то счётчик прогресса сбивается до нуля, хотя это по UX
-        #: плохо"): `493 / 493`, `100 %`, the final rate, the total elapsed - with the honest state word, never a stale
-        #: `Rendering`. It is a SNAPSHOT because `currentFrame`/`max_value`/`fps`/`eta` keep being the next job's own
-        #: numbers; the reset is the exception and has three explicit owners (another render starts, the queue is
-        #: cleared, a clip is loaded anew).
-        self._run_card_final = None
+        #: The run card's repaint gate (`_run_card_state`) and the FINISHED job's frozen snapshot (`_run_card_final`)
+        #: are the job controller's fields now; their comments moved with them, into `preview/render_job.py`. The page
+        #: reaches them through the properties below, and `_update_run_card` stays the card's one painter.
         #: The pipeline facts last handed to the video-info ribbon, and whether a coalesced repaint is already queued
         #: (see `_install_pipeline_feed`). Same gate as the run card: one repaint per actual change.
         self._pipeline_state = None
@@ -1009,6 +1018,11 @@ class ProcessTab:
         #: clocks (phase 5b-3). They call back into this page through the host accessors above.
         self._tail_bridge = TailBridge(self)
         self._file_bridge = FileBridge(self)
+        #: The render job's owner (phase 5b-4): the worker's plain thread, the process, the result generation, the
+        #: return codes, the once-a-second status clock and the run card's snapshot. One object owns their order; the
+        #: page keeps the widgets, the console, the queue, the compare and the display gates, and reaches the job's
+        #: facts through the properties below (the old names, one writer).
+        self._job = RenderJobController(self)
         #: The last render-status generation applied to the readouts: the record is rewritten every frame, so
         #: an unchanged one must not repaint the pane - and must not overwrite a status the pane itself set
         #: after it (Paused, Failed) with a stale "Rendering".
@@ -1021,9 +1035,9 @@ class ProcessTab:
         #: mode stays on: the decoder then belongs to the previous file, and the register must not hand its pictures
         #: to the new picture (`_open_source_decoder` closes it and opens the new one).
         self._source_decoder_path: str | None = None
-        #: The generation of the pane's current result: a new render/file/seek starts the next one, and both pictures
-        #: must belong to it. The pane enforces the rule; the page is the one that knows when the world changed.
-        self._result_generation = 0
+        #: The generation of the pane's current result is the JOB's field now (`_result_generation`, phase 5b-4): the
+        #: job, a new file and a served seek mint it, and both pictures must belong to it. The pane enforces the rule;
+        #: the page's `_next_result_generation` is still the one place it is announced to the shadow.
         #: The engine runs in SHADOW here (plan P3b): it has its own state and its own effects, and NOTHING it computes
         #: is performed by this page. It is replaced by a fresh engine on every job start (see
         #: `_hold_pane_at_the_start`), so one job's epoch cannot leak into the next one's log.
@@ -1041,7 +1055,6 @@ class ProcessTab:
         self.tileUpAnimationHandler = AnimationHandler()
         self.tileDownAnimationHandler = AnimationHandler()
         self.settings = settings
-        self.return_codes = []
 
         self.qualityToCRF = {
             "Low": "28",
@@ -1165,6 +1178,88 @@ class ProcessTab:
     def _queue_compare_no_result_for(self, value):
         self._ensure_queue()._queue_compare_no_result_for = value
 
+    # -- the render job's fields live on `self._job`; these names stay as the page's read/write surface --------
+
+    def _ensure_job(self) -> RenderJobController:
+        """The page's render job controller - created lazily, so a harness tab that never ran `__init__` has one too."""
+        controller = self.__dict__.get("_job")
+        if controller is None:
+            controller = RenderJobController(self)
+            self.__dict__["_job"] = controller
+        return controller
+
+    renderProcess = _job_field("renderProcess")
+    currentRenderOptions = _job_field("currentRenderOptions")
+    return_codes = _job_field("return_codes")
+    _result_generation = _job_field("_result_generation")
+    _live_status = _job_field("_live_status")
+    _run_card_state = _job_field("_run_card_state")
+    _run_card_final = _job_field("_run_card_final")
+
+    # -- the render job's host surface (the controller calls these, and only these) ----------------------------
+
+    def display(self) -> DisplayBridge:
+        """The pane's display channel: the bridge over the block the GUI allocates (host-backed on a harness tab)."""
+        return _bridge_for(self)
+
+    def tail(self) -> TailBridge:
+        """The live tail's follower (host-backed on a harness tab)."""
+        return _follower_for(self, "tail")
+
+    def file(self) -> FileBridge:
+        """The finished-file follower (host-backed on a harness tab)."""
+        return _follower_for(self, "file")
+
+    def sink(self):
+        """The pane's ONE presenter (`preview.sink`): the job never paints around it."""
+        return self._preview_sink()
+
+    def pane(self):
+        """The widget the result is painted on; None when this tab has no pane to hold."""
+        return getattr(getattr(getattr(self, "page_handles", None), "proc", None), "previewLabel", None)
+
+    def update_page(self) -> None:
+        """Repaint the readouts a job change just moved (the run card's one writer is `_update_run_card`)."""
+        self._update_run_card()
+
+    def log_line(self) -> None:
+        """Push the console lines the job left behind (`syncRenderConsole` is the page's one console writer)."""
+        self.syncRenderConsole()
+
+    def spawn_render_worker(self, target) -> None:
+        """Start the render pass on its own plain thread - the ONE place `Thread` is constructed.
+
+        `Thread` resolves in THIS module, so a harness that fakes `ProcessTab.Thread` still controls the pass
+        (`harness/tests/test_process_tab_queue_start.py`); the job controller only supplies the target.
+        """
+        Thread(target=target).start()
+
+    def borders_box(self, line: str):
+        """The crop record in one backend line, for the job's own `BORDERS` read (`parse_borders_line`)."""
+        return parse_borders_line(line)
+
+    def notify_failure(self, text: str) -> None:
+        """Show the one failure popup a finished pass writes.
+
+        `RegularQTPopup` resolves in THIS module, so a harness that fakes it (`test_display_wiring`) still sees the
+        sentence the job built; the job only supplies the text.
+        """
+        RegularQTPopup(str(text))
+
+    # -- the render job's thin delegators: the old method names, the bodies in `preview/render_job.py` -------------
+
+    def _start_run_card(self) -> None:
+        """A new render starts: the job replaces the finished card with this pass's own numbers. Logic: `job`."""
+        self._ensure_job().start_card()
+
+    def _freeze_run_card(self, status: str) -> None:
+        """The pass is over: the job keeps its LAST numbers on the card, with the honest state word. Logic: `job`."""
+        self._ensure_job().freeze_card(status)
+
+    def _clear_run_card(self) -> None:
+        """Return the card's snapshot to its idle plate (the page's `_reset_run_card` repaints it). Logic: `job`."""
+        self._ensure_job().clear_card()
+
     def _install_page_layout_glue(self) -> None:
         """The typed edge into the page's layout policy (owner, 2026-11-24).
 
@@ -1239,64 +1334,16 @@ class ProcessTab:
             format_eta(max(0.0, time.monotonic() - started)),
         )
 
-    def _start_run_card(self) -> None:
-        """A NEW render starts: the previous job's frozen card is replaced by this pass's own numbers.
-
-        Owner, 2026-12-02: the finished card stays "until another render starts". The counters are zeroed here rather
-        than when the first status record lands, so the card reads this pass from its first tick and can never show the
-        previous job's `100 %` under a fresh `Preparing`. `fps` is zero for the honest reason the report line gives: a
-        rate measures FRAMES, and this pass has rendered none.
-        """
-        self._run_card_final = None
-        self._run_card_state = None
-        self.currentFrame = 0
-        self.max_value = 0
-        self.fps = 0
-        self.fps_value = 0.0
-        self.eta = 0
-        self._render_started_mono = time.monotonic()
-
-    def _freeze_run_card(self, status: str) -> None:
-        """The pass is over: keep its LAST numbers on the card, with the state word the job actually ended in.
-
-        The one place that decides what a finished render leaves on the plate (owner, 2026-12-02: `frame 0 / 493`,
-        `0 %`, `0:00:00 elapsed` right after a finished 493-frame run - the numbers were never lost, the card threw
-        them away). `Idle`/`Failed` is the honest word for "this job is not running"; `Rendering` would be the lie the
-        old `_render_started_mono`-cleared branch existed to prevent. The reset this replaces is now the EXCEPTION, and
-        `_reset_run_card` is its only writer (another render starts, the queue is cleared, a clip is loaded anew).
-        """
-        started = self._render_started_mono
-        total = max(0, int(getattr(self, "max_value", 0) or 0))
-        frame = max(0, int(getattr(self, "currentFrame", 0) or 0))
-        if total:
-            frame = min(frame, total)
-        percent = int(round(100.0 * frame / total)) if total else 0
-        elapsed = format_eta(max(0.0, time.monotonic() - started)) if started is not None else "0:00:00"
-        eta = getattr(self, "eta", 0)
-        fps = getattr(self, "fps", 0)
-        self._run_card_final = (
-            frame,
-            total,
-            percent,
-            str(eta) if eta else "",
-            str(fps) if fps else "",
-            str(status),
-            elapsed,
-        )
-        self.setStatus(str(status))
-        self._render_started_mono = None
-        self._update_run_card()
-
     def _reset_run_card(self) -> None:
         """Return the card to its idle plate - the EXCEPTION, for the three events that make a finished job history.
 
         The card is the transport's plate: it is on screen with no clip loaded too, so the repaint is unconditional (a
-        hidden-tree guard here would leave the last job's numbers on the one card the user can still press).
+        hidden-tree guard here would leave the last job's numbers on the one card the user can still press). The
+        snapshot half is the job's (`_clear_run_card`); the widget half is the settings page's.
         """
         if getattr(self, "_run_card_final", None) is None:
             return              # nothing frozen: the tick's own idle branch already owns the card
-        self._run_card_final = None
-        self._run_card_state = ("idle",)
+        self._clear_run_card()
         page = self._general_settings_page()
         if page is not None:
             page.reset_run_status()
@@ -2342,66 +2389,11 @@ class ProcessTab:
     ):
         """Run the queue. `confirm_overwrite=False` means the caller already asked the person.
 
-        The window asks BEFORE it touches the page (`startRender`), so the modal no longer arrives after the UI has
-        switched to "rendering"; this flag keeps the direct callers (and the tests) on the old single-call contract.
+        The body - and the ORDER of its calls, the question first, then the tab, then the card, the block, the hold
+        and the worker - moved to `preview/render_job.py::RenderJobController.start` (phase 5b-4). The page keeps the
+        name because `renderPreview`, the window and the tests call it here.
         """
-        # THE QUESTION FIRST, for every caller: nothing below this line may run before the person has said yes. It
-        # used to sit after the transport was switched to "running" and the pane's playback was stopped, so a "No" had
-        # to undo a state nobody had asked for (and the window's own path had already disabled the page).
-        if confirm_overwrite and not self.checkForOverwrite(renderQueue):
-            return
-
-        # OWNER (2026-12-02): a queue render opens on the Render Queue tab. It sits AFTER the question - a "No" leaves
-        # the window exactly as it was, tab included - and BEFORE any state change, so the list is the first thing the
-        # start shows. A preview render and a row added are not this path (`_open_render_queue_tab_on_start`).
-        self._open_render_queue_tab_on_start(renderQueue)
-
-        self.return_codes = [] # reset return codes
-        self.userKilled = False # reset userkilled
-        #: One sentence per FAILED job, built where the job dies (`describe_exit`), so the popup at the end of the pass
-        #: can say WHAT happened instead of "check the logs" (owner, 2026-11-27: a render killed by the system's memory
-        #: killer read as a plain "Rendering failed").
-        self._render_failures = []
-        #: The backend's own last word for the job in flight: its `RENDER FAILED` summary or the last error line it
-        #: printed. Reset per job.
-        self._backend_last_error = ""
-        #: The strongest of those lines (the one that names a CAUSE), preferred for the failure sentence.
-        self._backend_reason = ""
-        # The previous job's picture must not keep playing into this one's pane: a finished preview left a file
-        # decoder running, and its frames would land on top of the live render (and onto the transport's state).
-        self._stop_preview_playback()
-        self._stop_live_tail()
-        # A playback the queue tab set aside belongs to the job that finished, not to this one: the job's own end
-        # (`job.on_job_finished`) decides what the pane shows next.
-        self._ensure_queue().forget_released_playback()
-        # A render is an owner of the pane from its first thumbnail, so the transport must say so now rather than
-        # keep a state left over from the previous job (an enabled button that holds nothing is the trap this closes).
-        self._sync_preview_transport()
-        # gui changes
-        # A new render REPLACES the finished job's card (owner, 2026-12-02: the numbers stay "until another render
-        # starts"), and it starts this pass's clock at zero frames - see `_start_run_card`.
-        self._start_run_card()
-        self.setStatus("Preparing")
-        self._set_render_controls("running")
-
-        self.startDiscordRPC()
-        self.settings.readSettings()
-
-        # The pane's block must exist before the first backend does: the renderer only attaches and publishes into
-        # what the GUI sized, so allocating after `Popen` would lose the first frames (and `wanted` would be a byte in
-        # a block nobody owns). This runs on the GUI thread, where the pane's size and the reader's signal belong.
-        # A preview render leaves `wanted` at 0 - its tail owns the pane - but the flags go on every job.
-        self._prepare_display_state()
-
-        # A START is a still (owner, 2026-12-02 and 2026-12-03: no autoplay). The hold is GUI state and is applied
-        # HERE, before the worker exists, so no streaming frame can paint into the gap; the worker's start-hold (below)
-        # only fills in the frame-0 loan, which needs the process it has just started.
-        self._preview_paused = True
-        self._preview_playhead = 0.0
-
-        self.startGUIUpdate()
-        writeThread = Thread(target=lambda: self.renderToPipeThread(renderQueue))
-        writeThread.start()
+        self._ensure_job().start(renderQueue, confirm_overwrite=confirm_overwrite)
 
     def startDiscordRPC(self):
         if self.settings.settings["discord_rich_presence"] == "True":
@@ -2932,9 +2924,10 @@ class ProcessTab:
 
         Plan P3d: this is also the ONE place the page MINTS for the shadow - the engine cannot see a hand-over's
         generation otherwise, and its frames would arrive one epoch ahead and be refused as strangers'. The mint is
-        announced, never compared, so it writes no line.
+        announced, never compared, so it writes no line. The token itself is the job's (`generation`, phase 5b-4): the
+        controller owns the field, this method adds the shadow's announcement on top of it.
         """
-        serial = job.next_result_generation(self)
+        serial = self._ensure_job().generation()
         if self._on_gui_thread():
             # The shadow lives on the GUI thread (plan P3b: it was created there for exactly this reason). The job
             # start mints from the render's WORKER thread - that number is announced by the hold that follows it on
@@ -2958,193 +2951,13 @@ class ProcessTab:
         self,
         renderQueue: RenderQueue,
     ):
-        self.createPausedSharedMemory()
+        """The render pass's thread body. Logic: `preview/render_job.py::RenderJobController.worker`.
 
-        # One row at a time, from the LIVE list: a row added while this pass runs is rendered by the same pass, in
-        # order (owner, 2026-11-26: "добавить возможность пополнять очередь во время работы"). The old loop iterated
-        # `pending_jobs()` - a snapshot taken once - so a mid-run row was never seen by that pass. `take_next_pending`
-        # also marks the row `rendering` (status + start time) in the same critical section as the scan. The pass
-        # still ends when nothing is pending; a row added after it ended needs a start, as before.
-        while (renderOptions := renderQueue.take_next_pending()) is not None:
-
-            self.isPreview = renderOptions.isPreview
-            self.currentRenderOptions = renderOptions
-            # A job's crop belongs to THAT job: the next render's box arrives in its own log, and until it
-            # does the compare must not reuse the previous job's rectangle.
-            self._source_crop = None
-            self._source_crop_path = None
-            self._source_crop_unknown_logged = False
-            # The previous job's playhead and duration say nothing about this clip, and the compare's clock must
-            # start from this job's first picture rather than from a stale second.
-            self._preview_playhead = 0.0
-            self._preview_duration = 0.0
-            # A new job is a new input file: the previous file's source pictures are not answers for this one.
-            self._next_result_generation()
-            # A new job means a new input file: the next tick warms its own compare decoder.
-            self._source_warm_tried = False
-            self._display_bridge.clear_pending()
-            # `take_next_pending` already marked the row rendering (status and start time are written in the same
-            # critical section as the scan); the list only has to repaint the new state.
-            self.refreshQueueRows()
-
-            # The display block is allocated once for the render pass at the pane's box (see `run`), and its size is
-            # in every job's command; here only the progress denominator belongs to the job.
-            self.max_value = renderOptions.videoFrameCount * renderOptions.interpolateTimes
-            command = self.build_command(renderOptions)
-            log(str(command))
-
-            kwargs = {
-                "stdout": subprocess.PIPE,
-                "stderr": subprocess.STDOUT,
-                "universal_newlines": True,
-                "text": True,                 # return str instead of bytes
-                "encoding": "utf-8",          # decode using utf-8
-                "errors": "replace",
-            }
-
-            if PLATFORM == "win32":
-                kwargs["startupinfo"] = subprocess.STARTUPINFO()
-                kwargs["startupinfo"].dwFlags |= subprocess.STARTF_USESHOWWINDOW
-
-
-            self.renderProcess = subprocess.Popen(
-                command,
-                **kwargs,
-            )
-            owner = _owner_of(self)
-            # A job STARTS HELD once its process exists: the pane is a still picture at 0 s and nothing plays by
-            # itself (owner, 2026-12-02: "не включать автоматическое воспроизведение. Просто сик на 0 секунде"). An
-            # EXPORT's pane used to turn the transport to "playing" here, so it followed the display feed at the
-            # render's own pace; a PREVIEW's tail now stands on the file's first frame instead of running at the media
-            # rate. The tail half is read by the GUI tick that builds it (`_ensure_live_tail`); a display-fed export
-            # also gets its frame 0 through the one-frame loan (see `_hold_pane_at_the_start`).
-            # The hold itself is already applied in `run()` (GUI). What is left needs the live process - the frame-0
-            # loan - and must still be applied on the GUI thread: the worker never writes the pane's transport state
-            # (two writers lost a pause between them, 2026-12-03 review).
-            self._request_start_hold(display_fed=owner.kind is PreviewBackendKind.DISPLAY_FEED)
-            if (self._preview_enabled() and self._followable(renderOptions)
-                    and (bool(getattr(renderOptions, "isPreview", False)) or not owner.may_seek_any)):
-                # A PREVIEW follows its own file: the tail decodes what the renderer has written so far, which is the
-                # pane's only painter there. An EXPORT whose pane the display block feeds does NOT start one (measured
-                # 2026-11-24: two painters, one surface); one whose block could not be allocated keeps the tail as its
-                # fallback, which is what stopped the pane going black on a plain render.
-                self._start_live_tail(renderOptions.outputPath)
-            else:
-                # One picture, one painter: this job's pane is fed by the display block (or by nothing), and a tail
-                # left over from the previous job in the same pass would paint on top of it. The previous job's press
-                # cannot outlive the hand-over either (plan P4).
-                self._reset_press_for_job()
-                self._stop_live_tail()
-            textOutput = []
-            self._log_filter = RenderLogFilter()
-            self.renderLogLines = []
-            #: A new job's first tick may write its status row at once; the previous job's second is not this one's.
-            self._live_status.reset()
-            self._log_status_entry = None
-            render_failure = ""
-            self._backend_last_error = ""
-            self._backend_reason = ""
-            # The backend's raw stream, kept in its own file: the tab filter decides what a person reads, this keeps
-            # what the backend actually printed (owner, 2026-11-25: "логично тогда иметь условно файл logs-terminal.txt").
-            terminal_log = None
-            try:
-                from .terminal_log import TerminalLog
-
-                terminal_log = TerminalLog()
-            except Exception as exc:
-                log(f"terminal log: not available ({exc}); the backend stream stays on its tab only")
-            # Read to EOF, not "until poll() says the process is gone": the old loop checked poll()
-            # BEFORE handling the line it had just read, so the last lines of a dying render - the
-            # `RENDER FAILED: ...` summary included - were dropped on the floor and the job ended
-            # with no reason anywhere (2026-11-22). `readline` returns "" at EOF in text mode, which
-            # is the sentinel that actually terminates this iterator.
-            for line in iter(self.renderProcess.stdout.readline, ""):
-                try:
-                    if terminal_log is not None:
-                        terminal_log.write(line)
-                    line = str(line.strip())
-                    if line.startswith("Using Device:"):
-                        # The engine-build history is keyed per GPU, and this is the one line that names it.
-                        self._gpu_name = line.split(":", 1)[1].strip()
-                    if "BORDERS" in line:
-                        # The crop the backend actually handed its reader, kept with this job so the LMB
-                        # compare decodes the same rectangle. Parsed here, before the log filter, because the
-                        # filter's job is what a person reads - this record is the job's own state.
-                        box = parse_borders_line(line)
-                        if box is not None:
-                            self._source_crop = box
-                            # Tagged with the file it describes: the box is only valid for THIS job's output, and
-                            # the queue tab can put another job's picture on the pane (see `_source_crop_for_pane`).
-                            self._source_crop_path = str(getattr(renderOptions, "outputPath", "") or "") or None
-                    if "RENDER FAILED" in line:
-                        # The backend's thread wrapper wrote its one summary line: this job is over,
-                        # whatever else arrives belongs to a traceback the pane should show.
-                        render_failure = line[len("BACKEND: "):] if line.startswith("BACKEND: ") else line
-                        self._backend_last_error = render_failure
-                        self.setStatus("Failed")
-                    elif self._is_backend_error(line):
-                        # Not the summary, but a symptom: ffmpeg's own error, a traceback's last line, a broken pipe.
-                        # Kept so an exit code that carries no text (`-15`) can still be explained in words - with the
-                        # STRONGER line (`_is_backend_reason`) preferred when the job printed one.
-                        detail = line[len("BACKEND: "):] if line.startswith("BACKEND: ") else line
-                        if self._is_backend_reason(line) or not self._backend_reason:
-                            self._backend_reason = detail
-                        self._backend_last_error = detail
-                    if "it/s" in line:
-                        textOutput = textOutput[:-1]
-                    # FPS, ETA, the frame count and the status words are NOT parsed out of this stream any
-                    # more: the backend writes them to its status block (`video/channel.py: STATUS`) and
-                    # `_sync_render_status` reads them on the 100 ms tick. The render log below still gets
-                    # every event, and the status lines are still printed for the log file a person reads.
-                    #
-                    # The pane gets the EVENTS, not the telemetry: per-frame timings, the live progress line it already
-                    # shows as FPS/ETA, and the setup chatter repeats are dropped here (src/ui/render_log.py explains
-                    # each class and the numbers behind them).
-                    for entry in self._log_filter.feed(self._annotate_build_line(line)):
-                        textOutput.append(entry.text)
-                        self.renderLogLines.append(entry)
-                    self.renderTextOutputList = textOutput.copy()
-                except Exception as e:
-                    pass
-                if "Time to complete render" in line:
-                    break
-            if terminal_log is not None:
-                terminal_log.close()
-            self.return_codes.append(self.renderProcess.wait())
-            code = self.return_codes[-1]
-            ok = code in (0, 3221225477) and not render_failure
-            if not ok and not render_failure:
-                # The MEANING of the code, not the number: `-15` is "killed by SIGTERM (stopped from outside - on this
-                # machine that is usually the memory killer)", and the backend's own last error line follows it.
-                render_failure = describe_exit(code, self._backend_reason or self._backend_last_error)
-                self.setStatus("Failed")
-            if not ok:
-                # Whatever the exit code, the row's hover line and the popup both read this: the
-                # mark_finished(ok=False) path IS the error surface (src/ui/render_jobs.py state_text
-                # appends state.error to the row's line).
-                log(f"render failed: {render_failure}")
-                failures = getattr(self, "_render_failures", None)
-                if failures is not None:
-                    failures.append(render_failure)
-            summary = self._log_filter.hidden_summary()
-            if summary is not None:
-                textOutput.append(summary.text)
-                self.renderLogLines.append(summary)
-                self.renderTextOutputList = textOutput.copy()
-            for line in textOutput:
-                if len(line) > 2:
-                    log(line)
-
-            renderQueue.mark_finished(renderOptions, ok=ok, error="" if ok else render_failure)
-            self.refreshQueueRows()
-
-        self.closePausedSharedMemory()
-
-        # NO automatic `renderQueue.clear()`: a finished job stays in the list with its final state (owner, 2026-11-22),
-        # and a job that never ran because the render stopped must stay too. Clearing is a USER action - the context
-        # menu's "Clear queue" or removing the selection. Two automatic clears used to wipe the queue at the end of every
-        # pass, which is exactly the "items disappear without me deleting them" report.
-        self.onRenderCompletion()
+        The body - the queue loop, the `Popen`, the stream read to EOF, the failure sentences and the hand-over - moved
+        to the job controller (phase 5b-4), with every call in the page's order. The name stays: the worker target
+        reaches the controller, and this delegator is what a hand-wired tab's own call lands on.
+        """
+        self._ensure_job().worker(renderQueue)
 
     def _restoreQueueAfterPreview(self) -> None:
         """Put back what `renderPreview` set aside, and drop the preview job itself from the list."""
@@ -3159,71 +2972,13 @@ class ProcessTab:
             queue.add(job)
 
     def guiChangesOnRenderCompletion(self):
-        # THE LAST EXPORT FOLDER (owner, 2026-12-02): the Encoder page's folder row is gone, and the next export
-        # defaults to where the last one went. A preview writes into `temp/` and must not move the user's folder,
-        # so only a real export records it; an empty path changes nothing.
-        settings = getattr(self, "settings", None)
-        if settings is not None and not bool(getattr(self.currentRenderOptions, "isPreview", False)):
-            output_path_io.record_export(
-                settings, str(getattr(self.currentRenderOptions, "outputPath", "") or "")
-            )
-        # THE QUEUE TAB SHOWS THE PRODUCED OUTPUT after its job (owner, 2026-12-03: the LMB flash was refused there
-        # as `why=generation pane_gen=1 snap_gen=3` - the queue pane kept the pre-render picture, so its result
-        # generation never moved while the ask's snapshot came from the hand-over's new generation). Resolving the
-        # item through `_show_queue_item` opens the OUTPUT once it exists, which stamps the current generation.
-        self._show_finished_job_on_queue_pane()
-        if all(return_code == 0 or return_code == 3221225477 for return_code in self.return_codes) or self.userKilled: # 3221225477 comes up when using ncnn on windows for some reason, but no error in output itself.
-            log("All render processes completed successfully")
-        else:
-            log("Some render processes failed: Error code: " + str(self.return_codes))
-            # WHAT, not "check the logs": the sentence names the exit code's meaning (a signal death says which signal
-            # and the usual cause) and carries the backend's own last error line. Measured on the owner's own failure
-            # (2026-11-27): `-15` was the system's memory killer, and nothing on screen said so.
-            RegularQTPopup("Rendering failed: " + describe_failure(
-                self.return_codes, getattr(self, "_render_failures", ()),
-                getattr(self, "_backend_reason", "") or getattr(self, "_backend_last_error", "")))
-        # The row goes back to its idle state: start usable, the cancel pair visible but disabled.
-        self._set_render_controls("idle")
-        self.page_handles.general.outputFileText.setEnabled(True)
-        self.page_handles.general.inputFileText.setEnabled(True)
-        # The job is over: no backend publishes any more, so the block and the seek request are released here (the
-        # GUI thread) rather than left for a tick that may never come - and whoever followed the job's file stops
-        # with it (see `_end_job_painters`). The pane's own clear below follows.
-        # Read the LAST record the backend wrote before the block is released (`_end_job_painters` drops it): the card
-        # is frozen from these counters a few lines below, and the tick that normally reads them stops with the job, so
-        # without this the frozen frame could be the last one a tick happened to catch (`492 / 493` on a final record
-        # that said 493). It is a no-op when the tick already read that generation.
-        self._sync_render_status()
-        self._display_bridge.clear_pending()
-        self._end_job_painters()
-        # The pane KEEPS the last picture at the end of a job. It used to be cleared here unconditionally, which left
-        # an empty pane after every plain render - "the preview is cleared when processing ends, even when it is the
-        # only video in the queue" (owner, 2026-11-24). A preview job is repainted a moment later by the finished-file
-        # playback, and a plain render has no second painter, so the display feed's last frame IS the result the user
-        # wants to look at. The frame is replaced by the next job's first frame; nothing stale is left behind.
-        log("preview: keeping the last painted frame at the end of the job")
-        self.parent.enableProcessPage()
-        finished_ok = all(code == 0 or code == 3221225477 for code in self.return_codes) or self.userKilled
-        # THE FINISHED JOB KEEPS ITS NUMBERS ON THE CARD (owner, 2026-12-02). The 100 ms tick ends WITH the job
-        # (`UpdateGUIThread.finished` is this method), so this is the last chance to state them - and the old body
-        # stated the opposite: it cleared the render clock and let `_update_run_card` reset the card to `0 / 493`,
-        # `0 %`, `0:00:00 elapsed`, throwing away the numbers of a run that had just finished. The state word is the
-        # job's own outcome (`Idle`/`Failed`), never a stale `Rendering`; `_reset_run_card` is the exception now and
-        # fires only when another render starts, the queue is cleared or a clip is loaded anew.
-        self._freeze_run_card("Idle" if finished_ok else "Failed")
-        # The failure line has to be ON SCREEN, not only in the list: the pane is fed by the update
-        # thread's 100 ms tick and the last lines of a dying render can arrive after its last tick
-        # (2026-11-22: the process page showed `Status: Rendering` with no error). This runs on the
-        # GUI thread, so pushing the accumulated log here is legal and cannot be skipped.
-        try:
-            self.syncRenderConsole()
-        except Exception:
-            pass
+        """The pass is over: the last numbers, the hand-over and the popups. Logic: `preview/render_job.py`.
 
-        # What the finished job leaves on the pane (queue restored, playback or output file). The logic - and the
-        # success rule it re-derives - lives in `preview.use_cases.job`.
-        job.on_job_finished(self)
-        self._shadow_observe(JobFinished(readable=self._shadow_job_readable()), self._shadow_view())
+        Wired to `UpdateGUIThread.finished` (see `startGUIUpdate`), so this lands on the GUI thread right after the
+        worker stopped - the last tick a job gets. The whole body moved to the job controller (phase 5b-4): the frozen
+        card, the hand-over to the finished file and the failure popup are the job's own sequence.
+        """
+        self._ensure_job().finish()
 
     def _shadow_job_readable(self) -> bool:
         """The finish's own fact, read the way the job use case reads it - no second file check drives the page."""
@@ -3238,87 +2993,27 @@ class ProcessTab:
     def _end_job_painters(self) -> None:
         """Stop whoever followed the finished job's file, then release the block the renderer published into.
 
-        A tail outliving its job keeps decoding a file nobody writes any more, and its frames land on the pane after
-        the picture was finished - measured live (2026-11-24): the export's last display frame stood at 18.9 s while
-        the tail, still running, painted its own lagging cluster at 8.97 s over it. The tail goes FIRST: the block is
-        what a still-live tail's frames would have been painted over, and `_on_preview_frame` refuses frames once no
-        owner is current, so a frame already queued by the stopped tail is not painted either.
-
-        The job's press is closed here too (plan P4): nothing that has not answered by the end of its job can answer
-        after it, and the marker must fall back to the picture rather than the request.
+        Logic: `preview/render_job.py::RenderJobController.end_painters` (phase 5b-4). The order is the point of the
+        moved body and is kept there: the tail goes first, the display block next, the one-frame loan last.
         """
-        self._reset_press_for_job()
-        self._stop_live_tail()
-        self._close_display_state()
-        # A job's one-frame loan cannot outlive its block: whoever owns the pane next asks its own question.
-        self._display_bridge.reset_loan()
+        self._ensure_job().end_painters()
 
     def _request_start_hold(self, *, display_fed: bool) -> None:
         """Apply the job's start hold ON THE GUI THREAD (called from the render's worker).
 
-        `ProcessTab` is not a `QObject`, and a bare `QTimer.singleShot(0, callable)` fired from the render's plain
-        `threading.Thread` lands in a thread with no Qt event loop and never runs (the 2026-11-23 tail bug). The pane
-        widget is the context object, exactly like `sync_preview_transport`: the retry lands on its own thread.
+        Logic: `preview/render_job.py::RenderJobController.request_start_hold` (phase 5b-4): the pane widget is the
+        `QTimer.singleShot` context, so the retry lands on the widget's own thread - never written from the worker.
         """
-        pane = getattr(getattr(getattr(self, "page_handles", None), "proc", None), "previewLabel", None)
-        if pane is None:
-            self._hold_pane_at_the_start(display_fed=display_fed)     # a harness double: there is no second thread
-            return
-        from PySide6.QtCore import QTimer
-
-        QTimer.singleShot(0, pane, lambda: self._hold_pane_at_the_start(display_fed=display_fed))
+        self._ensure_job().request_start_hold(display_fed=display_fed)
 
     def _hold_pane_at_the_start(self, *, display_fed: bool = False) -> None:
         """A render START leaves the pane a STILL picture at 0 s: no autoplay (owner, 2026-12-02).
 
-        The owner's report: "нужно ещё исправить логику включения превью после старта инференса - не включать
-        автоматическое воспроизведение. Просто сик на 0 секунде." So the transport is PAUSED and the playhead is 0 for
-        BOTH job kinds - an export's feed no longer follows the renderer frame by frame and a preview's tail no longer
-        runs at the media rate. What starts playback is exactly one thing: a press on the transport's Play
-        (`transport.on_preview_pause_toggled` -> `decoder.play()` / `tail.set_paused(False)`). The strip still scrubs
-        (a press is a one-frame loan, or a tail seek), and the tab-switch rule is untouched
-        (`_pause_pane_transport` on every inner-tab change).
-
-        `display_fed` is the EXPORT whose pane the display block feeds. A held pane paints only the one frame it ASKED
-        for, so that pane needs frame 0 through the one-frame loan - `_on_display_frame` paints it and holds again, and
-        the strip's presses use the same route. A PREVIEW is not asked: its tail owns the pane, and a tail created with
-        `paused=True` still reads until the FIRST frame exists and then holds it, which is the still at 0 s.
-
-        State only for the tail half, and deliberately so: this runs in the render's worker thread, where a widget
-        write would be a cross-thread write. The tail is built later, on the GUI tick (`_ensure_live_tail`), and reads
-        the flag when it is created.
+        Logic: `preview/render_job.py::RenderJobController.hold_at_start` (phase 5b-4), body and comments unchanged:
+        the transport paused, the playhead at 0, this job's one-frame loan recorded before it is asked, a fresh shadow
+        engine, and - for a display-fed export - the ask for frame 0.
         """
-        self._preview_paused = True
-        self._preview_playhead = 0.0
-        # The loan below is THIS job's question: a previous job's fraction must not be what a retry re-asks.
-        # The intent is recorded BEFORE the ask (the first write can fail right after `Popen`); the body and its
-        # comments moved to `preview/display_bridge.py::start_loan`.
-        self._display_bridge.start_loan(0.0 if display_fed else None)
-        log("preview: the pane holds frame 0 after the start (paused); press Play to follow the render")
-        # Plan P3b: a job is a new epoch for the shadow too. A FRESH engine, so the previous job's serial and loan
-        # cannot colour this job's lines. The page keeps deciding; the engine only watches and speaks.
-        self._shadow = ShadowEngine()
-        display = getattr(self, "_display", None)
-        process = getattr(self, "renderProcess", None)
-        self._shadow_observe(
-            JobStarted(preview=bool(getattr(self, "isPreview", False)),
-                       display_attached=display is not None and bool(getattr(display, "attached", False)),
-                       rendering=process is not None and process.poll() is None,
-                       # The job may start on the Render Queue tab, but the TAB owning the field is not the same fact as
-                       # an ITEM painting it: with an empty field and a live render the owner table names the FEED (live
-                       # 2026-12-03: `_queue_pane_owns` alone made the fresh engine QUEUE while the page accepted a feed
-                       # frame, `source=queue->feed`). Ask the one decision which painter is named.
-                       queue_owns=(_owner_of(self).kind is PreviewBackendKind.QUEUE_FILE)),
-            self._shadow_view(source=None),   # a start has not named a sink source yet: nothing to compare
-        )
-        # Plan P3d: a FRESH engine numbers its own start at 1, while the page's generation is the job's (it was minted
-        # before this hold). The mint is what puts the engine's epoch on the page's number, before any frame of it.
-        self._shadow_observe(SerialMinted(serial=int(getattr(self, "_result_generation", 0))), MismatchView())
-        self._sync_preview_transport()
-        if display_fed:
-            # Nothing is asked when the block is absent, the process is gone or the clip length is unknown - the
-            # request says so and leaves the seek slot alone.
-            self._request_display_seek(0.0, hold=True)
+        self._ensure_job().hold_at_start(display_fed=display_fed)
 
     def _start_live_tail(self, path: str) -> None:
         """Ask for the live tail; the body and its state moved to `TailBridge.start` (phase 5b-3)."""
