@@ -1,0 +1,304 @@
+"""`QueuePaneController` owns the queue pane's five inputs and its own frame gate (plan P5b-1).
+
+The page's behaviour tests (`test_queue_pane.py`, `test_queue_pane_compare.py`) are the contract for WHAT the
+Render Queue tab does; these three pin the extraction itself:
+
+(a) the controller is the ONLY writer of the five fields `inputs()` reports - a page double records every direct
+    assignment to those names and must stay untouched after the controller changed its own state;
+(b) `enter()`/`leave()` ask the host to pause exactly once each, and the pane's source goes from the queue item to
+    the render file on the hand-back;
+(c) `on_frame` refuses a picture after the queue tab was left (a decoder's queued delivery is not a painter).
+
+The host here is a plain double with the declared surface (plus the thin internal hooks the moved methods call); no
+window, no app construction and no real decoder - only the patch that lets `new_decoder` build a fake one.
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+_ROOT = str(Path(__file__).resolve().parents[2])
+_ORIGINAL_SYS_PATH = list(sys.path)
+if _ROOT in sys.path:
+    sys.path.remove(_ROOT)
+sys.path.insert(0, _ROOT)
+sys.modules.pop("src.constants", None)
+
+# The app's optional runtime imports: stub them ONLY when the interpreter does not have them.
+try:  # pragma: no cover - the branch taken depends on the interpreter
+    import cpuinfo  # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    _cpuinfo = types.ModuleType("cpuinfo")
+    _cpuinfo.get_cpu_info = lambda *args, **kwargs: {}
+    sys.modules["cpuinfo"] = _cpuinfo
+try:  # pragma: no cover
+    import pypresence  # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    _presence = types.ModuleType("pypresence")
+    _presence.Presence = object
+    sys.modules["pypresence"] = _presence
+
+pytest.importorskip("PySide6")
+
+from src.ui.video import decode as video_decode  # noqa: E402
+from src.ui.preview.queue_pane import QueuePaneController  # noqa: E402
+from src.ui.preview.sink import FILE, QUEUE as QUEUE_SOURCE  # noqa: E402
+
+sys.path[:] = _ORIGINAL_SYS_PATH
+
+
+#: The five fields the controller's `inputs()` reports; a host double must never be written through them.
+_INPUT_FIELDS = ("_queue_pane_owns", "_queue_pane_path", "_queue_pane_input",
+                 "_queue_pane_output", "_queue_pane_decoder")
+
+
+class _Signal:
+    def __init__(self) -> None:
+        self.slots: list = []
+
+    def connect(self, slot) -> None:
+        self.slots.append(slot)
+
+    def emit(self, *args) -> None:
+        for slot in list(self.slots):
+            slot(*args)
+
+
+class _Decoder:
+    """A decoder that answers one held frame at its seek - the route a queue item is shown through."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        self.frame_ready = _Signal()
+        self.opened = _Signal()
+        self.error = _Signal()
+        self.path: str | None = None
+        self.seeks: list[float] = []
+        self.closed = False
+
+    def open(self, path: str) -> bool:
+        self.path = str(path)
+        return True
+
+    def pause(self) -> None:
+        pass
+
+    def seek(self, seconds: float) -> None:
+        self.seeks.append(float(seconds))
+        self.frame_ready.emit(SimpleNamespace(buffer=bytes(12), width=2, height=2, stride=6,
+                                              format="rgb24", pts=float(seconds), index=0))
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _Host:
+    """The controller's host: declares the six public methods and records what the controller asks for.
+
+    `__setattr__` records any write to the five input names on the host - exactly the second writer test (a) forbids.
+    """
+
+    def __init__(self, *, jobs=None, released: str | None = None) -> None:
+        object.__setattr__(self, "jobs", list(jobs or []))
+        object.__setattr__(self, "pauses", [])
+        object.__setattr__(self, "pictures", [])
+        object.__setattr__(self, "playbacks", [])
+        object.__setattr__(self, "writes", [])
+        object.__setattr__(self, "released", released)
+        object.__setattr__(self, "live_tail", None)
+        object.__setattr__(self, "preview_decoder", None)
+        object.__setattr__(self, "controller", None)
+
+    def __setattr__(self, name, value) -> None:
+        if name in _INPUT_FIELDS:
+            self.writes.append(name)
+        object.__setattr__(self, name, value)
+
+    # -- the six declared public host methods -------------------------------------------------------
+
+    def pause(self) -> None:
+        self.pauses.append(True)
+
+    def show_picture(self, source, moment, image, **_kwargs) -> None:
+        self.pictures.append((source, moment))
+
+    def open_playback(self, path, position) -> None:
+        self.playbacks.append((path, position))
+        # The page's finished-file playback publishes its first held frame when it is re-opened.
+        self.show_picture(FILE, position, object())
+
+    def close_playback(self) -> None:
+        pass
+
+    def pane_box(self) -> tuple[int, int]:
+        return (960, 540)
+
+    def source_name(self) -> str:
+        return ""
+
+    # -- the thin internal hooks the moved methods call ---------------------------------------------
+
+    def facts(self):
+        return SimpleNamespace(
+            has_queue=True, has_sink=False, sink_source=None,
+            live_tail=self.live_tail, preview_decoder=self.preview_decoder,
+            preview_playhead=0.0, playback_path=None, playback_tail=False,
+            source_decoder=None, source_decoder_path=None, rendering=False,
+            form_input="", form_output="", display_attached=False,
+        )
+
+    def queue_jobs(self):
+        return self.jobs
+
+    def selection(self):
+        return self.controller.selection()
+
+    def show_item(self, path) -> None:
+        self.controller.show_item(path)
+
+    def new_decoder(self):
+        return self.controller.new_decoder()
+
+    def repaint_owner(self) -> None:
+        self.controller.repaint_render_owner()
+
+    def follow_source(self) -> None:
+        pass
+
+    def reset_press(self) -> None:
+        pass
+
+    def wire_strip(self) -> None:
+        pass
+
+    def sync_transport(self) -> None:
+        pass
+
+    def observe_owner(self, event, view=None) -> None:
+        pass
+
+    def observe_source_opened(self) -> None:
+        pass
+
+    def begin_frame(self) -> None:
+        pass
+
+    def observe_frame(self, source) -> None:
+        pass
+
+    def observe_painted(self, pts, index) -> None:
+        pass
+
+    def clear_pane(self) -> None:
+        pass
+
+    def update_wanted(self) -> None:
+        pass
+
+    def mint_generation(self) -> int:
+        return 0
+
+    def forget_source_crop(self) -> None:
+        pass
+
+    def stop_source_decoder(self) -> None:
+        pass
+
+    def open_source_decoder(self) -> bool:
+        return False
+
+    def compare_mode_active(self) -> bool:
+        return False
+
+    def stop_playback_tail(self) -> None:
+        pass
+
+    def render_head(self, tail) -> float:
+        return 0.0
+
+    def clip_duration(self) -> float:
+        return 0.0
+
+    def produced_fraction(self) -> float:
+        return 0.0
+
+    def request_seek(self, fraction) -> bool:
+        return False
+
+    def hold_render(self) -> None:
+        pass
+
+    def item_is_the_job(self) -> bool:
+        return False
+
+    def shown_time(self):
+        return None
+
+    def sink_accepts(self, source) -> bool:
+        return True
+
+    def push_state(self) -> None:
+        pass
+
+
+@pytest.fixture()
+def decoder(monkeypatch):
+    monkeypatch.setattr(video_decode, "VideoDecoder", _Decoder)
+    return _Decoder
+
+
+def _job(path: str):
+    return SimpleNamespace(inputFile=path, outputPath="", state=SimpleNamespace(status="pending"))
+
+
+def test_the_controller_is_the_only_writer_of_its_inputs_fields(decoder):
+    """(a) After the controller changes every input field, the host double records no direct assignment."""
+    host = _Host(jobs=[_job("/in/a.mkv")])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_path = "/in/a.mkv"
+
+    controller.enter()                      # writes owns, path, input, output and the decoder
+
+    assert host.writes == [], f"the host was written through the input names: {host.writes}"
+    owns, path, shown_input, output, queue_decoder = controller.inputs()
+    assert (owns, path, shown_input, output) == (True, "/in/a.mkv", "/in/a.mkv", None)
+    assert queue_decoder is not None, "show_item opened the controller's one decoder"
+
+
+def test_enter_and_leave_pause_once_and_move_the_pane_source(decoder):
+    """(b) One pause per ownership change; the pane shows the item, then the render's file on the hand-back."""
+    host = _Host(jobs=[_job("/in/a.mkv")], released="/out/render.mkv")
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_path = "/in/a.mkv"
+    controller._queue_pane_released_playback = host.released
+
+    controller.enter()
+    assert host.pauses == [True], "enter() asks the host to pause exactly once"
+
+    controller.leave()
+    assert host.pauses == [True, True], "leave() asks for exactly one more pause"
+
+    assert host.pictures == [(QUEUE_SOURCE, pytest.approx(0.0)), (FILE, pytest.approx(0.0))], (
+        f"the pane's source must go item -> render file, got {host.pictures}")
+    assert host.playbacks == [("/out/render.mkv", pytest.approx(0.0))], (
+        "the hand-back re-opens the render file the queue tab set aside")
+
+
+def test_a_frame_after_the_handover_is_refused():
+    """(c) A decoder's queued delivery after the queue tab was left cannot paint the pane."""
+    host = _Host()
+    controller = QueuePaneController(host)
+    host.controller = controller
+    assert controller.owns() is False
+
+    frame = SimpleNamespace(buffer=bytes(12), width=2, height=2, stride=6, pts=1.5, index=0)
+    controller.on_frame(frame)
+
+    assert host.pictures == [], "a pane the controller does not own refused the late picture"
