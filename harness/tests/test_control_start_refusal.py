@@ -238,12 +238,19 @@ def test_a_persons_press_still_asks_the_modal(tmp_path, answer: bool):
 
 
 def test_the_click_path_still_reaches_the_question():
-    """`run()` is the button's slot: it must keep calling `checkForOverwrite`, which calls `askForOverwrite`.
+    """`run()` is the button's slot: it must keep reaching `checkForOverwrite`, which calls `askForOverwrite`.
 
-    A verb that deleted that call, or a start path that routed around it, would be a second start path.
+    A verb that deleted that call, or a start path that routed around it, would be a second start path. The body moved
+    to `preview/render_job.py::RenderJobController.start` (phase 5b-4), so the slot's LINK is asserted on the page and
+    the question itself where it now lives.
     """
+    from src.ui.preview.render_job import RenderJobController
+
     run_source = inspect.getsource(ProcessTab.run)
-    assert "self.checkForOverwrite(" in run_source, "the button's slot no longer checks for an overwrite"
+    assert "_ensure_job().start(" in run_source, "the button's slot no longer reaches the render start"
+
+    start_source = inspect.getsource(RenderJobController.start)
+    assert "host.checkForOverwrite(" in start_source, "the start path no longer checks for an overwrite"
 
     check_source = inspect.getsource(ProcessTab.checkForOverwrite)
     assert "self.askForOverwrite(" in check_source, "the queue check no longer asks per row"

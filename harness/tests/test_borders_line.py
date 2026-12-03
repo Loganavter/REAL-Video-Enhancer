@@ -142,6 +142,17 @@ def _usecase_method(module: str, name: str):
     raise AssertionError(f"{module}.{name} is not defined in {path}")
 
 
+def _preview_method(module: str, owner: str, name: str):
+    """The FunctionDef `owner.name` from `src/ui/preview/<module>.py` (bodies that left the tab in phase 5b)."""
+    path = ROOT / "src" / "ui" / "preview" / f"{module}.py"
+    for node in _statements(path).body:
+        if isinstance(node, ast.ClassDef) and node.name == owner:
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef) and item.name == name:
+                    return item
+    raise AssertionError(f"{owner}.{name} is not defined in {path}")
+
+
 def _statements(path: Path):
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
@@ -162,6 +173,12 @@ def _calls(node, name: str) -> list[ast.Call]:
         if isinstance(child, ast.Call) and isinstance(child.func, ast.Name) and child.func.id == name:
             found.append(child)
     return found
+
+
+def _calls_by_attr(node, name: str) -> list[ast.Call]:
+    """Calls written as `owner.name(...)`: the surface a moved body reaches its host through."""
+    return [child for child in ast.walk(node)
+            if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute) and child.func.attr == name]
 
 
 def test_report_borders_writes_the_record_and_nothing_else(capsys):
@@ -208,18 +225,16 @@ def test_the_backend_prints_the_record_on_every_render():
 
 
 def test_the_glue_keeps_the_box_with_the_job_and_crops_the_source():
-    tree = _statements(GLUE)
-    methods = {}
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef):
-            for item in node.body:
-                if isinstance(item, ast.FunctionDef):
-                    methods[item.name] = item
-    loop = methods["renderToPipeThread"]
-    assert _calls(loop, "parse_borders_line"), "the render-log loop no longer parses the BORDERS record"
-    assert any(isinstance(node, ast.Assign)
-               and any(isinstance(target, ast.Attribute) and target.attr == "_source_crop"
-                       for target in node.targets)
+    # The render-log loop moved into the job controller (phase 5b-4: `preview/render_job.py::RenderJobController.
+    # worker`), so the assertion follows the body, as it did for the frame path below. The loop asks the page for the
+    # parse (`borders_box` -> `parse_borders_line`) and keeps the box with the job through `_set_host`; the page still
+    # owns the parser and the `borders_box` delegator.
+    loop = _preview_method("render_job", "RenderJobController", "worker")
+    assert _calls_by_attr(loop, "borders_box"), "the render-log loop no longer parses the BORDERS record"
+    assert any(isinstance(node, ast.Call)
+               and isinstance(node.func, ast.Attribute) and node.func.attr == "_set_host"
+               and node.args and isinstance(node.args[0], ast.Constant)
+               and node.args[0].value == "_source_crop"
                for node in ast.walk(loop)), "the parsed box is not kept for the job"
     # The frame path moved out of the tab into the use case (`preview/use_cases/transport.py`) and the tab keeps a
     # delegator, so the assertion follows the body. The behaviour is the same; the location is not.

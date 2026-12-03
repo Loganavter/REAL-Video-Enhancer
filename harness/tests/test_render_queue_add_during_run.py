@@ -259,13 +259,15 @@ def _calls(node: ast.AST, name: str) -> bool:
 
 
 def _render_loop() -> ast.FunctionDef:
-    tree = ast.parse((ROOT / "src" / "ui" / "ProcessTab.py").read_text(encoding="utf-8"))
+    # The pass moved into the job controller (phase 5b-4), so the assertion follows the body: `ProcessTab.
+    # renderToPipeThread` is the delegator the worker target still resolves on a hand-wired tab.
+    tree = ast.parse((ROOT / "src" / "ui" / "preview" / "render_job.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef) and node.name == "ProcessTab":
+        if isinstance(node, ast.ClassDef) and node.name == "RenderJobController":
             for item in node.body:
-                if isinstance(item, ast.FunctionDef) and item.name == "renderToPipeThread":
+                if isinstance(item, ast.FunctionDef) and item.name == "worker":
                     return item
-    raise AssertionError("ProcessTab.renderToPipeThread is gone")
+    raise AssertionError("RenderJobController.worker is gone")
 
 
 def test_the_render_loop_takes_from_the_live_queue_not_a_snapshot():
@@ -275,8 +277,8 @@ def test_the_render_loop_takes_from_the_live_queue_not_a_snapshot():
               if isinstance(node, ast.While)
               and any(isinstance(sub, ast.NamedExpr) and _calls(sub.value, "take_next_pending")
                       for sub in ast.walk(node.test))]
-    assert taking, ("renderToPipeThread no longer iterates `take_next_pending()` - a row added while the pass runs is "
-                    "invisible to it again")
+    assert taking, ("RenderJobController.worker no longer iterates `take_next_pending()` - a row added while the pass "
+                    "runs is invisible to it again")
     assert not _calls(loop, "pending_jobs"), (
         "the pass is back on a one-shot `pending_jobs()` snapshot: rows added mid-run would never be rendered")
 

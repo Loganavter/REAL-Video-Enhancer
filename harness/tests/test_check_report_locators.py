@@ -89,13 +89,13 @@ def test_placeholders_and_split_literals_are_matched(checker):
 
 
 def test_identifier_prose_locator_resolves_to_its_def(checker):
-    """`ProcessTab.renderToPipeThread` is cited by name, with no quoted string: it must land on the `def`."""
+    """`RenderJobController.worker` is cited by name, with no quoted string: it must land on the `def`."""
     text = _report(checker)
-    locator = next(loc for loc in checker.parse_locators(text) if loc.identifier == "ProcessTab.renderToPipeThread")
+    locator = next(loc for loc in checker.parse_locators(text) if loc.identifier == "RenderJobController.worker")
     result = checker.resolve(_ROOT, locator)
     assert result.status == "ok"
     source = (_ROOT / locator.path).read_text(encoding="utf-8").splitlines()
-    assert source[result.found[0] - 1].strip().startswith("def renderToPipeThread")
+    assert source[result.found[0] - 1].strip().startswith("def worker")
 
 
 # ----------------------------------------------------------------------------------------------- moving one line
