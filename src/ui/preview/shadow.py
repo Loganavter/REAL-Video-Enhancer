@@ -14,17 +14,16 @@ widget, a sink, a generation or a transport. That is what makes this safe to run
 
 The comparisons are deliberately only the ones the plan names; nothing speculative is logged:
 
-* `FrameArrived` - the engine admitted (a NEW state object, i.e. `has_picture`/`moment` moved) or refused (the SAME
-  state object) vs the page's `admitted` (did the sink commit this picture?). `why` names the gate that decided:
-  `serial` (epoch), `source` (producer), `paused` (held with no ask), or `loan` (the one frame a held pane asked for -
-  the frame's `seek_answer` is what the ask is judged by, so an answer to an older ask is this reason too).
+* `FrameArrived` - **nothing** (3f step 2/4): the engine's answer IS the page's, applied once through `decide` at the
+  picture's funnel, so there is no second verdict to compare against. The branch that used to log these was deleted
+  with its reasons (`serial`/`source`/`paused`/`loan`) - and the live session must stay silent, which is the gate.
 * `Press` - `SetSerial` in the effects vs the page's `minted` (did the generation move?).
 * `PauseToggled` - the engine's hold vs the page's hold.
 * `TabChanged` - the engine's source vs the page's sink source name, mapped onto `Source`.
 * `JobStarted` / `Cleared` - the engine's source and hold vs the page's.
 * `JobFinished` - the engine's HOLD vs the page's, and the source is deliberately NOT compared: this runs inside
   `on_job_finished`, before the hand-over has painted, so the sink still names the painter that is being replaced.
-  The new source is the next `FrameArrived`'s fact, and that comparison already covers the producer.
+  The new source is the next picture's OWN decision (`decide` at its funnel), not a comparison line.
 * `SerialMinted` / `SourceOpened` / `LoanAsked` - nothing to compare: the page announced a fact only the engine
   models (its epoch, a decoder's own first picture, the generation an ask went out with). They never write a line,
   and `None` means "not reported" everywhere else.
@@ -53,7 +52,6 @@ from .engine import (
     OwnerNamed,
     Effect,
     EngineState,
-    FrameArrived,
     JobFinished,
     JobStarted,
     LoanAsked,
@@ -90,8 +88,6 @@ class MismatchView:
     guess. The shadow compares only the fields a rule names and skips the rest.
     """
 
-    #: Frame events: did the sink commit this picture (`present()` returned True)?
-    admitted: bool | None = None
     #: The sink's current source after the event (its `current_source()`, never read for a page decision).
     source: str | None = None
     #: The page's transport hold after the event (`_preview_paused`).
@@ -191,15 +187,6 @@ class ShadowEngine:
 
     def _compare(self, event, before: EngineState, new: EngineState,
                  effects: tuple[Effect, ...], page: MismatchView) -> None:
-        if isinstance(event, FrameArrived):
-            if page.admitted is None:
-                return
-            engine = "admit" if new is not before else "refuse"
-            observed = "admit" if page.admitted else "refuse"
-            if engine != observed:
-                self._mismatch("frame", engine, observed, self._frame_why(before, event),
-                               self._frame_facts(before, event, page))
-            return
         if isinstance(event, Press):
             if page.minted is None:
                 return
@@ -244,22 +231,6 @@ class ShadowEngine:
                                self._owner_facts(new, page, with_source=False))
 
     @staticmethod
-    def _frame_facts(before: EngineState, event: FrameArrived, page: MismatchView) -> dict:
-        """What a frame disagreement is ABOUT: both painter names, the epoch, the moment, and the ask it names."""
-        facts: dict = {"source": f"{before.source.value}->{_page_name(page)}",
-                       "serial": int(event.serial)}
-        if page.serial is not None:
-            facts["pane_serial"] = int(page.serial)
-        if event.moment is not None:
-            facts["moment"] = f"{float(event.moment):.3f}"
-        if event.source is Source.FEED:
-            # The display route names every picture it publishes: `-` is a streaming frame, not a missing fact.
-            facts["seek_answer"] = "-" if event.seek_answer is None else int(event.seek_answer)
-        if before.loan_pending:
-            facts["loan_seek"] = "-" if before.loan_seek is None else int(before.loan_seek)
-        return facts
-
-    @staticmethod
     def _owner_facts(new: EngineState, page: MismatchView, *, with_source: bool = True) -> dict:
         """A tab/start/clear disagreement: the two names, and the generation the page reported."""
         facts: dict = {}
@@ -268,20 +239,6 @@ class ShadowEngine:
         if page.serial is not None:
             facts["serial"] = int(page.serial)
         return facts
-
-    @staticmethod
-    def _frame_why(state: EngineState, event: FrameArrived) -> str:
-        """The gate that decided the engine's verdict on one frame (one of the plan's four reasons)."""
-        if event.serial != state.serial:
-            return "serial"
-        if event.source != state.source:
-            return "source"
-        if state.paused:
-            # A held pane admits the one frame it asked for (its seek answer is what the ask is judged by); without
-            # that ask it is simply held - unless a just-opened decoder's own first picture is being admitted.
-            return "loan" if state.loan_pending else "paused"
-        # A playing pane admits on the passport: the epoch matched the painter that produced the picture.
-        return "serial"
 
     # -- one line per fact ----------------------------------------------------------------------------
 

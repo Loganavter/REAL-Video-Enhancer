@@ -1519,17 +1519,20 @@ class ProcessTab:
         except Exception:
             return None
 
-    def _shadow_view(self, *, admitted=None, paused=None, minted=None, serial=None,
+    def _shadow_view(self, *, paused=None, minted=None, serial=None,
                      source=_SHADOW_AUTO) -> MismatchView:
-        """The page's honest report for one event; `None` means the page did not report that field."""
+        """The page's honest report for one event; `None` means the page did not report that field.
+
+        There is no `admitted` field any more (3f step 4): a picture's admission is the engine's own decision at its
+        funnel, so the page never reports a second verdict for the shadow to compare against.
+        """
         if source is _SHADOW_AUTO:
             source = self._shadow_sink_source()
         if paused is None:
             paused = bool(getattr(self, "_preview_paused", True))
         if serial is None:
             serial = int(getattr(self, "_result_generation", 0))
-        return MismatchView(admitted=admitted, source=source, paused=paused,
-                            serial=serial, minted=minted)
+        return MismatchView(source=source, paused=paused, serial=serial, minted=minted)
 
     def _shadow_policy_source(self):
         """The OWNER table's answer right now (`feed`/`tail`/`file`/`queue`/`None`) - a decision, not a memory.
