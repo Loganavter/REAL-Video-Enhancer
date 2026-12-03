@@ -380,20 +380,30 @@ class DisplayBridge(QObject):
                 image = getter()
         if image is None:
             return None                     # no picture arrived: no FrameArrived for the shadow either
-        policy = self.policy_source()
-        if not policy.accepts(FEED):
-            return False
+        # 3f STEP 2 (adopted): the HOLD, the pending seek and the ask's answer are the ENGINE's decision; the page
+        # builds the one `FrameArrived` and applies it. `None` means this page has no engine, and then the gates below
+        # are the page's own - the same ones a harness tab has always used.
         holding = self.paused()
         pending = bool(self._field("_display_seek_pending", False))
-        if holding and not pending:
+        decide = getattr(self._host, "_decide_frame", None)
+        verdict = decide(FEED, self.shown_time(), self.picture_seek_answer()) if callable(decide) else None
+        if verdict is True:
+            self.commit(FEED, self.shown_time(), image)
+        elif verdict is False:
+            if pending and not self.picture_answers_seek():
+                # A streamed frame while a seek is pending: the page notes it once per press.
+                self._refused_stream = True
             return False
-        if pending and not self.picture_answers_seek():
-            # A seek is pending and this is not its answer: paint NOTHING. A held pane waits for one picture, and
-            # showing the in-flight streaming frame first is the flash this gate exists to stop. The request byte
-            # stays 1, so the answer still arrives - and the page logs the picture it refused, once per press.
-            self._refused_stream = True
-            return False
-        self.commit(FEED, self.shown_time(), image)
+        else:
+            policy = self.policy_source()
+            if not policy.accepts(FEED):
+                return False
+            if holding and not pending:
+                return False
+            if pending and not self.picture_answers_seek():
+                self._refused_stream = True
+                return False
+            self.commit(FEED, self.shown_time(), image)
         if holding:
             # That was the requested frame (a held pane gets no other published ones): hold again from here, and let
             # the renderer stop staging for a picture nobody is following.

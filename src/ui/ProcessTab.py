@@ -1656,6 +1656,22 @@ class ProcessTab:
         """
         self._ensure_host().observe(event, view)
 
+    def _decide_frame(self, source: str, moment=None, seek_answer=None):
+        """3f STEP 2 (adopted): the ENGINE's verdict for one picture - `True`, `False`, or `None` (no engine).
+
+        `None` is the honest "this page has no presenter": the caller keeps its own gates, exactly as before the
+        adoption. The event is applied ONCE here, so an adopting route must not also observe the frame.
+        """
+        shadow = getattr(self, "_shadow", None)
+        if shadow is None:
+            return None
+        named = source_of(source)
+        event = FrameArrived(source=named,
+                             serial=int(getattr(self, "_result_generation", 0)),
+                             moment=None if moment is None else float(moment),
+                             seek_answer=None if seek_answer is None else int(seek_answer))
+        return self._ensure_host().decide(event)
+
     def _shadow_observe_frame(self, source: str) -> None:
         """Observe ONE frame at each of the page's frame exits, including its refusals.
 
@@ -2890,7 +2906,9 @@ class ProcessTab:
         if bridge._refused_stream:
             # The press's note is the page's (transport state), not the bridge's; the page writes it once per press.
             _note_stream_refusal(self, bridge)
-        _shadow_frame(self, FEED)
+        # 3f STEP 2/4: NO second observation here. The engine already applied this picture inside `present` (the
+        # adopted decision), so observing it again would move the same fact twice - the second time with the loan
+        # already paid, which reads as `engine=refuse page=admit why=paused` for a frame that just painted.
 
     def _picture_seek_answer(self) -> int | None:
         """The seek generation the pane's current picture answers, or None when it is a streaming frame."""
