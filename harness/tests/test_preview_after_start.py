@@ -611,3 +611,78 @@ def test_each_hold_re_hands_the_renderers_texture(qapp):
         QTest.mouseRelease(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(160, 120))
         assert renderer._original is None, f"hold {attempt}: the release re-hands the result"
         assert renderer._result_dirty is True, f"hold {attempt}: and marks the texture dirty on the way back"
+
+
+# --- row 6: the pan gesture's cursor and its dead moves ----------------------------------------------
+
+
+def test_a_middle_button_pan_takes_the_hand_and_gives_it_back(qapp):
+    """The hand belongs to the GESTURE, not to one button: a middle-button pan kept the arrow.
+
+    Owner, 2026-12-04: "курсор на руку то не меняется". Breaks it: a pan armed without `_set_pan_cursor(True)`.
+    """
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    pane = VideoPreviewSurface()
+    pane.resize(400, 300)
+    pane.set_result(ResultPicture(moment=0.0, picture=_picture("#204060", (8, 6)), generation=0))
+
+    QTest.mousePress(pane, Qt.MouseButton.MiddleButton, Qt.KeyboardModifier.NoModifier, QPoint(200, 150))
+    assert pane._panning is True
+    assert pane.cursor().shape() == Qt.CursorShape.ClosedHandCursor, "a middle-button pan is a pan: it takes the hand"
+
+    QTest.mouseRelease(pane, Qt.MouseButton.MiddleButton, Qt.KeyboardModifier.NoModifier, QPoint(200, 150))
+    assert pane._panning is False
+    assert pane.cursor().shape() == Qt.CursorShape.ArrowCursor, "and the release gives the pointer back"
+
+
+def test_a_pan_whose_release_happened_outside_does_not_keep_panning(qapp):
+    """The cursor used to stick AND the picture followed the mouse with no button down.
+
+    A press that leaves the pane gets no release (there is no grab), so `_panning` stayed armed: the next motion over
+    the pane painted a hand and panned. Breaks it: a motion handler that trusts `_panning` alone.
+    """
+    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtTest import QTest
+
+    pane = VideoPreviewSurface()
+    pane.resize(400, 300)
+    pane.set_result(ResultPicture(moment=0.0, picture=_picture("#204060", (8, 6)), generation=0))
+    pane.reset_view(actual_size=True)          # a fitted picture cannot pan; 1:1 of this one can
+    pane.pan_by(0.0, 0.0)
+
+    QTest.mousePress(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(100, 100))
+    QTest.mouseMove(pane, QPoint(140, 120))
+    assert pane._panning is True
+    pane.leaveEvent(QEvent(QEvent.Type.Leave))
+
+    lost = QMouseEvent(QEvent.Type.MouseMove, QPointF(160, 130), QPointF(160, 130),
+                       Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+    before = tuple(pane._pan)
+    pane.mouseMoveEvent(lost)
+
+    assert pane._panning is False, "a motion with no button ends the gesture it cannot belong to"
+    assert tuple(pane._pan) == before, f"and moves nothing: {pane._pan}"
+    assert pane.cursor().shape() == Qt.CursorShape.ArrowCursor
+
+
+def test_a_pan_the_clamp_ate_costs_no_repaint(qapp):
+    """A queue item is decoded at the pane's box, so at Fit and 1:1 the pan is pinned to zero already.
+
+    Every drag over such a picture was a full RHI pass for a movement that never happened (the owner's "лёгкая
+    операция подлагивает"). Breaks it: `pan_by` that calls `update()` before asking whether anything moved.
+    """
+    pane = VideoPreviewSurface()
+    pane.resize(400, 300)
+    pane.set_result(ResultPicture(moment=0.0, picture=_picture("#204060", (32, 24)), generation=0))
+    pane.reset_view()                           # Fit: the picture is exactly the pane
+    pane._zoom = pane._fit_scale()              # (the doubles do not go through a real paint)
+    pane.pan_by(0.0, 0.0)
+
+    paints: list[int] = []
+    pane.update = lambda *args, **kwargs: paints.append(1)   # type: ignore[method-assign]
+
+    assert pane.pan_by(12.0, 9.0) is False, "the fitted picture cannot move"
+    assert paints == [], f"so the pane must not repaint for it: {len(paints)} pass(es)"
