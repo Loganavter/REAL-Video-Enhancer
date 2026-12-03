@@ -1413,6 +1413,17 @@ class VideoPreviewSurface(QRhiWidget):
         self._pan = [0.0, 0.0]
         self.update()
 
+    def is_panning(self) -> bool:
+        """Whether a pan gesture is running: the view is being dragged, the picture is standing still.
+
+        The host reads it to keep the LIVE FEED off the pane while the gesture runs (`ProcessTab._on_display_frame`):
+        each feed frame is a full-size upload (1720x1290, 8.9 MB) on the same GPU the inference is saturating, and
+        during a drag those uploads are pictures of the moment the eye is not on (owner, 2026-12-04: the pan ran at
+        17.7 draws/s during a render against 48.7/s right after it, with the CPU pass at 0.03 ms - the cost was the
+        feed's uploads, not the drawing).
+        """
+        return bool(self._panning)
+
     def _set_pan_cursor(self, panning: bool) -> None:
         """The pan's cursor, in one place: the hand while the gesture runs, the pointer's own cursor after it.
 

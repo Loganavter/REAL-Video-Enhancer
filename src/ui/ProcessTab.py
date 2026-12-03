@@ -421,6 +421,18 @@ def _frame_path_key(page, source: str) -> str | None:
         return None
 
 
+def _pane_is_panning(page) -> bool:
+    """Whether the pane is in a pan gesture - a harness tab without a pane, or one that cannot say, answers `False`.
+
+    Module-level like `_pane_result`: the harness tabs carry the page's FIELDS, not its methods, so a bound helper
+    would answer `AttributeError` on a double that is otherwise complete.
+    """
+    pane = getattr(getattr(page, "page_handles", None), "proc", None)
+    pane = getattr(pane, "previewLabel", None)
+    running = getattr(pane, "is_panning", None)
+    return bool(running()) if callable(running) else False
+
+
 def _pane_result(page, pane, moment, image, *, source: str | None = None, index: int | None = None,
                  seq: int | None = None, gui_ms: float | None = None, decided: bool = False) -> None:
     """Hand one RESULT picture to the pane, stamped with the page's generation.
@@ -2851,6 +2863,13 @@ class ProcessTab:
         signal); the feed's `picture_changed` carries nothing, so the bridge reads the picture and its identity from
         the feed it owns.
         """
+        # A PAN RUNS ALONE. Each feed frame is a full-size upload on the GPU the inference is using, and during a drag
+        # those pictures are of the moment the eye is not on: dropping them is what raises the pan from the measured
+        # 17.7 draws/s (during a render) to the 48.7 it gets with no feed at all. The next publication after the
+        # release paints, so nothing is lost - the picture the gesture inspects does not move while the view does.
+        if _pane_is_panning(self):
+            telemetry.event("feed dropped", why="panning")
+            return
         bridge = getattr(self, "_display_bridge", None)
         if bridge is None:
             # A hand-built harness tab has plain fields instead of a bridge; give the same rules a view over them.
