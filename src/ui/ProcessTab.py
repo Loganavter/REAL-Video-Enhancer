@@ -48,13 +48,14 @@ from .video.channel import (
     format_eta,
 )
 from .preview.display_bridge import DisplayBridge, owner_policy
+from .preview.compare import COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES, CompareController
 from .preview.file_bridge import FileBridge, TailBridge
 from .preview.inputs import inputs_of
 from .preview.queue_pane import QueuePaneController
 from .preview.render_job import RenderJobController
 from .preview.owner import owner_of
 from .preview.session import SEEK_WATCH_TIMEOUT_S as SESSION_SEEK_WATCH_TIMEOUT_S
-from .preview.source_register import ResultPicture, SourceRegister
+from .preview.source_register import ResultPicture
 from .preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
@@ -106,24 +107,10 @@ def parse_borders_line(line: object) -> tuple[int, int, int, int] | None:
     return tuple(int(group) for group in match.groups())
 
 
-#: How far AHEAD of the result's playhead the compare's source half is decoded, in frames. The point is HEADROOM, not
-#: throughput: a source frame costs 12.5 ms to decode (measured on the 1440p HEVC source: 48 frames in 0.60 s, an 80 fps
-#: ceiling against a 24 fps stream), so three frames ahead cost 37 ms once and 12.5 ms per 41.7 ms after that - ~30 % of
-#: one core, and in exchange the frame the pane is about to show is already decoded when the result arrives, so both
-#: halves change in ONE repaint (owner, 2026-11-26: "нам в теории наоборот с запасом надо сделать сразу").
-#: How far ahead of the playhead the source half is kept, in frames.
-#:
-#: TWELVE, not one (measured 2026-11-27). A one-frame lead is not a buffer: the fill walks to `playhead + 1 frame`,
-#: stands down because both ends are held, the playhead then advances past it and every paint is a CATCH-UP - the source
-#: was delivered AFTER the result it belongs to in 300 of 300 painted moments of one window, and the walks grew to 58
-#: frames (`step target=13.013 walked=58`). Twelve frames (half a second at 24 fps) absorb the tail's burst shape (the
-#: largest paint-to-paint jump measured in that window was 0.333 s) and give the decoder a walk it finishes in ~150 ms
-#: while the playhead advances 1.6 frames.
-#:
-#: A bigger lead is not free and was measured: three frames with the OLD ask rules walked past the pane's next moment
-#: (`compare gap wanted=14.056`), because those rules asked at the LEAD EDGE instead of at the playhead. The buffer
-#: only works with the current rule (the playhead is always part of an ask), which is why this is a pair of facts.
-COMPARE_LEAD_FRAMES = 12
+#: The compare's two frame constants (`COMPARE_LEAD_FRAMES`, `COMPARE_POOL_FRAMES`) live with the object that reads
+#: them now (`preview/compare.py`, phase 5b-5), and are re-exported here because the harness and the page's own code
+#: import them from this module by name. `COMPARE_FILL_WINDOW_S` below is likewise the same number as
+#: `use_cases.supply.COMPARE_FILL_WINDOW_S` (one fact, one owner: the fill's).
 
 #: How long one source ask counts as "in flight". A span of `COMPARE_LEAD_FRAMES` costs ~40 ms of decode, so this is a
 #: retry deadline, not a throttle: an ask nothing answers is re-sent on the next tick after it, which keeps a paused
@@ -131,14 +118,6 @@ COMPARE_LEAD_FRAMES = 12
 #: (~60 ms at 16 fps): at 250 ms a pending blocked two to three fills per frame, the pool fell 1-3 frames behind the
 #: result and every pair timed out (measured 2026-11-26, split during inference).
 COMPARE_FILL_WINDOW_S = 0.08
-
-#: How many decoded source frames are kept. One second at 24 fps: a live tail's pictures are SPARSE (its lateness rule
-#: skips frames, so consecutive ones can be six frames apart) and the pool is pruned to this window, so a six-frame jump
-#: against a 0.25 s window emptied it on every skip and no pair ever closed (measured 2026-11-26). The frames are decoded
-#: at the pane's box (1.5 MB), so a second of them is 36 MB - the cap is a memory budget, not a scheduling knob.
-#: Raised to two seconds' worth WITH the twelve-frame lead: a pool smaller than the lead would evict the lead's own
-#: head on every walk (the eviction rule protects the anchor, so the lead frames are the first to go).
-COMPARE_POOL_FRAMES = 48
 
 
 class _FrameRelay(QObject):
@@ -662,6 +641,37 @@ def _job_field(name: str):
     return property(getter, setter)
 
 
+def _compare_field(name: str):
+    """A page property that reads/writes the compare controller's field, so the old raw names keep their one owner.
+
+    Same seam as `_job_field`, with the controller created lazily on the page (`_ensure_compare`). The register, the
+    decoder, the ask's record, the fill's budget and the press ticket are the controller's facts now (phase 5b-5);
+    the use cases and the harness that reach them by their old names write the SAME field, never a page copy.
+    """
+    def getter(self):
+        return getattr(self._ensure_compare(), name, None)
+
+    def setter(self, value):
+        setattr(self._ensure_compare(), name, value)
+
+    return property(getter, setter)
+
+
+def _sync_publication(page, pane, moment, picture, *, index=None) -> bool:
+    """Present ONE display publication's source half through the page's compare owner (plan P4b).
+
+    The commit path is also driven unbound on tabs that carry the page's fields but no methods (see
+    `_display_commit`), and such a tab has no owner to ask: the ONE rule is then called directly
+    (`present.paint_publication_pair` - the same function the controller's `sync()` calls), never a second copy of it.
+    """
+    controller_for = getattr(page, "_ensure_compare", None)
+    controller = controller_for() if callable(controller_for) else getattr(page, "_compare", None)
+    sync = getattr(controller, "sync", None)
+    if callable(sync):
+        return bool(sync(publication=(pane, moment, picture, index)))
+    return bool(present.paint_publication_pair(page, pane, moment, picture, index=index))
+
+
 def _display_commit(page, source: str, moment, image) -> None:
     """Paint one admitted display picture and do the page's own work around it (the bridge calls this via `commit`).
 
@@ -694,8 +704,7 @@ def _display_commit(page, source: str, moment, image) -> None:
         paired = False
         if source_picture is not None:
             try:
-                paired = present.paint_publication_pair(page, pane, media_time, source_picture,
-                                                        index=source_index)
+                paired = _sync_publication(page, pane, media_time, source_picture, index=source_index)
             except Exception:
                 paired = False
         if media_time is not None and not paired:
@@ -921,6 +930,25 @@ class ProcessTab:
         """Whether the transport holds a frame (the bridge only reads this)."""
         return bool(getattr(self, "_preview_paused", True))
 
+    def generation(self) -> int:
+        """The result generation both pictures must belong to - the job's token, read, never minted by a reader."""
+        return int(getattr(self, "_result_generation", 0) or 0)
+
+    def sink_source(self):
+        """The producer of the picture the sink last committed, or None when no presenter has run yet.
+
+        The sink is the only writer of "what is on the pane", so this is the one honest answer to "is the picture a
+        frame whose original exists, or the POSTER fallback" (the compare's poster rule reads it).
+        """
+        sink = getattr(self, "_sink", None)
+        source = getattr(sink, "current_source", None)
+        if not callable(source):
+            return None
+        try:
+            return source()
+        except Exception:
+            return None
+
     def pane_visible(self) -> bool:
         """Whether somebody is there to see the picture - the one widget read the owner may not carry."""
         return self._display_pane_shown()
@@ -1027,14 +1055,11 @@ class ProcessTab:
         #: an unchanged one must not repaint the pane - and must not overwrite a status the pane itself set
         #: after it (Paused, Failed) with a stale "Rendering".
         self._status_generation = None
-        #: THE compare's source half: both producers OFFER their pictures here, named by the moment they belong to, and
-        #: `_sync_compare_source` is the only thing that hands one to the pane. The register is the pool: bounded, and a
-        #: lookup outside the tolerance answers None instead of a neighbour.
-        self._source_register = SourceRegister(COMPARE_POOL_FRAMES)
-        #: The file `_source_decoder` was opened on. A queue selection can change the pane's source while the compare
-        #: mode stays on: the decoder then belongs to the previous file, and the register must not hand its pictures
-        #: to the new picture (`_open_source_decoder` closes it and opens the new one).
-        self._source_decoder_path: str | None = None
+        #: THE compare's owner (phase 5b-5): the source decoder and its thread, the register both producers offer into,
+        #: the ask's record, the fill's retry budget and the press ticket. One object owns those facts and the order
+        #: they move in; the page keeps the sink and its gates, the display block, the queue, the tail/file followers
+        #: and the job, and reaches the compare's facts through the properties below (the old names, one writer).
+        self._compare = CompareController(self)
         #: The generation of the pane's current result is the JOB's field now (`_result_generation`, phase 5b-4): the
         #: job, a new file and a served seek mint it, and both pictures must belong to it. The pane enforces the rule;
         #: the page's `_next_result_generation` is still the one place it is announced to the shadow.
@@ -1195,6 +1220,40 @@ class ProcessTab:
     _live_status = _job_field("_live_status")
     _run_card_state = _job_field("_run_card_state")
     _run_card_final = _job_field("_run_card_final")
+
+    # -- the compare's fields live on `self._compare`; these names stay as the page's read/write surface -----------
+    #
+    # The controller is the ONE writer (phase 5b-5). The use cases (`transport`, `supply`, `present`, `seek`) and the
+    # harness reach these by their old names, and every one of them lands on the controller's field - there is no page
+    # copy to disagree with it.
+
+    def _ensure_compare(self) -> CompareController:
+        """The page's compare controller - created lazily, so a harness tab that never ran `__init__` has one too."""
+        controller = self.__dict__.get("_compare")
+        if controller is None:
+            controller = CompareController(self)
+            self.__dict__["_compare"] = controller
+        return controller
+
+    _source_register = _compare_field("_source_register")
+    _source_decoder = _compare_field("_source_decoder")
+    _source_decoder_path = _compare_field("_source_decoder_path")
+    _source_thread = _compare_field("_source_thread")
+    _compare_relay = _compare_field("_compare_relay")
+    _compare_watch = _compare_field("_compare_watch")
+    _compare_watch_at = _compare_field("_compare_watch_at")
+    _compare_ask_generation = _compare_field("_compare_ask_generation")
+    _compare_fill_stats = _compare_field("_compare_fill_stats")
+    _source_fill_pending = _compare_field("_source_fill_pending")
+    _source_fill_tries = _compare_field("_source_fill_tries")
+    _source_fill_gave_up = _compare_field("_source_fill_gave_up")
+    _source_fill_last = _compare_field("_source_fill_last")
+    _compare_from_tick = _compare_field("_compare_from_tick")
+    _press = _compare_field("_press")
+    _seek_watch = _compare_field("_seek_watch")
+    _seek_pressed_at = _compare_field("_seek_pressed_at")
+    _seek_target_s = _compare_field("_seek_target_s")
+    _seek_target_frame = _compare_field("_seek_target_frame")
 
     # -- the render job's host surface (the controller calls these, and only these) ----------------------------
 
@@ -2683,17 +2742,8 @@ class ProcessTab:
         stats["arrivals"] = 0
 
     def _compare_fill_note_arrival(self) -> None:
-        """Count one decoder picture that came back.
-
-        The fill line exists to tell "never asked" from "asked and never answered", so the counter must be written
-        where a picture actually arrives. It was deleted in the compare-seam refactor while the line kept printing it,
-        and every run then read as a frozen pool (`asks` climbing, `arrivals` a permanent 0) - including runs where the
-        source half was painting correctly (owner's log, 2026-11-27). A counter nobody writes is worse than none.
-        """
-        stats = getattr(self, "_compare_fill_stats", None)
-        if stats is None:
-            stats = self._compare_fill_stats = {"asks": 0, "arrivals": 0, "at": time.monotonic()}
-        stats["arrivals"] = int(stats.get("arrivals", 0)) + 1
+        """Count one decoder picture that came back. Logic: `preview/compare.py::note_arrival` (phase 5b-5)."""
+        self._ensure_compare().note_arrival()
 
     def _tick_source_feed(self) -> None:
         """Ask the renderer for the compare's picture, but only in a compare mode with the pane on screen.
@@ -2936,12 +2986,12 @@ class ProcessTab:
         return serial
 
     def _sync_compare_source(self) -> None:
-        """The pane's own moment -> the register -> `pane.set_source`. Logic: `preview.use_cases.present`."""
-        present.sync_compare_source(self)
+        """The pane's own moment -> the register -> `pane.set_source`. Logic: `preview/compare.py::sync`."""
+        self._ensure_compare().sync()
 
     def _source_tolerance(self) -> float:
         """Half the pane's own cadence: the largest distance that is still the same picture. Logic: `supply`."""
-        return supply.source_tolerance(self)
+        return self._ensure_compare().tolerance()
 
     def _supply_compare_source(self) -> None:
         """Warm the decoder and ask for the lead only while nobody holds the moment. Logic: `supply`."""
@@ -4040,42 +4090,12 @@ class ProcessTab:
             return None
 
     def _press_session(self):
-        """The pane's session with THIS page's landing-line formatter attached (plan P4).
-
-        The session owns the closure (a painted answer, the deadline, a job change); the page only formats the one line
-        the owner reads. Idempotent: `set_settle` is a plain assignment, so every access re-points it at the same bound
-        method of this page.
-        """
-        session = self._preview_session()
-        setter = getattr(session, "set_settle", None)
-        if callable(setter):
-            setter(self._on_preview_settled)
-        return session
+        """The pane's session with this page's landing-line formatter attached. Logic: `preview/compare.py`."""
+        return self._ensure_compare().press_session()
 
     def _on_preview_settled(self, settle) -> None:
-        """Format the owner's landing line for a ticket the SESSION closed - the page decides nothing here.
-
-        `asked` / `landed` / the turnaround come from the session (the picture's own time and the moment the ticket
-        ended); the text below is the same line, with the same numbers, the owner has read since 2026-11-24. A deadline
-        that closed the press says so with the same `NOT the asked frame (gave up)` tail.
-        """
-        asked = getattr(settle, "asked", None)
-        if asked is None:
-            return
-        landed = getattr(settle, "landed", None)
-        if landed is None:
-            landed = float(getattr(self, "_preview_playhead", 0.0) or 0.0)
-        asked = float(asked)
-        landed = float(landed)
-        turnaround_ms = getattr(settle, "turnaround_ms", None)
-        timing = "" if turnaround_ms is None else f", {float(turnaround_ms):.0f} ms"
-        verdict = "" if bool(getattr(settle, "matched", False)) else ", NOT the asked frame (gave up)"
-        log(f"seek: press wanted {asked:.3f}s, the picture landed at {landed:.3f}s "
-            f"(delta {landed - asked:+.3f}s{timing}{verdict})")
-        # The press is answered (or gave up): the next picture is an ordinary one, not the answer to this press.
-        self._seek_watch = None
-        self._seek_pressed_at = None
-        self._seek_generation = None
+        """Format the owner's landing line for a ticket the SESSION closed. Logic: `preview/compare.py::on_settled`."""
+        self._ensure_compare().on_settled(settle)
 
     def _tick_press_deadline(self) -> None:
         """Report the tick's monotonically increasing time to the press session (the 100 ms clock, plan P4).
@@ -4102,25 +4122,8 @@ class ProcessTab:
                 pass
 
     def _reset_press_for_job(self) -> None:
-        """Close the pane's open ticket because the JOB changed: a press cannot outlive it.
-
-        A job change is a new tail (`_start_live_tail`), the end of the painters (`_end_job_painters`) or the queue
-        hand-over (entering/leaving the queue tab, selecting another item). The session closes its own ticket on the
-        `JobChanged` event; the page drops its reference so `_result_playhead` can never answer with the old job's
-        `target_s` - the marker falls back to the picture (`shown_time`) immediately.
-        """
-        session_of = getattr(self, "_press_session", None)
-        if callable(session_of):
-            from .preview.session import JobChanged
-
-            try:
-                session_of().observe(JobChanged())
-            except Exception:
-                pass
-        self._press = None
-        self._seek_watch = None
-        self._seek_pressed_at = None
-        self._seek_generation = None
+        """Close the pane's open ticket because the JOB changed: a press cannot outlive it. Logic: `preview/compare.py`."""
+        self._ensure_compare().reset_press()
 
     def _on_preview_seek(self, fraction: float) -> bool:
         """Route a press or a drag on the strip; a REFUSED press changes nothing (no token, no register). Logic: `seek`.
@@ -4207,216 +4210,31 @@ class ProcessTab:
         return edge / produced
 
     def _open_source_decoder(self) -> bool:
-        """Open the compare's source decoder (own thread, pane-boxed, content time). True when one is ready.
-
-        Factored out of `_on_original_requested` so the FIRST switch to a compare mode does not pay for it: opening a
-        1440p file costs a few hundred milliseconds on top of the first seek, which the owner felt as "пролаг больше
-        секунды" when switching to side by side (2026-11-26). `_warm_source_decoder` opens it while the preview settles.
-
-        The body must stay OUTSIDE the early-return guard. The first cut of this split left it indented under
-        `return True`, so the method answered "ready" without ever creating a decoder: `_source_decoder` stayed None, the
-        pool stayed empty and sbs/split painted the result half with nothing beside it (`compare fill asks=11
-        arrivals=0`, live 2026-11-26).
-        """
-        if getattr(self, "_source_decoder", None) is not None:
-            # Already open - but on WHICH file? A queue selection change repoints the pane's source while the compare
-            # mode stays on; a decoder still reading the previous job's input would offer ITS pictures for this
-            # picture's moments. The wrong file is closed (its register too) and the right one opened below.
-            wanted = self._compare_source_path()
-            if str(getattr(self, "_source_decoder_path", None) or "") == wanted:
-                return True
-            self._stop_source_decoder()
-        from PySide6.QtCore import QThread
-
-        from .video.decode import VideoDecoder
-
-        # ITS OWN THREAD, which `decode.py` is written for ("the caller moves it to a QThread") and nothing did:
-        # on the GUI thread a 1440p source frame costs 12.5 ms of decode + a 6.2 MB pack, and the paint queue
-        # waits behind it. Measured 2026-11-26: split playback ran at 0.20x wall with both decoders on the GUI
-        # thread, while the same two decoders in their own event loops ran at 0.94x - the decode was never the
-        # limit, the thread was. The lead below only has capacity once this decode is off the paint thread.
-        # AT THE PANE'S BOX, like the result's own decoder (`_start_preview_playback`): a 1440p source handed
-        # over whole costs a 6.2 MB copy, a GUI-thread scale down to the result's size, a 6.2 MB upload and a
-        # 1440p mip chain per frame - to show 504x378. The fit happens in swscale inside the decode thread, and
-        # the two halves then arrive at the SAME size, so the pane scales nothing.
-        # CONTENT time, like both of the pane's other painters (the tail subtracts the output's start, the
-        # finished-file decoder does the same): the compare names its halves by timestamp and, before this, the
-        # source's own file times sat a fraction of a frame off the tail's derived ones, so the pair gate saw
-        # two moments for stretches and painted on its timeout (measured 2026-11-26: `pair_off` 1-9 of 15-22
-        # paints during inference, while the halves were the same picture). The decoder seeks by adding the
-        # origin back (`_rewind`), so an ask in content time still lands on the right frame.
-        # The box the source is decoded AT, named in the open line below: a compare half that arrives at 4x2 in a
-        # 741x936 pane is either a placeholder box (a pane that was never laid out) or a 4x2 source, and the two need
-        # opposite fixes (reopen at the real box vs. accept the input). One line per open, beside the picture.
-        box = self._pane_display_box()
-        decoder = VideoDecoder(pixel_format="rgb24", max_size=box, content_time=True)
-        thread = QThread()
-        decoder.moveToThread(thread)
-        thread.start()
-        self._source_thread = thread
-        # Through the relay, not straight to `self`: see `_FrameRelay` (this class is not a QObject).
-        relay = _FrameRelay(self._on_original_frame)
-        self._compare_relay = relay
-        decoder.frame_ready.connect(relay.deliver)
-        decoder.trace.connect(relay.report)          # queued: the pump runs on the decoder's thread
-        decoder.set_trace(True)                       # `report` drops the line when telemetry is below level 2
-        decoder.error.connect(lambda message: log(f"source decoder: {message}"))
-        path = self._compare_source_path()
-        if not path:
-            log("source decoder: this pane names no source file")
-            self._close_failed_source_open(thread, decoder)
-            return False
-        if not decoder.open(str(path)):
-            log(f"source decoder: cannot open {path}")
-            self._close_failed_source_open(thread, decoder)
-            return False
-        log(f"source decoder: opened {path} at box {int(box[0])}x{int(box[1])} (content time)")
-        self._source_decoder = decoder
-        self._source_decoder_path = str(path)
-        return True
-
-    def _close_failed_source_open(self, thread, decoder) -> None:
-        """A failed source open must not leave its thread running or its decoder half-built.
-
-        The thread is started BEFORE the file is opened (the decoder has to live in its own event loop for the walk to
-        pump), so an unreadable path left a running `QThread` that nobody owns: a `QThread` destroyed while running is a
-        hard abort, and every retry built another one. The fill's own budget made that visible - three failed opens at
-        one moment and the compare stood down for the session (owner's log 2026-12-02: `asks=0 arrivals=0 held=0`).
-        """
-        try:
-            thread.quit()
-            thread.wait(500)
-        except Exception:
-            pass                # a thread that will not stop is not worth masking the caller's log line with
-        try:
-            decoder.close()
-        except Exception:
-            pass                # a decoder that never opened has nothing to release
-        try:
-            self._source_thread = None
-        except Exception:
-            pass                # a harness double may not carry the field
+        """Open the compare's source decoder. Logic: `preview/compare.py::open_source_decoder` (phase 5b-5)."""
+        return self._ensure_compare().open_source_decoder()
 
     def _warm_source_decoder(self) -> None:
-        """Open the compare decoder before the mode needs it. Logic: `supply.warm_source_decoder`."""
-        supply.warm_source_decoder(self)
+        """Open the compare decoder before the mode needs it. Logic: `preview/compare.py::warm_source_decoder`."""
+        self._ensure_compare().warm_source_decoder()
 
     def _on_original_requested(self, seconds: float, *, span: bool = False) -> None:
-        """Decode ONE source frame at the playhead for the LMB compare (the input file, never the renderer).
+        """Decode ONE source frame at the playhead for the LMB compare. Logic: `preview/compare.py::ask`.
 
-        The image is what the platform's decoder produces from the input, which is the honest comparison: the
-        renderer's own source buffer would need a second channel and would make the render pay for a preview-only
-        action. It is then cropped to the box the render reported (`BORDERS`, parsed out of this job's output) - see
-        `_on_original_frame`.
+        This name is the signal's connection target (`_wire_preview_strip`) and what the harness calls on tabs it
+        builds by hand, so it stays the page's entry point - one line, and the ask's body (its record, the decoder
+        request and the point/span distinction) lives in the controller.
         """
-        if not getattr(self, "_compare_from_tick", False):
-            pane_now = self.page_handles.proc.previewLabel
-            mode_now = getattr(pane_now, "view_mode", None)
-            comparing = False
-            if callable(mode_now):
-                try:
-                    comparing = mode_now() != "single"
-                except Exception:
-                    comparing = False
-            if comparing:
-                # The pane's clock moved (a compare mode): the register is the one that decides WHAT to show, and the
-                # fill decides what still needs decoding. A direct ask here overwrote the fill's span (the decoder keeps
-                # only the last request), which left the source permanently a frame behind - measured 2026-11-26: the
-                # pane asked 14.139 / 14.181 / 14.223 while the lead's newest stayed at 0.292.
-                self._sync_compare_source()
-                self._source_fill(self._compare_playhead())
-                return
-        if self._queue_owns_pane():
-            # The queue tab's picture is the JOB's result; its input beside itself would not be a comparison. A job
-            # that has produced nothing yet has nothing to compare against, and this says so once instead of faking a
-            # second picture (the old body refused EVERY queue ask for this reason, even with a finished result on
-            # the pane - which threw away a correct source, the owner's "почему ... только одно без сравнения").
-            if not self._queue_pane_shows_result():
-                self._log_queue_compare_no_result()
-                return
-        # The pane's own `originalRequested` (a compare mode's playhead moved) and the 100 ms tick both arrive here.
-        # The one-decode-per-playhead marker is recorded when a frame ARRIVES (`_on_original_frame`), not here: an ask
-        # that never lands (the decoder still opening, a dropped request) used to leave the marker on the asked time, so
-        # the tick saw "already asked for this playhead" and never retried - the half stayed empty for as long as the
-        # pane was paused (measured 2026-11-26: `compare: asked for the source at 0.125s ... mode split` with no
-        # "source frame" line after it, and no divider, because the divider is drawn only when the source exists).
-        self._compare_watch = float(seconds)
-        # WHEN the ask went out, and WHICH generation it belongs to. The watch is the ask's instrument: an arrival
-        # BEHIND the asked moment is a walk frame (the compare's lead, published on the way to the target) and must not
-        # close it, so the deadline needs a start (`transport.COMPARE_WATCH_DEADLINE_S`). The generation travels with
-        # the ask because an arrival after a seek's `_next_result_generation` answers the PREVIOUS ask: stamping it with
-        # the tab's current generation made a picture of the previous moment answerable in the new one, and the paused
-        # pane then held the result alone (`pair hold half=result why=no-source`, owner 2026-12-02).
-        self._compare_watch_at = time.monotonic()
-        self._compare_ask_generation = int(getattr(self, "_result_generation", 0))
-        # The compare's own instrument: what was asked, and (in `_on_original_frame`) what came back. The owner's
-        # report was "a couple of frames after the right one" and neither number existed anywhere before this line.
-        if not getattr(self, "_compare_from_tick", False):
-            pane = self.page_handles.proc.previewLabel
-            showing = "-"
-            try:
-                shown = pane.shown_time() if hasattr(pane, "shown_time") else None
-                showing = "-" if shown is None else f"{float(shown):.3f}"
-            except Exception:
-                pass
-            log(f"compare: asked for the source at {seconds:.3f}s (pane playhead "
-                f"{float(getattr(self, '_preview_playhead', 0.0)):.3f}s, showing {showing}s, "
-                f"mode {getattr(pane, '_view_mode', '?')})")
-        if getattr(self, "_source_decoder", None) is None and not self._open_source_decoder():
-            return
-        decoder = self._source_decoder
-        try:
-            # A step FORWARD from the latest picture the register holds is one decode (12.5 ms measured on this 1440p
-            # source, an 80 fps ceiling); a jump pays a keyframe rewind (median 176 ms, p95 321). The compare asks once
-            # per playhead step, and at the rewind price the pair ran at a quarter of real time with the halves arriving
-            # apart (owner, 2026-11-26: "прям видно как сначала один рисуется, а затем другой"). Forward motion is the
-            # one case that can be cheap, so only it skips the seek; a scrub backwards still rewinds.
-            # FORWARD OR REWIND IS THE DECODER'S ANSWER, not the register's. It used to be decided here from
-            # `register.newest_moment()` - a fact about what the GUI has already OFFERED, which lags the decoder's own
-            # read position by the queued-signal backlog. The result was that every ask looked "behind", took the
-            # keyframe rewind, and published only the target's frame: measured 2026-11-27, `held` stayed at 1-3 while
-            # the playhead ran two seconds ahead, `rewind` 12 times per window and every paint a `compare gap
-            # why=tolerance nearest_moment=0.0`. `_step_and_publish` already falls back to the rewind when the target is
-            # behind its read position, so `seek=False` states "cheap if you can" and lets the owner of the read position
-            # answer. `tail_s` is the compare's lead: a rewind to the lead edge still hands over the frame on screen.
-            # EXACT only for a press: its target is a frame's own name, and "the frame before it" is the desync the
-            # exactness rule was written for. The register's asks walk a live grid (the tail's content times are derived,
-            # not the source's stored PTS), and a target a fraction of a frame off the grid made the walk miss, run to the
-            # end of the source and disable the decoder for the rest of the session - measured 2026-11-26: `arrivals=57`
-            # for two seconds, then `arrivals=0` while the asks kept coming. Half a frame of slack picks the same frame.
-            exact = not bool(getattr(self, "_compare_from_tick", False))
-            # `tail_s` is the compare's LEAD, and it is the same for a point ask and a span ask: a rewind to the lead
-            # edge still hands the frame on screen over (`decode._seek_and_publish` publishes every walked frame at or
-            # after `target - tail_s`), which is pinned by `test_the_compare_decoder_is_really_opened_and_then_asked`.
-            # That is also why an ask's FIRST arrival is the moment `target - lead` and not the answer: the walk starts
-            # there on purpose. The instrument tells the two apart (`transport.on_original_frame`: only a frame at or
-            # after the asked moment closes the ask), so the owner's `6.048s for an ask of 6.548s` line was the walk's
-            # start being read as a miss, not a decoder that answered half a second late (owner, 2026-12-02).
-            # A POINT ask (the LMB flash) names ONE frame: the target's own timestamp. Handing it the compare's LEAD
-            # was the walk starting at `target - lead` (the owner's `6.006s for an ask of 6.467s`, 11 frames early),
-            # so the pane's moment gate refused the only arrival and the flash stayed empty (2026-12-03). The lead is
-            # the CONTINUOUS fill's instrument (a span ask keeps the next pair's source decoded); it is not a bound on
-            # what a single asked frame means.
-            decoder.request_frame(max(0.0, float(seconds)), exact=exact,
-                                  seek=False,
-                                  span=bool(span),
-                                  tail_s=(self._compare_lead() if span else 0.0))
-        except Exception as exc:
-            log(f"original frame failed: {exc}")
+        self._ensure_compare().ask(seconds, span=span)
 
     # -- the compare's source half: decoded AHEAD of the playhead, shown in step --------------------
 
     def _compare_fps(self) -> float:
-        """The source's frame rate, with a usable fallback: the lead and the matching slack are measured in frames."""
-        try:
-            fps = float(self._source_decoder.fps) if getattr(self, "_source_decoder", None) is not None else 0.0
-        except Exception:
-            fps = 0.0
-        return fps if fps > 0.0 else 24.0
+        """The source's frame rate, with a usable fallback. Logic: `preview/compare.py::fps`."""
+        return self._ensure_compare().fps()
 
     def _compare_lead(self) -> float:
-        """How far ahead of the playhead the source half is kept, in seconds (`COMPARE_LEAD_FRAMES`)."""
-        return COMPARE_LEAD_FRAMES / self._compare_fps()
+        """How far ahead of the playhead the source half is kept, in seconds. Logic: `preview/compare.py::lead`."""
+        return self._ensure_compare().lead()
 
     def _compare_playhead(self) -> float:
         """The time of the RESULT picture on screen - ONE clock for the pair.
@@ -4426,13 +4244,16 @@ class ProcessTab:
         against one and the result painted at the other, so the pair flipped between a frame and its neighbour - measured
         2026-11-26, 135 source pictures in 4 s against ~96 result frames, a third of them one frame behind. The pane's own
         time wins when it has one; the transport's is the fallback for a pane that names nothing.
+
+        The press half below is the compare's own record now (`CompareController.ticket`), so the ticket that names this
+        moment is the one the ask and the routes share - never a page copy of it.
         """
         # A PRESS names the moment before its picture lands: the pane still holds the previous frame, and the pair
         # would be asked for that frame instead of the one the person scrubbed to (owner, 2026-12-03: "я переключал
         # не только на 0" - every flash compared the held 0 s still). While the ticket is open its target is the
         # result's stand, exactly as the marker's own fallback (`_result_playhead`) already reads it; once the answer
         # paints, the pane's own time takes over again.
-        spot = getattr(self, "_press", None)
+        spot = self._ensure_compare().ticket()
         if spot is not None and spot.open and getattr(spot, "target_s", None) is not None:
             return float(spot.target_s)
         pane = self.page_handles.proc.previewLabel
@@ -4446,19 +4267,17 @@ class ProcessTab:
                 return float(value)
         return float(self._result_playhead())
 
-
-
     def _source_paint_pair(self, playhead: float | None = None) -> None:
-        """One entry point for "the result was just painted; give it its other half". Logic: `present.paint_pair`."""
-        present.paint_pair(self, playhead)
+        """One entry point for "the result was just painted; give it its other half". Logic: `compare.paint_for`."""
+        self._ensure_compare().paint_for(playhead)
 
     def _source_fill(self, playhead: float) -> None:
-        """One ask in flight, the lead, the pause policy, the arrival counter. Logic: `supply.source_fill`."""
-        supply.source_fill(self, playhead)
+        """One ask in flight, the lead, the pause policy, the arrival counter. Logic: `compare.source_fill`."""
+        self._ensure_compare().source_fill(playhead)
 
     def _on_original_frame(self, frame) -> None:
-        """The decoder's source frame: OFFER it to the register, never write the pane. Logic: `transport`."""
-        transport.on_original_frame(self, frame)
+        """The decoder's source frame: OFFER it to the register, never write the pane. Logic: `compare.on_frame`."""
+        self._ensure_compare().on_frame(frame)
 
     def _source_crop_for_pane(self):
         """The `BORDERS` box valid for the picture ON THE PANE, or `None` when it belongs to another file.
@@ -4492,31 +4311,8 @@ class ProcessTab:
         log(f"source crop: unknown ({reason}); the LMB compare shows the uncropped source")
 
     def _stop_source_decoder(self) -> None:
-        # The register belongs to that decoder: keeping pictures from it after it is closed would show a frame of a file
-        # that is no longer being compared.
-        register = getattr(self, "_source_register", None)
-        if register is not None:
-            register.clear()
-        self._source_fill_pending = None
-        self._source_decoder_path = None
-        thread = getattr(self, "_source_thread", None)
-        if thread is not None:
-            # Stop the loop FIRST: `close()` under a running pump would pull the container out from under a decode.
-            thread.quit()
-            thread.wait(2000)
-            self._source_thread = None
-        decoder = getattr(self, "_source_decoder", None)
-        if decoder is not None:
-            try:
-                decoder.frame_ready.disconnect()
-            except Exception:
-                pass
-            self._compare_relay = None
-            try:
-                decoder.close()
-            except Exception:
-                pass
-            self._source_decoder = None
+        """Close the decoder, its thread and the register it filled. Logic: `compare.stop_source_decoder`."""
+        self._ensure_compare().stop_source_decoder()
 
     def _on_preview_opened(self, duration: float, fps: float, frames_total: float) -> None:
         """A file opened; the body and the duration moved to `FileBridge.on_opened` (phase 5b-3)."""
