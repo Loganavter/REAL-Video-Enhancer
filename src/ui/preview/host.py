@@ -169,6 +169,21 @@ class PreviewHost(QObject):
         """The one owner snapshot: read the page's inputs once, answer the pure policy."""
         return owner_of(inputs_of(self._page))
 
+    def decide(self, event):
+        """ADOPTED (3f step 2): the engine's answer to "may this event happen" - `True`, `False`, or `None`.
+
+        `None` means THERE IS NO ENGINE on this page: the caller must fall back to its own gates, because `True` would
+        paint what the page's policy refuses (harness tabs and a page whose presenter was never built are exactly that
+        case). The event is applied ONCE here, so an adopting caller must not also `observe` it.
+        """
+        shadow = self._shadow
+        if shadow is None:
+            return None
+        try:
+            return bool(shadow.decide(event))
+        except Exception:
+            return None
+
     def observe(self, event, view=None) -> None:
         """Hand one event and the page's verdict to the shadow; its effects are discarded, never performed."""
         shadow = self._shadow

@@ -377,27 +377,37 @@ def _primed_tab(pane, rows, *, accepting: bool):
     return tab
 
 
-def test_a_refused_display_frame_is_the_only_line_and_the_page_fact_never_moves(qapp):
-    """One display frame the page held back: one `frame/admit/refuse` line, and no picture/counter changed."""
+def test_an_adopted_refusal_paints_nothing_and_says_nothing(qapp):
+    """3f step 2/4: the engine's verdict IS the page's, so a refused frame is refused once, silently.
+
+    The row this replaces asserted a disagreement (`engine=admit page=refuse why=loan`): it could only exist while the
+    page kept its own gate beside the engine. Under adoption there is one gate - a stream that names no generation is
+    not the answer the start's loan waits for, so nothing paints and no line is written; the answer it DOES wait for
+    paints, also silently.
+    """
     pane = _RecordingPane()
     rows = []
     tab = _primed_tab(pane, rows, accepting=False)
     sink = tab._sink
-    # The picture names the seek generation it answers, so it IS an answer - the page's own hold gate is what
-    # refuses it (nothing asked), and the engine's outstanding ask admits it.
-    tab._display.seek_answer = 1
+    tab._display.seek_answer = None                    # a streaming frame: no answer to any ask
     before = (list(pane.painted), list(pane.refusals), sink.dropped(FEED), sink.current_source(),
               tab._result_generation, tab._preview_paused)
-    assert sink.accepts(FEED) is True
 
     tab._on_display_frame(_picture("#203040"))
 
-    assert rows == [_frame_line("admit", "refuse", "loan", source="feed->-", serial=1, seek_answer=1,
-                               loan_seek="-", pane_serial=1)], f"the refusal is the one line: {rows}"
+    assert rows == [], f"an adopted refusal is silent: {rows}"
+    assert pane.painted == [] and tab._shadow.state.has_picture is False, "the stream did not paint"
     after = (list(pane.painted), list(pane.refusals), sink.dropped(FEED), sink.current_source(),
              tab._result_generation, tab._preview_paused)
-    assert after == before, "the shadow refused nothing, painted nothing and minted nothing"
-    assert after[2] == before[2] == 0, "the page refused at its gate, before the sink's counter: unchanged"
+    assert after == before, "a refusal moves no page fact"
+
+    # The answer the loan waits for: one picture, one paint, still no line.
+    tab._display.seek_answer = 1
+    tab._display.media_time = 0.0
+    tab._on_display_frame(_picture("#203040"))
+    assert rows == [], f"the answer is not a disagreement either: {rows}"
+    assert pane.painted, "the loan's answer paints"
+    assert tab._shadow.state.has_picture is True and tab._shadow.state.loan_pending is False
 
 
 def test_the_pane_and_the_sink_are_identical_with_and_without_the_shadow(qapp):

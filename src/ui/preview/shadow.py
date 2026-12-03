@@ -138,6 +138,19 @@ class ShadowEngine:
         """The engine's own next state; the page never reads it to decide anything."""
         return self._state
 
+    def decide(self, event) -> bool:
+        """ADOPTED (3f step 2): advance by one event and answer whether it may HAPPEN.
+
+        `engine.step` refuses by returning the SAME state object, so identity is the verdict. The event is applied
+        exactly once - a caller that adopts a decision must not also `observe` it. No comparison: for an event the page
+        adopts, the engine's answer IS the page's.
+        """
+        before = self._state
+        new, _effects = step(before, event)
+        self._state = new
+        self._trace(event, before, new)
+        return new is not before
+
     def observe(self, event, *, page: MismatchView) -> tuple[Effect, ...]:
         """Advance the engine by one event and report any disagreement with `page`. Return the effects, unperformed."""
         before = self._state
