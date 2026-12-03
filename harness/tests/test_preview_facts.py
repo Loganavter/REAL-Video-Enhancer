@@ -209,17 +209,22 @@ def test_a_finished_export_is_re_shown_on_the_queue_pane(tmp_path):
     output = tmp_path / "out.mkv"
     output.write_bytes(b"x")
     calls: list[str] = []
+    moments: list = []
 
-    def _tab(*, owns=True, preview=False, output_path=str(output)):
+    def _tab(*, owns=True, preview=False, output_path=str(output), playhead=0.0):
         return SimpleNamespace(
             _queue_pane_owns=owns,
             currentRenderOptions=SimpleNamespace(isPreview=preview, inputFile="/in/clip.mkv",
                                                  outputPath=output_path),
-            _show_queue_item=lambda path: calls.append(path),
+            _preview_playhead=playhead,
+            _show_queue_item=lambda path, position=None: (calls.append(path), moments.append(position)),
         )
 
-    ProcessTab._show_finished_job_on_queue_pane(_tab())
+    ProcessTab._show_finished_job_on_queue_pane(_tab(playhead=10.306))
     assert calls == ["/in/clip.mkv"], f"the finished output was not re-shown: {calls}"
+    # THE MOMENT TRAVELS WITH THE HAND-OVER: the produced file is a new path with no playhead of its own, and opening
+    # it at 0 s is exactly the "it seeks itself back to the start at the end of a render" the owner reported.
+    assert moments == [pytest.approx(10.306)], f"the hand-over must pass the moment on the pane: {moments}"
 
     calls.clear()
     ProcessTab._show_finished_job_on_queue_pane(_tab(owns=False))

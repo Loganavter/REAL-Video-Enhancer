@@ -326,6 +326,57 @@ def test_the_job_end_hand_over_opens_the_finished_file_held_and_only_play_starts
     assert decoder.plays == 1, "a press on Play is the only thing that starts the playback"
 
 
+def test_the_hand_over_keeps_the_moment_that_was_on_screen_not_the_produced_edge(monkeypatch, tmp_path):
+    """The owner's report (2026-12-04): a scrub during the render was lost when the render ended.
+
+    A person who drags the strip to 10 s while the render still writes sees that picture; the finished file belongs
+    at that moment. The produced edge is only the FALLBACK - it is what saves the case where nothing is named (a
+    paused export whose hold left the playhead at 0, 2026-12-02), and it must not override a moment the pane named.
+    """
+    output = tmp_path / "finished.mkv"
+    output.write_bytes(b"not empty")
+    _Decoder.made.clear()
+    monkeypatch.setattr("src.ui.video.decode.VideoDecoder", _Decoder)
+
+    tab = _tab(preview=False, paused=True, alive=False)
+    tab.currentRenderOptions = SimpleNamespace(isPreview=False, outputPath=str(output))
+    tab.return_codes = [0]
+    tab.userKilled = False
+    tab._preview_playhead = 10.306                   # the scrub the person made
+    tab._live_produced_fraction = lambda: 1.0        # and the render ran to the end
+    tab._clip_duration = lambda owner=None: 20.646
+    tab._restoreQueueAfterPreview = lambda: None
+
+    job.on_job_finished(tab)
+
+    decoder = _Decoder.made[0]
+    assert decoder.seeks == [pytest.approx(10.306)], (
+        f"the finished file must stand where the picture stood, not at the produced edge: {decoder.seeks}")
+
+
+def test_an_unnamed_pane_still_falls_back_to_the_produced_edge(monkeypatch, tmp_path):
+    """The 2026-12-02 case: the hold left the playhead at 0 while the render was at 100 % - 0 would be wrong."""
+    output = tmp_path / "finished.mkv"
+    output.write_bytes(b"not empty")
+    _Decoder.made.clear()
+    monkeypatch.setattr("src.ui.video.decode.VideoDecoder", _Decoder)
+
+    tab = _tab(preview=False, paused=True, alive=False)
+    tab.currentRenderOptions = SimpleNamespace(isPreview=False, outputPath=str(output))
+    tab.return_codes = [0]
+    tab.userKilled = False
+    tab._preview_playhead = 0.0
+    tab._live_produced_fraction = lambda: 1.0
+    tab._clip_duration = lambda owner=None: 20.646
+    tab._restoreQueueAfterPreview = lambda: None
+
+    job.on_job_finished(tab)
+
+    decoder = _Decoder.made[0]
+    assert decoder.seeks == [pytest.approx(20.646)], (
+        f"nothing named a moment, so the produced edge speaks: {decoder.seeks}")
+
+
 def test_the_finished_file_keeps_the_decoder_it_opened_and_a_release_still_clears_it():
     """A held hand-over is a real decoder, not a paused flag: it exists, and it is what a release stops."""
     tab = _tab(preview=True, paused=True, alive=False)

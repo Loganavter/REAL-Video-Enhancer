@@ -3709,7 +3709,11 @@ class ProcessTab:
                 return
         except OSError:
             return
-        self._show_queue_item(source)
+        # The moment on the pane: the picture the person watched (a scrub included) is the moment the produced file
+        # belongs at. `preview.use_cases.job` decides the same position a few lines later for the finished-file
+        # decoder; here it is handed to the queue pane's own decoder, which is what paints this tab.
+        moment = float(getattr(self, "_preview_playhead", 0.0) or 0.0)
+        self._show_queue_item(source, position=moment if moment > 0.0 else None)
 
     def _queue_pane_shows_result(self) -> bool:
         """Whether the pane's picture is a RESULT with a compare - the SINK is the source of truth.
@@ -3857,9 +3861,13 @@ class ProcessTab:
         """`(input, shown)` for a queue job: its OUTPUT when `done` and that file exists, else its INPUT."""
         return self._ensure_queue().job_paths(job)
 
-    def _show_queue_item(self, path: str) -> None:
-        """One decoder on the selected file, held at its remembered playhead (`self._queue_pane_positions`)."""
-        self._ensure_queue().show_item(path)
+    def _show_queue_item(self, path: str, position: float | None = None) -> None:
+        """One decoder on the selected file, held at its remembered playhead (`self._queue_pane_positions`).
+
+        `position` is the moment a caller already knows (the finish hand-over): the produced file is a new path with
+        no memory of its own, and opening it at 0 threw away the frame the person was looking at.
+        """
+        self._ensure_queue().show_item(path, position=position)
         self._shadow_owner_named()
 
     def _new_queue_decoder(self):

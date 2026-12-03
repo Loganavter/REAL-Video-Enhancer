@@ -336,3 +336,85 @@ def test_a_still_after_the_handover_is_refused_like_a_frame():
     controller.show_still(3.0, image=object())
 
     assert host.pictures == [] and host.painted == []
+
+
+def _done_job(input_path: str, output_path: str):
+    return SimpleNamespace(inputFile=input_path, outputPath=output_path,
+                           state=SimpleNamespace(status="done"))
+
+
+def test_a_finished_job_hands_over_to_its_output_at_the_same_moment(decoder, tmp_path):
+    """The pane shows a job's INPUT while it renders and its OUTPUT once it is done - at the SAME clip moment.
+
+    The two are different paths, so the output had no remembered playhead and the pane opened it at 0 s: the owner
+    read that as "at the end of the render it seeks itself back to the start" (2026-12-04). The moment carries.
+    The sequence is the real one: the item is asked for while it runs, then asked for again once it is done.
+    """
+    output = tmp_path / "out.mkv"
+    output.write_bytes(b"x")
+    job = SimpleNamespace(inputFile="/in/a.mkv", outputPath=str(output),
+                          state=SimpleNamespace(status="running"))
+    host = _Host(jobs=[job])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.show_item("/in/a.mkv")                   # while it runs: the INPUT goes on the pane
+    assert controller.current_path() == "/in/a.mkv"
+
+    job.state.status = "done"                           # the render finishes
+    # The finish PASSES the moment the pane stands on: the output is a new path with no memory of its own.
+    controller.show_item("/in/a.mkv", position=12.5)
+
+    assert controller.current_path() == str(output), "a done job is shown as its produced file"
+    assert controller._queue_pane_position == pytest.approx(12.5), "the moment on the pane carries over"
+    assert host.pictures and host.pictures[-1][1] == pytest.approx(12.5), (
+        f"and the picture is asked at that moment, not at 0: {host.pictures}")
+
+
+def test_another_item_still_starts_at_its_own_playhead(decoder, tmp_path):
+    """The carry-over is for the SAME job's hand-over, never for a selection: another file starts where it stood."""
+    first = tmp_path / "a.mkv"
+    second = tmp_path / "b.mkv"
+    first.write_bytes(b"x")
+    second.write_bytes(b"x")
+    host = _Host(jobs=[_done_job("/in/a.mkv", str(first)), _done_job("/in/b.mkv", str(second))])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_position = 12.5
+    host.shown_time = lambda: 12.5
+
+    controller.show_item("/in/a.mkv")                   # the item that was on the pane
+    controller.show_item("/in/b.mkv")                   # another row
+
+    assert controller.current_path() == str(second)
+    assert controller._queue_pane_position == pytest.approx(0.0), (
+        "another job's file has no carried moment: it opens at its own remembered playhead (0 here)")
+
+
+def test_the_carried_moment_is_what_the_pane_shows(decoder, tmp_path):
+    """While a job renders the picture comes from the DISPLAY route, so a scrub moves the pane, not the queue counter.
+
+    Carrying `_queue_pane_position` alone would therefore hand over at the frame the queue decoder last held (0.042 s
+    in the owner's session) while the person was looking at 10 s. The finish passes the page's own playhead, which is
+    the picture the eye is on.
+    """
+    output = tmp_path / "out.mkv"
+    output.write_bytes(b"x")
+    job = SimpleNamespace(inputFile="/in/a.mkv", outputPath=str(output),
+                          state=SimpleNamespace(status="running"))
+    host = _Host(jobs=[job])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.show_item("/in/a.mkv")         # while it runs: the input on the pane
+    controller._queue_pane_position = 0.042   # the queue decoder's own last frame
+
+    job.state.status = "done"
+    controller.show_item("/in/a.mkv", position=10.3)
+
+    assert controller.current_path() == str(output)
+    assert host.pictures[-1][1] == pytest.approx(10.3), (
+        f"the hand-over stands where the pane stood, not where its decoder's counter was: {host.pictures}")
