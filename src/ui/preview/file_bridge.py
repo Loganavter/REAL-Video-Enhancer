@@ -1,0 +1,418 @@
+"""The two file-backed owners of the preview pane: one file still growing, one finished.
+
+A MOVE out of ``ProcessTab`` (phase 5b-3). The live tail (``TailBridge``) follows the renderer's output while it is
+still being written; the finished-file playback (``FileBridge``) reads a file that exists. The bodies are the page's
+old ones, with only ``self`` changed: this object now owns the state, and the page work goes through ``self._host``.
+Both bridges share the parts they need - one decoder following a file, a pane, a transport hold and one commit path -
+in ``_FileFollower``.
+
+What stays on the host is everything a bridge may not own: the display block, the queue, the job lifecycle, the
+transport hold (``_preview_paused`` is only READ here), the progress policy and the frame admission gate. The page
+keeps ``_on_preview_frame`` as the one entry that decides the producer's NAME from the signal connection and calls
+``TailBridge.on_frame`` or ``FileBridge.on_frame``; the bridges do not export one generic frame slot, because the
+name must travel with the picture and survive a hand-over (``test_preview_contracts`` row 7).
+
+The host is injected in ``__init__``; this module never imports ``ProcessTab``. The six named host calls are
+``pane()``, ``commit_planes(...)``, ``observe(source)``, ``wire_strip()``, ``produced_fraction()`` and ``paused()``.
+The rest of the page work uses the page's existing names via ``getattr`` so the harness's hand-built tabs - which
+carry the page's FIELDS but not always its methods - keep working, exactly as ``display_bridge`` does.
+"""
+
+from __future__ import annotations
+
+import time
+
+from PySide6 import QtGui
+from PySide6.QtCore import QObject
+from PySide6.QtGui import QImage
+
+from ...Util import log
+from .engine import Source, SourceOpened
+from .session import Painted
+from .shadow import MismatchView
+from .sink import FILE, TAIL
+
+__all__ = ["TailBridge", "FileBridge"]
+
+
+class _FileFollower(QObject):
+    """What a growing file and a finished one share: a decoder, a pane, a hold and the one commit path.
+
+    ``host_backed`` is the harness seam: an unbound frame slot handed a plain tab that carries the page's fields has no
+    bridge, and the rules then read and write THOSE fields instead of holding a second copy. The shipped page builds
+    the normal mode in ``__init__``.
+    """
+
+    def __init__(self, host, *, host_backed: bool = False) -> None:
+        super().__init__()
+        self._host = host
+        self._host_backed = bool(host_backed)
+
+    # -- the six host accessors -----------------------------------------------------------------------
+
+    def pane(self):
+        """The widget the result is painted on; the page owns the handle."""
+        getter = getattr(self._host, "pane", None)
+        if callable(getter):
+            return getter()
+        return getattr(getattr(getattr(self._host, "page_handles", None), "proc", None), "previewLabel", None)
+
+    def paused(self) -> bool:
+        """Whether the transport holds a frame - read from the host, never written here."""
+        getter = getattr(self._host, "paused", None)
+        if callable(getter):
+            return bool(getter())
+        return bool(getattr(self._host, "_preview_paused", True))
+
+    def position(self) -> float:
+        """Where the picture stands, in seconds - the page's clock, which the frame itself sets."""
+        return float(getattr(self._host, "_preview_playhead", 0.0) or 0.0)
+
+    def observe(self, source: str) -> None:
+        """Tell the page's shadow that this producer's frame reached its exit."""
+        getter = getattr(self._host, "observe", None)
+        if callable(getter):
+            return getter(source)
+        # A hand-built tab has no host method; observe on its own fields, like the page's module-level `_shadow_frame`.
+        observer = getattr(self._host, "_shadow_observe_frame", None)
+        if callable(observer):
+            return observer(source)
+        try:
+            self._host._shadow_frame_admitted = False
+        except Exception:
+            pass
+
+    def wire_strip(self) -> None:
+        """The strip's signals are wired once per pane, on the GUI thread."""
+        getter = getattr(self._host, "wire_strip", None)
+        if callable(getter):
+            return getter()
+        self._call("_wire_preview_strip")
+
+    def produced_fraction(self) -> float:
+        """How much of the file the renderer has produced - the page's progress fact, not this object's."""
+        getter = getattr(self._host, "produced_fraction", None)
+        if callable(getter):
+            return float(getter() or 0.0)
+        return float(self._call("_live_produced_fraction", default=0.0) or 0.0)
+
+    def commit_planes(self, frame, source: str, gui_ms: float, *, pane=None, planes_frame=None) -> None:
+        """Hand an admitted picture to the page's one painter (planes or QImage, whichever the producer sent).
+
+        The page owns the pane API, its generation and the sink's commit; this is the one call into it. A hand-built
+        tab has no host method, so the effective paint is done on its pane directly - the path the page's
+        ``_pane_result``/``_pane_result_planes`` take for such a double.
+        """
+        commit = getattr(self._host, "commit_planes", None)
+        if callable(commit):
+            return commit(frame, source, gui_ms, pane=pane, planes_frame=planes_frame)
+        if pane is None:
+            pane = self.pane()
+        if planes_frame is None:
+            planes_frame = str(getattr(frame, "format", "") or "") in ("yuv420p10le", "yuv420p")
+        generation = int(getattr(self._host, "_result_generation", 0) or 0)
+        if planes_frame:
+            setter = getattr(pane, "set_frame_planes", None)
+            if not callable(setter):
+                return
+            values = dict(index=getattr(frame, "index", None), pts=getattr(frame, "pts", None),
+                          format=str(getattr(frame, "format", "") or ""),
+                          color_space=getattr(frame, "color_space", None),
+                          color_range=getattr(frame, "color_range", None), gui_ms=gui_ms,
+                          result_generation=generation)
+            try:
+                setter(frame.planes, frame.strides, frame.width, frame.height, **values)
+            except TypeError:      # a harness double from before the generation argument
+                values.pop("result_generation")
+                setter(frame.planes, frame.strides, frame.width, frame.height, **values)
+            return
+        image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
+                       QImage.Format.Format_RGB888).copy()
+        setter = getattr(pane, "set_result", None)
+        if callable(setter):
+            from .source_register import ResultPicture
+            setter(ResultPicture(moment=getattr(frame, "pts", None), picture=image, generation=generation))
+            return
+        legacy = getattr(pane, "set_frame", None)
+        if callable(legacy):
+            legacy(image, gui_ms=gui_ms, index=getattr(frame, "index", None),
+                   media_time=getattr(frame, "pts", None), generation=generation)
+
+    # -- the bridge's own fields, with the harness seam ------------------------------------------------
+
+    def _field(self, name, default=None):
+        if self._host_backed:
+            return getattr(self._host, name, default)
+        return getattr(self, name, default)
+
+    def _set(self, name, value) -> None:
+        if self._host_backed:
+            setattr(self._host, name, value)
+        else:
+            setattr(self, name, value)
+
+    def _host_set(self, name, value) -> None:
+        """Write a fact the host owns (a page flag, never a bridge field)."""
+        setattr(self._host, name, value)
+
+    def _call(self, name, *args, default=None, **kwargs):
+        method = getattr(self._host, name, None)
+        if callable(method):
+            return method(*args, **kwargs)
+        return default
+
+    # -- the post-gate half of `_on_preview_frame`, moved verbatim --------------------------------------
+
+    def _on_frame(self, frame, source: str) -> None:
+        """The arrival after the page's admission gate: the moment, the paint, the playhead and the pair."""
+        path_started = time.perf_counter()
+        pane = self.pane()
+        planes_frame = str(getattr(frame, "format", "") or "") in ("yuv420p10le", "yuv420p")
+        if hasattr(pane, "set_frame") or hasattr(pane, "set_result"):
+            self.commit_planes(frame, source, (time.perf_counter() - path_started) * 1000.0,
+                               pane=pane, planes_frame=planes_frame)
+            self._host_set("_preview_playhead", float(getattr(frame, "pts", 0.0) or 0.0))
+            stats = getattr(self._host, "_pane_frame_stats", None)
+            if stats is not None:
+                stats["painted"] += 1
+            # Both halves in one paint: the source frame for this moment is already decoded (the pool runs ahead).
+            paint_pair = getattr(self._host, "_source_paint_pair", None)
+            if callable(paint_pair):
+                paint_pair()          # the pane's own time: the picture that has just been painted
+            # The press is CLOSED by the session (plan P4), not here: `observe(Painted)` decides whether this picture
+            # is the one that was asked for (two frames' slack) and calls the page's formatter for the owner's landing
+            # line. The page's `_seek_watch` timeout no longer decides anything - a press nothing answers is abandoned
+            # by the session's deadline (`check_deadline`, called from the 100 ms tick), and a late frame then only
+            # updates the picture. The frame's own index travels with the event - the tail numbers frames, so the
+            # session can name the picture the same way the producer does.
+            session_of = getattr(self._host, "_press_session", None)
+            if callable(session_of):
+                session_of().observe(Painted(media_time=float(getattr(frame, "pts", 0.0) or 0.0),
+                                             index=getattr(frame, "index", None)))
+            duration = float(getattr(self._host, "_preview_duration", 0.0) or 0.0)
+            live_tail = getattr(self._host, "_live_tail", None)
+            render = getattr(self._host, "renderProcess", None)
+            poll = getattr(render, "poll", None)
+            running = render is not None and callable(poll) and poll() is None
+            if live_tail is not None or running:
+                # Live: the TINTED BAND is what the RENDERER has produced (`currentFrame/max_value`; it is the played
+                # blue at PRODUCED_ALPHA, not a second colour - see `PreviewTimeline`), and the playhead is where the
+                # tail stands, which lags the edge after a seek, so the strip must show it. The duration is the
+                # estimate the produced share implies; without it the strip would draw no playhead at all and a seek
+                # would be invisible until the renderer caught up with the target.
+                pane.set_progress(rendered=getattr(self._host, "currentFrame", 0),
+                                  total=getattr(self._host, "max_value", 0),
+                                  playhead=getattr(frame, "pts", None),
+                                  duration=self._call("_live_duration_estimate", default=0.0))
+            else:
+                # Finished file: everything exists, so the strip is fully produced; the playhead is the only marker.
+                pane.set_progress(rendered=duration, total=duration,
+                                  playhead=getattr(frame, "pts", None), duration=duration)
+        else:
+            image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
+                           QImage.Format.Format_RGB888)
+            pixmap = QtGui.QPixmap.fromImage(image)
+            pane.setPixmap(self._call("getRoundedPixmap", pixmap, corner_radius=10, default=pixmap))
+        # The frame names the playhead; the readout and the scrubber follow the picture, not a timer.
+        self._call("_push_preview_state")
+        self.observe(source)
+
+
+class TailBridge(_FileFollower):
+    """The live preview: the renderer's still-growing output file, followed in its own thread.
+
+    Owns ``_live_tail`` / ``_live_tail_path`` / ``_live_tail_wanted`` / ``_tail_origin_logged``. The request is made
+    from the render's worker thread, which has no Qt event loop, so ``start`` only records it: ``ensure`` builds the
+    loop on the GUI tick, once per job.
+    """
+
+    def start(self, path: str) -> None:
+        """Ask for the live tail; the pane's own GUI tick creates it.
+
+        This is the live preview: the renderer pays nothing for it (it writes the file anyway), the pane decodes what
+        has been produced so far, and the strip's render head tracks the produced range.
+
+        The call is a JOB change (or the user pressing Play, which supersedes a press as well): an open ticket from the
+        previous picture is closed here, so ``_result_playhead`` can never answer with the old job's ``target_s``.
+
+        It is called from the render's worker (``threading.Thread``, ProcessTab.py:429) - a thread with no Qt event
+        loop. A ``QTimer`` built here never fires, and a signal connected here is queued to a thread that never runs
+        its queue: both mistakes were live at once (measured 2026-11-23: the pane showed the 640x360 thumbnail for a
+        whole 12 s preview and a strip press during the render did nothing, while the seek wiring and the timer looked
+        present in the code). So this only records the request; ``ensure`` runs on the GUI thread from
+        ``updateProcessTab``, which is the pane's 100 ms clock.
+        """
+        self._call("_reset_press_for_job")
+        self.stop()
+        self._set("_live_tail_path", str(path))
+        self._set("_live_tail_wanted", True)
+
+    def ensure(self) -> None:
+        """Build the tail and wire the strip - on the GUI thread, once per job (see ``start``)."""
+        if not self._field("_live_tail_wanted", False) or self._field("_live_tail") is not None:
+            return
+        path = self._field("_live_tail_path")
+        if not path:
+            return
+        from ..video.tail import LiveTailThread
+
+        try:
+            box = self._call("_pane_display_box")
+            # YUV420 planes, not RGB24: the pane uploads three plane textures and the shader converts. The 10-bit
+            # arm is the preview file's own format; `pixel_format="yuv420p"` is the 8-bit fallback if R16 sampling
+            # is unusable on the host's RHI backend.
+            tail = LiveTailThread(path, paused=self.paused(), target_size=box,
+                                  pixel_format="yuv420p10le")
+            tail.frame_ready.connect(lambda frame: self._call("_on_preview_frame", frame, source=TAIL))
+            tail.error.connect(lambda message: log(f"preview tail: {message}"))
+            # A press the file could not answer must be legible in log.txt: "it did nothing" and "it snapped to the
+            # end of the upscale" are the same silence from the outside (owner, 2026-11-24).
+            tail.seek_unavailable.connect(lambda message: log(f"preview tail: {message}"))
+            # The strip's signals too: a press must seek the tail, and the LMB compare must decode the source at the
+            # current playhead. Connected here (GUI thread) or the seek lands in a queue nobody drains.
+            self.wire_strip()
+            self._set("_live_tail", tail)
+            self._set("_live_tail_wanted", False)
+            # Plan P3d: the tail's first picture is a newly opened decoder's own frame - the one a held pane admits
+            # without an ask.
+            self._call("_shadow_observe", SourceOpened(Source.TAIL), MismatchView())
+            # Playback continues where the picture stands - but only where FRAMES EXIST. A seek past the produced edge is
+            # answered on demand by the renderer's display channel (it decodes one frame), which does NOT write that
+            # frame to the output; the file therefore holds nothing after the edge, and a tail asked to start there
+            # cannot read it and would play from the file's beginning (measured live 2026-11-25: seek to 9.384 s on a
+            # render that had written 4.9 s, playback started at 1.1 s). So the start is clamped to the produced edge and
+            # the log says both numbers: an honest "from here, because that is all there is".
+            start = self.position()
+            clip = float(self._call("_clip_duration", default=0.0) or 0.0)
+            produced = self.produced_fraction()
+            edge = produced * clip if clip > 0.0 and produced > 0.0 else 0.0
+            if edge > 0.0 and start > edge:
+                log(f"preview: playback starts at the render's edge {edge:.3f}s - {start:.3f}s is not written yet")
+                start = edge
+            if start > 0.0:
+                try:
+                    tail.seek(start, attempt_past_edge=True)
+                except Exception:
+                    pass
+            tail.start()
+            self._call("_sync_preview_transport")
+        except Exception as exc:  # a preview that cannot follow must not take the render down
+            self._set("_live_tail_wanted", False)
+            log(f"preview tail failed: {exc}")
+
+    def stop(self) -> None:
+        self._set("_live_tail_wanted", False)
+        self._host_set("_playback_tail", False)
+        self._set("_tail_origin_logged", False)
+        tail = self._field("_live_tail")
+        if tail is not None:
+            try:
+                tail.stop_and_wait()
+            except Exception:
+                pass
+            self._set("_live_tail", None)
+        self._call("_sync_preview_transport")
+
+    def on_frame(self, frame) -> None:
+        """One frame from the loop: named TAIL here, so a queued frame keeps its name at the hand-over."""
+        # A stopped tail has no owner: a frame it emitted before the stop arrives queued, and nobody paints it.
+        if self._field("_live_tail") is None:
+            return
+        # The file's own clock, once: the writer's `make_zero` muxes a content-zero frame at the encoder's B-frame
+        # delay, and the tail subtracts that origin from every name (measured 2026-11-25: 0.083 s, two frames).
+        if not self._field("_tail_origin_logged", False):
+            origin = getattr(self._field("_live_tail"), "media_origin", None)
+            if origin is not None:
+                self._set("_tail_origin_logged", True)
+                named = float(getattr(frame, "pts", 0.0) or 0.0)
+                log(f"preview: file timeline starts at {float(origin):.3f}s; picture names are CONTENT times "
+                    f"(this one is {named:.3f}s = {named + float(origin):.3f}s in the file)")
+        self._on_frame(frame, TAIL)
+
+
+class FileBridge(_FileFollower):
+    """The finished preview file: one decoder, opened HELD at the picture's position, into the same pane.
+
+    Owns ``_preview_decoder`` / ``_preview_playback_path`` / ``_preview_duration``. The path survives a closed
+    decoder because the queue tab may close the playback to take an empty pane and the hand-back must know what to
+    re-open (``_queue_pane_released_playback`` stays the queue's fact on the host).
+    """
+
+    def start(self, path: str) -> None:
+        """Play the finished preview file through our own decoder into the preview pane.
+
+        Replaces the old ``QMediaPlayer`` stub, which handed a plain QWidget to ``setVideoOutput`` (no surface at all)
+        and wired the scrollbar with two different time units - it could not have shown a frame.
+        """
+        from ..video.decode import VideoDecoder
+
+        try:
+            self.stop()
+            # A finished preview file is a new source: its frames are a new generation.
+            self._call("_next_result_generation")
+            # CONTENT time: this decoder reads the render's OWN output, whose container timeline starts at the
+            # encoder's B-frame delay (0.083 s on the owner's clip) while its first frame is the source's first.
+            # Without this the pane's times, its strip and the LMB compare are all two frames late.
+            # Capped to the pane's box, like the queue decoder: the pane cannot show more than that, and a 2880x2160
+            # frame costs 24.9 MB of pack + a 33 MB RGBA upload per picture - the cost that kept the paint at ~9 fps
+            # while the decoder delivered 24 (measured 2026-11-25).
+            # One frame per tick: this decoder runs on the GUI thread, so a burst of due frames lands as several
+            # `set_frame` calls before Qt paints ONCE - the pane then shows only the last of the burst and skips the
+            # rest (measured: 96 frames delivered, 66 painted, every second picture lost). One per tick leaves the
+            # event loop a paint between frames.
+            decoder = VideoDecoder(pixel_format="yuv420p10le", content_time=True,
+                                   max_size=self._call("_pane_display_box"), max_frames_per_tick=1)
+            decoder.frame_ready.connect(lambda frame: self._call("_on_preview_frame", frame, source=FILE))
+            decoder.opened.connect(self.on_opened)
+            decoder.error.connect(lambda message: log(f"preview decoder: {message}"))
+            if not decoder.open(str(path)):
+                log(f"preview decoder: cannot open {path}")
+                return
+            self._set("_preview_decoder", decoder)
+            # Plan P3d: this decoder publishes ITS OWN first picture (the seek/play below), and a held pane admits
+            # that one - the engine buys exactly one frame for the open (`why=paused` in the 2026-12-03 session).
+            self._call("_shadow_observe", SourceOpened(Source.FILE), MismatchView())
+            # The file this playback plays, kept because the queue tab may CLOSE it to take the pane and the hand-back
+            # has to know what to re-open (`_queue_pane_released_playback`).
+            self._set("_preview_playback_path", str(path))
+            queue = self._call("_ensure_queue")
+            if queue is not None:
+                queue.forget_released_playback()
+            self.wire_strip()
+            if self.paused():
+                # A paused preview stands where the picture already was (the render's edge after a live tail), not at
+                # 0: `seek` publishes exactly one frame and stays paused.
+                decoder.seek(max(0.0, self.position()))
+            else:
+                decoder.play()
+            self._call("_sync_preview_transport")
+        except Exception as exc:  # a preview that cannot play must not take the render down
+            log(f"preview playback failed: {exc}")
+
+    def stop(self) -> None:
+        self._call("_stop_source_decoder")
+        decoder = self._field("_preview_decoder")
+        # The file is forgotten with the decoder that played it: a path whose decoder is gone is a picture nobody
+        # paints, and the queue tab keeps its own copy while it holds the pane (`_queue_pane_released_playback`).
+        self._set("_preview_playback_path", None)
+        if decoder is not None:
+            try:
+                decoder.close()
+            except Exception:
+                pass
+            self._set("_preview_decoder", None)
+
+    def on_opened(self, duration: float, fps: float, frames_total: float) -> None:
+        # A new file opened: the pane's previous pictures (and the compare's register) belong to the previous one.
+        self._call("_next_result_generation")
+        self._set("_preview_duration", float(duration) or 0.0)
+        # The compare's decoder is opened HERE, in the quiet moment after a file opens, so the first switch to
+        # side-by-side costs one seek instead of an open plus a seek (owner, 2026-11-26: "в первый раз при переключении на
+        # side by side - пролаг больше секунды").
+        self._call("_warm_source_decoder")
+
+    def on_frame(self, frame) -> None:
+        """One frame from the finished-file decoder: named FILE, whatever a tail is doing at the same time."""
+        if self._field("_preview_decoder") is None:
+            return
+        self._on_frame(frame, FILE)
