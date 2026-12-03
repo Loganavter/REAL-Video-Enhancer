@@ -176,6 +176,11 @@ class JobStarted:
 
     preview: bool = False
     display_attached: bool = False
+    #: The Render Queue tab owns the pane at the moment the job starts (a job can be started from that tab). A FRESH
+    #: engine has no `covered`/`source` history, so without this fact it starts on FEED/TAIL and refuses the queue
+    #: item's first picture - measured live 2026-12-03: `frame engine=refuse page=admit why=source source=file->queue`
+    #: right after `pane owner source=queue`.
+    queue_owns: bool = False
     rendering: bool = True
 
 
@@ -501,6 +506,15 @@ def _job_started(state: EngineState, event: JobStarted) -> tuple[EngineState, tu
         shape = Source.NONE
     serial = state.serial + 1
     covered = shape
+    if event.queue_owns:
+        # A fresh engine has no history: the queue tab is the painter NOW, and `covered` is what leaving restores.
+        new = replace(state, serial=serial, source=Source.QUEUE, covered=covered, paused=True,
+                      loan_pending=True, loan_source=Source.QUEUE, loan_seek=None, loan_target=None)
+        effects: list[Effect] = [SetSerial(serial), SetSource(Source.QUEUE)]
+        if not state.paused:
+            effects.append(SetPaused(True))
+        effects.append(AskLoan(Source.QUEUE, serial, None))
+        return new, tuple(effects)
     if state.source is Source.QUEUE:
         # The queue tab still owns the pane: only what it covers changes (leaving must restore the new shape).
         new = replace(state, serial=serial, covered=covered, paused=True,

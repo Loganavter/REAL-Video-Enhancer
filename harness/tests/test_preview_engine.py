@@ -639,3 +639,25 @@ def test_the_state_and_the_effects_are_frozen():
         EMPTY.serial = 1  # type: ignore[misc]
     with pytest.raises(Exception):
         SetSource(Source.FEED).source = Source.TAIL  # type: ignore[misc]
+
+
+def test_a_job_started_from_the_queue_tab_keeps_the_queue_as_the_painter():
+    """Live 2026-12-03: `frame engine=refuse page=admit why=source source=file->queue` right after `pane owner
+    source=queue`.
+
+    The job's start replaces the engine with a FRESH one (no `covered`/`source` history), and the start was observed
+    without the one fact a fresh engine cannot know: the Render Queue tab owns the pane at that moment. `queue_owns`
+    carries it, so the queue item's first picture is not judged against the painter the tab covered.
+    """
+    from src.ui.preview.engine import EngineState, FrameArrived, JobStarted, SetSource, Source, step
+
+    state, effects = step(EngineState(), JobStarted(rendering=True, display_attached=True, queue_owns=True))
+    assert state.source is Source.QUEUE, "a job started from the queue tab must keep the queue as the painter"
+    assert state.covered is Source.FEED, "leaving the queue tab must restore the renderer's feed"
+    assert any(isinstance(effect, SetSource) and effect.source is Source.QUEUE for effect in effects)
+
+    admitted, _ = step(state, FrameArrived(source=Source.QUEUE, serial=state.serial, moment=1.0))
+    assert admitted is not state, "the queue item's own first picture must be admitted"
+
+    refused, none = step(state, FrameArrived(source=Source.FEED, serial=state.serial, moment=1.0))
+    assert refused is state and none == (), "the renderer's feed must not paint over the queue item"

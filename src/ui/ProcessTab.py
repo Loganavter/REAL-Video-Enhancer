@@ -3187,7 +3187,10 @@ class ProcessTab:
         self._shadow_observe(
             JobStarted(preview=bool(getattr(self, "isPreview", False)),
                        display_attached=display is not None and bool(getattr(display, "attached", False)),
-                       rendering=process is not None and process.poll() is None),
+                       rendering=process is not None and process.poll() is None,
+                       # The job may start FROM the Render Queue tab: the queue is the painter then, and a fresh
+                       # engine has no history to know it (live 2026-12-03: `source=file->queue` on its first frame).
+                       queue_owns=bool(getattr(self, "_queue_pane_owns", False))),
             self._shadow_view(source=None),   # a start has not named a sink source yet: nothing to compare
         )
         # Plan P3d: a FRESH engine numbers its own start at 1, while the page's generation is the job's (it was minted
