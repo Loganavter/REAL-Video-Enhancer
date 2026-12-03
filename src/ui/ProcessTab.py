@@ -420,7 +420,7 @@ def _frame_path_key(page, source: str) -> str | None:
 
 
 def _pane_result(page, pane, moment, image, *, source: str | None = None, index: int | None = None,
-                 seq: int | None = None, gui_ms: float | None = None) -> None:
+                 seq: int | None = None, gui_ms: float | None = None, decided: bool = False) -> None:
     """Hand one RESULT picture to the pane, stamped with the page's generation.
 
     Module-level because `_on_display_frame`/`_on_preview_frame` are also driven through minimal harness tabs
@@ -434,6 +434,18 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
     """
     if _queue_field_is_empty(page):
         return
+    # 3f STEP 2 (adopted): the ENGINE decides whether this picture reaches the pane. `False` is its refusal (silent -
+    # a decision, not a disagreement); `None` means the page has no engine and the sink's own gates decide, as before.
+    if not decided:
+        # `decided=True` is the display route: the bridge ALREADY asked the engine inside `present`, and asking again
+        # would judge the same picture a second time - by then the loan it answered is paid, so the second verdict is
+        # a refusal and the picture would never paint.
+        verdict = None
+        decide = getattr(page, "_decide_frame", None)
+        if callable(decide) and source is not None:
+            verdict = decide(source, moment)
+        if verdict is False:
+            return
     generation = int(getattr(page, "_result_generation", 0))
     sink = getattr(page, "_preview_sink", None) if callable(getattr(page, "_preview_sink", None)) else None
     commit = getattr(page, "_commit_result", None)
@@ -450,11 +462,6 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
                                       commit=lambda: commit(moment, image, generation))
         except Exception:
             admitted = False
-        if admitted and getattr(page, "_shadow", None) is not None:
-            # The page's own verdict, recorded for the shadow only. `present`'s return was discarded before this wave;
-            # recording it writes no picture, no gate and no generation. The PANE has the last word on the picture
-            # (`_result_refusal` runs inside the commit), so a committed picture the pane refused is a refusal here.
-            page._shadow_frame_admitted = _pane_took_it(pane, moment)
         return
     setter = getattr(pane, "set_result", None)
     if callable(setter):
@@ -463,28 +470,6 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
     legacy = getattr(pane, "set_frame", None)
     if callable(legacy):
         legacy(image, gui_ms=gui_ms, index=index, seq=seq, media_time=moment, generation=generation)
-
-
-def _pane_took_it(pane, moment) -> bool:
-    """Whether the PANE accepted the picture the sink committed - the shadow's verdict, nothing else reads it.
-
-    The sink's `present` answers "may this producer paint now" and then calls the commit; the pane's `set_result`
-    applies its own gate (an older generation, a moment it has already passed) INSIDE that commit and its answer is
-    not returned. `shown_time()` is the moment of the picture the pane took, so a committed picture whose moment is not
-    the shown time was refused by the pane - and the pane's verdict is what the engine's question ("what may the pane
-    show now?") is about. A pane that cannot say (an older widget, a double) leaves the sink's answer standing: `None`
-    is "not reported", never a guess.
-    """
-    shown = getattr(pane, "shown_time", None)
-    if moment is None or not callable(shown):
-        return True
-    try:
-        named = shown()
-        if named is None:
-            return True
-        return abs(float(named) - float(moment)) <= 1e-6
-    except Exception:
-        return True
 
 
 def _publication_pair(feed) -> tuple[object | None, int | None]:
@@ -523,6 +508,14 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
         # The playback/decoder route (planes, not QImage) passes through this helper too: the empty queue field
         # refuses it for the same reason `_pane_result` does (see there).
         return
+    # 3f STEP 2 (adopted): the engine decides, exactly as in `_pane_result` (a decoder names no display generation, so
+    # the seek answer is `None`).
+    verdict = None
+    decide = getattr(page, "_decide_frame", None)
+    if callable(decide) and source is not None:
+        verdict = decide(source, pts)
+    if verdict is False:
+        return
     generation = int(getattr(page, "_result_generation", 0))
     sink = getattr(page, "_preview_sink", None) if callable(getattr(page, "_preview_sink", None)) else None
     commit_planes = getattr(page, "_commit_result_planes", None)
@@ -537,8 +530,6 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
                                                                    color_range=color_range, gui_ms=gui_ms))
         except Exception:
             admitted = False
-        if admitted and getattr(page, "_shadow", None) is not None:
-            page._shadow_frame_admitted = _pane_took_it(pane, pts)
         return
     setter = getattr(pane, "set_frame_planes", None)
     if not callable(setter):
@@ -588,23 +579,6 @@ def _owner_of(tab):
 #: "Fill this field from the sink after the page acted" for `_shadow_view`. An explicit `None` means the page did
 #: not report the field at all, which the shadow must skip (no speculation).
 _SHADOW_AUTO = object()
-
-
-def _shadow_frame(tab, source: str) -> None:
-    """Observe one frame at the page's exit, on a real page OR a hand-built harness tab.
-
-    Module-level for the same reason as `_pane_result`: frame slots are invoked unbound on `SimpleNamespace` tabs that
-    carry the page's FIELDS but not its methods. Such a tab has no shadow at all, so the pin is a no-op there; the
-    shipped page delegates to its own `_shadow_observe_frame`.
-    """
-    observer = getattr(tab, "_shadow_observe_frame", None)
-    if callable(observer):
-        observer(source)
-        return
-    try:
-        tab._shadow_frame_admitted = False
-    except Exception:
-        pass
 
 
 def _bridge_for(page) -> DisplayBridge:
@@ -715,7 +689,7 @@ def _display_commit(page, source: str, moment, image) -> None:
         named = bridge.shown()
         seq = named[1] if named else None
         media_time = bridge.shown_time()
-        _pane_result(page, pane, media_time, image, source=FEED, seq=seq)
+        _pane_result(page, pane, media_time, image, source=FEED, seq=seq, decided=True)
         # ONE publication, two halves (plan P4b): when the renderer sent the input frame it composited, this
         # picture's source half comes from THAT picture - no register lookup, no second decode, no asking the
         # source decoder for a moment the renderer has just handed over. The presentation rules (the pane's own
@@ -790,7 +764,6 @@ def _display_commit(page, source: str, moment, image) -> None:
                 stale = (landed_gen is not None and asked_gen is not None
                          and int(landed_gen) < int(asked_gen))
                 if stale:
-                    _shadow_frame(page, FEED)
                     return
                 ticket = getattr(page, "_press", None)
                 if ticket is not None and ticket.open:
@@ -934,10 +907,6 @@ class ProcessTab:
                             _QImage.Format.Format_RGB888).copy()
             _pane_result(self, pane, getattr(frame, "pts", None), image,
                          source=source, index=getattr(frame, "index", None), gui_ms=gui_ms)
-
-    def observe(self, source: str) -> None:
-        """The follower's frame reached the page's exit - record it for the shadow."""
-        _shadow_frame(self, source)
 
     def commit(self, source: str, moment, image) -> None:
         """The one painter's whole path: result, pair, seek settlement, press session and strip progress."""
@@ -1169,10 +1138,7 @@ class ProcessTab:
         #: is performed by this page. The engine belongs to `PreviewHost` (phase 5b-6) and is replaced by a fresh one on
         #: every job start (`PreviewHost.set_shadow`), so one job's epoch cannot leak into the next one's log.
         #: Set by the ONE publication point (`_pane_result` / `_pane_result_planes`) when the sink committed a picture;
-        #: read and cleared by `_shadow_observe_frame` after the page's frame slot has decided. It is the page's own
-        #: verdict, not a second decision about the picture.
-        self._shadow_frame_admitted = False
-        #: The pending seek, its generation and the six facts of the one-frame loan live on the bridge now (their
+            #: The pending seek, its generation and the six facts of the one-frame loan live on the bridge now (their
         #: comments moved with them, into `preview/display_bridge.py`). The page keeps the transport, the compare,
         #: the queue and the job; it reaches those facts only through the properties above.
         #: monotonic stamp of the current render, for the "elapsed" half of the progress line
@@ -1671,23 +1637,6 @@ class ProcessTab:
                              moment=None if moment is None else float(moment),
                              seek_answer=None if seek_answer is None else int(seek_answer))
         return self._ensure_host().decide(event)
-
-    def _shadow_observe_frame(self, source: str) -> None:
-        """Observe ONE frame at each of the page's frame exits, including its refusals.
-
-        The seek answer is a fact of the display route only: it names every picture it publishes, and `None` there
-        means "a streamed frame". The decoder/tail/queue routes name no display generation, so they pass `None`.
-        """
-        if getattr(self, "_shadow", None) is None:
-            self._shadow_frame_admitted = False
-            return
-        admitted = bool(getattr(self, "_shadow_frame_admitted", False))
-        self._shadow_frame_admitted = False
-        view = self._shadow_view(admitted=admitted)
-        named = source_of(source)
-        seek_answer = self._picture_seek_answer() if named is Source.FEED else None
-        self._shadow_observe(
-            FrameArrived(source=named, serial=int(view.serial or 0), seek_answer=seek_answer), view)
 
     def _owner(self):
         """The page-side name for the ONE owner read: a typed snapshot, then the pure policy.
@@ -2893,7 +2842,6 @@ class ProcessTab:
         signal); the feed's `picture_changed` carries nothing, so the bridge reads the picture and its identity from
         the feed it owns.
         """
-        self._shadow_frame_admitted = False
         bridge = getattr(self, "_display_bridge", None)
         if bridge is None:
             # A hand-built harness tab has plain fields instead of a bridge; give the same rules a view over them.
@@ -3941,12 +3889,6 @@ class ProcessTab:
     def observe_source_opened(self) -> None:
         self._shadow_observe(SourceOpened(Source.QUEUE), MismatchView())
 
-    def begin_frame(self) -> None:
-        self._shadow_frame_admitted = False
-
-    def observe_frame(self, source) -> None:
-        _shadow_frame(self, source)
-
     def observe_painted(self, pts, index) -> None:
         session_of = getattr(self, "_press_session", None)
         if callable(session_of):
@@ -4395,7 +4337,6 @@ class ProcessTab:
         # tail frame look like a finished file once the tail stopped, so the hand-over could admit the previous
         # painter's picture. The signal connection supplies the name; the fallback is only for harness doubles.
         source = source or (TAIL if getattr(self, "_live_tail", None) is not None else FILE)
-        self._shadow_frame_admitted = False
         stats = getattr(self, "_pane_frame_stats", None)
         if stats is None:
             stats = self._pane_frame_stats = {"got": 0, "may": 0, "kind": 0, "painted": 0, "at": time.monotonic()}
@@ -4407,20 +4348,17 @@ class ProcessTab:
             if not sink.accepts(source):
                 stats["kind"] += 1
                 self._pane_frame_report(stats)
-                _shadow_frame(self, source)
                 return
         else:
             if owner.may_paint:
                 stats["may"] += 1
                 self._pane_frame_report(stats)
-                _shadow_frame(self, source)
                 return
             if owner.kind in (PreviewBackendKind.NONE, PreviewBackendKind.QUEUE_FILE):
                 stats["kind"] += 1
                 self._pane_frame_report(stats)
                 # `QUEUE_FILE`: the queue item's own decoder is the pane's one painter while its tab is current; a render
                 # frame arriving here is the second painter the owner's kind exists to rule out.
-                _shadow_frame(self, source)
                 return
         # The page is the one entry: it decides the producer's NAME and the gate; the arrival (the moment, the
         # planes/QImage commit, the playhead and the pair) belongs to the named file follower (phase 5b-3).

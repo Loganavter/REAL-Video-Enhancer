@@ -381,14 +381,11 @@ class QueuePaneController(QObject):
         The raw ownership flag is the right read HERE and only here: this is a FRAME gate (does the picture that just
         arrived still have a painter), while every decision about the pane reads the owner's kind.
         """
-        self._host.begin_frame()
         facts = self._host.facts()
         if facts.has_sink:
             if not self._host.sink_accepts(QUEUE_SOURCE):
-                self._host.observe_frame(QUEUE_SOURCE)
                 return
         elif not self.owns():
-            self._host.observe_frame(QUEUE_SOURCE)
             return
         if frame is None:
             return                      # no picture arrived: no FrameArrived for the shadow either
@@ -413,7 +410,6 @@ class QueuePaneController(QObject):
         # The queue's numbers reach the bar through the SNAPSHOT: the pane's hidden strip is fed from that same
         # snapshot inside the host's state push, so no queue-specific `set_progress` overwrites the next owner's.
         self._host.push_state()
-        self._host.observe_frame(QUEUE_SOURCE)
 
     def _remember_queue_position(self) -> None:
         path = getattr(self, "_queue_pane_path", None)
