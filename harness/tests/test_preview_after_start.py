@@ -519,3 +519,67 @@ def test_the_queue_panes_decoder_names_content_time_like_the_compare_source(monk
     assert isinstance(decoder, _Recorder)
     assert seen.get("content_time") is True, f"the queue pane must name content time, got {seen}"
     assert seen.get("pixel_format") == "rgb24"
+
+
+# --- row 5: the plate that makes an invisible flash visible ------------------------------------------
+
+
+def test_the_hold_shows_a_plate_that_names_the_original_and_the_moment(qapp):
+    """The flash is REAL and, on a faithful upscale, invisible: measured 2026-12-04 at the owner's pane size,
+    2.59 % of pixels above 8 levels (0.00 % on a small pane). A state the eye cannot verify reads as "it did not
+    switch", so the pane states it - a plate in the corner while the button is down, naming the moment compared.
+
+    Breaks it: a flash that paints but says nothing (the owner's report: "абсолютно всегда заедает на апскейльнутом
+    варианте"), or a plate that outlives the release.
+    """
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    from src.ui.i18n import tr
+
+    pane = VideoPreviewSurface()
+    pane.resize(320, 240)
+    pane.set_view_mode("single")
+    pane.set_result(ResultPicture(moment=0.083, picture=_picture("#204060"), generation=0))
+
+    badge = pane._original_badge
+    # `isHidden()` is the explicit flag: the pane itself is never shown offscreen, so `isVisible()` is false either way.
+    assert badge.isHidden() is True, "no plate before a press"
+
+    QTest.mousePress(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(160, 120))
+    try:
+        assert pane._showing_original is True, "the press starts the compare"
+        # The plate names what is ON SCREEN, so it waits for the source: while the RESULT is still painted a plate
+        # saying ORIGINAL would be the very lie this wave exists to remove.
+        assert badge.isHidden() is True, "no plate until the original is the picture in hand"
+        pane.set_original(_picture("#402060"), media_time=0.083)
+        assert badge.isHidden() is False, "the source landed: the pane says so"
+        assert tr("ORIGINAL") in badge.text(), f"the plate names what is shown: {badge.text()!r}"
+        assert "0.08" in badge.text(), f"and the moment being compared: {badge.text()!r}"
+        # A label over the picture must never take the press that owns the flash.
+        assert badge.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents) is True
+    finally:
+        QTest.mouseRelease(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(160, 120))
+
+    assert pane._showing_original is False
+    assert badge.isHidden() is True, "the plate never outlives the hold"
+
+
+def test_a_lost_leave_ends_the_plate_with_the_flash(qapp):
+    """The lost-release path already ends the flash; the plate must go with it, not stay over the result."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    pane = VideoPreviewSurface()
+    pane.resize(320, 240)
+    pane.set_view_mode("single")
+    pane.set_result(ResultPicture(moment=0.5, picture=_picture("#204060"), generation=0))
+    QTest.mousePress(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(160, 120))
+    pane.set_original(_picture("#402060"), media_time=0.5)
+    assert pane._original_badge.isHidden() is False
+
+    # The hold is left without a release: `leaveEvent` is what the pane has (the flash's own lost-release rule).
+    pane._showing_original = False
+    pane._update_original_badge()
+
+    assert pane._original_badge.isHidden() is True

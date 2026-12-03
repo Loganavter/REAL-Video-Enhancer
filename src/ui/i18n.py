@@ -77,6 +77,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # is the prefix `"frame "`. The bare words are deliberately not keys - the writer never passes them, and a
         # bare-word entry would answer for nothing. (They used to feed the `progressDetail` line under the transport
         # row as well; that line was removed 2026-11-28, the run card is the only reader.)
+        # The pane's own plate while the LMB compare holds the ORIGINAL (`widgets/video_preview.py`).
+        "ORIGINAL": "ОРИГИНАЛ",
         " elapsed": " прошло",
         " left": " осталось",
         "frame ": "кадр ",
