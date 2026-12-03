@@ -1232,7 +1232,10 @@ class QueueRowButton(Button):
                          override_bg_color=colors.selected if text.selected else None,
                          hover_color=None,
                          corner_radii=(QUEUE_ROW_RADIUS_PX,) * 4, group=QUEUE_ROW_GROUP, z_index=-1,
-                         clip_content=True),
+                         # NO press wash: it is drawn over the GROUP's united rect, i.e. over the whole row and
+                         # everything in it - the percentage chip included - and on fast clicks that read as a
+                         # flicker of the chip's plate (owner, 2026-12-03). The row selects on the press instead.
+                         ripple=False, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_THUMB, rect_fn=_row(QUEUE_REGION_THUMB, metrics),
                          # A PIXMAP, not a 16 px icon in the middle of a 64x36 box: the region is a thumbnail of that
                          # size (owner, 2026-12-02 - the mockup's "64 px rounded crop"), so the plate it paints must
@@ -1241,13 +1244,13 @@ class QueueRowButton(Button):
                          pixmap=_thumb_pixmap(metrics, colors),
                          image_fill="cover",
                          override_bg_color=colors.thumb_bg, corner_radii=(QUEUE_THUMB_RADIUS_PX,) * 4,
-                         group=QUEUE_ROW_GROUP, clip_content=True),
+                         group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_TITLE, rect_fn=_row(QUEUE_REGION_TITLE, metrics),
                          rows=_title_rows(text, metrics, colors),
-                         group=QUEUE_ROW_GROUP, clip_content=True),
+                         group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_PROPS, rect_fn=_row(QUEUE_REGION_PROPS, metrics),
                          rows=_props_rows(text, metrics, colors),
-                         group=QUEUE_ROW_GROUP, clip_content=True),
+                         group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_PATH_ICON, rect_fn=_row(QUEUE_REGION_PATH_ICON, metrics),
                          icon=QIcon(QUEUE_FOLDER_ICON), icon_size_px=QUEUE_PATH_ICON_PX,
                          # A pressable sub-control (reveal the file) WITH its own hover plate - one of the row's two
@@ -1259,15 +1262,15 @@ class QueueRowButton(Button):
                          group=None, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_PATH, rect_fn=_row(QUEUE_REGION_PATH, metrics),
                          rows=_path_rows(text, metrics, colors),
-                         group=QUEUE_ROW_GROUP, clip_content=True),
+                         group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_STATUS, rect_fn=_row(QUEUE_REGION_STATUS, metrics),
                          rows=_status_rows(text, metrics, colors),
-                         group=QUEUE_ROW_GROUP, clip_content=True),
+                         group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_BADGE, rect_fn=_row(QUEUE_REGION_BADGE, metrics),
                          rows=_badge_rows(text, metrics, colors),
                          override_bg_color=colors.badge_bg if text.percent else None,
                          corner_radii=(QUEUE_BADGE_RADIUS_PX,) * 4,
-                         group=QUEUE_ROW_GROUP, clip_content=True),
+                         group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_MENU, rect_fn=_row(QUEUE_REGION_MENU, metrics),
                          icon=QIcon(QUEUE_MENU_ICON), icon_size_px=QUEUE_MENU_ICON_PX,
                          # A NORMAL button's plate at rest (owner, 2026-12-03) - the "..." is a control, not a ghost

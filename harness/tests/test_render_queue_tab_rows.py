@@ -474,6 +474,43 @@ def _edge_run(row):
     return run
 
 
+def test_a_press_on_the_row_starts_no_wash(qapp):
+    """The row's own regions refuse the press ripple (owner, 2026-12-03).
+
+    The toolkit draws a ripple over the region GROUP's united rect, so a press anywhere on the row washed the WHOLE
+    row - the percentage chip's plate included - and on fast clicks the chip's backdrop read as a flicker. The row
+    selects on the press; the wash only repainted its contents. The two sub-controls keep theirs: they are not in the
+    row's group and carry a ripple of their own.
+
+    A row is built directly here (not through a wired tab): this is the ROW's own declaration, and one more page of
+    widgets in this file is one more chance for the offscreen platform to die mid-run.
+    """
+    from src.ui.queue_rows import (
+        QUEUE_REGION_MENU,
+        QUEUE_REGION_PATH_ICON,
+        QUEUE_REGION_PLATE,
+        QUEUE_ROW_GROUP,
+        QueueRowButton,
+        QueueRowColors,
+        QueueRowMetrics,
+        QueueRowText,
+    )
+
+    row = QueueRowButton(None, index=0, metrics=QueueRowMetrics(),
+                         text=QueueRowText(title="a job"), colors=QueueRowColors(), source=None)
+    group = [region for region in row.regions() if region.group == QUEUE_ROW_GROUP]
+    assert group, "the row lost its region group"
+    washing = [region.id for region in group if getattr(region, "ripple", True)]
+    assert washing == [], f"row regions still wash the cell on a press: {washing}"
+    assert QUEUE_REGION_PLATE in [region.id for region in group]
+
+    # The two sub-controls are their own groups, so their press feedback is untouched.
+    for region_id in (QUEUE_REGION_MENU, QUEUE_REGION_PATH_ICON):
+        region = row._region_by_id(region_id)
+        assert region is not None and region.group is None, region_id
+        assert getattr(region, "ripple", True) is True, f"{region_id} lost its own press feedback"
+
+
 def test_a_hover_anywhere_in_the_row_paints_nothing(qapp):
     """The pointer over the CELL paints no plate - the row's hover was reversed on 2026-12-02.
 
