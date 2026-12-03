@@ -521,21 +521,10 @@ class ProcPagePage:
         sizePolicy4.setHeightForWidth(self.previewLabel.sizePolicy().hasHeightForWidth())
         self.previewLabel.setSizePolicy(sizePolicy4)
         self.verticalLayout_8.addWidget(self.previewLabel)
-        # The preview's transport: one toggle, and the preview stands PAUSED until it is pressed (owner, 2026-11-23:
-        # "добавь паузу и чтобы изначально на ней и стояло"). It lives next to the picture rather than in
-        # `RenderedPreviewControlsContainer`, which is hidden at start-up and therefore cannot carry a control a live
-        # preview needs. Checked = paused; the glyph is the ACTION the press performs, like a player's own button.
-        self.previewPauseButton = Button(
-            icon=(QIcon(u":/icons/icons/pause-circle.svg"), QIcon(u":/icons/icons/play-circle.svg")),
-            toggle=True, variant="surface",
-            content_align=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
-            content_padding=(8, 5, 8, 5), corner_radius=10, size=(40, 40), icon_size=26)
-        self.previewPauseButton.setObjectName(u"previewPauseButton")
-        self.previewPauseButton.setChecked(True)
-        self.previewPauseButton.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        # Straight into the pane's own column, aligned left: a wrapper `QWidget` around one button would be a bare
-        # container (the toolkit-native ratchet counts them, and proc_page has no budget for a new one).
-        self.verticalLayout_8.addWidget(self.previewPauseButton, 0, Qt.AlignmentFlag.AlignLeft)
+        # The preview's transport is the BAR over the picture (`PreviewControls`, plan-rve-preview-controls-frame-path-
+        # 2026-11-25, layout E); the page's own pause button that used to live here was deleted in phase 5b-6, because
+        # two transports meant one of them could keep a state nobody saw. Nothing is added to this column now: the
+        # pane takes the whole cell.
         self.VideoPreview = QWidget(self.previewSubContainer)
         self.VideoPreview.setObjectName(u"VideoPreview")
         self.VideoPreview.setEnabled(True)
@@ -876,7 +865,6 @@ class ProcPagePage:
             killRenderButton=self.killRenderButton,
             onRenderButtonsContiainer=self.onRenderButtonsContiainer,
             previewLabel=self.previewLabel,
-            previewPauseButton=self.previewPauseButton,
             processSettingsContainer=self.processSettingsContainer,
             renderQueueTab=self.renderQueueTab,
             progressBar=self.progressBar,
@@ -1395,11 +1383,9 @@ class ProcPagePage:
             '- Renders a small portion of the video to show the results (most useful for upscaling)'
         ))
         # The chevron states the ACTION the press performs, so its text is the band's state, not a fixed string. The
-        # legacy pause button is hidden by `ProcessTab` but still owned by this page (kept for an A/B), so its tooltip
-        # follows the same pass.
+        # page has no pause button of its own since phase 5b-6: the bar over the picture is the one transport, and its
+        # tooltips come from `preview/actions.py`.
         self._apply_preview_band_tooltip()
-        self.previewPauseButton.setToolTip(QCoreApplication.translate(
-            "MainWindow", u"Paused: the preview holds this frame. Press to follow the render.", None))
         # The labels are what the strip measures: re-run the answer once they are the real ones.
         self._tab_strip.refresh()
         self.startRenderButton.setText("")
