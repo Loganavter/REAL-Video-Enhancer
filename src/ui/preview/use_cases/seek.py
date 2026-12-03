@@ -153,6 +153,13 @@ def on_preview_seek(tab, fraction: float) -> bool:
         duration = float(getattr(decoder, "duration", 0.0) or 0.0)
         if decoder is not None and duration > 0.0:
             ticket.decide(route="queue", answerable=True)
+            # THE MINT, and it is not bookkeeping: every other route mints, and the engine takes a served press as a
+            # mint of its own (`engine.py` rule 2 - "a served press mints"). Without it the engine's serial moves and
+            # the page's does not, so EVERY picture the queue pane publishes after the press arrives one epoch behind
+            # and is refused - the pane keeps the frame it had while the session still closes the press on it, which
+            # reads exactly as "the seek does not move the picture, but only on the Render Queue tab" (owner,
+            # 2026-12-04; the same line is `engine mismatch event=press engine=yes page=no why=route` in the log).
+            bump_generation()
             # The queue item is a finished file: the frame that lands answers the press, so the session watches
             # the same seconds the decoder is asked for (plan P4).
             target = fraction * duration
@@ -168,6 +175,8 @@ def on_preview_seek(tab, fraction: float) -> bool:
             if callable(fast) and path and path == shown_output and bool(getattr(tab, "_preview_paused", True)) \
                     and not _is_a_cheap_step(getattr(tab, "_queue_pane_position", 0.0), target, decoder):
                 fast(path, target, QUEUE)
+                _log(f"queue pane: one-shot asked for {target:.3f}s (the decoder repositions after the picture)")
+                return True            # the one-shot takes the press; the decoder follows the picture
             try:
                 decoder.seek(target)
             except Exception as exc:
@@ -240,7 +249,13 @@ def on_preview_seek(tab, fraction: float) -> bool:
         path = str(getattr(tab, "_preview_playback_path", "") or "")
         if callable(fast) and playback_paused and path \
                 and not _is_a_cheap_step(getattr(tab, "_preview_playhead", 0.0), target, decoder):
+            # The still alone, and the decoder is repositioned AFTER the picture lands (`_paint_fast_frame`). Both at
+            # once was measured on the owner's 2880x2160 output (2026-12-04): the two decoders reading the same 163
+            # frames competed, the press closed on the decoder at 2535 ms, and the still arrived afterwards - the
+            # one-shot paying for the walk twice over. Alone it answers that press in ~750 ms.
             fast(path, target, FILE)
+            _log(f"seek: one-shot asked for {target:.3f}s (the decoder repositions after the picture)")
+            return True                # the one-shot took the press; the decoder follows the picture
         decoder.seek(target)
         _log(f"seek: decoder asked for {target:.3f}s")
         return True                    # the file's own decoder took the target
