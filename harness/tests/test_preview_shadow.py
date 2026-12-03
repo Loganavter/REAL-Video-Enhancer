@@ -659,3 +659,70 @@ def test_the_page_names_an_owner_change_that_happened_without_a_tab_switch():
     policy["source"] = "queue"                      # the queue field filled while its tab was already current
     tab._shadow_owner_named()
     assert tab._shadow.state.source is Source.QUEUE, "an owner change without a tab switch must reach the engine"
+
+
+def test_the_engine_names_the_painter_once_it_has_spoken_and_the_seed_stays_the_page_s_own(qapp):
+    """3f step 1: `_active_picture_source` answers the ENGINE's source once it has one; the owner table is its seed.
+
+    Two halves, both required. The adopted name is what the sink is told (so a tab hand-over after the first
+    observation is governed by ONE decision), and the page's own answer stays the SEED - `_shadow_policy_source` must
+    keep reading the owner table, because comparing the engine against the adopted name would compare it with itself
+    and silence every disagreement the shadow exists to report.
+    """
+    pane = _RecordingPane()
+    rows = []
+    tab = _tab(pane, preview=False, paused=True, alive=True)      # a live render: the owner table may name `feed`
+    tab._shadow = ShadowEngine(rows.append)
+
+    assert tab._active_picture_source() == "feed", "with no engine answer the owner table seeds the name"
+    assert tab._shadow_policy_source() == "feed"
+
+    # The engine is given a DIFFERENT painter than the seed - an item on the queue tab.
+    tab._shadow.observe(TabChanged(queue_shows_item=True), page=MismatchView(source="feed"))
+    assert tab._shadow.state.source is Source.QUEUE
+
+    assert tab._active_picture_source() == "queue", "the engine's painter is the one the sink is asked about"
+    assert tab._shadow_policy_source() == "feed", "the page's own answer is the SEED, not the adopted name"
+
+
+def test_an_empty_queue_field_is_the_queue_s_but_admits_no_picture(qapp):
+    """3f step 1's missing fact: an idle EMPTY field is named `queue` by BOTH sides and paints nothing.
+
+    The owner table answers `QUEUE_FILE` for an empty field (pinned by
+    `test_an_empty_queue_field_with_a_live_render_is_the_feed_and_paints`: it owns the field and paints nothing), so the
+    engine cannot treat "the queue tab is current" as "the item paints". `TabChanged.queue_empty` carries the
+    difference, and the engine admits no frame while it is set.
+    """
+    from src.ui.preview.sink import QUEUE as QUEUE_NAME
+
+    pane = _RecordingPane()
+    rows = []
+    tab = _tab(pane, preview=False, paused=True, alive=False)     # no render: an empty field keeps everyone out
+    tab._shadow = ShadowEngine(rows.append)
+    tab._shadow.observe(JobStarted(preview=False, display_attached=True, rendering=True), page=MismatchView())
+    tab._shadow.observe(PauseToggled(paused=True), page=MismatchView(paused=True))
+    tab._result_generation = 1
+    tab._shadow.observe(SerialMinted(serial=1), page=MismatchView())
+    assert tab._shadow.state.source is Source.FEED
+
+    tab._queue_tab_index = 1
+    tab._queue_pane_path = None                                   # an EMPTY field
+    tab._on_inner_tab_changed(1)                                  # -> _take_the_empty_field -> _clear_pane
+
+    assert tab._shadow.state.source is Source.QUEUE, "the empty field IS the queue's painter"
+    assert tab._shadow.state.queue_empty is True
+    assert tab._shadow.state.has_picture is False
+    assert tab._active_picture_source() == QUEUE_NAME, "the sink is told the field's name"
+    assert rows == [], f"both sides name the queue and neither paints: {rows}"
+
+    # A picture offered to the empty field is refused by the engine as well as the page.
+    pane.offer(QUEUE, 2.0, tab._result_generation,
+               lambda: tab._on_queue_pane_frame(_frame(2.0, index=1)),
+               why=lambda: "the empty field refuses every publication")
+    assert pane.painted == [], "the empty field stays empty"
+    assert rows == [], f"both sides refused the late picture: {rows}"
+
+    # ... and a real item fills the field: the flag clears, the queue's frames are admitted again.
+    tab._queue_pane_path = "/items/clip.mkv"
+    tab._on_inner_tab_changed(1)
+    assert tab._shadow.state.queue_empty is False, "an item on the field ends the empty state"

@@ -80,6 +80,7 @@ EVERY_EVENT = (
     PauseToggled(paused=True),
     PauseToggled(paused=False),
     TabChanged(queue_shows_item=True),
+    TabChanged(queue_shows_item=True, queue_empty=True),
     TabChanged(queue_shows_item=False),
     JobFinished(readable=True),
     JobFinished(readable=False),
@@ -172,6 +173,25 @@ TABLE = (
         "rule 4: a tab switch never starts playback - the queue tab takes a PLAYING pane and holds it",
         PLAYING_FEED, TabChanged(queue_shows_item=True),
         dict(source=Source.QUEUE, covered=Source.FEED, paused=True), ("set_source", "set_paused", "ask_loan"), False,
+    ),
+    (
+        "rule 4: the queue tab on an EMPTY field names the field and holds - and admits nothing (queue_empty)",
+        HELD_FILE, TabChanged(queue_shows_item=True, queue_empty=True),
+        dict(source=Source.QUEUE, queue_empty=True, covered=Source.FILE, paused=True, loan_pending=True),
+        ("set_source", "ask_loan"), False,
+    ),
+    (
+        "rule 5: a clear on an EMPTY queue field keeps the field's NAME (it has no picture, not no owner)",
+        replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE, queue_empty=True), Cleared(),
+        dict(source=Source.QUEUE, queue_empty=True, has_picture=False, moment=None, loan_pending=False),
+        ("clear",), False,
+    ),
+    (
+        "rule 4: leaving an EMPTY field clears the flag and hands the pane back like any other queue view",
+        replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE, queue_empty=True),
+        TabChanged(queue_shows_item=False),
+        dict(source=Source.FILE, queue_empty=False, covered=Source.NONE, paused=True),
+        ("set_source", "ask_loan"), False,
     ),
     (
         "rule 4: leaving the queue tab hands the pane back to the readable file, still held",

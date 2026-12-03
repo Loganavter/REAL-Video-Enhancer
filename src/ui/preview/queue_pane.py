@@ -138,12 +138,15 @@ class QueuePaneController(QObject):
         # pane from here, and the first picture gated as the queue's would otherwise be judged against the painter
         # this tab just covered (live 2026-12-03: `pane owner source=queue`, then `frame engine=refuse page=admit
         # why=source`). `observe_owner` reports the OWNER table's answer, not the sink's last painter.
-        self._host.observe_owner(TabChanged(queue_shows_item=True))
+        # An EMPTY field is still the queue's OWNER (the owner table names it `QUEUE_FILE`, pinned by
+        # `test_an_empty_queue_field_with_a_live_render_is_the_feed_and_paints`): the engine gets the same name plus the
+        # fact that there is no item to paint (`queue_empty`), which is what step 1 of 3f needs.
+        path = self._host.selection()
+        self._host.observe_owner(TabChanged(queue_shows_item=True, queue_empty=not path))
         # The strip's signals are wired by the render owners, so on an instance that has not rendered yet the queue
         # item's strip was deaf: a press was accepted by the widget and emitted into nothing (measured live
         # 2026-11-24). Wiring here is idempotent.
         self._host.wire_strip()
-        path = self._host.selection()
         if path:
             self._host.show_item(path)
             self._host.follow_source()
