@@ -415,7 +415,8 @@ class DisplayBridge(QObject):
         if sent:
             self._set("_display_loan_fraction", float(fraction))
             self._set("_display_loan_at", time.monotonic())
-            self._shadow_loan_asked(float(fraction))
+            # The ask is announced by the ONE writer of the seek generation (`request_display_seek`), not here: two
+            # announcements made a second event with a second generation (3f step 3).
         return sent
 
     def _shadow_loan_asked(self, fraction: float) -> None:
@@ -481,8 +482,8 @@ class DisplayBridge(QObject):
         if not seek_use_case.request_display_seek(self._host, float(fraction), hold=True):
             return                  # no process, no block, no clip length: nothing would answer
         self._set("_display_loan_at", time.monotonic())
-        # A re-ask writes a NEW generation, superseding the answer to the previous one: the engine's ask follows it.
-        self._shadow_loan_asked(float(fraction))
+        # A re-ask writes a NEW generation, superseding the answer to the previous one: `request_display_seek` (the one
+        # writer) announced it, so the engine's ask already follows it (3f step 3).
         self._set("_display_loan_asks", int(self._field("_display_loan_asks", 0) or 0) + 1)
         if not self._field("_display_loan_retried", False):
             self._set("_display_loan_retried", True)
