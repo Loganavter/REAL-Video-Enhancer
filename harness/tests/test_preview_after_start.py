@@ -583,3 +583,31 @@ def test_a_lost_leave_ends_the_plate_with_the_flash(qapp):
     pane._update_original_badge()
 
     assert pane._original_badge.isHidden() is True
+
+
+def test_each_hold_re_hands_the_renderers_texture(qapp):
+    """Two holds in a row, no seek between: BOTH must put the source in the renderer's shared texture.
+
+    `single` draws the flash from a flag over one texture, so the second hold (same moment, nothing "changed") used to
+    flip the flag without an upload: the screen kept the result and the log said `half=original` (owner, 2026-12-04).
+    The pane forces the hand-over at both flips - the press and the release.
+    """
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    pane = VideoPreviewSurface()
+    pane.resize(320, 240)
+    pane.set_view_mode("single")
+    pane.set_result(ResultPicture(moment=0.083, picture=_picture("#204060"), generation=0))
+    renderer = pane._renderer
+
+    for attempt in (1, 2):
+        QTest.mousePress(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(160, 120))
+        pane.set_original(_picture("#402060"), media_time=0.083)
+        assert renderer._original is not None, (
+            f"hold {attempt}: the flash must be in the renderer's texture, not only in the pane's field")
+        assert renderer._result_dirty is True, f"hold {attempt}: and the shared texture must be re-uploaded"
+
+        QTest.mouseRelease(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(160, 120))
+        assert renderer._original is None, f"hold {attempt}: the release re-hands the result"
+        assert renderer._result_dirty is True, f"hold {attempt}: and marks the texture dirty on the way back"

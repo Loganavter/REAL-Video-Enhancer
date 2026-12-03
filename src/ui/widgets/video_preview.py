@@ -916,6 +916,18 @@ class VideoPreviewSurface(QRhiWidget):
             return False
         return abs(position.x() - x) <= float(scaled_px(SPLIT_GRAB_PX))
 
+    def _flash_paint(self) -> None:
+        """Re-hand the pair FORCEFULLY: the LMB flash flips `show_original` without changing any payload.
+
+        In `single` the source and the result share one texture, so the flash is a swap of that texture's CONTENT -
+        drawn from a flag. A press or a release that flips the flag must therefore re-upload, or the screen keeps the
+        previous half while the draw line reports the new one (the owner's "works once, then says it showed but did
+        not").
+        """
+        self._pair.set_tolerance(self.source_half_frame_s())
+        if self._pair.paint(force=True):
+            self.update()
+
     def _request_frame_paint(self) -> None:
         """The pane's ONE render gate: every accepted picture ends here, and the pair writer makes the decision.
 
@@ -1177,6 +1189,9 @@ class VideoPreviewSurface(QRhiWidget):
                 event.accept()                        # no picture to compare against and nothing to pan
                 return
             self._showing_original = True
+            # The flag flipped: the shared texture must now hold the SOURCE, even when the pair already has this very
+            # picture in hand (that is the second press: same moment, no seek, nothing "changed").
+            self._flash_paint()
             # LMB drag pans (owner, 2026-11-24: "вместо СКМ перевесить на ЛКМ драг"; BlinkTable's `drag_pan` is the
             # reference). The press still ASKS for the original immediately - holding the button to compare is a
             # measured behaviour and a drag only cancels it once the pointer actually moves.
@@ -1257,6 +1272,7 @@ class VideoPreviewSurface(QRhiWidget):
         if self._showing_original and not self._panning and not self._mouse_held():
             self._showing_original = False
             self._update_original_badge()
+            self._flash_paint()
             telemetry.event("hold off", why="leave", lost_release=1)
             self.set_original(None)
         super().leaveEvent(event)
@@ -1287,6 +1303,7 @@ class VideoPreviewSurface(QRhiWidget):
                 # "после отжимания панорамирования кадр к апскейлу не возвращается").
                 self._showing_original = False
                 self._update_original_badge()
+                self._flash_paint()
                 telemetry.event("hold off", why="pan-release")
                 self.set_original(None)
             event.accept()
@@ -1296,6 +1313,7 @@ class VideoPreviewSurface(QRhiWidget):
             if self._showing_original:
                 self._showing_original = False
                 self._update_original_badge()
+                self._flash_paint()
                 # WHY the flash ended is the whole diagnosis of "it sticks on the upscale": a release the user never
                 # made must read differently from the one they did.
                 telemetry.event("hold off", why="release", held=int(self._mouse_held()))

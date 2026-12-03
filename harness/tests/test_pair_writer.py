@@ -503,3 +503,37 @@ def _picture(colour: str = "#204060") -> QImage:
 def line_has(lines: list[str], **fields) -> bool:
     """Whether one captured line carries every `key=value` pair. Telemetry lines are `key=value` on purpose."""
     return any(all(f"{key}={value}" in line for key, value in fields.items()) for line in lines)
+
+
+def test_a_forced_paint_re_hands_the_same_source_because_single_shares_one_texture():
+    """`single` keeps the source and the result in ONE texture and draws the flash from a FLAG.
+
+    So a press or a release that flips the flag without a hand-over leaves the previous CONTENT uploaded: the pane
+    shows the result while every line says `half=original` (owner, 2026-12-04: "срабатывает только один раз - после
+    сика показывает, повторяешь без сика - не показывает, но пишет что показал"). `paint(force=True)` is the fix: the
+    two moments where `show_original` flips re-hand both halves regardless of payload.
+    """
+    writer, sink, _clock = _writer(mode="single")
+    result = _half(0.5)
+    source = _half(0.5, tag="source")
+
+    writer.offer_result(result)
+    writer.offer_source(source)
+    assert writer.paint() is True
+    handed = [call for call in sink.calls if call[0] == "orig"]
+    assert handed and handed[-1][1] == source.frame, f"the flash is handed to the renderer: {sink.calls}"
+
+    # The same pair again (the 100 ms tick does exactly this): no payload changed, so nothing is re-uploaded.
+    before = len(sink.calls)
+    writer.paint()
+    assert len(sink.calls) == before, f"an unchanged pair must not dirty a 6 MB texture: {sink.calls[before:]}"
+
+    # The flag flip is what forces it: the press (and the release) must re-upload the half the pane now draws.
+    assert writer.paint(force=True) is True
+    handed = [call for call in sink.calls if call[0] == "orig"]
+    assert handed[-1][1] == source.frame, f"the forced paint re-hands the source: {sink.calls}"
+
+    writer.offer_source(None)                     # the release
+    assert writer.paint(force=True) is True
+    handed = [call for call in sink.calls if call[0] == "orig"]
+    assert handed[-1][1] is None, f"and the release re-hands the result's texture: {sink.calls}"

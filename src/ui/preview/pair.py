@@ -241,14 +241,20 @@ class PairWriter:
 
     # -- the one decision -------------------------------------------------
 
-    def paint(self) -> bool:
+    def paint(self, *, force: bool = False) -> bool:
         """Decide what the renderer holds now and hand over whatever changed. True when something was handed over.
 
         This is the whole policy in one place (see the module docstring): a pair when both halves of one moment are in
         hand, the last matched pair while one is missing, the lone result only once `MAX_PAIR_STALE_S` has passed.
+
+        `force=True` re-hands BOTH halves even when their payloads did not change. It exists for `single`, where the
+        source and the result share ONE texture: the LMB flash swaps the texture's CONTENT and is drawn from a flag,
+        so a press or a release that flips the flag without a hand-over leaves the previous content uploaded - the
+        screen keeps the result while every line in the log says `half=original` (owner, 2026-12-04: "срабатывает
+        только один раз - после сика показывает, повторяешь без сика - не показывает, но пишет что показал").
         """
         if self._mode == "single":
-            return self._paint_single()
+            return self._paint_single(force=force)
         pending = self._pending_result
         if pending is not None:
             source, consume = self._partner_for(pending)
@@ -375,14 +381,15 @@ class PairWriter:
 
     # -- internals -------------------------------------------------------
 
-    def _paint_single(self) -> bool:
+    def _paint_single(self, *, force: bool = False) -> bool:
         """One surface: the result is the picture and the source is the LMB flash beside it."""
         result = self._pending_result
         if result is None and self._committed is not None:
             result = self._committed.result
         self._pending_result = None
         return self._paint(result, self._flash, moment=None if result is None else result.moment,
-                           generation=int(self._generation if result is None else result.generation))
+                           generation=int(self._generation if result is None else result.generation),
+                           force=force)
 
     def _partner_for(self, result: Half) -> tuple[Half | None, bool]:
         """This result's other half: the source waiting for it, else the source already painted.
@@ -425,9 +432,16 @@ class PairWriter:
         if force or previous is None or not _same(previous.result, pair.result):
             self._sink.set_frame(None if result is None else result.frame)
             handed = True
-        if force or previous is None or not _same(previous.source, pair.source):
+        source_same = previous is not None and _same(previous.source, pair.source)
+        if force or previous is None or not source_same:
             self._sink.set_original(None if source is None else source.frame)
             handed = True
+        # The flash's own instrument: a hold that paints nothing is indistinguishable from one that never ran, and the
+        # draw line says `half=original` either way (it reports the RENDERER's flag, not the upload). This names whether
+        # the source half was handed over and whether it was skipped as "the same picture".
+        if telemetry.level() >= 1 and (source is not None or (previous is not None and previous.source is not None)):
+            telemetry.event("pair hand", source="-" if source is None else _moment(source.moment),
+                            handed=int(handed), skipped_same=int(source_same))
         self._committed = pair
         if lone_half is None and result is not None and source is not None:
             # The counter is written AT the commit, not at the paint: a hold never paints, so a paint-time counter
