@@ -371,3 +371,25 @@ def test_a_long_session_rotates_the_file_on_the_write_path(monkeypatch, tmp_path
         telemetry._open_file = None
         telemetry._opened_path = None
 
+
+
+def test_a_test_run_never_writes_the_owner_s_logs():
+    """The suite drives real renders from the checkout; its lines must not land in the owner's files (2026-12-03).
+
+    `src/Util.log` writes `log.txt` in the CWD and the telemetry writes `preview-log.txt` beside it, so a test that
+    renders used to append to the same two files a real session uses - and a seek diagnosis read a test double's
+    `/out/render.mkv` as the owner's output path. `conftest.py` points both at a per-session temp dir at import time
+    (before `src.Util` rotates its file); this row keeps that true.
+    """
+    import os
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    for name in ("RVE_LOG_FILE", "RVE_PREVIEW_LOG_FILE"):
+        value = os.environ.get(name, "")
+        assert value, f"{name} is not set: the suite would write into the checkout's logs again"
+        assert not str(Path(value).resolve()).startswith(str(repo)), f"{name} points inside the checkout: {value}"
+
+    from src.Util import log_file
+
+    assert Path(log_file()) == Path(os.environ["RVE_LOG_FILE"])

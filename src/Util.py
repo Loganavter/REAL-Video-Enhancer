@@ -220,8 +220,21 @@ def log_policy():
     return _LOG_POLICY
 
 
+#: ``RVE_LOG_FILE`` moves the app's OWN log (``log.txt``) to another path. The tests and the harness need it: they run
+#: from the checkout, so their `log()` lines landed in the developer's `log.txt` and in `preview-log.txt` beside it,
+#: and the owner's session could not be told apart from a test run (measured 2026-12-03: a seek diagnosis read a test
+#: double's `/out/render.mkv` as the owner's output path). The unset default is unchanged: `CWD/log.txt`.
+LOG_FILE_ENV = "RVE_LOG_FILE"
+
+
+def log_file() -> str:
+    """The file `log()` appends to: `RVE_LOG_FILE` when set, else the app's `log.txt` beside the code."""
+    override = os.environ.get(LOG_FILE_ENV, "").strip()
+    return override or _LOG_PATH
+
+
 def log(message: str, level: str = "info"):
-    """Write one app line to ``log.txt``, gated by the shared log policy.
+    """Write one app line to ``log.txt`` (or `RVE_LOG_FILE`), gated by the shared log policy.
 
     ``info`` (the default) is kept; ``level="debug"`` is per-frame / per-call detail and is
     written only when ``RVE_LOG_DEBUG=1``. The file is the app's own record, so the gate is
@@ -230,7 +243,7 @@ def log(message: str, level: str = "info"):
     if not log_policy().level_enabled(level):
         return
     try:
-        with open(os.path.join(CWD, "log.txt"), "a") as f:
+        with open(log_file(), "a") as f:
             f.write(message + "\n")
     except Exception as e:
         print(f"An error occurred while logging: {e}", file=sys.stderr)
@@ -245,11 +258,13 @@ _LOG_PATH = os.path.join(CWD, "log.txt")
 try:
     from .log_rotation import rotate
 
-    rotate(_LOG_PATH, generations=2)
+    # The rotation and the truncation follow `RVE_LOG_FILE` too: a test run from the checkout used to rotate the
+    # owner's `log.txt` away at import, which is the one file a seek investigation needs.
+    rotate(log_file(), generations=2)
     # The truncation belongs INSIDE the guard: if the rotate failed (a read-only tree, a full disk) the old log is the
     # only copy left, and opening it "w" outside the except would erase the evidence the rotate failed to preserve -
     # and raise during `src.Util`'s import, at that (telemetry audit 2026-11-27, 5.9).
-    with open(_LOG_PATH, "w"):
+    with open(log_file(), "w"):
         pass
 except Exception:
     pass                                    # a read-only tree keeps the old behaviour rather than failing to start
