@@ -693,7 +693,9 @@ def test_a_paused_finished_file_press_is_answered_by_the_one_shot_seek_too():
     assert seek.on_preview_seek(tab, 0.5) is True
 
     assert fast == [("/out/render.mkv", 5.0, seek.FILE)], "the paused press must ask the one-shot for its still"
-    assert decoder.seeks == pytest.approx([5.0]), "and the decoder is still repositioned for playback"
+    assert decoder.seeks == [], (
+        "and NOT seek the decoder in the same breath: both reading the same frames is what cost 2535 ms "
+        "(the page repositions it after the picture lands)")
 
 
 def test_a_playing_finished_file_press_stays_with_its_decoder():
@@ -718,6 +720,15 @@ def test_a_playing_finished_file_press_stays_with_its_decoder():
     assert decoder.seeks == pytest.approx([5.0])
 
 
+class _Mint:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self) -> int:
+        self.calls += 1
+        return self.calls
+
+
 def _queue_owner(**overrides):
     """A page whose owner is a queue ITEM (the item's own decoder is the clock and the painter)."""
     queue_decoder = SimpleNamespace(fps=24.0, duration=20.6, seeks=[],
@@ -725,6 +736,7 @@ def _queue_owner(**overrides):
     fields = dict(
         _queue_pane_owns=True,
         _queue_pane_decoder=queue_decoder,
+        _next_result_generation=_Mint(),
         _queue_pane_path="/out/job.mkv",
         _queue_pane_output="/out/job.mkv",
         _preview_paused=True,
@@ -744,7 +756,11 @@ def test_a_finished_queue_item_press_is_answered_by_the_one_shot_too():
     assert seek.on_preview_seek(tab, 0.5) is True
 
     assert fast == [("/out/job.mkv", 10.3, seek.QUEUE)], "the shown OUTPUT asks the one-shot for its still"
-    assert queue_decoder.seeks == pytest.approx([10.3]), "and the item's decoder is still repositioned"
+    assert queue_decoder.seeks == [], (
+        "the item's decoder is repositioned AFTER the picture (two decoders on one walk was the slow path)")
+    assert tab._next_result_generation.calls == 1, (
+        "a served queue press MINTS like every other route: the engine mints on a press, and a page that does not "
+        "would leave every following queue picture one epoch behind and refused")
 
 
 def test_a_queue_item_still_being_written_keeps_its_decoder():

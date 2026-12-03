@@ -2901,6 +2901,9 @@ class ProcessTab:
             def run(inner) -> None:  # pragma: no cover - a worker hop, exercised live
                 image = fast_seek.decode_once(str(path), moment, box, video_size=video_size)
                 if image is None:
+                    # The still could not be read: the press has no picture, so the decoder must answer it after all
+                    # (this is the only path where the routes skipped their own seek).
+                    QTimer.singleShot(0, pane, lambda: self._decoder_answers_after_a_missed_still(source, moment))
                     return
                 # The three-argument form: the pane is the CONTEXT, so the paint lands on the GUI thread.
                 QTimer.singleShot(0, pane, lambda: self._paint_fast_frame(pane, moment, generation, image, source))
@@ -2916,16 +2919,53 @@ class ProcessTab:
         on the previous moment. A FILE picture uses the different publication point the finished file already has.
         """
         if int(getattr(self, "_result_generation", 0)) != int(generation):
+            # The instrument for "the still never arrived": a dropped one-shot is otherwise indistinguishable from a
+            # slow decoder, because the press still closes on the decoder's frame.
+            telemetry.event("seek one-shot dropped", reason="epoch", source=source,
+                            want=int(generation), have=int(getattr(self, "_result_generation", 0)))
             return
         if source == QUEUE_SOURCE:
             controller = getattr(self, "_queue", None)
             show_still = getattr(controller, "show_still", None)
             if callable(show_still):
                 show_still(moment, image)
+                telemetry.event("seek one-shot painted", source=source, seconds=f"{moment:.3f}")
+                self._reposition_after_still(QUEUE_SOURCE, moment)
                 return
         _pane_result(self, pane, moment, image, source=source)
+        telemetry.event("seek one-shot painted", source=source, seconds=f"{moment:.3f}")
         fps = float(getattr(self, "fps", 0) or 0.0)
         self.observe_painted(moment, int(round(moment * fps)) if fps > 0 else None)
+        self._reposition_after_still(source, moment)
+
+    def _decoder_answers_after_a_missed_still(self, source: str, moment: float) -> None:
+        """A one-shot that produced no picture hands the press back to the decoder - it is the only answer left."""
+        telemetry.event("seek one-shot failed", source=source, seconds=f"{moment:.3f}")
+        decoder = getattr(self, "_preview_decoder", None) if source == FILE \
+            else getattr(self, "_queue_pane_decoder", None)
+        if decoder is not None:
+            try:
+                decoder.seek(float(moment))
+            except Exception as exc:
+                log(f"preview: decoder could not take a missed still ({exc})")
+
+    def _reposition_after_still(self, source: str, moment: float) -> None:
+        """Move the pane's OWN decoder to the moment the still showed, once the picture is on screen.
+
+        Both routes used to seek the decoder in the same breath as the still, and on the owner's 2880x2160 output the
+        two decoders then read the same 163 frames side by side: the press closed on whichever won (2535 ms), with the
+        still arriving afterwards. The picture's answer is the still's; the decoder only has to stand where it stands
+        before the next press or a Play, and that walk can happen behind the picture instead of in front of it.
+        """
+        decoder = getattr(self, "_preview_decoder", None) if source == FILE \
+            else getattr(self, "_queue_pane_decoder", None)
+        if decoder is None:
+            return
+        try:
+            decoder.seek(float(moment))
+        except Exception as exc:
+            log(f"preview: reposition after the still failed ({exc})")
+        telemetry.event("seek decoder repositioned", source=source, seconds=f"{moment:.3f}")
 
     def _picture_seek_answer(self) -> int | None:
         """The seek generation the pane's current picture answers, or None when it is a streaming frame."""
