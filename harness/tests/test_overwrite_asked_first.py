@@ -99,14 +99,18 @@ def test_a_no_changes_nothing_so_there_is_nothing_to_restore():
 
 
 def test_run_asks_before_it_touches_the_pane():
-    """A direct `run()` caller gets the same guarantee: "No" leaves the transport and the pane untouched."""
-    body = _function("run")
+    """A direct `run()` caller gets the same guarantee: "No" leaves the transport and the pane untouched.
+
+    The body moved to `preview/render_job.py::RenderJobController.start` (phase 5b-4), so the ORDER is asserted where
+    it now lives and the page's `run` is asserted to reach it.
+    """
+    body = _function("start", Path("src/ui/preview/render_job.py"))
     asked = [
         node.lineno
         for node in ast.walk(body)
         if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "checkForOverwrite"
     ]
-    assert asked, "run() must ask the predicate itself so a direct caller cannot start without the answer"
+    assert asked, "start() must ask the predicate itself so a direct caller cannot start without the answer"
     touched = [
         node.lineno
         for node in ast.walk(body)
@@ -117,3 +121,7 @@ def test_run_asks_before_it_touches_the_pane():
     assert touched, "the pane's preparation should still exist - this is about its ORDER"
     assert min(asked) < min(touched), (
         f"the question (line {min(asked)}) must precede the first pane change (line {min(touched)})")
+    # The button's slot still reaches it: `ProcessTab.run` is the one name the window and `renderPreview` call.
+    slot = _function("run")
+    assert any(isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "start"
+               for node in ast.walk(slot)), "ProcessTab.run no longer reaches the render start"
