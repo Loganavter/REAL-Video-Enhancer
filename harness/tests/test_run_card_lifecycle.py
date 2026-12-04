@@ -153,7 +153,11 @@ def _card_tab(page, *, jobs=None):
 
 
 def test_a_finished_job_leaves_its_last_numbers_on_the_card(language, qapp):
-    """493 / 493, 100 %, the final rate and the total elapsed stay after the process ended - state word `Idle`.
+    """493 / 493, 100 %, the final rate and the total elapsed stay after the process ended - and NO phase word.
+
+    The 2026-12-02 decision pinned an `Idle` word beside those numbers; the owner removed that word on 2026-12-04
+    (*"нужно не писать idle, когда ещё ничего не обрабатывается"*). The NUMBERS are unchanged - that is the part of
+    the decision this row still guards - and the word is now empty, because a finished pass is not a phase either.
 
     Breaks it: the pre-fix card, whose `_run_card_values` answered `("idle",)` as soon as `_render_started_mono` was
     cleared and whose completion path then called `reset_run_status()` - the owner's screenshot (`frame 0 / 493`,
@@ -181,8 +185,8 @@ def test_a_finished_job_leaves_its_last_numbers_on_the_card(language, qapp):
     assert page.infoFps.text() == "24", f"the final rate was lost: {page.infoFps.text()!r}"
     assert "0:12:34" in page.infoElapsed.text(), (
         f"the total elapsed was lost: {page.infoElapsed.text()!r}")
-    assert page.infoStatus.text() == "Idle", (
-        f"the state word is not the honest one: {page.infoStatus.text()!r}")
+    assert page.infoStatus.text() == "", (
+        f"the idle word must not reach the card: {page.infoStatus.text()!r}")
     assert page.infoStatus.text() != "Rendering"
 
     for _ in range(5):                                      # idle ticks must not repaint it away
@@ -268,7 +272,7 @@ def test_the_finished_card_is_reset_only_by_a_cleared_queue_or_a_new_clip(langua
     tab._update_run_card()
     assert "0 / " in page.infoFrameLine.text(), (
         f"a cleared queue kept the finished job's card: {page.infoFrameLine.text()!r}")
-    assert page.infoStatus.text() == "Idle"
+    assert page.infoStatus.text() == "", "and its idle plate states no phase word either"
 
     # A CLIP LOADED ANEW (the input field's own textChanged) resets the same plate, before the tick can re-state it.
     jobs.append(SimpleNamespace(inputFile="/in/next.mkv", outputPath="/out/next.mkv"))   # the new clip's own job
@@ -281,6 +285,50 @@ def test_the_finished_card_is_reset_only_by_a_cleared_queue_or_a_new_clip(langua
     assert "0 / " in page.infoFrameLine.text(), (
         f"the previous clip's card survived a clip load: {page.infoFrameLine.text()!r}")
     assert "0:12:34" not in page.infoElapsed.text()
+
+
+def test_no_state_puts_the_idle_word_on_the_card(language, qapp):
+    """The owner's 2026-12-04 rule: the run card never says `Idle` - before a job, during one, or after one.
+
+    Breaks it: the constructor's `setStatus("Idle")` (and the page's own built-in idle plate), the live tuple's
+    `str(self.status)` while the job is over, and the frozen snapshot the job writes with `freeze_card("Idle")` -
+    every path that used to reach `infoStatus`.
+    """
+    page = _page(qapp)
+    job = SimpleNamespace(inputFile="/in/clip.mkv", outputPath="/out/clip.mkv")
+    tab = _card_tab(page, jobs=[job])
+    assert page.infoStatus.text() == "Idle", (
+        "the page builds its idle plate with the word; the tab is what must take it off")
+
+    tab._clear_run_card_idle_word()                          # what `ProcessTab.__init__` runs after QConnect
+    assert page.infoStatus.text() == "", (
+        f"the constructor's clear must take the word off: {page.infoStatus.text()!r}")
+    assert page.infoFrameLine.text().endswith("0 / \u2014"), (
+        f"the numbers keep their placeholders: {page.infoFrameLine.text()!r}")
+
+    tab._update_run_card()                                   # the tick's idle branch, before any job
+    assert page.infoStatus.text() == "", "the idle branch must not re-state the word"
+
+    tab._render_started_mono = time.monotonic() - RUN_SECONDS
+    tab.currentFrame = TOTAL_FRAMES
+    tab.max_value = TOTAL_FRAMES
+    tab.fps = 24
+    tab.status = "Rendering"
+    tab._update_run_card()
+    assert page.infoStatus.text() == "Rendering", "a live phase is still stated"
+
+    tab._freeze_run_card("Idle")                             # what the job's own completion does
+    tab._update_run_card()
+    assert page.infoStatus.text() == "", (
+        f"a finished job's frozen word must be blanked: {page.infoStatus.text()!r}")
+    assert page.infoFrameLine.text().endswith(f"{TOTAL_FRAMES} / {TOTAL_FRAMES}"), (
+        "and its numbers stay")
+
+    # The exception paths that reset the plate (a cleared queue / a new clip) go through the same idle painter.
+    tab._on_input_file_changed()
+    assert page.infoStatus.text() == "", "a clip load must not bring the word back"
+    tab._reset_run_card()
+    assert page.infoStatus.text() == ""
 
 
 # --- 2. the still after a start: the loan is re-asked and it paints ---------------------------------

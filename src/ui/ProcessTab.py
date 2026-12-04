@@ -855,6 +855,24 @@ def _note_stream_refusal(page, bridge) -> None:
                        landed_gen=bridge.picture_seek_answer())
 
 
+#: The one word the run card must never state (owner, 2026-12-04: *"нужно не писать idle, когда ещё ничего не
+#: обрабатывается"*). The card's numbers have their placeholders before a job; a PHASE word over them claims something
+#: is happening. Kept as a module constant because the harness and the job's freeze both read it.
+IDLE_STATE_WORD = "Idle"
+
+
+def run_card_state_word(status) -> str:
+    """The phase word the run card MAY state: everything except the idle word, which is no phase at all.
+
+    The card is the transport's plate, on screen from the first paint, so "Idle" was a claim about a job that does not
+    exist. Empty is the honest answer: the plate still shows `frame 0 / —`, `0% · — left`, `— fps`, `0:00:00 elapsed`.
+    A finished job keeps its frozen numbers but not this word either (owner, 2026-12-04: the word may not reach the
+    label in ANY state); `Failed` and the live phases pass through untouched.
+    """
+    text = str(status or "").strip()
+    return "" if text.casefold() == IDLE_STATE_WORD.casefold() else text
+
+
 def queue_menu_row_widget(widget, row):
     """The row widget at `row` for a `RenderQueueTable` (the tab's or the card's), or None."""
     for name in ("row_at", "row_widget"):
@@ -1242,7 +1260,7 @@ class ProcessTab:
         #: The queue row the live job came from belongs to the job controller now (`currentRenderOptions`, phase
         #: 5b-4), together with its process, its return codes and its generation; the page reads them through the
         #: properties below.
-        self.status = "Idle"
+        self.status = ""
         #: The run card's repaint gate (`_run_card_state`) and the FINISHED job's frozen snapshot (`_run_card_final`)
         #: are the job controller's fields now; their comments moved with them, into `preview/render_job.py`. The page
         #: reaches them through the properties below, and `_update_run_card` stays the card's one painter.
@@ -1348,7 +1366,10 @@ class ProcessTab:
         # The pane's plan card states what the pipeline does; the options that define it are wired here, once, and the
         # first state is handed over before the window is painted (see `_install_pipeline_feed`).
         self._install_pipeline_feed()
-        self.setStatus("Idle")
+        self.setStatus("")
+        # The page built its idle plate with the word before this tab existed; the plate keeps its numbers
+        # and drops the claim (see `run_card_state_word`).
+        self._clear_run_card_idle_word()
         # The glue just hid the pause/kill pair and populated the model combos; the row's hint and the General tab's
         # content are final now, so the page takes one more policy pass (the footer height is read from that row).
         self.page_handles.proc.layoutState.reapplyRequested.emit()
@@ -1592,7 +1613,9 @@ class ProcessTab:
         """The one place that decides what the run card's status says - never leave a stale phase on screen.
 
         The card reads this field (`_run_card_values`), so a phase written outside the 100 ms tick (pause/resume, the
-        job's end) still reaches the pane on the next tick `_update_run_card` call.
+        job's end) still reaches the pane on the next tick `_update_run_card` call. The idle word is not a phase: the
+        field may hold it (the job's own teardown still states it) and `_run_card_values` blanks it at the card's edge
+        (`run_card_state_word`), so no caller has to remember the rule.
         """
         self.status = str(text)
 
@@ -1611,6 +1634,27 @@ class ProcessTab:
         shell = getattr(getattr(self, "parent", None), "shell", None)
         return getattr(getattr(shell, "procPage_page", None), "generalSettings_page", None)
 
+    def _paint_idle_card(self, page) -> None:
+        """Paint the idle plate: the numbers at their placeholders and NO phase word (owner, 2026-12-04).
+
+        `reset_run_status` is the page's idle writer and it states `Idle`; the word is the one thing the owner took off
+        the plate, so it is cleared right after the reset. Two public page calls instead of a private field write: the
+        page stays the only writer of its own label.
+        """
+        page.reset_run_status()
+        page.set_run_status(status="")
+
+    def _clear_run_card_idle_word(self) -> None:
+        """Take the page's own built-in `Idle` off the card before any job has run.
+
+        The page builds its idle plate with the word (`GeneralSettingsPage.__init__`), and this tab is constructed
+        right after it. Nothing else in this file paints the label, so one clear here covers the state the user sees
+        before the first render (the tick's idle branch runs through `_paint_idle_card` from then on).
+        """
+        page = self._general_settings_page()
+        if page is not None:
+            page.set_run_status(status="")
+
     def _run_card_values(self) -> tuple:
         """The run card's numbers as ONE comparable tuple, from the state this tick already carries.
 
@@ -1628,7 +1672,11 @@ class ProcessTab:
         started = self._render_started_mono
         if started is None:
             frozen = getattr(self, "_run_card_final", None)
-            return frozen if frozen is not None else ("idle",)
+            if frozen is None:
+                return ("idle",)
+            # The frozen snapshot is the JOB's tuple, and the job states `Idle` when the pass ended cleanly: the card
+            # keeps every number and loses only the word (owner, 2026-12-04).
+            return frozen[:5] + (run_card_state_word(frozen[5]),) + tuple(frozen[6:])
         total = max(0, int(self.max_value or 0))
         frame = max(0, int(self.currentFrame or 0))
         if total:
@@ -1640,7 +1688,7 @@ class ProcessTab:
             percent,
             str(self.eta) if self.eta else "",
             str(self.fps) if self.fps else "",
-            str(self.status),
+            run_card_state_word(self.status),
             format_eta(max(0.0, time.monotonic() - started)),
         )
 
@@ -1656,7 +1704,7 @@ class ProcessTab:
         self._clear_run_card()
         page = self._general_settings_page()
         if page is not None:
-            page.reset_run_status()
+            self._paint_idle_card(page)
 
     def _on_input_file_changed(self) -> None:
         """A clip was loaded anew: the finished job's numbers describe the PREVIOUS file, so the card returns to idle.
@@ -1988,7 +2036,7 @@ class ProcessTab:
             return
         self._run_card_state = values
         if values == ("idle",):
-            page.reset_run_status()
+            self._paint_idle_card(page)
             return
         frame, total, percent, eta, fps, status, elapsed = values
         page.set_run_status(frame=frame, total=total, percent=percent, eta=eta,
