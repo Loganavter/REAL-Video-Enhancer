@@ -143,6 +143,9 @@ class PreviewControls(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._state = PreviewState()
         self._buttons: dict[str, Button] = {}
+        #: The focusable bar buttons in VISUAL order (top row then transport row). One ring row: Left/Right and
+        #: Home/End walk this list, Enter/Space activate. Hidden (overflowed) buttons are filtered out at walk time.
+        self._nav_buttons: list[Button] = []
         self._specs: dict[str, ActionSpec] = {spec.id: spec for spec in ACTIONS}
         self._hidden_top: list[ActionSpec] = []
         self._groups: dict[str, ButtonFamily] = {}
@@ -206,7 +209,16 @@ class PreviewControls(QWidget):
             # The ring's weight is the toolkit's own `borderWidth` property (read by `outline_width`); 2 design px is
             # visible over the picture without turning the control into a plate.
             button.setProperty("borderWidth", float(scaled_px(2)))
-        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)   # the pane keeps its Space/arrows, see `_build_shortcuts`
+        # StrongFocus, NOT NoFocus: a bar you can click but cannot Tab/arrow to is an island. The toolkit's Button
+        # already carries FocusLayer, so the ring paints for keyboard focus only; the picture keeps its own chords
+        # because the shortcuts in `_build_shortcuts` are WidgetShortcut on the pane (they fire when the PANE has
+        # focus, not when a child button does).
+        button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        button.setAccessibleDescription(
+            "Preview control. Left/Right or Home/End move along the bar; Enter/Space activate; "
+            "Up/Down leave the bar.")
+        self._nav_buttons.append(button)
+        button.installEventFilter(self)
         if spec.checkable:
             if spec.group:
                 # The toolkit's Button is a QWidget, not a QAbstractButton, so a `QButtonGroup` cannot hold it. The
@@ -278,7 +290,11 @@ class PreviewControls(QWidget):
         # The overflow affordance for a narrow pane: the lowest-priority tools collapse here instead of shrinking.
         self.overflow_button = Button(text="\u2026", variant="surface", size=(scaled_px(30), scaled_px(30)),
                                       parent=self.top_bar)
-        self.overflow_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.overflow_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.overflow_button.setAccessibleDescription(
+            "More preview tools. Left/Right or Home/End move along the bar; Enter/Space open; Up/Down leave.")
+        self._nav_buttons.append(self.overflow_button)
+        self.overflow_button.installEventFilter(self)
         self.overflow_button.setToolTip("More preview tools")
         self.overflow_button.clicked.connect(self._show_overflow_menu)
         self.overflow_button.setVisible(False)
@@ -320,11 +336,46 @@ class PreviewControls(QWidget):
 
     # -- geometry ---------------------------------------------------------------------------------
 
+    def focus_chain(self) -> list[Button]:
+        """The reachable bar buttons, in visual order (hidden overflow tools drop out)."""
+        return [button for button in self._nav_buttons if button.isVisible() and button.isEnabled()]
+
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt spelling
+        if event.type() == QEvent.Type.KeyPress and watched in self._nav_buttons:
+            if self._bar_key(watched, event):
+                return True
         if watched is self._pane and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self.setGeometry(QRect(0, 0, self._pane.width(), self._pane.height()))
             self._place()
         return super().eventFilter(watched, event)
+
+    def _bar_key(self, button: Button, event) -> bool:
+        """Left/Right/Home/End walk the bar; Up/Down and Enter/Space stay with the section and the Button.
+
+        The toolkit owns Space/Return activation and the FocusLayer ring; this app owns only the horizontal row walk.
+        At the ends the arrow is IGNORED - Tab and the navigation section are the documented exits, and the bar never
+        becomes a dead end.
+        """
+        key = event.key()
+        if key not in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Home, Qt.Key.Key_End):
+            return False
+        chain = self.focus_chain()
+        if button not in chain:
+            return False
+        index = chain.index(button)
+        if key == Qt.Key.Key_Home:
+            target = chain[0]
+        elif key == Qt.Key.Key_End:
+            target = chain[-1]
+        else:
+            step = -1 if key == Qt.Key.Key_Left else 1
+            target = chain[index + step] if 0 <= index + step < len(chain) else None
+        if target is None:
+            event.ignore()          # the row's edge yields to the section, as every arrow at an edge does
+            return True
+        target.setFocus(Qt.FocusReason.OtherFocusReason)
+        event.accept()
+        return True
 
     def _place(self) -> None:
         width = max(0, self.width())
