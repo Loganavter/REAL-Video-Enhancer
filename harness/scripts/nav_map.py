@@ -78,6 +78,10 @@ def map_from_dump(dump: dict) -> dict:
         island_owners = [island.get("owner_name") or "" for island in section.get("islands", []) or []]
         members = [w for w in controls
                    if w["section"] == (section.get("tag") or section.get("owner_name"))
+                   # The island OWNER is not a row of the page: entering it is the island's business (its first or last
+                   # inner row), and the page map treated the owner as a single control, so "Up from the transport"
+                   # expected the table widget while the app correctly entered the island's own row (2026-12-04).
+                   and (w.get("object_name") or "") not in island_owners
                    # A control inside an ISLAND (a deck, a queue card) is walked by the island's own rules, which the
                    # dump does not carry yet: the stage-rules check measures those. Asserting page transitions for them
                    # produced "expected addToRenderQueueButton, got deckTile_interpolate" - a map error, not an app one.
@@ -85,24 +89,31 @@ def map_from_dump(dump: dict) -> dict:
         buckets: list[list[dict]] = [[] for _ in declared]
         for widget in members:
             chain = list(widget.get("ancestors") or ())
+            own = widget.get("object_name") or ""
             for index, name in enumerate(declared):
-                if name and name in chain:
+                # A row may BE the control (`inputFileText`): it never appears in its own ancestors, so an
+                # ancestor-only match left that row empty and the expectation skipped it - `Down` from the file row
+                # then "expected backendComboBox" while the app correctly lands on the field (measured 2026-12-04).
+                if name and (name in chain or name == own):
                     buckets[index].append(widget)
                     break
-        section_rows: list[list[dict]] = []
+        section_rows: list[list[dict] | None] = []
         for bucket in buckets:
-            if not bucket:
-                continue
-            # A row's members are its TOP-LEVEL controls: a step button lives inside its spin box and belongs to that
-            # control's own inner walk, so listing it beside the field made `Right` expect a sibling where the app
-            # correctly stays inside the field (measured 2026-12-04).
+            # A row's members are its TOP-LEVEL controls and, when a member is a container, the app enters that
+            # container's own focusable child - so a target is resolved to the nearest focusable descendant by x. Listing
+            # every leaf instead made vertical moves compare against a row's internals ("expected batchSelectButton" for
+            # a move from the tab strip, measured 2026-12-04).
             bucket = [widget for widget in bucket
                       if not any(other is not widget and other["path"] in widget["path"] + "/"
                                  for other in bucket)]
             bucket.sort(key=lambda w: w["global"][0])
-            if bucket:
-                section_rows.append(bucket)
+            # An EMPTY or island-owned row stays in the sequence as a placeholder: a transition that crosses it cannot be
+            # asserted (the island decides how it is entered), and jumping over it made the map expect the row after the
+            # island where the app correctly enters the island (measured 2026-12-04: 8 disagreements left).
+            section_rows.append(bucket if bucket else None)
         for index, row in enumerate(section_rows):
+            if row is None:
+                continue
             rows.append(row)
             for position, widget in enumerate(row):
                 expected: dict[str, str] = {}
@@ -121,12 +132,26 @@ def map_from_dump(dump: dict) -> dict:
                 # row (measured 2026-12-04: the transport pair).
                 centre = widget["global"][0] + widget["geometry"][2] / 2.0
 
-                def _nearest(row):
-                    return min(row, key=lambda w: abs((w["global"][0] + w["geometry"][2] / 2.0) - centre))["path"]
+                leaf_by_parent: dict[str, list[dict]] = {}
+                for candidate in controls:
+                    parent_path = candidate["path"].rsplit("/", 1)[0]
+                    leaf_by_parent.setdefault(parent_path, []).append(candidate)
 
-                if index + 1 < len(section_rows):
+                def _resolve(member: dict) -> str:
+                    """A container member answers its nearest focusable CHILD: that is where a move into it lands."""
+                    children = leaf_by_parent.get(member["path"])
+                    if not children:
+                        return member["path"]
+                    return min(children,
+                               key=lambda w: abs((w["global"][0] + w["geometry"][2] / 2.0) - centre))["path"]
+
+                def _nearest(row):
+                    best = min(row, key=lambda w: abs((w["global"][0] + w["geometry"][2] / 2.0) - centre))
+                    return _resolve(best)
+
+                if index + 1 < len(section_rows) and section_rows[index + 1]:
                     expected["Down"] = _nearest(section_rows[index + 1])
-                if index > 0:
+                if index > 0 and section_rows[index - 1]:
                     expected["Up"] = _nearest(section_rows[index - 1])
                 if expected:
                     reference[widget["path"]] = expected
