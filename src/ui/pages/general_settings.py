@@ -239,6 +239,16 @@ SPIN_ALIGNMENT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 #: The deck's faces carry one procedural preview each. The app calls the second stage "Decompress" while
 #: `TilePreview` calls that picture "compression" (the 8x8 before/after wipe); this map is the seam between
 #: the two catalogues. It is data, not a second copy of the stage state.
+#: The mockup's per-stage accents (`--accent` on each tile in design/mockups/tiles/tiles(1).html). They give the
+#: five stages their colour identity in the face wash and the stage header; the strings are turned into QColor
+#: inside `build()` - a QColor built at import is what the toolkit's `theme-read-at-build` gate forbids.
+STAGE_ACCENTS = {
+    "interpolate": "#f59e0b",
+    "decompress": "#0ea5e9",
+    "denoise": "#a855f7",
+    "deblur": "#10b981",
+    "upscale": "#f43f5e",
+}
 TILE_PREVIEW_EFFECTS = {
     "interpolate": "interpolation",
     "decompress": "compression",
@@ -1113,7 +1123,7 @@ class GeneralSettingsPage:
             # The tile's header names the stage, so the flat form's caption is no longer painted twice.
             title_label.setVisible(False)
 
-            tile = self.pipelineDeck.add_tile(tile_id)
+            tile = self.pipelineDeck.add_tile(tile_id, accent=QColor(STAGE_ACCENTS[tile_id]))
             tile.set_panel(panel)
             # TWO pictures, both host-owned and both advanced by the one page clock: the face slot and
             # the open stage's 128x80 header slot. The deck parents and positions them - no page geometry.
