@@ -244,11 +244,18 @@ class PreviewDrawn:
     modes (one pass, both halves). `drew_original` is the compare modes' "the source was part of this pass" flag - the
     same condition the old inline log used (an original frame exists and its texture does), so the log lines stay
     identical whether or not the clip rect turned out empty.
+
+    `uploaded` is THE renderer's own answer to "did THIS pass hand a half to the GPU": the widget's draw line prints it
+    as `up=0|1`, so a `half=original` line with no hand-over can no longer read as a picture that just reached the
+    screen (review 2026-12-04, §4.2/§4.4). `pass_ms` carries the pass cost from here to the widget, which is the one
+    writer of the `paints` count - a pass is counted at the draw callback, independently of the draw line's dedupe.
     """
 
     mode: str
     half: str
     drew_original: bool = False
+    uploaded: bool = False
+    pass_ms: float | None = None
 
 
 class PreviewRenderer:
@@ -497,6 +504,9 @@ class PreviewRenderer:
         picture = self._original if showing_original else self._frame
         if picture is None:
             return
+        # The upload verdict belongs to THIS pass, before the dirty flag is spent below. `single` has one texture, so it
+        # is the same fact for both halves (the flag picks which picture the upload carries).
+        uploaded = bool(self._result_dirty)
         is_yuv = picture.format in YUV_FORMATS
         if self._result_dirty:
             if is_yuv:
@@ -558,10 +568,12 @@ class PreviewRenderer:
             command_buffer.setVertexInput(0, [(self._hud_buffer, 0)])
             command_buffer.draw(len(hud_vertices) // 6)
         command_buffer.endPass()
-        telemetry.note_paint(pass_ms=(time.perf_counter() - pass_started) * 1000.0)
+        pass_ms = (time.perf_counter() - pass_started) * 1000.0
         # The LAST step, named: a press is one line (the original it put on screen, plus the result it stands over);
-        # level 2 additionally names every result picture, so a shift is visible frame by frame.
-        self._note_draw(PreviewDrawn(mode="single", half="original" if showing_original else "result"))
+        # level 2 additionally names every result picture, so a shift is visible frame by frame. The widget counts the
+        # pass and writes the line from this one record - the renderer must not count it a second time.
+        self._note_draw(PreviewDrawn(mode="single", half="original" if showing_original else "result",
+                                     uploaded=uploaded, pass_ms=pass_ms))
         telemetry.maybe_stats()
 
     def _render_original_only(self, command_buffer, target, scene: PreviewScene) -> None:
@@ -580,6 +592,7 @@ class PreviewRenderer:
             self._ensure_original_texture(self._frame_size(original))
         if self._pipeline_for(original) is None and self._build_pipeline_for(original) is None:
             return
+        uploaded = bool(self._original_dirty)
         updates = self._rhi.nextResourceUpdateBatch()
         if self._original_dirty:
             if original.format in YUV_FORMATS:
@@ -622,8 +635,9 @@ class PreviewRenderer:
             command_buffer.setVertexInput(0, [(self._hud_buffer, 0)])
             command_buffer.draw(len(hud_vertices) // 6)
         command_buffer.endPass()
-        telemetry.note_paint(pass_ms=(time.perf_counter() - pass_started) * 1000.0)
-        self._note_draw(PreviewDrawn(mode=self._mode, half="original", drew_original=True))
+        pass_ms = (time.perf_counter() - pass_started) * 1000.0
+        self._note_draw(PreviewDrawn(mode=self._mode, half="original", drew_original=True,
+                                     uploaded=uploaded, pass_ms=pass_ms))
         telemetry.maybe_stats()
 
     def _render_two_surfaces(self, command_buffer, target, scene: PreviewScene) -> None:
@@ -657,6 +671,8 @@ class PreviewRenderer:
         if original is not None and self._pipeline_for(original) is None:
             if self._build_pipeline_for(original) is None:
                 return
+        # One pass, two surfaces: `up` names whether EITHER half was handed over in this pass.
+        uploaded = bool(self._result_dirty or self._original_dirty)
         updates = self._rhi.nextResourceUpdateBatch()
         if self._result_dirty:
             upload_started = time.perf_counter()
@@ -753,11 +769,12 @@ class PreviewRenderer:
             command_buffer.setVertexInput(0, [(self._hud_buffer, 0)])
             command_buffer.draw(len(hud_vertices) // 6)
         command_buffer.endPass()
-        telemetry.note_paint(pass_ms=(time.perf_counter() - pass_started) * 1000.0)
+        pass_ms = (time.perf_counter() - pass_started) * 1000.0
         # Both halves in one pass: one line names both pictures (a new original always, every paint at level 2). The
         # flag is the TEXTURE condition, not the clip's: the old inline log named the pair whenever a source frame and
         # its texture existed, and the draw log keeps exactly that reading.
-        self._note_draw(PreviewDrawn(mode=self._mode, half="pair", drew_original=draw_original))
+        self._note_draw(PreviewDrawn(mode=self._mode, half="pair", drew_original=draw_original,
+                                     uploaded=uploaded, pass_ms=pass_ms))
         telemetry.maybe_stats()
 
     def _note_draw(self, drawn: PreviewDrawn) -> None:

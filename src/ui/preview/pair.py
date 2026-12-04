@@ -87,6 +87,10 @@ class CommittedPair:
     moment: float | None
     generation: int
     lone_half: str | None = None
+    #: WHICH half `single` is drawing in its one shared texture (`"result"` / `"original"`), or None in a compare mode.
+    #: It is part of the hand-over key: a flag flip with unchanged payloads still changes what is on the texture
+    #: (review 2026-12-04, §4.4), so it must not compare equal to the previous commit.
+    shown_half: str | None = None
 
 
 def _same(left: Half | None, right: Half | None) -> bool:
@@ -121,6 +125,10 @@ class PairWriter:
         self._pending_source: Half | None = None
         #: `single`'s LMB flash: the picture the host decoded for an ask. Not a pair - one surface, one flash.
         self._flash: Half | None = None
+        #: Which half `single` is drawing in its ONE shared texture. Part of the hand-over identity, not a caller's
+        #: obligation: the pane states it once at its render gate, and a press/release changes it without any payload
+        #: changing (review 2026-12-04, §4.4). Compare modes leave it at "result" - they have two textures.
+        self._shown_half = "result"
         self._committed: CommittedPair | None = None
         #: When the current hold began (monotonic), or None while nothing is waiting.
         self._hold_started: float | None = None
@@ -148,6 +156,9 @@ class PairWriter:
         self._mode = str(mode)
         self._hold_started = None
         self._lone_result = False
+        if mode == "single":
+            # A fresh single pane starts on the result; the pane's flag was dropped at the mode switch.
+            self._shown_half = "result"
         if mode != "single":
             # ENTERING A COMPARE MODE KEEPS THE PICTURE THAT IS ON SCREEN and waits for its pair - it never blanks the
             # pane and never paints one half of a new moment. Both extremes were measured on the owner's machine
@@ -190,6 +201,15 @@ class PairWriter:
     def set_tolerance(self, seconds: float) -> None:
         """The largest source distance that is still the same picture, in seconds (the pane's half frame)."""
         self._tolerance = max(0.0, float(seconds))
+
+    def set_shown_half(self, half: str) -> None:
+        """State which half `single` is drawing in its shared texture (the LMB flash's flag).
+
+        This is IDENTITY, not an instruction to paint: the next `paint()` compares it with the committed one and hands
+        the texture over when they differ. The pane states it once at its one render gate, so no call site has to
+        remember a `force` (review 2026-12-04, §4.4). Compare modes ignore it - they own two textures.
+        """
+        self._shown_half = "original" if half == "original" else "result"
 
     @property
     def cleared(self) -> bool:
@@ -247,11 +267,10 @@ class PairWriter:
         This is the whole policy in one place (see the module docstring): a pair when both halves of one moment are in
         hand, the last matched pair while one is missing, the lone result only once `MAX_PAIR_STALE_S` has passed.
 
-        `force=True` re-hands BOTH halves even when their payloads did not change. It exists for `single`, where the
-        source and the result share ONE texture: the LMB flash swaps the texture's CONTENT and is drawn from a flag,
-        so a press or a release that flips the flag without a hand-over leaves the previous content uploaded - the
-        screen keeps the result while every line in the log says `half=original` (owner, 2026-12-04: "срабатывает
-        только один раз - после сика показывает, повторяешь без сика - не показывает, но пишет что показал").
+        `force=True` re-hands BOTH halves even when their payloads did not change. It is kept only for compatibility
+        (and the writer's own `refresh()` after a resource loss): `single`'s flash is an IDENTITY change now - the
+        hand-over key carries `shown_half` as well as the two payloads, so a press or release flips that key and hands
+        the shared texture over without any caller promising to remember `force` (review 2026-12-04, §4.4).
         """
         if self._mode == "single":
             return self._paint_single(force=force)
@@ -341,6 +360,7 @@ class PairWriter:
         self._flash = None
         self._lone_result = False
         self._hold_started = None
+        self._shown_half = "result"
         # A clear is a FRESH pane: the "source is the only picture there is" state applies again (a compare mode opened
         # before its first result), and a source arriving next may paint alone.
         self._result_seen = False
@@ -421,27 +441,30 @@ class PairWriter:
                lone_half: str | None = None, force: bool = False) -> bool:
         """Hand the renderer whatever changed, and remember the pair as the one on screen.
 
-        Only the halves whose PAYLOAD changed are handed over: a repaint of the same pair must not mark a 6 MB texture
+        Only the halves whose IDENTITY changed are handed over: a repaint of the same pair must not mark a 6 MB texture
         dirty (a source gap arrives 10-60 times a second during a drag, and an unconditional hand-over would re-upload
-        the whole picture for each one).
+        the whole picture for each one). In `single` that identity includes WHICH half the shared texture is drawing -
+        a press/release with unchanged payloads is still a content change (review 2026-12-04, §4.4).
         """
+        shown = self._shown_half if self._mode == "single" else None
         pair = CommittedPair(result=result, source=source, moment=moment, generation=int(generation),
-                             lone_half=lone_half)
+                             lone_half=lone_half, shown_half=shown)
         previous = self._committed
+        half_changed = self._mode == "single" and previous is not None and previous.shown_half != shown
         handed = False
-        if force or previous is None or not _same(previous.result, pair.result):
+        if force or half_changed or previous is None or not _same(previous.result, pair.result):
             self._sink.set_frame(None if result is None else result.frame)
             handed = True
         source_same = previous is not None and _same(previous.source, pair.source)
-        if force or previous is None or not source_same:
+        if force or half_changed or previous is None or not source_same:
             self._sink.set_original(None if source is None else source.frame)
             handed = True
         # The flash's own instrument: a hold that paints nothing is indistinguishable from one that never ran, and the
         # draw line says `half=original` either way (it reports the RENDERER's flag, not the upload). This names whether
-        # the source half was handed over and whether it was skipped as "the same picture".
+        # the source half was handed over, whether it was skipped as "the same picture", and which half the flag showed.
         if telemetry.level() >= 1 and (source is not None or (previous is not None and previous.source is not None)):
             telemetry.event("pair hand", source="-" if source is None else _moment(source.moment),
-                            handed=int(handed), skipped_same=int(source_same))
+                            handed=int(handed), skipped_same=int(source_same), shown=shown or "-")
         self._committed = pair
         if lone_half is None and result is not None and source is not None:
             # The counter is written AT the commit, not at the paint: a hold never paints, so a paint-time counter

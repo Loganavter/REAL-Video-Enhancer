@@ -505,13 +505,16 @@ def line_has(lines: list[str], **fields) -> bool:
     return any(all(f"{key}={value}" in line for key, value in fields.items()) for line in lines)
 
 
-def test_a_forced_paint_re_hands_the_same_source_because_single_shares_one_texture():
-    """`single` keeps the source and the result in ONE texture and draws the flash from a FLAG.
+def test_a_half_flip_re_hands_the_shared_texture_without_force():
+    """`single` keys its hand-over on WHICH half is drawn, not on a `force` a caller must remember.
 
-    So a press or a release that flips the flag without a hand-over leaves the previous CONTENT uploaded: the pane
-    shows the result while every line says `half=original` (owner, 2026-12-04: "срабатывает только один раз - после
-    сика показывает, повторяешь без сика - не показывает, но пишет что показал"). `paint(force=True)` is the fix: the
-    two moments where `show_original` flips re-hand both halves regardless of payload.
+    `single` keeps the source and the result in ONE texture and draws the flash from a flag. A press or a release that
+    flips the flag without a hand-over leaves the previous CONTENT uploaded: the pane shows the result while every line
+    says `half=original` (owner, 2026-12-04: "срабатывает только один раз - после сика показывает, повторяешь без сика -
+    не показывает, но пишет что показал"). `force=True` at each call site was a promise to remember, not an invariant.
+
+    Red before: with the identity removed from the hand-over key, `set_shown_half("original")` plus a plain `paint()`
+    hands nothing over - the second assertion below fails on `False`, and the sink has no new upload.
     """
     writer, sink, _clock = _writer(mode="single")
     result = _half(0.5)
@@ -523,17 +526,46 @@ def test_a_forced_paint_re_hands_the_same_source_because_single_shares_one_textu
     handed = [call for call in sink.calls if call[0] == "orig"]
     assert handed and handed[-1][1] == source.frame, f"the flash is handed to the renderer: {sink.calls}"
 
-    # The same pair again (the 100 ms tick does exactly this): no payload changed, so nothing is re-uploaded.
+    # The 100 ms tick with an unchanged payload: no hand-over, so no 6 MB texture dirtied for nothing.
     before = len(sink.calls)
-    writer.paint()
+    assert writer.paint() is False
     assert len(sink.calls) == before, f"an unchanged pair must not dirty a 6 MB texture: {sink.calls[before:]}"
 
-    # The flag flip is what forces it: the press (and the release) must re-upload the half the pane now draws.
-    assert writer.paint(force=True) is True
-    handed = [call for call in sink.calls if call[0] == "orig"]
-    assert handed[-1][1] == source.frame, f"the forced paint re-hands the source: {sink.calls}"
+    # The PRESS: the drawn half flips to the source with the very same payload. The identity carries `half`, so this is
+    # a content change and a hand-over, without any call site asking for `force`.
+    writer.set_shown_half("original")
+    assert writer.paint() is True, "a press always hands the shared texture over"
+    assert sink.calls[-1] == ("orig", source.frame)
+    assert ("frame", result.frame) in sink.calls[before:], "both halves of the shared texture are re-handed"
 
-    writer.offer_source(None)                     # the release
+    after_press = len(sink.calls)
+    # Still showing the original: another tick still hands nothing over.
+    assert writer.paint() is False
+    assert len(sink.calls) == after_press
+
+    # The RELEASE flips back, again with an unchanged payload.
+    writer.set_shown_half("result")
+    assert writer.paint() is True, "a release always hands the shared texture over"
+    assert ("frame", result.frame) in sink.calls[after_press:]
+    assert sink.calls[-1] == ("orig", source.frame), (
+        "the shared texture carries both halves; the pane's flag picks which one is drawn")
+
+    # `force` stays as a compatibility keyword; no identity case needs it.
     assert writer.paint(force=True) is True
-    handed = [call for call in sink.calls if call[0] == "orig"]
-    assert handed[-1][1] is None, f"and the release re-hands the result's texture: {sink.calls}"
+
+
+def test_no_call_site_forces_a_paint():
+    """The hand-over is an invariant of the half's identity, not a promise repeated at every call site.
+
+    Red before: `_flash_paint` in `video_preview.py` calls `paint(force=True)`, so this row failed with that offender
+    listed. After the change the only `force` left is `PairWriter.refresh()`'s own re-hand after a resource loss.
+    """
+    root = Path(__file__).resolve().parents[2] / "src"
+    offenders: list[str] = []
+    for path in sorted(root.rglob("*.py")):
+        if path.name == "pair.py":
+            continue                              # the writer's own refresh is not a call site
+        for number, line in enumerate(path.read_text().splitlines(), start=1):
+            if re.search(r"\.paint\([^)]*\bforce\s*=\s*True", line):
+                offenders.append(f"{path.relative_to(root)}:{number}: {line.strip()}")
+    assert offenders == [], f"a caller still promises to remember force: {offenders}"

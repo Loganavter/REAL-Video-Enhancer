@@ -729,3 +729,47 @@ def test_a_pan_the_clamp_ate_is_reported_by_the_accumulator_too(qapp):
     pane.pan_motion(12.0, 9.0)
     assert pane._apply_pending_pan() is False, "the clamp swallowed the delta and the pass says so"
     assert tuple(pane._pan) == (0.0, 0.0)
+
+
+def test_the_pane_ends_a_stolen_pan_on_focus_window_and_hide(qapp):
+    """`is_panning()` must not outlive the grab: the widget ends its own gesture when it loses the surface.
+
+    A grab stolen by a popup/focus change or a window deactivation/hide delivers no `mouseReleaseEvent`, so the only
+    enders are the pane's own. The page calls the SAME public `end_pan()` for its page-side enders (review 2026-12-04,
+    §4.1); the motion watchdog and `leaveEvent` were already there.
+
+    Red before: `end_pan` did not exist (AttributeError) and a `focusOutEvent` left `_panning` armed.
+    """
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QFocusEvent, QHideEvent
+
+    pane = VideoPreviewSurface()
+    pane.resize(400, 300)
+    pane.set_result(ResultPicture(moment=0.0, picture=_picture("#204060", (64, 48)), generation=0))
+
+    def arm():
+        pane._panning = True
+        pane._pan_anchor = QPointF(200.0, 150.0)
+        pane._set_pan_cursor(True)
+        assert pane.is_panning() is True
+
+    # The public ender is part of the interface the page calls.
+    arm()
+    pane.end_pan()
+    assert pane.is_panning() is False
+    assert pane._left_press is None
+    assert pane.cursor().shape() == Qt.CursorShape.ArrowCursor, "the hand goes back with the flag"
+
+    for name, event in (
+        ("focusOutEvent", QFocusEvent(QEvent.Type.FocusOut)),
+        ("WindowDeactivate", QEvent(QEvent.Type.WindowDeactivate)),
+        ("Hide", QEvent(QEvent.Type.Hide)),
+        ("hideEvent", QHideEvent()),
+    ):
+        arm()
+        if name == "WindowDeactivate" or name == "Hide":
+            pane.changeEvent(event)
+        else:
+            getattr(pane, name)(event)
+        assert pane.is_panning() is False, f"{name} must end a pan whose release was stolen"
+        assert pane._left_press is None, f"{name} leaves no half-armed gesture behind"

@@ -393,6 +393,69 @@ def test_a_zoom_writes_a_draw_line_at_the_default_telemetry_level(surface, monke
     assert draws()[-1]["result_fp"] == "-", "the fingerprint says planes, and the line still has to exist"
 
 
+def test_a_repaint_with_an_unchanged_signature_still_counts_as_a_paint(surface):
+    """`paints` is a pass counter, not a draw-line counter: deduping the LINE may never dedupe the COUNT.
+
+    At levels 0/1 an unchanged box writes no `draw` line (the row above pins that). The cadence is still real - the
+    pass ran - so `stats paints` must move by one for each of those silent passes (review 2026-12-04, §4.2).
+
+    Red before: `_on_rhi_draw` never called `note_paint`, so both passes left `paints` at 0 and the first assertion
+    failed with `0 != 1`.
+    """
+    from src.ui.video import telemetry
+    from src.ui.widgets.preview_renderer import PreviewDrawn
+
+    painted = PreviewDrawn(mode="sbs", half="pair", drew_original=True)
+    surface.set_original(_picture(*FRAME_SIZE, colour="#402060"))
+    surface.set_view_mode("sbs")
+    telemetry._reset(session=True)
+    try:
+        surface._on_rhi_draw(painted)                          # the opening box
+        assert telemetry.snapshot()["paints"] == 1
+        surface._on_rhi_draw(painted)                          # same pictures, same box: no draw LINE...
+        assert telemetry.snapshot()["paints"] == 2, "...but still a second pass in the counter"
+    finally:
+        telemetry._reset(session=True)
+
+
+def test_the_draw_line_names_the_half_and_whether_this_pass_uploaded_it(surface, monkeypatch):
+    """`half=` says what the renderer drew; `up=0|1` says whether THIS pass handed that half over.
+
+    Without `up`, a `half=original` line with no upload read exactly like one that had just put the source on the
+    shared texture (owner, 2026-12-04: "пишет что показал, а не показывает"). The identity fix makes a flip upload;
+    a steady repaint without a hand-over must still say so.
+
+    Red before: `PreviewDrawn` had no `uploaded` field, so constructing the first record raised `TypeError`.
+    """
+    from src.ui.video import telemetry
+    from src.ui.widgets.preview_renderer import PreviewDrawn
+
+    events = []
+    monkeypatch.setattr(telemetry, "event", lambda name, **fields: events.append((name, fields)))
+    draws = lambda: [fields for name, fields in events if name == "draw"]  # noqa: E731 - a filter, not a helper
+
+    surface.set_view_mode("single")
+    surface.set_result(ResultPicture(moment=0.5, picture=_picture(*FRAME_SIZE), generation=0))
+    surface._original = _picture(*FRAME_SIZE, colour="#402060")
+    surface._original_changed = True
+
+    surface._on_rhi_draw(PreviewDrawn(mode="single", half="original", uploaded=True))
+    assert draws()[-1]["half"] == "original"
+    assert draws()[-1]["up"] == 1, "the press's pass re-handed the shared texture"
+
+    surface._original_changed = True
+    surface._on_rhi_draw(PreviewDrawn(mode="single", half="original", uploaded=False))
+    assert draws()[-1]["up"] == 0, "a steady repaint did not hand anything over this pass"
+
+    surface.set_view_mode("sbs")
+    surface.set_source(SourcePicture(moment=0.5, picture=_picture(*FRAME_SIZE, colour="#402060"),
+                                     origin="decoder", generation=0))
+    surface._original_changed = True
+    surface._on_rhi_draw(PreviewDrawn(mode="sbs", half="pair", drew_original=True, uploaded=True))
+    assert draws()[-1]["half"] == "pair"
+    assert draws()[-1]["up"] == 1, "the compare's two-surface pass names its upload too"
+
+
 def test_a_compare_opened_on_an_EMPTY_pane_still_asks_for_the_source_and_fits_it(surface):
     """The owner's log, 2026-11-26: `transport paused=1`, `produced=0.0000`, `hold on playhead=0.000`, then `view mode=sbs`
     and NOT ONE `compare:` line - the source half waited for a picture nobody had asked for.
