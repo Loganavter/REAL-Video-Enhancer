@@ -1,10 +1,14 @@
 """The walk's denominator is what the eye sees: a visible DISABLED control is reported, not dropped.
 
-Live measurement 2026-12-04: the upscale card's Quality Preset and both reuse switches are disabled while the stage's On
-switch is off (`qualityPresetContainer.setEnabled(isUpscale)` in the entry point). The walk used
+Live measurement 2026-12-04: the upscale card's Quality Preset and both reuse switches were disabled while the stage's
+On switch was off (the entry point called `qualityPresetContainer.setEnabled(isUpscale)`). The walk used
 `accepts_keyboard_focus`, which requires `isEnabled()`, so those controls vanished from the denominator and the report
 said "all controls reached" while the user saw a zone they could not enter. The owner's words: "твои инструменты
 абсолютно врут".
+
+The stage gating itself was removed the same day (owner: a stage's `on` only says whether the stage runs in the
+processing, "а не то будут ли контроллы показаны"), so the app no longer produces that zone - the rule is pinned here on
+a stand-built disabled button, because any future disabled control must still be counted.
 """
 
 from __future__ import annotations
