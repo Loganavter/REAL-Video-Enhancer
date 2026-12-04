@@ -197,6 +197,9 @@ class PyInstaller(BuildManager):
             # packaged exe without this line opens with the host fallback and nobody sees Fira Mono (found by the
             # bundle cell, 2026-11-24). Same platform-specific separator as the shaders above.
             + f" --add-data=src/ui/fonts{os.pathsep}src/ui/fonts"
+            # The five tile previews play the mockup's own WebP loops from disk; without this line a
+            # packaged exe falls back to the neutral plate (tile_preview._assets_dir, sys._MEIPASS).
+            + f" --add-data=assets/tiles{os.pathsep}assets/tiles"
             + " --distpath"
             + f" {OUTPUT_FOLDER}"
             )
