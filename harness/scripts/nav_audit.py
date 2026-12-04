@@ -430,6 +430,17 @@ def stage_rules(window, app) -> list[dict]:
             deck.close()
             settle(app, 6)
             continue
+        # THE SURFACE IS THE DECLARED ROW. `TileDeck.nav_rows()` answers the open tile while a stage is open, and that
+        # is the scope the app itself walks: the stage's close button and the panel's plate live beside the panel inside
+        # the tile. Using the panel widget instead reported moves that never leave the stage (measured 2026-12-04: 2
+        # leaks, and 3 with the other boundary - the count depended on the definition, not on the behaviour).
+        surface = panel
+        rows_now = getattr(deck, "nav_rows", None)
+        if callable(rows_now):
+            declared_rows = rows_now()
+            if declared_rows:
+                surface = declared_rows[0]
+        panel = surface
         inside = [w for w in panel.findChildren(QWidget) if accepts_keyboard_focus(w) and w.isVisible()]
         for control in inside:
             for key in ("Down", "Up", "Left", "Right"):
