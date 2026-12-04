@@ -62,8 +62,36 @@ def main(argv: list[str]) -> int:
     graph, _builder, window = A._shell(app)
     only = {name.strip() for name in (args.only or "").split(",") if name.strip()}
 
-    states: list[tuple[str, QWidget, QWidget | None]] = []
-    pages = window.page_handles.menu.pages
+    # A STATE IS AN ACTION, not a captured widget: the sweep applies it and only then measures. The first version built
+    # the list up front and measured every state against whatever window survived at the end - 25 states with identical
+    # numbers (19 controls, 76 edges), which is a measurement of the last page repeated, not of the app.
+    states: list[tuple[str, object, object]] = []
+
+    def _page_state(name: str, tab: int):
+        def apply() -> None:
+            pages.show(name)
+            if graph is not None:
+                graph.switch_page(name)
+            A.settle(app, 8)
+            page = pages.stack.currentWidget()
+            host = page.findChild(QWidget, "processSettingsContainer") or page.findChild(QWidget, "tabWidget")
+            if host is not None and hasattr(host, "setCurrentIndex"):
+                host.setCurrentIndex(tab)
+                A.settle(app, 8)
+        return apply
+
+    def _stage_state(name: str, tile_id: str):
+        def apply() -> None:
+            _page_state(name, 0)()
+            deck = window.findChild(QWidget, "pipelineDeck")
+            if deck is not None and callable(getattr(deck, "open", None)):
+                try:
+                    deck.open(tile_id)
+                except Exception:
+                    pass
+                A.settle(app, 10)
+        return apply
+
     for name in getattr(pages, "names", ()):
         if only and name not in only:
             continue
@@ -77,25 +105,20 @@ def main(argv: list[str]) -> int:
         host = page.findChild(QWidget, "processSettingsContainer") or page.findChild(QWidget, "tabWidget")
         tabs = range(host.count()) if host is not None and hasattr(host, "count") else [0]
         for index in tabs:
-            if host is not None and hasattr(host, "setCurrentIndex"):
-                host.setCurrentIndex(index)
-                A.settle(app, 8)
-            states.append((f"{name}/tab{index}", page, None))
-        deck = window.findChild(QWidget, "pipelineDeck")
-        if deck is not None and callable(getattr(deck, "open", None)):
+            states.append((f"{name}/tab{index}", _page_state(name, index), None))
+        if page.findChild(QWidget, "pipelineDeck") is not None:
             for tile_id in A.STAGE_IDS:
-                try:
-                    deck.open(tile_id)
-                except Exception:
-                    continue
-                A.settle(app, 10)
-                states.append((f"{name}/stage:{tile_id}", page, deck.tile(tile_id) if callable(getattr(deck, "tile", None)) else None))
-                deck.close()
-                A.settle(app, 6)
+                states.append((f"{name}/stage:{tile_id}", _stage_state(name, tile_id), tile_id))
 
     report = []
     total = 0
-    for label, page, surface in states:
+    for label, apply_state, stage_id in states:
+        apply_state()
+        page = window.page_handles.menu.pages.stack.currentWidget()
+        surface = None
+        if stage_id:
+            deck = window.findChild(QWidget, "pipelineDeck")
+            surface = deck.tile(stage_id) if deck is not None and callable(getattr(deck, "tile", None)) else None
         # THE WHOLE WINDOW, not just the page: the rail, the preview pane, the tab bars and the page are all live at one
         # state, and a keyboard bug shows up crossing between them (owner, 2026-12-04: "я про весь интерфейс аппы имел
         # ввиду"). A stage state narrows the scope to the stage surface plus the window's chrome.
