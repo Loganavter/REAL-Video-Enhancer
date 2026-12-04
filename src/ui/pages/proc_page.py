@@ -30,7 +30,6 @@ from src.ui.pages.render_queue_tab import RenderQueueTabPage
 from src.ui.pages.advanced_settings import AdvancedSettingsPage
 from src.ui.pages.tab_5 import Tab5Page
 from src.ui.pages.handles import ProcPageHandles
-from src.core.page_navigation import bind_tab_strip
 from src.ui import i18n
 from src.ui.typography import apply, CAPTION_PT
 from src.ui.scale_follower import ScaleFollower
@@ -885,42 +884,46 @@ class ProcPagePage:
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
         i18n.bind_page(self, self.procPage)
         self.retranslate()
-        # The strip keeps its native Left/Right; Down lands in the CURRENT tab's rows and Up comes back to the strip.
-        # Each tab body declares its own rows, so swapping tabs swaps the registered section instead of leaving a
-        # hidden page's rows as a Down target. The transport is one row at the bottom of the column.
-        self._page_nav = bind_tab_strip(
-            self.procPage,
-            self.processSettingsContainer,
-            [
-                (0, self.generalSettings, self.generalSettings_page.nav_rows, "proc-general",
-                 self.generalSettings_page.nav_nested()),
-                (1, self.tab_6, self.tab_6_page.nav_rows, "proc-encoder", ()),
-                (2, self.renderQueueTab, self.renderQueueTab_page.nav_rows, "proc-queue",
-                 self.renderQueueTab_page.nav_nested()),
-                (3, self.advancedSettings, self.advancedSettings_page.nav_rows, "proc-advanced", ()),
-                (4, self.tab_5, self.tab_5_page.nav_rows, "proc-logs", ()),
-            ],
-            tag="process",
-            footer=(
-                self.renderRow,
-                lambda: [self.renderRowFooter if self.renderRowFooter.isVisible() else self.renderRow],
-                "proc-transport",
-            ),
-        )
-        # The shell reads `nav_rows` off the page WIDGET it registers on each switch.
+        # The shell registers ONE row section over this provider. The tab strip is its first row, the current tab's
+        # rows follow, and the transport is last; the provider is re-read on every arrow, so a tab switch changes the
+        # reachable rows without any re-registration and a hidden tab is never a Down target.
         self.procPage.nav_rows = self.nav_rows
+        self.procPage.decorate_navigation = self.decorate_navigation
         return self.procPage
 
-    # -- keyboard navigation: the page's top-level regions -----------------------------------------------------
+    # -- keyboard navigation: one section, rows from the strip down to the transport ----------------------------
+
+    def _tab_page(self, index: int):
+        builders = (
+            self.generalSettings_page,
+            self.tab_6_page,
+            self.renderQueueTab_page,
+            self.advancedSettings_page,
+            self.tab_5_page,
+        )
+        return builders[index] if 0 <= index < len(builders) else None
 
     def nav_rows(self):
-        """The shell's page-level entry point: the transport row at the column's bottom.
+        """Strip, current tab's rows, transport — in visual order, re-read on every key press."""
+        host = self.processSettingsContainer
+        page = self._tab_page(host.currentIndex())
+        body = [row for row in page.nav_rows() if row is not None] if page is not None else []
+        transport = self.renderRowFooter if self.renderRowFooter.isVisible() else self.renderRow
+        # The STRIP is the bar itself, not the host: a host row's `_focusable()` would also collect the current tab's
+        # controls (they are descendants), so Left/Right and Up would land inside the body instead of on a tab.
+        return [host.tab_bar] + body + [transport]
 
-        The strip and the tab bodies are purposely NOT declared here. A shell page section is a plain
-        `ToolbarRowsSection` and would claim Left/Right on the tab bar (breaking its native cursor), and it cannot
-        follow `currentChanged` to swap bodies. `bind_tab_strip` owns those three sections instead.
-        """
-        return [self.renderRowFooter if self.renderRowFooter.isVisible() else self.renderRow]
+    def nav_nested(self):
+        """The current tab's nested islands (General's deck, the Render Queue table)."""
+        page = self._tab_page(self.processSettingsContainer.currentIndex())
+        getter = getattr(page, "nav_nested", None)
+        return getter() if callable(getter) else ()
+
+    def decorate_navigation(self, section) -> None:
+        """Shell seam: keep deck/queue sub-sections bound to their rows as tabs and stages change."""
+        from src.core.page_navigation import decorate_nested
+
+        decorate_nested(section, self.nav_nested, tag="process")
 
     # -- the layout policy: cascade, then stack ---------------------------------------------------------------
 

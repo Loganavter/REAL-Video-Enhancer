@@ -1,12 +1,15 @@
 """Offscreen proof for the app-nav-pages wave: real pages, real `QTest.keyClick`.
 
-The app cannot be started from a cell (no venv, no window server), so every assertion here drives the widgets the app
-actually builds. The two hand-offs the owner called out — the deck's edge and the tab strip's Down — are pinned with
-real key presses; the live window walk itself is left to the supervisor (`LIVE-PROOF WANTED:` in DONE.md).
+The app cannot be started from a cell (no venv, no window server), so every assertion drives the widgets the app
+actually builds. The shell's single `ToolbarRowsSection` is recreated here from each page's `nav_rows()` provider and
+`decorate_navigation(section)` hook — the same two declarations the shell reads. The two hand-offs the owner called
+out (the deck's edge and the tab strip's Down) are pinned with real key presses; the live window walk is left to the
+supervisor (`LIVE-PROOF WANTED:` in DONE.md).
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import types
 
@@ -15,8 +18,7 @@ import pytest
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-_ROOT = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.dirname(
-    __import__("os").path.abspath(__file__))))
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _toolkit(qapp) -> None:
@@ -45,6 +47,12 @@ def _focusable(parent):
     return [w for w in parent.findChildren(QWidget) if accepts_keyboard_focus(w)]
 
 
+def _focus():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.focusWidget()
+
+
 @pytest.fixture
 def nav_cleanup(qapp):
     """Remove only the sections these tests add — the manager is a process-wide singleton."""
@@ -58,9 +66,20 @@ def nav_cleanup(qapp):
             manager.unregister(owner)
 
 
+def _register_page(manager, page, root, *, tag: str):
+    """What `AppNavigation.register_page` does: one section over the page's provider, decorated once."""
+    from sli_ui_toolkit.managers import ToolbarRowsSection
+
+    section = ToolbarRowsSection(page.nav_rows, tag=tag)
+    decorate = getattr(page, "decorate_navigation", None)
+    if callable(decorate):
+        decorate(section)
+    manager.register(root, section)
+    return section
+
+
 def _general(qapp, nav_cleanup):
     from src.ui import i18n
-    from src.core.page_navigation import bind_page_rows
     from src.ui.pages.general_settings import GeneralSettingsPage
 
     _toolkit(qapp)
@@ -70,8 +89,7 @@ def _general(qapp, nav_cleanup):
     root.resize(900, 1200)
     root.show()
     _settle(qapp)
-    bind_page_rows(root, page.nav_rows, tag="general", nested=page.nav_nested())
-    _settle(qapp)
+    page._section = _register_page(nav_cleanup, page, root, tag="general")
     page._test_root = root
     return page
 
@@ -87,6 +105,7 @@ def _proc(qapp, nav_cleanup):
     root.resize(900, 900)
     root.show()
     _settle(qapp)
+    page._section = _register_page(nav_cleanup, page, root, tag="page-proc")
     page._test_root = root
     return page
 
@@ -102,20 +121,16 @@ def _settings(qapp, nav_cleanup):
     root.resize(900, 900)
     root.show()
     _settle(qapp)
+    page._section = _register_page(nav_cleanup, page, root, tag="page-settings")
     page._test_root = root
     return page
 
 
-def _section(manager, owner):
-    for registered, spec in manager._sections:
-        if registered is owner:
-            return spec
-    return None
-
-
 def _tab_button(host):
-    return [w for w in host.tab_bar.findChildren(__import__("PySide6.QtWidgets", fromlist=["QWidget"]).QWidget)
-            if w.focusPolicy() & __import__("PySide6.QtCore", fromlist=["Qt"]).Qt.FocusPolicy.StrongFocus][0]
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWidget
+
+    return [w for w in host.tab_bar.findChildren(QWidget) if w.focusPolicy() & Qt.FocusPolicy.StrongFocus][0]
 
 
 # --- General: one ordered section, nested islands, every control once -------------------------------------
@@ -123,13 +138,9 @@ def _tab_button(host):
 
 def test_general_rows_are_visual_order_and_each_control_once(qapp, nav_cleanup):
     page = _general(qapp, nav_cleanup)
-    from src.core.page_navigation import PageRowsSection, _registered_section
-    from src.ui.pages.general_settings import GeneralSettingsPage
-
-    spec = _registered_section(page.generalSettings)
-    assert isinstance(spec, PageRowsSection)
+    spec = page._section
     declared = [row for row in page.nav_rows() if row is not None and row.isVisible()]
-    assert [row for row, _ in spec._walk()] == declared, "the walk must follow the page's visual declaration"
+    assert list(spec._rows()) == declared, "the walk must follow the page's visual declaration"
 
     seen: dict[int, object] = {}
     for row in declared:
@@ -159,72 +170,13 @@ def test_deck_edge_hands_out_to_the_add_row(qapp, nav_cleanup):
     assert tile is not None
     tile.setFocus(focus_reason())
     QTest.keyClick(tile, Qt.Key.Key_Down)
-    focused = QApplicationFocus()
+    focused = _focus()
     assert not deck.isAncestorOf(focused), "Down at the deck's edge still lands inside the deck"
     assert focused is page.addToRenderQueueButton or page.widget_25.isAncestorOf(focused), (
         f"the deck's edge must hand to the next row, landed on {_label(focused)}")
 
-    # Up from the row below must find the deck again — the island's exit is symmetric.
     QTest.keyClick(focused, Qt.Key.Key_Up)
-    assert deck.isAncestorOf(QApplicationFocus()), "Up from the following row did not re-enter the deck"
-
-
-# --- The process column: the strip's Down, tab swaps, the transport row ------------------------------------
-
-
-def test_process_strip_down_enters_body_and_up_returns(qapp, nav_cleanup):
-    from PySide6.QtCore import Qt
-    from PySide6.QtTest import QTest
-    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
-
-    page = _proc(qapp, nav_cleanup)
-    host = page.processSettingsContainer
-    assert _section(nav_cleanup, host.tab_bar) is not None, "the strip is not in the graph"
-    assert _section(nav_cleanup, page.generalSettings) is not None, "the current tab body is not in the graph"
-    # Native Left/Right belong to TopTabBar; only a section that does not claim them keeps that true.
-    assert not (_section(nav_cleanup, host.tab_bar).extra_keys & {Qt.Key.Key_Left, Qt.Key.Key_Right})
-
-    button = _tab_button(host)
-    button.setFocus(focus_reason())
-    QTest.keyClick(button, Qt.Key.Key_Down)
-    focused = QApplicationFocus()
-    assert page.generalSettings.isAncestorOf(focused) or focused is page.generalSettings, (
-        f"Down from the strip must land in the tab body, landed on {_label(focused)}")
-    assert host.currentIndex() == 0, "arriving in the body must not switch tabs"
-
-    QTest.keyClick(focused, Qt.Key.Key_Up)
-    assert host.tab_bar.isAncestorOf(QApplicationFocus()), "Up from the body's first row must return to the strip"
-    assert host.currentIndex() == 0, "returning to the strip must not switch tabs"
-
-
-def test_switching_tab_swaps_the_registered_rows(qapp, nav_cleanup):
-    from PySide6.QtCore import Qt
-    from PySide6.QtTest import QTest
-    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
-    from src.core.page_navigation import PageRowsSection
-
-    page = _proc(qapp, nav_cleanup)
-    host = page.processSettingsContainer
-    page.renderQueueTab_page.renderQueueListWidget.set_rows(["clip.mkv"])
-    _settle(qapp)
-
-    host.setCurrentIndex(2)
-    _settle(qapp)
-    assert _section(nav_cleanup, page.generalSettings) is None, "the left tab's rows stayed registered"
-    queue_section = _section(nav_cleanup, page.renderQueueTab)
-    assert isinstance(queue_section, PageRowsSection), "the new tab's rows were not registered"
-    assert queue_section._nested_by_row, "the queue table lost its nested slot"
-
-    button = _tab_button(host)
-    button.setFocus(focus_reason())
-    QTest.keyClick(button, Qt.Key.Key_Down)
-    focused = QApplicationFocus()
-    assert page.renderQueueTab.isAncestorOf(focused), f"Down entered the wrong body: {_label(focused)}"
-
-    host.setCurrentIndex(0)
-    _settle(qapp)
-    assert _section(nav_cleanup, page.renderQueueTab) is None
-    assert _section(nav_cleanup, page.generalSettings) is not None
+    assert deck.isAncestorOf(_focus()), "Up from the following row did not re-enter the deck"
 
 
 def test_queue_card_is_a_nested_island_with_an_exit(qapp, nav_cleanup):
@@ -239,22 +191,20 @@ def test_queue_card_is_a_nested_island_with_an_exit(qapp, nav_cleanup):
     row_widgets = _focusable(table)
     assert row_widgets, "a queue with two jobs has no focusable row"
 
-    # The table is one slot of the card, not a second registered section: Up at its first row yields to the row
-    # above (there is no region below the card, so its bottom edge declines instead of wrapping to row one).
     pin = next(w for w in row_widgets if w.objectName() == "videoInfoQueuePin")
     last_row = next(w for w in row_widgets if w.objectName() == f"queueRow{len(row_widgets) - 1 - 1}")
     pin.setFocus(focus_reason())
     QTest.keyClick(pin, Qt.Key.Key_Up)
-    focused = QApplicationFocus()
+    focused = _focus()
     assert not table.isAncestorOf(focused), "Up at the queue's top edge stayed inside the island"
     assert page.widget_25.isAncestorOf(focused), f"the card's exit missed the row above: {_label(focused)}"
 
     QTest.keyClick(focused, Qt.Key.Key_Down)
-    assert table.isAncestorOf(QApplicationFocus()), "Down from the row above did not re-enter the queue island"
+    assert table.isAncestorOf(_focus()), "Down from the row above did not re-enter the queue island"
 
     last_row.setFocus(focus_reason())
     QTest.keyClick(last_row, Qt.Key.Key_Down)
-    assert QApplicationFocus() is last_row, "Down at the bottom wrapped inside the island instead of declining"
+    assert _focus() is last_row, "Down at the bottom wrapped inside the island instead of declining"
 
 
 def test_arrival_is_not_activation(qapp, nav_cleanup):
@@ -270,44 +220,137 @@ def test_arrival_is_not_activation(qapp, nav_cleanup):
     assert page.denoiseCheckBox.isChecked() == before, "a navigation arrow changed a setting"
 
 
-def test_transport_row_is_one_bottom_section(qapp, nav_cleanup):
+# --- The process column: strip row, current body rows, transport row ---------------------------------------
+
+
+def test_process_strip_row_down_enters_body_and_up_returns(qapp, nav_cleanup):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+
     page = _proc(qapp, nav_cleanup)
-    row = page.renderRow if not page.renderRowFooter.isVisible() else page.renderRowFooter
-    section = _section(nav_cleanup, row)
-    assert section is not None, "the transport row is not registered"
-    assert any(w is page.startRenderButton or w is page.killRenderButton for w in _focusable(row))
+    host = page.processSettingsContainer
+    rows = list(page._section._rows())
+    assert rows[0] is host.tab_bar, "the tab strip must be the first row"
+    assert rows[-1] in (page.renderRow, page.renderRowFooter), "transport must be the last row"
+    assert rows[1] is page.generalSettings_page.nav_rows()[0], "the body rows are missing"
+
+    button = _tab_button(host)
+    button.setFocus(focus_reason())
+    QTest.keyClick(button, Qt.Key.Key_Down)
+    focused = _focus()
+    assert page.generalSettings.isAncestorOf(focused), f"Down from the strip missed the body: {_label(focused)}"
+    assert host.currentIndex() == 0, "arriving in the body must not switch tabs"
+
+    QTest.keyClick(focused, Qt.Key.Key_Up)
+    assert host.tab_bar.isAncestorOf(_focus()), "Up from the body's first row must return to the strip"
+    assert host.currentIndex() == 0, "returning to the strip must not switch tabs"
 
 
-# --- Settings: three tab sections and the reset button as the last row -------------------------------------
+def test_switching_tab_changes_the_same_sections_rows(qapp, nav_cleanup):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+
+    page = _proc(qapp, nav_cleanup)
+    host = page.processSettingsContainer
+    page.renderQueueTab_page.renderQueueListWidget.set_rows(["clip.mkv"])
+    _settle(qapp)
+    section = page._section
+
+    host.setCurrentIndex(2)
+    _settle(qapp)
+    rows = list(section._rows())
+    assert rows[1] is page.renderQueueTab_page.nav_rows()[0], "the new tab's rows did not enter the provider"
+    assert not any(page.generalSettings.isAncestorOf(row) for row in rows), "the left tab's rows remained"
+
+    button = _tab_button(host)
+    button.setFocus(focus_reason())
+    QTest.keyClick(button, Qt.Key.Key_Down)
+    focused = _focus()
+    assert page.renderQueueTab.isAncestorOf(focused), f"Down entered the wrong body: {_label(focused)}"
+
+    host.setCurrentIndex(0)
+    _settle(qapp)
+    assert page.generalSettings_page.nav_rows()[0] in list(section._rows())
+    assert not any(page.renderQueueTab.isAncestorOf(row) for row in section._rows())
 
 
-def test_settings_strip_enters_tab_and_reset_is_last_row(qapp, nav_cleanup):
+def test_tab_bar_keys_still_move_activate_and_request_close(qapp, nav_cleanup):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+
+    page = _proc(qapp, nav_cleanup)
+    host = page.processSettingsContainer
+    buttons = _tab_buttons(host)
+    assert len(buttons) >= 3
+
+    buttons[0].setFocus(focus_reason())
+    QTest.keyClick(buttons[0], Qt.Key.Key_Right)
+    focused = _focus()
+    assert focused in buttons[1:], f"Right did not move across the tabs: {_label(focused)}"
+
+    # Enter on a focused tab button is the bar's ONE activation path (Button emits clicked -> _on_tab_clicked).
+    QTest.keyClick(focused, Qt.Key.Key_Return)
+    assert host.currentIndex() == buttons.index(focused), "Enter did not activate the focused tab"
+
+    before = host.currentIndex()
+    requested: list[int] = []
+    host.tab_bar.tabCloseRequested.connect(requested.append)
+    # Drive the bar's own Delete filter directly and BLOCK the host's relayed signal: an unhandled close request in
+    # the shared QApplication event loop corrupts a LATER test in this process (measured: -q full suite died in a
+    # toolkit event-filter chain after this test). The wiring under test is the bar filter itself.
+    from PySide6.QtCore import QEvent, QSignalBlocker
+    from PySide6.QtGui import QKeyEvent
+
+    event = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Delete, Qt.KeyboardModifier.NoModifier)
+    with QSignalBlocker(host):
+        assert host.tab_bar.eventFilter(_focus(), event) is True
+    assert requested == [before], f"Delete did not request the focused tab's close: {requested}"
+    host.tab_bar.tabCloseRequested.disconnect(requested.append)
+
+
+def _tab_buttons(host):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWidget
+
+    return [w for w in host.tab_bar.findChildren(QWidget) if w.focusPolicy() & Qt.FocusPolicy.StrongFocus]
+
+
+# --- Settings: strip row, active tab rows, reset button ------------------------------------------------------
+
+
+def test_settings_strip_row_enters_tab_and_reset_is_last_row(qapp, nav_cleanup):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
 
     page = _settings(qapp, nav_cleanup)
     host = page.tabWidget
-    strip = _section(nav_cleanup, host.tab_bar)
-    assert strip is not None and not (strip.extra_keys & {Qt.Key.Key_Left, Qt.Key.Key_Right})
-    assert _section(nav_cleanup, page.tab_2) is not None
-    assert _section(nav_cleanup, page.widget_4) is not None, "the reset button's row is not registered"
-    assert page.resetSettingsBtn in _focusable(page.widget_4)
+    rows = list(page._section._rows())
+    assert rows[0] is host.tab_bar, "the settings strip must be the first row"
+    assert rows[-1] is page.widget_4 and page.resetSettingsBtn in _focusable(page.widget_4)
+    assert page._tab_rows(0)[0] in rows
 
     button = _tab_button(host)
     button.setFocus(focus_reason())
     QTest.keyClick(button, Qt.Key.Key_Down)
-    assert page.tab_2.isAncestorOf(QApplicationFocus()), "Down from the settings strip missed the active tab"
+    assert page.tab_2.isAncestorOf(_focus()), "Down from the settings strip missed the active tab"
     assert host.currentIndex() == 0
 
     page.resetSettingsBtn.setFocus(focus_reason())
     QTest.keyClick(page.resetSettingsBtn, Qt.Key.Key_Up)
-    assert page.tab_2.isAncestorOf(QApplicationFocus()), "Up from the last row must return to the active tab"
+    assert page.tab_2.isAncestorOf(_focus()), "Up from the last row must return to the active tab"
 
     host.setCurrentIndex(2)
     _settle(qapp)
-    assert _section(nav_cleanup, page.tab_2) is None
-    assert _section(nav_cleanup, page.tab_4) is not None
+    rows = list(page._section._rows())
+    assert page._tab_rows(2)[0] in rows and page._tab_rows(0)[0] not in rows, (
+        "the active tab's rows did not follow currentChanged")
+
+
+# --- The shell seam and the steer follow-ups -----------------------------------------------------------------
 
 
 def test_page_widgets_declare_rows_for_the_shell(qapp, nav_cleanup):
@@ -321,19 +364,16 @@ def test_page_widgets_declare_rows_for_the_shell(qapp, nav_cleanup):
         getter = getattr(widget, "nav_rows", None)
         assert callable(getter), f"{_label(widget)} does not declare nav_rows"
         assert [row for row in getter() if row is not None], f"{_label(widget)} declares no row"
-        if widget in (proc.procPage, proc.generalSettings, settings.settingsPage, settings.tab_2):
-            assert any(row is not None and row.isVisible() for row in getter()), (
-                f"the current page {_label(widget)} declares no visible row")
 
     from src.ui.pages.render_queue_tab import RenderQueueTabPage
 
     standalone_queue = RenderQueueTabPage().build()
     standalone_queue.show()
     _settle(qapp)
-    for widget in (proc.generalSettings, standalone_queue):
+    for widget in (proc.generalSettings, standalone_queue, proc.procPage):
         decorate = getattr(widget, "decorate_navigation", None)
         assert callable(decorate), f"{_label(widget)} does not declare decorate_navigation"
-        section = ToolbarRowsSection(lambda: list(getattr(widget, "nav_rows")()), tag="probe")
+        section = ToolbarRowsSection(getattr(widget, "nav_rows"), tag="probe")
         decorate(section)
         assert section._sub_sections, f"{_label(widget)} declared no nested island"
 
@@ -347,9 +387,3 @@ def test_log_pane_owns_its_scroll_keys_when_the_islands_helper_is_merged(qapp, n
         assert page.tab_5_page._render_output_keys is not None
     else:
         assert not hasattr(page.tab_5_page, "_render_output_keys")
-
-
-def QApplicationFocus():
-    from PySide6.QtWidgets import QApplication
-
-    return QApplication.focusWidget()

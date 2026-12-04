@@ -114,7 +114,7 @@ class RenderQueueTabPage:
         """Shell seam: the table is the one slot's nested island, never a second registered section."""
         from src.core.page_navigation import decorate_nested
 
-        decorate_nested(section, self.nav_rows(), self.nav_nested(), tag="render-queue")
+        decorate_nested(section, self.nav_nested, tag="render-queue")
 
     def retranslate(self, language: str | None = None) -> None:
         """Hand the catalogue to the table: its band's three names are WORDS, and only the page has the language.
