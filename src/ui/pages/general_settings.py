@@ -1363,7 +1363,7 @@ class GeneralSettingsPage:
         """Shell seam: attach the deck and the queue table to their row slots, not as extra registered sections."""
         from src.core.page_navigation import decorate_nested
 
-        decorate_nested(section, self.nav_rows(), self.nav_nested(), tag="general")
+        decorate_nested(section, self.nav_nested, tag="general")
 
     # -- video-info pane (variant A: transition headline, facts grid, run card) ----------------------
 
