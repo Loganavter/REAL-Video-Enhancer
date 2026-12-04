@@ -2766,7 +2766,21 @@ class ProcessTab:
         self._picture_timer = timer
 
     def _picture_tick(self) -> None:
-        """The PICTURE path's own clock: the export's feed and the compare's standing original."""
+        """The PICTURE path's own clock: the export's feed and the compare's standing original.
+
+        It doubles as the GUI loop's own lag probe: this is a `PICTURE_TICK_MS` timer, so how late it actually fired
+        IS how long the loop was busy. A paint interval cannot tell the two apart, and that ambiguity is exactly what
+        the pan review of 2026-12-04 refused to accept as "the GPU".
+        """
+        import time as _time
+
+        now = _time.monotonic()
+        previous = getattr(self, "_picture_tick_at", None)
+        if previous is not None:
+            lateness = (now - previous) * 1000.0 - float(self.PICTURE_TICK_MS)
+            if lateness >= 0.0:
+                telemetry.note_loop_lag(lateness)
+        self._picture_tick_at = now
         self._tick_display()
         self._tick_second_surface()
         self._compare_fill_report()
