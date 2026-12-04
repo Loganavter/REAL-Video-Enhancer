@@ -15,10 +15,12 @@ from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayou
 import resources_rc
 import resources_rc
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `ComboBox` for a `QComboBox`,
-# `CheckBox` for a `QCheckBox` and `Stepper` for a `QSpinBox` (the toolkit `SpinBox` plus the step gutter RVE's
-# `::up-button`/`::down-button` rules drew). Nothing here needs a Qt-shaped compatibility adapter.
+# `CheckBox` for a `QCheckBox` and `DoubleSpinBox` for a `QSpinBox`. Every stepped value in the app uses the toolkit's
+# VERTICAL step gutter (`DoubleSpinBox(show_step_buttons=True)`, the shape Qt's own `QSpinBox` has) - the wide
+# two-button `Stepper` is no longer built anywhere (owner, 2026-12-04: one app, two stepper shapes). Nothing here
+# needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
-from sli_ui_toolkit.widgets import CheckBox, ComboBox, Stepper, SurfacePanel, Text
+from sli_ui_toolkit.widgets import CheckBox, ComboBox, DoubleSpinBox, SurfacePanel, Text
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.typography import apply, BODY_PT
 from src.ui.pages.handles import RenderSettingsHandles
@@ -174,9 +176,13 @@ class Tab3Page:
         apply(self.label_45, BODY_PT)
         self.precisionSettingsContainer_4.addWidget(self.label_45)
         # `alignment=` is Qt's spin-box alignment (`QAbstractSpinBox` is left-aligned); the toolkit field defaults to
-        # centre and would move the value into the middle of its box. `Stepper` states its own row height (32 px) and
-        # step gutter (22 px) where the adapter pinned 29 px and 20 px - toolkit metrics, reported in DONE.md.
-        self.ncnn_gpu_id = Stepper(self.renderSettingsContainer, alignment=SPIN_ALIGNMENT)
+        # centre and would move the value into the middle of its box. The field is the SAME control the pipeline deck
+        # rows build (`DoubleSpinBox(show_step_buttons=True)`): one narrow vertical gutter. `single_step=1` with
+        # `decimals=0` keeps the integer id range/clamp and the text the settings glue stores (`textChanged` ->
+        # `text()`), and the toolkit steps PageUp/PageDown and one wheel notch by `single_step`, like the `Stepper`
+        # this replaced.
+        self.ncnn_gpu_id = DoubleSpinBox(self.renderSettingsContainer, single_step=1, decimals=0,
+            show_step_buttons=True, alignment=SPIN_ALIGNMENT)
         self.ncnn_gpu_id.setObjectName(u"ncnn_gpu_id")
         self.ncnn_gpu_id.setMinimumSize(QSize(0, 0))
         self.precisionSettingsContainer_4.addWidget(self.ncnn_gpu_id)
@@ -187,7 +193,8 @@ class Tab3Page:
         self.label_43.setObjectName(u"label_43")
         apply(self.label_43, BODY_PT)
         self.precisionSettingsContainer_3.addWidget(self.label_43)
-        self.pytorch_gpu_id = Stepper(self.renderSettingsContainer, alignment=SPIN_ALIGNMENT)
+        self.pytorch_gpu_id = DoubleSpinBox(self.renderSettingsContainer, single_step=1, decimals=0,
+            show_step_buttons=True, alignment=SPIN_ALIGNMENT)
         self.pytorch_gpu_id.setObjectName(u"pytorch_gpu_id")
         self.pytorch_gpu_id.setMinimumSize(QSize(0, 0))
         self.precisionSettingsContainer_3.addWidget(self.pytorch_gpu_id)
