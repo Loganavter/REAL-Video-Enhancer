@@ -47,7 +47,8 @@ VERB_KINDS = {
     "release": "write",
     "queue": "write", "select": "write", "move": "write", "job": "write", "render": "write", "rhi": "write",
     "canceljob": "write", "requeue": "write",
-    "preview": "write", "input": "write", "scale": "write", "tab": "write", "start": "write", "page": "write",
+    "preview": "write", "input": "write", "scale": "write", "mode": "write", "tab": "write", "start": "write",
+    "page": "write",
 }
 
 #: The channel source, relative to the checkout.
