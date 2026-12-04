@@ -189,9 +189,38 @@ def audit(root, *, label_prefix: str = "") -> dict:
     opposite = {"Down": "Up", "Up": "Down", "Left": "Right", "Right": "Left",
                 "Tab": "Backtab", "Backtab": "Tab"}
     rows_of = _row_map(root, controls)
+    # The nested islands the page itself declares: a control inside one belongs to the island, and the island owns its
+    # own edges - the page's row model cannot judge a move INTO it (the queue card's pin is the table's first island
+    # row, and the page only sees the card as one row).
+    island_owners = []
+    # From the REGISTERED SECTION's own walk: it is what actually routes the keys, and its `(row, sub)` pairs name each
+    # island's owner. `page.nav_nested()` is a declaration the shell may have already consumed (the app widget does not
+    # keep it), which is why reading it first found no islands at all (measured 2026-12-04).
+    try:
+        from sli_ui_toolkit.managers import NavigationManager
+
+        # EVERY registered section, not just the one owned by `root`: a tab surface's root is the TAB BODY, while the
+        # section is owned by the page above it - matching by identity found no island there (measured 2026-12-04).
+        for _owner, spec in NavigationManager.get_instance()._sections:
+            for _row, sub in spec._walk():
+                island = getattr(sub, "_owner", None)
+                if island is not None:
+                    island_owners.append(island)
+    except Exception:
+        island_owners = []
     for source, row in matrix.items():
         for key, target in row.items():
             if target == source or target not in matrix:
+                continue
+            target_widget_for_island = widgets.get(target)
+            if target_widget_for_island is not None and any(
+                    owner is target_widget_for_island or owner.isAncestorOf(target_widget_for_island)
+                    for owner in island_owners):
+                continue
+            if rows_of.get(target) is None:
+                # The target is INSIDE a nested island (or outside the page's declaration): the page's row model cannot
+                # speak about it, and the island owns its own edges. The queue card's pin is exactly this - the table's
+                # first island row - and the page only knows the card as one row (measured 2026-12-04).
                 continue
             target_widget = widgets.get(target)
             if target_widget is not None and callable(getattr(target_widget, "verticalScrollBar", None)):
@@ -202,6 +231,14 @@ def audit(root, *, label_prefix: str = "") -> dict:
             back = matrix[target].get(opposite[key])
             source_row = rows_of.get(source)
             if source_row is None or back is None:
+                continue
+            # AN EDGE YIELDS: a section's first row leaves upward and its last row leaves downward by contract
+            # (`yield_at_edges`), so the way "back" is the neighbouring section, not the row that was left. Counting
+            # that as a trap reported the queue card's pin - the table's first island row - twice (measured 2026-12-04).
+            row_count = len(rows_of)
+            if key == "Up" and source_row == min(rows_of.values()):
+                continue
+            if key == "Down" and source_row == max(rows_of.values()):
                 continue
             back_row = rows_of.get(back)
             if back_row != source_row:
