@@ -1147,8 +1147,6 @@ class GeneralSettingsPage:
             escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             escape.activated.connect(self.pipelineDeck.close)
             self._deck_escape.append(escape)
-            check.toggled.connect(lambda _on, name=tile_id: self._restate_deck_tile(name))
-            combo.currentIndexChanged.connect(lambda _index, name=tile_id: self._restate_deck_tile(name))
         # A stage's controls are this panel's reason to exist: whatever hid them in the flat form (a fit rule, a
         # restated option) must not leave an empty stage. The deck names the tile; the page shows its parameters.
         self.pipelineDeck.opened.connect(self._deck_opened)
@@ -2537,30 +2535,6 @@ class GeneralSettingsPage:
         # elapsed) are rebuilt so nothing is left frozen from the previous language/scale pass.
         self._render_video_info(i18n.current_language())
 
-    def _restate_deck_tile(self, tile_id: str) -> None:
-        """One tile's detail line: on/off, the model, and the factor that stage applies.
-
-        The face is the "at a glance" half of the deck, so it states the three facts a pipeline question is about -
-        and it is restated from the WIDGETS, never from a second copy of the settings.
-        """
-        for name, _row, _params, _label, check, combo in self._deck_stages:
-            if name != tile_id:
-                continue
-            tile = self.pipelineDeck.tile(tile_id)
-            if tile is None:
-                return
-            model = combo.currentText() if hasattr(combo, "currentText") else ""
-            state = i18n.tr("On") if check.isChecked() else i18n.tr("Off")
-            parts = [state]
-            if model:
-                parts.append(model)
-            if tile_id == "upscale":
-                parts.append(f"{int(round(float(self.upscaleScaleSpinBox.value())))}x")
-            elif tile_id == "interpolate":
-                parts.append(f"{int(round(float(self.interpolationMultiplierSpinBox.value())))}x")
-            tile.set_detail(" · ".join(parts))
-            return
-
     # -- the deck's one clock, focus, scroll and motion ------------------------------------------------
 
     def _start_preview_clock(self) -> None:
@@ -2607,7 +2581,6 @@ class GeneralSettingsPage:
                 continue
             params.setVisible(True)
             params.updateGeometry()
-            self._restate_deck_tile(tile_id)
             break
         tile = self.pipelineDeck.tile(tile_id)
         if tile is not None and tile.panel() is not None:
@@ -2622,10 +2595,6 @@ class GeneralSettingsPage:
         self._deck_opener = None
         if opener is not None:
             opener.setFocus(Qt.FocusReason.OtherFocusReason)
-
-    def _restate_deck(self) -> None:
-        for tile_id, *_rest in self._deck_stages:
-            self._restate_deck_tile(tile_id)
 
     def retranslate(self, language: str | None = None) -> None:
         self.inputFileSelectButton.setText(QCoreApplication.translate("MainWindow", u"Select Input File", None))
@@ -2666,12 +2635,10 @@ class GeneralSettingsPage:
             if deck_tile is not None:
                 # The title alone: the detail line belongs to the settings, and `set_content` would blank it.
                 deck_tile.set_title(title)
-            # The enable card's caption is a catalogue key too - the same "On" the tile's detail line uses.
+            # The enable card's caption is a catalogue key ("On"), like the rest of the page.
             on_label = self._deck_on_labels.get(tile_id)
             if on_label is not None:
                 on_label.setText(QCoreApplication.translate("MainWindow", u"On", None))
-        if hasattr(self, "pipelineDeck"):
-            self._restate_deck()
         self.label_72.setText(QCoreApplication.translate("MainWindow", u"Upscale Scale", None))
         self.upscaleScaleSpinBox.setToolTip(i18n.tooltip(
             'Upscale Scale:',
