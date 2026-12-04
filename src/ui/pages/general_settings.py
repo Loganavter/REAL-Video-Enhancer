@@ -11,10 +11,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QRect, QRectF, QSize, Qt)
-from PySide6.QtGui import QColor, QIcon, QPainterPath
-from PySide6.QtWidgets import (QAbstractScrollArea, QGridLayout, QHBoxLayout, QSizePolicy,
-    QSpacerItem, QVBoxLayout, QWidget)
+from PySide6.QtCore import (QCoreApplication, QElapsedTimer, QEvent, QObject, QRect, QRectF, QSettings,
+    QSize, QStandardPaths, Qt, QTimer)
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPainterPath, QShortcut
+from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QGridLayout, QHBoxLayout,
+    QSizePolicy, QSpacerItem, QStyle, QVBoxLayout, QWidget)
 import resources_rc
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `CustomLineEdit` for a
 # `QLineEdit`, `Button` for a `QPushButton`, `CheckBox` for a `QCheckBox`, `ComboBox` for a `QComboBox` and
@@ -25,6 +26,7 @@ from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, C
     ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
 from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
+from src.ui.widgets.tile_preview import TilePreview
 from src.ui.typography import apply, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
 from src.ui.queue_rows import (INFO_QUEUE_ROW_HEIGHT_PX as _QUEUE_ROW_HEIGHT_PX, QueueRowColors,
                               QueueRowMetrics, RenderQueueTable, queue_row_colors)
@@ -233,6 +235,95 @@ INFO_IDLE_NOTE = "No video loaded. Nothing will run until a stage is on and an i
 #: Qt's spin-box text alignment (`QAbstractSpinBox().alignment()` is AlignLeft|AlignVCenter); the toolkit field
 #: defaults to centre, which would move every value to the middle of its box.
 SPIN_ALIGNMENT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+
+#: The deck's faces carry one procedural preview each. The app calls the second stage "Decompress" while
+#: `TilePreview` calls that picture "compression" (the 8x8 before/after wipe); this map is the seam between
+#: the two catalogues. It is data, not a second copy of the stage state.
+TILE_PREVIEW_EFFECTS = {
+    "interpolate": "interpolation",
+    "decompress": "compression",
+    "denoise": "denoise",
+    "deblur": "deblur",
+    "upscale": "upscale",
+}
+#: ONE page-owned clock at ~30 fps (plan-tile-deck-motion, P2). A face never creates a timer of its own.
+PREVIEW_INTERVAL_MS = 33
+#: The preview sits in the toolkit face's PICTURE slot - above the title and detail lines the tile paints.
+#: DESIGN px, resolved through `scaled_px` when the tile is placed.
+FACE_PREVIEW_TOP_PX = 6
+FACE_PREVIEW_HEIGHT_PX = 38
+FACE_PREVIEW_MINI_PX = 40
+
+
+def _kde_animation_factor() -> float | None:
+    """`[KDE] AnimationDurationFactor` from kdeglobals, or None when the desktop does not state one.
+
+    Plan-tile-deck-motion §3.10: on Linux the portable Qt hint is not wired to the desktop's motion knob,
+    so the KDE factor is the third spelling of "the user asked for no animation". 0 means instant.
+    """
+    path = QStandardPaths.locate(QStandardPaths.StandardLocation.ConfigLocation, "kdeglobals",
+                                 QStandardPaths.LocateOption.LocateFile)
+    if not path:
+        return None
+    try:
+        value = QSettings(path, QSettings.Format.IniFormat).value("KDE/AnimationDurationFactor")
+        return float(value) if value is not None else None
+    except (TypeError, ValueError, OSError):
+        return None
+
+
+def reduced_motion(*, preference=None, duration_hint=None, kde_factor=None) -> bool:
+    """True when ANY of Qt's motion preference, the style's duration hint or the KDE factor says "no motion".
+
+    The parameters are the seams the tests drive; with none supplied the values are read from the live
+    application. The deck ALREADY settles in one pass when `SH_Widget_Animation_Duration == 0`
+    (verified by `test_zero_duration_hint_settles_the_deck_without_our_help`), so the page does not
+    duplicate that gate on the deck - it only uses this answer for the previews' `set_still` and to carry
+    the preference the deck cannot see into `set_animated`.
+    """
+    if preference is None:
+        hints = QGuiApplication.styleHints()
+        accessibility = getattr(hints, "accessibility", None)
+        if accessibility is not None:
+            preference = accessibility().motionPreference()
+    reduced = getattr(Qt.MotionPreference, "ReducedMotion", None)
+    if reduced is not None and preference == reduced:
+        return True
+    if duration_hint is None:
+        try:
+            duration_hint = QApplication.style().styleHint(QStyle.StyleHint.SH_Widget_Animation_Duration)
+        except Exception:  # pragma: no cover - no QApplication yet, or a style that cannot answer
+            duration_hint = None
+    if duration_hint == 0:
+        return True
+    if kde_factor is None:
+        kde_factor = _kde_animation_factor()
+    return kde_factor is not None and kde_factor <= 0
+
+
+class _DeckWiringRelay(QObject):
+    """Page-side Qt hooks for the deck: the one preview clock and each face's picture geometry.
+
+    `GeneralSettingsPage` is a plain Python object, so a bound method connected to a Qt event would outlive
+    the widgets it drives. A QObject PARENTED to the page root gets Qt's automatic disconnect, the same
+    shape `_ThemeRepaintRelay` and `_RibbonReflowFilter` already use here.
+    """
+
+    def __init__(self, page: "GeneralSettingsPage") -> None:
+        super().__init__(page.generalSettings)
+        self._page = page
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
+        if watched is self._page.generalSettings:
+            if event.type() == QEvent.Type.Show:
+                self._page._start_preview_clock()
+            elif event.type() == QEvent.Type.Hide:
+                self._page._stop_preview_clock()
+        elif watched in self._page._tile_preview_by_tile and event.type() == QEvent.Type.Resize:
+            # The tile's frame is animated in absolute geometry; its resize is the only honest moment to
+            # re-place the face picture. No timer, and no `QGraphicsEffect` on the subtree.
+            self._page._place_tile_preview(watched)
+        return False
 
 
 def _row_checkbox(parent) -> CheckBox:
@@ -485,6 +576,14 @@ class GeneralSettingsPage:
         the card contains.
         """
         self._run_card_host = run_card
+        # The deck's page-side state: one clock for five faces, the face widgets keyed both ways, the
+        # panel headings that take focus on open, and the tile that opened the current panel.
+        self._tile_previews: dict[str, TilePreview] = {}
+        self._tile_preview_by_tile: dict[QWidget, TilePreview] = {}
+        self._deck_headings: dict[str, QWidget] = {}
+        self._deck_escape: list[QShortcut] = []
+        self._deck_opener: QWidget | None = None
+        self._deck_motion_disabled = False
 
     def build(self):
         """Build the widget tree and return the page root."""
@@ -939,6 +1038,16 @@ class GeneralSettingsPage:
 
         self.pipelineDeck = TileDeck(self.scrollAreaWidgetContents_4)
         self.pipelineDeck.setObjectName(u"pipelineDeck")
+        # ONE page-owned clock for the five faces (plan-tile-deck-motion, P2/P4). `showEvent`/`hideEvent` are
+        # observed through `_deck_relay`; a face never creates a timer or reads the wall clock itself.
+        self._preview_clock = QTimer(self.generalSettings)
+        self._preview_clock.setObjectName(u"previewClock")
+        self._preview_clock.setInterval(PREVIEW_INTERVAL_MS)
+        self._preview_clock.setTimerType(Qt.TimerType.PreciseTimer)
+        self._preview_clock.timeout.connect(self._advance_previews)
+        self._preview_elapsed = QElapsedTimer()
+        self._deck_relay = _DeckWiringRelay(self)
+        self.generalSettings.installEventFilter(self._deck_relay)
         #: (tile id, the stage's checkbox row, its parameter container, the row's title label, its checkbox, its combo)
         self._deck_stages = (
             ("interpolate", self.widget_35, self.interpolationContainer, self.label_76,
@@ -958,6 +1067,14 @@ class GeneralSettingsPage:
             panel_layout = QVBoxLayout(panel)
             panel_layout.setContentsMargins(0, 0, 0, 0)
             panel_layout.setSpacing(scaled_px(6))
+            # Focus proxy: a real heading that is read when the panel takes focus. ClickFocus keeps it out
+            # of the Tab order while still allowing `panel.setFocus(Qt.OtherFocusReason)` on open.
+            heading = Text(parent=panel)
+            heading.setObjectName(f"{tile_id}StageHeading")
+            heading.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+            panel.setFocusProxy(heading)
+            panel_layout.addWidget(heading)
+            self._deck_headings[tile_id] = heading
             # The tile's header names the stage, so the row's own caption would say it twice: the checkbox stays.
             title_label.setVisible(False)
             panel_layout.addWidget(row)
@@ -965,11 +1082,32 @@ class GeneralSettingsPage:
             panel_layout.addStretch(1)
             tile = self.pipelineDeck.add_tile(tile_id)
             tile.set_panel(panel)
+            # The face's PICTURE: a plain-QPainter preview parented to the tile and advanced only on the
+            # page's clock. Its geometry follows the tile's Resize through `_deck_relay` (no per-tile timer).
+            preview = TilePreview(TILE_PREVIEW_EFFECTS[tile_id], tile)
+            preview.setObjectName(f"deckPreview_{tile_id}")
+            # A 60 px mini tile is smaller than TilePreview's standalone floor: this face is a picture,
+            # not a standalone control, so it must be free to shrink with the tile.
+            preview.setMinimumSize(0, 0)
+            preview.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self._tile_previews[tile_id] = preview
+            self._tile_preview_by_tile[tile] = preview
+            tile.installEventFilter(self._deck_relay)
+            self._place_tile_preview(tile)
+            # Escape is scoped to THIS panel and its children: a key press elsewhere in the window is not ours.
+            escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), panel)
+            escape.setObjectName(f"deckEscape_{tile_id}")
+            escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            escape.activated.connect(self.pipelineDeck.close)
+            self._deck_escape.append(escape)
             check.toggled.connect(lambda _on, name=tile_id: self._restate_deck_tile(name))
             combo.currentIndexChanged.connect(lambda _index, name=tile_id: self._restate_deck_tile(name))
         # A stage's controls are this panel's reason to exist: whatever hid them in the flat form (a fit rule, a
         # restated option) must not leave an empty stage. The deck names the tile; the page shows its parameters.
         self.pipelineDeck.opened.connect(self._deck_opened)
+        self.pipelineDeck.closed.connect(self._deck_closed)
+        # Reduced motion is a property of the desktop, so it is applied at build AND on every show.
+        self._apply_preview_motion()
         self.verticalLayout_32.addWidget(self.pipelineDeck, 0, Qt.AlignmentFlag.AlignTop)
 
         self.qualityPresetContainer = QWidget(self.scrollAreaWidgetContents_4)
@@ -2376,15 +2514,82 @@ class GeneralSettingsPage:
             tile.set_detail(" · ".join(parts))
             return
 
+    # -- the deck's one clock, focus, scroll and motion ------------------------------------------------
+
+    def _start_preview_clock(self) -> None:
+        """showEvent: five faces, one dt, one timer."""
+        self._apply_preview_motion()
+        if self._preview_clock.isActive():
+            return
+        self._preview_elapsed.restart()
+        self._preview_clock.start()
+
+    def _stop_preview_clock(self) -> None:
+        """hideEvent: a hidden page owns no live timer, so it cannot wake the GUI loop."""
+        self._preview_clock.stop()
+
+    def _advance_previews(self) -> None:
+        dt = self._preview_elapsed.restart() / 1000.0
+        for preview in self._tile_previews.values():
+            preview.advance(dt)
+
+    def _apply_preview_motion(self) -> None:
+        reduced = reduced_motion()
+        for preview in self._tile_previews.values():
+            preview.set_still(reduced)
+        if reduced != self._deck_motion_disabled:
+            # The deck already settles at a 0 style hint; this only carries the preference it cannot see
+            # (motionPreference / KDE factor) into its one-pass path.
+            self.pipelineDeck.set_animated(not reduced)
+            self._deck_motion_disabled = reduced
+
+    def _place_tile_preview(self, tile) -> None:
+        """Keep the face picture inside the tile's current frame (grid, mini or opening)."""
+        preview = self._tile_preview_by_tile.get(tile)
+        if preview is None:
+            return
+        if tile.state() == "open":
+            preview.hide()
+            return
+        preview.show()
+        width = tile.width()
+        if tile.state() == "mini":
+            side = scaled_px(FACE_PREVIEW_MINI_PX)
+            left = int((width - side) / 2)
+            preview.setGeometry(left, scaled_px(FACE_PREVIEW_TOP_PX), side, side)
+        else:
+            pad = scaled_px(8)
+            usable = max(1, width - pad - pad)
+            preview.setGeometry(pad, scaled_px(FACE_PREVIEW_TOP_PX), usable, scaled_px(FACE_PREVIEW_HEIGHT_PX))
+
+    def _ensure_deck_visible(self) -> None:
+        self.scrollArea_4.ensureWidgetVisible(self.pipelineDeck)
+
     def _deck_opened(self, tile_id: str) -> None:
-        """A stage came up: its parameters are shown and the face's detail is current."""
+        """A stage came up: its parameters show, focus enters its heading, the deck returns to its top."""
+        focus = QApplication.focusWidget()
+        opener = focus if focus in self.pipelineDeck.tiles() else self.pipelineDeck.tile(tile_id)
+        self._deck_opener = opener
         for name, _row, params, _label, _check, _combo in self._deck_stages:
             if name != tile_id:
                 continue
             params.setVisible(True)
             params.updateGeometry()
             self._restate_deck_tile(tile_id)
-            return
+            break
+        tile = self.pipelineDeck.tile(tile_id)
+        if tile is not None and tile.panel() is not None:
+            tile.panel().setFocus(Qt.FocusReason.OtherFocusReason)
+        # The instant half and the deferred half of one scroll decision (plan P3).
+        self.scrollArea_4.verticalScrollBar().setValue(0)
+        QTimer.singleShot(0, self.pipelineDeck, self._ensure_deck_visible)
+
+    def _deck_closed(self, _tile_id: str) -> None:
+        """Focus goes back to the tile that opened the panel, not wherever it landed in between."""
+        opener = self._deck_opener
+        self._deck_opener = None
+        if opener is not None:
+            opener.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _restate_deck(self) -> None:
         for tile_id, *_rest in self._deck_stages:
@@ -2429,6 +2634,9 @@ class GeneralSettingsPage:
             if deck_tile is not None:
                 # The title alone: the detail line belongs to the settings, and `set_content` would blank it.
                 deck_tile.set_title(title)
+            heading = self._deck_headings.get(tile_id)
+            if heading is not None:
+                heading.setText(title)
         if hasattr(self, "pipelineDeck"):
             self._restate_deck()
         self.label_72.setText(QCoreApplication.translate("MainWindow", u"Upscale Scale", None))
