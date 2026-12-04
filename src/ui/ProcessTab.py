@@ -2023,12 +2023,24 @@ class ProcessTab:
         self._pipeline_state = facts
         page.set_pipeline(facts)
 
-    def populateModels(self, backend) -> dict:
+    def populateModels(self, backend, preserve_selection: bool = False) -> dict:
         """
         returns
         the current models available given a method (interpolate, upscale) and a backend (ncnn, tensorrt, pytorch)
+
+        `preserve_selection` is the refresh path: an import rebuilds the lists, and the model the user was on must
+        stay chosen when the new catalogue still has it. A backend SWITCH keeps the old default behaviour (a fresh
+        list, then the scale-matched/remembered choice), because there the old text may name a different model.
         """
         interpolateModels, upscaleModels, deblurModels, denoiseModels, decompressModels, _ = getModels(backend)
+        combos = (
+            self.page_handles.general.interpolateModelComboBox,
+            self.page_handles.general.upscaleModelComboBox,
+            self.page_handles.general.deblurModelComboBox,
+            self.page_handles.general.denoiseModelComboBox,
+            self.page_handles.general.decompressModelComboBox,
+        )
+        chosen = {combo: combo.currentText() for combo in combos} if preserve_selection else {}
         self.page_handles.general.interpolateModelComboBox.clear()
         self.page_handles.general.upscaleModelComboBox.clear()
         self.page_handles.general.deblurModelComboBox.clear()
@@ -2047,6 +2059,40 @@ class ProcessTab:
         self.page_handles.general.deblurModelComboBox.addItems(list(deblurModels.keys()))
         self.page_handles.general.denoiseModelComboBox.addItems(list(denoiseModels.keys()))
         self.page_handles.general.decompressModelComboBox.addItems(list(decompressModels.keys()))
+        for combo, text in chosen.items():
+            if not text:
+                continue
+            index = combo.findText(text)
+            if index >= 0:
+                combo.setCurrentIndex(index)
+
+    def refreshModels(self) -> bool:
+        """Read the models tree again and rebuild every model list, without a restart.
+
+        The ONE refresh entry the import buttons call: `ModelHandler.rescanCustomModels` owns the tree read and
+        `populateModels` owns the fill, so no page lists the catalogue itself and there is no second merge.
+        A scan that changed nothing leaves the lists untouched (a cancelled or failed import, a re-imported name).
+        """
+        from ..ModelHandler import rescanCustomModels
+
+        if not rescanCustomModels():
+            return False
+        self.populateModels(self.page_handles.general.backendComboBox.currentText(), preserve_selection=True)
+        # The imported name is now in the tables `getCurrentRenderOptions` indexes when the render starts; the card's
+        # facts and the pane's plan follow the same change.
+        self.parent.updateVideoGUIDetails()
+        return True
+
+    def _importCustomModel(self, format: str) -> None:
+        """The upscale card's two import buttons: one dialog, then the lists in place.
+
+        `MainWindow.importCustomModel` owns the file dialog and the copy into the models tree (unchanged); the only
+        thing that used to follow it was an instruction to restart the app. The refresh replaces that instruction:
+        a cancelled or failed import changes nothing on disk, so `refreshModels` returns without touching a list.
+        """
+        self.parent.importCustomModel(format)
+        self.refreshModels()
+
     def prefer_scale_matched_model(self) -> None:
         """Select the first upscale model whose own scale IS the requested one (a default, not a policy).
 
@@ -2442,6 +2488,15 @@ class ProcessTab:
         self.page_handles.general.sloMoModeCheckBox.clicked.connect(self.parent.updateVideoGUIDetails)  
         self.page_handles.general.backendComboBox.currentIndexChanged.connect(
             lambda: self.populateModels(self.page_handles.general.backendComboBox.currentText())
+        )
+        # The import row lives in the upscale card (`src/ui/pages/general_settings.py`), so its two buttons are this
+        # page's to connect: the same dialog the Download page used, then the catalogue is re-read instead of asking
+        # for a restart.
+        self.page_handles.general.selectPytorchCustomModel.clicked.connect(
+            lambda: self._importCustomModel("pytorch")
+        )
+        self.page_handles.general.selectNCNNCustomModel.clicked.connect(
+            lambda: self._importCustomModel("ncnn")
         )
         # No width is driven from the encoder command's text: the field belongs to its row and scrolls its own text
         # (`src/ui/pages/tab_6.py`). Sizing it to `fontMetrics().horizontalAdvance(text)` gave it a ~900 px width in a

@@ -109,6 +109,10 @@ class GeneralSettingsHandles:
     deblurModelComboBox: "ComboBox"
     upscaleCheckBox: "CheckBox"
     upscaleModelComboBox: "ComboBox"
+    # The custom-model import row: it belongs to the upscale stage, so it lives in that card's panel (owner,
+    # 2026-12-04) - it used to be the Download page's and stayed there after the import stopped needing a restart.
+    selectPytorchCustomModel: "Button"
+    selectNCNNCustomModel: "Button"
     upscaleScaleSpinBox: "DoubleSpinBox"
     qualityPresetComboBox: "ComboBox"
     frameReuse: "CheckBox"
@@ -268,8 +272,6 @@ class DownloadPageHandles:
     downloadDirectMLBtn: "Button"
     uninstallDirectMLBtn: "Button"
     uninstallAppBtn: "Button"
-    selectPytorchCustomModel: "Button"
-    selectNCNNCustomModel: "Button"
 
 
 @dataclass(frozen=True)
