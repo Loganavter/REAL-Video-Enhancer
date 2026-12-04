@@ -1,0 +1,254 @@
+"""The General page's five pipeline stages as deck tiles, with ONE page-owned preview clock.
+
+These are offscreen, real-widget gates: the five faces carry a ``TilePreview``, the panel bodies are the SAME
+control objects the flat form used, the clock starts/stops with the page, Escape is scoped to the opened panel
+and restores focus to its opener, and the reduced-motion gate pins every preview to a still frame.
+
+No pixels are asserted here - a real window's tile grid, a mid-morph frame and the five previews are
+``LIVE-PROOF WANTED`` in the cell's ``DONE.md``.
+"""
+from __future__ import annotations
+
+import sys
+import types
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("sli_ui_toolkit")
+
+if "resources_rc" not in sys.modules:
+    sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
+                      ("pypresence", {"Presence": object})):
+    try:
+        __import__(_name)
+    except ModuleNotFoundError:
+        _module = types.ModuleType(_name)
+        for _attr, _value in _attrs.items():
+            setattr(_module, _attr, _value)
+        sys.modules[_name] = _module
+
+from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
+
+from src.ui import i18n  # noqa: E402
+from src.ui.pages import general_settings as gs  # noqa: E402
+from src.ui.widgets.tile_preview import TilePreview  # noqa: E402
+
+#: tile id -> the effect its face previews. The app says "Decompress"; TilePreview calls that effect
+#: "compression" (the same picture the mockup draws as an 8x8 before/after wipe).
+TILES = (
+    ("interpolate", "interpolation"),
+    ("decompress", "compression"),
+    ("denoise", "denoise"),
+    ("deblur", "deblur"),
+    ("upscale", "upscale"),
+)
+IDS = [tile_id for tile_id, _effect in TILES]
+
+
+def _settle(qapp, rounds: int = 8) -> None:
+    for _ in range(rounds):
+        qapp.processEvents()
+
+
+def _build(qapp) -> gs.GeneralSettingsPage:
+    """A real General page at factor 1.0, built but NOT shown - the clock lifecycle test needs that."""
+    from src.ui import toolkit_boot, toolkit_theme
+    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+
+    UiScale.get_instance().set_factor(1.0)
+    toolkit_boot.ensure()
+    toolkit_theme.install(qapp)
+    before = i18n.current_language()
+    i18n.configure_i18n("en")
+    page = gs.GeneralSettingsPage()
+    root = page.build()
+    i18n.install(root)
+    root.resize(900, 1200)
+    page._test_root = root
+    page._test_language = before
+    return page
+
+
+def _show(page, qapp) -> None:
+    page.generalSettings.show()
+    _settle(qapp)
+
+
+def _escape() -> QKeyEvent:
+    return QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
+
+
+# --- the five tiles and their faces --------------------------------------------------------------------
+
+
+def test_five_tiles_carry_a_preview_face_and_open(qapp):
+    page = _build(qapp)
+    _show(page, qapp)
+    deck = page.pipelineDeck
+
+    assert [tile.tile_id() for tile in deck.tiles()] == IDS
+    for tile_id, effect in TILES:
+        tile = deck.tile(tile_id)
+        previews = tile.findChildren(TilePreview)
+        assert len(previews) == 1, f"{tile_id} carries {len(previews)} previews, expected exactly one"
+        assert previews[0].effect == effect
+        assert previews[0].parent() is tile, "the preview must be the tile's face, not a sibling"
+
+    for tile_id, _effect in TILES:
+        tile = deck.tile(tile_id)
+        deck.open(tile_id)
+        _settle(qapp)
+        assert tile.state() == "open", f"{tile_id} did not open"
+        assert tile.panel() is not None and tile.panel().isVisible()
+        deck.close()
+        _settle(qapp)
+
+
+def test_panel_bodies_are_the_original_control_objects(qapp):
+    page = _build(qapp)
+    _show(page, qapp)
+    deck = page.pipelineDeck
+
+    # The five (checkbox row, parameter container) pairs from the flat form are now children of the
+    # tile's panel - reparented, never copied.
+    for tile_id, row, params, _label, _check, _combo in page._deck_stages:
+        panel = deck.tile(tile_id).panel()
+        children = set(panel.findChildren(QWidget))
+        assert row in children, f"{tile_id}'s checkbox row was replaced"
+        assert params in children, f"{tile_id}'s parameter container was replaced"
+
+    upscale_panel = deck.tile("upscale").panel()
+    assert upscale_panel.isAncestorOf(page.upscaleModelComboBox)
+    assert upscale_panel.isAncestorOf(page.upscaleScaleSpinBox)
+    assert upscale_panel.isAncestorOf(page.upscaleCheckBox)
+
+
+# --- ONE clock, owned by the page ----------------------------------------------------------------------
+
+
+def test_preview_clock_starts_on_show_and_stops_on_hide(qapp, monkeypatch):
+    page = _build(qapp)
+    clock = page._preview_clock
+
+    assert clock.isActive() is False, "the clock must not tick while the page has never been shown"
+    assert clock.interval() == 33
+
+    paints: list[str] = []
+    original_paint = TilePreview.paintEvent
+
+    def counted_paint(self, event):
+        paints.append(self.effect)
+        return original_paint(self, event)
+
+    monkeypatch.setattr(TilePreview, "paintEvent", counted_paint)
+
+    page.generalSettings.show()
+    _settle(qapp)
+    assert clock.isActive() is True, "showEvent did not start the page's clock"
+
+    phases_before = [preview._phase for preview in page._tile_previews.values()]
+    page.generalSettings.hide()
+    _settle(qapp, rounds=20)
+    assert clock.isActive() is False, "hideEvent did not stop the page's clock"
+    paints_after_hide = len(paints)
+    _settle(qapp, rounds=20)
+    assert len(paints) == paints_after_hide, "a preview painted while the page was hidden"
+    phases_after = [preview._phase for preview in page._tile_previews.values()]
+    assert phases_after == phases_before, "a preview still advanced while the page was hidden"
+
+    # Re-show: the same clock comes back, and one timeout advances all five from one dt. A tight
+    # processEvents loop does not advance wall time, so tick the signal explicitly here.
+    page.generalSettings.show()
+    _settle(qapp)
+    assert clock.isActive() is True
+    clock.timeout.emit()
+    _settle(qapp)
+    assert [preview._phase for preview in page._tile_previews.values()] != phases_before
+
+
+# --- P3: focus, Escape, scroll, reduced motion ---------------------------------------------------------
+
+
+def test_escape_is_panel_scoped_and_restores_focus_to_the_opener(qapp):
+    page = _build(qapp)
+    _show(page, qapp)
+    deck = page.pipelineDeck
+    tile = deck.tile("upscale")
+    heading = page._deck_headings["upscale"]
+
+    tile.setFocus()
+    assert QApplication.focusWidget() is tile
+    deck.open("upscale")
+    _settle(qapp)
+    assert QApplication.focusWidget() is heading, (
+        "opening a stage must focus the panel's heading through its focus proxy"
+    )
+    assert tile.panel().focusProxy() is heading
+
+    # Escape while focus is OUTSIDE the panel is somebody else's key press (Qt scopes a
+    # WidgetWithChildrenShortcut to the focus widget, not to the event's target).
+    page.inputFileText.setFocus()
+    QApplication.sendEvent(page.inputFileText, _escape())
+    _settle(qapp)
+    assert deck.current() == "upscale", "the panel's Escape shortcut leaked to the whole window"
+
+    # Escape from a child INSIDE the panel closes it and puts focus back on the tile that opened it.
+    page.upscaleModelComboBox.setFocus()
+    QApplication.sendEvent(page.upscaleModelComboBox, _escape())
+    _settle(qapp)
+    assert deck.current() is None
+    assert QApplication.focusWidget() is tile
+
+
+def test_open_scrolls_the_deck_to_the_top(qapp):
+    page = _build(qapp)
+    page.generalSettings.resize(460, 260)  # force the settings column to overflow
+    _show(page, qapp)
+    bar = page.scrollArea_4.verticalScrollBar()
+    bar.setValue(bar.maximum())
+    assert bar.value() > 0
+
+    ensure_calls = []
+    original = page._ensure_deck_visible
+    page._ensure_deck_visible = lambda: (ensure_calls.append(1), original())[1]
+
+    page.pipelineDeck.open("upscale")
+    # setValue(0) is the immediate half of one scroll decision; ensureWidgetVisible is deferred.
+    assert bar.value() == 0
+    _settle(qapp)
+    assert ensure_calls == [1], "the deferred ensureWidgetVisible half never ran"
+
+
+def test_reduced_motion_pins_previews_and_stops_deck_frames(qapp, monkeypatch):
+    # The gate itself, spelled three ways.
+    assert gs.reduced_motion(preference=Qt.MotionPreference.ReducedMotion) is True
+    assert gs.reduced_motion(duration_hint=0) is True
+    assert gs.reduced_motion(kde_factor=0.0) is True
+    assert gs.reduced_motion(preference=Qt.MotionPreference.NoPreference,
+                             duration_hint=200, kde_factor=1.0) is False
+
+    page = _build(qapp)
+    _show(page, qapp)
+    monkeypatch.setattr(gs, "reduced_motion", lambda: True)
+    page._apply_preview_motion()
+    assert all(preview._still for preview in page._tile_previews.values()), (
+        "reduced motion did not pin the previews to their still frame"
+    )
+    assert page.pipelineDeck._animated is False, "reduced motion still lets the deck animate"
+
+
+def test_zero_duration_hint_settles_the_deck_without_our_help(qapp, monkeypatch):
+    """The deck already animates in one pass at duration 0; the page must not duplicate that gate."""
+    page = _build(qapp)
+    _show(page, qapp)
+    deck = page.pipelineDeck
+    assert deck._animated is True, "the page must leave the deck's own 0-hint gate alone"
+    monkeypatch.setattr(type(deck), "_duration_ms", staticmethod(lambda: 0))
+    deck.open("upscale")
+    _settle(qapp)
+    assert deck.isAnimating() is False
+    assert deck.tile("upscale").state() == "open"
