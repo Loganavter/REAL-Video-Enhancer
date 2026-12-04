@@ -172,7 +172,10 @@ def _encoder_field(app, window) -> QWidget:
     stack = handles.menu.stackedWidget
     stack.setCurrentIndex(2)                  # the proc page owns the Encoder Options tab
     _settle(app)
-    encoders = [widget for widget in stack.widget(2).findChildren(QStackedWidget) if widget.count() == 5]
+    encoders = [
+        widget for widget in stack.widget(2).findChildren(QStackedWidget)
+        if any(widget.widget(index).objectName() == "tab_6" for index in range(widget.count()))
+    ]
     assert encoders, "the Encoder Options tab host is gone - this pin is looking at nothing"
     page = None
     for host in encoders:

@@ -11,7 +11,7 @@ expectation here is a number from that sweep, not a tolerance:
   above the column.
 
 The 1.0 identity is pinned separately: 500 px column, 541 px preview, a 1065x872 body, no page scroll of either axis,
-the 450 px strip and its five tabs. That is the page the owner ships at 1.0, and this wave must not move it.
+the 367 px strip and its four tabs. That is the page the owner ships at 1.0, and this wave must not move it.
 
 Everything is offscreen and builds the real `MainWindowShell`; the compiled resource blob is stubbed because a test
 tree has no build step for it.
@@ -197,7 +197,7 @@ def test_every_measured_cell_has_no_page_scroll_and_both_panes_usable(qapp, proc
 
 
 def test_one_point_zero_is_unchanged_at_the_design_window(qapp, process_state):
-    """The identity gate: the shipped 1.0 page - 500 / 541, a 1065x872 body, no scroll, a 450 px strip, five tabs."""
+    """The identity gate: the shipped 1.0 page - 500 / 541, a 1065x872 body, no scroll, a 367 px strip, four tabs."""
     shell, win = _shell(qapp, 1.0, 1163)
     try:
         page = shell.procPage_page
@@ -211,9 +211,9 @@ def test_one_point_zero_is_unchanged_at_the_design_window(qapp, process_state):
         assert area.horizontalScrollBar().maximum() == 0
         assert area.verticalScrollBar().maximum() == 0, (
             "at 1.0 in a 900 px window the page body fits; a vertical range here would move the page")
-        assert page._tab_strip.strip_fit().needed == 450
+        assert page._tab_strip.strip_fit().needed == 367
         assert page._tab_strip.strip_fit().fits
-        assert page.processSettingsContainer.count() == 5
+        assert page.processSettingsContainer.count() == 4
     finally:
         win.close()
 

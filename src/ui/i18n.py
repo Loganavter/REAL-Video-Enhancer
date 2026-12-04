@@ -113,6 +113,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Render Settings": "Настройки рендера",
         "RVE Settings": "Настройки RVE",
         "Reset Settings": "Сбросить настройки",
+        # --- The nav rail's four page names (`src/ui/shell/window.py::retranslate`) ---------------------
+        "Home": "Главная",
+        "Process": "Процесс",
+        "Settings": "Настройки",
+        "Download": "Загрузки",
         # --- RVE Settings rows (`src/ui/pages/tab_4.py::retranslate`) ------------------------------------
         "Preview Enabled": "Предпросмотр включён",
         "Discord Rich Presence": "Активность в Discord",
