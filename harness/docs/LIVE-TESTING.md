@@ -20,7 +20,11 @@ harness/scripts/live.sh down          # stop the app and the Xvfb it started (by
 
 ## Control-channel verbs (`ask "…"`)
 
-`where:` (which build/toolkit is loaded), `state:` (render/queue state), `probe:` (static control inventory),
+`where:` (which build/toolkit is loaded), `state:` (render/queue state), `focus:` (the widget that HAS the keyboard, with
+its ancestry — the instrument for a keyboard walk: a focused control paints like a hovered one, so neither a screenshot
+nor `state:<name>` can answer "where did the arrow key go"; the answer carries `window_active` separately, and on a
+long-lived instance without a window manager that is often False while the app's own focus is real),
+`probe:` (static control inventory),
 `probe_at:X,Y` (what is under a point, rendered colour + widget chain), `grab:[path]` or `grab:<path>@<objectName>`
 (one widget's own picture — for the preview pane that is `grabFrame()`, the pane's framebuffer, so a zoom or a pan can be
 measured without cropping the window), `repaint:` (force a full repaint, the way a window resize would), `click:X,Y`,
