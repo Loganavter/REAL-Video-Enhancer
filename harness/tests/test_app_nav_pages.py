@@ -185,7 +185,11 @@ def test_deck_edge_hands_out_to_the_add_row(qapp, nav_cleanup):
 
     page = _general(qapp, nav_cleanup)
     deck = page.pipelineDeck
-    tile = deck.tile("interpolate")
+    # The deck's own layout decides which tile is at the bottom, not a remembered id: with the cards' fixed design box
+    # (190x200, 2026-12-04) a 485 px column holds two per row, so the bottom row is no longer the first tile.
+    rects = deck.target_rects()
+    bottom_id = max(rects, key=lambda name: (rects[name].y(), rects[name].x()))
+    tile = deck.tile(bottom_id)
     assert tile is not None
     tile.setFocus(focus_reason())
     QTest.keyClick(tile, Qt.Key.Key_Down)

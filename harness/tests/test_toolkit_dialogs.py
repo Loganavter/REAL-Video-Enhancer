@@ -159,7 +159,7 @@ def test_a_host_resize_re_centres_a_live_toast(qapp, scale):
 
 @pytest.mark.parametrize("factor", [1.0, 1.5])
 def test_the_toast_message_is_set_at_the_app_s_body_step(qapp, scale, factor):
-    """The painted message is BODY scale (``label_px(BODY_PT)`` design px), not the app font's control scale."""
+    """The painted message is the BODY step plus three points (``label_px(BODY_PT + 3)`` design px), not the control scale."""
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     from src.ui.dialogs.toolkit_dialogs import toast_text_px
@@ -167,7 +167,8 @@ def test_the_toast_message_is_set_at_the_app_s_body_step(qapp, scale, factor):
 
     scale(factor)
     expected = UiScale.get_instance().scaled_px(toast_text_px())
-    assert toast_text_px() == label_px(BODY_PT), "the toast's step is the app's body step, not a literal"
+    # The owner's 2026-12-04 step: three points ABOVE the body ramp, so the pin names the extra, not the body size.
+    assert toast_text_px() == label_px(BODY_PT + 3), "the toast's step is the body step plus three points"
     assert toast_text_px() > CONTROL_PX, "the owner asked for LARGER type than the control scale the app font pins"
 
     host = _host(qapp)
