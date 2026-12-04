@@ -927,14 +927,11 @@ class ProcPagePage:
         # TWO rows: the picture and the band. The preview button is a CHILD of the band's container (`widget_14` lives
         # inside `widget_30`), so listing it as a third row nested one row inside another and its way back resolved to
         # the picture (measured 2026-12-04: four of the six findings were exactly that).
-        # The BAND's rows are its own controls, in visual order: the keyboard walks the fields and their step buttons as
-        # SIBLINGS (the app's own behaviour, and what the dump-vs-audit cross measured). Declared as one container, the
-        # map named the container while the walk entered a child - the last disagreement of the cross (2026-12-04).
-        from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
-
-        band = [w for w in self.widget_30.findChildren(QWidget) if accepts_keyboard_focus(w) and w.isVisible()]
-        band.sort(key=lambda w: (w.mapToGlobal(QPoint(0, 0)).y(), w.mapToGlobal(QPoint(0, 0)).x()))
-        preview = [self.previewSubContainer] + band
+        # TWO rows: the picture and the band container. Declaring the band's CONTROLS as separate rows made a field and
+        # its own step button two rows, and the way back from the step button landed on itself (measured 2026-12-04: five
+        # real `no_return` findings that the container form does not have). The map resolves a container to its nearest
+        # leaf instead; that leaves one documented mismatch (a horizontal move into a field's own step button).
+        preview = [self.previewSubContainer, self.widget_30]
         return [host.tab_bar] + body + [transport] + [row for row in preview if row is not None]
 
     def nav_nested(self):
