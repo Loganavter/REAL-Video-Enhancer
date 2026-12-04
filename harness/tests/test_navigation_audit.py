@@ -33,17 +33,15 @@ TOOLKIT_SRC = ROOT.parent / "sli-ui-toolkit" / "src"
 #: Every trap measured so far, as `(kind, control)`. It may ONLY shrink: fix the trap, delete its line. An entry here
 #: is a recorded defect, never an accepted behaviour.
 KNOWN_TRAPS: frozenset[tuple[str, str]] = frozenset({
-    # The preview column: focusable, Tab-reachable, and no row in the graph - filed as `app-nav-preview-column`
-    # (`QueueRow` measured: with focus on any of these, Down/Up/Right leave focus where it was).
-    ("dead_end", "VideoPreviewSurface:previewLabel"),
-    ("dead_end", "DoubleSpinBox:startTimeSpinBox"),
-    ("dead_end", "DoubleSpinBox:endTimeSpinBox"),
-    ("dead_end", "StepButton"),
-    ("dead_end", "Button:renderPreviewBtn"),
-    # The queue card's pin. `infoQueueStrip` IS the table's header (`RenderQueueTable.header()`), so the table's own row
-    # list starts with the pin: the island's first row is the pin itself, and Down from the pin returns to it. Left from
-    # the pin leaves the page for the rail. Both are measured transitions, not guesses; the fix is to make the island
-    # start at the table's BODY, not at its header.
+    # The preview column's own band: the time codes and the preview button are reachable now (the process page declares
+    # the picture, the band and the transport as three rows), but the way BACK from the transport lands on the picture
+    # rather than on the band it came from - the bar is an overlay of the picture, so Up resolves to the picture's first
+    # control. Filed as `app-nav-preview-column`.
+    ("no_return", "DoubleSpinBox:startTimeSpinBox"),
+    ("no_return", "DoubleSpinBox:endTimeSpinBox"),
+    ("no_return", "StepButton"),
+    # The queue card's pin: Down from it returns to the pin (the table's own row list begins with its header) and Left
+    # from it leaves the page for the rail.
     ("no_return", "RenderQueueTable:videoInfoQueueRows"),
 })
 

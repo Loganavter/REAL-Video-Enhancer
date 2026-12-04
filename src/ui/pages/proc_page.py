@@ -45,6 +45,7 @@ from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_button, tab_style
 from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px
 from sli_ui_toolkit.widgets import (Button, DoubleSpinBox, ImageLabel, MinimalistScrollBar, OverlayScrollArea,
                                     Splitter, SurfacePanel, TabStyle, Text, TopTabHost)
+from src.ui.layout_metrics import scale_layout
 
 #: Qt's spin-box text alignment (`QAbstractSpinBox().alignment()` is AlignLeft|AlignVCenter); the toolkit field
 #: defaults to centre, which would move every value to the middle of its box.
@@ -464,18 +465,18 @@ class ProcPagePage:
         self.processInfoContainer.setSizePolicy(sizePolicy3)
         # The pane's own surface (a token, not an id rule): `dialog.background` is the #1f232a the rule carried.
         self.verticalLayout_5 = QVBoxLayout(self.processInfoContainer)
-        self.verticalLayout_5.setSpacing(9)
+        scale_layout(self.verticalLayout_5, spacing=9)
         self.verticalLayout_5.setObjectName(u"verticalLayout_5")
-        self.verticalLayout_5.setContentsMargins(9, 9, 9, 9)
+        scale_layout(self.verticalLayout_5, margins=(9, 9, 9, 9))
         self.previewSubContainer = SurfacePanel(self.processInfoContainer, background_token="dialog.background")
         self.previewSubContainer.setObjectName(u"previewSubContainer")
         #: The typed name for the thing wave 3 treats as the stacked band (the preview's own container, not the whole
         #: info pane): its height is what 16:9 applies to.
         self.previewBand = self.previewSubContainer
         self.verticalLayout_8 = QVBoxLayout(self.previewSubContainer)
-        self.verticalLayout_8.setSpacing(0)
+        scale_layout(self.verticalLayout_8, spacing=0)
         self.verticalLayout_8.setObjectName(u"verticalLayout_8")
-        self.verticalLayout_8.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_8, margins=(0, 0, 0, 0))
         # The stock label's own sheet was `QLabel{color:#fff; background-color:#1f232a}`: the colour had no subject (a
         # pixmap label has no text channel) and the background is `#previewSubContainer`'s own plate, painted by the
         # container's QSS, so the label keeps no surface of its own and the parent shows through.
@@ -512,8 +513,12 @@ class ProcPagePage:
             # frame is drawn: the same token the plate under it uses, so an empty pane reads as part of the page.
             from sli_ui_toolkit.theme import ThemeManager
 
+            # The matte, in BOTH themes: a video on a paper-white page reads as a silhouette, so the picture keeps its
+            # dark surface even when everything around it is light (the light theme's stated twist).
+            from src.ui import toolkit_theme
+
             self.previewLabel.set_background_colour(
-                ThemeManager.get_instance().try_get_color("dialog.background") or "#24252a")
+                toolkit_theme.picture_surface_colour() or "#24252a")
             self.preview_label_is_surface = True
         sizePolicy4 = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         sizePolicy4.setHorizontalStretch(0)
@@ -569,7 +574,7 @@ class ProcPagePage:
         self.widget_14.setObjectName(u"widget_14")
         self.horizontalLayout_48 = QHBoxLayout(self.widget_14)
         self.horizontalLayout_48.setObjectName(u"horizontalLayout_48")
-        self.horizontalLayout_48.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_48, margins=(0, 0, 0, 0))
         self.renderPreviewBtn = Button(parent=self.widget_14, text="", variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
@@ -607,9 +612,9 @@ class ProcPagePage:
         # No stylesheet: a disabled toolkit control takes its colour from its token. The rule only tinted the two stock
         # queue lists, which carry their own look until the toolkit grows a compact list.
         self.verticalLayout_7 = QVBoxLayout(self.processContainer)
-        self.verticalLayout_7.setSpacing(0)
+        scale_layout(self.verticalLayout_7, spacing=0)
         self.verticalLayout_7.setObjectName(u"verticalLayout_7")
-        self.verticalLayout_7.setContentsMargins(0, 10, 0, 0)
+        scale_layout(self.verticalLayout_7, margins=(0, 10, 0, 0))
         # NO fill on the column body: the only thing that ever showed of it was the band behind the transport row
         # (owner, 2026-11-28: "сделай подложку скругленной и убери снизу лишний пад"). The row carries its own rounded
         # plate now (`widget_13`), so a full-height `dialog.background` under it would paint a square band with dead
@@ -629,17 +634,17 @@ class ProcPagePage:
         self.bottomMenuSubContainer.setMinimumSize(QSize(0, 0))
 
         self.verticalLayout_21 = QVBoxLayout(self.bottomMenuSubContainer)
-        self.verticalLayout_21.setSpacing(0)
+        scale_layout(self.verticalLayout_21, spacing=0)
         self.verticalLayout_21.setObjectName(u"verticalLayout_21")
         # Margins stay zero: the gap belongs to the plate alone (its fixed width is one pad short of the strip), not
         # to the tab host above it, which must keep the strip's full column width for the ribbon's reflow arithmetic.
-        self.verticalLayout_21.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_21, margins=(0, 0, 0, 0))
         self.widget_2 = SurfacePanel(self.bottomMenuSubContainer, background_token="surface.page")
         self.widget_2.setObjectName(u"widget_2")
         self.verticalLayout_24 = QVBoxLayout(self.widget_2)
-        self.verticalLayout_24.setSpacing(0)
+        scale_layout(self.verticalLayout_24, spacing=0)
         self.verticalLayout_24.setObjectName(u"verticalLayout_24")
-        self.verticalLayout_24.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_24, margins=(0, 0, 0, 0))
         # The original interface's tabs are BUTTONS standing apart from the content: no folder outline, no join cover,
         # a plate on the selected one and a gap under the strip. `TabStyle` is the toolkit's styling surface for that.
         # The only difference from the shared style is the overflow row's policy (`overflow_style`): this column is 500
@@ -704,9 +709,9 @@ class ProcPagePage:
         self.widget_24 = QWidget(self.widget_13)
         self.widget_24.setObjectName(u"widget_24")
         self.horizontalLayout_39 = QHBoxLayout(self.widget_24)
-        self.horizontalLayout_39.setSpacing(0)
+        scale_layout(self.horizontalLayout_39, spacing=0)
         self.horizontalLayout_39.setObjectName(u"horizontalLayout_39")
-        self.horizontalLayout_39.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_39, margins=(0, 0, 0, 0))
         # `toggle=True`: the transport is one button whose glyph IS the state (unchecked play, checked pause), so it
         # has to be checkable - without it `setChecked` is a silent no-op and the icon never swaps.
         self.startRenderButton = Button(parent=self.widget_24, text="", variant="surface", toggle=True,
@@ -770,7 +775,7 @@ class ProcPagePage:
         # a layout fact from one design number - not a width computed from the live column and re-stated per gesture.
         self.renderRowBox = QHBoxLayout()
         self.renderRowBox.setObjectName(u"renderRowBox")
-        self.renderRowBox.setSpacing(0)
+        scale_layout(self.renderRowBox, spacing=0)
         self.renderRowBox.setContentsMargins(0, 0, self._transport_plate_pad_px(), 0)
         self.renderRowBox.addWidget(self.widget_13)
         #: Whether `renderRowBox` currently stands in the column's flow (it leaves with the plate in stacked mode).
@@ -792,7 +797,7 @@ class ProcPagePage:
         self.pageScroll.setWidget(self.pageScrollBody)
         self.verticalLayout_page = QVBoxLayout(self.procPage)
         self.verticalLayout_page.setObjectName(u"verticalLayout_page")
-        self.verticalLayout_page.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_page, margins=(0, 0, 0, 0))
         self.verticalLayout_page.addWidget(self.pageScroll)
         # The sticky footer and the band's collapse toggle are children of the PAGE, not of the scrolling body: they
         # must stay on the viewport's edges while the body scrolls. Both are hidden in side mode, so the 1.0 page keeps
@@ -801,8 +806,8 @@ class ProcPagePage:
         self.renderRowFooter.setObjectName(u"renderRowFooter")
         self.renderRowFooterLayout = QHBoxLayout(self.renderRowFooter)
         self.renderRowFooterLayout.setObjectName(u"renderRowFooterLayout")
-        self.renderRowFooterLayout.setContentsMargins(0, 0, 0, 0)
-        self.renderRowFooterLayout.setSpacing(0)
+        scale_layout(self.renderRowFooterLayout, margins=(0, 0, 0, 0))
+        scale_layout(self.renderRowFooterLayout, spacing=0)
         self.renderRowFooter.hide()
         # The collapse chevron floats at the viewport's top-right in stacked mode. It lives outside the pane on purpose:
         # collapsing hides the band, and a toggle inside the hidden band could never expand it again. The glyph is the
@@ -911,7 +916,16 @@ class ProcPagePage:
         transport = self.renderRowFooter if self.renderRowFooter.isVisible() else self.renderRow
         # The STRIP is the bar itself, not the host: a host row's `_focusable()` would also collect the current tab's
         # controls (they are descendants), so Left/Right and Up would land inside the body instead of on a tab.
-        return [host.tab_bar] + body + [transport]
+        # The PREVIEW COLUMN is a row set of its own: the picture, the time-code band and the preview transport were
+        # focusable and belonged to no row at all, so an arrow pressed on them did nothing (measured 2026-12-04: six of
+        # the eight remaining findings were exactly these). They come after the settings column, which is where they
+        # sit visually.
+        # Three rows: the picture, the time-code band and the preview transport. ONE row left the band's controls dead
+        # (arrows on them did nothing: they are an overlay of the picture and the picture's row did not claim them),
+        # while three rows make them reachable - what is left is the way BACK, which is recorded in the audit's
+        # KNOWN_TRAPS (measured 2026-12-04: 8 findings before the rows, 6 after).
+        preview = [self.previewSubContainer, self.widget_30, self.widget_14]
+        return [host.tab_bar] + body + [transport] + [row for row in preview if row is not None]
 
     def nav_nested(self):
         """The current tab's nested islands (General's deck, the Render Queue table)."""
@@ -1017,14 +1031,14 @@ class ProcPagePage:
     # -- the boundary: one splitter, one owner ----------------------------------------------------------------
 
     def _split_handle_design_px(self) -> int:
-        """The handle's DESIGN width: the gap the policy pays, resolved so the handle is never wider than it.
+        """The handle's DESIGN width: the gap the policy pays, resolved by the same factor the policy uses.
 
-        `layout_policy` charges `PANE_GAP_PX` between the panes at every factor (its `side_cost`), so the handle must
-        not grow with the UI: 6 px at 1.0/1.5/2.0 and 5 px at 1.25/1.75. The toolkit re-resolves a design width through
-        `scaled_px`, so the design value is the gap divided by the factor.
+        `layout_policy.side_cost` now charges the SCALED `PANE_GAP_PX` (2026-12-04, the frame and the gap resolve by the
+        factor like every other layout number), so the handle must scale too. It used to be divided by the factor, which
+        kept it at 6 px and compensated for a policy that charged 6 raw - the two then disagreed by the difference and
+        the column came out 2-3 px narrower than `policy_column` (measured: 586 vs 589 at 1.25, 623 vs 625 at 1.5).
         """
-        factor = max(1e-9, UiScale.get_instance().factor())
-        return max(1, int(SPLIT_HANDLE_GAP_PX / factor))
+        return max(1, int(SPLIT_HANDLE_GAP_PX))
 
     def _split_for(self, mode: str):
         """The live splitter for `mode`, rebuilt when the mode needs the other orientation.
@@ -1156,7 +1170,10 @@ class ProcPagePage:
                 # The body IS the viewport (the policy's whole purpose: no horizontal scroll), so the split's extent
                 # is the viewport less the body's 18 px frame - a number this pass knows, unlike the splitter's own
                 # width, which is only right after the layout that this pass may still be inside.
-                extent = self.pageScroll.viewport().width() - BODY_INSET_PX
+                # The body's frame is a DESIGN number resolved by the factor (the page's own layout spends the scaled
+                # one); subtracting the raw 18 here made the splitter 2-3 px wider than the body it sits in at 1.25/1.5,
+                # which is exactly the gap between `policy_column` and the container the test measured (2026-12-04).
+                extent = self.pageScroll.viewport().width() - scaled_px(BODY_INSET_PX)
                 if extent <= 0:
                     extent = splitter.width()
                 gap = splitter.handleWidth()
@@ -1193,7 +1210,10 @@ class ProcPagePage:
         """
         pad = self._transport_plate_pad_px()
         self.renderRowBox.setContentsMargins(0, 0, pad, 0)
-        self.renderRowFooterLayout.setContentsMargins(0, 0, BODY_INSET_PX + pad, 0)
+        # The body inset is a DESIGN number: the column's own frame is `scaled_px(BODY_INSET_PX)` since the gutters began
+        # following the factor, so the plate's pad must read the same number or the transport is wider than its column
+        # (measured 2026-12-04: 979 px plate inside a 973 px column).
+        self.renderRowFooterLayout.setContentsMargins(0, 0, scaled_px(BODY_INSET_PX) + pad, 0)
 
     def _transport_plate_pad_px(self) -> int:
         """The plate's gap to the splitter in pixels at the factor in force now.
