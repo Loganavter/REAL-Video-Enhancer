@@ -368,6 +368,32 @@ class MainWindow(QMainWindow):
             self.switchToProcessingPage()
             self.settings.writeSetting("last_input_folder_location", str(os.path.dirname(file_to_open)))
 
+        # The one navigation graph is installed here, after the shell and all five pages exist. main() calls
+        # install() too (idempotent); this is what makes the live harness — which builds MainWindow directly
+        # instead of running main() — walk the same rail as the shipped app.
+        try:
+            from src.core.app_navigation import install as _install_app_navigation
+            _install_app_navigation(self)
+        except Exception as _nav_exc:
+            log(f"[nav] graph install failed: {_nav_exc}")
+
+    def _switch_page(self, page_name):
+        """Hand a page change to the shell's one navigation graph.
+
+        The graph unregisters the page being left, registers the new one and moves focus to its first row,
+        unless the switch came from the rail (then the rail button keeps focus).  A failure here must not take
+        the page switch itself down — showing the page is the primary job of these slots.
+        """
+        try:
+            from src.core.app_navigation import install
+            nav = install(self)
+            if nav is not None and nav.switch_page(page_name) is not None:
+                return
+        except Exception as _nav_exc:
+            log(f"[nav] page switch to {page_name} failed: {_nav_exc}")
+        # A missing/broken graph must not lose the page itself: showing it is the slot's primary job.
+        self.page_handles.menu.pages.show(page_name)
+
     def QConnect(self):
         # connect buttons to switch menus
         self.page_handles.menu.homeBtn.clicked.connect(self.switchToHomePage)
@@ -422,19 +448,19 @@ class MainWindow(QMainWindow):
 
     # switch menus
     def switchToHomePage(self):
-        self.page_handles.menu.pages.show("home")
+        self._switch_page("home")
         self.setButtonsUnchecked(self.page_handles.menu.homeBtn)
 
     def switchToProcessingPage(self):
-        self.page_handles.menu.pages.show("proc")
+        self._switch_page("proc")
         self.setButtonsUnchecked(self.page_handles.menu.processBtn)
 
     def switchToSettingsPage(self):
-        self.page_handles.menu.pages.show("settings")
+        self._switch_page("settings")
         self.setButtonsUnchecked(self.page_handles.menu.settingsBtn)
 
     def switchToDownloadPage(self):
-        self.page_handles.menu.pages.show("download")
+        self._switch_page("download")
         self.setButtonsUnchecked(self.page_handles.menu.downloadBtn)
 
     def updateVideoGUIText(self):
@@ -1389,6 +1415,15 @@ def main(file_to_open=None):
     _stamp("theme installed")
     window = MainWindow(file_to_open=file_to_open)
     _stamp("MainWindow built")
+
+    # The app's canonical install site: one ordered graph (rail, then current page), one owner of the
+    # NavigationManager registration order. Idempotent — MainWindow installs the same graph for the other
+    # entry points that construct it directly (live harness, tests).
+    try:
+        from src.core.app_navigation import install as _install_app_navigation
+        _install_app_navigation(window)
+    except Exception as _nav_exc:
+        log(f"[nav] graph install failed: {_nav_exc}")
 
     # Paint the whole tree ONCE offscreen before the window is mapped: this warms the toolkit's text layout, style
     # application and the deferred re-layout, so the frame the window manager presents is already complete. Cheap
