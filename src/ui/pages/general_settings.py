@@ -1337,17 +1337,23 @@ class GeneralSettingsPage:
             self.outputFileText,
             self.widget_3,                      # backend
             self.widget_35,                     # interpolation switch
-            self.interpolationContainer,
             self.decompressModelContainer_2,
-            self.decompressContainer,
             self.denoiseCheckBoxContainer,
-            self.denoiseContainer,
             self.deblurCheckBoxContainer,
-            self.deblurContainer,
             self.widget_38,                     # upscale switch
-            self.generalUpscaleContainer,
+            # The four `*Container` PARAMETER blocks are not page rows: each lives inside its stage's card
+            # (`interpolateParamsCard` -> `interpolateStagePanel` -> `deckTile_interpolate` -> `pipelineDeck`), so a
+            # page row held controls that belong to the deck's nested island. `_slot_of` matched the page row first,
+            # the island was bypassed and Down from a card control walked the page behind it (measured 2026-12-04 on
+            # all five stages: the model combo moved to the stage panel or to the page's backend combo instead of the
+            # next card row). A row must never contain another row's owner.
+            # The deck is ONE slot and its OPEN CARD is a nested island: `generalUpscaleContainer` and
+            # `qualityPresetContainer` live INSIDE the open stage panel (their parent chain runs through
+            # `upscaleStagePanel`/`deckTile_upscale`), so listing them here made the page's row an ancestor of the
+            # island's own row. `_slot_of` then matched the page row first, the island was bypassed, and Down from a
+            # card control walked the page behind it (measured 2026-12-04: the model combo did not move on Down and Up
+            # jumped to the page's backend combo). Rows must not contain another row's owner.
             self.pipelineDeck,
-            self.qualityPresetContainer,
             self.widget_25,                     # add to queue
             self.infoPipelineCard,              # the video-info pane's ribbon row
             # ONE row for the card: the pin is the table's HEADER (`infoQueueStrip` is `infoQueueRows.header()`), so the
