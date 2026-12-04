@@ -215,21 +215,21 @@ class NavDebugHud(QObject):
         self._label.setText(f"<b>{header}</b><br>{body}")
 
     def _append(self, line: str) -> None:
-        if self._hud.isVisible():
-            self._hud.raise_()
         self._lines.append(line)
         self.log(line)
         self._render()
+        # The label grew: re-place so the box follows its content instead of clipping at the height it had when shown.
+        self._place()
 
     def _place(self) -> None:
         """Top-right inside the window, following a resize; raised so a page switch cannot bury it."""
         if not self._hud.isVisible():
             return
         try:
-            size = self._hud.sizeHint()
-            width = min(max(size.width(), 320), max(320, self._window.width() - 32))
-            self._hud.setGeometry(max(0, self._window.width() - width - 16), 16, width,
-                                  self._hud.sizeHint().height())
+            hint = self._label.sizeHint()
+            width = min(max(hint.width() + 24, 320), max(320, self._window.width() - 32))
+            height = min(max(hint.height() + 12, 40), max(40, self._window.height() - 32))
+            self._hud.setGeometry(max(0, self._window.width() - width - 16), 16, width, height)
             self._hud.raise_()
         except RuntimeError:
             pass
