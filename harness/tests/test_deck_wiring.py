@@ -252,3 +252,33 @@ def test_zero_duration_hint_settles_the_deck_without_our_help(qapp, monkeypatch)
     _settle(qapp)
     assert deck.isAnimating() is False
     assert deck.tile("upscale").state() == "open"
+
+
+def test_reduced_motion_survives_a_runtime_without_the_motion_preference(qapp, monkeypatch):
+    """The app runs on a PySide6 6.8 venv where `Qt.MotionPreference` DOES NOT EXIST.
+
+    `motionPreference()` landed in Qt 6.12; the offscreen tests run on the system 6.12 interpreter, so a bare
+    `Qt.MotionPreference` passed every test and CRASHED THE APP AT STARTUP on the venv - the live proof caught it
+    (2026-12-04). Both links of the chain are guarded now: the enum class and the reader. This row pins the older
+    runtime instead of assuming the newer one.
+    """
+    from types import SimpleNamespace
+
+    from src.ui.pages import general_settings
+
+    class _NoAccessibility:
+        pass
+
+    class _Hints:
+        @staticmethod
+        def accessibility():
+            return _NoAccessibility()
+
+    monkeypatch.setattr(general_settings.QGuiApplication, "styleHints", staticmethod(lambda: _Hints()), raising=False)
+    older = SimpleNamespace(Key=general_settings.Qt.Key)          # no MotionPreference attribute at all
+    monkeypatch.setattr(general_settings, "Qt", older)
+
+    assert general_settings.reduced_motion(duration_hint=200, kde_factor=1.0) is False, (
+        "an older runtime must answer 'motion allowed' instead of raising")
+    assert general_settings.reduced_motion(duration_hint=0, kde_factor=1.0) is True, (
+        "and the style hint is still the source that works there")

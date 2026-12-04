@@ -284,9 +284,20 @@ def reduced_motion(*, preference=None, duration_hint=None, kde_factor=None) -> b
     if preference is None:
         hints = QGuiApplication.styleHints()
         accessibility = getattr(hints, "accessibility", None)
+        # THE API IS NEWER THAN THIS APP'S RUNTIME. `motionPreference()` landed in Qt 6.12; the app runs on a
+        # PySide6 6.8 venv (measured: `hasattr(QtCore.Qt, "MotionPreference") is False` there), and reaching for
+        # `Qt.MotionPreference` on it CRASHED THE APP AT STARTUP - caught by the live proof, invisible to the
+        # offscreen tests, which run on the system 6.12 interpreter. Every attribute of this chain is guarded;
+        # on an older runtime the style hint and the KDE factor below are the only sources, which is correct.
         if accessibility is not None:
-            preference = accessibility().motionPreference()
-    reduced = getattr(Qt.MotionPreference, "ReducedMotion", None)
+            reader = getattr(accessibility(), "motionPreference", None)
+            if callable(reader):
+                try:
+                    preference = reader()
+                except Exception:  # pragma: no cover - a platform plugin that cannot answer
+                    preference = None
+    preferences = getattr(Qt, "MotionPreference", None)
+    reduced = getattr(preferences, "ReducedMotion", None) if preferences is not None else None
     if reduced is not None and preference == reduced:
         return True
     if duration_hint is None:
