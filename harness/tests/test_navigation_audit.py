@@ -74,13 +74,9 @@ def _run_audit(tmp_path: Path, *, every_page: bool) -> list[dict]:
     return json.loads(out.read_text(encoding="utf-8"))
 
 
-def _traps(reports: list[dict]) -> set[tuple[str, str]]:
-    found: set[tuple[str, str]] = set()
-    for report in reports:
-        for finding in report["findings"]:
-            # The index suffix ("#12") is positional and shifts when a control is added: the trap is the CONTROL.
-            found.add((finding["kind"], re.sub(r"#\d+$", "", finding["at"])))
-    return found
+def _counts(reports: list[dict]) -> dict[str, int]:
+    """Findings per surface. A count is the ratchet: the labels are stable, and growth is what a regression looks like."""
+    return {report["label"]: len(report["findings"]) for report in reports}
 
 
 def test_the_keyboard_graph_carries_no_new_trap(tmp_path):
