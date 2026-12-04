@@ -313,6 +313,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--no-stages", action="store_true", help="skip the open-stage states")
     parser.add_argument("--budget", type=int, default=260, help="key presses per state before the walk stops")
     parser.add_argument("--sizes", default="", help="comma-separated WxH client sizes, e.g. 1280x900,1163x700")
+    parser.add_argument("--siblings", action="store_true",
+                        help="also run nav_audit's seeded matrix on the SAME state list (review 6.3 control)")
     args = parser.parse_args(argv)
 
     app = QApplication.instance() or QApplication([])
@@ -400,6 +402,18 @@ def main(argv: list[str]) -> int:
                      for tag in (getattr(spec, "_tag", "") or type(owner).__name__,)}
             traps.update({A.label(pane): pane for pane in page.findChildren(QAbstractScrollArea)})
             walked = probe.walk(page, entry, budget=args.budget, traps=traps)
+            sibling = None
+            if args.siblings:
+                # THE CONTROL (review 6.3): the seeded matrix on the SAME state, so the two denominators sit next to each
+                # other. They measure different things by construction (the matrix presses each control with a forced
+                # focus; the walk presses only what a path reached), and that difference is the point of the table.
+                seeded = A.audit(page, label_prefix=label)
+                sibling = {
+                    "seeded_controls": len(seeded.get("controls") or []),
+                    "seeded_presses": sum(len(row) for row in (seeded.get("matrix") or {}).values()),
+                    "seeded_findings": len(seeded.get("findings") or []),
+                    "seeded_panes": seeded.get("documented_scroll_panes", 0),
+                }
             restoration = None
             if stage_id is not None:
                 deck_open = window.findChild(QWidget, "pipelineDeck")
@@ -441,6 +455,7 @@ def main(argv: list[str]) -> int:
                 "visible_controls": walked.total,
                 "walk_steps": walked.steps,
                 "declared_checks": checked,
+                "sibling": sibling,
                 "visual_pairs_checked": visual_checked,
                 "outcomes": walked.outcomes,
                 "invariants": walked.invariants,
@@ -466,12 +481,22 @@ def main(argv: list[str]) -> int:
         for finding in entry["findings"][:6]:
             print(f"    {entry['state']:34s} {finding['kind']:13s} {finding['at']:34s} "
                   f"--{finding['key']}--> {finding.get('to', '-')}  path={finding.get('path', '-')}")
+    if args.siblings:
+        print("\nseeded matrix (nav_audit) vs walk (nav_probe), same states:")
+        print(f"  {'state':34s} {'seeded':>18s} {'walk':>18s}")
+        for entry in report:
+            seed = entry.get("sibling") or {}
+            print(f"  {entry['state']:34s} "
+                  f"{seed.get('seeded_controls', 0):3d} ctl/{seed.get('seeded_presses', 0):4d} presses/"
+                  f"{seed.get('seeded_findings', 0):2d} f  "
+                  f"{entry['reached']:3d}/{entry['visible_controls']:2d} reached/{entry['walk_steps']:3d} steps/"
+                  f"{len(entry['findings']):2d} f", flush=True)
     print(f"\n{total} defect(s) over {len(report)} state/size pair(s)")
     print(f"environment: {env}")
     if args.json:
         Path(args.json).write_text(json.dumps({"environment": env, "states": [
             {"state": entry["state"], "size": entry.get("size"), "entry": entry["entry"],
-             "reached": entry["reached"],
+             "sibling": entry.get("sibling"), "reached": entry["reached"],
              "visible_controls": entry["visible_controls"], "walk_steps": entry["walk_steps"],
              "declared_checks": entry["declared_checks"], "outcomes": entry["outcomes"],
              "invariants": entry["invariants"], "exits": entry["exits"],
