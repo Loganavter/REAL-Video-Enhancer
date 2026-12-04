@@ -33,6 +33,9 @@ from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
+from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
+from sli_ui_toolkit.widgets import SurfacePanel  # noqa: E402
+
 from src.ui import i18n  # noqa: E402
 from src.ui.pages import general_settings as gs  # noqa: E402
 from src.ui.widgets.tile_preview import TilePreview  # noqa: E402
@@ -93,10 +96,14 @@ def test_five_tiles_carry_a_preview_face_and_open(qapp):
     assert [tile.tile_id() for tile in deck.tiles()] == IDS
     for tile_id, effect in TILES:
         tile = deck.tile(tile_id)
-        previews = tile.findChildren(TilePreview)
-        assert len(previews) == 1, f"{tile_id} carries {len(previews)} previews, expected exactly one"
-        assert previews[0].effect == effect
-        assert previews[0].parent() is tile, "the preview must be the tile's face, not a sibling"
+        face, header = tile.face_picture(), tile.header_picture()
+        assert isinstance(face, TilePreview) and isinstance(header, TilePreview), (
+            f"{tile_id} must carry BOTH a face and a header preview"
+        )
+        assert face is not header
+        for preview in (face, header):
+            assert preview.effect == effect
+            assert preview.parent() is tile, "the preview must be parented to the tile"
 
     for tile_id, _effect in TILES:
         tile = deck.tile(tile_id)
@@ -113,12 +120,12 @@ def test_panel_bodies_are_the_original_control_objects(qapp):
     _show(page, qapp)
     deck = page.pipelineDeck
 
-    # The five (checkbox row, parameter container) pairs from the flat form are now children of the
-    # tile's panel - reparented, never copied.
-    for tile_id, row, params, _label, _check, _combo in page._deck_stages:
+    # The five (checkbox, parameter container) pairs from the flat form are now inside the tile's
+    # two cards - reparented, never copied. The old title row stays out: the header names the stage.
+    for tile_id, _row, params, _label, check, _combo in page._deck_stages:
         panel = deck.tile(tile_id).panel()
         children = set(panel.findChildren(QWidget))
-        assert row in children, f"{tile_id}'s checkbox row was replaced"
+        assert check in children, f"{tile_id}'s original checkbox was replaced"
         assert params in children, f"{tile_id}'s parameter container was replaced"
 
     upscale_panel = deck.tile("upscale").panel()
@@ -178,16 +185,16 @@ def test_escape_is_panel_scoped_and_restores_focus_to_the_opener(qapp):
     _show(page, qapp)
     deck = page.pipelineDeck
     tile = deck.tile("upscale")
-    heading = page._deck_headings["upscale"]
+    panel = tile.panel()
 
     tile.setFocus()
     assert QApplication.focusWidget() is tile
     deck.open("upscale")
     _settle(qapp)
-    assert QApplication.focusWidget() is heading, (
-        "opening a stage must focus the panel's heading through its focus proxy"
+    assert QApplication.focusWidget() is panel, (
+        "the deck header names the stage, so opening it must focus the panel itself"
     )
-    assert tile.panel().focusProxy() is heading
+    assert panel.focusProxy() is None, "with no proxy the panel itself takes focus"
 
     # Escape while focus is OUTSIDE the panel is somebody else's key press (Qt scopes a
     # WidgetWithChildrenShortcut to the focus widget, not to the event's target).
@@ -235,8 +242,9 @@ def test_reduced_motion_pins_previews_and_stops_deck_frames(qapp, monkeypatch):
     _show(page, qapp)
     monkeypatch.setattr(gs, "reduced_motion", lambda: True)
     page._apply_preview_motion()
-    assert all(preview._still for preview in page._tile_previews.values()), (
-        "reduced motion did not pin the previews to their still frame"
+    both = (*page._tile_previews.values(), *page._header_previews.values())
+    assert all(preview._still for preview in both), (
+        "reduced motion did not pin BOTH preview lists to their still frame"
     )
     assert page.pipelineDeck._animated is False, "reduced motion still lets the deck animate"
 
@@ -282,3 +290,107 @@ def test_reduced_motion_survives_a_runtime_without_the_motion_preference(qapp, m
         "an older runtime must answer 'motion allowed' instead of raising")
     assert general_settings.reduced_motion(duration_hint=0, kde_factor=1.0) is True, (
         "and the style hint is still the source that works there")
+
+
+# --- the open stage reads as the mockup's card ---------------------------------------------------------
+
+
+#: The catalogue key whose painted text names each stage (the deck's header already says it once).
+STAGE_TITLES = {
+    "interpolate": "label_76",
+    "decompress": "label_86",
+    "denoise": "label_82",
+    "deblur": "label_78",
+    "upscale": "label_77",
+}
+
+
+def test_no_panel_repeats_the_stage_name(qapp):
+    """The header band names the stage; a second `Text` inside the panel says it twice."""
+    page = _build(qapp)
+    _show(page, qapp)
+    for tile_id, label_name in STAGE_TITLES.items():
+        title = getattr(page, label_name).text()
+        panel = page.pipelineDeck.tile(tile_id).panel()
+        offenders = [w for w in panel.findChildren(QWidget)
+                     if hasattr(w, "text") and callable(w.text) and w.text() == title]
+        assert not offenders, (
+            f"{tile_id}'s panel repeats its own name {title!r}: "
+            f"{[w.objectName() for w in offenders]}"
+        )
+
+
+def test_each_panel_is_exactly_two_cards(qapp):
+    """One enable card (new "On" label + the checkbox) and one parameter card - no bordered wrapper rows."""
+    page = _build(qapp)
+    _show(page, qapp)
+    pad = scaled_px(16)
+    for tile_id, _row, params, _label, check, _combo in page._deck_stages:
+        panel = page.pipelineDeck.tile(tile_id).panel()
+        cards = [w for w in panel.findChildren(SurfacePanel) if w.parent() is panel]
+        assert len(cards) == 2, f"{tile_id}'s panel holds {len(cards)} cards, expected 2"
+        assert all(card.background_token() == "dialog.background" for card in cards)
+        assert all(card.border_token() is None for card in cards)
+        assert all(card.radius() == pad for card in cards)
+        assert all(card.layout().contentsMargins().left() == pad for card in cards)
+        assert check.parent() in cards, "the existing checkbox must live in the enable card"
+        assert params.parent() in cards, "the parameter container must live in its own card"
+
+
+def test_header_preview_is_parented_to_the_tile_and_visible_only_when_open(qapp):
+    page = _build(qapp)
+    _show(page, qapp)
+    deck = page.pipelineDeck
+    for tile_id, _effect in TILES:
+        tile = deck.tile(tile_id)
+        face, header = tile.face_picture(), tile.header_picture()
+        assert isinstance(header, TilePreview) and header.parent() is tile
+        assert header is not face
+        assert face.isVisible() and not header.isVisible(), f"{tile_id}: the header must be hidden in the grid"
+        deck.open(tile_id)
+        _settle(qapp)
+        assert header.isVisible() and not face.isVisible(), f"{tile_id}: the header belongs to the open stage"
+        deck.close()
+        _settle(qapp)
+        assert face.isVisible() and not header.isVisible(), f"{tile_id}: closing brings the face back"
+
+
+def test_one_clock_tick_advances_both_preview_lists(qapp, monkeypatch):
+    page = _build(qapp)
+    _show(page, qapp)
+    advanced: list[str] = []
+    monkeypatch.setattr(TilePreview, "advance",
+                        lambda self, dt: advanced.append(self.objectName()))
+    page._preview_clock.timeout.emit()
+    _settle(qapp)
+    faces = {preview.objectName() for preview in page._tile_previews.values()}
+    headers = {preview.objectName() for preview in page._header_previews.values()}
+    assert len(faces) == len(headers) == len(TILES)
+    assert set(advanced) == faces | headers, "one clock tick must drive BOTH the faces and the headers"
+
+
+def test_panel_hint_fits_inside_the_open_stage_at_the_page_width(qapp):
+    """No clipped last row: the deck sizes the stage from the panel's hint, not from a fit rule."""
+    page = _build(qapp)
+    page.generalSettings.resize(460, 1200)  # the narrow settings column, where clipping used to show
+    _show(page, qapp)
+    deck = page.pipelineDeck
+    deck.set_animated(False)
+    body_pad = scaled_px(20)
+    for tile_id in IDS:
+        tile = deck.tile(tile_id)
+        panel = tile.panel()
+        deck.open(tile_id)
+        _settle(qapp)
+        stage_height = deck.target_rects()[tile_id].height()
+        needed = panel.sizeHint().height() + tile.header_height() + 2 * body_pad
+        assert needed <= stage_height, (
+            f"{tile_id}: the panel needs {needed} px but the stage is only {stage_height} px"
+        )
+        assert panel.height() >= panel.sizeHint().height(), (
+            f"{tile_id}: the last row is clipped ({panel.height()} < {panel.sizeHint().height()})"
+        )
+        assert stage_height <= deck.stage_max_height()
+        deck.close()
+        _settle(qapp)
+
