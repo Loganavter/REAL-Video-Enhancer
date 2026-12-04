@@ -119,6 +119,7 @@ _SNAP_DEFAULTS = dict(
     display=None,
     feed=None,
     surface=None,
+    panning=False,
 )
 
 
@@ -146,6 +147,7 @@ class _TableShape(PreviewInputs):
             ("_preview_decoder", self.finished_decoder),
             ("_display", _Reader(attached=self.display_attached) if self.display_attached else None),
             ("_feed", self.feed),
+            ("_pane_panning", self.panning),
         )
 
 
@@ -198,6 +200,13 @@ TABLE = (
         True, True, True,
     ),
     (
+        "a pan over a display-fed export (2026-12-04): the feed stands down and the renderer stages nothing",
+        _snap(display_attached=True, display=_Reader(),
+              is_preview=False, paused=False, rendering=True, panning=True),
+        PreviewBackendKind.DISPLAY_FEED,
+        False, False, True,
+    ),
+    (
         "an export with a block AND a playing tail (the two-painter race): the tail is the timeline, the feed stands",
         _snap(display_attached=True, display=_Reader(), has_tail=True, tail=object(),
               is_preview=False, paused=False, rendering=True),
@@ -215,6 +224,13 @@ TABLE = (
         "the one-frame loan (b3e4b7b1): the same held preview asked for exactly one frame",
         _snap(display_attached=True, display=_Reader(),
               is_preview=True, paused=True, seek_pending=True, rendering=True),
+        PreviewBackendKind.NONE,
+        True, True, True,
+    ),
+    (
+        "a pan with an outstanding one-frame loan: the answer a press asked for still paints (review 4.3e)",
+        _snap(display_attached=True, display=_Reader(),
+              is_preview=True, paused=True, seek_pending=True, rendering=True, panning=True),
         PreviewBackendKind.NONE,
         True, True, True,
     ),
@@ -273,6 +289,7 @@ def test_inputs_of_maps_the_page_double_to_the_snapshot():
         _preview_paused=False,
         _display_seek_pending=True,
         renderProcess=_Process(alive=True),
+        _pane_panning=True,
         page_handles=SimpleNamespace(proc=SimpleNamespace(previewLabel=pane)),
     )
 
@@ -294,6 +311,7 @@ def test_inputs_of_maps_the_page_double_to_the_snapshot():
         display=display,
         feed=feed,
         surface=pane,
+        panning=True,
     )
 
 
@@ -396,6 +414,28 @@ def test_the_decision_calls_nothing_on_the_pane():
     """
     owner = _owner(_display=_Reader(), _preview_paused=False, renderProcess=_Process(alive=True))
     assert owner.may_want is True
+
+
+def test_a_pan_stands_the_feed_down_and_takes_its_want_with_it():
+    """The gesture is one more input to the ONE decision, not an eleventh predicate in the host.
+
+    Red before: `owner_of` ignored `panning`, so both assertions below read True. The display feed's `may_paint`
+    and `may_want` are the answers the bridge and the request byte already use; a loan answer is the exception that
+    keeps a press closable (review 2026-12-04 section 4.3e).
+    """
+    calm = owner_of(_snap(display_attached=True, display=_Reader(),
+                          is_preview=False, paused=False, rendering=True))
+    panning = owner_of(_snap(display_attached=True, display=_Reader(),
+                             is_preview=False, paused=False, rendering=True, panning=True))
+    assert (calm.may_paint, calm.may_want) == (True, True)
+    assert (panning.may_paint, panning.may_want) == (False, False), (
+        "a pan must stand the feed down through the owner, and the renderer must stop producing its pictures")
+    assert panning.kind is calm.kind, "no new owner kind for a gesture - the same decision, one more input"
+
+    loan = owner_of(_snap(display_attached=True, display=_Reader(), is_preview=True, paused=True,
+                          seek_pending=True, rendering=True, panning=True))
+    assert (loan.may_paint, loan.may_want) == (True, True), (
+        "dropping the one frame a press asked for would leave that press open forever")
 
 
 # --- one owner per snapshot, and no gate left in the page -----------------------------------------------

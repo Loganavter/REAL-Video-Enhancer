@@ -7,7 +7,8 @@ reads the page once per field, and `owner_of` is pure over that snapshot.
 
 The three proofs here are cheap and windowless: the read counter (no field twice), a constructor that names every
 field (a new input is an import-time error at every construction site, not an invisible field), and the `realpath`
-identity moved out of the policy and into the adapter.
+identity moved out of the policy and into the adapter. `panning` is the one deliberate exception to "no defaults":
+a page that never mirrored the pane's gesture keeps answering `False`, but the read is still counted once.
 """
 
 from __future__ import annotations
@@ -72,6 +73,7 @@ _PAGE_READS = (
     "page_handles",
     "page_handles.proc",
     "page_handles.proc.previewLabel",
+    "_pane_panning",
 )
 
 
@@ -86,6 +88,7 @@ def _counted_page(reads: Counter, *, shown: str = "/x/./a.mkv", rendered: str = 
         isPreview=False,
         _preview_paused=True,
         _display_seek_pending=False,
+        _pane_panning=False,
         renderProcess=_Counted(reads, "page.renderProcess", _Process()),
         _live_tail=object(),
         _preview_decoder=object(),
@@ -106,13 +109,40 @@ def test_inputs_of_reads_each_page_field_exactly_once():
         f"each page input must be read exactly once (got {dict(reads)})")
 
 
-def test_no_preview_inputs_field_has_a_default():
-    """Constructing the snapshot names EVERY input: a new field breaks every construction site at import time."""
+def test_only_panning_has_a_default():
+    """Every input but the mirrored gesture must be named at construction; `panning` defaults to `False`.
+
+    Red before: with the field absent the reference to `PreviewInputs.panning` below raises AttributeError, and the
+    old "no field has a default" assertion passed for the wrong reason. A page that never heard of the gesture used
+    to answer "not panning" implicitly; the default keeps that while making the input explicit.
+    """
     values = {field.name: (False if field.type == "bool" else None) for field in fields(PreviewInputs)}
     assert values, "the snapshot must have fields to pin"
+    assert {name for name, value in values.items() if value is False and name != "panning"}
     for field in fields(PreviewInputs):
+        if field.name == "panning":
+            continue
         with pytest.raises(TypeError, match=field.name):
             PreviewInputs(**{name: value for name, value in values.items() if name != field.name})
+    assert fields(PreviewInputs)[-1].name == "panning"
+
+
+def test_inputs_of_reads_the_pages_panning_mirror():
+    """The gesture is a frozen input, read once from the page's mirror - never from a widget inside the policy.
+
+    Red before: `inputs_of` had no `panning` field to fill, so the assertion below raised AttributeError.
+    """
+    reads: Counter = Counter()
+    page = SimpleNamespace(
+        _queue_pane_owns=False, _queue_pane_path="", _queue_pane_decoder=None, _queue_pane_input="",
+        currentRenderOptions=SimpleNamespace(inputFile=""), isPreview=False, _preview_paused=True,
+        _display_seek_pending=False, renderProcess=None, _live_tail=None, _preview_decoder=None,
+        _display=None, _feed=None, page_handles=SimpleNamespace(proc=SimpleNamespace(previewLabel=object())),
+        _pane_panning=True,
+    )
+    snapshot = inputs_of(_Counted(reads, "page", page))
+    assert snapshot.panning is True
+    assert reads["page._pane_panning"] == 1
 
 
 @pytest.mark.parametrize("shown,rendered,expected", (

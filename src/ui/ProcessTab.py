@@ -433,6 +433,25 @@ def _pane_is_panning(page) -> bool:
     return bool(running()) if callable(running) else False
 
 
+def _mirror_pane_panning(page) -> None:
+    """Write the pane's gesture into the ONE page field `inputs_of` reads (`panning`).
+
+    The widget's own ender belongs to `video_preview.py` (another lane); this page-side mirror is the only writer of
+    the INPUT, refreshed immediately before each owner decision - a frame arrival, the 100 ms tick and the want byte.
+    A page double whose pane cannot say is "not panning", which is the historical answer.
+    """
+    setattr(page, "_pane_panning", _pane_is_panning(page))
+
+
+def _end_pane_pan(page) -> None:
+    """Ask the pane to end a gesture, if it has the ender (added by the `pan-half` lane); never implement it here."""
+    pane = getattr(getattr(page, "page_handles", None), "proc", None)
+    pane = getattr(pane, "previewLabel", None)
+    ender = getattr(pane, "end_pan", None)
+    if callable(ender):
+        ender()
+
+
 def _pane_result(page, pane, moment, image, *, source: str | None = None, index: int | None = None,
                  seq: int | None = None, gui_ms: float | None = None, decided: bool = False) -> None:
     """Hand one RESULT picture to the pane, stamped with the page's generation.
@@ -949,8 +968,16 @@ class ProcessTab:
         return self._ensure_host().sink_source()
 
     def pane_visible(self) -> bool:
-        """Whether somebody is there to see the picture - the one widget read the owner may not carry."""
-        return self._display_pane_shown()
+        """Whether somebody is there to see the picture - the one widget read the owner may not carry.
+
+        A pane that goes away cannot keep a gesture armed: the first hidden answer ends it through the pane's own
+        ender (if the pane has one). The transition guard keeps that to one call per hide.
+        """
+        visible = self._display_pane_shown()
+        if not visible and bool(getattr(self, "_pane_was_visible", True)):
+            self._end_pan()
+        self._pane_was_visible = visible
+        return visible
 
     # -- the presenter's state (phase 5b-6): `PreviewHost` owns it, these names are the delegators ---------
 
@@ -1518,8 +1545,13 @@ class ProcessTab:
         source it did not name. That is the guard
         the owner asked for (2026-12-02): a producer cannot paint around the decision by existing. Logic:
         `PreviewHost.sink` - the presenter's state lives there since phase 5b-6, and this is its name on the page.
+        The page wires the refusal REASON once: the sink counts and names the drop, the page only says why.
         """
-        return self._ensure_host().sink()
+        sink = self._ensure_host().sink()
+        setter = getattr(sink, "set_refusal_reason", None)
+        if callable(setter) and getattr(sink, "_refusal_reason", None) is None:
+            setter(lambda: "panning" if bool(getattr(self, "_pane_panning", False)) else None)
+        return sink
 
     # -- the engine in shadow (plan P3b): OBSERVE, never perform ----------------------------------------
 
@@ -1684,7 +1716,14 @@ class ProcessTab:
             except Exception:
                 source = None
             if source is not None and getattr(source, "value", "none") not in (None, "none"):
-                return str(source.value)
+                name = str(source.value)
+                if name == FEED:
+                    # `may_paint` is the DISPLAY FEED's permission (owner.py). The engine names the same painter, so
+                    # it cannot keep the feed alive when the owner - including a pan - has stood it down. The sink
+                    # then refuses through its ONE gate and logs `sink drop why=panning`, instead of the host doing a
+                    # second refusal before the bridge.
+                    return name if _owner_of(self).may_paint else None
+                return name
         return _owner_table_source(self)
 
     def _owner_table_source(self):
@@ -2669,6 +2708,14 @@ class ProcessTab:
         except Exception:
             return True
 
+    def _refresh_pane_panning(self) -> None:
+        """Mirror the pane's gesture into the one input `inputs_of` reads. Logic: `_mirror_pane_panning`."""
+        _mirror_pane_panning(self)
+
+    def _end_pan(self) -> None:
+        """End a gesture on the pane when the page ends what it was showing. Logic: `_end_pane_pan`."""
+        _end_pane_pan(self)
+
     def _display_chain(self):
         """The object that carries the picture and the seek request: the feed when there is one, else the reader.
 
@@ -2685,6 +2732,8 @@ class ProcessTab:
         one widget fact it may not carry (the pane is on screen).
         """
         # The answer stays the owner's ANDed with the one widget fact; only the byte write moved into the bridge.
+        # Refresh the gesture FIRST: a pan withdraws `may_want` just like a pause, and the renderer must be told now.
+        _mirror_pane_panning(self)
         self._display_bridge.set_wanted(_owner_of(self).may_want and self._display_pane_shown())
 
     #: The phases whose word the pane takes from the render-status block. Idle/Done are the pane's own
@@ -2850,8 +2899,15 @@ class ProcessTab:
         bridge = self._display_bridge
         if not bridge.installed():
             return
+        # The pane's gesture is a page input, mirrored before the owner answers: the renderer's want must fall on the
+        # first tick of a pan, not when a frame next happens to arrive.
+        _mirror_pane_panning(self)
         wanted = _owner_of(self).may_want and self._display_pane_shown()
         if not wanted:
+            # The owner withdrew the request (a hold, a hidden pane, or a pan). Tell the reader through the ONE route,
+            # otherwise the renderer keeps paying for full-size pictures nobody shows. The loan renewal below is the
+            # only exception: it re-asks the frame a held pane stands on, and never touches `wanted` itself.
+            bridge.set_wanted(False)
             # A held start whose FIRST write never went out (the reader was not attached yet right after `Popen`)
             # has `pending` False, so the owner answers `may_want` False - but the loan is exactly the request that
             # has to be written. The renewal asks at most three times and sets the chain's own wanted byte when it
@@ -2877,13 +2933,10 @@ class ProcessTab:
         signal); the feed's `picture_changed` carries nothing, so the bridge reads the picture and its identity from
         the feed it owns.
         """
-        # A PAN RUNS ALONE. Each feed frame is a full-size upload on the GPU the inference is using, and during a drag
-        # those pictures are of the moment the eye is not on: dropping them is what raises the pan from the measured
-        # 17.7 draws/s (during a render) to the 48.7 it gets with no feed at all. The next publication after the
-        # release paints, so nothing is lost - the picture the gesture inspects does not move while the view does.
-        if _pane_is_panning(self):
-            telemetry.event("feed dropped", why="panning")
-            return
+        # A PAN RUNS ALONE - but the decision belongs to `owner_of` and the refusal to the sink, not to this host:
+        # mirroring the gesture before the bridge makes `may_paint`/`may_want` answer it, and the sink writes the ONE
+        # `sink drop why=panning` line. There is no host-side early return and no second counter here any more.
+        _mirror_pane_panning(self)
         bridge = getattr(self, "_display_bridge", None)
         if bridge is None:
             # A hand-built harness tab has plain fields instead of a bridge; give the same rules a view over them.
@@ -3155,8 +3208,10 @@ class ProcessTab:
 
         Wired to `UpdateGUIThread.finished` (see `startGUIUpdate`), so this lands on the GUI thread right after the
         worker stopped - the last tick a job gets. The whole body moved to the job controller (phase 5b-4): the frozen
-        card, the hand-over to the finished file and the failure popup are the job's own sequence.
+        card, the hand-over to the finished file and the failure popup are the job's own sequence. A drag that spans
+        the finish ends here too: the pane it was inspecting is about to be handed over.
         """
+        self._end_pan()
         self._ensure_job().finish()
 
     def _shadow_job_readable(self) -> bool:
@@ -3946,8 +4001,10 @@ class ProcessTab:
         """The EMPTY field: no picture and no markers (the field a queue tab shows before anything was selected).
 
         The render's own playhead is deliberately NOT reset: it is where the render owner stands when the pane is
-        handed back to it, and zeroing it here would lose the position the owner asked to keep.
+        handed back to it, and zeroing it here would lose the position the owner asked to keep. A gesture cannot
+        outlive the picture it was inspecting, so the pane's own ender is asked first.
         """
+        self._end_pan()
         pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
         if pane is None:
             # The OWNER's answer, not the sink's: `clear()` empties the sink's painter (`_current_source = None`) by
