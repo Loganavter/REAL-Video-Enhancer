@@ -686,3 +686,46 @@ def test_a_pan_the_clamp_ate_costs_no_repaint(qapp):
 
     assert pane.pan_by(12.0, 9.0) is False, "the fitted picture cannot move"
     assert paints == [], f"so the pane must not repaint for it: {len(paints)} pass(es)"
+
+
+# --- row 7: frame-locked coalescing ---------------------------------------------------------------
+
+
+def test_pan_motions_accumulate_and_one_pass_applies_all_of_them(qapp):
+    """The mouse reports faster than the pane paints, so a per-event pan threw the deltas between two paints away.
+
+    The owner's drag measured 85 motion/s against 6-17 passes/s; with one `pan_by` per event, every delta that
+    arrived between two paints moved the view for a fraction of a frame and was then overwritten by the next.
+    `pan_motion` accumulates and `_apply_pending_pan` (called at the start of a pass) folds them in, so the picture
+    follows the HAND, not the event rate (review 2026-12-04, "frame-locked coalescing").
+
+    Breaks it: a motion path that calls `pan_by` directly, or an accumulator that is never consumed.
+    """
+    pane = VideoPreviewSurface()
+    pane.resize(400, 300)
+    pane.set_result(ResultPicture(moment=0.0, picture=_picture("#204060", (64, 48)), generation=0))
+    pane.reset_view(actual_size=True)
+    pane._zoom = 8.0                             # room to move: 1:1 of a 64x48 picture clamps to zero
+    pane._pan = [0.0, 0.0]
+
+    pane.pan_motion(5.0, 3.0)
+    pane.pan_motion(4.0, 2.0)                    # two motions, zero paints
+    assert tuple(pane._pan) == (0.0, 0.0), "an unconsumed motion must not move the view yet"
+    assert tuple(pane._pan_pending) == (9.0, 5.0), f"both deltas accumulated: {pane._pan_pending}"
+
+    assert pane._apply_pending_pan() is True
+    assert tuple(pane._pan) == (9.0, 5.0), f"the pass folds the SUM, not the last delta: {pane._pan}"
+    assert tuple(pane._pan_pending) == (0.0, 0.0), "and the accumulator is spent"
+    assert pane._apply_pending_pan() is False, "a second pass with nothing pending applies nothing"
+
+
+def test_a_pan_the_clamp_ate_is_reported_by_the_accumulator_too(qapp):
+    """The clamp still speaks after coalescing: a fitted picture accumulates, then applies to nothing."""
+    pane = VideoPreviewSurface()
+    pane.resize(400, 300)
+    pane.set_result(ResultPicture(moment=0.0, picture=_picture("#204060", (400, 300)), generation=0))
+    pane.reset_view()                            # Fit: exactly the pane, nothing to pan
+
+    pane.pan_motion(12.0, 9.0)
+    assert pane._apply_pending_pan() is False, "the clamp swallowed the delta and the pass says so"
+    assert tuple(pane._pan) == (0.0, 0.0)

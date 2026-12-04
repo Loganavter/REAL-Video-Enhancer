@@ -198,6 +198,11 @@ class VideoPreviewSurface(QRhiWidget):
         #: for the HUD-less draw log and for the standing-source ask (`_request_standing_original`).
         self._progress = (0.0, 0.0, 0.0, 0.0)
         self._panning = False
+        #: Pan delta accumulated since the last paint. A mouse reports faster than the pane paints (the owner's drag
+        #: measured 85 motion/s against 6-17 passes/s), so applying one pan per EVENT throws the rest away between
+        #: frames. Accumulating and applying once per pass is what makes the picture follow the hand instead of the
+        #: event rate (review 2026-12-04, "frame-locked coalescing").
+        self._pan_pending = [0.0, 0.0]
         #: Where the LMB went down, while a drag could still turn into a pan (cleared once it does).
         self._left_press = None
         self._pan_anchor = QPointF()
@@ -1243,7 +1248,10 @@ class VideoPreviewSurface(QRhiWidget):
             self._set_pan_cursor(True)
             delta = position - self._pan_anchor
             self._pan_anchor = position
-            self.pan_by(delta.x(), delta.y())
+            # ACCUMULATE, do not apply: the mouse reports at up to ~85 Hz while the pane paints at 6-17 Hz under
+            # inference, so applying per event threw away the deltas between two paints. The pass folds them in
+            # (`_preview_scene` -> `_apply_pending_pan`), which is frame-locked coalescing.
+            self.pan_motion(delta.x(), delta.y())
             event.accept()
             return
         if self._left_press is not None and (event.buttons() & Qt.MouseButton.LeftButton):
@@ -1259,7 +1267,7 @@ class VideoPreviewSurface(QRhiWidget):
                 self._pan_anchor = position
                 # The distance already travelled counts: without this the first move of every drag was a dead zone,
                 # which reads as "the picture sticks for a moment before it follows".
-                self.pan_by(moved.x(), moved.y())
+                self.pan_motion(moved.x(), moved.y())
                 event.accept()
                 return
             event.accept()
@@ -1440,9 +1448,52 @@ class VideoPreviewSurface(QRhiWidget):
         """Stop the gesture: the flag, the anchor and the cursor together, so no half can outlive the other."""
         if not self._panning:
             return
+        # THE LAST MOTION IS NOT LOST: a gesture that ends before the next pass still owes its delta, and dropping it
+        # would make the picture stop short of where the hand was when it let go.
+        self._apply_pending_pan()
         self._panning = False
         self._left_press = None
         self._set_pan_cursor(False)
+
+    def pan_motion(self, dx: float, dy: float) -> None:
+        """One motion event's pan: accumulated, applied by the next pass (`_apply_pending_pan`).
+
+        The stamp `_pan_moved_at` is the NEWEST motion's, so `pan_ms` reads "how long the hand had been still before
+        the picture showed it" - the latency the complaint is about - not the age of the oldest delta.
+        """
+        self._pan_pending[0] += float(dx)
+        self._pan_pending[1] += float(dy)
+        self._pan_moved_at = time.perf_counter()
+        self.update()
+
+    def _apply_pending_pan(self) -> bool:
+        """Fold the accumulated delta into `_pan`, so one FRAME carries every motion that arrived since the previous
+        one. False when the clamp ate it or nothing was pending.
+
+        It is called from the pass (`_preview_scene`) AND from the geometry read (`_frame_rect`): a consumer asking
+        where the picture is must see the newest hand position, and the geometry read is the only other place that
+        can happen between two paints (a press, a hover test, a draw). The guard keeps the clamp's own geometry reads
+        from recursing into it.
+        """
+        if getattr(self, "_applying_pan", False):
+            return False
+        dx, dy = self._pan_pending[0], self._pan_pending[1]
+        if dx == 0.0 and dy == 0.0:
+            return False
+        self._applying_pan = True
+        try:
+            self._pan_pending = [0.0, 0.0]
+            before = (self._pan[0], self._pan[1])
+            self._pan[0] += dx
+            self._pan[1] += dy
+            self._clamp_pan()
+            moved = (self._pan[0], self._pan[1]) != before
+            if telemetry.level() >= 2:
+                telemetry.event("pan apply", dx=f"{dx:.1f}", dy=f"{dy:.1f}",
+                                x=f"{self._pan[0]:.1f}", y=f"{self._pan[1]:.1f}", moved=int(moved))
+            return moved
+        finally:
+            self._applying_pan = False
 
     def pan_by(self, dx: float, dy: float) -> bool:
         """Move the view; False when the clamp ate it, so a dead pan costs no repaint.
@@ -1586,6 +1637,9 @@ class VideoPreviewSurface(QRhiWidget):
 
     def _frame_rect(self) -> QRectF:
         """The RESULT's rectangle in widget pixels at the current zoom/pan, centred in its view rect."""
+        # A reader of geometry asks the same question a paint does: where is the picture NOW. Folding the pending pan
+        # here is what keeps a press/hover between two paints honest under coalescing.
+        self._apply_pending_pan()
         width, height = self._image_size()
         if not width or not height:
             return QRectF(0, 0, 0, 0)
@@ -1725,7 +1779,12 @@ class VideoPreviewSurface(QRhiWidget):
 
         The source half is laid out from the picture the RENDERER holds (`_source_size`), not from the newest snapshot:
         while the writer holds the last matched pair through a source gap, the half on screen is the held one.
+
+        The FIRST thing it does is fold the pan delta accumulated since the previous pass: one paint per frame carries
+        every motion that arrived in between (frame-locked coalescing), instead of one pan per mouse event - the event
+        rate is higher than the paint rate, so most of those deltas used to be dropped.
         """
+        self._apply_pending_pan()
         # A COMPARE MODE DRAWS TWO HALVES ONLY WHEN THEY ARE ONE COMMITTED PAIR. The writer holds (paints nothing) while
         # a result waits for its source, and the renderer used to keep drawing the standing source texture beside the
         # retained result - two pictures of DIFFERENT moments presented as a pair (measured live 2026-11-27: `half=held`
