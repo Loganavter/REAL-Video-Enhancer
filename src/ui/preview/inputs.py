@@ -6,12 +6,16 @@ selection could land, so the answer came from two different frames. It also hid 
 meant another invisible `getattr` in the policy and no construction site had to change.
 
 Now there is ONE adapter, `inputs_of(page)`, and one frozen answer, `PreviewInputs`. Every page read lives here and
-happens exactly once; the policy takes the snapshot and cannot read the page at all. `PreviewInputs` has NO defaults:
-a new input is an error at every construction site, not a field that silently answers `False` for an old caller.
+happens exactly once; the policy takes the snapshot and cannot read the page at all. Every field but `panning` is
+required: a new input is an error at every construction site, not a field that silently answers `False`. `panning`
+alone defaults to `False`, because a page that never mirrored the gesture must keep answering "not panning".
 
-The eleven policy facts are all booleans. The six object fields are the carriers `Owner.clock`/`Owner.surface` need:
-the policy still decides WHICH of them answers the transport and which may take a picture, but it names them from
-this one snapshot instead of reaching back into the page. They are required for the same reason the booleans are.
+The eleven policy facts are all booleans; `panning` is the twelfth and the one with a default. The page mirrors the
+pane's gesture into `_pane_panning` before each decision, so the adapter reads one field rather than calling a widget
+from a Qt-free module. A page that never mirrored it (an older harness double, a pane with no gesture API) answers
+`False`, which is the historical behaviour. The six object fields are the carriers `Owner.clock`/`Owner.surface`
+need: the policy still decides WHICH of them answers the transport and which may take a picture, but it names them
+from this one snapshot instead of reaching back into the page. They are required for the same reason the booleans are.
 
 No Qt here: the adapter reads page attributes only (no paint, no seek), and the policy is testable with a table of
 plain snapshots and no window.
@@ -48,6 +52,10 @@ class PreviewInputs:
     display: object | None
     feed: object | None
     surface: object | None
+
+    #: The ONE defaulted input: the pane's gesture, mirrored by the page from `pane.is_panning()` before a decision.
+    #: Old callers that never heard of the gesture keep answering "not panning".
+    panning: bool = False
 
 
 def inputs_of(page) -> PreviewInputs:
@@ -111,4 +119,5 @@ def inputs_of(page) -> PreviewInputs:
         display=display,
         feed=getattr(page, "_feed", None),
         surface=getattr(proc, "previewLabel", None),
+        panning=bool(getattr(page, "_pane_panning", False)),
     )
