@@ -17,9 +17,14 @@ Levels (`RVE_PREVIEW_LOG`):
   channel's preview dump serves. The state line is `note_snapshot`; the counters are `maybe_stats`.
 * `2` - everything above **+ one line per frame**. Use it for a short session only; at 24-60 fps it is a lot of text.
 
-A `draw` line is a **DELTA record** at levels 0/1: the pane writes one only when the picture or the geometry changes, so
-its absence means "no change", NOT "no paint". At level 2 it is written per paint. The line says which it is
-(`record=delta` / `record=paint`); count paints with `stats paints=`, never by counting `draw` lines.
+A `draw` line is a **DELTA record** at levels 0/1: the pane writes one only when the picture, the geometry or the
+hand-over changes, so its absence means "no change", NOT "no paint". At level 2 it is written per paint. The line says
+which it is (`record=delta` / `record=paint`); count paints with `stats paints=`, never by counting `draw` lines.
+Every `draw` line also carries `up=0|1`: the renderer's own verdict on whether THIS pass uploaded a half. A
+`half=original up=0` line therefore says the flag named the source but nothing was handed over in that pass - it is
+not a claim that the picture just reached the screen (review 2026-12-04, §4.2/§4.4). `paints` is counted at the
+widget's per-pass draw callback, independently of the line's dedupe (the renderer counts its own empty-pane pass,
+which has no draw callback).
 
 The lines go to the pane's OWN file - `preview-log.txt` next to the app's `log.txt` (or `RVE_PREVIEW_LOG_FILE`) -
 one line per record, flushed as it is written, with a header per process so two sessions cannot be mistaken for one.

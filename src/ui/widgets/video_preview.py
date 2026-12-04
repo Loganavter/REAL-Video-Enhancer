@@ -52,7 +52,7 @@ from dataclasses import dataclass
 
 import os
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QLabel, QRhiWidget
 
@@ -580,7 +580,7 @@ class VideoPreviewSurface(QRhiWidget):
         return fields
 
     def _log_draw(self, *, half: str, picture: QImage | None, level: int | None = None,
-                  present: bool | None = None) -> None:
+                  present: bool | None = None, up: bool = False) -> None:
         """One line per picture actually DRAWN: what, where, and when, with the ask it answers.
 
         `single` draws one half and replaces the other in the same texture, so its `original` line also names the
@@ -596,7 +596,9 @@ class VideoPreviewSurface(QRhiWidget):
         if not present:
             return
         mode = self._view_mode
-        fields: dict[str, object] = {"mode": mode, "half": half}
+        # `up` is the RENDERER's verdict for THIS pass, not a claim inferred from the flag: a `half=original` line with
+        # `up=0` says the flag named the source but no hand-over happened in this pass (review 2026-12-04, §4.4).
+        fields: dict[str, object] = {"mode": mode, "half": half, "up": int(bool(up))}
         fields.update(self._identity_fields(original=(half == "original")))
         # The result's identity comes from the pane's register, never inferred from `_frame`: what the last accepted
         # result NAMED, and which render/file/seek it belonged to.
@@ -622,7 +624,7 @@ class VideoPreviewSurface(QRhiWidget):
     def _log_draw_two(self, result: QImage | None, original: QImage | None, *,
                       present: bool | None = None, source_moment: float | None = None,
                       source_name: tuple[str, int] | None = None, held: bool = False,
-                      original_present: bool | None = None) -> None:
+                      original_present: bool | None = None, up: bool = False) -> None:
         """The compare modes paint both halves in ONE pass: name both pictures in one line.
 
         `source_moment`/`source_name` are the identity of the picture the RENDERER holds. They are passed in because
@@ -650,6 +652,8 @@ class VideoPreviewSurface(QRhiWidget):
             "half": ("held" if held else
                      ("pair" if (has_result and has_original) else
                       ("lone:result" if has_result else "lone:source"))),
+            # The renderer's upload verdict for this pass: a pair that was only repainted still says `up=0`.
+            "up": int(bool(up)),
         }
         fields.update({f"result_{k}": v for k, v in self._identity_fields(original=False).items()})
         fields["result_moment"] = "-" if self._result_moment is None else f"{self._result_moment:.3f}"
@@ -922,16 +926,13 @@ class VideoPreviewSurface(QRhiWidget):
         return abs(position.x() - x) <= float(scaled_px(SPLIT_GRAB_PX))
 
     def _flash_paint(self) -> None:
-        """Re-hand the pair FORCEFULLY: the LMB flash flips `show_original` without changing any payload.
+        """The LMB flash: go through the ONE render gate, now that the half's identity carries the hand-over.
 
-        In `single` the source and the result share one texture, so the flash is a swap of that texture's CONTENT -
-        drawn from a flag. A press or a release that flips the flag must therefore re-upload, or the screen keeps the
-        previous half while the draw line reports the new one (the owner's "works once, then says it showed but did
-        not").
+        In `single` the source and the result share one texture, and the flash is a swap of that texture's CONTENT -
+        drawn from a flag. The gate states which half is being drawn, so a press/release re-hands the texture without
+        this call site promising `force` (review 2026-12-04, §4.4).
         """
-        self._pair.set_tolerance(self.source_half_frame_s())
-        if self._pair.paint(force=True):
-            self.update()
+        self._request_frame_paint()
 
     def _request_frame_paint(self) -> None:
         """The pane's ONE render gate: every accepted picture ends here, and the pair writer makes the decision.
@@ -942,6 +943,9 @@ class VideoPreviewSurface(QRhiWidget):
         `renderer.set_frame`/`set_original`.
         """
         self._pair.set_tolerance(self.source_half_frame_s())
+        # THE pane's flash flag, stated once at the one gate: the writer keys `single`'s hand-over on this identity, so
+        # a press or release with an unchanged payload still re-uploads the shared texture. No call site needs `force`.
+        self._pair.set_shown_half("original" if self._showing_original else "result")
         # A hand-over is what asks for the repaint: the writer hands nothing while it holds the last pair, and a gap
         # notification must not repaint (or re-upload) a picture that has not changed.
         if self._pair.paint():
@@ -1432,6 +1436,32 @@ class VideoPreviewSurface(QRhiWidget):
         """
         return bool(self._panning)
 
+    def end_pan(self) -> None:
+        """PUBLIC ender for a pan whose grab was stolen (the page calls this too, review 2026-12-04, §4.1).
+
+        `mouseReleaseEvent`, the motion-with-no-button watchdog and `leaveEvent` end a gesture that is still over this
+        widget. A focus change, a window deactivation or a hide delivers no release at all, so `is_panning()` used to
+        stay True after the hand was gone. This is the pane's own half of that contract: flag, anchor, pending delta and
+        cursor together. Idempotent - every ender may call it.
+        """
+        self._end_pan()
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        """Losing focus steals the grab: no release will follow, so end the gesture here."""
+        self.end_pan()
+        super().focusOutEvent(event)
+
+    def hideEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        """A hidden pane cannot be panned: end the gesture before Qt hides it."""
+        self.end_pan()
+        super().hideEvent(event)
+
+    def changeEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        """A deactivation/hide of the window is another stolen grab; both arrive here without a release."""
+        if event.type() in (QEvent.Type.WindowDeactivate, QEvent.Type.Hide):
+            self.end_pan()
+        super().changeEvent(event)
+
     def _set_pan_cursor(self, panning: bool) -> None:
         """The pan's cursor, in one place: the hand while the gesture runs, the pointer's own cursor after it.
 
@@ -1823,6 +1853,11 @@ class VideoPreviewSurface(QRhiWidget):
         # line a gesture left no trace at the default telemetry level - so "the wheel did nothing over the original" and
         # "the picture moved" could not be told apart from the log at all (measured 2026-11-26: the wheel answered
         # `accepted`, the pane repainted, and no `draw` line followed because the PICTURES were the same).
+        # EVERY drawing pass is counted here, independently of the draw line's geometry/payload dedupe: a silent repaint
+        # (same pictures, same box) is still a pass. The renderer counts its own empty-pane pass, which has no draw
+        # callback; exactly one of the two sites writes any given pass, never both.
+        telemetry.note_paint(pass_ms=drawn.pass_ms)
+        uploaded = bool(drawn.uploaded)
         geometry = self._geometry_signature()
         geometry_changed = geometry != getattr(self, "_logged_geometry", None)
         # The pan's turnaround, charged to the pass that showed it: `0.0` until a pan runs.
@@ -1833,12 +1868,15 @@ class VideoPreviewSurface(QRhiWidget):
         if drawn.mode == "single":
             picture = self._original if drawn.half == "original" else self._frame
             present = self._has_picture() if drawn.half == "result" else picture is not None
-            if drawn.half == "original" and (self._original_changed or geometry_changed or telemetry.level() >= 2):
-                self._log_draw(half="original", picture=picture)
+            # A hand-over is a change even with an unchanged box: the flash's press is the case the log used to lie
+            # about (review 2026-12-04, §4.4), so `up=1` writes the line at every level.
+            if drawn.half == "original" and (self._original_changed or uploaded or geometry_changed
+                                             or telemetry.level() >= 2):
+                self._log_draw(half="original", picture=picture, up=uploaded)
                 self._original_changed = False
                 self._logged_geometry = geometry
-            elif drawn.half == "result" and (geometry_changed or telemetry.level() >= 2):
-                self._log_draw(half="result", picture=picture, present=present)
+            elif drawn.half == "result" and (uploaded or geometry_changed or telemetry.level() >= 2):
+                self._log_draw(half="result", picture=picture, present=present, up=uploaded)
                 self._logged_geometry = geometry
             return
         # Both halves in one pass: one line names both pictures (a new original, a new box, or every paint at level 2).
@@ -1847,7 +1885,8 @@ class VideoPreviewSurface(QRhiWidget):
         painted = self._pair.painted()
         source = None if painted is None else painted.source
         original = None if source is None else source.image
-        if drawn.drew_original and (self._original_changed or geometry_changed or telemetry.level() >= 2):
+        if drawn.drew_original and (self._original_changed or uploaded or geometry_changed
+                                    or telemetry.level() >= 2):
             # `present` from the WIDGET, not inferred from `_frame`: a planes (YUV) result has no QImage, so the
             # inference in `_log_draw_two` answered "no picture" and EVERY paint with a source on the live path wrote
             # nothing - the draw log was blind exactly where the compare runs (measured 2026-11-26: the fit paint, with
@@ -1855,7 +1894,7 @@ class VideoPreviewSurface(QRhiWidget):
             self._log_draw_two(self._frame, original, present=bool(original) or self._has_picture(),
                                source_moment=None if source is None else source.moment,
                                source_name=None if source is None else source.name,
-                               original_present=bool(drawn.drew_original),
+                               original_present=bool(drawn.drew_original), up=uploaded,
                                # A picture on screen with no committed pair is RETAINED: entering a compare mode keeps
                                # what the pane had while it waits (`preview/pair.py`), and calling that "lone:result"
                                # would report a defect the user cannot see. `half=held` says exactly what it is.
@@ -1866,7 +1905,7 @@ class VideoPreviewSurface(QRhiWidget):
             # The box is the RESULT's, and a zoom/pan moves it whether or not the source half has arrived: a paused pane
             # with no source would otherwise leave a gesture with no trace at all (measured 2026-11-26).
             self._log_draw_two(self._frame, None, present=self._has_picture(),
-                               held=self._pair.painted() is None, original_present=False)
+                               held=self._pair.painted() is None, original_present=False, up=uploaded)
             self._logged_geometry = geometry
 
     def _geometry_signature(self) -> str:
