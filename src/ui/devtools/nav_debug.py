@@ -90,8 +90,15 @@ def off_screen(window, widget) -> str:
         return "dead"
     if pos.x() < 0 or pos.y() < 0 or pos.x() + width > window.width() or pos.y() + height > window.height():
         return "window"
+    # Only a pane that HOLDS the control in its own content can hide it: the deck's close button is drawn beside the
+    # card's scroll area, so measuring it against that pane's viewport reported a visible button as clipped (measured
+    # 2026-12-04). A pane with a different content is skipped, not used.
     area = widget.parentWidget()
-    while area is not None and not callable(getattr(area, "viewport", None)):
+    while area is not None:
+        if callable(getattr(area, "viewport", None)):
+            content = area.widget() if callable(getattr(area, "widget", None)) else None
+            if content is not None and (content is widget or content.isAncestorOf(widget)):
+                break
         area = area.parentWidget()
     if area is not None:
         viewport = area.viewport()
