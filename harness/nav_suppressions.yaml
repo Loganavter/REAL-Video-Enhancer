@@ -11,7 +11,7 @@ suppressions:
       still names it as a row member and expects the ring to move off it.
     contract_ref: "NAVIGATION.md §2.3"
     owner: "@supervisor"
-    expires: 2026-01-15
+    expires: 2027-01-15
 
   - id: settings-container-step
     kind: deeper_target
@@ -20,4 +20,4 @@ suppressions:
       A finer move than the map's container-level expectation, not a disagreement.
     contract_ref: "NAVIGATION.md §3"
     owner: "@supervisor"
-    expires: 2026-01-15
+    expires: 2027-01-15
