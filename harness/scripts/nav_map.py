@@ -75,7 +75,13 @@ def map_from_dump(dump: dict) -> dict:
     reference: dict[str, dict[str, str]] = {}
     for section in sections:
         declared = [row.get("row") or "" for row in (section.get("rows") or [])]
-        members = [w for w in controls if w["section"] == (section.get("tag") or section.get("owner_name"))]
+        island_owners = [island.get("owner_name") or "" for island in section.get("islands", []) or []]
+        members = [w for w in controls
+                   if w["section"] == (section.get("tag") or section.get("owner_name"))
+                   # A control inside an ISLAND (a deck, a queue card) is walked by the island's own rules, which the
+                   # dump does not carry yet: the stage-rules check measures those. Asserting page transitions for them
+                   # produced "expected addToRenderQueueButton, got deckTile_interpolate" - a map error, not an app one.
+                   and not any(owner and owner in (w.get("ancestors") or ()) for owner in island_owners)]
         buckets: list[list[dict]] = [[] for _ in declared]
         for widget in members:
             chain = list(widget.get("ancestors") or ())
@@ -87,20 +93,41 @@ def map_from_dump(dump: dict) -> dict:
         for bucket in buckets:
             if not bucket:
                 continue
+            # A row's members are its TOP-LEVEL controls: a step button lives inside its spin box and belongs to that
+            # control's own inner walk, so listing it beside the field made `Right` expect a sibling where the app
+            # correctly stays inside the field (measured 2026-12-04).
+            bucket = [widget for widget in bucket
+                      if not any(other is not widget and other["path"] in widget["path"] + "/"
+                                 for other in bucket)]
             bucket.sort(key=lambda w: w["global"][0])
-            section_rows.append(bucket)
+            if bucket:
+                section_rows.append(bucket)
         for index, row in enumerate(section_rows):
             rows.append(row)
             for position, widget in enumerate(row):
                 expected: dict[str, str] = {}
-                if position + 1 < len(row):
-                    expected["Right"] = row[position + 1]["path"]
-                if position > 0:
-                    expected["Left"] = row[position - 1]["path"]
+                # Horizontal keys belong to a FIELD: a spin box, line edit or combo moves its caret/value with Left/Right
+                # and only leaves at the edge - so the map states no horizontal expectation for it, and the audit's own
+                # caret rule governs. (Expected moves between sibling fields were a third of the disagreements.)
+                owns_horizontal = callable(getattr(widget, "text", None)) or widget["class"] in (
+                    "DoubleSpinBox", "ComboBox", "CustomLineEdit", "StepButton")
+                if not owns_horizontal:
+                    if position + 1 < len(row):
+                        expected["Right"] = row[position + 1]["path"]
+                    if position > 0:
+                        expected["Left"] = row[position - 1]["path"]
+                # Down/Up land on the member of the neighbouring row NEAREST to this control's centre-x: that is the
+                # rule the toolkit's `_focus_near_in` applies, and "the first member" disagreed with it on every wider
+                # row (measured 2026-12-04: the transport pair).
+                centre = widget["global"][0] + widget["geometry"][2] / 2.0
+
+                def _nearest(row):
+                    return min(row, key=lambda w: abs((w["global"][0] + w["geometry"][2] / 2.0) - centre))["path"]
+
                 if index + 1 < len(section_rows):
-                    expected["Down"] = section_rows[index + 1][0]["path"]
+                    expected["Down"] = _nearest(section_rows[index + 1])
                 if index > 0:
-                    expected["Up"] = section_rows[index - 1][0]["path"]
+                    expected["Up"] = _nearest(section_rows[index - 1])
                 if expected:
                     reference[widget["path"]] = expected
 
