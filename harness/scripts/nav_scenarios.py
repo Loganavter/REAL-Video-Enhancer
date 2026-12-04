@@ -391,7 +391,22 @@ def main(argv: list[str]) -> int:
                 continue
             probe.quiesce()
             entry = probe.entry_of(page)
-            walked = probe.walk(page, entry, budget=args.budget)
+            from PySide6.QtWidgets import QAbstractScrollArea
+
+            traps = {tag: owner for owner, spec in _islands(NavigationManager.get_instance())
+                     for tag in (getattr(spec, "_tag", "") or type(owner).__name__,)}
+            traps.update({A.label(pane): pane for pane in page.findChildren(QAbstractScrollArea)})
+            walked = probe.walk(page, entry, budget=args.budget, traps=traps)
+            restoration = None
+            if stage_id is not None:
+                deck_open = window.findChild(QWidget, "pipelineDeck")
+                tile = deck_open.findChild(QWidget, f"deckTile_{stage_id}") if deck_open is not None else None
+                ok, detail = probe.restoration(deck_open, tile)
+                walked.invariants["restoration"] = ok
+                restoration = detail
+                if not ok:
+                    walked.findings.append(("lost_opener" if "focus went" in detail else "no_escape",
+                                            A.label(tile), "Escape", {"detail": detail}))
             findings = [{"kind": outcome, "at": at, "key": "", "path": path, "details": details}
                         for outcome, at, path, details in walked.findings]
             if not walked.invariants.get("reachability", True):
@@ -425,6 +440,8 @@ def main(argv: list[str]) -> int:
                 "visual_pairs_checked": visual_checked,
                 "outcomes": walked.outcomes,
                 "invariants": walked.invariants,
+                "exits": walked.exits,
+                "restoration": restoration,
                 "findings": defects,
                 "notes": notes,
             }
@@ -452,7 +469,8 @@ def main(argv: list[str]) -> int:
             {"state": entry["state"], "entry": entry["entry"], "reached": entry["reached"],
              "visible_controls": entry["visible_controls"], "walk_steps": entry["walk_steps"],
              "declared_checks": entry["declared_checks"], "outcomes": entry["outcomes"],
-             "invariants": entry["invariants"], "findings": entry["findings"], "notes": entry["notes"]}
+             "invariants": entry["invariants"], "exits": entry["exits"],
+             "restoration": entry["restoration"], "findings": entry["findings"], "notes": entry["notes"]}
             for entry in report]}, indent=1, ensure_ascii=False), encoding="utf-8")
     return 1 if total else 0
 

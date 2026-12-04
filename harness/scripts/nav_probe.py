@@ -311,6 +311,40 @@ class NavProbe:
         return {"key": key_name, "from": before, "to": after, "outcome": outcome, "scrolled": scrolled,
                 "details": details, "passes": passes, "fight": fight}
 
+    def restoration(self, deck, tile) -> tuple[bool, str]:
+        """Close the open surface with Escape from INSIDE and require the focus back on the tile that opened it.
+
+        The contract's Restoration rule (§2.4, §6). Checked after the walk because it closes the stage; a surface that
+        does not close is `no-escape`, one that closes but leaves focus elsewhere is `lost-opener`.
+        """
+        from PySide6.QtWidgets import QWidget
+
+        if deck is None or tile is None:
+            return False, "no surface"
+        inside = None
+        for widget in deck.findChildren(QWidget):
+            try:
+                from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+
+                if accepts_keyboard_focus(widget) and widget.isVisible() and tile.isAncestorOf(widget):
+                    inside = widget
+                    break
+            except RuntimeError:
+                continue
+        if inside is None:
+            return False, "no focusable control inside the surface"
+        inside.setFocus(self.Qt.FocusReason.OtherFocusReason)
+        self.quiesce()
+        self.QTest.keyClick(inside, self.Qt.Key.Key_Escape)
+        self.quiesce()
+        opened = getattr(deck, "_open", None)
+        focus = self.window.focusWidget()
+        if opened is not None:
+            return False, "the surface stayed open"
+        if focus is not tile:
+            return False, f"focus went to {_label(focus)} instead of the tile"
+        return True, "closed, focus back on the tile"
+
     # -- the surface graph -----------------------------------------------------------------------------------------
 
     def entry_of(self, surface):
@@ -341,7 +375,8 @@ class NavProbe:
                 return widget
         return None
 
-    def walk(self, surface, entry, *, budget: int = 400, keys=RING_KEYS + ("Tab", "Backtab")) -> "WalkReport":
+    def walk(self, surface, entry, *, budget: int = 400, keys=RING_KEYS + ("Tab", "Backtab"),
+             traps: dict | None = None) -> "WalkReport":
         """Depth-first traversal of the ring from `entry`, pressing real keys, recording edges and their paths.
 
         Each node is popped, focused (it was reached by a real key, this only restores it after a sibling branch), and
@@ -406,12 +441,40 @@ class NavProbe:
                 if landed is not None and id(landed) not in seen:
                     seen.add(id(landed))
                     stack.append((landed, _step(path, key_name)))
+        # NO TRAP (contract §6): every island and every scroll pane the walk ENTERED must offer an executable way out.
+        # "Reached inside" is decided from the edges, not from the declaration: a container nobody entered cannot trap.
+        for name, container in (traps or {}).items():
+            try:
+                entered = any(edge["from"] is not None and (container is edge["from"] or container.isAncestorOf(edge["from"]))
+                              for edge in report.edges)
+            except RuntimeError:
+                continue
+            if not entered:
+                continue
+            exit_edge = None
+            for edge in report.edges:
+                if edge["from"] is None or edge["to"] is None:
+                    continue
+                try:
+                    from_inside = container is edge["from"] or container.isAncestorOf(edge["from"])
+                    to_outside = not (container is edge["to"] or container.isAncestorOf(edge["to"]))
+                except RuntimeError:
+                    continue
+                if from_inside and to_outside:
+                    exit_edge = edge
+                    break
+            if exit_edge is None:
+                report.findings.append(("trap", name, "", {"container": name}))
+            else:
+                report.exits[name] = _step(exit_edge["path"], exit_edge["key"])
+
         report.reached = sum(1 for widget in visible if id(widget) in seen)
         report.total = len(visible)
         report.steps = steps
         report.invariants["reachability"] = all(id(w) in seen for w in visible)
         report.unreached = [_label(w) for w in visible if id(w) not in seen]
         report.invariants["no-fight"] = not any(e["fight"] for e in report.edges)
+        report.invariants["no-trap"] = not any(f[0] == "trap" for f in report.findings)
         report.invariants["visible-focus"] = not any(
             e["outcome"] in ("off-window", "clipped", "not-scrolled", "occluded") for e in report.edges)
         return report
@@ -431,6 +494,7 @@ class WalkReport:
     findings: list = field(default_factory=list)
     stuck: list = field(default_factory=list)
     unreached: list = field(default_factory=list)
+    exits: dict = field(default_factory=dict)
     invariants: dict = field(default_factory=dict)
 
     @property
