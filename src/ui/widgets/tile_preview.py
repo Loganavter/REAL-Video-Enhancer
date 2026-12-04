@@ -326,17 +326,22 @@ class TilePreview(QWidget):
         painter.setPen(QPen(QColor(255, 255, 255, 225), 1))
         painter.drawEllipse(QRect(divider_x - 6, middle_y - 6, 12, 12))
 
-        painter.setPen(QColor(255, 255, 255, 150))
-        painter.drawText(
-            QRect(content.left() + 4, content.top() + 3, max(1, divider_x - content.left() - 8), 16),
-            Qt.AlignLeft | Qt.AlignTop,
-            "before",
-        )
-        painter.drawText(
-            QRect(divider_x + 4, content.top() + 3, max(1, content.right() - divider_x - 8), 16),
-            Qt.AlignLeft | Qt.AlignTop,
-            label,
-        )
+        # THE LABELS ARE FOR A LARGE PREVIEW ONLY. The reference draws them when the canvas is >= 90 px tall
+        # (`view.large`); a tile FACE is 38 px, where "before"/"8x8" is unreadable clutter over the picture - the
+        # live capture of 2026-12-04 showed exactly that on the three wipe tiles. Small previews keep the divider and
+        # the knob, which are the readable part of the gesture.
+        if content.height() >= 90:
+            painter.setPen(QColor(255, 255, 255, 150))
+            painter.drawText(
+                QRect(content.left() + 4, content.top() + 3, max(1, divider_x - content.left() - 8), 16),
+                Qt.AlignLeft | Qt.AlignTop,
+                "before",
+            )
+            painter.drawText(
+                QRect(divider_x + 4, content.top() + 3, max(1, content.right() - divider_x - 8), 16),
+                Qt.AlignLeft | Qt.AlignTop,
+                label,
+            )
 
     def _paint_upscale(self, painter: QPainter, content: QRect) -> None:
         progress = (self._phase % LOOP_SECONDS) / LOOP_SECONDS
