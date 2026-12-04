@@ -1350,12 +1350,10 @@ class GeneralSettingsPage:
             self.qualityPresetContainer,
             self.widget_25,                     # add to queue
             self.infoPipelineCard,              # the video-info pane's ribbon row
-            # The queue card is TWO rows: its strip (the pin lives there - `infoQueueStrip` is the table's header) and
-            # the table below it. Declared as one row, the strip and the table could not reach each other: Down and Up
-            # from the table both landed on the pin, and the pin's own arrows left the card entirely (measured
-            # 2026-12-04 by the key-press audit). The table keeps its nested 2-D walk under its own row.
-            self.infoQueueStrip,
-            self.infoQueueRows,
+            # ONE row for the card: the pin is the table's HEADER (`infoQueueStrip` is `infoQueueRows.header()`), so the
+            # table's island already walks pin -> rows -> pin. Declaring the strip as a row of its own nested one row
+            # inside another and Down from the pin returned to the pin (measured 2026-12-04).
+            self.infoQueueCard,
         ]
 
     def nav_nested(self):

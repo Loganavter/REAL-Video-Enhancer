@@ -924,7 +924,10 @@ class ProcPagePage:
         # (arrows on them did nothing: they are an overlay of the picture and the picture's row did not claim them),
         # while three rows make them reachable - what is left is the way BACK, which is recorded in the audit's
         # KNOWN_TRAPS (measured 2026-12-04: 8 findings before the rows, 6 after).
-        preview = [self.previewSubContainer, self.widget_30, self.widget_14]
+        # TWO rows: the picture and the band. The preview button is a CHILD of the band's container (`widget_14` lives
+        # inside `widget_30`), so listing it as a third row nested one row inside another and its way back resolved to
+        # the picture (measured 2026-12-04: four of the six findings were exactly that).
+        preview = [self.previewSubContainer, self.widget_30]
         return [host.tab_bar] + body + [transport] + [row for row in preview if row is not None]
 
     def nav_nested(self):
