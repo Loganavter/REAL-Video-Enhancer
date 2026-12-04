@@ -207,8 +207,9 @@ class MainWindow(QMainWindow):
             from src.ui.devtools import nav_debug
 
             if nav_debug.install(self) is not None:
-                log(f"nav debug: Ctrl+Shift+M toggles the arrow readout; lines -> {log_file()}"
-                    + (" (visible: RVE_NAV_DEBUG=1)" if nav_debug.enabled() else ""))
+                # The message is built in the module (and tested there): the first version built it inline, called
+                # `log_file()` unqualified, raised NameError and logged "nav debug failed" while the readout WAS installed.
+                log(nav_debug.install_message())
         except Exception as _nav_debug_exc:
             log(f"nav debug failed: {_nav_debug_exc}")
         # The v2 runtime swap (`toolkit_swap.py`, `toolkit_spike.py`) is gone with W3: pages are built by their own

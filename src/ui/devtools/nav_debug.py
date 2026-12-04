@@ -41,6 +41,9 @@ ENV_FLAG = "RVE_NAV_DEBUG"
 
 #: The toggle. Anatomically far from the debug keys' Ctrl+Shift+R/H/D/P and from any app shortcut.
 TOGGLE = "Ctrl+Shift+M"
+#: Function-key fallback: an input method (ibus here) swallows `Ctrl+Shift+<letter>` before the app sees it - the owner's
+#: log shows `Ctrl+Shift+<` for a press of Ctrl+Shift+M (measured 2026-12-04). Same fallback debug_keys carries.
+FUNCTION_TOGGLE = "F8"
 
 #: Keys worth a line. Arrows are the ring; Tab/Backtab are the order; Escape is the way out of a surface.
 TRACKED_KEYS = {
@@ -181,11 +184,14 @@ class NavDebugHud(QObject):
         self._hud = self._build_hud()
         app.installEventFilter(self)
         window.installEventFilter(self)
-        shortcut = QShortcut(QKeySequence(TOGGLE), window)
-        shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
-        shortcut.activated.connect(self.toggle)
-        #: Kept so the shortcut is owned by this object (a local would be collected and go dead).
-        self._shortcut = shortcut
+        shortcuts = []
+        for sequence in (TOGGLE, FUNCTION_TOGGLE):
+            shortcut = QShortcut(QKeySequence(sequence), window)
+            shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
+            shortcut.activated.connect(self.toggle)
+            shortcuts.append(shortcut)
+        #: Kept so the shortcuts are owned by this object (locals would be collected and go dead).
+        self._shortcuts = shortcuts
         if enabled():
             self.show()
 
@@ -202,7 +208,7 @@ class NavDebugHud(QObject):
         self._hud = hud
         layout = QVBoxLayout(hud)
         layout.setContentsMargins(8, 6, 8, 6)
-        label = QLabel("Arrow navigation - Ctrl+Shift+M to hide", hud)
+        label = QLabel(f"Arrow navigation - {TOGGLE} / {FUNCTION_TOGGLE} to hide", hud)
         label.setObjectName("navDebugLabel")
         label.setTextFormat(Qt.TextFormat.RichText)
         label.setStyleSheet(
@@ -216,7 +222,7 @@ class NavDebugHud(QObject):
         return hud
 
     def _render(self) -> None:
-        header = ("Arrow navigation - Ctrl+Shift+M to hide"
+        header = (f"Arrow navigation - {TOGGLE} / {FUNCTION_TOGGLE} to hide"
                   if self._hud.isVisible() else "Arrow navigation")
         body = "<br>".join(self._lines) if self._lines else "<i>press an arrow</i>"
         self._label.setText(f"<b>{header}</b><br>{body}")
@@ -318,6 +324,23 @@ class NavDebugHud(QObject):
     def clear(self) -> None:
         self._lines.clear()
         self._render()
+
+
+def install_message() -> str:
+    """The line the host logs at install: the hotkeys and WHERE the lines go.
+
+    Factored out of the entry point because the inline version called `log_file()` unqualified, raised NameError, and the
+    entry logged "nav debug failed" while the readout was installed (measured 2026-12-04 in the owner's log.txt). A
+    string builder is testable; a line inside a window constructor is not.
+    """
+    try:
+        from src.Util import log_file
+
+        path = str(log_file())
+    except Exception:
+        path = "log.txt"
+    suffix = " (visible: RVE_NAV_DEBUG=1)" if enabled() else ""
+    return f"nav debug: {TOGGLE} or {FUNCTION_TOGGLE} toggles the arrow readout; lines -> {path}{suffix}"
 
 
 def _plain(line: str) -> str:

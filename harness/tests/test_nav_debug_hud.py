@@ -152,6 +152,24 @@ def test_the_toggle_hides_and_shows_without_touching_focus(shell, qapp):
     assert window.focusWidget() is focus_before, "the HUD stole focus while toggling"
 
 
+def test_both_hotkeys_exist_and_the_install_message_names_the_log(shell, qapp, tmp_path, monkeypatch):
+    """Ctrl+Shift+M is swallowed by the input method on this host (`Ctrl+Shift+<` in the log); F8 is the fallback.
+
+    The install message used to be built inside the window constructor, where it called `log_file()` unqualified and
+    raised - the entry logged "nav debug failed" while the readout was installed.
+    """
+    from src.ui.devtools import nav_debug
+
+    log_path = tmp_path / "log.txt"
+    monkeypatch.setenv("RVE_LOG_FILE", str(log_path))
+    window, _graph = shell
+    hud = _hud(window)
+    assert len(hud._shortcuts) == 2, "the toggle must be reachable without the input method"
+    message = nav_debug.install_message()
+    assert nav_debug.TOGGLE in message and nav_debug.FUNCTION_TOGGLE in message
+    assert str(log_path) in message, f"the install line must name the file: {message}"
+
+
 def test_the_same_line_reaches_the_app_log(shell, qapp, tmp_path, monkeypatch):
     """`log.txt` is written by `src.Util.log`, not by `logging` - the readout must land there, at info level."""
     log_path = tmp_path / "log.txt"
