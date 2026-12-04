@@ -377,6 +377,9 @@ def main(argv: list[str]) -> int:
         A.settle(app, 6)
         window.resize(width, height)
         A.settle(app, 10)
+        # The environment is captured at startup, when the shell is still at its build size; a report that says
+        # 1280x900 for a run at 1163x700 is a record of the wrong window (measured 2026-12-04 in the first artefacts).
+        env["window_client"] = [window.width(), window.height()]
         for label, apply_state, stage_id in states:
             if len(sizes) > 1:
                 label = f"{width}x{height}:{label}"
@@ -432,6 +435,7 @@ def main(argv: list[str]) -> int:
             total += len(defects)
             entry_report = {
                 "state": label,
+                "size": [window.width(), window.height()],
                 "entry": name_of(entry) if entry is not None else None,
                 "reached": walked.reached,
                 "visible_controls": walked.total,
