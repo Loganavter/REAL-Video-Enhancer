@@ -2126,11 +2126,15 @@ class ProcessTab:
             source = str(path or "")
             if not source:
                 return None
+            # THIS RUNS ON THE CACHE'S POOL THREAD, not here: the model may be replacing its rows while the decode
+            # is queued, and walking the live list from another thread is how a thumbnail becomes a `RuntimeError`
+            # and a frame that silently never arrives. Snapshot it and treat any failure as "no answer" - a plate
+            # is a worse picture, not a broken queue.
             try:
-                jobs = queue.getQueue()
-            except Exception:  # pragma: no cover - a queue double without the accessor
+                jobs = list(queue.getQueue())
+                job = next((item for item in jobs if str(getattr(item, "inputFile", "") or "") == source), None)
+            except Exception:  # pragma: no cover - a queue double without the accessor, or a row replaced mid-copy
                 return None
-            job = next((item for item in jobs if str(getattr(item, "inputFile", "") or "") == source), None)
             if job is None:
                 return None
             try:

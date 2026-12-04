@@ -266,3 +266,33 @@ def test_install_queue_rows_hands_one_middle_frame_provider_to_both_views(qapp, 
     assert py_thread is not threading.main_thread(), "the decode ran on the GUI thread"
     assert tab_list.row_widget(0).thumbnail_frame() is image
     assert card.row_widget(0).thumbnail_frame() is image
+
+
+def test_a_queue_that_changes_under_the_pool_thread_answers_a_plate(qapp, monkeypatch):
+    """The provider runs OFF the GUI thread, so it walks a snapshot and never the live model.
+
+    Owner's queue is edited while a thumbnail decode is queued: a provider that iterated the live list could raise
+    `RuntimeError: list changed size during iteration` on the pool thread and the row would keep its film plate with
+    no clue why. A plate is acceptable; an exception on a decoder thread is not.
+    """
+    tab_list = RenderQueueTable(metrics=QueueRowMetrics.resolve(), selection_mode="extended")
+    card = RenderQueueTable(metrics=QueueRowMetrics.resolve(), visible_rows=4)
+    job = SimpleNamespace(inputFile="/videos/changing.mkv", videoFrameCount=120, videoFps=24,
+                          videoWidth=1920, videoHeight=1080)
+    tab, queue = _fake_tab(qapp, tab_list, card, [job])
+    ProcessTab = _process_tab()
+    ProcessTab.installQueueRows(tab)
+    provider = tab_list.thumb_provider()
+    assert provider is not None
+
+    class _ReplacedMidWalk:
+        """What the model looks like from another thread while its rows are being replaced."""
+
+        def __iter__(self):
+            raise RuntimeError("list changed size during iteration")
+
+        def __len__(self):
+            return 1
+
+    queue.getQueue = lambda: _ReplacedMidWalk()
+    assert provider(job.inputFile) is None, "a model replaced mid-walk must answer a plate, not raise"
