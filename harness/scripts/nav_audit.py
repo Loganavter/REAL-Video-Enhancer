@@ -246,7 +246,24 @@ def audit(root, *, label_prefix: str = "") -> dict:
                                  "back_key": opposite[key], "back": back,
                                  "rows": (source_row, back_row)})
 
-    # 5. islands: nobody points at them (except the page's first control, the entry point)
+    # 5. reachability: every visible control of the surface must be reachable from its entry point by ARROWS alone.
+    # An in-degree check missed the real thing: a control can have an incoming edge and still be cut off from the entry
+    # (measured 2026-12-04: the open deck stage's controls were "practically unreachable" while every one of them had
+    # some neighbour pointing at it).
+    if names:
+        seen = {names[0]}
+        frontier = [names[0]]
+        while frontier:
+            current = frontier.pop()
+            for target in matrix.get(current, {}).values():
+                if target in matrix and target not in seen:
+                    seen.add(target)
+                    frontier.append(target)
+        for source in names:
+            if source not in seen:
+                findings.append({"kind": "unreachable", "at": source})
+
+    # 6. islands: nobody points at them (except the page's first control, the entry point)
     pointed_at = {target for row in matrix.values() for target in row.values()}
     for source in matrix:
         if source not in pointed_at and source != names[0]:
@@ -305,7 +322,120 @@ def _tab_surfaces(page_root, prefix, app, *, Qt):
         yield f"{prefix}/tab{index}", body
 
 
-def _surfaces(graph, window, app, *, args_tabs: bool = False):
+STAGE_IDS = ("interpolate", "decompress", "denoise", "deblur", "upscale")
+
+
+def _stage_surfaces(window, app):
+    """(name, root) for every OPEN stage panel of the deck.
+
+    The deck's stage is a control surface of its own (an On switch, the model combo, the scale field, the quality preset
+    and the reuse switches) and it only exists while the tile is open. The first version of this audit never opened one,
+    so it reported the process page clean while that panel was the worst part of the keyboard path (owner, 2026-12-04:
+    "эта зона практически бермудский треугольник").
+    """
+    from PySide6.QtWidgets import QWidget
+
+    deck = window.findChild(QWidget, "pipelineDeck")
+    if deck is None or not hasattr(deck, "open"):
+        return
+    page = window.page_handles.menu.pages.stack.currentWidget()
+    for tile_id in STAGE_IDS:
+        try:
+            deck.open(tile_id)
+        except Exception:
+            continue
+        settle(app, 10)
+        yield f"stage:{tile_id}", page
+        try:
+            deck.close()
+        except Exception:
+            pass
+        settle(app, 8)
+
+
+def stage_rules(window, app) -> list[dict]:
+    """The TV-control rules for an OPEN panel: containment, Escape, and the opener.
+
+    A property check on the page cannot see these - they are about a surface that only exists while open:
+
+      1. `leak`        - an arrow pressed inside the panel lands on a control OUTSIDE it. The panel is a surface of its
+                         own; leaking to the page behind is how a user ends up "somewhere else" with no way back.
+      2. `no_escape`   - Escape inside the panel does not close it.
+      3. `lost_opener` - Escape closed it, but focus did not return to the tile that opened it (the TV rule: a surface
+                         gives focus back to its opener).
+
+    Owner, 2026-12-04, on the open Upscale stage: "эта зона практически бермудский треугольник + абсолютно не следует
+    правилам тв управления".
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QWidget
+
+    from sli_ui_toolkit.managers import NavigationManager
+    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+
+    findings: list[dict] = []
+    deck = window.findChild(QWidget, "pipelineDeck")
+    if deck is None or not hasattr(deck, "open"):
+        return findings
+    page = window.page_handles.menu.pages.stack.currentWidget()
+    for tile_id in STAGE_IDS:
+        try:
+            deck.open(tile_id)
+        except Exception:
+            continue
+        settle(app, 10)
+        # The panel is the deck child that CONTAINS the tile's own control: the name differs between an opening from the
+        # page and a re-open inside the audit (measured 2026-12-04: `{tile}StagePanel` answered None in the full sweep
+        # while the standalone probe found it), and a structure lookup cannot drift from the tree.
+        probe = deck.findChild(QWidget, f"{tile_id}CheckBox")
+        panel = None
+        node = probe
+        while node is not None and node is not deck:
+            if node.parentWidget() is deck:
+                panel = node
+                break
+            node = node.parentWidget()
+        if panel is None:
+            panel = deck.findChild(QWidget, f"{tile_id}StagePanel")
+        if panel is None or not panel.isVisible():
+            findings.append({"kind": "no_panel", "at": f"stage:{tile_id}", "key": "-", "to": "-",
+                             "back_key": "-", "back": "-"})
+            deck.close()
+            settle(app, 6)
+            continue
+        inside = [w for w in panel.findChildren(QWidget) if accepts_keyboard_focus(w) and w.isVisible()]
+        for control in inside:
+            for key in ("Down", "Up", "Left", "Right"):
+                control.setFocus(Qt.FocusReason.OtherFocusReason)
+                settle(app, 2)
+                QTest.keyClick(control, getattr(Qt.Key, f"Key_{key}"))
+                settle(app, 4)
+                landed = window.focusWidget()
+                if landed is not None and landed is not control and not panel.isAncestorOf(landed):
+                    findings.append({"kind": "leak", "at": f"stage:{tile_id}", "key": key,
+                                     "to": label(landed), "from": label(control),
+                                     "back_key": "-", "back": "-"})
+        tile = deck.findChild(QWidget, f"deckTile_{tile_id}")
+        if inside:
+            inside[0].setFocus(Qt.FocusReason.OtherFocusReason)
+            settle(app, 2)
+            QTest.keyClick(inside[0], Qt.Key.Key_Escape)
+            settle(app, 6)
+            still_open = panel.isVisible()
+            if still_open:
+                findings.append({"kind": "no_escape", "at": f"stage:{tile_id}", "key": "Escape",
+                                 "to": label(window.focusWidget()), "back_key": "-", "back": "-"})
+            elif tile is not None and window.focusWidget() is not tile:
+                findings.append({"kind": "lost_opener", "at": f"stage:{tile_id}", "key": "Escape",
+                                 "to": label(window.focusWidget()), "back_key": "-", "back": label(tile)})
+        if panel.isVisible():
+            deck.close()
+        settle(app, 6)
+    return findings
+
+
+def _surfaces(graph, window, app, *, args_tabs: bool = False, args_stages: bool = False):
     """(name, root) for every page, SWITCHED TO first.
 
     A hidden page's controls are not visible, and `focusables()` filters on visibility - iterating the stack without
@@ -324,7 +454,9 @@ def _surfaces(graph, window, app, *, args_tabs: bool = False):
         page = pages.stack.currentWidget()
         yield name, page
         if args_tabs and page is not None:
-            yield from _tab_surfaces(page, name, app, Qt=_qt()[0])
+                yield from _tab_surfaces(page, name, app, Qt=_qt()[0])
+        if args_stages:
+            yield from _stage_surfaces(window, app)
 
 
 def main(argv: list[str]) -> int:
@@ -335,6 +467,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--json", help="write the full matrix here")
     parser.add_argument("--tabs", action="store_true",
                         help="also audit every INNER tab of each page (proc has 5, settings 3)")
+    parser.add_argument("--rules", action="store_true",
+                        help="also check the TV rules of an OPEN deck stage: containment, Escape, the opener")
+    parser.add_argument("--stages", action="store_true",
+                        help="also audit every OPEN stage panel of the deck (they exist only while open)")
     parser.add_argument("--debug", action="store_true", help="also print the graph's sections and each page's rows")
     parser.add_argument("--all", action="store_true", help="audit every page of the stack")
     args = parser.parse_args(argv)
@@ -352,7 +488,7 @@ def main(argv: list[str]) -> int:
 
     # NOT a list(): a page is only visible while it is the current one, so each surface is switched to and audited in
     # turn. Materialising the sequence first left four pages hidden and reported 0 controls for them (2026-12-04).
-    surfaces = _surfaces(graph, window, app, args_tabs=args.tabs) if args.all else [
+    surfaces = _surfaces(graph, window, app, args_tabs=args.tabs, args_stages=args.stages) if args.all else [
         (args.page or "current", window.page_handles.menu.pages.stack.currentWidget())]
 
     total = 0
@@ -382,6 +518,28 @@ def main(argv: list[str]) -> int:
                 print(f"  hidden      {finding['at']}: {finding['keys']}")
             else:
                 print(f"  island      {finding['at']}")
+    if args.rules:
+        # The stage panels live on the process page's General tab: after the sweep the current page is whatever came
+        # last (download), and a hidden page's deck opens no visible panel - the first wired run answered `no_panel` five
+        # times for that reason (2026-12-04).
+        window.page_handles.menu.pages.show("proc")
+        if graph is not None:
+            graph.switch_page("proc")
+        settle(app, 8)
+        from PySide6.QtWidgets import QWidget as _QWidget
+
+        host = window.findChild(_QWidget, "processSettingsContainer")
+        if host is not None and hasattr(host, "setCurrentIndex"):
+            host.setCurrentIndex(0)
+            settle(app, 8)
+        report = {"label": "stages/rules", "controls": [], "matrix": {}, "findings": stage_rules(window, app),
+                  "documented_scroll_panes": 0}
+        results.append(report)
+        total += len(report["findings"])
+        print(f"\n=== stages/rules: {len(report['findings'])} finding(s)")
+        for finding in report["findings"][:20]:
+            print(f"  {finding['kind']:12s} {finding['at']:22s} {finding.get('from', ''):40s} "
+                  f"--{finding['key']}--> {finding.get('to')}")
     if args.json:
         Path(args.json).write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
         print(f"\nmatrix written to {args.json}")

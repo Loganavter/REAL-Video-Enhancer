@@ -51,6 +51,7 @@ BASELINE: dict[str, int] = {
     "settings/tab0": 0,
     "settings/tab1": 0,
     "settings/tab2": 0,
+    "stages/rules": 35,
 }
 
 pytestmark = pytest.mark.skipif(
@@ -66,7 +67,7 @@ def _run_audit(tmp_path: Path, *, every_page: bool) -> list[dict]:
         "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "src"), str(TOOLKIT_SRC)]),
     })
     args = [str(VENV_PYTHON), str(AUDIT), "--json", str(out)]
-    args += ["--all", "--tabs"] if every_page else ["--page", "proc"]
+    args += ["--all", "--tabs", "--rules"] if every_page else ["--page", "proc"]
     result = subprocess.run(args, env=env, capture_output=True, text=True, timeout=600, cwd=ROOT)
     assert out.exists(), (
         f"the audit produced no report (exit {result.returncode}).\n"
