@@ -779,6 +779,49 @@ def toast_texts(window) -> list[str]:
         return []
 
 
+def focus_answer(window) -> dict:
+    """Which widget has the keyboard focus, and the ancestry that put it there: `focus:` verb.
+
+    Why a verb of its own: a keyboard wave is proven by WHERE focus went, and neither a screenshot nor a grab can
+    answer it - a focused button paints the same pixels as a hovered one, and `state:<name>` answers about a widget the
+    caller already named (it cannot say "the one the user is on"). `chain` runs from the focus widget up to the
+    window, so a walk can assert the REGION ("inside General", "inside the deck") without knowing every row's name.
+
+    `window_active` is recorded separately on purpose: on a leased Xvfb instance with no window manager the top-level
+    is often inactive while the app's own focus widget is perfectly real, so `hasFocus()` False must not be read as
+    "no focus" (2026-12-04).
+    """
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    target = QApplication.focusWidget()
+    report = {"stamp": _stamp(), "kind": "focus", "error": None, "focus": None,
+              "window_active": bool(window.isActiveWindow()) if window is not None else None}
+    if target is None:
+        report["error"] = "no focus widget"
+        return report
+    chain: list[dict] = []
+    node: QWidget | None = target
+    seen = 0
+    while node is not None and seen < 8:
+        chain.append({"class": type(node).__name__, "name": node.objectName() or "",
+                      "visible": bool(node.isVisible()), "enabled": bool(node.isEnabled()),
+                      "focus_policy": int(node.focusPolicy())})
+        if node is window:
+            break
+        node = node.parentWidget()
+        seen += 1
+    report["focus"] = {
+        "class": type(target).__name__,
+        "name": target.objectName() or "",
+        "text": getattr(target, "text", None)() if callable(getattr(target, "text", None)) else None,
+        "visible": bool(target.isVisible()),
+        "enabled": bool(target.isEnabled()),
+        "in_window": bool(window is not None and (target is window or window.isAncestorOf(target))),
+        "chain": chain,
+    }
+    return report
+
+
 def preview_state_answer(window) -> dict:
     """The whole preview state in ONE answer: `{snapshot, ticket, epoch, paint, owner}` (plan P5).
 
@@ -1991,6 +2034,15 @@ def install(window) -> None:
             return
         if wanted.startswith("where:"):
             where(wanted[len("where:"):])
+            return
+        if wanted.startswith("focus:"):
+            # `focus:` - the widget that HAS the keyboard, with its ancestry. A keyboard walk is a sequence of these
+            # (supervisor, 2026-12-04: "зашёл куда-то и не смог вернуться" needs "where am I" as a used answer).
+            answer = focus_answer(window)
+            _finish(answer)
+            focus = answer.get("focus") or {}
+            print(f"capture-server: focus -> {focus.get('name') or focus.get('class') or answer.get('error')}",
+                  flush=True)
             return
         if wanted.startswith("page:"):
             # `page:proc|general|settings|download`: the page stack is switched by name, so a probe can reach a control

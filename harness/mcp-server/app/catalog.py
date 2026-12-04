@@ -42,7 +42,7 @@ INSTRUCTIONS = (
 #: and `harness/tests/test_control_wheel_verb.py` fails until it is classified here.
 VERB_KINDS = {
     "where": "read", "state": "read", "probe": "read", "probe_at": "read", "audit": "read", "grab": "read",
-    "tail": "read", "stack": "read",
+    "tail": "read", "stack": "read", "focus": "read",
     "repaint": "write", "click": "write", "hover": "write", "drag": "write", "wheel": "write", "hold": "write",
     "release": "write",
     "queue": "write", "select": "write", "move": "write", "job": "write", "render": "write", "rhi": "write",
