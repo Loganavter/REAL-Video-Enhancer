@@ -125,7 +125,8 @@ def test_off_screen_names_the_boundary_that_hides_a_control(shell, qapp):
 
     scroll = window.findChild(QWidget, "deckScroll_upscale")
     if scroll is not None:
-        pane = QWidget(scroll.viewport())
+        # Inside the pane's CONTENT (a control in the viewport itself does not belong to the scrolled area).
+        pane = QWidget(scroll.widget())
         pane.setGeometry(0, scroll.viewport().height() + 4, 30, 20)
         pane.show()
         _settle(qapp, 4)
