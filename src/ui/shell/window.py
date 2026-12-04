@@ -212,6 +212,39 @@ def save_window_geometry(window, settings=None) -> None:
 # name that comes back through a compatibility copy is a name nobody declares again.
 
 
+def _scale_text(factor: float) -> str:
+    """The factor as the readout and `settings.txt` state it: two decimals, the way BlinkTable's hint formats it."""
+    return f"{float(factor):.2f}"
+
+
+def _themed_icon(path: str, size: int = NAV_ICON_PX):
+    """The rail's glyph in the theme's TEXT colour.
+
+    The bundled SVGs are white on purpose (the rail's dark look), and the light theme paints the rail plate beige
+    (#e5dfd2): a white glyph on it measures 1.3:1 - an icon that is not there (measured 2026-12-04 on the light
+    screenshot). Tinting the rendered pixmap with `dialog.text` keeps ONE source icon per button and the colour
+    theme-owned, and a live theme switch re-tints through `_retint_rail_icons`.
+    """
+    from PySide6.QtCore import QSize
+    from PySide6.QtGui import QIcon, QPainter, QPixmap
+
+    source = QIcon(path)
+    colour = toolkit_theme.token_color("dialog.text")
+    if colour is None:
+        return source
+    pixmap = source.pixmap(QSize(size, size))
+    if pixmap.isNull():
+        return source
+    tinted = QPixmap(pixmap.size())
+    tinted.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(tinted)
+    painter.drawPixmap(0, 0, pixmap)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+    painter.fillRect(tinted.rect(), colour)
+    painter.end()
+    return QIcon(tinted)
+
+
 class MainWindowShell:
     """Builds the main window's chrome and the five nav pages into a `QMainWindow`."""
 
@@ -232,11 +265,15 @@ class MainWindowShell:
         # down). It is also the ONE apply path - `typography.apply_font_family` validates against this machine's
         # families and refuses an unreadable value by name instead of asking Qt for a face nobody has.
         font_family = self._apply_saved_font_family(window)
+        # The saved interface SCALE, applied here for the same reason and at the same moment as the face: `scaled_px()`
+        # is read while the pages are BUILT, so a factor applied after them would build every layout at 1.0 and correct
+        # it only where a `ScaleFollower` re-applies (the deck, the gaps) - the rest would keep the old boxes.
+        self._apply_saved_ui_scale(window)
         sizePolicy12 = QSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         sizePolicy12.setHorizontalStretch(0)
         sizePolicy12.setVerticalStretch(0)
-        icon7 = QIcon()
-        icon7.addFile(u":/icons/icons/download.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        # the rail's icons are built by `_themed_icon` at each button (theme text colour); `_retint_rail_icons`
+        # re-renders them on a live theme switch
         # splitter: skipped 'sizePolicy12.setHeightForWidth(self.auto_hdr_mode.sizePolicy().hasHeightForWidth())' (['auto_hdr_mode'] live outside this page)
         # splitter: skipped 'sizePolicy12.setHeightForWidth(self.dynamic_tensorrt_engine.sizePolicy().hasHeightForWidth())' (['dynamic_tensorrt_engine'] live outside this page)
         if not window.objectName():
@@ -359,9 +396,8 @@ class MainWindowShell:
         self.homeBtn.setMinimumSize(QSize(scaled_px(NAV_BUTTON_MIN_PX), 0))
         self.homeBtn.setMaximumSize(QSize(scaled_px(NAV_RAIL_PX), UNBOUNDED_PX))
         self.homeBtn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        icon8 = QIcon()
-        icon8.addFile(u":/icons/icons/home.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.homeBtn.setIcon(icon8)
+        self.homeBtn.setProperty("icon_source", u":/icons/icons/home.svg")
+        self.homeBtn.setIcon(_themed_icon(u":/icons/icons/home.svg"))
         self.homeBtn.setIconSize(QSize(NAV_ICON_PX, NAV_ICON_PX))
         self.homeBtn.setChecked(True)
         self.verticalLayout_6.addWidget(self.homeBtn)
@@ -371,9 +407,8 @@ class MainWindowShell:
         self.processBtn.setObjectName(u"processBtn")
         self.processBtn.setMaximumSize(QSize(scaled_px(NAV_RAIL_PX), UNBOUNDED_PX))
         self.processBtn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        icon9 = QIcon()
-        icon9.addFile(u":/icons/icons/cpu.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.processBtn.setIcon(icon9)
+        self.processBtn.setProperty("icon_source", u":/icons/icons/cpu.svg")
+        self.processBtn.setIcon(_themed_icon(u":/icons/icons/cpu.svg"))
         self.processBtn.setIconSize(QSize(NAV_ICON_PX, NAV_ICON_PX))
         self.verticalLayout_6.addWidget(self.processBtn)
         self.verticalLayout_3.addWidget(self.verticalWidget_2)
@@ -393,9 +428,8 @@ class MainWindowShell:
         self.settingsBtn.setSizePolicy(sizePolicy12)
         self.settingsBtn.setMaximumSize(QSize(scaled_px(NAV_RAIL_PX), UNBOUNDED_PX))
         self.settingsBtn.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        icon10 = QIcon()
-        icon10.addFile(u":/icons/icons/settings.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.settingsBtn.setIcon(icon10)
+        self.settingsBtn.setProperty("icon_source", u":/icons/icons/settings.svg")
+        self.settingsBtn.setIcon(_themed_icon(u":/icons/icons/settings.svg"))
         self.settingsBtn.setIconSize(QSize(NAV_ICON_PX, NAV_ICON_PX))
         self.verticalLayout_4.addWidget(self.settingsBtn)
         self.downloadBtn = Button(parent=self.verticalWidget, text="", variant="surface", toggle=True,
@@ -404,7 +438,8 @@ class MainWindowShell:
         self.downloadBtn.setObjectName(u"downloadBtn")
         self.downloadBtn.setMaximumSize(QSize(scaled_px(NAV_RAIL_PX), UNBOUNDED_PX))
         self.downloadBtn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.downloadBtn.setIcon(icon7)
+        self.downloadBtn.setProperty("icon_source", u":/icons/icons/download.svg")
+        self.downloadBtn.setIcon(_themed_icon(u":/icons/icons/download.svg"))
         self.downloadBtn.setIconSize(QSize(NAV_ICON_PX, NAV_ICON_PX))
         self.verticalLayout_4.addWidget(self.downloadBtn)
         self.verticalLayout_3.addWidget(self.verticalWidget)
@@ -443,6 +478,20 @@ class MainWindowShell:
         # startup restore used. The index is set BEFORE the connection: restoring a saved value must not look like a
         # user choice (and must not rewrite `settings.txt` while the window opens).
         self._install_font_family_row(window, font_family)
+        self._install_ui_scale_row(window)
+        self._install_theme_row(window)
+        # GUTTERS, captured at the size the app was designed at. Every layout under the window records the spacing and
+        # margins it answers NOW (its own, or the style's default where it states none); from here a scale change
+        # re-applies them through the factor (`src/ui/layout_metrics.py`). Scoped to this app's tree on purpose: a
+        # style-wide proxy also rescaled the INSIDE of toolkit controls and pushed the rail buttons past the boxes the
+        # window contract pins (measured 2026-12-04).
+        from src.ui import layout_metrics
+
+        layout_metrics.install()
+        # The PAGE STACK, not the window: the shell's chrome (the rail, the header) is stated in design space with
+        # `scaled_px()` in the window contract, so scaling its inner margins as well counts the factor twice and pushes
+        # the rail past `NAV_RAIL_WIDTH` (measured 2026-12-04: 82 px where the contract says 72).
+        layout_metrics.capture_layout_scale(self.page_handles.menu.pages.stack)
         QMetaObject.connectSlotsByName(window)
         # The window paints the page colour itself. Every surface inside is token-painted, and a surface that fails to
         # paint (a missing token, a widget built before the theme) then shows the DESKTOP through a compositing WM -
@@ -670,6 +719,126 @@ class MainWindowShell:
         settings = getattr(window, "settings", None)
         if settings is not None and settings.settings.get("font_family") != applied:
             settings.writeSetting("font_family", applied)
+
+    def _install_theme_row(self, window) -> None:
+        """Point the Appearance row at the look in force; a pick applies and persists (index first, then the wire)."""
+        from src.ui.settings_store import validate_theme
+        from sli_ui_toolkit.theme import ThemeManager
+
+        combo = self.settingsPage_page.tab_4_page.theme
+        stored = validate_theme(getattr(getattr(window, "settings", None), "settings", {}).get("theme"))
+        current = getattr(ThemeManager.get_instance(), "current_theme", None) or stored
+        name = current if current in ("dark", "light") else stored
+        combo.setCurrentIndex(max(0, combo.findData(name)))
+        combo.currentIndexChanged.connect(lambda _index: self._theme_chosen(window))
+
+    def _theme_chosen(self, window) -> None:
+        """Apply the look live and persist it. `ThemeManager.set_theme` re-polishes the whole tree from the palette."""
+        from PySide6.QtWidgets import QApplication
+        from sli_ui_toolkit.theme import ThemeManager
+
+        from src.ui.settings_store import validate_theme
+
+        combo = self.settingsPage_page.tab_4_page.theme
+        chosen = validate_theme(combo.itemData(combo.currentIndex()))
+        manager = ThemeManager.get_instance()
+        if getattr(manager, "current_theme", None) != chosen:
+            manager.set_theme(chosen, QApplication.instance(), await_ripples=False)
+        self._retint_rail_icons()
+        settings = getattr(window, "settings", None)
+        if settings is not None and settings.settings.get("theme") != chosen:
+            settings.writeSetting("theme", chosen)
+
+    def _retint_rail_icons(self) -> None:
+        """Re-render the rail's glyphs in the current theme's text colour (the icons are pixmaps, not tokens)."""
+        for name in ("homeBtn", "processBtn", "settingsBtn", "downloadBtn"):
+            button = getattr(self, name, None)
+            source = button.property("icon_source") if button is not None else None
+            if button is not None and source:
+                button.setIcon(_themed_icon(str(source)))
+
+    def _apply_saved_ui_scale(self, window) -> float:
+        """Put the stored interface factor in force and return it.
+
+        The value lives in the settings owner the app puts on `window` before building; a bare `QMainWindow` (the
+        tests, the live harness) has none and opens at the design size. `validate_ui_scale` is the reader: a number from
+        another build - or a hand edit - falls back to 1.0 instead of building a window nothing fits in.
+        """
+        from src.ui.settings_store import DEFAULT_UI_SCALE, validate_ui_scale
+        from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+
+        settings = getattr(window, "settings", None)
+        values = getattr(settings, "settings", None)
+        if not isinstance(values, dict):
+            # No settings owner (a bare stand, the live harness, a test that set a factor on purpose): the factor is
+            # somebody else's decision. Applying the default here would STOMP it - measured 2026-12-04: four window-scale
+            # tests build a shell at 1.5/2.0 and every one of them came back at 1.0.
+            return UiScale.get_instance().factor()
+        factor = float(validate_ui_scale(values.get("ui_scale") or DEFAULT_UI_SCALE))
+        UiScale.get_instance().set_factor(factor)
+        return factor
+
+    def _install_ui_scale_row(self, window) -> None:
+        """Point the RVE Settings slider at the factor in force and wire the one apply path.
+
+        The value and the readout are set BEFORE the connection, exactly like the font row: restoring a saved value
+        must not look like a user choice and must not rewrite `settings.txt` while the window opens.
+        """
+        from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+
+        tab = self.settingsPage_page.tab_4_page
+        slider = tab.ui_scale
+        slider.setValue(int(round(UiScale.get_instance().factor() * 100)))
+        self._ui_scale_readout(window)
+        # A drag moves the readout with the thumb but applies on RELEASE: one relayout per step would make the window
+        # stutter under the pointer (BlinkTable reaches the same place by applying at OK). A keyboard step (no drag)
+        # applies immediately, so an arrow key does what the user sees.
+        slider.valueChanged.connect(lambda _value: self._ui_scale_changed(window))
+        slider.sliderReleased.connect(lambda: self._ui_scale_changed(window))
+
+    def reset_ui_scale(self, window) -> None:
+        """Put the row back to the STORED factor and apply it - the RESET path.
+
+        "Reset Settings" restores the controls it knows about with signals BLOCKED; the scale row is reached through the
+        page object (not `page_handles`), so the reset has to state it here. Two things follow: the slider is set from
+        the dict the reset just wrote (with signals blocked, so it is not a user pick), and the factor is re-applied -
+        without that the window stayed scaled until the next restart (measured 2026-12-04).
+        """
+        from src.ui.settings_store import DEFAULT_UI_SCALE, validate_ui_scale
+
+        settings = getattr(window, "settings", None)
+        values = getattr(settings, "settings", None)
+        stored = values.get("ui_scale") if isinstance(values, dict) else None
+        factor = float(validate_ui_scale(stored or DEFAULT_UI_SCALE))
+        slider = self.settingsPage_page.tab_4_page.ui_scale
+        blocked = slider.blockSignals(True)
+        try:
+            slider.setValue(int(round(factor * 100)))
+        finally:
+            slider.blockSignals(blocked)
+        self._ui_scale_changed(window)
+
+    def _ui_scale_readout(self, window) -> None:
+        """State the factor beside the track: the slider's own value is 50..250 and says nothing to a user."""
+        tab = self.settingsPage_page.tab_4_page
+        tab.uiScaleValue.setText(_scale_text(tab.ui_scale.value() / 100.0))
+
+    def _ui_scale_changed(self, window) -> None:
+        """Apply (unless a drag is in flight) and persist the factor the slider stands at."""
+        from src.ui.settings_store import validate_ui_scale
+        from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+
+        tab = self.settingsPage_page.tab_4_page
+        slider = tab.ui_scale
+        self._ui_scale_readout(window)
+        if slider.isSliderDown():
+            return
+        factor = float(validate_ui_scale(str(slider.value() / 100.0)))
+        UiScale.get_instance().set_factor(factor)
+        settings = getattr(window, "settings", None)
+        stored = _scale_text(factor)
+        if settings is not None and settings.settings.get("ui_scale") != stored:
+            settings.writeSetting("ui_scale", stored)
 
     def retranslate(self, language: str | None = None) -> None:
         # The product name, not the Qt context: the field used to read "MainWindow" in the title bar of BOTH languages

@@ -53,6 +53,7 @@ from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrol
 
 from ..render_jobs import percentage, short_duration, state_text
 from .toolkit_theme import BARE_VARIANT
+from src.ui.layout_metrics import scale_layout
 
 # -- the row's design geometry (DESIGN px; resolved through `scaled_px` at build/scale time) ---------------------
 #: The row: two text lines and a thumbnail, so the height is the thumb plus the row's own 4 px air top and bottom.
@@ -1678,8 +1679,8 @@ class QueueRowsView(SurfaceScrollArea):
         self._rows: list[QueueRowButton] = []
         self._body = QWidget()
         self._layout = QVBoxLayout(self._body)
-        self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(0)
+        scale_layout(self._layout, margins=(0, 0, 0, 0))
+        scale_layout(self._layout, spacing=0)
         self._layout.addStretch(1)
         self.setWidget(self._body)
         self.refresh_requested.connect(self._apply)
@@ -2136,7 +2137,7 @@ class RenderQueueTable(QWidget):
         # edges, so the row box is INSIDE the plate instead of flush against it. The band shares it, so both compute
         # `queue_row_columns()` from the same narrowed width and the captions stay on their columns.
         self._layout.setContentsMargins(self._inset(), 0, self._inset(), 0)
-        self._layout.setSpacing(0)
+        scale_layout(self._layout, spacing=0)
         self._header = QueueHeaderStrip(self, metrics=self._metrics) if header else None
         if self._header is not None:
             self._layout.addWidget(self._header)

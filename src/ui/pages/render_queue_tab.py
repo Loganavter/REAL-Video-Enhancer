@@ -24,6 +24,7 @@ from sli_ui_toolkit.widgets import SurfacePanel
 from src.ui.pages.handles import RenderQueueHandles
 from src.ui.queue_rows import QueueRowMetrics, RenderQueueTable
 from src.ui import i18n
+from src.ui.layout_metrics import scale_layout
 
 
 class RenderQueueTabPage:
@@ -72,7 +73,7 @@ class RenderQueueTabPage:
         self.widget_22.setObjectName(u"widget_22")
         self.horizontalLayout_38 = QHBoxLayout(self.widget_22)
         self.horizontalLayout_38.setObjectName(u"horizontalLayout_38")
-        self.horizontalLayout_38.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_38, margins=(0, 0, 0, 0))
         # ONE table for the queue, the same widget class the video-info card builds. The captions band, the scrolling
         # row area and the rows are the table's own parts; this page only gives it the page's geometry. Rows are
         # toolkit Buttons (thumbnail, title block, properties, status, badge, "...") at every width - the narrow case

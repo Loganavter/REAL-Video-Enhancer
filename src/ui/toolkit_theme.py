@@ -157,7 +157,67 @@ def _build_tokens() -> dict[str, str]:
 
 
 #: token -> hex, derived from :data:`LOOK`.
+#: The LIGHT look: the same thirty-four answers, stated as warm paper and ink rather than as a white form.
+#:
+#: Why paper and not pure white (owner, 2026-12-04: "палитра белой темы, но с какой-то фишкой"): a #ffffff page next to
+#: a video preview reads as a blank document, and every grey plate on it looks like a disabled control. A warm ground
+#: (`#fbfaf6`) with an ink text (`#1b1d21`) and one hairline (`#ded8cc`) keeps the same hierarchy the dark theme has while
+#: making the deck's five stage accents read as PRINT on the cards. The accents themselves are unchanged: the tiles keep
+#: amber/sky/purple/emerald/rose, which is the one thread that runs through both themes.
+LOOK_LIGHT: dict[str, tuple[str, str]] = {
+    # --- QPalette roles ------------------------------------------------------------------------------------
+    "Palette().Window": ("Window", "#fbfaf6"),
+    "Palette().WindowText": ("WindowText", "#1b1d21"),
+    "Palette().Base": ("Base", "#ffffff"),
+    "Palette().AlternateBase": ("AlternateBase", "#f3f0e9"),
+    "Palette().ToolTipBase": ("ToolTipBase", "#1b1d21"),
+    "Palette().ToolTipText": ("ToolTipText", "#f7f5f0"),
+    "Palette().Text": ("Text", "#1b1d21"),
+    "Palette().Button": ("Button", "#ffffff"),
+    "Palette().ButtonText": ("ButtonText", "#1b1d21"),
+    "Palette().BrightText": ("BrightText", "#b3261e"),
+    "Palette().Link": ("link", "#1f6fd0"),
+    "Palette().Highlight": ("Highlight", "#2a82da"),
+    "Palette().HighlightedText": ("HighlightedText", "#ffffff"),
+    # --- surfaces ------------------------------------------------------------------------------------------
+    "MainWindow / #centralwidget{background-color}": ("dialog.background", "#f1eee7"),
+    "QStackedWidget page surfaces{background-color}": ("surface.page", "#fbfaf6"),
+    "QPushButton{background-color}": ("dialog.button.background", "#ffffff"),
+    "QPushButton{background-color} (surface variant)": ("button.dialog.default.background", "#ffffff"),
+    "QPushButton:hover{background-color} (surface variant)": ("button.dialog.default.background.hover", "#f2efe8"),
+    "QPushButton:pressed{background-color} (surface variant)": ("button.dialog.default.background.pressed", "#e5dfd2"),
+    "QPushButton:disabled{background-color} (surface variant)": ("button.dialog.default.background.disabled", "#efede7"),
+    "QPushButton:hover{background-color}": ("dialog.button.hover", "#f2efe8"),
+    "QPushButton:checked / :disabled{background-color}": ("button.toggle.background.checked", "#e8e3d8"),
+    "QPlainTextEdit / QTextEdit{background-color}": ("surface.list", "#ffffff"),
+    "QComboBox{background-color} (toolkit field token)": ("surface.background", "#ffffff"),
+    "QLineEdit / dialog inputs{background-color}": ("dialog.input.background", "#ffffff"),
+    "QLabel / QLineEdit / QPushButton{color}": ("dialog.text", "#1b1d21"),
+    "QCheckBox::indicator{border}": ("dialog.border", "#ded8cc"),
+    "QCheckBox::indicator::checked{background-color}": ("checkbox.background.checked", "#2a82daff"),
+    "QCheckBox::indicator::checked{image}": ("checkbox.check", "#ffffff"),
+    "QProgressBar::chunk{background-color}": ("accent", "#2a82da"),
+    "QProgressBar{background-color}": ("slider.track.background", "#e8e3d8"),
+    "#progressBar{background-color}": ("progress.track.background", "#f0ede6"),
+    "QPushButton::toolTip / menus{background-color}": ("tooltip.background", "#1b1d21"),
+    "QToolTip{color}": ("tooltip.text", "#f7f5f0"),
+}
+
+#: The colour a PICTURE sits on, in both themes: a video preview on a paper-white page reads as a silhouette, so the
+#: pane keeps a dark matte even in the light theme (the lightbox in a lit room). Everything else follows the theme.
+PICTURE_MATTE = "#14161a"
+
+
+def _look_tokens(look: dict[str, tuple[str, str]]) -> dict[str, str]:
+    return {token: hex_value for _rule, (token, hex_value) in look.items()}
+
+
 TOKENS: dict[str, str] = _build_tokens()
+TOKENS_LIGHT: dict[str, str] = _look_tokens(LOOK_LIGHT)
+
+#: The two looks this app ships. `dark` is the original (2026-11-21), `light` is the paper one.
+THEMES: tuple[str, ...] = ("dark", "light")
+DEFAULT_THEME: str = "dark"
 
 
 def enabled() -> bool:
@@ -193,17 +253,40 @@ def token_color(name: str) -> QColor | None:
     return QColor(value) if value is not None and value.isValid() else None
 
 
-def palette() -> dict[str, QColor]:
-    """FLUENT_DARK with RVE's values on top - complete on purpose, so no toolkit token is left unpainted."""
-    from sli_ui_toolkit.palettes import FLUENT_DARK
+def palette(theme: str = DEFAULT_THEME) -> dict[str, QColor]:
+    """The toolkit's base palette for `theme` with RVE's values on top - complete on purpose.
 
-    resolved = {name: QColor(value) for name, value in FLUENT_DARK.items()}
-    unknown = sorted(set(TOKENS) - set(resolved))
+    Every toolkit token is painted, so a control that asks for a token RVE never named still gets its base value
+    instead of `#808080` and an "unknown theme token" log line. A token RVE DOES name must exist in the base palette -
+    that check is what caught the two hover/checked keys the old table asked for in vain.
+    """
+    from sli_ui_toolkit.palettes import FLUENT_DARK, FLUENT_LIGHT
+
+    name = theme if theme in THEMES else DEFAULT_THEME
+    base = FLUENT_LIGHT if name == "light" else FLUENT_DARK
+    overlay = TOKENS_LIGHT if name == "light" else TOKENS
+    resolved = {token: QColor(value) for token, value in base.items()}
+    unknown = sorted(set(overlay) - set(resolved))
     if unknown:
         raise ValueError(f"tokens not in the toolkit palette: {unknown}")
-    for token, hex_value in TOKENS.items():
+    for token, hex_value in overlay.items():
         resolved[token] = QColor(hex_value)
     return resolved
+
+
+def picture_surface_colour(theme: str = DEFAULT_THEME) -> str:
+    """What the preview pane paints where no frame is drawn: the matte, in both themes."""
+    return PICTURE_MATTE
+
+
+def stored_theme() -> str:
+    """The theme the settings file asks for - the ONE value `main()` needs before a window exists."""
+    try:
+        from src.ui.settings_store import Settings, validate_theme
+
+        return validate_theme(Settings().settings.get("theme"))
+    except Exception:
+        return DEFAULT_THEME
 
 
 #: RVE's own button variant: a control that paints NO background plate in ANY state - idle, hover, pressed and
@@ -236,17 +319,22 @@ def register_variants() -> None:
     register_variant(VariantSpec(BARE_VARIANT, "button.toggle", resolve_bg=_bare_background))
 
 
-def install(app) -> list[str]:
-    """Register RVE's palette, apply it, and return the applied lines (provenance -> token = value)."""
-    from sli_ui_toolkit.palettes import FLUENT_LIGHT
+def install(app, theme: str | None = None) -> list[str]:
+    """Register BOTH looks, apply the chosen one, and return the applied lines (provenance -> token = value).
+
+    `theme` None means "whatever `settings.txt` says" - `main()` calls this before the window exists, so the stored
+    choice has to be read here (the window's own `Settings` comes later).
+    """
     from sli_ui_toolkit.theme import ThemeManager
 
     # Before any page exists: `main()` and the live harness both call this ahead of `MainWindow`, and a variant is read
     # when a button PAINTS, so the registration has to be in place before the ribbon's cells are built.
     register_variants()
-    theme = ThemeManager.get_instance()
-    theme.register_palettes(FLUENT_LIGHT, palette())
-    theme.set_theme("dark", app, await_ripples=False)
+    theme_manager = ThemeManager.get_instance()
+    chosen = theme if theme in THEMES else (theme or stored_theme())
+    chosen = chosen if chosen in THEMES else DEFAULT_THEME
+    theme_manager.register_palettes(palette("light"), palette("dark"))
+    theme_manager.set_theme(chosen, app, await_ripples=False)
     # Tooltips are the toolkit's own bubble: a rounded plate with a soft shadow painted from tokens
     # (`tooltip.background` / `tooltip.text`). The stock QToolTip paints a square, unshadowed rectangle on some
     # platforms, and it is a separate top-level window that ignores the app palette on others - installing the
@@ -263,4 +351,11 @@ def install(app) -> list[str]:
     from src.ui.typography import application_font
 
     app.setFont(application_font(app.font()))
+    # The GUTTERS. A layout that never states a spacing asks the style for one (6 px on this host), and a style metric
+    # is a constant - so at 160 % the controls grew and the gaps did not (measured 2026-12-04). The walk lives in
+    # `src/ui/layout_metrics.py`: it is connected here (once) and the window CAPTURES its layouts at build, because a
+    # style-wide fix also rescaled the inside of toolkit controls and broke the shell's own boxes.
+    from src.ui import layout_metrics
+
+    layout_metrics.install()
     return [f"{rule} -> {token} = {hex_value}" for rule, (token, hex_value) in LOOK.items()]

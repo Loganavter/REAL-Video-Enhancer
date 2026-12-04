@@ -568,6 +568,13 @@ class SettingsTab:
         self.settings.writeDefaultSettings()   # 1. the file holds the defaults (and so does the dict)
         self.settings.readSettings()           # 2. the dict is what the file says
         self.connectSettingText()              # 3. the controls are what the dict says (signals off)
+        # The interface scale is a LIVE setting with a global effect: the restore above pushes the slider back to the
+        # default with its signals blocked, so the factor has to be re-applied explicitly or the window stays scaled
+        # until a restart (measured 2026-12-04).
+        shell = getattr(self.parent, "shell", None)
+        reset_scale = getattr(shell, "reset_ui_scale", None)
+        if callable(reset_scale):
+            reset_scale(self.parent)
         # The reset dropped the stored path; the field must drop it too, or the page keeps showing a choice the
         # settings file no longer has and the next option change would be refused by a path nobody chose.
         output_path.reset_path(self.page_handles.general, self.settings)

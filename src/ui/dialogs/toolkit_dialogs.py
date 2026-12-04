@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...Util import log, subprocess_popen_without_terminal
+from src.ui.layout_metrics import scale_layout
 
 # --------------------------------------------------------------------------------------------------------------------
 # Toolkit bootstrap. `ensure()` is the app's own resolver (`src/ui/toolkit_boot.py`): already importable -> override ->
@@ -307,8 +308,8 @@ class ToolkitDialog(BaseDialog):
         # (the smoke script reads it back with `isModal()`).
         self.setModal(bool(modal))
         self.root_layout = QVBoxLayout(self)
-        self.root_layout.setContentsMargins(16, 16, 16, 16)
-        self.root_layout.setSpacing(10)
+        scale_layout(self.root_layout, margins=(16, 16, 16, 16))
+        scale_layout(self.root_layout, spacing=10)
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt API
         """Give the dialog RVE's type sizes on its first show.

@@ -16,10 +16,12 @@ import resources_rc
 import resources_rc
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `CheckBox` where it had a
 # `QCheckBox`, `Button` where it had a `QPushButton`. Nothing here needs a Qt-shaped compatibility adapter.
-from sli_ui_toolkit.widgets import Button, CheckBox, ComboBox, SurfacePanel, Text
+from sli_ui_toolkit.widgets import Button, CheckBox, ComboBox, Slider, SurfacePanel, Text
 from src.ui.typography import apply, available_families, BODY_PT
 from src.ui.pages.handles import AppSettingsHandles
+from sli_ui_toolkit.ui.managers.ui_scale import MAX_FACTOR, MIN_FACTOR
 from src.ui import i18n
+from src.ui.layout_metrics import scale_layout
 
 
 def _row_checkbox(parent) -> CheckBox:
@@ -64,9 +66,9 @@ class Tab4Page:
         self.previewEnabledContainer = QWidget(self.GUIOptionsContainer)
         self.previewEnabledContainer.setObjectName(u"previewEnabledContainer")
         self.horizontalLayout_21 = QHBoxLayout(self.previewEnabledContainer)
-        self.horizontalLayout_21.setSpacing(0)
+        scale_layout(self.horizontalLayout_21, spacing=0)
         self.horizontalLayout_21.setObjectName(u"horizontalLayout_21")
-        self.horizontalLayout_21.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_21, margins=(0, 0, 0, 0))
         self.label_19 = Text(parent=self.previewEnabledContainer)
         self.label_19.setObjectName(u"label_19")
         apply(self.label_19, BODY_PT)
@@ -80,9 +82,9 @@ class Tab4Page:
         self.discordRPCSettingsContainer = QWidget(self.GUIOptionsContainer)
         self.discordRPCSettingsContainer.setObjectName(u"discordRPCSettingsContainer")
         self.horizontalLayout_12 = QHBoxLayout(self.discordRPCSettingsContainer)
-        self.horizontalLayout_12.setSpacing(10)
+        scale_layout(self.horizontalLayout_12, spacing=10)
         self.horizontalLayout_12.setObjectName(u"horizontalLayout_12")
-        self.horizontalLayout_12.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_12, margins=(0, 0, 0, 0))
         self.label_23 = Text(parent=self.discordRPCSettingsContainer)
         self.label_23.setObjectName(u"label_23")
         apply(self.label_23, BODY_PT)
@@ -96,8 +98,8 @@ class Tab4Page:
         # The interface language. A layout, not a wrapper QWidget: the row is a line of content, and the page already
         # has the column that stacks it (`test_toolkit_native.py` counts bare wrappers on purpose).
         self.languageLayout = QHBoxLayout()
-        self.languageLayout.setSpacing(10)
-        self.languageLayout.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.languageLayout, spacing=10)
+        scale_layout(self.languageLayout, margins=(0, 0, 0, 0))
         # The combo carries the language code as item data and the endonym as its text, so a user hunting for Russian
         # reads "Русский" whatever language the app is in. Applying it is `SettingsTab.applyLanguageSetting` (the
         # page builds the control, the glue owns the setting): the switch is a toolkit fan-out, not a restart.
@@ -122,8 +124,8 @@ class Tab4Page:
         # persisting it is the shell's one builder (`src/ui/shell/window.py`), which also restores it at startup: the
         # page builds the control, the owner of the setting applies it through `UiFont`.
         self.fontFamilyLayout = QHBoxLayout()
-        self.fontFamilyLayout.setSpacing(10)
-        self.fontFamilyLayout.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.fontFamilyLayout, spacing=10)
+        scale_layout(self.fontFamilyLayout, margins=(0, 0, 0, 0))
         self.fontFamilyLabel = Text()
         self.fontFamilyLabel.setObjectName(u"fontFamilyLabel")
         apply(self.fontFamilyLabel, BODY_PT)
@@ -142,11 +144,61 @@ class Tab4Page:
             self.font_family.addItem(_family, _family)
         self.fontFamilyLayout.addWidget(self.font_family)
         self.verticalLayout_20.addLayout(self.fontFamilyLayout)
+        # The interface SCALE, the two rows above's sibling (owner, 2026-12-04: "сделать как у blinktable").
+        # BlinkTable's control is a FREE slider over the factor, not a preset list: range 50..250 in hundredths (the
+        # same 0.5..2.5 `UiScale.set_factor` clamps to), any step available, and a persistent readout of the actual
+        # factor on the right. Copied rather than invented, so the two apps answer the same gesture the same way.
+        # Applying and persisting is the shell's one path (`src/ui/shell/window.py`), which also restores it before any
+        # page is built.
+        self.uiScaleContainer = QWidget(self.GUIOptionsContainer)
+        self.uiScaleContainer.setObjectName(u"uiScaleContainer")
+        self.uiScaleLayout = QHBoxLayout(self.uiScaleContainer)
+        scale_layout(self.uiScaleLayout, spacing=10)
+        scale_layout(self.uiScaleLayout, margins=(0, 0, 0, 0))
+        self.uiScaleLabel = Text()
+        self.uiScaleLabel.setObjectName(u"uiScaleLabel")
+        apply(self.uiScaleLabel, BODY_PT)
+        self.uiScaleLayout.addWidget(self.uiScaleLabel)
+        self.ui_scale = Slider(parent=self.uiScaleContainer)
+        self.ui_scale.setObjectName(u"ui_scale")
+        self.ui_scale.setOrientation(Qt.Orientation.Horizontal)
+        self.ui_scale.setRange(int(round(MIN_FACTOR * 100)), int(round(MAX_FACTOR * 100)))
+        # One notch is five hundredths, a page is ten: fine enough to land on 1.25, coarse enough that a keyboard user
+        # does not need twenty presses.
+        self.ui_scale.setSingleStep(5)
+        self.ui_scale.setPageStep(10)
+        self.ui_scale.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.uiScaleLayout.addWidget(self.ui_scale, 1)
+        # The readout BlinkTable keeps beside the track: the slider's VALUE is 50..250, which says nothing to a user;
+        # the factor does. A minimum width keeps the track's geometry stable as the text changes 1.00 -> 1.25.
+        self.uiScaleValue = Text()
+        self.uiScaleValue.setObjectName(u"uiScaleValue")
+        apply(self.uiScaleValue, BODY_PT)
+        self.uiScaleValue.setMinimumWidth(44)
+        self.uiScaleLayout.addWidget(self.uiScaleValue)
+        self.verticalLayout_20.addWidget(self.uiScaleContainer)
+        # The LOOK, the same row shape as the two above. Two entries, one per palette the app registers
+        # (`src/ui/toolkit_theme.py`); the item data is the theme name the settings file stores.
+        self.themeLayout = QHBoxLayout()
+        self.themeLayout.setSpacing(10)
+        self.themeLayout.setContentsMargins(0, 0, 0, 0)
+        self.themeLabel = Text()
+        self.themeLabel.setObjectName(u"themeLabel")
+        apply(self.themeLabel, BODY_PT)
+        self.themeLayout.addWidget(self.themeLabel)
+        self.themeLayout.addStretch(1)
+        self.theme = ComboBox()
+        self.theme.setObjectName(u"theme")
+        self.theme.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        for _name in ("dark", "light"):
+            self.theme.addItem(_name.capitalize(), _name)
+        self.themeLayout.addWidget(self.theme)
+        self.verticalLayout_20.addLayout(self.themeLayout)
         self.widget_29 = QWidget(self.GUIOptionsContainer)
         self.widget_29.setObjectName(u"widget_29")
         self.verticalLayout_35 = QVBoxLayout(self.widget_29)
         self.verticalLayout_35.setObjectName(u"verticalLayout_35")
-        self.verticalLayout_35.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_35, margins=(0, 0, 0, 0))
         self.openRVEFolderBtn = Button(parent=self.widget_29, text="", variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
@@ -183,6 +235,10 @@ class Tab4Page:
         self.discord_rich_presence.setText("")
         self.languageLabel.setText(QCoreApplication.translate("MainWindow", u"Language", None))
         self.fontFamilyLabel.setText(QCoreApplication.translate("MainWindow", u"Font Family", None))
+        self.uiScaleLabel.setText(QCoreApplication.translate("MainWindow", u"Interface Scale", None))
+        self.themeLabel.setText(QCoreApplication.translate("MainWindow", u"Appearance", None))
+        self.theme.setItemText(0, QCoreApplication.translate("MainWindow", u"Dark", None))
+        self.theme.setItemText(1, QCoreApplication.translate("MainWindow", u"Light", None))
         self.font_family.setItemText(0, QCoreApplication.translate("MainWindow", u"Default", None))
         self.openRVEFolderBtn.setText(QCoreApplication.translate("MainWindow", u"Open RVE Folder", None))
         # A tooltip is a catalogue document assembled from parts (`src/ui/i18n.py::tooltip`): it is rebuilt here with

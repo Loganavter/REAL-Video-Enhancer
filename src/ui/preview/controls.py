@@ -35,6 +35,7 @@ from sli_ui_toolkit.widgets import Button, ButtonFamily, Layer, Text
 from .actions import ACTIONS, ActionSpec, actions_for, build_button, checked_for, enabled_for, visible_for
 from .state import PreviewCommand, PreviewState
 from .timeline import PreviewTimeline, format_content_time
+from src.ui.layout_metrics import scale_layout
 
 #: Design px: the bars' inset from the pane edge, their gap, and their heights.
 BAR_MARGIN = 12
@@ -182,7 +183,7 @@ class PreviewControls(QWidget):
         bar = QWidget(self)
         bar.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(0, 0, 0, 0)
+        scale_layout(layout, margins=(0, 0, 0, 0))
         layout.setSpacing(scaled_px(BAR_GAP))
         bar._row = layout                     # noqa: SLF001 - the row is this module's private detail
         return bar

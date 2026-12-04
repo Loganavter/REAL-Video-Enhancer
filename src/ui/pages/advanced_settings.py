@@ -23,6 +23,7 @@ from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.typography import apply, BODY_PT, GROUP_TITLE_PT
 from src.ui.pages.handles import AdvancedSettingsHandles
 from src.ui import i18n
+from src.ui.layout_metrics import scale_layout
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
 #: not the toolkit's default 10: measured on the settings rows, the 2 px difference narrowed every row. The value used
@@ -140,7 +141,7 @@ class AdvancedSettingsPage:
         self.generalContainer.setSizePolicy(sizePolicy2)
         self.verticalLayout_31 = QVBoxLayout(self.generalContainer)
         self.verticalLayout_31.setObjectName(u"verticalLayout_31")
-        self.verticalLayout_31.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_31, margins=(0, 0, 0, 0))
         self.label_41 = Text(parent=self.generalContainer)
         self.label_41.setObjectName(u"label_41")
         apply(self.label_41, GROUP_TITLE_PT, underline=True)
@@ -171,9 +172,9 @@ class AdvancedSettingsPage:
         # the box it is given (`harness/tests/test_page_overflow.py`). The height had no separate job: the layout's own
         # minimum keeps the section at its content's height.
         self.verticalLayout_16 = QVBoxLayout(self.upscaleContainer)
-        self.verticalLayout_16.setSpacing(0)
+        scale_layout(self.verticalLayout_16, spacing=0)
         self.verticalLayout_16.setObjectName(u"verticalLayout_16")
-        self.verticalLayout_16.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_16, margins=(0, 0, 0, 0))
         self.label_40 = Text(parent=self.upscaleContainer)
         self.label_40.setObjectName(u"label_40")
         apply(self.label_40, GROUP_TITLE_PT, underline=True)
@@ -227,9 +228,9 @@ class AdvancedSettingsPage:
         sizePolicy2.setHeightForWidth(self.interpolateContainer_2.sizePolicy().hasHeightForWidth())
         self.interpolateContainer_2.setSizePolicy(sizePolicy2)
         self.interpolateContainer = QVBoxLayout(self.interpolateContainer_2)
-        self.interpolateContainer.setSpacing(0)
+        scale_layout(self.interpolateContainer, spacing=0)
         self.interpolateContainer.setObjectName(u"interpolateContainer")
-        self.interpolateContainer.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.interpolateContainer, margins=(0, 0, 0, 0))
         self.label_42 = Text(parent=self.interpolateContainer_2)
         self.label_42.setObjectName(u"label_42")
         apply(self.label_42, GROUP_TITLE_PT, underline=True)
