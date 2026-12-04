@@ -35,6 +35,7 @@ from src.ui.scale_follower import ScaleFollower
 from src.ui import i18n
 from src.ui.toolkit_boot import MONO_ROLE
 from src.ui.toolkit_theme import BARE_VARIANT
+from src.ui.layout_metrics import scale_layout
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
 #: not the toolkit's default 10: measured on these settings rows, the 2 px difference narrowed every row.
@@ -639,16 +640,16 @@ class GeneralSettingsPage:
         self.generalSettings.setSizePolicy(sizePolicy3)
         self.generalSettings.setMaximumSize(QSize(16777215, 16777215))
         self.verticalLayout_10 = QVBoxLayout(self.generalSettings)
-        self.verticalLayout_10.setSpacing(0)
+        scale_layout(self.verticalLayout_10, spacing=0)
         self.verticalLayout_10.setObjectName(u"verticalLayout_10")
-        self.verticalLayout_10.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_10, margins=(0, 0, 0, 0))
         self.widget_5 = QWidget(self.generalSettings)
         self.widget_5.setObjectName(u"widget_5")
         sizePolicy3.setHeightForWidth(self.widget_5.sizePolicy().hasHeightForWidth())
         self.widget_5.setSizePolicy(sizePolicy3)
         self.horizontalLayout_13 = QHBoxLayout(self.widget_5)
         self.horizontalLayout_13.setObjectName(u"horizontalLayout_13")
-        self.horizontalLayout_13.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_13, margins=(0, 0, 0, 0))
         self.scrollArea_4 = SurfaceScrollArea(self.widget_5, surface_token=None, content_inset=1,
             scrollbar_width=STOCK_SCROLLBAR_WIDTH)
         self.scrollArea_4.setObjectName(u"scrollArea_4")
@@ -679,9 +680,9 @@ class GeneralSettingsPage:
         self.inputFileContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.inputFileContainer.setObjectName(u"inputFileContainer")
         self.horizontalLayout_4 = QHBoxLayout(self.inputFileContainer)
-        self.horizontalLayout_4.setSpacing(4)
+        scale_layout(self.horizontalLayout_4, spacing=4)
         self.horizontalLayout_4.setObjectName(u"horizontalLayout_4")
-        self.horizontalLayout_4.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_4, margins=(0, 0, 0, 0))
         # The label is passed HERE, not only in `retranslate`: the toolkit's empty-label transition
         # (`_apply_text_geometry`) raises the minimum height to 32 and unbounds the maximum, which would drop the
         # Designer's 30 px row (the adapter restored those pins after every `setText`). A button born with its text
@@ -721,7 +722,7 @@ class GeneralSettingsPage:
         self.outputFileContainer.setObjectName(u"outputFileContainer")
         self.horizontalLayout_5 = QHBoxLayout(self.outputFileContainer)
         self.horizontalLayout_5.setObjectName(u"horizontalLayout_5")
-        self.horizontalLayout_5.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_5, margins=(0, 0, 0, 0))
         self.outputFileSelectButton = Button(parent=self.outputFileContainer,
             text=QCoreApplication.translate("MainWindow", u"Select Output Folder", None), variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
@@ -766,7 +767,7 @@ class GeneralSettingsPage:
         self.widget_3.setObjectName(u"widget_3")
         self.horizontalLayout_11 = QHBoxLayout(self.widget_3)
         self.horizontalLayout_11.setObjectName(u"horizontalLayout_11")
-        self.horizontalLayout_11.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_11, margins=(0, 0, 0, 0))
         self.label_12 = Text(parent=self.widget_3)
         self.label_12.setObjectName(u"label_12")
         apply(self.label_12, BODY_PT)
@@ -784,12 +785,12 @@ class GeneralSettingsPage:
         self.widget_35.setObjectName(u"widget_35")
         self.horizontalLayout_7 = QHBoxLayout(self.widget_35)
         self.horizontalLayout_7.setObjectName(u"horizontalLayout_7")
-        self.horizontalLayout_7.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_7, margins=(0, 0, 0, 0))
         self.widget_37 = QWidget(self.widget_35)
         self.widget_37.setObjectName(u"widget_37")
         self.horizontalLayout_56 = QHBoxLayout(self.widget_37)
         self.horizontalLayout_56.setObjectName(u"horizontalLayout_56")
-        self.horizontalLayout_56.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_56, margins=(0, 0, 0, 0))
         self.label_76 = Text(parent=self.widget_37)
         self.label_76.setObjectName(u"label_76")
         apply(self.label_76, BODY_PT)
@@ -811,7 +812,7 @@ class GeneralSettingsPage:
         self.widget_28.setObjectName(u"widget_28")
         self.horizontalLayout_45 = QHBoxLayout(self.widget_28)
         self.horizontalLayout_45.setObjectName(u"horizontalLayout_45")
-        self.horizontalLayout_45.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_45, margins=(0, 0, 0, 0))
         self.label_14 = Text(parent=self.widget_28)
         self.label_14.setObjectName(u"label_14")
         apply(self.label_14, BODY_PT)
@@ -833,7 +834,7 @@ class GeneralSettingsPage:
         self.interpolationContainer2.setObjectName(u"interpolationContainer2")
         self.horizontalLayout_55 = QHBoxLayout(self.interpolationContainer2)
         self.horizontalLayout_55.setObjectName(u"horizontalLayout_55")
-        self.horizontalLayout_55.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_55, margins=(0, 0, 0, 0))
         self.label_11 = Text(parent=self.interpolationContainer2)
         self.label_11.setObjectName(u"label_11")
         apply(self.label_11, BODY_PT)
@@ -864,7 +865,7 @@ class GeneralSettingsPage:
         self.sloMoModeContainer.setObjectName(u"sloMoModeContainer")
         self.horizontalLayout_31 = QHBoxLayout(self.sloMoModeContainer)
         self.horizontalLayout_31.setObjectName(u"horizontalLayout_31")
-        self.horizontalLayout_31.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_31, margins=(0, 0, 0, 0))
         self.label_36 = Text(parent=self.sloMoModeContainer)
         self.label_36.setObjectName(u"label_36")
         apply(self.label_36, BODY_PT)
@@ -879,7 +880,7 @@ class GeneralSettingsPage:
         self.decompressModelContainer_2.setObjectName(u"decompressModelContainer_2")
         self.horizontalLayout_65 = QHBoxLayout(self.decompressModelContainer_2)
         self.horizontalLayout_65.setObjectName(u"horizontalLayout_65")
-        self.horizontalLayout_65.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_65, margins=(0, 0, 0, 0))
         self.label_86 = Text(parent=self.decompressModelContainer_2)
         self.label_86.setObjectName(u"label_86")
         apply(self.label_86, BODY_PT)
@@ -909,7 +910,7 @@ class GeneralSettingsPage:
         self.denoiseCheckBoxContainer.setObjectName(u"denoiseCheckBoxContainer")
         self.horizontalLayout_62 = QHBoxLayout(self.denoiseCheckBoxContainer)
         self.horizontalLayout_62.setObjectName(u"horizontalLayout_62")
-        self.horizontalLayout_62.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_62, margins=(0, 0, 0, 0))
         self.label_82 = Text(parent=self.denoiseCheckBoxContainer)
         self.label_82.setObjectName(u"label_82")
         apply(self.label_82, BODY_PT)
@@ -927,7 +928,7 @@ class GeneralSettingsPage:
         self.widget_44.setObjectName(u"widget_44")
         self.horizontalLayout_63 = QHBoxLayout(self.widget_44)
         self.horizontalLayout_63.setObjectName(u"horizontalLayout_63")
-        self.horizontalLayout_63.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_63, margins=(0, 0, 0, 0))
         self.label_83 = Text(parent=self.widget_44)
         self.label_83.setObjectName(u"label_83")
         apply(self.label_83, BODY_PT)
@@ -945,7 +946,7 @@ class GeneralSettingsPage:
         self.deblurCheckBoxContainer.setObjectName(u"deblurCheckBoxContainer")
         self.horizontalLayout_59 = QHBoxLayout(self.deblurCheckBoxContainer)
         self.horizontalLayout_59.setObjectName(u"horizontalLayout_59")
-        self.horizontalLayout_59.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_59, margins=(0, 0, 0, 0))
         self.label_78 = Text(parent=self.deblurCheckBoxContainer)
         self.label_78.setObjectName(u"label_78")
         apply(self.label_78, BODY_PT)
@@ -958,9 +959,9 @@ class GeneralSettingsPage:
         self.deblurContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.deblurContainer.setObjectName(u"deblurContainer")
         self.verticalLayout_41 = QVBoxLayout(self.deblurContainer)
-        self.verticalLayout_41.setSpacing(0)
+        scale_layout(self.verticalLayout_41, spacing=0)
         self.verticalLayout_41.setObjectName(u"verticalLayout_41")
-        self.verticalLayout_41.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_41, margins=(0, 0, 0, 0))
         self.widget_43 = QWidget(self.deblurContainer)
         self.widget_43.setObjectName(u"widget_43")
         self.horizontalLayout_60 = QHBoxLayout(self.widget_43)
@@ -982,12 +983,12 @@ class GeneralSettingsPage:
         self.widget_38.setObjectName(u"widget_38")
         self.horizontalLayout_58 = QHBoxLayout(self.widget_38)
         self.horizontalLayout_58.setObjectName(u"horizontalLayout_58")
-        self.horizontalLayout_58.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_58, margins=(0, 0, 0, 0))
         self.widget_39 = QWidget(self.widget_38)
         self.widget_39.setObjectName(u"widget_39")
         self.horizontalLayout_57 = QHBoxLayout(self.widget_39)
         self.horizontalLayout_57.setObjectName(u"horizontalLayout_57")
-        self.horizontalLayout_57.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_57, margins=(0, 0, 0, 0))
         self.label_77 = Text(parent=self.widget_39)
         self.label_77.setObjectName(u"label_77")
         apply(self.label_77, BODY_PT)
@@ -1006,7 +1007,7 @@ class GeneralSettingsPage:
         self.widget.setObjectName(u"widget")
         self.horizontalLayout = QHBoxLayout(self.widget)
         self.horizontalLayout.setObjectName(u"horizontalLayout")
-        self.horizontalLayout.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout, margins=(0, 0, 0, 0))
         self.label_7 = Text(parent=self.widget)
         self.label_7.setObjectName(u"label_7")
         apply(self.label_7, BODY_PT)
@@ -1024,7 +1025,7 @@ class GeneralSettingsPage:
         self.widget_42.setObjectName(u"widget_42")
         self.horizontalLayout_50 = QHBoxLayout(self.widget_42)
         self.horizontalLayout_50.setObjectName(u"horizontalLayout_50")
-        self.horizontalLayout_50.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_50, margins=(0, 0, 0, 0))
         self.label_72 = Text(parent=self.widget_42)
         self.label_72.setObjectName(u"label_72")
         apply(self.label_72, BODY_PT)
@@ -1086,7 +1087,7 @@ class GeneralSettingsPage:
             panel = QWidget()
             panel.setObjectName(f"{tile_id}StagePanel")
             panel_layout = QVBoxLayout(panel)
-            panel_layout.setContentsMargins(0, 0, 0, 0)
+            scale_layout(panel_layout, margins=(0, 0, 0, 0))
             panel_layout.setSpacing(scaled_px(12))
             # The deck's header band names the stage, so no heading lives inside the panel. With NO proxy
             # the panel is its own focus target (Qt refuses `setFocusProxy(self)` with a warning), so
@@ -1162,13 +1163,13 @@ class GeneralSettingsPage:
         self.qualityPresetContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.qualityPresetContainer.setObjectName(u"qualityPresetContainer")
         self.verticalLayout_qualityPreset = QVBoxLayout(self.qualityPresetContainer)
-        self.verticalLayout_qualityPreset.setSpacing(2)
+        scale_layout(self.verticalLayout_qualityPreset, spacing=2)
         self.verticalLayout_qualityPreset.setObjectName(u"verticalLayout_qualityPreset")
         self.qualityPresetRow = QWidget(self.qualityPresetContainer)
         self.qualityPresetRow.setObjectName(u"qualityPresetRow")
         self.horizontalLayout_qualityPresetRow = QHBoxLayout(self.qualityPresetRow)
         self.horizontalLayout_qualityPresetRow.setObjectName(u"horizontalLayout_qualityPresetRow")
-        self.horizontalLayout_qualityPresetRow.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_qualityPresetRow, margins=(0, 0, 0, 0))
         self.qualityPresetLabel = Text(parent=self.qualityPresetRow)
         self.qualityPresetLabel.setObjectName(u"qualityPresetLabel")
         apply(self.qualityPresetLabel, BODY_PT)
@@ -1215,9 +1216,9 @@ class GeneralSettingsPage:
         self.widget_25 = QWidget(self.scrollAreaWidgetContents_4)
         self.widget_25.setObjectName(u"widget_25")
         self.horizontalLayout_40 = QHBoxLayout(self.widget_25)
-        self.horizontalLayout_40.setSpacing(0)
+        scale_layout(self.horizontalLayout_40, spacing=0)
         self.horizontalLayout_40.setObjectName(u"horizontalLayout_40")
-        self.horizontalLayout_40.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_40, margins=(0, 0, 0, 0))
         self.addToRenderQueueButton = Button(parent=self.widget_25,
             text=QCoreApplication.translate("MainWindow", u" Add to Render Queue", None), variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
@@ -1250,7 +1251,7 @@ class GeneralSettingsPage:
         # (the old 190 px floor made a short body always reach the same position; owner, 2026-11-26).
         self.horizontalLayout_22 = QHBoxLayout(self.widget_26)
         self.horizontalLayout_22.setObjectName(u"horizontalLayout_22")
-        self.horizontalLayout_22.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_22, margins=(0, 0, 0, 0))
         self._build_video_info_pane()
         self.horizontalLayout_22.addWidget(self.videoInfoPane)
         self.verticalLayout_32.addWidget(self.widget_26)
@@ -1349,7 +1350,12 @@ class GeneralSettingsPage:
             self.qualityPresetContainer,
             self.widget_25,                     # add to queue
             self.infoPipelineCard,              # the video-info pane's ribbon row
-            self.infoQueueCard,                 # the pane's queue card (its table is nested below)
+            # The queue card is TWO rows: its strip (the pin lives there - `infoQueueStrip` is the table's header) and
+            # the table below it. Declared as one row, the strip and the table could not reach each other: Down and Up
+            # from the table both landed on the pin, and the pin's own arrows left the card entirely (measured
+            # 2026-12-04 by the key-press audit). The table keeps its nested 2-D walk under its own row.
+            self.infoQueueStrip,
+            self.infoQueueRows,
         ]
 
     def nav_nested(self):
@@ -1403,7 +1409,7 @@ class GeneralSettingsPage:
         info_policy.setHeightForWidth(False)
         self.videoInfoPane.setSizePolicy(info_policy)
         self.videoInfoLayout = QVBoxLayout(self.videoInfoPane)
-        self.videoInfoLayout.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.videoInfoLayout, margins=(0, 0, 0, 0))
         self.videoInfoLayout.setSpacing(scaled_px(INFO_BLOCK_GAP_PX))
 
         # -- the plan: the pipeline ribbon (variant A), a card of its own above the fill ------------------
@@ -1411,8 +1417,8 @@ class GeneralSettingsPage:
                                              radius=scaled_px(INFO_CARD_RADIUS_PX))
         self.infoPipelineCard.setObjectName("videoInfoPipelineCard")
         pipeline_layout = QVBoxLayout(self.infoPipelineCard)
-        pipeline_layout.setContentsMargins(0, 0, 0, 0)
-        pipeline_layout.setSpacing(0)
+        scale_layout(pipeline_layout, margins=(0, 0, 0, 0))
+        scale_layout(pipeline_layout, spacing=0)
 
         ribbon_host = QWidget(self.infoPipelineCard)
         # The host is the ribbon's width: the grid fills it, and its Resize is what tells the page the column moved.
@@ -1423,7 +1429,7 @@ class GeneralSettingsPage:
         # page - `harness/tests/test_toolkit_native.py::test_no_new_spacer_items`). Every stage shares the same rows,
         # so two stage names can never sit at different heights.
         self.infoRibbonLayout = QGridLayout(ribbon_host)
-        self.infoRibbonLayout.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.infoRibbonLayout, margins=(0, 0, 0, 0))
         self.infoRibbonLayout.setHorizontalSpacing(0)
         self.infoRibbonLayout.setVerticalSpacing(0)
         #: stage key -> `{"button": Button}` - ONE widget per stage, whose three REGIONS paint the rail, the three rows
@@ -1492,7 +1498,7 @@ class GeneralSettingsPage:
         self.infoFilled = QWidget(self.videoInfoPane)
         self.infoFilled.setObjectName("videoInfoFilled")
         filled_layout = QVBoxLayout(self.infoFilled)
-        filled_layout.setContentsMargins(0, 0, 0, 0)
+        scale_layout(filled_layout, margins=(0, 0, 0, 0))
         filled_layout.setSpacing(scaled_px(INFO_BLOCK_GAP_PX))
 
         # Block 1 + 2 share one card: the headline, a hairline, then two columns x three rows of facts.
@@ -1502,8 +1508,8 @@ class GeneralSettingsPage:
         # (`test_no_new_bare_wrapper_widgets`) does not grow for a container that already exists.
         self.infoFactsCard = self.infoFilled
         facts_card_layout = filled_layout
-        facts_card_layout.setContentsMargins(0, 0, 0, 0)
-        facts_card_layout.setSpacing(0)
+        scale_layout(facts_card_layout, margins=(0, 0, 0, 0))
+        scale_layout(facts_card_layout, spacing=0)
 
         transition = QWidget(self.infoFactsCard)
         self.infoTransitionLayout = QHBoxLayout(transition)
@@ -1522,8 +1528,8 @@ class GeneralSettingsPage:
         for size_label, meta_label in ((self.infoSizeIn, self.infoMetaIn), (self.infoSizeOut, self.infoMetaOut)):
             side = QWidget(transition)
             side_layout = QVBoxLayout(side)
-            side_layout.setContentsMargins(0, 0, 0, 0)
-            side_layout.setSpacing(1)
+            scale_layout(side_layout, margins=(0, 0, 0, 0))
+            scale_layout(side_layout, spacing=1)
             side_layout.addWidget(size_label)
             side_layout.addWidget(meta_label)
             self.infoTransitionLayout.addWidget(side, 1)
@@ -1536,7 +1542,7 @@ class GeneralSettingsPage:
                                          radius=scaled_px(INFO_TAG_RADIUS_PX))
         self.infoTagPlate.setObjectName("videoInfoTagPlate")
         self.infoTagLayout = QHBoxLayout(self.infoTagPlate)
-        self.infoTagLayout.setSpacing(0)
+        scale_layout(self.infoTagLayout, spacing=0)
         self.infoTag = Text(parent=self.infoTagPlate, color_token="accent")
         apply(self.infoTag, CAPTION_PT, family=INFO_MONO_FAMILY)
         self.infoTagLayout.addWidget(self.infoTag)
@@ -1561,8 +1567,8 @@ class GeneralSettingsPage:
         for index, pair in enumerate(fact_pairs):
             fact_row = QWidget(self.infoFactsCard)
             fact_row_layout = QHBoxLayout(fact_row)
-            fact_row_layout.setContentsMargins(0, 0, 0, 0)
-            fact_row_layout.setSpacing(0)
+            scale_layout(fact_row_layout, margins=(0, 0, 0, 0))
+            scale_layout(fact_row_layout, spacing=0)
             for column, key in enumerate(pair):
                 if column:
                     column_hairline = SurfacePanel(fact_row, background_token="separator.color")
@@ -1571,7 +1577,7 @@ class GeneralSettingsPage:
                     self.infoColumnHairlines.append(column_hairline)
                 cell = QWidget(fact_row)
                 cell_layout = QHBoxLayout(cell)
-                cell_layout.setSpacing(8)
+                scale_layout(cell_layout, spacing=8)
                 label = Text(parent=cell, color_token="label.text.muted")
                 apply(label, CAPTION_PT)
                 value = Text(parent=cell, alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -1621,7 +1627,7 @@ class GeneralSettingsPage:
         self.infoRunCounters.setObjectName("videoInfoRunCounters")
         self.infoRunCounters.setSizePolicy(self._shrinkable(self.infoRunCounters.sizePolicy()))
         self.infoRunCountersLayout = QHBoxLayout(self.infoRunCounters)
-        self.infoRunCountersLayout.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.infoRunCountersLayout, margins=(0, 0, 0, 0))
         self.infoRunCountersLayout.setSpacing(scaled_px(INFO_RUN_ITEM_GAP_PX))
         self.infoFrameLine = Text(parent=self.infoRunCounters)
         apply(self.infoFrameLine, CAPTION_PT, family=INFO_MONO_FAMILY)
@@ -1650,7 +1656,7 @@ class GeneralSettingsPage:
         # `Fixed` too, so the height never becomes a share of the column's leftover space.
         self.infoRunFoot.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.infoRunFootLayout = QHBoxLayout(self.infoRunFoot)
-        self.infoRunFootLayout.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.infoRunFootLayout, margins=(0, 0, 0, 0))
         self.infoRunFootLayout.setSpacing(scaled_px(INFO_RUN_ITEM_GAP_PX))
         #: The slot the transport's controls stand in - `ProcPagePage` adds the play button and the kill layout here, so
         #: the controls stay the transport's (`page_handles.proc`) while their plate is the run card.
@@ -1665,7 +1671,7 @@ class GeneralSettingsPage:
         self.infoRunReadouts.setObjectName("videoInfoRunReadouts")
         self.infoRunReadouts.setSizePolicy(self._shrinkable(self.infoRunReadouts.sizePolicy()))
         self.infoRunReadoutsLayout = QHBoxLayout(self.infoRunReadouts)
-        self.infoRunReadoutsLayout.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.infoRunReadoutsLayout, margins=(0, 0, 0, 0))
         self.infoRunReadoutsLayout.setSpacing(scaled_px(INFO_RUN_ITEM_GAP_PX))
         # The fps readout stands NEXT TO the transport (owner, 2026-12-02: "окошко фпс сдвинуть влево до кнопки отмены"),
         # not with the status and the clock at the far right: it describes the render the two buttons drive. Inside it the
@@ -1715,7 +1721,7 @@ class GeneralSettingsPage:
                                           radius=scaled_px(INFO_CARD_RADIUS_PX))
         self.infoQueueCard.setObjectName("videoInfoQueueCard")
         self.infoQueueLayout = QVBoxLayout(self.infoQueueCard)
-        self.infoQueueLayout.setSpacing(0)
+        scale_layout(self.infoQueueLayout, spacing=0)
         # The card's own inset, stated HERE as well as on every scale pass (`_apply_info_scale`): the band may not sit
         # flush against the rounded top edge, and the top margin is the same design inset as the other three - the
         # owner's second half of 2026-12-02 (*"сделать закругления у окна и отступ сверху"*).
