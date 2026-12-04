@@ -9,7 +9,7 @@ counts that gate records.
 
 from __future__ import annotations
 
-from PySide6.QtCore import (QCoreApplication, QSize, Qt)
+from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QSize, Qt)
 from PySide6.QtGui import (QIcon, QPixmap)
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem,
     QWidget)
@@ -39,6 +39,55 @@ HOME_ICON_PX = 35
 
 #: The buttons' content inset: design px the toolkit scales at use time, named once instead of repeated per button.
 HOME_ICON_CONTENT_PADDING = (10, 5, 10, 5)
+
+
+class ReadOnlyScrollKeys(QObject):
+    """App-side key handler for read-only scroll panes (the home documents AND the log console).
+
+    The toolkit is another checkout, so this lives here rather than in `RichTextView`/`ConsoleView`. The one duck-typed
+    requirement is `verticalScrollBar()`: Home/End clamp inside the document, PageUp/PageDown scroll by a page, and
+    Up/Down are left unaccepted - a read-only canvas must not be a vertical arrow sink. Tab is Qt's own focus exit.
+    Every pane that gets one is therefore focusable and has a documented way out.
+
+    `pane._read_only_keys` is the marker a host/test reads to answer "is this canvas wired?"; the filter keeps a
+    reference to the pane for its whole lifetime (the pane owns the filter through `installEventFilter`).
+    """
+
+    def __init__(self, pane, parent=None) -> None:
+        super().__init__(parent)
+        self.pane = pane
+        pane.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        pane.setAccessibleDescription(
+            "Read-only document. Home/End jump to the start/end; PageUp/PageDown scroll; "
+            "Up/Down leave the pane; Tab moves focus on.")
+        pane.installEventFilter(self)
+        pane._read_only_keys = self  # noqa: SLF001 - the marker is this helper's own contract
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt spelling
+        if watched is not self.pane or event.type() != QEvent.Type.KeyPress:
+            return False
+        bar = self.pane.verticalScrollBar()
+        if bar is None:
+            return False
+        key = event.key()
+        # A real QScrollBar has pageStep(); the console's duck-typed scrollbar deliberately implements only the
+        # value/minimum/maximum/setValue subset. A page is then half the visible pane - the same distance a page
+        # key means in the document canvases, without asking the toolkit for an API it does not expose.
+        page_step = getattr(bar, "pageStep", None)
+        step = max(1, int(page_step())) if callable(page_step) else max(1, int(self.pane.height()) // 2)
+        if key == Qt.Key.Key_Home:
+            value = bar.minimum()
+        elif key == Qt.Key.Key_End:
+            value = bar.maximum()
+        elif key == Qt.Key.Key_PageUp:
+            value = max(bar.minimum(), int(bar.value()) - step)
+        elif key == Qt.Key.Key_PageDown:
+            value = min(bar.maximum(), int(bar.value()) + step)
+        else:
+            return False        # arrows and Tab are not ours: the navigation section / Qt answers them
+        bar.setValue(value)
+        event.accept()
+        return True
 
 
 class HomePagePage:
@@ -137,6 +186,9 @@ class HomePagePage:
         # page - and the blank document travelled through the catalogue as an untranslatable key (measured 2026-11-24).
         self.changeLogText.setHtml("")
         self.changeLogText.setReadOnly(True)
+        # The two document panes are NOT keyboard islands: one app-side wrapper gives both the same keys and the
+        # same exits (the log console in tab_5 uses the same class; see its wave's wiring).
+        self._changelog_keys = ReadOnlyScrollKeys(self.changeLogText, self.homePage)
         self.horizontalLayout_30.addWidget(self.changeLogText)
         self.systemInfoText = RichTextView(self.homePage, link_token="link")
         self.systemInfoText.setObjectName(u"systemInfoText")
@@ -144,6 +196,7 @@ class HomePagePage:
         # panes disagreed - and `apply` never reached the body anyway).
         self.systemInfoText.setTextPixelSize(label_px(BODY_PT))
         self.systemInfoText.setReadOnly(True)
+        self._system_info_keys = ReadOnlyScrollKeys(self.systemInfoText, self.homePage)
         self.horizontalLayout_30.addWidget(self.systemInfoText)
         self.gridLayout_2.addLayout(self.horizontalLayout_30, 2, 0, 1, 1)
         # The glue's typed edge over this page; every field is required, so a widget that stops being built fails here

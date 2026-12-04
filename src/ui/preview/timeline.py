@@ -113,6 +113,13 @@ class PreviewTimeline(Slider):
     def __init__(self, parent=None) -> None:
         super().__init__(Qt.Orientation.Horizontal, parent, show_value_fill=False, wheel_requires_focus=True)
         self.setRange(0, TRACK_STEPS)
+        # The toolkit paints the edit state (groove border + thumb ring in the accent). That affordance is visible but
+        # silent: without these strings a keyboard user cannot discover that the idle arrows are NOT this control's -
+        # Enter is the explicit gate (value-edit contract, NAVIGATION.md §1.1). The keys themselves stay the toolkit's.
+        self.setToolTip("Timeline: press Enter to edit, arrows to seek, Enter to commit, Esc to revert. "
+                        "Idle arrows navigate.")
+        self.setAccessibleDescription("Scrubber. While idle, arrows belong to navigation. Enter enters edit mode "
+                                      "and captures the position; arrows then seek; Enter commits and Esc reverts.")
         self._duration = 0.0
         self._produced_fraction = 0.0
         #: The played FILL and the THUMB are two facts (see `PreviewState.played`): the fill follows the picture, the
