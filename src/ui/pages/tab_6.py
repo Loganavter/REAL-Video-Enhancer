@@ -153,6 +153,15 @@ class Tab6Page:
         # reached the screen, so it is not a design length (`raw-chrome-px` in `harness/scripts/ui_gates.py`).
         self.horizontalLayout_54 = QHBoxLayout(self.scrollAreaWidgetContents_6)
         self.horizontalLayout_54.setObjectName(u"horizontalLayout_54")
+        # This content is ONE line, and the row's own fixed height is its ceiling. The layout's default vertical
+        # padding (the style's 9 px top + bottom) made the content's minimum 50 px inside a 48 px viewport (the 50 px
+        # row minus the frame's 2 x 1 px inset), so the overlay area saw 2 px of content below the fold and kept a
+        # VERTICAL bar available for a single-line row - the bar the owner reported (2026-12-04: "why does an inline
+        # row have a scrollbar for the whole control"). The field's line height plus the row's fixed height already
+        # place the text: there is no vertical padding to give, and with none the content always fits, so the axis
+        # never overflows and the bar never becomes available. Horizontal padding stays the row's design 9 px
+        # (`download_page.py` states the same number), so the field keeps its distance from the frame.
+        scale_layout(self.horizontalLayout_54, margins=(9, 0, 9, 0))
         self.EncoderCommand = CustomLineEdit(self.scrollAreaWidgetContents_6)
         self.EncoderCommand.setObjectName(u"EncoderCommand")
         # A command is a line that can be longer than its column, and this row holds nothing else: the field takes the
