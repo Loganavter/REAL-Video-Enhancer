@@ -2407,12 +2407,19 @@ class RenderQueueTable(QWidget):
         return max(1, int(self._header.height() or self._header.heightHint()))
 
     def _sync_height(self) -> None:
-        """Keep the parts and the host's fixed box in step: hidden rows, the band, and the four-row card."""
+        """Keep the parts and the host's box in step: hidden rows, the band, and a card grown by its items.
+
+        The box is `min(items, visible_rows)` rows - grown by what the queue actually holds, capped by the
+        host's limit, never padded out to the cap (owner, 2026-12-04: one file sat on a four-row empty
+        plate). The body and the card's own fixed height read the SAME number, so an overflow scrolls
+        inside a box the rows fill instead of leaving a hole below the last row.
+        """
         has_rows = bool(self._items)
+        rows = min(len(self._items), self._visible_rows) if self._visible_rows is not None and has_rows else 0
         self._body.setVisible(has_rows)
         if self._visible_rows is not None:
             if has_rows:
-                self._body.setFixedHeight(self._visible_rows * self.row_height())
+                self._body.setFixedHeight(rows * self.row_height())
             else:
                 self._body.setMinimumHeight(0)
         if self._header is not None:
@@ -2421,7 +2428,7 @@ class RenderQueueTable(QWidget):
         if self._visible_rows is not None:
             total = self.header_height()
             if has_rows:
-                total += self._visible_rows * self.row_height()
+                total += rows * self.row_height()
             self.setFixedHeight(total)
 
     # -- the model's own list surface (`RenderQueue.qlistwidget`) --------------------------------------

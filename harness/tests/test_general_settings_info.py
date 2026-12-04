@@ -528,7 +528,8 @@ def test_the_queue_card_states_its_own_radius_and_top_inset(language, qapp, unit
     table's body painted an OPAQUE SQUARE `dialog.background` block 12 px inside it, and that block - not the card - is
     what reads as the mini widget (zoom of the grab: the card's arc, then a right angle 12 px in). The card's table now
     paints no plate of its own (`surface_token=None`), so the pixmap below has the card's fill where the square block
-    used to be. The radius, the margins and the four-row box are pinned together because they are one geometry.
+    used to be. The radius, the margins and the row box are pinned together because they are one geometry: since
+    2026-12-04 the box is grown by the items (this fixture has one) and capped by `INFO_QUEUE_ROWS`.
     """
     from PySide6.QtCore import QPoint
 
@@ -549,10 +550,12 @@ def test_the_queue_card_states_its_own_radius_and_top_inset(language, qapp, unit
     assert band.mapTo(card, QPoint(0, 0)).y() == margins.top()
     assert view.mapTo(card, QPoint(0, 0)).y() == margins.top()
 
-    # the row box did not move: four rows, and the card is that box plus the band plus its insets
+    # the row box holds the one item this fixture queued, capped by INFO_QUEUE_ROWS; the card is that box + band
     assert page.queue_preview_rows() == INFO_QUEUE_ROWS == 4
-    assert view.body().height() == INFO_QUEUE_ROWS * view.row_height()
-    assert view.height() == band.height() + INFO_QUEUE_ROWS * view.row_height()
+    rows = min(view.count(), INFO_QUEUE_ROWS)
+    assert rows == 1
+    assert view.body().height() == rows * view.row_height()
+    assert view.height() == band.height() + rows * view.row_height()
     if not page.infoQueueEmpty.isVisible():
         assert card.height() == view.height() + margins.top() + margins.bottom()
 
