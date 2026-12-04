@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 
+from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QColor
 
 # provenance -> (token, hex). The provenance is either a literal QSS selector RVE used to carry, or a QPalette role from
@@ -78,7 +79,13 @@ LOOK: dict[str, tuple[str, str]] = {
     # The toolkit's indicator paints its outline from `dialog.border` and its checked fill from `accent`, so RVE's
     # monochrome look lands on those two tokens - and `accent` is also what a toolkit progress/toast fill uses, which
     # is consistent with RVE's white `QProgressBar::chunk`.
-    "QCheckBox::indicator{border}": ("dialog.border", "#ffffff"),
+    # The toolkit's CheckBox strokes its box from `checkbox.border` - the old row named `dialog.border`, a token the
+    # painter never reads, so the dark box kept FLUENT's #8a8a8a outline (2.79:1 on the page, measured 2026-12-04) while
+    # the table claimed it was white. The intent was the check-square look, so the row now names the token that paints.
+    "QCheckBox::indicator{border}": ("checkbox.border", "#ffffff"),
+    # `dialog.border` is also the general page's hairline (`SurfacePanel(background_token="dialog.border")`); it keeps
+    # its own row so moving the checkbox to its real token does not drop the separator to FLUENT's grey.
+    "row separator / hairline{background-color}": ("dialog.border", "#ffffff"),
     # RVE's checked box is the `check-square.svg` icon: a white outline and a white tick on the page background, i.e.
     # NO fill. The toolkit now takes those two colours from tokens (`checkbox.check`, `checkbox.background.checked`);
     # a fully transparent fill is how an outline-only box is asked for.
@@ -161,46 +168,72 @@ def _build_tokens() -> dict[str, str]:
 #:
 #: Why paper and not pure white (owner, 2026-12-04: "палитра белой темы, но с какой-то фишкой"): a #ffffff page next to
 #: a video preview reads as a blank document, and every grey plate on it looks like a disabled control. A warm ground
-#: (`#fbfaf6`) with an ink text (`#1b1d21`) and one hairline (`#ded8cc`) keeps the same hierarchy the dark theme has while
-#: making the deck's five stage accents read as PRINT on the cards. The accents themselves are unchanged: the tiles keep
+#: (`#ece7db`) with an ink text (`#1b1d21`) and one hairline (`#cfc7b7`) keeps the same hierarchy the dark theme has
+#: while making the deck's five stage accents read as PRINT on the white cards. The accents themselves are unchanged: the tiles keep
 #: amber/sky/purple/emerald/rose, which is the one thread that runs through both themes.
 LOOK_LIGHT: dict[str, tuple[str, str]] = {
     # --- QPalette roles ------------------------------------------------------------------------------------
-    "Palette().Window": ("Window", "#fbfaf6"),
+    "Palette().Window": ("Window", "#ece7db"),
     "Palette().WindowText": ("WindowText", "#1b1d21"),
     "Palette().Base": ("Base", "#ffffff"),
-    "Palette().AlternateBase": ("AlternateBase", "#f3f0e9"),
-    "Palette().ToolTipBase": ("ToolTipBase", "#1b1d21"),
-    "Palette().ToolTipText": ("ToolTipText", "#f7f5f0"),
+    "Palette().AlternateBase": ("AlternateBase", "#ece7db"),
+    # The stock tooltip is not what the app shows (the toolkit's in-window bubble is), but the palette row must not
+    # contradict it: the bubble's plate is `surface.background` (white) and its ink is `tooltip.text`, so a stock
+    # tooltip gets white-on-dark-ink too instead of the inverted pair the table used to carry.
+    "Palette().ToolTipBase": ("ToolTipBase", "#ffffff"),
+    "Palette().ToolTipText": ("ToolTipText", "#1b1d21"),
     "Palette().Text": ("Text", "#1b1d21"),
     "Palette().Button": ("Button", "#ffffff"),
     "Palette().ButtonText": ("ButtonText", "#1b1d21"),
     "Palette().BrightText": ("BrightText", "#b3261e"),
-    "Palette().Link": ("link", "#1f6fd0"),
-    "Palette().Highlight": ("Highlight", "#2a82da"),
+    "Palette().Link": ("link", "#134b8f"),
+    # The selected tab's WORD is the accent on a beige chip (`TopTabBar._sync_tab_chrome`). On paper `#2a82da` read
+    # 4.2:1 there - below AA for a 12 pt label - so the light accent is the same blue deepened until it passes.
+    "Palette().Highlight": ("Highlight", "#134b8f"),
     "Palette().HighlightedText": ("HighlightedText", "#ffffff"),
     # --- surfaces ------------------------------------------------------------------------------------------
-    "MainWindow / #centralwidget{background-color}": ("dialog.background", "#f1eee7"),
-    "QStackedWidget page surfaces{background-color}": ("surface.page", "#fbfaf6"),
+    # The window gutter and the page are ONE paper (`dialog.background` is also the stage cards' and the run card's
+    # plate), and white is what sits ON paper: cards, buttons, fields. The old pair (#f1eee7 gutter, #fbfaf6 page) put
+    # every plate within 1.06:1 of its ground, which is the owner's "контрол plate on a plate of the same colour".
+    "MainWindow / #centralwidget{background-color}": ("dialog.background", "#ffffff"),
+    "QStackedWidget page surfaces{background-color}": ("surface.page", "#ece7db"),
     "QPushButton{background-color}": ("dialog.button.background", "#ffffff"),
     "QPushButton{background-color} (surface variant)": ("button.dialog.default.background", "#ffffff"),
-    "QPushButton:hover{background-color} (surface variant)": ("button.dialog.default.background.hover", "#f2efe8"),
-    "QPushButton:pressed{background-color} (surface variant)": ("button.dialog.default.background.pressed", "#e5dfd2"),
-    "QPushButton:disabled{background-color} (surface variant)": ("button.dialog.default.background.disabled", "#efede7"),
-    "QPushButton:hover{background-color}": ("dialog.button.hover", "#f2efe8"),
-    "QPushButton:checked / :disabled{background-color}": ("button.toggle.background.checked", "#e8e3d8"),
+    "QPushButton:hover{background-color} (surface variant)": ("button.dialog.default.background.hover", "#f7f4ed"),
+    "QPushButton:pressed{background-color} (surface variant)": ("button.dialog.default.background.pressed", "#ddd5c4"),
+    "QPushButton:disabled{background-color} (surface variant)": ("button.dialog.default.background.disabled", "#efece5"),
+    # The toolkit's `surface` variant paints its stroke from `button.dialog.default.border`; the light table mapped
+    # only the FILL, so every button kept FLUENT's 12 %-black hairline (#fdfdfb on white, 1.02:1) - no edge at all.
+    "QPushButton{border} (surface variant)": ("button.dialog.default.border", "#cfc7b7"),
+    "QPushButton:hover{background-color}": ("dialog.button.hover", "#f7f4ed"),
+    "QPushButton:checked / :disabled{background-color}": ("button.toggle.background.checked", "#e8e2d6"),
     "QPlainTextEdit / QTextEdit{background-color}": ("surface.list", "#ffffff"),
     "QComboBox{background-color} (toolkit field token)": ("surface.background", "#ffffff"),
     "QLineEdit / dialog inputs{background-color}": ("dialog.input.background", "#ffffff"),
+    "QLineEdit / dialog inputs{border}": ("input.border.thin", "#bdb5a6"),
+    # The general page's hairline rows are a `SurfacePanel` painted from `dialog.border` (not a QSS border), and the
+    # tab strip's separator reads `separator.color`: both were FLUENT's #e5e5e5 on paper (1.07:1), i.e. "rows without
+    # separators" in the owner's report.
+    "QFrame HLine / row separators{background-color}": ("dialog.border", "#cfc7b7"),
+    "QTabBar separator{color}": ("separator.color", "#cfc7b7"),
+    # --- text ----------------------------------------------------------------------------------------------
     "QLabel / QLineEdit / QPushButton{color}": ("dialog.text", "#1b1d21"),
-    "QCheckBox::indicator{border}": ("dialog.border", "#ded8cc"),
-    "QCheckBox::indicator::checked{background-color}": ("checkbox.background.checked", "#2a82daff"),
-    "QCheckBox::indicator::checked{image}": ("checkbox.check", "#ffffff"),
-    "QProgressBar::chunk{background-color}": ("accent", "#2a82da"),
+    # --- controls -----------------------------------------------------------------------------------------
+    # The toolkit checkbox paints its OUTLINE from `checkbox.border` and its tick from `checkbox.check`; the old rule
+    # named `dialog.border` (a token the painter never reads) and copied the dark tick, so the checked box was a white
+    # glyph on a 16 %-blue wash (`#2a82daff` is Qt's #aarrggbb - alpha 0x2a - not #rrggbbaa).
+    "QCheckBox::indicator{border}": ("checkbox.border", "#1b1d21"),
+    "QCheckBox::indicator::checked{background-color}": ("checkbox.background.checked", "#00ffffff"),
+    "QCheckBox::indicator::checked{image}": ("checkbox.check", "#1b1d21"),
+    "QProgressBar::chunk{background-color}": ("accent", "#134b8f"),
     "QProgressBar{background-color}": ("slider.track.background", "#e8e3d8"),
-    "#progressBar{background-color}": ("progress.track.background", "#f0ede6"),
-    "QPushButton::toolTip / menus{background-color}": ("tooltip.background", "#1b1d21"),
-    "QToolTip{color}": ("tooltip.text", "#f7f5f0"),
+    "#progressBar{background-color}": ("progress.track.background", "#e5dfd2"),
+    # The application tooltip bubble paints its PLATE from `surface.background`, not from `tooltip.background` - the
+    # supervisort's note that the light table's dark `tooltip.background` would be the bubble's plate is wrong, and
+    # keeping it dark beside `tooltip.text` #f7f5f0 is what painted white ink on the WHITE bubble.
+    "QPushButton::toolTip / menus{background-color}": ("tooltip.background", "#ffffff"),
+    "QToolTip{color}": ("tooltip.text", "#1b1d21"),
+    "QToolTip{border}": ("tooltip.border", "#cfc7b7"),
 }
 
 #: The colour a PICTURE sits on, in both themes: a video preview on a paper-white page reads as a silhouette, so the
@@ -307,6 +340,56 @@ def stored_theme() -> str:
 BARE_VARIANT = "bare"
 
 
+#: The toolkit's `surface`/`default` buttons stroke their border from `button.dialog.default.border` / the variant's
+#: own `.border` row - EXCEPT when the button is painted as a region composite, where `BackgroundLayer.draw` skips the
+#: stroke entirely (`if border_color is not None and not is_subregion`). Every RVE page button goes through that path,
+#: so the light theme's hairline was never painted: a white plate on white paper measured 1.02:1 (owner, 2026-12-04:
+#: "контрол plate on a plate of the same colour"). `Button.set_border_color` paints through the `BorderLayer`, which
+#: DOES run on a region composite (measured: the same token renders #cfc7b7 solid), so the app re-states the theme's
+#: hairline through that API. The dark theme is untouched: it has no `button.*.border` row of its own and the pass
+#: only runs for the light look.
+BORDERED_VARIANTS: dict[str, str] = {
+    "surface": "button.dialog.default.border",
+    "default": "button.toggle.border",
+}
+
+
+class _SurfaceBorderFilter(QObject):
+    """Apply the light look's control hairline through the toolkit's border API on polish and on theme change."""
+
+    def eventFilter(self, watched, event):  # noqa: N802 - Qt spelling
+        if event.type() == QEvent.Type.Polish:
+            self.apply(watched)
+        return False
+
+    def apply(self, widget) -> None:
+        from sli_ui_toolkit.theme import ThemeManager
+        from sli_ui_toolkit.ui.widgets.buttons import Button
+
+        if not isinstance(widget, Button):
+            return
+        manager = ThemeManager.get_instance()
+        colour = None
+        if manager.get_current_theme() == "light":
+            token = BORDERED_VARIANTS.get(str(widget.property("variant") or "default"))
+            # A button that paints its OWN fill (the accent play button) already contrasts with its neighbours.
+            if token and widget.getBackgroundColor() is None:
+                colour = token_color(token)
+        if widget.borderColor() == colour:
+            return
+        widget.set_border_color(colour)
+        widget.update()
+
+    def apply_all(self, *_args) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is None:
+            return
+        for widget in app.allWidgets():
+            self.apply(widget)
+
+
 def _bare_background(states, theme) -> QColor:
     """No plate, whatever the state - the content IS the control."""
     return QColor(0, 0, 0, 0)
@@ -335,6 +418,13 @@ def install(app, theme: str | None = None) -> list[str]:
     chosen = chosen if chosen in THEMES else DEFAULT_THEME
     theme_manager.register_palettes(palette("light"), palette("dark"))
     theme_manager.set_theme(chosen, app, await_ripples=False)
+    # The light look's control hairline: stated through the toolkit's border API because its background layer skips the
+    # theme border on a region composite (see `BORDERED_VARIANTS`). Installed once; re-run on every theme switch.
+    if getattr(app, "_rve_border_filter", None) is None:
+        app._rve_border_filter = _SurfaceBorderFilter(app)      # noqa: SLF001 - one app, one filter
+        app.installEventFilter(app._rve_border_filter)
+        theme_manager.theme_changed.connect(app._rve_border_filter.apply_all)
+    app._rve_border_filter.apply_all()
     # Tooltips are the toolkit's own bubble: a rounded plate with a soft shadow painted from tokens
     # (`tooltip.background` / `tooltip.text`). The stock QToolTip paints a square, unshadowed rectangle on some
     # platforms, and it is a separate top-level window that ignores the app palette on others - installing the

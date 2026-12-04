@@ -21,8 +21,8 @@ blocked (a state write must never look like a click), updates the time readout a
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QKeySequence, QPainter, QPen, QRegion, QShortcut
+from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QIconEngine, QKeySequence, QPainter, QPen, QPixmap, QRegion, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
@@ -90,6 +90,87 @@ def group_corner_radii(count: int, recipe: str = CORNER_NESTED) -> list[tuple[in
 
 #: The time readout keeps a stable width, so a changing number cannot reflow the row.
 TIME_MIN_WIDTH = 148
+
+
+class _TintedGlyphEngine(QIconEngine):
+    """An SVG-backed `QIcon` painted in ONE ink colour, rendered per request.
+
+    The app's SVG set is the dark theme's look: every file strokes `white`. On the light theme's control plates (a
+    white capsule over the picture matte) that glyph is literally invisible - the owner's "white icon glyphs on a white
+    plate", measured 1.02:1. The plate is a token (`button.dialog.default.background`), so the glyph has to follow the
+    theme too, and it must stay a VECTOR: a `QIcon` built from one rasterized pixmap answers every request with that
+    size, which blurs the glyph at 1.5/2.0 (the same trap `src/ui/shell/window.py::_themed_icon` documents for the
+    rail). This engine asks the SOURCE for the size the painter wants and recolours the result.
+    """
+
+    def __init__(self, source: QIcon, colour: QColor) -> None:
+        super().__init__()
+        self._source = source
+        self._colour = QColor(colour)
+
+    def clone(self) -> "_TintedGlyphEngine":  # noqa: D401 - Qt requires the English name
+        return _TintedGlyphEngine(self._source, self._colour)
+
+    def pixmap(self, size: QSize, mode, state) -> QPixmap:  # noqa: N802 - Qt API
+        pixmap = self._source.pixmap(size, mode, state)
+        if pixmap.isNull():
+            return pixmap
+        tinted = pixmap.copy()
+        painter = QPainter(tinted)
+        try:
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+            painter.fillRect(tinted.rect(), self._colour)
+        finally:
+            painter.end()
+        return tinted
+
+    def paint(self, painter: QPainter, rect, mode, state) -> None:  # noqa: N802 - Qt API
+        painter.drawPixmap(rect, self.pixmap(rect.size(), mode, state))
+
+
+def glyph_ink(spec_id: str, parent: QWidget | None = None) -> QColor:
+    """The ink a bar glyph is painted in, chosen against the plate it actually sits on.
+
+    Three plates live in these bars, and the glyph colour is one decision per plate:
+
+    * a **capsule** (`SurfacePanel`, the mode and zoom groups) paints
+      `button.dialog.default.background` - white in the light theme, #3c3c3c in the dark one;
+    * a **standalone transport button** (step back/forward) is a ghost over the PICTURE MATTE, so its glyph must read
+      on the matte, not on the theme's page;
+    * **play** is `set_background_color(accent)`, which the toolkit paints as an 18 % TINT over the matte (measured
+      #3d3f42 in dark, #1b2733 in light) - near the matte in both themes, not the accent itself.
+
+    The old copy used one colour for every bar glyph (`dialog.text`), which is white in dark and dark in light: the
+    light theme's step arrows became dark-on-matte (1.0:1) - the owner's "white glyphs on a white plate" read from the
+    other side of the same mistake.
+    """
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.ui.widgets.atomic.surface_panel import SurfacePanel
+
+    from src.ui.toolkit_theme import PICTURE_MATTE
+
+    manager = ThemeManager.get_instance()
+    matte = QColor(PICTURE_MATTE)
+    if spec_id == "play":
+        accent = QColor(manager.get_color("accent"))
+        # The toolkit's `_derive_tint` normal alpha; the plate the glyph sits on is this composite.
+        plate = QColor(
+            round(0.18 * accent.red() + 0.82 * matte.red()),
+            round(0.18 * accent.green() + 0.82 * matte.green()),
+            round(0.18 * accent.blue() + 0.82 * matte.blue()),
+        )
+    elif isinstance(parent, SurfacePanel):
+        plate = QColor(manager.get_color("button.dialog.default.background"))
+    else:
+        plate = matte
+    return QColor("#1b1d21") if plate.lightness() > 140 else QColor("#ffffff")
+
+
+def themed_glyph(source: QIcon, ink: QColor) -> QIcon:
+    """The action glyph as a vector icon painted in `ink` (see `_TintedGlyphEngine`)."""
+    if source.isNull():
+        return source
+    return QIcon(_TintedGlyphEngine(source, ink))
 
 
 class CheckedOutlineLayer(Layer):
@@ -169,6 +250,12 @@ class PreviewControls(QWidget):
         self._build_bottom()
         self._build_shortcuts()
 
+        # The glyph ink is a token, so a theme switch has to reach icons that were built once (the same pass the rail
+        # does for its own SVG set).
+        from sli_ui_toolkit.theme import ThemeManager
+
+        ThemeManager.get_instance().theme_changed.connect(self._retint_glyphs)
+
         self._pane.installEventFilter(self)
         self.setGeometry(self._pane.rect())
         self.top_bar.show()
@@ -178,6 +265,18 @@ class PreviewControls(QWidget):
         self._place()
 
     # -- construction -----------------------------------------------------------------------------
+
+    def _retint_glyphs(self, *_args) -> None:
+        """Re-paint every bar glyph in the current theme's ink (the icons are vectors, the colour is a token)."""
+        for spec in ACTIONS:
+            button = self._buttons.get(spec.id)
+            if button is None:
+                continue
+            source = button.property("glyph_source")
+            if source is None or source.isNull():
+                continue
+            button.setIcon(themed_glyph(source, glyph_ink(spec.id, parent)))
+            button.update()
 
     def _make_bar(self) -> QWidget:
         bar = QWidget(self)
@@ -203,6 +302,12 @@ class PreviewControls(QWidget):
         """
         extra_layers = [CheckedOutlineLayer()] if outline_when_checked else None
         button = build_button(spec, parent=parent, corner_radii=corner_radii, extra_layers=extra_layers)
+        # The bundled glyphs are white (the dark theme's look); the plate they sit on is a token, so the ink is one
+        # too. The source is kept on the widget so a theme switch can re-tint without rebuilding the bar.
+        source = spec.icon
+        if source is not None and not source.isNull():
+            button.setProperty("glyph_source", source)
+            button.setIcon(themed_glyph(source, glyph_ink(spec.id, parent)))
         if outline_when_checked:
             # The ring follows the STATE, through one property the painter reads: `set_state` is its only writer.
             button.setProperty("outlineAllowed", False)
@@ -508,7 +613,7 @@ class PreviewControls(QWidget):
             if spec.icon_when is not None:
                 glyph = spec.icon_when(state)
                 if glyph is not None:
-                    button.setIcon(glyph)
+                    button.setIcon(themed_glyph(glyph, glyph_ink(spec.id, button.parentWidget())))
 
         self.time_text.setText(
             f"{format_content_time(state.playhead)} / {format_content_time(state.duration)}")
