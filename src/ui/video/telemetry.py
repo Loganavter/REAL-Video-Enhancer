@@ -279,6 +279,11 @@ _upload: list[float] = []
 _intervals: list[float] = []
 _pass: list[float] = []
 _last_paint: float | None = None
+#: The pan's motion -> paint turnaround, in ms: the SLI the owner's "залипает" is about (review, 2026-12-04).
+_pan_latency: list[float] = []
+#: GUI loop lag, in ms: how late a 10 ms timer actually fired. It separates "the GPU holds the frame" from "the GUI
+#: thread was busy for 100 ms" - a paint interval alone cannot, because both look the same in `int_ms`.
+_loop_lag: list[float] = []
 _last_stats = 0.0
 _started = False
 #: What the pane is painting: `("frame", n)` from a decoder's own number, `("seq", n)` from the display channel's
@@ -381,6 +386,18 @@ def note_pair(*, delta_frames: float | None = None, lone_half: str | None = None
             _pair_ahead += 1
         else:
             _pair_behind += 1
+
+
+def note_pan_latency(ms: float) -> None:
+    """One pan's motion -> paint turnaround, in milliseconds."""
+    if ms >= 0.0:
+        _pan_latency.append(float(ms))
+
+
+def note_loop_lag(ms: float) -> None:
+    """One GUI-loop timer's lateness: a 10 ms timer that fired 40 ms late means the loop was busy."""
+    if ms >= 0.0:
+        _loop_lag.append(float(ms))
 
 
 def note_paint(*, interval_ms: float | None = None, pass_ms: float | None = None) -> None:
@@ -496,6 +513,9 @@ def _reset(*, session: bool = False) -> None:
     global _pair_total, _pair_off, _pair_strict, _pair_ahead, _pair_behind, _pair_lone, _pair_commits
     global _snapshot_started, _last_snapshot_at
     _frames = _paints = _uploads = _bytes = 0
+    # A window's pan latency and loop lag are per-window distributions, like every other summary here.
+    _pan_latency.clear()
+    _loop_lag.clear()
     _pair_total = _pair_off = 0
     _pair_strict = _pair_ahead = _pair_behind = _pair_lone = _pair_commits = 0
     if session:
@@ -579,7 +599,7 @@ def maybe_stats(now: float | None = None, *, force: bool = False) -> bool:
         f"int_ms={_summary(_intervals)} shown={_shown_text()} "
         f"pair_off={_pair_off}/{_pair_total} pair_commits={_pair_commits} pair_lone={_pair_lone} pair_sub={_pair_strict} "
         f"pair_ahead={_pair_ahead} pair_behind={_pair_behind} "
-        f"seek_ms={_summary(_seek_ms)} "
+        f"seek_ms={_summary(_seek_ms)} pan_ms={_summary(_pan_latency)} loop_ms={_summary(_loop_lag)} "
         f"mb={_bytes / 1e6:.1f} window_s={minutes:.1f}"
     )
     _last_snapshot = snapshot()

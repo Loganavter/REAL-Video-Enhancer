@@ -1452,6 +1452,10 @@ class VideoPreviewSurface(QRhiWidget):
         that never happened (owner, 2026-12-04: "панорамирование сильно подлагивает хотя операция должна быть крайне
         лёгкой"; his own stats show the pass is 0.03-0.05 ms, so the cost was the repaints, not the drawing).
         """
+        # THE SLI the owner's complaint is about: how long between the mouse moving and the picture showing it. The
+        # stamp is taken per motion and consumed by the next pass (`_on_rhi_draw`), so a wide frame rate with a low,
+        # even latency reads differently from the same rate with a 100 ms tail (review, 2026-12-04).
+        self._pan_moved_at = time.perf_counter()
         before = (self._pan[0], self._pan[1])
         self._pan[0] += float(dx)
         self._pan[1] += float(dy)
@@ -1762,6 +1766,11 @@ class VideoPreviewSurface(QRhiWidget):
         # `accepted`, the pane repainted, and no `draw` line followed because the PICTURES were the same).
         geometry = self._geometry_signature()
         geometry_changed = geometry != getattr(self, "_logged_geometry", None)
+        # The pan's turnaround, charged to the pass that showed it: `0.0` until a pan runs.
+        moved_at = getattr(self, "_pan_moved_at", None)
+        if moved_at is not None:
+            telemetry.note_pan_latency((time.perf_counter() - moved_at) * 1000.0)
+            self._pan_moved_at = None
         if drawn.mode == "single":
             picture = self._original if drawn.half == "original" else self._frame
             present = self._has_picture() if drawn.half == "result" else picture is not None
