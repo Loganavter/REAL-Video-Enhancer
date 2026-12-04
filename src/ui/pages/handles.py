@@ -34,7 +34,6 @@ if TYPE_CHECKING:  # pragma: no cover - annotations only; this module must impor
         DoubleSpinBox,
         MinimalistScrollBar,
         RichTextView,
-        Stepper,
         SurfaceScrollArea,
         Text,
         TextListWidget,
@@ -203,8 +202,10 @@ class RenderSettingsHandles:
     auto_hdr_mode: "CheckBox"
     dynamic_tensorrt_engine: "CheckBox"
     uhd_mode: "CheckBox"
-    ncnn_gpu_id: "Stepper"
-    pytorch_gpu_id: "Stepper"
+    #: The vertical-gutter field the deck rows build (`DoubleSpinBox(show_step_buttons=True)`), not the wide
+    #: two-button `Stepper` the page used to build (owner, 2026-12-04: one stepper shape app-wide).
+    ncnn_gpu_id: "DoubleSpinBox"
+    pytorch_gpu_id: "DoubleSpinBox"
 
 
 @dataclass(frozen=True)
