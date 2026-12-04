@@ -198,6 +198,50 @@ def test_deck_edge_hands_out_to_the_add_row(qapp, nav_cleanup):
     assert deck.isAncestorOf(_focus()), "Up from the following row did not re-enter the deck"
 
 
+def test_the_startup_page_answers_arrows_without_a_switch(qapp, nav_cleanup):
+    """A fresh launch registers the page it SHOWS, not only the rail.
+
+    The owner's log (2026-12-04) shows `[nav-debug] Down stays on Button#kofiBtn NO-MOVE` twenty times: before any page
+    switch only `app-rail` was in the graph, so every arrow on the page did nothing. The graph now registers the startup
+    page at install.
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QMainWindow, QWidget
+
+    from src.core.app_navigation import install as install_navigation
+    from src.ui.shell.window import MainWindowShell
+
+    _toolkit(qapp)
+    window = QMainWindow()
+    MainWindowShell().build(window)
+    window.resize(1280, 900)
+    window.show()
+    window.activateWindow()
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.setActiveWindow(window)
+    _settle(qapp, 10)
+    install_navigation(window)            # NO switch_page: this is the startup state
+    _settle(qapp, 6)
+    try:
+        section_tags = [getattr(spec, "_tag", "") for _owner, spec in
+                        __import__("sli_ui_toolkit.managers", fromlist=["NavigationManager"])
+                        .NavigationManager.get_instance()._sections]
+        assert any(tag.startswith("page-") for tag in section_tags), (
+            f"the startup page has no section, arrows are dead: {section_tags}")
+
+        button = window.findChild(QWidget, "inputFileSelectButton")
+        assert button is not None
+        button.setFocus(Qt.FocusReason.OtherFocusReason)
+        _settle(qapp, 4)
+        QTest.keyClick(window.windowHandle() or window, Qt.Key.Key_Down)
+        _settle(qapp, 6)
+        assert window.focusWidget() is not button, "Down on the startup page did not move"
+    finally:
+        window.close()
+
+
 def test_entering_the_open_card_lands_on_its_first_control(qapp, nav_cleanup):
     """Review 10.2: the entry is the card's first CONTENT control, not its close button.
 

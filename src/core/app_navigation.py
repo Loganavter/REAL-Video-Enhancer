@@ -103,6 +103,13 @@ class AppNavigation:
         if self._rail is not None and self._buttons:
             self._manager.register(self._rail, self._rail_section)
         self._current_page = self._current_widget()
+        # THE STARTUP PAGE IS REGISTERED TOO. Until now the first page got a section only when the user SWITCHED
+        # pages, so on a fresh launch every arrow on the page did nothing while the rail worked - the owner's log shows
+        # it as `[nav-debug] Down stays on Button#kofiBtn NO-MOVE` twenty times (measured 2026-12-04, and the same
+        # startup state reproduced offscreen: only `app-rail` registered).
+        if self._current_page is not None:
+            self.register_page(self._current_page, self._rows_for(self._current_page),
+                               tag=f"page-{self._current_page.objectName() or 'startup'}")
 
     # ------------------------------------------------------------------
     # Wiring lookup
