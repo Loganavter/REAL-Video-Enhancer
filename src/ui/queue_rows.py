@@ -1350,6 +1350,20 @@ class QueueRowButton(Button):
         except Exception:  # pragma: no cover - a row before its first layout
             return 0
 
+    def scrub_report(self) -> dict:
+        """This row's own coordinates for a probe: where its "..." region actually is, and its size.
+
+        `state:queueRow0` used to answer only size/global; a live check of the "..." needs the POINT the row itself
+        would have hit-tested, because the trailing regions are computed from the row's width and a click a few pixels
+        off lands on the title instead (measured 2026-12-04).
+        """
+        try:
+            centre = self.region_rect(QUEUE_REGION_MENU).center()
+            return {"index": int(self._index), "size": [self.width(), self.height()],
+                    "menu": [round(float(centre.x())), round(float(centre.y()))]}
+        except Exception:  # pragma: no cover - a row double without the region map
+            return {"index": int(getattr(self, "_index", -1))}
+
     def row_text(self) -> QueueRowText:
         """The text this row currently paints ("Untitled" and the state line included, unelided)."""
         return self._text
