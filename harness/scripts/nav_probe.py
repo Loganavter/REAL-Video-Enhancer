@@ -74,6 +74,19 @@ def environment(app=None) -> dict:
     except Exception:
         info["style"] = "?"
     try:
+        import subprocess
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[2]
+        info["commit"] = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "--short", "HEAD"], text=True, timeout=10).strip()
+        dirty = subprocess.check_output(
+            ["git", "-C", str(root), "status", "--porcelain"], text=True, timeout=10).strip()
+        info["dirty_paths"] = len([line for line in dirty.splitlines() if line and not line.startswith("??")])
+    except Exception:
+        info["commit"] = None
+        info["dirty_paths"] = None
+    try:
         screen = QGuiApplication.primaryScreen()
         info["dpi"] = round(float(screen.logicalDotsPerInch()), 2) if screen is not None else None
         info["dpr"] = round(float(screen.devicePixelRatio()), 3) if screen is not None else None
