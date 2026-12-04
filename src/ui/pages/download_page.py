@@ -20,7 +20,7 @@ import resources_rc
 from sli_ui_toolkit.widgets import Button, ComboBox, OverlayScrollArea, SurfacePanel, Text
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from src.ui.widgets.combo_width import cap_combo_to_row
-from src.ui.typography import apply, BODY_PT, DISPLAY_PT
+from src.ui.typography import apply, DISPLAY_PT
 from src.ui.scale_follower import ScaleFollower
 from src.ui.pages.handles import DownloadPageHandles
 from src.ui import i18n
@@ -83,39 +83,6 @@ class DownloadPagePage:
         self.downloadPage.setObjectName(u"downloadPage")
         self.gridLayout_5 = QGridLayout(self.downloadPage)
         self.gridLayout_5.setObjectName(u"gridLayout_5")
-        self.widget_10 = QWidget(self.downloadPage)
-        self.widget_10.setObjectName(u"widget_10")
-        self.widget_10.setMinimumSize(QSize(0, 0))
-        self.gridLayout_8 = QGridLayout(self.widget_10)
-        self.gridLayout_8.setObjectName(u"gridLayout_8")
-        self.encoderLabel_4 = Text(parent=self.widget_10)
-        self.encoderLabel_4.setObjectName(u"encoderLabel_4")
-        apply(self.encoderLabel_4, BODY_PT)
-        self.gridLayout_8.addWidget(self.encoderLabel_4, 0, 0, 1, 1)
-        self.horizontalSpacer_12 = QSpacerItem(20, 20, QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Minimum)
-        self.gridLayout_8.addItem(self.horizontalSpacer_12, 0, 1, 1, 1)
-        self.gridLayout_10 = QGridLayout()
-        self.gridLayout_10.setObjectName(u"gridLayout_10")
-        self.selectNCNNCustomModel = Button(parent=self.widget_10, text="", variant="surface",
-            content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            content_padding=ICON_BUTTON_CONTENT_PADDING, corner_radius=10, size=(0, 0))
-        self.selectNCNNCustomModel.setObjectName(u"selectNCNNCustomModel")
-        self.selectNCNNCustomModel.setEnabled(True)
-        # QPushButton's own policy (as wide as it needs, exactly as tall as its hint): the toolkit button is happy to
-        # fill the cell, which turns a row button into a slab when the page is taller than its contents. `size=(0, 0)`
-        # above drops the standalone 36x36 control size; this states the row's share - for this pair, which the
-        # Designer's statements never sized, exactly as the icon buttons below get `sizePolicy5`.
-        self.selectNCNNCustomModel.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.gridLayout_10.addWidget(self.selectNCNNCustomModel, 1, 0, 1, 1)
-        self.selectPytorchCustomModel = Button(parent=self.widget_10, text="", variant="surface",
-            content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            content_padding=ICON_BUTTON_CONTENT_PADDING, corner_radius=10, size=(0, 0))
-        self.selectPytorchCustomModel.setObjectName(u"selectPytorchCustomModel")
-        self.selectPytorchCustomModel.setEnabled(True)
-        self.selectPytorchCustomModel.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.gridLayout_10.addWidget(self.selectPytorchCustomModel, 0, 0, 1, 1)
-        self.gridLayout_8.addLayout(self.gridLayout_10, 0, 2, 1, 1)
-        self.gridLayout_5.addWidget(self.widget_10, 4, 0, 1, 1)
         self.ApplicationUpdateContainer = QWidget(self.downloadPage)
         self.ApplicationUpdateContainer.setObjectName(u"ApplicationUpdateContainer")
         self.verticalLayout_30 = QVBoxLayout(self.ApplicationUpdateContainer)
@@ -389,8 +356,6 @@ class DownloadPagePage:
             downloadDirectMLBtn=self.downloadDirectMLBtn,
             uninstallDirectMLBtn=self.uninstallDirectMLBtn,
             uninstallAppBtn=self.uninstallAppBtn,
-            selectPytorchCustomModel=self.selectPytorchCustomModel,
-            selectNCNNCustomModel=self.selectNCNNCustomModel,
         )
         # The ten icon buttons are one box: the follower re-states it at the factor in force now (it already ran once
         # in its constructor) and again on every later change, so the box grows with the icon the toolkit paints.
@@ -436,9 +401,8 @@ class DownloadPagePage:
         return bands_with_focus(self.downloadPage)
 
     def retranslate(self, language: str | None = None) -> None:
-        self.encoderLabel_4.setText(QCoreApplication.translate("MainWindow", u"Import Custom Upscale Model", None))
-        self.selectNCNNCustomModel.setText(QCoreApplication.translate("MainWindow", u"Select Model (NCNN/.bin+.param)", None))
-        self.selectPytorchCustomModel.setText(QCoreApplication.translate("MainWindow", u"Select Model (PyTorch/TensorRT/.pth)", None))
+        # The custom-model import row is the upscale card's now (`src/ui/pages/general_settings.py`), so its three
+        # strings moved with it and are no longer this page's to state.
         self.uninstallAppBtn.setText("")
         self.label_67.setText(QCoreApplication.translate("MainWindow", u"Uninstall App", None))
         self.label_4.setText(QCoreApplication.translate("MainWindow", u"Backends", None))

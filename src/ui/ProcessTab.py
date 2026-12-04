@@ -2489,6 +2489,15 @@ class ProcessTab:
         self.page_handles.general.backendComboBox.currentIndexChanged.connect(
             lambda: self.populateModels(self.page_handles.general.backendComboBox.currentText())
         )
+        # The import row lives in the upscale card (`src/ui/pages/general_settings.py`), so its two buttons are this
+        # page's to connect: the same dialog the Download page used, then the catalogue is re-read instead of asking
+        # for a restart.
+        self.page_handles.general.selectPytorchCustomModel.clicked.connect(
+            lambda: self._importCustomModel("pytorch")
+        )
+        self.page_handles.general.selectNCNNCustomModel.clicked.connect(
+            lambda: self._importCustomModel("ncnn")
+        )
         # No width is driven from the encoder command's text: the field belongs to its row and scrolls its own text
         # (`src/ui/pages/tab_6.py`). Sizing it to `fontMetrics().horizontalAdvance(text)` gave it a ~900 px width in a
         # ~480 px column, so it was painted outside the page and over the preview pane (owner, 2026-11-24; the gate is

@@ -105,12 +105,8 @@ class DownloadTab:
         self.page_handles.download.uninstallDirectMLBtn.clicked.connect(
             lambda: self.download("directml", False)
         )
-        self.page_handles.download.selectPytorchCustomModel.clicked.connect(
-            lambda: self.parent.importCustomModel("pytorch")
-        )
-        self.page_handles.download.selectNCNNCustomModel.clicked.connect(
-            lambda: self.parent.importCustomModel("ncnn")
-        )
+        # The custom-model import row is not this page's any more: it lives in the upscale card and is connected by the
+        # General page's glue (`src/ui/ProcessTab.py::_importCustomModel`), which also refreshes the model lists.
         self.page_handles.download.pytorch_version.addItems(
             [version.torch_version for version in self.torch_versions]
         )

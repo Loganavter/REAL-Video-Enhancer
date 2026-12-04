@@ -39,7 +39,9 @@ GENERATED_NAME = re.compile(r"^[A-Za-z][A-Za-z_0-9]*_[0-9]+$")
 #: Generated names per page, today. A count may only go down; a page at 0 drops its entry.
 KNOWN_GENERATED_NAMES: dict[str, int] = {
     "advanced_settings.py": 24,
-    "download_page.py": 31,
+    # 31 -> 27 (2026-12-04): the custom-model import row moves to the upscale card (`widget_10`, `gridLayout_8`,
+    # `gridLayout_10`, `encoderLabel_4`); the label is rebuilt there under a name that says what it is.
+    "download_page.py": 27,
     "general_settings.py": 55,
     "home_page.py": 10,
     "more_page.py": 1,
@@ -80,7 +82,8 @@ KNOWN_BARE_WRAPPERS: dict[str, int] = {
 #: to size by hand and it fights the layout on resize.
 KNOWN_SPACERS: dict[str, int] = {
     "advanced_settings.py": 7,
-    "download_page.py": 2,
+    # 2 -> 1 (2026-12-04): `horizontalSpacer_12` belonged to the import row that moved to the upscale card.
+    "download_page.py": 1,
     "general_settings.py": 8,
     "home_page.py": 1,
     "settings_page.py": 1,
