@@ -1192,7 +1192,26 @@ class GeneralSettingsPage:
         self.celReuse.setObjectName(u"celReuse")
         self.celReuse.setChecked(False)
         self.verticalLayout_qualityPreset.addWidget(self.celReuse)
-        self.verticalLayout_32.addWidget(self.qualityPresetContainer)
+        # The quality preset and the two reuse switches belong to the UPSCALE stage (owner, 2026-12-04: "strange that
+        # you threw the reuse settings out of the upscale card"). They used to sit BELOW the deck, which after the deck
+        # wave read as removed - and the app hides the block while upscale is off, so it simply was not there. It is a
+        # third card in the upscale panel now; the page keeps the attribute and the hide rule (`REAL-Video-Enhancer.py`
+        # sets it from `isUpscale`), so the block appears exactly when the stage that uses it is switched on.
+        upscale_tile = self.pipelineDeck.tile("upscale")
+        upscale_panel = upscale_tile.panel() if upscale_tile is not None else None
+        reuse_card = None
+        if upscale_panel is not None and upscale_panel.layout() is not None:
+            reuse_card = SurfacePanel(upscale_panel, background_token="dialog.background",
+                                      radius=scaled_px(16), border_token=None)
+            reuse_card.setObjectName("upscaleReuseCard")
+            reuse_layout = QVBoxLayout(reuse_card)
+            reuse_layout.setContentsMargins(scaled_px(16), scaled_px(16), scaled_px(16), scaled_px(16))
+            reuse_layout.addWidget(self.qualityPresetContainer)
+            upscale_panel.layout().addWidget(reuse_card)
+        else:
+            # A page without the deck (a harness double) keeps the block on the page rather than losing it.
+            self.verticalLayout_32.addWidget(self.qualityPresetContainer)
+        self._upscale_reuse_card = reuse_card
         self.widget_25 = QWidget(self.scrollAreaWidgetContents_4)
         self.widget_25.setObjectName(u"widget_25")
         self.horizontalLayout_40 = QHBoxLayout(self.widget_25)

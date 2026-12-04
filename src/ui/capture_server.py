@@ -1815,6 +1815,15 @@ def install(window) -> None:
             "class": type(target).__name__,
             "enabled": bool(target.isEnabled()),
             "visible": bool(target.isVisible()),
+            # `hidden` is the widget's OWN show/hide state: `visible` is False when an ancestor is hidden too, so
+            # "never shown" and "an ancestor is hidden" were indistinguishable (measured 2026-12-04: the quality
+            # preset block read visible=False while its parent was visible).
+            "hidden": bool(target.isHidden()),
+            # The parent layout's index: -1 means the widget is NOT managed by it (a reparent removes the item, and a
+            # widget left out of the layout keeps its creation size - measured 2026-12-04 on the quality preset block).
+            "layout_index": (target.parentWidget().layout().indexOf(target)
+                             if target.parentWidget() is not None
+                             and target.parentWidget().layout() is not None else None),
             "size": [target.width(), target.height()],
             # Where the widget actually is on the screen: a screenshot diff of "does this pane move" needs the
             # rectangle, and the window can be placed anywhere on the X root by the environment.

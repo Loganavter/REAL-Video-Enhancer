@@ -327,15 +327,20 @@ def test_no_panel_repeats_the_stage_name(qapp):
         )
 
 
-def test_each_panel_is_exactly_two_cards(qapp):
-    """One enable card (new "On" label + the checkbox) and one parameter card - no bordered wrapper rows."""
+def test_each_panel_holds_its_cards(qapp):
+    """One enable card (new "On" label + the checkbox) and one parameter card - plus, for upscale, the REUSE card.
+
+    The quality preset and the two reuse switches belong to the stage that uses them (owner, 2026-12-04: they were
+    thrown out of the upscale card); every other stage keeps exactly two cards.
+    """
     page = _build(qapp)
     _show(page, qapp)
     pad = scaled_px(16)
     for tile_id, _row, params, _label, check, _combo in page._deck_stages:
         panel = page.pipelineDeck.tile(tile_id).panel()
         cards = [w for w in panel.findChildren(SurfacePanel) if w.parent() is panel]
-        assert len(cards) == 2, f"{tile_id}'s panel holds {len(cards)} cards, expected 2"
+        expected = 3 if tile_id == "upscale" else 2
+        assert len(cards) == expected, f"{tile_id}'s panel holds {len(cards)} cards, expected {expected}"
         assert all(card.background_token() == "dialog.background" for card in cards)
         assert all(card.border_token() is None for card in cards)
         assert all(card.radius() == pad for card in cards)
@@ -451,3 +456,15 @@ def test_the_open_stage_survives_a_width_sweep(qapp):
         assert fits or scrolls, f"the form is clipped at {width} px with nothing to scroll"
 
 
+
+
+def test_the_reuse_block_lives_in_the_upscale_card(qapp):
+    """The quality preset and both reuse switches are inside the upscale stage's panel, not below the deck."""
+    page = _build(qapp)
+    _show(page, qapp)
+    panel = page.pipelineDeck.tile("upscale").panel()
+    container = page.qualityPresetContainer
+    assert container.parent() is page._upscale_reuse_card
+    assert page._upscale_reuse_card.parent() is panel
+    assert page.frameReuse.parent() is container and page.celReuse.parent() is container
+    assert page.qualityPresetComboBox.parent() is page.qualityPresetRow
