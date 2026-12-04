@@ -214,6 +214,7 @@ class HomePagePage:
         # The two icon boxes are one design width: re-stated at the factor in force now and on every later change, so
         # a live `scale:<factor>` moves them with the glyph the toolkit paints.
         self._icon_button_scale = ScaleFollower(self.homePage, self._apply_icon_button_geometry)
+        self.homePage.nav_rows = self.nav_rows
         return self.homePage
 
     def _apply_icon_button_geometry(self) -> None:
@@ -227,6 +228,18 @@ class HomePagePage:
         for button in (self.kofiBtn, self.githubBtn):
             button.setMaximumSize(box)
             button.setIconSize(icon)
+
+    # -- keyboard navigation: the page's bands as rows ------------------------------------------------
+
+    def nav_rows(self):
+        """The page's bands: the containers of its layout that hold a real control (see `bands_with_focus`).
+
+        `home` and `download` were the only pages with no declaration at all, so the navigation graph never registered
+        them and every arrow did nothing (measured 2026-12-04: 8/8 and 15/15 focusable controls were dead ends).
+        """
+        from src.core.page_navigation import bands_with_focus
+
+        return bands_with_focus(self.homePage)
 
     def retranslate(self, language: str | None = None) -> None:
         self.label_13.setText(QCoreApplication.translate("MainWindow", u"Support Me!", None))

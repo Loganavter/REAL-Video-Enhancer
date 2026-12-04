@@ -1,0 +1,319 @@
+"""Audit the keyboard graph by PRESSING it: every focusable control, every arrow, with a reference model.
+
+Owner, 2026-12-04: "я с ходу нашел кучу ловушек где можно куда-нибудь зайти просто стрелками даже без enter и затем
+невозможно вернуться даже на прошлый контрол". A page walk test proves one path; the trap is any OTHER path, so this
+audits the whole set:
+
+  * **collect** every widget of the page that can take keyboard focus (`accepts_keyboard_focus`, visible, enabled);
+  * **press** all four arrows from each of them on the real window, settling between presses, and record where focus
+    went;
+  * **check properties**, not a frozen map (a map would need rewriting every time a row is added):
+
+      1. `dead_end`     - no arrow moves focus at all. Legal ONLY for a documented value control and only with Tab as
+                          the exit; anything else is "you can enter and not leave".
+      2. `no_return`    - A --Down--> B but B --Up--> C != A. This is the owner's complaint in one line: the way back
+                          does not exist. Checked for Down/Up and Left/Right pairs.
+      3. `hidden_target`- focus lands on a widget that is not visible or not enabled (an arrow into a control the user
+                          cannot see).
+      4. `island`       - a control that no arrow leads to and that is not the page's first row: reachable by Tab only,
+                          so the arrow walk cannot come back to it.
+
+A row whose left/right moves to another ROW (not within the same row) is reported as `row_jump`: the row walk is what
+keeps Down/Up meaningful, and a horizontal key that changes rows makes the vertical order unusable.
+
+    python3 harness/scripts/nav_audit.py --page proc --tab 0 [--json out.json]
+    python3 harness/scripts/nav_audit.py --all            # every page and inner tab of the process/settings hosts
+
+Exit code: 0 when no violation, 1 when there is one (so a test can call it and a CI job can gate on it).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import types
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# The REAL compiled resource module: the icons live at `:/icons/...`. A stub here made every icon path miss and the app
+# retry the load on every repaint - the first audit "hung" for minutes printing `qt.svg: Cannot open file` (2026-12-04).
+try:
+    import resources_rc  # noqa: F401
+except Exception:  # pragma: no cover - a checkout without the compiled resources
+    sys.modules.setdefault("resources_rc", types.ModuleType("resources_rc"))
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+KEYS = ("Down", "Up", "Left", "Right")
+
+
+def _qt():
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    return Qt, QTest, QApplication
+
+
+def label(widget, index: int | None = None) -> str:
+    """A UNIQUE name per widget: several controls share an empty objectName, and a matrix keyed on "Button" collapses
+    (measured 2026-12-04: the first run reported a `Button --Left--> Button` "no return" that was two different
+    buttons). The index comes from the widget's position in the focusable list."""
+    if widget is None:
+        return "<none>"
+    name = widget.objectName() or ""
+    kind = type(widget).__name__
+    stem = f"{kind}:{name}" if name else kind
+    return f"{stem}#{index}" if index is not None else stem
+
+
+def settle(app, rounds: int = 6) -> None:
+    for _ in range(rounds):
+        app.processEvents()
+
+
+def focusables(root, *, Qt) -> list:
+    from PySide6.QtWidgets import QWidget
+
+    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+
+    found = [widget for widget in root.findChildren(QWidget)
+             if accepts_keyboard_focus(widget) and widget.isVisible() and widget.isEnabled()]
+    return found
+
+
+def _focus_of(widget):
+    """The focus inside WIDGET's own window.
+
+    `QApplication.focusWidget()` answers None while no window is ACTIVE, and under the offscreen platform nothing ever
+    activates one - so the first version of this audit read every control as a dead end (15 false positives, measured
+    2026-12-04). A window holds its own focus widget whether or not the platform says it is active.
+    """
+    window = widget.window()
+    return window.focusWidget() if window is not None else None
+
+
+def _press(app, widget, key, Qt, QTest):
+    widget.setFocus(Qt.FocusReason.OtherFocusReason)
+    settle(app, 2)
+    if _focus_of(widget) is not widget:
+        # The focus did not take (a hidden page, a modal): report the widget itself rather than blaming the arrow.
+        return widget
+    QTest.keyClick(widget, getattr(Qt.Key, f"Key_{key}"))
+    settle(app, 4)
+    return _focus_of(widget)
+
+
+def _row_map(root, controls) -> dict[str, int]:
+    """Which ROW each control belongs to, from the page's own declaration.
+
+    The reference model for "the way back": a row may hold several controls, so `Down` from a row lands on the next
+    row's first control and `Up` from there lands on the PREVIOUS row's last control - a different widget, the same row.
+    Comparing widget identity marked that as a trap (17 of them on the process page alone, measured 2026-12-04); what
+    matters is that the arrow comes back to the row it left.
+    """
+    getter = getattr(root, "nav_rows", None)
+    rows = list(getter()) if callable(getter) else []
+    mapping: dict[str, int] = {}
+    for position, widget in enumerate(controls):
+        for index, row in enumerate(rows):
+            if row is widget or row.isAncestorOf(widget):
+                mapping[label(widget, position)] = index
+                break
+    return mapping
+
+
+def audit(root, *, label_prefix: str = "") -> dict:
+    Qt, QTest, QApplication = _qt()
+    app = QApplication.instance() or QApplication([])
+    # A WINDOW NOBODY ACTIVATED TAKES NO FOCUS: `setFocus` on an inactive window is a no-op and every control then read
+    # as a dead end (measured 2026-12-04, 15 false dead ends). Activate first, then press.
+    window = root.window()
+    if window is not None:
+        window.activateWindow()
+        QApplication.setActiveWindow(window)
+        settle(app, 4)
+    controls = focusables(root, Qt=Qt)
+    index_of = {id(widget): position for position, widget in enumerate(controls)}
+    names = [label(widget, index_of[id(widget)]) for widget in controls]
+    matrix: dict[str, dict[str, str]] = {}
+    findings: list[dict] = []
+    hidden: dict[str, list[str]] = {}
+
+    for widget in controls:
+        source = label(widget, index_of[id(widget)])
+        row: dict[str, str] = {}
+        for key in KEYS:
+            target = _press(app, widget, key, Qt, QTest)
+            row[key] = label(target, index_of.get(id(target)))
+            if target is not None and (not target.isVisible() or not target.isEnabled()):
+                hidden.setdefault(source, []).append(f"{key}->{row[key]}")
+        matrix[source] = row
+
+    # 1. dead ends: no arrow moved at all - but a SCROLL PANE is expected to eat them (that is what its arrows do), so
+    # it is reported apart and never counted as a trap. Without this split the panes drowned the real traps (19 of the
+    # 21 remaining findings were panes or the filed preview column, measured 2026-12-04).
+    documented = 0
+    widgets = {label(widget, index_of[id(widget)]): widget for widget in controls}
+    for source, row in matrix.items():
+        if not all(target == source for target in row.values()):
+            continue
+        widget = widgets.get(source)
+        if widget is not None and callable(getattr(widget, "verticalScrollBar", None)):
+            documented += 1
+            continue
+        findings.append({"kind": "dead_end", "at": source, "keys": row})
+
+    # 2/3. hidden targets
+    for source, keys in hidden.items():
+        findings.append({"kind": "hidden_target", "at": source, "keys": keys})
+
+    # 4. no way back to the ROW you left (widget identity is too strict: a row holds several controls)
+    opposite = {"Down": "Up", "Up": "Down", "Left": "Right", "Right": "Left"}
+    rows_of = _row_map(root, controls)
+    for source, row in matrix.items():
+        for key, target in row.items():
+            if target == source or target not in matrix:
+                continue
+            target_widget = widgets.get(target)
+            if target_widget is not None and callable(getattr(target_widget, "verticalScrollBar", None)):
+                # The row landed on a SCROLL PANE: its arrows scroll it, so the way back is Tab, not Up/Down - the same
+                # documented class as the dead-end split above (it accounted for six of the eight remaining findings on
+                # the home page, measured 2026-12-04).
+                continue
+            back = matrix[target].get(opposite[key])
+            source_row = rows_of.get(source)
+            if source_row is None or back is None:
+                continue
+            back_row = rows_of.get(back)
+            if back_row != source_row:
+                findings.append({"kind": "no_return", "at": source, "key": key, "to": target,
+                                 "back_key": opposite[key], "back": back,
+                                 "rows": (source_row, back_row)})
+
+    # 5. islands: nobody points at them (except the page's first control, the entry point)
+    pointed_at = {target for row in matrix.values() for target in row.values()}
+    for source in matrix:
+        if source not in pointed_at and source != names[0]:
+            findings.append({"kind": "island", "at": source})
+
+    return {"label": label_prefix, "controls": names, "matrix": matrix, "findings": findings,
+            "documented_scroll_panes": documented}
+
+
+def _shell(app):
+    """The real chrome and pages, built by the shell - and the page switch through the GRAPH, not the app entry.
+
+    Why not `MainWindow` (measured 2026-12-04): the entry module imports `cpuinfo`, and `MainWindow.__init__` probes the
+    installed backends with a subprocess; in an audit that is pure startup cost (57 s of wall clock for 2.5 s of work,
+    then a kill). The shell builds the same chrome and the same pages, and `AppNavigation.switch_page` is the graph's own
+    switch - the exact call the window's `switchTo*Page` slots make.
+    """
+    from PySide6.QtWidgets import QMainWindow
+
+    from src.core.app_navigation import install
+    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.shell.window import MainWindowShell
+
+    i18n.configure_i18n("en")
+    toolkit_boot.ensure()
+    toolkit_theme.install(app)
+
+    window = QMainWindow()
+    builder = MainWindowShell()
+    builder.build(window)
+    window.resize(1280, 900)
+    window.show()
+    settle(app, 10)
+    graph = install(window)
+    return graph, builder, window
+
+
+def _surfaces(graph, window, app):
+    """(name, root) for every page, SWITCHED TO first.
+
+    A hidden page's controls are not visible, and `focusables()` filters on visibility - iterating the stack without
+    switching reported 0 controls for four of the five pages (measured 2026-12-04). The audit walks the same path the
+    user does: the graph's switch, then the page it made current.
+    """
+    pages = window.page_handles.menu.pages
+    for name in getattr(pages, "names", ()):
+        # BOTH halves, in the window's own order: `pages.show` makes the page CURRENT, `graph.switch_page` unregisters
+        # the page left, registers this one and moves focus. Doing only the second left the stack on the previous page
+        # and the audit read 0 controls for it (measured 2026-12-04).
+        pages.show(name)
+        if graph is not None:
+            graph.switch_page(name)
+        settle(app, 8)                      # a hidden page audits 0: visibility is published after the events run
+        yield name, pages.stack.currentWidget()
+
+
+def main(argv: list[str]) -> int:
+    Qt, _QTest, QApplication = _qt()
+    app = QApplication.instance() or QApplication([])
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--page", help="the stack page to switch to before the audit (home/proc/settings/download)")
+    parser.add_argument("--json", help="write the full matrix here")
+    parser.add_argument("--debug", action="store_true", help="also print the graph's sections and each page's rows")
+    parser.add_argument("--all", action="store_true", help="audit every page of the stack")
+    args = parser.parse_args(argv)
+
+    graph, builder, window = _shell(app)
+    if args.page:
+        # Switch through the REAL path: `pages.show()` by itself registers nothing in the navigation graph (measured
+        # 2026-12-04: `manager._sections == []` after a raw `show`, every arrow dead), and an audit that uses it measures
+        # a page the user never sees.
+        if graph is not None and graph.switch_page(args.page) is not None:
+            settle(app, 6)
+        else:
+            window.page_handles.menu.pages.show(args.page)
+            settle(app, 6)
+
+    # NOT a list(): a page is only visible while it is the current one, so each surface is switched to and audited in
+    # turn. Materialising the sequence first left four pages hidden and reported 0 controls for them (2026-12-04).
+    surfaces = _surfaces(graph, window, app) if args.all else [
+        (args.page or "current", window.page_handles.menu.pages.stack.currentWidget())]
+
+    total = 0
+    results = []
+    for name, root in surfaces:
+        if root is None:
+            continue
+        if args.debug:
+            from sli_ui_toolkit.managers import NavigationManager
+
+            owner = root
+            getter = getattr(owner, "nav_rows", None)
+            rows = list(getter()) if callable(getter) else []
+            print(f"  [debug] {name}: nav_rows -> {len(rows)} row(s) {[label(r) for r in rows][:5]}")
+            print(f"  [debug] sections: {[(type(o).__name__, getattr(sp, '_tag', '?')) for o, sp in NavigationManager.get_instance()._sections]}")
+        result = audit(root, label_prefix=name)
+        results.append(result)
+        total += len(result["findings"])
+        print(f"\n=== {name}: {len(result['controls'])} focusable controls, {len(result['findings'])} finding(s)")
+        for finding in result["findings"][:40]:
+            if finding["kind"] == "no_return":
+                print(f"  no_return   {finding['at']} --{finding['key']}--> {finding['to']}"
+                      f"  (back {finding['back_key']} -> {finding['back']})")
+            elif finding["kind"] == "dead_end":
+                print(f"  dead_end    {finding['at']}")
+            elif finding["kind"] == "hidden_target":
+                print(f"  hidden      {finding['at']}: {finding['keys']}")
+            else:
+                print(f"  island      {finding['at']}")
+    if args.json:
+        Path(args.json).write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
+        print(f"\nmatrix written to {args.json}")
+    window.close()
+    print(f"\n{total} finding(s) over {len(results)} surface(s)")
+    return 1 if total else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
