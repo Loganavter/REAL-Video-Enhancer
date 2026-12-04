@@ -98,7 +98,15 @@ class TilePreview(QWidget):
                     self._frame_pixmap = movie.currentPixmap()
         except (OSError, RuntimeError, TypeError):
             self._movie = None
-        self.setAttribute(Qt.WA_OpaquePaintEvent, True)
+        # NOT opaque: the picture is a ROUNDED plate, and an opaque widget paints its whole RECT first - the
+        # square corners then cover the parent's rounded slot and read as "the picture has square corners"
+        # (owner, 2026-12-04, third report of it; the same idiom as BlinkTable's `_rounded_top_pixmap`, where the
+        # rounded alpha lives in the pixmap and the square plate is never painted over it). A non-opaque child lets
+        # the parent's plate show through the corners.
+        self.setAttribute(Qt.WA_OpaquePaintEvent, False)
+        # Translucent so Qt does not erase the widget with the palette Window brush before `paintEvent`: that erase
+        # is what painted the square corners even after the plate's own fill was clipped.
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setMinimumSize(_MIN_WIDTH, _MIN_HEIGHT)
 
     # ---- page-facing interface ---------------------------------------------------------------
@@ -191,17 +199,18 @@ class TilePreview(QWidget):
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
         rect = QRectF(self.rect())
-        painter.fillRect(rect, self._plate)
         if self._frame_pixmap.isNull() and self._movie is not None:
             # The first frame may have been in flight when the tile was built; take it as soon as it exists
             # instead of leaving the plate up forever.
             self._frame_pixmap = self._movie.currentPixmap()
         frame = self._frame_pixmap
+        radius = float(scaled_px(16))
+        path = QPainterPath()
+        path.addRoundedRect(rect, radius, radius)
+        # The PLATE is rounded too: filling the whole rect first paints the square corners the tile then shows.
+        painter.setClipPath(path)
+        painter.fillRect(rect, self._plate)
         if not frame.isNull() and rect.width() > 0 and rect.height() > 0:
-            radius = float(scaled_px(16))
-            path = QPainterPath()
-            path.addRoundedRect(rect, radius, radius)
-            painter.setClipPath(path)
             # Cover crop: scale by expanding, then show the centred part that fits the widget.
             ratio = max(rect.width() / frame.width(), rect.height() / frame.height())
             src_w, src_h = rect.width() / ratio, rect.height() / ratio

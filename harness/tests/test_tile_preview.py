@@ -43,6 +43,9 @@ def _render(tile: TilePreview, image: QImage | None = None) -> QImage:
     """Paint the widget into an QImage without a window or event loop."""
     if image is None:
         image = QImage(tile.size(), QImage.Format_ARGB32)
+        # The preview is translucent (its rounded corners must show the parent, not a square erase), so the corners
+        # are only deterministic if the target starts from a known value.
+        image.fill(QColor(0, 0, 0, 0))
     tile.render(image)  # QWidget.render(target: QPaintDevice)
     return image
 
@@ -148,10 +151,17 @@ def test_missing_asset_paints_the_plate_without_raising(qapp, monkeypatch, tmp_p
     tile.resize(*TILE_SIZE)
     tile.show()
     assert tile._movie is None
-    image = _render(tile)
+    image = QImage(tile.size(), QImage.Format_ARGB32)
+    image.fill(QColor(0, 0, 0, 0))
+    _render(tile, image)
     assert not image.isNull()
-    assert image.pixelColor(0, 0) == QColor("#161922"), "the neutral plate must be painted"
-    assert len(set(_bytes(image))) == 4, "a missing asset must have no picture drawn on the plate"
+    assert image.pixelColor(20, 20) == QColor("#161922"), "the neutral plate must be painted"
+    # The plate is a ROUNDED plate: its corner must stay untouched, or the square corner shows over the tile's
+    # rounded slot (owner, 2026-12-04).
+    assert image.pixelColor(0, 0).alpha() == 0, "the plate's corner must be cut, not squared"
+    inside = [image.pixelColor(x, y) for x in range(18, tile.width() - 18, 9)
+              for y in range(18, tile.height() - 18, 9)]
+    assert len({c.name() for c in inside}) == 1, "a missing asset must have no picture drawn on the plate"
     tile.advance(0.5)  # no movie: a no-op, not an exception
 
 
