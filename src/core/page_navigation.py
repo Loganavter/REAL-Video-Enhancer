@@ -110,7 +110,14 @@ def decorate_nested(section, nested: Nested, *, tag: str = "page") -> None:
             if widget is None:
                 continue
             if widget not in cache:
-                cache[widget] = YieldingAutoSection(widget, tag=f"{tag}-nested", yield_at_edges=True)
+                # A host may declare that it CONTAINS the keyboard while it is open (`nav_contain`): the deck answers
+                # true while a stage is open, so an arrow at the panel's right edge stays inside the panel instead of
+                # jumping to the neighbouring tile (measured 2026-12-04: 2 leaks at that edge).
+                def _contain(*_args, _owner=widget, **_kwargs) -> bool:
+                    return bool(getattr(_owner, "nav_contain", lambda: False)())
+
+                cache[widget] = YieldingAutoSection(widget, tag=f"{tag}-nested", yield_at_edges=True,
+                                                    on_exit_left=_contain, on_exit_right=_contain)
             section.add_sub_section(index, cache[widget])
         return rows
 
