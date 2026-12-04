@@ -128,11 +128,23 @@ def glue(page):
 
 @pytest.fixture()
 def models_tree(tmp_path, monkeypatch):
-    """An empty custom-models tree that the glue's own refresh path reads."""
+    """An empty custom-models tree that the glue's own refresh path reads.
+
+    `totalModels` is module state shared by the whole suite, so a file that ran earlier can leave entries from the REAL
+    models directory in it. This fixture therefore starts from a scan of ITS OWN tree and puts the previous contents back
+    afterwards: without that, a snapshot taken by `populateModels` (real tree) and a refresh against the patched tree
+    disagree - measured when this file ran after `test_custom_model_import_row.py`, which lost four real entries.
+    """
     tree = tmp_path / "models"
     tree.mkdir()
     monkeypatch.setattr(ModelHandler, "CUSTOM_MODELS_PATH", str(tree))
-    return tree
+    previous = dict(ModelHandler.totalModels)
+    ModelHandler.rescanCustomModels()
+    try:
+        yield tree
+    finally:
+        ModelHandler.totalModels.clear()
+        ModelHandler.totalModels.update(previous)
 
 
 def _import(tree: Path, name: str = IMPORTED, payload: bytes = b"not a real checkpoint") -> Path:
