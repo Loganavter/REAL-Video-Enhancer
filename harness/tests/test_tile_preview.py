@@ -185,3 +185,63 @@ def test_cost_five_tiles_one_hundred_frames(qapp):
     assert ms_per_frame < COST_CEILING_MS, (
         f"{ms_per_frame:.3f} ms/frame for five tiles exceeds {COST_CEILING_MS} ms"
     )
+
+
+def test_a_movie_whose_first_frame_is_in_flight_is_kept_and_fills_in(qapp, monkeypatch, tmp_path):
+    """The live window's first frame was not decoded yet when the tile was built.
+
+    Measured 2026-12-04: four of the five assets answered a null `currentPixmap()` right after `start()` and the old
+    `isNull()` gate dropped those movies for good - four blank tiles, one working. A movie that is VALID must be
+    kept; the plate is painted until a frame exists, and the first paint takes whatever frame has landed.
+    """
+    from PySide6.QtGui import QColor, QPixmap
+
+    from src.ui.widgets import tile_preview
+
+    (tmp_path / "interp.webp").write_bytes(b"placeholder")
+    monkeypatch.setattr(tile_preview, "_assets_dir", lambda: tmp_path)
+
+    real = QPixmap(8, 8)
+    real.fill(QColor("#ff0000"))
+
+    class _InFlight:
+        CacheNone = 0
+
+        def __init__(self, _path):
+            self._ready = False
+
+        def setCacheMode(self, _mode):
+            pass
+
+        def start(self):
+            pass
+
+        def setPaused(self, _paused):
+            pass
+
+        def isValid(self):
+            return True
+
+        def jumpToFrame(self, _index):
+            return True
+
+        def currentPixmap(self):
+            return real if self._ready else QPixmap()
+
+        def jumpToNextFrame(self):
+            self._ready = True
+            return True
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(tile_preview, "QMovie", _InFlight)
+    tile = tile_preview.TilePreview("interpolation")
+    assert tile._movie is not None, "a valid movie with a frame in flight must not be dropped"
+    tile.resize(40, 40)
+    tile.show()                       # advance() steps only a visible preview, like the page's clock
+    qapp.processEvents()
+    tile.grab()                       # paints the plate, then takes the frame if it exists
+    tile.advance(1 / 15)
+    image = tile.grab().toImage()
+    assert image.pixelColor(20, 20).red() > 200, "the frame that landed must reach the paint"
