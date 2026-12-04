@@ -498,7 +498,7 @@ class MainWindowShell:
             app_settings=self.settingsPage_page.tab_4_page._handles,
             encoder=self.procPage_page.tab_6_page._handles,
             logs=self.procPage_page.tab_5_page._handles,
-            advanced=self.procPage_page.advancedSettings_page._handles,
+            advanced=self.settingsPage_page.advancedSettings_page._handles,
             download=self.downloadPage_page._handles,
             menu=MenuHandles(
                 stackedWidget=self.stackedWidget,
@@ -881,3 +881,11 @@ class MainWindowShell:
         # The product name, not the Qt context: the field used to read "MainWindow" in the title bar of BOTH languages
         # (the source string doubled as the context). A product name is not translated, so no catalogue key is added.
         self._window.setWindowTitle("REAL Video Enhancer")
+        # Owner, 2026-12-04 ("нужно добавить этим 4м кнопкам тултипы"): each rail button names its page on hover. The
+        # strings go through the catalogue like every tab title; the four words are not in `TRANSLATIONS` yet, so a
+        # Russian UI shows the English word until the catalogue carries them (falling back to the source is the
+        # table's stated rule - a second translation table here would be the drift this seam exists to prevent).
+        self.homeBtn.setToolTip(i18n.translate("Home", language))
+        self.processBtn.setToolTip(i18n.translate("Process", language))
+        self.settingsBtn.setToolTip(i18n.translate("Settings", language))
+        self.downloadBtn.setToolTip(i18n.translate("Download", language))
