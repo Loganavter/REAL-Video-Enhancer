@@ -46,7 +46,7 @@ CONTROL_PX = typography.CONTROL_PX                        # 12 px, its own scale
 TEXT_GROUPS = {
     "label": DISPLAY_PX,             # home page display heading (25 pt)
     "label_4": DISPLAY_PX,           # download page heading (25 pt, underlined)
-    "encoderLabel_4": BODY_PX,       # a body label (12 pt)
+    "customModelImportLabel": BODY_PX,  # a body label (12 pt; the upscale card's import row)
     "label_41": GROUP_TITLE_PX,      # a section heading (15 pt)
     "videoInfoRemaining": CAPTION_PX,  # the run card's caption line (10 pt)
 }
@@ -177,7 +177,7 @@ def test_a_family_change_reaches_the_built_window(qapp, factor_state):
         ui_font.set_family(new_family)
         _settle(qapp)
 
-        assert _text(window, "encoderLabel_4").font().family() == new_family, (
+        assert _text(window, "customModelImportLabel").font().family() == new_family, (
             "a built body label kept the old face after UiFont.set_family")
         assert _control(window, CONTROL_NAME).font().family() == new_family, (
             "a built control kept the old face after UiFont.set_family")

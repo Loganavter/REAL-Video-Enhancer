@@ -33,7 +33,7 @@ from PySide6.QtGui import QFont, QFontDatabase, QFontInfo  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 
 #: The body label the live switch is read from - a toolkit `Text` the shell builds on the General tab.
-BODY_LABEL = "encoderLabel_4"
+BODY_LABEL = "customModelImportLabel"
 
 #: A shot at a face every desktop build carries; only used to pick a *resolvable* second family, never asserted.
 FAMILY_PREFERENCES = ("DejaVu Sans", "Liberation Sans", "Noto Sans", "FreeSans")

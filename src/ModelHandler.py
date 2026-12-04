@@ -645,37 +645,105 @@ ncnnSceneChangeModels = {
 
 
 
-# detect custom models
-createDirectory(CUSTOM_MODELS_PATH)
-customPytorchUpscaleModels = {}
-customNCNNUpscaleModels = {}
-for model in os.listdir(CUSTOM_MODELS_PATH):
-    
-    model_path = os.path.join(CUSTOM_MODELS_PATH, model)
-    if os.path.exists(model_path):
+# -- the user's models tree: one reader, published into the live tables in place -------------------------------
+# The lists the combos are filled from are the module-level dicts `getModels` hands out by reference. They are built
+# ONCE at import (that is why an import used to need a restart), so a re-scan must write into the SAME objects:
+# replacing the globals would leave every caller holding the table it was given at startup.
+#
+# The shipped tables are kept apart from the live ones: a re-scan rebuilds a live table from its shipped set plus
+# whatever is in the tree now, which is what makes a deleted file disappear and a re-imported name appear once.
+_SHIPPED_PYTORCH_UPSCALE = dict(pytorchUpscaleModels)
+_SHIPPED_TENSORRT_UPSCALE = dict(tensorrtUpscaleModels)
+_SHIPPED_NCNN_UPSCALE = dict(ncnnUpscaleModels)
+
+#: The live custom entries, the tables `_publishCustomModels` fills (kept as names for the glue that reads them).
+customPytorchUpscaleModels: dict = {}
+customNCNNUpscaleModels: dict = {}
+
+
+def scanCustomModels(root: str | None = None) -> tuple[dict, dict]:
+    """Read the custom-models tree and return `(pytorch_entries, ncnn_entries)`.
+
+    `root` defaults to the app's own `CUSTOM_MODELS_PATH`; a caller may point the scan at another tree (the import
+    tests do), so the reader is not welded to the shipped location. The rules are the ones the import has always
+    had: a FILE ending in `.pth`/`.safetensors` is a PyTorch model, a DIRECTORY is an NCNN `.bin`+`.param` pair.
+    """
+    directory = CUSTOM_MODELS_PATH if root is None else root
+    pytorch_entries: dict = {}
+    ncnn_entries: dict = {}
+    try:
+        createDirectory(directory)
+        names = os.listdir(directory)
+    except OSError as exc:                    # an unreadable tree keeps the catalogue it already has
+        log(f"Could not read the custom models directory {directory}: {exc}")
+        return pytorch_entries, ncnn_entries
+    for model in names:
+        model_path = os.path.join(directory, model)
+        if not os.path.exists(model_path):
+            continue
         if not os.path.isfile(model_path):
-            customNCNNUpscaleModels[model] = (model, model, 4, "custom")
-    if model.endswith(".pth") or model.endswith(".safetensors"):
-        customPytorchUpscaleModels[model] = (model, model, 4, "custom")
+            ncnn_entries[model] = (model, model, 4, "custom")
+        if model.endswith(".pth") or model.endswith(".safetensors"):
+            pytorch_entries[model] = (model, model, 4, "custom")
+    return pytorch_entries, ncnn_entries
 
 
-pytorchUpscaleModels = pytorchUpscaleModels | customPytorchUpscaleModels
-tensorrtUpscaleModels = tensorrtUpscaleModels | customPytorchUpscaleModels
-ncnnUpscaleModels = ncnnUpscaleModels | customNCNNUpscaleModels
-totalModels = (
-    onnxInterpolateModels
-    | onnxUpscaleModels
-    | pytorchInterpolateModels
-    | pytorchUpscaleModels
-    | pytorchDenoiseModels
-    | pytorchDeblurModels
-    | ncnnDeblurModels
-    | ncnnInterpolateModels
-    | ncnnUpscaleModels
-    | tensorrtInterpolateModels
-    | tensorrtUpscaleModels
-    | tensorrtDeblurModels
-)  # this doesnt include all models due to overwriting, but includes every case of every unique model name
+def _composeTotalModels() -> dict:
+    """Every name the app knows, from the LIVE tables (the same expression the import used to state once)."""
+    return (
+        onnxInterpolateModels
+        | onnxUpscaleModels
+        | pytorchInterpolateModels
+        | pytorchUpscaleModels
+        | pytorchDenoiseModels
+        | pytorchDeblurModels
+        | ncnnDeblurModels
+        | ncnnInterpolateModels
+        | ncnnUpscaleModels
+        | tensorrtInterpolateModels
+        | tensorrtUpscaleModels
+        | tensorrtDeblurModels
+    )  # this doesnt include all models due to overwriting, but includes every case of every unique model name
+
+
+def _publishCustomModels(pytorch_entries: dict, ncnn_entries: dict) -> None:
+    """Put one scan into the live tables IN PLACE (`getModels` hands these objects out, never copies)."""
+    customPytorchUpscaleModels.clear()
+    customPytorchUpscaleModels.update(pytorch_entries)
+    customNCNNUpscaleModels.clear()
+    customNCNNUpscaleModels.update(ncnn_entries)
+    # A custom entry may shadow a shipped name (the tree wins, as it always did); a cleared entry restores the
+    # shipped one because the base is re-applied first.
+    for table, shipped, entries in (
+        (pytorchUpscaleModels, _SHIPPED_PYTORCH_UPSCALE, customPytorchUpscaleModels),
+        (tensorrtUpscaleModels, _SHIPPED_TENSORRT_UPSCALE, customPytorchUpscaleModels),
+        (ncnnUpscaleModels, _SHIPPED_NCNN_UPSCALE, customNCNNUpscaleModels),
+    ):
+        table.clear()
+        table.update(shipped)
+        table.update(entries)
+    totalModels.clear()
+    totalModels.update(_composeTotalModels())
+
+
+def rescanCustomModels(root: str | None = None) -> bool:
+    """THE re-scan: read the models tree again and publish it into the live catalogue.
+
+    Returns True when the custom set CHANGED. The UI's refresh uses that answer to leave every list exactly as it
+    was when an import failed or the user re-imported a name the catalogue already had - a rebuild of identical
+    content would still cost a repaint and could move a selection.
+
+    One implementation: no page lists the tree itself and no second merge lives anywhere else.
+    """
+    before = (dict(customPytorchUpscaleModels), dict(customNCNNUpscaleModels))
+    pytorch_entries, ncnn_entries = scanCustomModels(root)
+    _publishCustomModels(pytorch_entries, ncnn_entries)
+    return before != (dict(customPytorchUpscaleModels), dict(customNCNNUpscaleModels))
+
+
+#: Every model name the app knows; a dict so `_publishCustomModels` can restate it in place.
+totalModels: dict = {}
+_publishCustomModels(*scanCustomModels())
 
 
 def getModels(backend:str):

@@ -1065,6 +1065,31 @@ class GeneralSettingsPage:
         self.upscaleModelComboBox.setMinimumSize(QSize(0, 0))
         self.horizontalLayout.addWidget(self.upscaleModelComboBox)
         self.verticalLayout_39.addWidget(self.widget)
+        # -- the custom-model import row: the upscale stage's own, under the model combo --------------------
+        # Owner, 2026-12-04 ("это нужно переместить на страницу инференса внутрь окна апскейлинга"): the row was
+        # the Download page's, which made an upscale input look like an app-install action. It is a plain row of the
+        # card (a layout, not another wrapper widget) and nothing here is gated by the stage switch: the card stays
+        # operable whatever `upscaleCheckBox` says (`src/ui/stage_cards.py:keep_stage_cards_operable`).
+        self.customModelImportRow = QHBoxLayout()
+        self.customModelImportRow.setObjectName(u"customModelImportRow")
+        self.customModelImportLabel = Text(parent=self.generalUpscaleContainer)
+        self.customModelImportLabel.setObjectName(u"customModelImportLabel")
+        apply(self.customModelImportLabel, BODY_PT)
+        self.customModelImportRow.addWidget(self.customModelImportLabel)
+        self.customModelImportRow.addStretch(1)
+        self.selectPytorchCustomModel = Button(parent=self.generalUpscaleContainer, text="", variant="surface",
+            content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
+        self.selectPytorchCustomModel.setObjectName(u"selectPytorchCustomModel")
+        self.selectPytorchCustomModel.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        self.customModelImportRow.addWidget(self.selectPytorchCustomModel)
+        self.selectNCNNCustomModel = Button(parent=self.generalUpscaleContainer, text="", variant="surface",
+            content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
+        self.selectNCNNCustomModel.setObjectName(u"selectNCNNCustomModel")
+        self.selectNCNNCustomModel.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        self.customModelImportRow.addWidget(self.selectNCNNCustomModel)
+        self.verticalLayout_39.addLayout(self.customModelImportRow)
         self.widget_42 = QWidget(self.generalUpscaleContainer)
         self.widget_42.setObjectName(u"widget_42")
         self.horizontalLayout_50 = QHBoxLayout(self.widget_42)
@@ -1338,6 +1363,8 @@ class GeneralSettingsPage:
             deblurModelComboBox=self.deblurModelComboBox,
             upscaleCheckBox=self.upscaleCheckBox,
             upscaleModelComboBox=self.upscaleModelComboBox,
+            selectPytorchCustomModel=self.selectPytorchCustomModel,
+            selectNCNNCustomModel=self.selectNCNNCustomModel,
             upscaleScaleSpinBox=self.upscaleScaleSpinBox,
             qualityPresetComboBox=self.qualityPresetComboBox,
             frameReuse=self.frameReuse,
@@ -2842,6 +2869,11 @@ class GeneralSettingsPage:
         self.label_77.setText(QCoreApplication.translate("MainWindow", u"Upscale", None))
         self.upscaleCheckBox.setText("")
         self.label_7.setText(QCoreApplication.translate("MainWindow", u"Upscale Model", None))
+        # The import row's own three strings, moved with it from the Download page (the catalogue keys are unchanged,
+        # so the Russian lines in `src/ui/i18n.py` follow the row).
+        self.customModelImportLabel.setText(QCoreApplication.translate("MainWindow", u"Import Custom Upscale Model", None))
+        self.selectNCNNCustomModel.setText(QCoreApplication.translate("MainWindow", u"Select Model (NCNN/.bin+.param)", None))
+        self.selectPytorchCustomModel.setText(QCoreApplication.translate("MainWindow", u"Select Model (PyTorch/TensorRT/.pth)", None))
         # The deck's faces carry the stage names: ONE catalogue key each, the same ones the rows use.
         for tile_id, title in (("interpolate", self.label_76.text()), ("decompress", self.label_86.text()),
                                ("denoise", self.label_82.text()), ("deblur", self.label_78.text()),
