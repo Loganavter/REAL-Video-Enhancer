@@ -198,6 +198,26 @@ def test_deck_edge_hands_out_to_the_add_row(qapp, nav_cleanup):
     assert deck.isAncestorOf(_focus()), "Up from the following row did not re-enter the deck"
 
 
+def test_entering_the_open_card_lands_on_its_first_control(qapp, nav_cleanup):
+    """Review 10.2: the entry is the card's first CONTENT control, not its close button.
+
+    The tile's chrome (the close button, the plate) is focusable and sorts first by y, so the island's first row used to
+    be `deckClose_*` - entering the card landed on "close". They stay reachable by Tab and Escape closes; the walk starts
+    at the content.
+    """
+    page = _general(qapp, nav_cleanup)
+    deck = page.pipelineDeck
+    deck.open("upscale")
+    _settle(qapp, 10)
+
+    rows = deck.nav_rows()
+    assert rows, "the open card has no rows"
+    first = rows[0][0] if isinstance(rows[0], (list, tuple)) else rows[0]
+    name = first.objectName() or type(first).__name__
+    assert not name.startswith("deckClose_"), f"the entry is the tile's chrome ({name})"
+    assert name == "upscaleCheckBox", f"the first row must be the card's enable switch, got {name}"
+
+
 def test_queue_card_is_a_nested_island_with_an_exit(qapp, nav_cleanup):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
