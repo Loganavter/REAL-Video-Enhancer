@@ -414,3 +414,38 @@ def test_the_card_pointer_gates_both_pictures(qapp):
     assert face._hovered and header._hovered, "hovering the card must start both of its pictures"
     tile.hovered_changed.emit(False)
     assert not face._hovered and not header._hovered, "leaving must stop both"
+
+
+def test_the_open_stage_survives_a_width_sweep(qapp):
+    """Owner, 2026-12-04: "will the cards break when the tab's width changes?" - the page width is a splitter away.
+
+    Sweeps the page from wide to narrow with the interpolate stage open and asserts the invariants that would read as
+    broken: the deck's cards stay inside it, the stage's controls keep a real height (the 106-vs-232 px class of
+    bug), and the body scrolls instead of clipping when the form re-wraps taller.
+    """
+    page = _build(qapp)
+    _show(page, qapp)
+    page.pipelineDeck.open("interpolate")
+    _settle(qapp, rounds=8)
+    host = page.generalSettings
+    height = host.height() or 900
+    for width in (1000, 860, 720, 620, 520, 440):
+        host.resize(width, height)
+        _settle(qapp, rounds=8)
+        deck = page.pipelineDeck
+        for tile in deck.tiles():
+            rect = tile.geometry()
+            assert rect.left() >= 0 and rect.right() < deck.width() + 1, (
+                f"{tile.tile_id()} left the deck at {width} px: {rect} in {deck.width()}")
+        combo = page.interpolateModelComboBox
+        assert combo.height() > 0, f"the model field collapsed at {width} px"
+        assert combo.isVisible()
+        tile = deck.tile("interpolate")
+        panel = tile.panel()
+        assert panel is not None and panel.height() > 0
+        scroll = tile.scroll_area()
+        assert scroll is not None, "the stage lost its body scroller"
+        # Either the panel fits its body, or the body has a real range to scroll - never a clipped form.
+        fits = panel.height() >= panel.sizeHint().height() - 1
+        scrolls = scroll.verticalScrollBar().maximum() > 0
+        assert fits or scrolls, f"the form is clipped at {width} px with nothing to scroll"
