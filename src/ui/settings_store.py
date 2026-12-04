@@ -45,6 +45,43 @@ def validate_language(value: str | None) -> str:
 #: which is the face `toolkit_theme.install` states and the one every layout pin in this tree was measured against.
 #: The bundle is still always offered and always available: `src/ui/bundled_fonts.py` registers Fira Mono from
 #: ``src/ui/fonts/`` at startup, and `typography.available_families()` keeps it first among the installed families.
+#: The interface scale the app opens at: 1.00 is the design size every layout in this tree was measured against.
+DEFAULT_UI_SCALE: str = "1.00"
+#: The clamp `UiScale.set_factor` enforces; the Settings slider spans exactly this range (BlinkTable's 50..250).
+UI_SCALE_MIN: float = 0.5
+UI_SCALE_MAX: float = 2.5
+
+
+def validate_ui_scale(value: str | None) -> str:
+    """`value` as a two-decimal factor inside the clamp, :data:`DEFAULT_UI_SCALE` when it is unusable.
+
+    A free factor, like BlinkTable's slider: any step in 0.50..2.50 is a real choice. A `settings.txt` from another
+    build (or a hand edit) must open at a size the toolkit accepts - never at 10x, which would build a window taller
+    than the screen - so an unreadable or out-of-range value falls back to the design size and says so in the log by
+    being replaced, not by raising.
+    """
+    text = (value or "").strip()
+    try:
+        number = float(text)
+    except ValueError:
+        return DEFAULT_UI_SCALE
+    if not UI_SCALE_MIN <= number <= UI_SCALE_MAX:
+        return DEFAULT_UI_SCALE
+    return f"{number:.2f}"
+
+
+#: The looks the app ships (owner, 2026-12-04: a light theme "with a twist"). `dark` is the original; `light` is the
+#: warm-paper one in `src/ui/toolkit_theme.py`.
+SUPPORTED_THEMES: tuple[str, ...] = ("dark", "light")
+DEFAULT_THEME: str = "dark"
+
+
+def validate_theme(value: str | None) -> str:
+    """`value` when it names a look the app can paint, :data:`DEFAULT_THEME` otherwise."""
+    text = (value or "").strip().lower()
+    return text if text in SUPPORTED_THEMES else DEFAULT_THEME
+
+
 DEFAULT_FONT_FAMILY: str = ""
 
 
@@ -194,6 +231,8 @@ class Settings:
             "scene_change_detection_enabled": "True",
             "scene_change_detection_threshold": "3.5",
             "discord_rich_presence": "False",
+            "ui_scale": DEFAULT_UI_SCALE,
+            "theme": DEFAULT_THEME,
             "video_quality": "High",
             "output_folder_location": output_folder_default,
             "last_input_folder_location": output_folder_default,
@@ -283,6 +322,8 @@ class Settings:
                 str(num / 10) for num in range(10, 101)
             ],
             "discord_rich_presence": ("True", "False"),
+            "ui_scale": "ANY",
+            "theme": SUPPORTED_THEMES,
             "video_quality": ("Low", "Medium", "High", "Very_High", "Ultra", "Lossless"),
             "output_folder_location": "ANY",
             "last_input_folder_location": "ANY",

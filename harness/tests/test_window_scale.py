@@ -289,7 +289,11 @@ def test_the_minimum_is_design_space_and_the_page_stacks_at_two_point_zero(qapp,
         assert page.pageScroll.horizontalScrollBar().maximum() == 0, (
             "a 1000 px column plus the preview does not fit the 1163 px window at 2.0; the answer is a stacked "
             "page, not a 353 px horizontal scroll")
-        assert page.processContainer.width() == viewport - BODY_INSET_PX, (
+        # The inset is a DESIGN number; since the gutters follow the factor (2026-12-04) the real inset is
+        # `scaled_px(BODY_INSET_PX)`, not the design 18 - reading the constant here measured the wrong page.
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px as _scaled_px
+
+        assert page.processContainer.width() == viewport - _scaled_px(BODY_INSET_PX), (
             "a stacked column takes the body's whole content width")
         assert page.processInfoContainer.isVisible()
         assert page.processInfoContainer.width() == page.processContainer.width(), (

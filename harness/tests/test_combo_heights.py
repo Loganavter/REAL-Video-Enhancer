@@ -61,6 +61,9 @@ PREVIOUSLY_COMPRESSED = (
 
 #: Every combo the shipped shell builds, across the nav pages and the Settings tab host's three tabs.
 EXPECTED_COMBOS = frozenset(PREVIOUSLY_COMPRESSED) | frozenset({
+    # The Appearance row's theme picker (the light/dark switch): a toolkit ComboBox like every other one, so it is held
+    # to the same one height (measured 2026-12-04: the shell builds 21 combos, this list had 20).
+    "theme",
     "encoder",
     "video_encoder_speed",
     "video_quality",

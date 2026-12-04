@@ -2,7 +2,7 @@
 
 The owner's three decisions, pinned on the real shell:
 
-* when the policy stacks, the preview is a **band above the column** whose height is **16:9 of its width** (973x547 in
+* when the policy stacks, the preview is a **band above the column** whose height is **16:9 of its width** (937x527 in
   the design window at 2.0), never a share of the window;
 * the band has a **collapse toggle**; collapsed, the preview is gone and the column gets the body's whole width. In side
   mode that is a visible widening (500 -> 1047 at 1.0); in stacked mode the column already had the full width, and
@@ -36,6 +36,7 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from src.ui.layout_policy import BODY_INSET_PX, SIDE, STACK  # noqa: E402
+from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 
 WINDOW_SIZE = (1163, 900)
 
@@ -102,15 +103,19 @@ def _viewport_bottom_in_page(page) -> int:
 
 
 def test_the_stacked_band_is_sixteen_by_nine_of_its_width(qapp, factor_state):
-    """At 2.0 in the design window the band is 973x547 - 16:9 of its own width, not a window share."""
+    """At 2.0 in the design window the band is 937x527 - 16:9 of its own width, not a window share.
+
+    The width is the stacked body less its scaled frame and the splitter's own chrome, so it moved with the gutter
+    wave (2026-12-04: 973x547 before the frame scaled).
+    """
     shell, window = _shell(qapp, 2.0)
     try:
         page = _page(shell)
         assert page.layout_mode == STACK, "this pin needs the stacked layout at 2.0"
         band = page.previewBand
         assert band.isVisible()
-        assert (band.width(), band.height()) == (973, 547), (
-            f"the band is {band.width()}x{band.height()}, not the measured 973x547")
+        assert (band.width(), band.height()) == (937, 527), (
+            f"the band is {band.width()}x{band.height()}, not the measured 937x527")
         assert band.height() == round(band.width() * 9 / 16), (
             "the band's height must be 16:9 of its own width at every stacked cell")
         # The band is above the column: its bottom edge is at or above the column's top edge.
@@ -131,7 +136,7 @@ def test_the_toggle_collapses_the_band_and_the_column_takes_the_whole_width(qapp
         page = _page(shell)
         toggle = page.previewBandToggle
         assert toggle.isVisible(), "the collapse toggle is the band's control and must be on screen"
-        full = _viewport(page).width() - BODY_INSET_PX
+        full = _viewport(page).width() - scaled_px(BODY_INSET_PX)
 
         toggle.clicked.emit()
         _settle(qapp)
@@ -163,7 +168,7 @@ def test_collapsing_in_side_mode_widens_the_column(qapp, factor_state):
 
         page.set_preview_collapsed(True)
         _settle(qapp)
-        full = _viewport(page).width() - BODY_INSET_PX
+        full = _viewport(page).width() - scaled_px(BODY_INSET_PX)
         assert full == 1047
         assert page.processContainer.width() == full, (
             f"the column stayed at {page.processContainer.width()} px; a hidden band gives it all {full}")

@@ -99,7 +99,7 @@ DOWNLOAD_WIDEST_ROW = "directMLBackendInstallerContainer"
 #: Measured at `WINDOW_SIZE` with the fix: 1027 px at 1.0 (today's number) and the 2.0 viewport that the offending
 #: content asked 1421 px for. Both contents are exactly their viewport and neither scrolls sideways.
 DOWNLOAD_CONTENT_AT_1_0 = 1027
-DOWNLOAD_VIEWPORT_AT_2_0 = 971
+DOWNLOAD_VIEWPORT_AT_2_0 = 935
 
 
 def _settle(app: QApplication, turns: int = 3) -> None:

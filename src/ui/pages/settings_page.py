@@ -140,6 +140,8 @@ class SettingsPagePage:
                 self.tab_4_page.discordRPCSettingsContainer,
                 self.tab_4_page.language,
                 self.tab_4_page.font_family,
+                self.tab_4_page.uiScaleContainer,
+                self.tab_4_page.theme,
                 self.tab_4_page.widget_29,
             ]
         return []

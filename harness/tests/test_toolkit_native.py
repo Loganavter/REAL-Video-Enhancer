@@ -71,7 +71,8 @@ KNOWN_BARE_WRAPPERS: dict[str, int] = {
     # 6 -> 5 (2026-12-02): `outputFileLocationContianer` was the wrapper of the removed folder row.
     "tab_2.py": 5,
     "tab_3.py": 1,
-    "tab_4.py": 4,
+    "tab_4.py": 5,   # 4 Designer wrappers + the Interface Scale row (`uiScaleContainer`): the row exists so
+                     # label + slider + readout are ONE navigation target (2026-12-04).
     "tab_6.py": 8,
 }
 
@@ -246,6 +247,15 @@ def _bare_wrappers(tree: ast.Module) -> list[str]:
     handed_to_an_area = {argument.attr for call in ast.walk(tree)
                          if isinstance(call, ast.Call) and getattr(call.func, "attr", "") == "setWidget"
                          for argument in call.args if isinstance(argument, ast.Attribute)}
+    # A widget whose margins are stated in DESIGN px through `layout_metrics.scale_layout(widget, ...)` is not a bare
+    # wrapper either: the call moved from `widget.setContentsMargins(...)` into the helper's argument when the scale
+    # sweep landed (2026-12-04), and the wrapper still exists because a row needs a container, not because the Designer
+    # left a level behind.
+    stated_by_helper = {node.args[0].attr for node in ast.walk(tree)
+                        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "scale_layout"
+                        and node.args and isinstance(node.args[0], ast.Attribute)
+                        for _ in (node,)}
+    handed_to_an_area |= stated_by_helper
     found = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Assign) or len(node.targets) != 1:

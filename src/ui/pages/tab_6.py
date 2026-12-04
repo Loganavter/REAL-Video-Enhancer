@@ -23,6 +23,7 @@ from src.ui.typography import apply, BODY_PT, GROUP_TITLE_PT
 from src.ui.scale_follower import ScaleFollower
 from src.ui.pages.handles import EncoderHandles
 from src.ui import i18n
+from src.ui.layout_metrics import scale_layout
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
 #: not the toolkit's default 10: measured on the settings rows, the 2 px difference narrowed every row. The value used
@@ -114,9 +115,9 @@ class Tab6Page:
         sizePolicy2.setHeightForWidth(self.widget_34.sizePolicy().hasHeightForWidth())
         self.widget_34.setSizePolicy(sizePolicy2)
         self.verticalLayout_36 = QVBoxLayout(self.widget_34)
-        self.verticalLayout_36.setSpacing(0)
+        scale_layout(self.verticalLayout_36, spacing=0)
         self.verticalLayout_36.setObjectName(u"verticalLayout_36")
-        self.verticalLayout_36.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_36, margins=(0, 0, 0, 0))
         self.widget_33 = QWidget(self.widget_34)
         self.widget_33.setObjectName(u"widget_33")
         sizePolicy9 = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
@@ -127,7 +128,7 @@ class Tab6Page:
         self.widget_33.setMaximumSize(QSize(16777215, scaled_px(ENCODER_HEADER_MAX_HEIGHT_PX)))
         self.verticalLayout_9 = QVBoxLayout(self.widget_33)
         self.verticalLayout_9.setObjectName(u"verticalLayout_9")
-        self.verticalLayout_9.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_9, margins=(0, 0, 0, 0))
         self.label_74 = Text(parent=self.widget_33)
         self.label_74.setObjectName(u"label_74")
         apply(self.label_74, GROUP_TITLE_PT, underline=True)

@@ -25,6 +25,7 @@ from src.ui.typography import apply, BODY_PT
 from src.ui.pages.handles import OutputSettingsHandles
 from src.ui.scale_follower import ScaleFollower
 from src.ui import i18n
+from src.ui.layout_metrics import scale_layout
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
 #: not the toolkit's default 10: measured on the settings rows, the 2 px difference narrowed every row. The value used
@@ -86,9 +87,9 @@ class Tab2Page:
         self.VideoSettingsContainer = QWidget(self.tab_2)
         self.VideoSettingsContainer.setObjectName(u"VideoSettingsContainer")
         self.verticalLayout_19 = QVBoxLayout(self.VideoSettingsContainer)
-        self.verticalLayout_19.setSpacing(0)
+        scale_layout(self.verticalLayout_19, spacing=0)
         self.verticalLayout_19.setObjectName(u"verticalLayout_19")
-        self.verticalLayout_19.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_19, margins=(0, 0, 0, 0))
         # The page body scrolls in the toolkit's area: RVE's `QScrollArea{background:transparent}` becomes
         # `surface_token=None` (no token fill, the page's own surface shows through). `setWidgetResizable` is inherited.
         self.scrollArea_3 = SurfaceScrollArea(self.VideoSettingsContainer, surface_token=None, content_inset=1,
@@ -110,7 +111,7 @@ class Tab2Page:
         self.sceneChangeDetectionSettingContainer.setObjectName(u"sceneChangeDetectionSettingContainer")
         self.horizontalLayout_17 = QHBoxLayout(self.sceneChangeDetectionSettingContainer)
         self.horizontalLayout_17.setObjectName(u"horizontalLayout_17")
-        self.horizontalLayout_17.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_17, margins=(0, 0, 0, 0))
         self.label_20 = Text(parent=self.sceneChangeDetectionSettingContainer)
         self.label_20.setObjectName(u"label_20")
         apply(self.label_20, BODY_PT)
@@ -125,7 +126,7 @@ class Tab2Page:
         self.widget_12.setObjectName(u"widget_12")
         self.horizontalLayout_27 = QHBoxLayout(self.widget_12)
         self.horizontalLayout_27.setObjectName(u"horizontalLayout_27")
-        self.horizontalLayout_27.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_27, margins=(0, 0, 0, 0))
         self.label_37 = Text(parent=self.widget_12)
         self.label_37.setObjectName(u"label_37")
         apply(self.label_37, BODY_PT)
@@ -146,7 +147,7 @@ class Tab2Page:
         self.widget_7.setObjectName(u"widget_7")
         self.horizontalLayout_14 = QHBoxLayout(self.widget_7)
         self.horizontalLayout_14.setObjectName(u"horizontalLayout_14")
-        self.horizontalLayout_14.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_14, margins=(0, 0, 0, 0))
         self.label_30 = Text(parent=self.widget_7)
         self.label_30.setObjectName(u"label_30")
         apply(self.label_30, BODY_PT)
@@ -171,7 +172,7 @@ class Tab2Page:
         self.widget_9.setObjectName(u"widget_9")
         self.horizontalLayout_25 = QHBoxLayout(self.widget_9)
         self.horizontalLayout_25.setObjectName(u"horizontalLayout_25")
-        self.horizontalLayout_25.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_25, margins=(0, 0, 0, 0))
         self.label_48 = Text(parent=self.widget_9)
         self.label_48.setObjectName(u"label_48")
         apply(self.label_48, BODY_PT)

@@ -68,6 +68,7 @@ from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from .toolkit_dialogs import TOOLKIT_AVAILABLE, ToolkitDialog, _action_row, _tk_button
+from src.ui.layout_metrics import scale_layout
 
 if TOOLKIT_AVAILABLE:  # pragma: no branch - the toolkit is what the window is made of
     from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
@@ -1976,8 +1977,8 @@ class QueuePropertiesDialog(ToolkitDialog):
         for tab in self.properties.tabs:
             page = QWidget(self.tabs)
             layout = QVBoxLayout(page)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(0)
+            scale_layout(layout, margins=(0, 0, 0, 0))
+            scale_layout(layout, spacing=0)
             if tab.fps_series is not None:
                 # Above the document, not inside it: the document is ONE painted `Text` (selection spans every
                 # table), and the row this replaces sat at the bottom of a scrolling page - possibly off-screen.

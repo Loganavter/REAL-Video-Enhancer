@@ -103,7 +103,13 @@ def layout_decision(factor: float, viewport_px: int, pane_floor_px: int, column_
     pane_floor = max(1, int(pane_floor_px))
     column_floor = max(1, int(column_floor_px))
     desired = scaled_design_px(COLUMN_DESIGN_PX, factor)
-    side_cost = BODY_INSET_PX + PANE_GAP_PX
+    # The FRAME and the GAP are geometry, so they resolve by the factor like every other layout number: added raw, they
+    # spent 18 design px at 2.0 while the page they framed spent 36, and the column kept px the layout had already used
+    # (2026-12-04). The two FLOORS are not geometry - they are the usability statements the owner chose against the
+    # design window (a preview below 320 is a strip; the 1.0 content needs no more than 500) - so they stay as stated,
+    # and only the content floor's own design width scales with the text it describes.
+    side_cost = scaled_design_px(BODY_INSET_PX, factor) + scaled_design_px(PANE_GAP_PX, factor)
+    frame = scaled_design_px(BODY_INSET_PX, factor)
 
     if viewport <= 0:
         return SIDE, desired
@@ -112,7 +118,7 @@ def layout_decision(factor: float, viewport_px: int, pane_floor_px: int, column_
     capped = viewport - side_cost - pane_floor
     if capped >= column_floor:
         return SIDE, capped
-    return STACK, max(0, viewport - BODY_INSET_PX)
+    return STACK, max(0, viewport - frame)
 
 
 __all__ = [

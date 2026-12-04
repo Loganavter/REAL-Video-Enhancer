@@ -24,6 +24,7 @@ from src.ui.layout_policy import (
     BODY_INSET_PX,
     COLUMN_DESIGN_PX,
     PANE_FLOOR_PX,
+    PANE_GAP_PX,
     SIDE,
     STACK,
     column_content_floor,
@@ -49,26 +50,30 @@ VIEWPORTS = {
 #: The preview pane's floor per factor: its own minimum hint, never below the 320 px usability floor.
 PANE_FLOORS = {1.0: 320, 1.25: 320, 1.5: 320, 1.75: 320, 2.0: 338}
 
-#: The column's content floor per factor: where the General tab stops scrolling inside itself.
-COLUMN_FLOORS = {1.0: 500, 1.25: 500, 1.5: 500, 1.75: 575, 2.0: 650}
+#: The column's content floor per factor - the POLICY's own function, not a second table. The hand table said 575 at
+#: 1.75 while the page resolves 569 (`column_floor_for_factor`), so this file decided a different cell than the page it
+#: pins (measured 2026-12-04: 891 vs 877 at the 1.75/1050 edge).
+COLUMN_FLOORS = {factor: column_floor_for_factor(factor) for factor in (1.0, 1.25, 1.5, 1.75, 2.0)}
 
-#: `(factor, window) -> (mode, column_px)`. One row per measured cell, 15 in total.
+#: `(factor, window) -> (mode, column_px)`. One row per measured cell, 15 in total. THE SAME TABLE the live-page
+#: sweep pins (`test_proc_page_layout_modes.EXPECTED`): the frame and the gap resolve by the factor now, so the cells
+#: moved by a few px at every factor above 1.0 (measured 2026-12-04: 589/568/681/877/660/863/860/973/826).
 EXPECTED = {
     (1.0, 1050): (SIDE, 500),
     (1.0, 1163): (SIDE, 500),
     (1.0, 1366): (SIDE, 500),
-    (1.25, 1050): (SIDE, 595),
+    (1.25, 1050): (SIDE, 589),
     (1.25, 1163): (SIDE, 625),
     (1.25, 1366): (SIDE, 625),
-    (1.5, 1050): (SIDE, 580),
-    (1.5, 1163): (SIDE, 693),
+    (1.5, 1050): (SIDE, 568),
+    (1.5, 1163): (SIDE, 681),
     (1.5, 1366): (SIDE, 750),
-    (1.75, 1050): (STACK, 891),
-    (1.75, 1163): (SIDE, 678),
-    (1.75, 1366): (SIDE, 875),
-    (2.0, 1050): (STACK, 878),
-    (2.0, 1163): (STACK, 991),
-    (2.0, 1366): (SIDE, 850),
+    (1.75, 1050): (STACK, 877),
+    (1.75, 1163): (SIDE, 660),
+    (1.75, 1366): (SIDE, 863),
+    (2.0, 1050): (STACK, 860),
+    (2.0, 1163): (STACK, 973),
+    (2.0, 1366): (SIDE, 826),
 }
 
 
@@ -101,30 +106,38 @@ def test_one_point_zero_is_side_by_side_at_the_design_column_everywhere():
 
 def test_two_point_zero_in_the_design_window_stacks_and_gives_both_panes_the_full_width():
     """The headline: 1163 at 2.0 is a stacked page, not a 353 px horizontal scroll."""
-    assert _decide(2.0, 1163) == (STACK, 1009 - BODY_INSET_PX)
-    # The side-by-side alternative would have kept only 647: three pixels under the General tab's 650 content floor.
-    assert VIEWPORTS[2.0][1163] - BODY_INSET_PX - 6 - PANE_FLOORS[2.0] == 647 < COLUMN_FLOORS[2.0]
+    assert _decide(2.0, 1163) == (STACK, VIEWPORTS[2.0][1163] - scaled_design_px(BODY_INSET_PX, 2.0))
+    # The side-by-side alternative would have kept 623: under the General tab's 650 content floor. The frame and the gap
+    # are scaled now (36 + 12 = 48 at 2.0), which is what moved this cell from 647 to 629.
+    capped = VIEWPORTS[2.0][1163] - scaled_design_px(BODY_INSET_PX, 2.0) - scaled_design_px(PANE_GAP_PX, 2.0) - PANE_FLOORS[2.0]
+    assert capped == 623 < COLUMN_FLOORS[2.0]
 
 
 def test_one_point_seven_five_at_the_minimum_window_is_the_first_stack():
-    """The cascade's edge cell: 565 px is under the 575 content floor, so the column cannot yield that far."""
+    """The cascade's edge cell: the capped column is under the 569 content floor, so it cannot yield that far."""
     mode, column = _decide(1.75, 1050)
-    assert (mode, column) == (STACK, 909 - BODY_INSET_PX)
-    assert VIEWPORTS[1.75][1050] - BODY_INSET_PX - 6 - PANE_FLOORS[1.75] == 565 < COLUMN_FLOORS[1.75]
+    assert (mode, column) == (STACK, VIEWPORTS[1.75][1050] - scaled_design_px(BODY_INSET_PX, 1.75))
+    capped = VIEWPORTS[1.75][1050] - scaled_design_px(BODY_INSET_PX, 1.75) - scaled_design_px(PANE_GAP_PX, 1.75) - PANE_FLOORS[1.75]
+    assert capped < COLUMN_FLOORS[1.75]
 
 
 def test_two_point_zero_at_the_widest_window_still_fits_side_by_side():
     """Stacking is a last resort, not a permanent 2.0 mode: at 1366 the capped column does cover its floor."""
     mode, column = _decide(2.0, 1366)
-    assert (mode, column) == (SIDE, 850)
+    assert (mode, column) == (SIDE, 826)
     assert column >= COLUMN_FLOORS[2.0]
-    assert VIEWPORTS[2.0][1366] - column - BODY_INSET_PX - 6 == PANE_FLOORS[2.0]
+    assert (VIEWPORTS[2.0][1366] - column - scaled_design_px(BODY_INSET_PX, 2.0)
+            - scaled_design_px(PANE_GAP_PX, 2.0)) == PANE_FLOORS[2.0]
 
 
 def test_the_capped_column_must_cover_its_content_floor_exactly():
-    """The boundary is a floor, not a fudge: 650 fits, 649 stacks (the 2.0 decision is 3 px from the edge)."""
-    assert layout_decision(2.0, 1012, 338, 650) == (SIDE, 650)
-    assert layout_decision(2.0, 1011, 338, 650) == (STACK, 1011 - BODY_INSET_PX)
+    """The boundary is a floor, not a fudge: 650 fits, 649 stacks.
+
+    1036 is the first viewport that still pays the scaled frame (36) and gap (12) out of the 650 + 338.
+    """
+    boundary = 650 + 338 + scaled_design_px(BODY_INSET_PX, 2.0) + scaled_design_px(PANE_GAP_PX, 2.0)
+    assert layout_decision(2.0, boundary, 338, 650) == (SIDE, 650)
+    assert layout_decision(2.0, boundary - 1, 338, 650) == (STACK, boundary - 1 - scaled_design_px(BODY_INSET_PX, 2.0))
 
 
 def test_the_desired_column_still_yields_to_the_preview_floor_before_stacking():

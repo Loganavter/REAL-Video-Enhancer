@@ -45,6 +45,7 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from src.ui.layout_policy import BODY_INSET_PX, PANE_FLOOR_PX, PANE_GAP_PX, SIDE, STACK  # noqa: E402
+from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 from src.ui.pages.proc_page import PROCESS_COLUMN_PX  # noqa: E402
 from src.ui.settings_store import (  # noqa: E402
     PREVIEW_SPLIT_SIDE_KEY,
@@ -78,6 +79,15 @@ def process_state():
     i18n.configure_i18n(language_before)
 
 
+def _body_width(page) -> int:
+    """The body's content width: the viewport less the FRAME, which scales with the interface factor.
+
+    The frame is a DESIGN 18 px and the page builds it through `scaled_px` (2026-12-04); subtracting the design
+    constant at 2.0 answered 991 for a body the page itself lays out as 973.
+    """
+    return page.pageScroll.viewport().width() - scaled_px(BODY_INSET_PX)
+
+
 def _settle(qapp, turns: int = 10) -> None:
     for _ in range(turns):
         qapp.processEvents()
@@ -105,6 +115,11 @@ def _shell(qapp, factor: float, *, size=WINDOW_SIZE, settings=None):
     if settings is not None:
         # Exactly where the app puts it (`self.settings = Settings()`), and before the shell builds the pages.
         window.settings = settings
+        # The shell puts the STORED factor in force (`_apply_saved_ui_scale`), so a settings object without the key
+        # resets the factor this helper just set - the window then builds at 1.0 and the policy answers `side` where
+        # this test needs `stack` (measured 2026-12-04: "a saved stack split flips the mode" was the test's own
+        # settings file, not the page).
+        settings.writeSetting("ui_scale", str(factor))
     shell = MainWindowShell()
     shell.build(window)
     window.resize(*size)
@@ -141,7 +156,7 @@ def test_the_side_split_is_the_shipped_geometry_at_one_point_zero(qapp, process_
         assert page.layout_mode == SIDE
 
         column = scaled_px(PROCESS_COLUMN_PX)
-        body = page.pageScroll.viewport().width() - BODY_INSET_PX
+        body = _body_width(page)
         preview = body - PANE_GAP_PX - column
         # The COLUMN is the splitter's first child - it keeps the left-hand cell the grid gave it before this wave.
         assert splitter.widget(0) is page.processContainer
@@ -183,7 +198,7 @@ def test_the_stacked_split_is_the_band_above_the_column(qapp, process_state):
         assert splitter.sizes()[0] >= band.height(), "the preview pane cannot be shorter than the band it carries"
         # The band is above the column, not beside it: the boundary's two panes share the full body width.
         assert page.processInfoContainer.width() == page.processContainer.width() == (
-            page.pageScroll.viewport().width() - BODY_INSET_PX)
+            _body_width(page))
     finally:
         window.close()
 
@@ -231,7 +246,7 @@ def test_a_drag_moves_the_boundary_and_never_changes_the_mode(qapp, process_stat
     try:
         page = shell.procPage_page
         splitter = page.preview_splitter
-        body = page.pageScroll.viewport().width() - BODY_INSET_PX
+        body = _body_width(page)
         assert page.processContainer.width() == 500
 
         _drag(splitter, 620)
@@ -267,7 +282,7 @@ def test_a_drag_past_a_floor_stops_at_the_floor(qapp, process_state):
     try:
         page = shell.procPage_page
         splitter = page.preview_splitter
-        body = page.pageScroll.viewport().width() - BODY_INSET_PX
+        body = _body_width(page)
         column_floor = column_floor_for_factor(1.0)
 
         # Far past the preview's floor: the preview keeps 320 px and the column takes the rest.
@@ -332,7 +347,7 @@ def test_collapsing_the_band_does_not_reserve_its_height(qapp, process_state):
         assert page.pageScrollBody.height() == fitted, (
             f"the collapsed page is {page.pageScrollBody.height()} px tall, not the {fitted} it fits its window in")
         assert page.pageScroll.verticalScrollBar().maximum() == 0
-        assert page.processContainer.width() == page.pageScroll.viewport().width() - BODY_INSET_PX
+        assert page.processContainer.width() == _body_width(page)
 
         page.set_preview_collapsed(False)
         _settle(qapp)
@@ -356,7 +371,7 @@ def test_a_saved_side_split_is_restored_on_the_next_build(qapp, process_state, t
     shell, window = _shell(qapp, 1.0, settings=settings)
     try:
         page = shell.procPage_page
-        body = page.pageScroll.viewport().width() - BODY_INSET_PX
+        body = _body_width(page)
         assert page.processContainer.width() == 620, (
             "the saved split was not restored: the column is the policy's width, not the user's")
         assert page.processInfoContainer.width() == body - PANE_GAP_PX - 620
@@ -411,7 +426,7 @@ def test_a_garbage_saved_split_falls_back_to_the_design_split(qapp, process_stat
     shell, window = _shell(qapp, 1.0, settings=settings)
     try:
         page = shell.procPage_page
-        body = page.pageScroll.viewport().width() - BODY_INSET_PX
+        body = _body_width(page)
         assert page.processContainer.width() == PROCESS_COLUMN_PX, (
             "a garbage split must read as the default one")
         assert page.processInfoContainer.width() == body - PANE_GAP_PX - PROCESS_COLUMN_PX
