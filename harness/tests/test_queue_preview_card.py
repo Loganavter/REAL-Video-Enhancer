@@ -556,12 +556,16 @@ def test_the_card_row_paints_one_full_row_plate(qapp, language):
     assert run[0] == (chosen.red(), chosen.green(), chosen.blue(), 255)
 
 
-def test_a_press_below_the_cards_rows_clears_the_model_selection(qapp, language):
-    """The empty area under the card's rows clears the MODEL's selection, so no plate can survive the click.
+def test_a_press_below_the_rows_clears_the_model_selection(qapp, language):
+    """The empty area under the ROWS clears the MODEL's selection, so no plate can survive the click.
 
     The card mirrors the model (`QueueRowSource.selected()`), so clearing only the card's own `_selected` would leave
     the plate on screen - the "голубое выделение не пропадает никогда" complaint in its other form. The press goes
     through the same `clearSelection()` the tab's Escape uses; this is not a second selection mechanism.
+
+    The card now ends at its last row (owner, 2026-12-04), so there is no plate below it to press: the gesture lives
+    in the full tab list, whose box is still handed its height by the layout. The card's plate is checked to be
+    gone, and its row still follows the model's cleared selection.
     """
     from PySide6.QtCore import QPoint
     from PySide6.QtTest import QTest
@@ -578,12 +582,16 @@ def test_a_press_below_the_cards_rows_clears_the_model_selection(qapp, language)
     _settle(qapp)
     assert queue.selectedRows() == [1] and tab_list.currentRow() == 1
     assert view.row_widget(1).row_text().selected
+    assert view.body().height() == 3 * view.row_height(), "the card ends at its last row, not a four-row plate"
 
-    body = view.body().widget()
-    assert body.height() >= view.rows_height() + 5, "the card has no empty area below its rows to press on"
-    QTest.mouseClick(body, Qt.MouseButton.LeftButton, pos=QPoint(10, view.rows_height() + 5))
+    body = tab_list.body().widget()
+    assert body.height() >= tab_list.rows_height() + 5, "the tab list has no empty area below its rows to press on"
+    QTest.mouseClick(body, Qt.MouseButton.LeftButton, pos=QPoint(10, tab_list.rows_height() + 5))
     _settle(qapp)
 
-    assert queue.selectedRows() == [], "a press below the card's rows did not clear the MODEL's selection"
+    assert queue.selectedRows() == [], "a press below the rows did not clear the MODEL's selection"
     assert tab_list.selectedRows() == [], "the model's own list kept the selection"
+    # The card mirrors the model on the tab's own refresh tick; a press on the full list does not restate it inline.
+    tab.refreshQueueRows()
+    _settle(qapp)
     assert not view.row_widget(1).row_text().selected, "the card still paints the cleared row's plate"
