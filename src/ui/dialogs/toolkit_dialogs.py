@@ -367,17 +367,24 @@ class ConsoleSurface(ConsoleView):  # type: ignore[misc,valid-type]
 # --------------------------------------------------------------------------------------------------------------------
 # 1. NotificationOverlay - non-modal transient message (toolkit toast)
 # --------------------------------------------------------------------------------------------------------------------
+#: The message text is three points LARGER than the app's body step (owner, 2026-12-04: "текст сделать крупнее на 3").
+#: A one-line message that appears for a few seconds is read at a glance from wherever the eye is, so it sits above the
+#: body ramp the rest of the page uses.
+TOAST_TEXT_EXTRA_PT = 3
+
+
 def toast_text_px() -> int:
     """Design pixel size of a toast's message text (``UiScale`` multiplies it exactly once at resolve time).
 
     The toolkit's toast applies ``apply_ui_font`` with no size override, so its message was painted in RVE's
     *application* face - ``typography.application_font`` pins ``CONTROL_PX`` (12 design px), the control scale. A
-    transient message is read at arm's length across the window, so it is re-applied at the app's body step:
-    ``label_px(BODY_PT)`` = 16 design px (12 pt at 96 dpi), i.e. 24 px at interface scale 1.5.
+    transient message is read at arm's length across the window, so it is re-applied at the app's body step plus
+    ``TOAST_TEXT_EXTRA_PT``: ``label_px(BODY_PT + 3)`` = 20 design px (15 pt at 96 dpi), i.e. 30 px at interface
+    scale 1.5.
     """
     from ..typography import BODY_PT, label_px
 
-    return label_px(BODY_PT)
+    return label_px(BODY_PT + TOAST_TEXT_EXTRA_PT)
 
 
 class _ToastManager(ToastManager):
@@ -459,15 +466,30 @@ class _ToastManager(ToastManager):
         self._position_toasts()
 
     def _position_toasts(self) -> None:
-        """The toolkit's stack, then the window's horizontal centre for every visible toast."""
+        """The toolkit's stack, then the window's centre for every visible toast.
+
+        Horizontal centring is the report of 2026-12-02; vertical centring is the owner's ask of 2026-12-04 ("нужно
+        тосты переместить в центр экрана по высоте"). The stack keeps the toolkit's 10 px spacing and its order: the
+        whole BLOCK is centred, not each toast, so a second message does not stack onto the window's middle line.
+        """
         super()._position_toasts()
         parent = self.parent_window
         if parent is None or not _toast_alive(parent):
             return
         width = parent.width()
-        for toast in list(self._toasts.values()):
-            if _toast_alive(toast) and toast.isVisible():
-                toast.move(max(0, (width - toast.width()) // 2), toast.y())
+        visible = [t for t in list(self._toasts.values()) if _toast_alive(t) and t.isVisible()]
+        for toast in visible:
+            toast.move(max(0, (width - toast.width()) // 2), toast.y())
+        if not visible:
+            return
+        # The block's own span, from the first toast's top to the last one's bottom; the shift applies to all of them so
+        # the spacing the toolkit set is untouched. A second call computes 0 and changes nothing.
+        top = min(toast.y() for toast in visible)
+        bottom = max(toast.y() + toast.height() for toast in visible)
+        shift = (parent.height() - (bottom - top)) // 2 - top
+        if shift:
+            for toast in visible:
+                toast.move(toast.x(), toast.y() + shift)
 
 
 def _toast_alive(widget) -> bool:
