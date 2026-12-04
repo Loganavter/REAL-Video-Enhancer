@@ -88,10 +88,14 @@ class TilePreview(QWidget):
                 # is required: with the device constructor jumpToNextFrame() fails on the last frame.
                 movie.start()
                 movie.setPaused(True)
-                first_frame = movie.currentPixmap()
-                if movie.isValid() and not first_frame.isNull():
+                if movie.isValid():
+                    # The FIRST frame can still be in flight here (measured live 2026-12-04: four of the five
+                    # larger files answered a null `currentPixmap()` at this instant and the old `isNull()` gate
+                    # dropped those movies for good - four blank tiles, one working). Keep the movie; the plate is
+                    # painted until a frame lands, and `jumpToFrame(0)` makes the first one arrive now.
                     self._movie = movie
-                    self._frame_pixmap = first_frame
+                    movie.jumpToFrame(0)
+                    self._frame_pixmap = movie.currentPixmap()
         except (OSError, RuntimeError, TypeError):
             self._movie = None
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
@@ -128,7 +132,9 @@ class TilePreview(QWidget):
                 break
             stepped += 1
         if stepped:
-            self._frame_pixmap = self._movie.currentPixmap()
+            frame = self._movie.currentPixmap()
+            if not frame.isNull():
+                self._frame_pixmap = frame
             self.update()
 
     def set_still(self, still: bool) -> None:
@@ -153,6 +159,27 @@ class TilePreview(QWidget):
         self._accent = QColor(colour)
         self.update()
 
+    def scrub_report(self) -> dict:
+        """What the picture is doing, for the control channel's `state:` verb.
+
+        A custom-painted control answers through `scrub_report` (the channel's own extension point), and this
+        preview has no cheap way for a probe to tell "the plate is up because the movie is gone" from "the movie is
+        fine and this frame is dark": four tiles of five looked blank on the live window (2026-12-04) and a state
+        read could not say why. `movie` is whether a movie is held at all, `frame` the current frame number, and
+        `frame_null` whether the pixmap is still the plate.
+        """
+        movie = self._movie
+        return {
+            "effect": self._effect,
+            "movie": movie is not None,
+            "valid": bool(movie is not None and movie.isValid()),
+            "frame": int(movie.currentFrameNumber()) if movie is not None else -1,
+            "frames": int(movie.frameCount()) if movie is not None else 0,
+            "frame_null": bool(self._frame_pixmap.isNull()),
+            "still": self._still,
+            "running": self._running,
+        }
+
     # ---- Qt events --------------------------------------------------------------------------
 
     def resizeEvent(self, event) -> None:
@@ -165,6 +192,10 @@ class TilePreview(QWidget):
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
         rect = QRectF(self.rect())
         painter.fillRect(rect, self._plate)
+        if self._frame_pixmap.isNull() and self._movie is not None:
+            # The first frame may have been in flight when the tile was built; take it as soon as it exists
+            # instead of leaving the plate up forever.
+            self._frame_pixmap = self._movie.currentPixmap()
         frame = self._frame_pixmap
         if not frame.isNull() and rect.width() > 0 and rect.height() > 0:
             radius = float(scaled_px(16))
