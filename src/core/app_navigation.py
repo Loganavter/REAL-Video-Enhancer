@@ -1,0 +1,283 @@
+"""The app's ONE navigation graph: rail, current page, and the hand-off between them.
+
+BlinkTable keeps its shell sections in ``core/app_shell_navigation.py`` instead of scattering
+``NavigationManager.register()`` calls across startup.  This module is that single owner for RVE.  Registration
+order is the traversal order: the rail is registered first (top), the current page second (below it), and every
+other page is UNREGISTERED — a hidden page must never become a Down target from the rail.
+
+Installed from the app's main entry point (and, idempotently, from ``MainWindow.__init__`` so the live harness,
+which builds the window directly rather than running ``main()``, walks the same graph).  Importing this module
+never needs a ``QApplication``, and ``install(None)`` is a no-op returning ``None``.
+
+Contract the pages wave (app-nav-pages) codes against:
+
+* ``register_page(owner, rows, *, tag="")`` returns the ``ToolbarRowsSection`` it builds, so a page can attach
+  nested sub-sections with ``section.add_sub_section(index, section)``.  ``rows`` is an ordered list of row
+  *containers*; a zero-arg callable returning that list is accepted for dynamic (tab-body) rows.
+* Only the shell calls it, on each ``switchTo*Page``, with rows from ``page.nav_rows()``.  A page that declares
+  nothing still gets a cached section when it supplies rows itself.  An optional ``page.decorate_navigation(section)``
+  hook is called once, right after the section is built, for nested sub-sections.
+* ``unregister_page(owner)`` removes the section from the manager but keeps the declaration, so switching back
+  restores the same section — including its nested sub-sections — instead of rebuilding it.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Callable
+
+if TYPE_CHECKING:  # pragma: no cover - annotations only; importing this module needs no Qt
+    from PySide6.QtWidgets import QWidget
+
+_NAV_ATTR = "_app_navigation"
+_RAIL_BUTTON_NAMES = ("homeBtn", "processBtn", "settingsBtn", "downloadBtn")
+
+
+def _manager():
+    """The toolkit's process-wide owner, imported lazily so this module imports with no Qt."""
+    from sli_ui_toolkit.managers import NavigationManager
+
+    return NavigationManager.get_instance()
+
+
+def _rail_section(buttons: list, on_exit_right: Callable[..., bool]):
+    """A ``ToolbarRowsSection`` whose ROWS ARE the four rail buttons.
+
+    The toolkit's base section looks for focusable *descendants* of a row, which is right for a toolbar row
+    container but wrong for the rail: those buttons are the leaves themselves (they are painted by the toolkit
+    and have no focusable children).  Wrapping them with ``as_nav_row`` would reparent them out of the rail's
+    layout, so this narrow override teaches the base section that a button row's only focusable item is the
+    button.  Everything else — visual y ordering, edge yielding, Left/Right, exit callables — stays the base
+    implementation's.
+    """
+    from sli_ui_toolkit.managers import ToolbarRowsSection
+    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+
+    class _RailRowsSection(ToolbarRowsSection):
+        @staticmethod
+        def _focusable(row):
+            return [row] if accepts_keyboard_focus(row) else []
+
+    return _RailRowsSection(lambda: list(buttons), tag="app-rail", on_exit_right=on_exit_right)
+
+
+def _page_section(provider: Callable[[], list], on_exit_left: Callable[..., bool], tag: str):
+    from sli_ui_toolkit.managers import ToolbarRowsSection
+
+    return ToolbarRowsSection(provider, tag=tag or "app-page", on_exit_left=on_exit_left)
+
+
+def install(window) -> "AppNavigation | None":
+    """Install the one graph for *window* and return it; ``None`` when there is no window.
+
+    Idempotent: every entry point (the app's ``main``, the live harness, a test that builds ``MainWindow``
+    directly) may call it, and the window keeps the single owner it first got.
+    """
+    if window is None:
+        return None
+    existing = getattr(window, _NAV_ATTR, None)
+    if isinstance(existing, AppNavigation) and existing._window is window:
+        return existing
+    nav = AppNavigation(window)
+    setattr(window, _NAV_ATTR, nav)
+    return nav
+
+
+class AppNavigation:
+    """The ordered rail/page graph owned by one window."""
+
+    def __init__(self, window) -> None:
+        self._window = window
+        self._manager = _manager()
+        #: owner → {"section": ToolbarRowsSection, "rows": declaration}.  Kept after unregister so a switch
+        #: back reuses the same section (and any sub-sections a page attached to it).
+        self._pages: dict[Any, dict[str, Any]] = {}
+        self._current_page = None
+        handles = getattr(window, "page_handles", None)
+        self._menu = getattr(handles, "menu", None)
+        self._buttons = [
+            button for name in _RAIL_BUTTON_NAMES
+            if (button := getattr(self._menu, name, None)) is not None
+        ]
+        self._rail = self._find_rail()
+        self._rail_section = _rail_section(self._buttons, self._on_exit_right)
+        if self._rail is not None and self._buttons:
+            self._manager.register(self._rail, self._rail_section)
+        self._current_page = self._current_widget()
+
+    # ------------------------------------------------------------------
+    # Wiring lookup
+    # ------------------------------------------------------------------
+
+    def _find_rail(self):
+        shell = getattr(self._window, "shell", None)
+        rail = getattr(shell, "leftMenuSubContainer", None)
+        if rail is None:
+            rail = getattr(self._window, "leftMenuSubContainer", None)
+        if rail is None and self._buttons:
+            parent = self._buttons[0].parentWidget()
+            while parent is not None:
+                if parent.objectName() == "leftMenuSubContainer":
+                    return parent
+                parent = parent.parentWidget()
+            return self._buttons[0].parentWidget()
+        return rail
+
+    def _stack(self):
+        stack = getattr(self._menu, "stackedWidget", None)
+        if stack is None:
+            stack = getattr(getattr(self._menu, "pages", None), "stack", None)
+        return stack
+
+    def _current_widget(self):
+        stack = self._stack()
+        return stack.currentWidget() if stack is not None and hasattr(stack, "currentWidget") else None
+
+    def _show(self, name: str):
+        pages = getattr(self._menu, "pages", None)
+        if pages is None or not hasattr(pages, "show"):
+            return None
+        index = pages.show(name)
+        stack = self._stack()
+        return stack.widget(index) if stack is not None and hasattr(stack, "widget") else None
+
+    def _is_on_rail(self, widget) -> bool:
+        if widget is None:
+            return False
+        if widget in self._buttons:
+            return True
+        try:
+            return self._rail is not None and (self._rail is widget or self._rail.isAncestorOf(widget))
+        except Exception:
+            return False
+
+    def _rows_for(self, page) -> list:
+        getter = getattr(page, "nav_rows", None)
+        if not callable(getter):
+            return []
+        try:
+            return list(getter() or [])
+        except Exception:
+            return []
+
+    @staticmethod
+    def _provider(rows: Any) -> Callable[[], list] | None:
+        if callable(rows):
+            return rows
+        if rows is None:
+            return None
+        items = list(rows)
+        return (lambda: list(items)) if items else None
+
+    # ------------------------------------------------------------------
+    # Public interface
+    # ------------------------------------------------------------------
+
+    def register_page(self, owner, rows, *, tag: str = ""):
+        """Register (or re-register) one page's ordered rows and return its section.
+
+        Only the CURRENT page may stay registered: the manager's neighbor walk would otherwise offer a hidden
+        page to Down/Up from the rail.  Re-registering the same owner reuses its cached section, so nested
+        sub-sections survive a page switch.
+        """
+        if owner is None:
+            return None
+        cached = self._pages.get(owner)
+        provider = self._provider(rows)
+        if cached is not None:
+            section = cached["section"]
+            if provider is not None:
+                section._rows_provider = provider
+                cached["rows"] = rows
+        else:
+            if provider is None:
+                return None
+            section = _page_section(provider, self._focus_rail_first, tag)
+            self._pages[owner] = {"section": section, "rows": rows}
+            decorate = getattr(owner, "decorate_navigation", None)
+            if callable(decorate):
+                try:
+                    decorate(section)
+                except TypeError:
+                    decorate()
+
+        for other in list(self._pages):
+            if other is not owner:
+                self._manager.unregister(other)
+        # register() deduplicates by owner and does not replace an existing spec — unregister first so a
+        # rebuilt declaration cannot leave the old section as the live one.
+        self._manager.unregister(owner)
+        self._manager.register(owner, section)
+        return section
+
+    def unregister_page(self, owner) -> None:
+        """Take a page OUT of the graph.  Its declaration stays cached for the next switch back."""
+        if owner is not None:
+            self._manager.unregister(owner)
+
+    def focus_page(self, page_root, *, reason=None) -> bool:
+        """Focus the first row of *page_root*; ``False`` when it has no section or is hidden."""
+        entry = self._pages.get(page_root)
+        if entry is None:
+            return False
+        try:
+            if not page_root.isVisible():
+                return False
+        except Exception:
+            pass
+        if reason is None:
+            reason = self._manager.current_focus_reason()
+        section = entry["section"]
+        try:
+            return bool(section.focus_first(reason=reason))
+        except TypeError:
+            return bool(section.focus_first())
+
+    def focus_first(self) -> None:
+        """Focus the rail's first button (the public no-arg spelling)."""
+        self._focus_rail_first()
+
+    def _focus_rail_first(self, reason=None) -> bool:
+        if reason is None:
+            reason = self._manager.current_focus_reason()
+        return bool(self._rail_section.focus_first(reason=reason))
+
+    def _on_exit_right(self, reason=None) -> bool:
+        """Right off the rail: land on the current page's first row."""
+        page = self._current_page or self._current_widget()
+        if page is None:
+            return False
+        return self.focus_page(page, reason=reason)
+
+    def switch_page(self, name: str):
+        """The shell's page-switch hand-off: unregister the old page, register the new one, move focus.
+
+        Focus moves to the new page's first row ONLY when the switch came from somewhere other than the rail
+        (a dropped file, a dialog, a control channel verb).  When the user is walking the rail, focus stays on
+        the rail button they just activated — that button is the cursor they are moving.
+        """
+        if self._menu is None:
+            return None
+        focused = None
+        try:
+            from PySide6.QtWidgets import QApplication
+
+            focused = QApplication.focusWidget()
+        except Exception:
+            pass
+        from_rail = self._is_on_rail(focused)
+
+        new_page = self._show(name)
+        if new_page is None:
+            return None
+        old_page = self._current_page
+        if old_page is not None and old_page is not new_page:
+            self.unregister_page(old_page)
+        self._current_page = new_page
+
+        self.register_page(new_page, self._rows_for(new_page), tag=f"page-{name}")
+        if not from_rail:
+            self.focus_page(new_page)
+        return new_page
+
+
+__all__ = ["AppNavigation", "install"]
