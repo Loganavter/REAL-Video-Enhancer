@@ -30,6 +30,7 @@ from src.ui.pages.render_queue_tab import RenderQueueTabPage
 from src.ui.pages.advanced_settings import AdvancedSettingsPage
 from src.ui.pages.tab_5 import Tab5Page
 from src.ui.pages.handles import ProcPageHandles
+from src.core.page_navigation import bind_tab_strip
 from src.ui import i18n
 from src.ui.typography import apply, CAPTION_PT
 from src.ui.scale_follower import ScaleFollower
@@ -884,7 +885,42 @@ class ProcPagePage:
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
         i18n.bind_page(self, self.procPage)
         self.retranslate()
+        # The strip keeps its native Left/Right; Down lands in the CURRENT tab's rows and Up comes back to the strip.
+        # Each tab body declares its own rows, so swapping tabs swaps the registered section instead of leaving a
+        # hidden page's rows as a Down target. The transport is one row at the bottom of the column.
+        self._page_nav = bind_tab_strip(
+            self.procPage,
+            self.processSettingsContainer,
+            [
+                (0, self.generalSettings, self.generalSettings_page.nav_rows, "proc-general",
+                 self.generalSettings_page.nav_nested()),
+                (1, self.tab_6, self.tab_6_page.nav_rows, "proc-encoder", ()),
+                (2, self.renderQueueTab, self.renderQueueTab_page.nav_rows, "proc-queue",
+                 self.renderQueueTab_page.nav_nested()),
+                (3, self.advancedSettings, self.advancedSettings_page.nav_rows, "proc-advanced", ()),
+                (4, self.tab_5, self.tab_5_page.nav_rows, "proc-logs", ()),
+            ],
+            tag="process",
+            footer=(
+                self.renderRow,
+                lambda: [self.renderRowFooter if self.renderRowFooter.isVisible() else self.renderRow],
+                "proc-transport",
+            ),
+        )
+        # The shell reads `nav_rows` off the page WIDGET it registers on each switch.
+        self.procPage.nav_rows = self.nav_rows
         return self.procPage
+
+    # -- keyboard navigation: the page's top-level regions -----------------------------------------------------
+
+    def nav_rows(self):
+        """The shell's page-level entry point: the transport row at the column's bottom.
+
+        The strip and the tab bodies are purposely NOT declared here. A shell page section is a plain
+        `ToolbarRowsSection` and would claim Left/Right on the tab bar (breaking its native cursor), and it cannot
+        follow `currentChanged` to swap bodies. `bind_tab_strip` owns those three sections instead.
+        """
+        return [self.renderRowFooter if self.renderRowFooter.isVisible() else self.renderRow]
 
     # -- the layout policy: cascade, then stack ---------------------------------------------------------------
 
