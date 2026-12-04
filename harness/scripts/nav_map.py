@@ -124,26 +124,34 @@ def map_from_dump(dump: dict) -> dict:
                     "DoubleSpinBox", "ComboBox", "CustomLineEdit", "StepButton")
                 if not owns_horizontal:
                     if position + 1 < len(row):
-                        expected["Right"] = row[position + 1]["path"]
+                        expected["Right"] = _wide(row[position + 1])
                     if position > 0:
-                        expected["Left"] = row[position - 1]["path"]
+                        expected["Left"] = _wide(row[position - 1])
                 # Down/Up land on the member of the neighbouring row NEAREST to this control's centre-x: that is the
                 # rule the toolkit's `_focus_near_in` applies, and "the first member" disagreed with it on every wider
                 # row (measured 2026-12-04: the transport pair).
                 centre = widget["global"][0] + widget["geometry"][2] / 2.0
 
-                leaf_by_parent: dict[str, list[dict]] = {}
-                for candidate in controls:
-                    parent_path = candidate["path"].rsplit("/", 1)[0]
-                    leaf_by_parent.setdefault(parent_path, []).append(candidate)
+                def _leaves_under(member_path: str) -> list[dict]:
+                    """Every focusable control BELOW that path, at any depth: the tab buttons sit under `TopTabStrip`, not
+                    directly under `TopTabBar`, so a one-level lookup answered nothing and the expectation stayed the
+                    container (measured 2026-12-04)."""
+                    prefix = member_path + "/"
+                    return [candidate for candidate in controls if candidate["path"].startswith(prefix)]
 
                 def _resolve(member: dict) -> str:
                     """A container member answers its nearest focusable CHILD: that is where a move into it lands."""
-                    children = leaf_by_parent.get(member["path"])
+                    children = _leaves_under(member["path"])
                     if not children:
                         return member["path"]
                     return min(children,
                                key=lambda w: abs((w["global"][0] + w["geometry"][2] / 2.0) - centre))["path"]
+
+                def _wide(member: dict) -> str:
+                    """A horizontal neighbour that is a CONTAINER answers the child a move into it lands on: the app walks
+                    the tab strip's buttons and the band's fields, not the container (measured 2026-12-04: the last three
+                    disagreements were exactly this)."""
+                    return _resolve(member)
 
                 def _nearest(row):
                     best = min(row, key=lambda w: abs((w["global"][0] + w["geometry"][2] / 2.0) - centre))

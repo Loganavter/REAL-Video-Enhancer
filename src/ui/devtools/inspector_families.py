@@ -90,8 +90,47 @@ def _install() -> None:
         return WidgetInspection(family="rve.queue_table", state=state,
                                 docs="src/ui/devtools/inspector_families.py")
 
+    def _preview_matches(widget: QWidget) -> bool:
+        return type(widget).__name__ == "PreviewControls"
+
+    def _preview_extract(widget: QWidget, theme_manager: Any = None) -> WidgetInspection:
+        state = from_getters(widget, (
+            ("buttons", lambda w: [b.objectName() or type(b).__name__ for b in w.focus_chain()]),
+            ("focusable_count", lambda w: len(w.focus_chain())),
+        )) + from_qt_props(widget)
+        return WidgetInspection(family="rve.preview_band", state=state,
+                                docs="src/ui/preview/controls.py")
+
+    _RAIL_NAMES = ("homeBtn", "processBtn", "settingsBtn", "downloadBtn")
+
+    def _rail_matches(widget: QWidget) -> bool:
+        return widget.objectName() in _RAIL_NAMES
+
+    def _rail_extract(widget: QWidget, theme_manager: Any = None) -> WidgetInspection:
+        state = from_getters(widget, (
+            ("page", lambda w: w.objectName().removesuffix("Btn")),
+            ("checked", lambda w: bool(w.isChecked()) if callable(getattr(w, "isChecked", None)) else None),
+            ("focus_policy", lambda w: int(w.focusPolicy())),
+        )) + from_qt_props(widget)
+        return WidgetInspection(family="rve.rail_button", state=state,
+                                docs="src/ui/shell/window.py")
+
+    def _field_matches(widget: QWidget) -> bool:
+        return type(widget).__name__ in ("CustomLineEdit", "ConsoleView")
+
+    def _field_extract(widget: QWidget, theme_manager: Any = None) -> WidgetInspection:
+        state = from_getters(widget, (
+            ("text", lambda w: (w.text() if callable(getattr(w, "text", None)) else "")[:80]),
+            ("read_only", lambda w: bool(getattr(w, "isReadOnly", lambda: False)())),
+            ("focus_policy", lambda w: int(w.focusPolicy())),
+        )) + from_qt_props(widget)
+        return WidgetInspection(family="rve.field", state=state, docs="src/ui/pages/handles.py")
+
     register_family("rve.deck", _deck_matches, _deck_extract, priority=20)
     register_family("rve.queue_table", _queue_matches, _queue_extract, priority=20)
+    register_family("rve.preview_band", _preview_matches, _preview_extract, priority=20)
+    register_family("rve.rail_button", _rail_matches, _rail_extract, priority=25)
+    register_family("rve.field", _field_matches, _field_extract, priority=20)
     _INSTALLED = True
 
 
