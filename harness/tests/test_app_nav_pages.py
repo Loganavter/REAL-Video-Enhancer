@@ -55,7 +55,15 @@ def _focus():
 
 @pytest.fixture
 def nav_cleanup(qapp):
-    """Remove only the sections these tests add — the manager is a process-wide singleton."""
+    """Remove only the sections these tests add — the manager is a process-wide singleton.
+
+    It also CLOSES every page a test built. Red-before (measured 2026-12-04): the three builders below show a
+    top-level page and never close it, so the ten tests of this file left ten SHOWN pages alive for the rest of the
+    session; a later test's event pump then delivered through app-level filters bound to them and the FULL
+    single-process suite died with `INTERNALERROR ... EnumType.__call__ returned a result with an exception set` at the
+    1773rd test. Sharded runs hid it: the poison and its victim land in different processes (4 shards green, 2455
+    passed, on the same tree). A test file that builds a window owes the process its deletion.
+    """
     from sli_ui_toolkit.managers import NavigationManager
 
     manager = NavigationManager.get_instance()
@@ -64,6 +72,14 @@ def nav_cleanup(qapp):
     for owner, _ in list(manager._sections):
         if owner not in before:
             manager.unregister(owner)
+    while _BUILT_ROOTS:
+        root = _BUILT_ROOTS.pop()
+        root.close()
+        root.deleteLater()
+    qapp.processEvents()
+
+
+_BUILT_ROOTS: list = []
 
 
 def _register_page(manager, page, root, *, tag: str):
@@ -91,6 +107,7 @@ def _general(qapp, nav_cleanup):
     _settle(qapp)
     page._section = _register_page(nav_cleanup, page, root, tag="general")
     page._test_root = root
+    _BUILT_ROOTS.append(root)
     return page
 
 
@@ -107,6 +124,7 @@ def _proc(qapp, nav_cleanup):
     _settle(qapp)
     page._section = _register_page(nav_cleanup, page, root, tag="page-proc")
     page._test_root = root
+    _BUILT_ROOTS.append(root)
     return page
 
 
@@ -123,6 +141,7 @@ def _settings(qapp, nav_cleanup):
     _settle(qapp)
     page._section = _register_page(nav_cleanup, page, root, tag="page-settings")
     page._test_root = root
+    _BUILT_ROOTS.append(root)
     return page
 
 
