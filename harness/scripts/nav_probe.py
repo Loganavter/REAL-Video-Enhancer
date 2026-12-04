@@ -82,7 +82,11 @@ def environment(app=None) -> dict:
             ["git", "-C", str(root), "rev-parse", "--short", "HEAD"], text=True, timeout=10).strip()
         dirty = subprocess.check_output(
             ["git", "-C", str(root), "status", "--porcelain"], text=True, timeout=10).strip()
-        info["dirty_paths"] = len([line for line in dirty.splitlines() if line and not line.startswith("??")])
+        # The report's OWN outputs are not a dirty tree: `harness/artifacts/` is rewritten by the very run that writes
+        # the environment, so counting it made every artefact claim 1-3 dirty paths it had itself caused.
+        info["dirty_paths"] = len([line for line in dirty.splitlines()
+                                   if line and not line.startswith("??")
+                                   and "harness/artifacts/" not in line])
     except Exception:
         info["commit"] = None
         info["dirty_paths"] = None
