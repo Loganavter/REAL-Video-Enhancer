@@ -601,7 +601,9 @@ class MainWindow(QMainWindow):
         #     pytorch/UpscaleTorch._int8_body);
         #   * the restoration models run on their own branch (RenderVideo.py:1098-1099).
         # So the container follows `isUpscale` alone, not the whole "upscale body" group (owner's question, 2026-11-22).
-        self.page_handles.general.qualityPresetContainer.setVisible(isUpscale)
+        # The block lives in the upscale card (2026-12-04), so it is SHOWN always and DISABLED while the stage that
+        # consumes it is off: hiding it made the reuse switches look removed from the card they belong to.
+        self.page_handles.general.qualityPresetContainer.setEnabled(isUpscale)
         self.settings.readSettings()
         # The one call site for an option change. It shows a derived path only while the user has not chosen one; a
         # stored choice wins, and its directory is the one the fallback stops moving away from.
