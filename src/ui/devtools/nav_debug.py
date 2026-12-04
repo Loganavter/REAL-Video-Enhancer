@@ -244,8 +244,23 @@ class NavDebugHud(QObject):
     # -- the trace -------------------------------------------------------------------------------------------------
 
     def log(self, line: str) -> None:
-        """The same readout in the app log: WARNING so it is visible without `--debug` (a requested trace)."""
-        logger.warning("[nav-debug] %s", _plain(line))
+        """The same readout in the app's OWN log (`src/Util.log` -> `log.txt`).
+
+        Not `logging`: RVE's `log.txt` is written by `src.Util.log`, and a `logging.warning` has no handler that reaches
+        it - the first version of this readout wrote nothing the user could look at (measured 2026-12-04: owner ran
+        `RVE_NAV_DEBUG=1`, pressed keys and the log stayed empty). Level `info`: the trace was asked for, so it is not
+        gated behind `RVE_LOG_DEBUG`.
+        """
+        text = f"[nav-debug] {_plain(line)}"
+        try:
+            from src.Util import log as app_log
+        except Exception:
+            logger.warning("%s", text)
+            return
+        try:
+            app_log(text, "info")
+        except Exception:
+            logger.warning("%s", text)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
         try:

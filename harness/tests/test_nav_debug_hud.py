@@ -152,13 +152,15 @@ def test_the_toggle_hides_and_shows_without_touching_focus(shell, qapp):
     assert window.focusWidget() is focus_before, "the HUD stole focus while toggling"
 
 
-def test_the_same_line_reaches_the_app_log(shell, qapp, caplog):
-    import logging
-
+def test_the_same_line_reaches_the_app_log(shell, qapp, tmp_path, monkeypatch):
+    """`log.txt` is written by `src.Util.log`, not by `logging` - the readout must land there, at info level."""
+    log_path = tmp_path / "log.txt"
+    monkeypatch.setenv("RVE_LOG_FILE", str(log_path))
     window, _graph = shell
     hud = _hud(window)
     hud.clear()
-    with caplog.at_level(logging.WARNING, logger="rve.nav"):
-        hud.log("Down  Button#homeBtn -> Button#processBtn  [app-rail 0] ok")
-    assert any("[nav-debug]" in record.message or "[nav-debug]" in record.getMessage()
-               for record in caplog.records), "the log line is missing"
+    hud.log("Down  Button#homeBtn -> Button#processBtn  [app-rail 0] ok")
+
+    text = log_path.read_text(encoding="utf-8")
+    assert "[nav-debug]" in text, f"the app log has no readout line: {text!r}"
+    assert "homeBtn" in text and "processBtn" in text
