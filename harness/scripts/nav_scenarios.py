@@ -470,7 +470,8 @@ def main(argv: list[str]) -> int:
     print(f"environment: {env}")
     if args.json:
         Path(args.json).write_text(json.dumps({"environment": env, "states": [
-            {"state": entry["state"], "entry": entry["entry"], "reached": entry["reached"],
+            {"state": entry["state"], "size": entry.get("size"), "entry": entry["entry"],
+             "reached": entry["reached"],
              "visible_controls": entry["visible_controls"], "walk_steps": entry["walk_steps"],
              "declared_checks": entry["declared_checks"], "outcomes": entry["outcomes"],
              "invariants": entry["invariants"], "exits": entry["exits"],
