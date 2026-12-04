@@ -65,6 +65,7 @@ def main(argv: list[str]) -> int:
     # A STATE IS AN ACTION, not a captured widget: the sweep applies it and only then measures. The first version built
     # the list up front and measured every state against whatever window survived at the end - 25 states with identical
     # numbers (19 controls, 76 edges), which is a measurement of the last page repeated, not of the app.
+    pages = window.page_handles.menu.pages
     states: list[tuple[str, object, object]] = []
 
     def _page_state(name: str, tab: int):
