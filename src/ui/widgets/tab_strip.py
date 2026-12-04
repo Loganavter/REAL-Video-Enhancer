@@ -46,3 +46,52 @@ def tab_button(text: str, tab_height: int, style) -> Button:
     )
     tab.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
     return tab
+
+
+# --- the strip's INK ---------------------------------------------------------------------------------------------
+#
+# A tab paints its WORD, and the word is a colour the strip owes the theme - the plate is the host's (`selected_token`)
+# and the text is the widget style's `foreground_color`, which the toolkit's bar writes from `accent` for the SELECTED
+# tab and leaves unset for the rest. One colour, two owners - and a chip whose word is the colour of the chip under it is
+# a label nobody can read, which is the class of defect the owner reported on the Settings strip (2026-12-04).
+#
+# So the host states BOTH inks from tokens (`TabStripHost._paint_selection`), on every refresh - which is connected to
+# the theme change - and the selected one is guarded: `accent` is RVE's FILL token (a progress chunk, white in the dark
+# theme), so the selected chip's word is `accent` only while it still reads against the chip, and the theme's text ink
+# otherwise. No colour literal lives here; both are token names.
+
+#: A resting tab's word - the theme's own text ink.
+TAB_INK_TOKEN = "dialog.text"
+#: A selected tab's word - the design's accent, kept only when it clears the bar against the selected plate.
+TAB_SELECTED_INK_TOKEN = "accent"
+#: WCAG AA for body text: the bar a tab's word is held to (a 12 pt label, not a decoration).
+TAB_TEXT_BAR = 4.5
+
+
+def _luminance(rgb) -> float:
+    """Relative luminance of an (r, g, b) triple, WCAG 2.x (0..1)."""
+
+    def channel(value) -> float:
+        c = max(0.0, min(1.0, float(value) / 255.0))
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    red, green, blue = (channel(value) for value in rgb[:3])
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast_ratio(first, second) -> float:
+    """WCAG contrast between two (r, g, b) triples."""
+    one, other = _luminance(first), _luminance(second)
+    lighter, darker = max(one, other), min(one, other)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def readable_ink(plate, preferred, fallback, *, bar: float = TAB_TEXT_BAR):
+    """``preferred`` when it clears ``bar`` against ``plate``, else ``fallback``.
+
+    Pure on purpose (three tuples in, one out, no Qt): the guard that keeps a tab's word off its own plate is the part
+    a palette move cannot verify, so it is stated as a function and pinned without a display.
+    """
+    if contrast_ratio(plate, preferred) >= bar:
+        return preferred
+    return fallback

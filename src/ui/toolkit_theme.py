@@ -74,6 +74,13 @@ LOOK: dict[str, tuple[str, str]] = {
     "QLineEdit / dialog inputs{background-color}": ("dialog.input.background", "#2c313c"),
     # --- text ----------------------------------------------------------------------------------------------
     "QLabel / QLineEdit / QPushButton{color}": ("dialog.text", "#ffffff"),
+    # The MUTED caption (the run card's phase word, the queue's captions, the ribbon's off stages) asks for
+    # `label.text.muted`, a token this table never named - so it painted FLUENT_DARK's #9a9a9a, which measures 4.15:1 on
+    # the card's `surface.list` (#2c313c) once the label is antialiased: a caption under AA, i.e. barely there. RVE's
+    # value is the same grey a few steps brighter - it has to clear AA on the LIGHTEST plate a muted caption lands on,
+    # which is the ribbon cell's hover plate (#444444: 4.04:1 with #a8aeb6, 4.8:1 with this one). The muted rank stays:
+    # it is still well under `dialog.text`.
+    "muted caption{color}": ("label.text.muted", "#b6bbc2"),
     # --- controls -----------------------------------------------------------------------------------------
     # The stock checkbox is a white 1px outline with a white fill when checked (the app's own stylesheet, now deleted).
     # The toolkit's indicator paints its outline from `dialog.border` and its checked fill from `accent`, so RVE's
@@ -218,6 +225,11 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     "QTabBar separator{color}": ("separator.color", "#cfc7b7"),
     # --- text ----------------------------------------------------------------------------------------------
     "QLabel / QLineEdit / QPushButton{color}": ("dialog.text", "#1b1d21"),
+    # The MUTED caption (the run card's phase word, the queue's Exports/Properties/Status band) asks for
+    # `label.text.muted`, a token this table never named - so it painted FLUENT_LIGHT's 50 % grey (#7f7f7f) on a white
+    # card: 3.49:1 measured on the phase word, below AA for a 12 pt label, which reads as "a caption that is not there"
+    # on paper. Both tables name the token; this is the warm half of it.
+    "muted caption{color}": ("label.text.muted", "#5f5a51"),
     # --- controls -----------------------------------------------------------------------------------------
     # The toolkit checkbox paints its OUTLINE from `checkbox.border` and its tick from `checkbox.check`; the old rule
     # named `dialog.border` (a token the painter never reads) and copied the dark tick, so the checked box was a white
