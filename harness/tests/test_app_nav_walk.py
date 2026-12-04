@@ -141,16 +141,18 @@ def test_down_walks_forward_and_up_returns_to_the_strip(page, qapp):
     assert up[-1][1] == 0, f"Up did not return to the page's first row (the strip): {up}"
 
 
-#: The preview column is NOT in the page's row graph yet - measured, not assumed: with focus on `renderPreviewBtn`,
-#: `startTimeSpinBox` or `procPageScroll`, Down/Up/Right all leave focus exactly where it was (2026-12-04). The islands
-#: wave made these controls Focusable (Tab reaches them) without giving them a row, so they are reachable but not
-#: walkable. Filed as `app-nav-preview-column` on the rve queue; this list may only SHRINK.
+#: RATCHET, tightened 2026-12-04 (`app-nav-preview-column`): the preview column is ONE row slot of the page walk now.
+#: Its bar (`renderPreviewBtn`'s neighbours, the transport/zoom/mode buttons), its scrubber and its two time-code fields
+#: answer the arrows; the column is entered from the queue by Right and left by Left. `procPageScroll` left this list
+#: too - it is a Tab stop the page CLAIMS (arrows enter the rows), not a scroll island. The list may only SHRINK.
 UNREACHABLE_BY_ARROWS = {
-    # RATCHET, tightened 2026-12-04: the preview band's transport (`renderPreviewBtn`, `previewLabel`, the two time
-    # fields and their step buttons) is a declared row now, so the walk reaches it and the five names left the list.
-    "procPageScroll",        # scroll containers: focusable to scroll, arrows scroll them on purpose
-    "scrollArea_4",
+    "scrollArea_4",          # the General tab's inner pane: a Tab stop the page walk does not route
 }
+
+#: A Tab stop the page CLAIMS without giving it a row: arrows from it bootstrap into the page's rows instead of
+#: scrolling it (`page_navigation.claim_page_scroll_keys`). Proven with real key presses in
+#: `test_preview_column_rows.py::test_the_page_scroller_hands_its_arrows_to_the_rows`.
+CLAIMED_SCROLL_STOPS = {"procPageScroll"}
 
 
 def test_every_control_of_the_page_has_a_row_or_a_named_gap(page, qapp):
@@ -166,6 +168,8 @@ def test_every_control_of_the_page_has_a_row_or_a_named_gap(page, qapp):
     }
     # The window chrome and the rail belong to the shell, not this page.
     orphans -= {"", "closeButton", "menuButton"}
+    # A claimed scroll stop is not a silent orphan: the page section hands its arrows to the rows (see the set above).
+    orphans -= CLAIMED_SCROLL_STOPS
 
     new_gaps = orphans - UNREACHABLE_BY_ARROWS
     assert not new_gaps, (
