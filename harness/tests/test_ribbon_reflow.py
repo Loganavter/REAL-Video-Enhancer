@@ -15,8 +15,11 @@ The contracts pinned here, and why each is a behaviour rather than a shape:
 * **one stage is ONE widget, and the whole cell hovers.** The rail, the three rows and the chevron are REGIONS of the
   stage's Button (owner, 2026-12-02: *"в кнопку надо было всю раскладку внести, включая горизонтальную линию и
   стрелки"*), so a band is one grid row and the pointer lights the cell - the gap under the rail and the chevron column
-  included - not just the three rows the old ghost plate covered. Asserted on the button's own painted pixels
-  (`QWidget.grab()` renders offscreen through the painter pipeline; only the QRhi preview does not).
+  included - not just the three rows the old ghost plate covered. The cell itself wears `bare` (no variant fill in any
+  state), so the plate under the pointer is the PAGE's, stated on Enter and cleared on Leave (owner, 2026-12-04:
+  *"нужно у этих 5ти кнопко вернуть ховер"*; `test_ribbon_stage_actions.py` owns that contract). Asserted on the
+  button's own painted pixels (`QWidget.grab()` renders offscreen through the painter pipeline; only the QRhi preview
+  does not).
 * **every cell carries its own chevron.** The chevron stopped being a separator BETWEEN two cells and became a
   per-cell glyph (owner + supervisor steer, 2026-12-02): all five stages have one, the last stage of a 4+1 row
   included, and so does a stage alone on a band. Every cell therefore spends `INFO_ARROW_COLUMN_PX` of its own width on
@@ -509,27 +512,33 @@ def test_a_language_switch_keeps_the_stage_order_and_the_bands(language, qapp):
     assert _text(page, "Interpolate", NAME_ROW) == "Interpolate"
 
 
-# --- 5b. the owner's correction: the cell is ONE control and its hover paints NOTHING -----------------------------
+# --- 5b. the cell is ONE control, and its hover is the page's wash on the pointed-at cell --------------------------
 
 
-def test_a_hover_plates_nothing_the_cell_stays_the_card_surface(language, qapp):
-    """ONE cell, ONE control, and the pointer paints nothing - the rail's gap and the chevron column included.
+def test_a_hover_plates_the_cell_under_the_pointer_only(language, qapp):
+    """ONE cell, ONE control: the pointer lands on its region, and the PAGE washes that cell - no neighbour.
 
-    Owner, 2026-12-02, on the screenshot of the five cells: *"вот тут 5 кнопок - нужно прозрачный сделать ховер"*. This
-    REVERSES the earlier decision recorded below, and the history is the reason the assertions read the way they do:
+    The history is the reason the assertions read the way they do (three owner decisions in three weeks):
 
     * the first cut put four widgets in a cell and lit only the three rows, so the rail and the chevron read as two
       pieces of furniture next to a button;
     * the second cut made the cell ONE `Button` whose regions are the rail, the rows and the chevron, and had the ghost
-      variant wash a plate over all three - the whole cell lit up (the test this one replaces);
-    * the owner's final answer is that a cell IS the card's surface, so a plate under the pointer is wrong in ANY size:
-      the cell wears RVE's `bare` variant (`toolkit_theme.BARE_VARIANT`, `test_bare_variant.py`), which paints no fill in
-      any state.
+      variant wash a plate over all three - but a ghost hover on the shared parent washed ALL FIVE cells at once
+      (owner, 2026-12-02: *"вот тут 5 кнопок - нужно прозрачный сделать ховер"*);
+    * the cell therefore wears RVE's `bare` variant (`toolkit_theme.BARE_VARIANT`, `test_bare_variant.py`), which paints
+      no fill in ANY state - and the owner's correction of 2026-12-04 (*"нужно у этих 5ти кнопко вернуть ховер"*) is
+      that the pointer must still SEE a plate, just on the one cell it is on.
 
-    So the pointer must still LAND on its region (the row's job is selection, and a hover that stopped reaching the cell
-    would pass this test for the wrong reason), the regions must still report HOVERED, and the painted pixels must not
-    move at all - gap, rows and chevron included.
+    So the plate is the PAGE's now (`_RibbonStageHoverFilter` -> `main`'s `override_bg_color`, see
+    `test_ribbon_stage_actions.py`), and this test pins the two halves that belong to the ribbon itself: the toolkit's
+    hover state still lands on the region under the pointer and lights the group (a hover that stopped reaching the cell
+    would pass for the wrong reason), while `bare` alone moves no pixel. Then a real Enter paints the whole pointed-at
+    cell - rows, the gap under the rail and the chevron column - and leaves the four neighbours exactly as they were.
     """
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QEnterEvent
+    from PySide6.QtWidgets import QApplication
+
     page = _page(qapp)
     _at(page, qapp, SHIPPED_PX)
     button = page.infoStages["Interpolate"]["button"]
@@ -538,20 +547,37 @@ def test_a_hover_plates_nothing_the_cell_stays_the_card_surface(language, qapp):
     chevron = button.region_rect(CHEVRON_REGION)
 
     rest = _pixels(page, "Interpolate")
+    neighbours = {key: _pixels(page, key) for key, _share in INFO_STAGE_ORDER if key != "Interpolate"}
     assert rest["gap"] == rest["rows"] == rest["chevron"], (
         f"the cell is plated at rest: gap {rest['gap']}, rows {rest['rows']}, chevron {rest['chevron']}")
 
+    # The toolkit's own hover still lands on its region and lights the group - and `bare` moves no pixel by itself.
     for part, point in (("rail", rail.center()), ("main", main.center()), ("chevron", chevron.center())):
         assert _hover(page, "Interpolate", point) == part, f"the pointer on the {part} did not land on its region"
         _settle(qapp)
-        lit = _pixels(page, "Interpolate")
-        assert lit == rest, (
-            f"a hover on the {part} painted a plate: rest {rest} -> lit {lit}. A cell is the card's surface; the "
-            "pointer must not wash it")
+        assert _pixels(page, "Interpolate") == rest, (
+            f"the `bare` variant painted a plate from its own hover state (the {part})")
         states = {region: button.region_states(region) for region in (RAIL_REGION, MAIN_REGION, CHEVRON_REGION)}
         for region, held in states.items():
             assert any(state.name == "HOVERED" for state in held), (
                 f"a hover on the {part} left the {region} region unlit: {sorted(s.name for s in held)}")
+
+    # THE PLATE IS THE PAGE'S: a real Enter on the cell paints the whole cell, and only this one.
+    point = QPointF(main.center())
+    QApplication.sendEvent(button, QEnterEvent(point, point, point))
+    _settle(qapp)
+    lit = _pixels(page, "Interpolate")
+    assert lit["rows"] == lit["gap"] == lit["chevron"] != rest["rows"], (
+        f"the pointed-at cell was not washed as one plate: rest {rest['rows']} -> rows {lit['rows']}, "
+        f"gap {lit['gap']}, chevron {lit['chevron']}")
+    assert lit["rail"] == rest["rail"], "the rail's own on/off line was repainted as a plate"
+    for key, was in neighbours.items():
+        assert _pixels(page, key) == was, f"{key} was washed by a pointer that is on Interpolate"
+
+    # Leaving restores the card surface exactly - a left cell never keeps the plate.
+    QApplication.sendEvent(button, QEvent(QEvent.Type.Leave))
+    _settle(qapp)
+    assert _pixels(page, "Interpolate") == rest, "the pointer left the cell and the plate stayed behind"
 
     # Every stage is built the same way: the three regions, in the one group, with the chevron's glyph on its own row.
     for key, _share in INFO_STAGE_ORDER:
