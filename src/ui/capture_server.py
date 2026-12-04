@@ -1151,6 +1151,39 @@ def install(window) -> None:
         _finish(report)
         print(f"capture-server: scale {requested} -> {report['factor']}", flush=True)
 
+    def set_view_mode(spec: str) -> None:
+        """Switch the preview's compare mode without the toolbar: `mode:single|sbs|split`.
+
+        The toolbar's three buttons are the app's own path, but a synthetic click on that toolbar does not always
+        arrive: measured 2026-12-04 on a 1990x1060 window, `click:preview_mode_sbs@10,10` produced no `set_mode` line
+        at all, so a compare-mode A/B could not be run. The verb dispatches the SAME `PreviewCommand.SET_MODE` those
+        buttons emit, through the pane's controller - it cannot invent a second path into the view state.
+        """
+        from PySide6.QtWidgets import QApplication
+
+        from src.ui.preview.state import PreviewCommand
+
+        report = {"stamp": _stamp(), "kind": "mode", "requested": spec, "error": None}
+        tab = getattr(window, "processTab", None)
+        controller = getattr(tab, "_preview_controller", None)
+        dispatch = getattr(controller, "dispatch", None)
+        if not callable(dispatch):
+            report["error"] = "the window has no preview controller"
+            _finish(report)
+            return
+        report["before"] = getattr(getattr(controller, "state", None), "mode", None)
+        try:
+            dispatch(PreviewCommand.SET_MODE, spec)
+        except Exception as exc:  # pragma: no cover - a controller that refuses must answer, not drop the channel
+            report["error"] = f"{type(exc).__name__}: {exc}"
+            _finish(report)
+            return
+        for _ in range(4):
+            QApplication.processEvents()
+        report["mode"] = getattr(getattr(controller, "state", None), "mode", None)
+        _finish(report)
+        print(f"capture-server: mode {spec!r} -> {report['mode']}", flush=True)
+
     def load_input(path: str) -> None:
         """Set the process page's input file the way the file dialog does, without the dialog: `input:<path>`.
 
@@ -1975,6 +2008,9 @@ def install(window) -> None:
             return
         if wanted.startswith("scale:"):
             scale(wanted[len("scale:"):])
+            return
+        if wanted.startswith("mode:"):
+            set_view_mode(wanted[len("mode:"):].strip())
             return
         if wanted.startswith("input:"):
             load_input(wanted[len("input:"):].strip())
