@@ -6,8 +6,8 @@
   "qt": "6.8.0",
   "offscreen": "offscreen",
   "style": "fusion",
-  "commit": "9d4fe15d",
-  "dirty_paths": 2,
+  "commit": "d384e445",
+  "dirty_paths": 0,
   "dpi": 96.0,
   "dpr": 1.0,
   "window_client": [
@@ -18,7 +18,12 @@
  "states": [
   {
    "state": "home/tab0",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "Button:kofiBtn",
+   "sibling": null,
    "reached": 8,
    "visible_controls": 8,
    "walk_steps": 72,
@@ -72,7 +77,12 @@
   },
   {
    "state": "more/tab0",
+   "size": [
+    1280,
+    900
+   ],
    "entry": null,
+   "sibling": null,
    "reached": 0,
    "visible_controls": 0,
    "walk_steps": 0,
@@ -88,7 +98,12 @@
   },
   {
    "state": "proc/tab0",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 27,
    "visible_controls": 27,
    "walk_steps": 186,
@@ -132,7 +147,12 @@
   },
   {
    "state": "proc/tab1",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 22,
    "visible_controls": 22,
    "walk_steps": 156,
@@ -171,7 +191,12 @@
   },
   {
    "state": "proc/tab2",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -207,7 +232,12 @@
   },
   {
    "state": "proc/tab3",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 20,
    "visible_controls": 20,
    "walk_steps": 144,
@@ -244,7 +274,12 @@
   },
   {
    "state": "proc/tab4",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -301,14 +336,19 @@
   },
   {
    "state": "proc/stage:interpolate",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 35,
    "visible_controls": 35,
    "walk_steps": 234,
    "declared_checks": 14,
    "outcomes": {
-    "no-move": 48,
-    "moved-visible": 184,
+    "no-move": 46,
+    "moved-visible": 186,
     "handled-scroll": 2
    },
    "invariants": {
@@ -323,7 +363,7 @@
     "process-nested": "Backtab/Backtab/Down/Backtab/Down",
     "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
     "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down",
-    "OverlayScrollArea:deckScroll_interpolate": "Backtab/Backtab/Down/Backtab/Up/Backtab/Down/Tab/Down"
+    "OverlayScrollArea:deckScroll_interpolate": "Backtab/Backtab/Down/Backtab/Up/Backtab/Down/Up"
    },
    "restoration": "closed, focus back on the tile",
    "findings": [],
@@ -347,14 +387,19 @@
   },
   {
    "state": "proc/stage:decompress",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 32,
    "visible_controls": 32,
    "walk_steps": 216,
    "declared_checks": 14,
    "outcomes": {
-    "no-move": 42,
-    "moved-visible": 172,
+    "no-move": 40,
+    "moved-visible": 174,
     "handled-scroll": 2
    },
    "invariants": {
@@ -369,7 +414,7 @@
     "process-nested": "Backtab/Backtab/Down/Backtab/Down",
     "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
     "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down",
-    "OverlayScrollArea:deckScroll_decompress": "Backtab/Backtab/Down/Backtab/Up/Backtab/Down/Tab/Down"
+    "OverlayScrollArea:deckScroll_decompress": "Backtab/Backtab/Down/Backtab/Up/Backtab/Down/Up"
    },
    "restoration": "closed, focus back on the tile",
    "findings": [],
@@ -393,14 +438,19 @@
   },
   {
    "state": "proc/stage:denoise",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 32,
    "visible_controls": 32,
    "walk_steps": 216,
    "declared_checks": 14,
    "outcomes": {
-    "no-move": 42,
-    "moved-visible": 172,
+    "no-move": 40,
+    "moved-visible": 174,
     "handled-scroll": 2
    },
    "invariants": {
@@ -415,7 +465,7 @@
     "process-nested": "Backtab/Backtab/Down/Backtab/Down",
     "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
     "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down",
-    "OverlayScrollArea:deckScroll_denoise": "Backtab/Backtab/Down/Backtab/Up/Backtab/Down/Tab/Down"
+    "OverlayScrollArea:deckScroll_denoise": "Backtab/Backtab/Down/Backtab/Up/Backtab/Down/Up"
    },
    "restoration": "closed, focus back on the tile",
    "findings": [],
@@ -439,14 +489,19 @@
   },
   {
    "state": "proc/stage:deblur",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 32,
    "visible_controls": 32,
    "walk_steps": 216,
    "declared_checks": 14,
    "outcomes": {
-    "no-move": 42,
-    "moved-visible": 172,
+    "no-move": 40,
+    "moved-visible": 174,
     "handled-scroll": 2
    },
    "invariants": {
@@ -461,7 +516,7 @@
     "process-nested": "Backtab/Backtab/Down/Backtab/Down",
     "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
     "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down",
-    "OverlayScrollArea:deckScroll_deblur": "Backtab/Backtab/Down/Backtab/Up/Backtab/Down/Tab/Down"
+    "OverlayScrollArea:deckScroll_deblur": "Backtab/Backtab/Down/Backtab/Up/Backtab/Down/Up"
    },
    "restoration": "closed, focus back on the tile",
    "findings": [],
@@ -485,14 +540,19 @@
   },
   {
    "state": "proc/stage:upscale",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 38,
    "visible_controls": 38,
    "walk_steps": 252,
    "declared_checks": 14,
    "outcomes": {
-    "no-move": 54,
-    "moved-visible": 196,
+    "no-move": 52,
+    "moved-visible": 198,
     "handled-scroll": 2
    },
    "invariants": {
@@ -531,7 +591,12 @@
   },
   {
    "state": "settings/tab0",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "TopTabBar:TopTabBar",
+   "sibling": null,
    "reached": 12,
    "visible_controls": 12,
    "walk_steps": 96,
@@ -573,7 +638,12 @@
   },
   {
    "state": "settings/tab1",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "TopTabBar:TopTabBar",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -624,7 +694,12 @@
   },
   {
    "state": "settings/tab2",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "TopTabBar:TopTabBar",
+   "sibling": null,
    "reached": 13,
    "visible_controls": 13,
    "walk_steps": 102,
@@ -655,7 +730,12 @@
   },
   {
    "state": "download/tab0",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "Button:selectNCNNCustomModel",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,

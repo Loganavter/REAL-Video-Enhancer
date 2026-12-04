@@ -6,8 +6,8 @@
   "qt": "6.8.0",
   "offscreen": "offscreen",
   "style": "fusion",
-  "commit": "ba6b3496",
-  "dirty_paths": 1,
+  "commit": "d384e445",
+  "dirty_paths": 0,
   "dpi": 96.0,
   "dpr": 1.0,
   "window_client": [
@@ -838,9 +838,5 @@
    "findings": [],
    "notes": []
   }
- ],
- "summary": {
-  "states": 16,
-  "defects": 0
- }
+ ]
 }

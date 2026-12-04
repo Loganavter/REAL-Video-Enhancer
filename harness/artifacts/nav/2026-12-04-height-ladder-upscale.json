@@ -6,8 +6,8 @@
   "qt": "6.8.0",
   "offscreen": "offscreen",
   "style": "fusion",
-  "commit": "9d4fe15d",
-  "dirty_paths": 2,
+  "commit": "d384e445",
+  "dirty_paths": 0,
   "dpi": 96.0,
   "dpr": 1.0,
   "window_client": [
@@ -18,7 +18,12 @@
  "states": [
   {
    "state": "1280x900:proc/tab0",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 27,
    "visible_controls": 27,
    "walk_steps": 186,
@@ -62,7 +67,12 @@
   },
   {
    "state": "1280x900:proc/tab1",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 22,
    "visible_controls": 22,
    "walk_steps": 156,
@@ -101,7 +111,12 @@
   },
   {
    "state": "1280x900:proc/tab2",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -137,7 +152,12 @@
   },
   {
    "state": "1280x900:proc/tab3",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 20,
    "visible_controls": 20,
    "walk_steps": 144,
@@ -174,7 +194,12 @@
   },
   {
    "state": "1280x900:proc/tab4",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -231,14 +256,19 @@
   },
   {
    "state": "1280x900:proc/stage:upscale",
+   "size": [
+    1280,
+    900
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 38,
    "visible_controls": 38,
    "walk_steps": 252,
    "declared_checks": 14,
    "outcomes": {
-    "no-move": 54,
-    "moved-visible": 196,
+    "no-move": 52,
+    "moved-visible": 198,
     "handled-scroll": 2
    },
    "invariants": {
@@ -277,7 +307,12 @@
   },
   {
    "state": "1280x850:proc/tab0",
+   "size": [
+    1280,
+    850
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 27,
    "visible_controls": 27,
    "walk_steps": 186,
@@ -321,7 +356,12 @@
   },
   {
    "state": "1280x850:proc/tab1",
+   "size": [
+    1280,
+    850
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 22,
    "visible_controls": 22,
    "walk_steps": 156,
@@ -360,7 +400,12 @@
   },
   {
    "state": "1280x850:proc/tab2",
+   "size": [
+    1280,
+    850
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -396,7 +441,12 @@
   },
   {
    "state": "1280x850:proc/tab3",
+   "size": [
+    1280,
+    850
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 20,
    "visible_controls": 20,
    "walk_steps": 144,
@@ -433,7 +483,12 @@
   },
   {
    "state": "1280x850:proc/tab4",
+   "size": [
+    1280,
+    850
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -490,15 +545,21 @@
   },
   {
    "state": "1280x850:proc/stage:upscale",
+   "size": [
+    1280,
+    850
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 38,
    "visible_controls": 38,
    "walk_steps": 252,
    "declared_checks": 14,
    "outcomes": {
-    "no-move": 53,
-    "moved-visible": 196,
-    "handled-scroll": 3
+    "no-move": 52,
+    "moved-visible": 197,
+    "moved-scrolled": 1,
+    "handled-scroll": 2
    },
    "invariants": {
     "entry-visible": true,
@@ -536,7 +597,12 @@
   },
   {
    "state": "1280x800:proc/tab0",
+   "size": [
+    1280,
+    800
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 27,
    "visible_controls": 27,
    "walk_steps": 186,
@@ -580,7 +646,12 @@
   },
   {
    "state": "1280x800:proc/tab1",
+   "size": [
+    1280,
+    800
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 22,
    "visible_controls": 22,
    "walk_steps": 156,
@@ -619,7 +690,12 @@
   },
   {
    "state": "1280x800:proc/tab2",
+   "size": [
+    1280,
+    800
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -655,7 +731,12 @@
   },
   {
    "state": "1280x800:proc/tab3",
+   "size": [
+    1280,
+    800
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 20,
    "visible_controls": 20,
    "walk_steps": 144,
@@ -692,7 +773,12 @@
   },
   {
    "state": "1280x800:proc/tab4",
+   "size": [
+    1280,
+    800
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -749,15 +835,19 @@
   },
   {
    "state": "1280x800:proc/stage:upscale",
+   "size": [
+    1280,
+    800
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 38,
    "visible_controls": 38,
    "walk_steps": 252,
    "declared_checks": 14,
    "outcomes": {
-    "no-move": 54,
-    "moved-visible": 195,
-    "moved-scrolled": 1,
+    "no-move": 52,
+    "moved-visible": 198,
     "handled-scroll": 2
    },
    "invariants": {
@@ -796,7 +886,12 @@
   },
   {
    "state": "1280x750:proc/tab0",
+   "size": [
+    1280,
+    750
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 27,
    "visible_controls": 27,
    "walk_steps": 186,
@@ -840,7 +935,12 @@
   },
   {
    "state": "1280x750:proc/tab1",
+   "size": [
+    1280,
+    750
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 22,
    "visible_controls": 22,
    "walk_steps": 156,
@@ -879,7 +979,12 @@
   },
   {
    "state": "1280x750:proc/tab2",
+   "size": [
+    1280,
+    750
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -915,7 +1020,12 @@
   },
   {
    "state": "1280x750:proc/tab3",
+   "size": [
+    1280,
+    750
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 20,
    "visible_controls": 20,
    "walk_steps": 144,
@@ -952,7 +1062,12 @@
   },
   {
    "state": "1280x750:proc/tab4",
+   "size": [
+    1280,
+    750
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -1009,14 +1124,19 @@
   },
   {
    "state": "1280x750:proc/stage:upscale",
+   "size": [
+    1280,
+    750
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 38,
    "visible_controls": 38,
    "walk_steps": 252,
    "declared_checks": 14,
    "outcomes": {
-    "no-move": 54,
-    "moved-visible": 195,
+    "no-move": 52,
+    "moved-visible": 197,
     "moved-scrolled": 1,
     "handled-scroll": 2
    },
@@ -1056,7 +1176,12 @@
   },
   {
    "state": "1280x700:proc/tab0",
+   "size": [
+    1280,
+    700
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 27,
    "visible_controls": 27,
    "walk_steps": 186,
@@ -1100,7 +1225,12 @@
   },
   {
    "state": "1280x700:proc/tab1",
+   "size": [
+    1280,
+    700
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 22,
    "visible_controls": 22,
    "walk_steps": 156,
@@ -1139,7 +1269,12 @@
   },
   {
    "state": "1280x700:proc/tab2",
+   "size": [
+    1280,
+    700
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -1175,7 +1310,12 @@
   },
   {
    "state": "1280x700:proc/tab3",
+   "size": [
+    1280,
+    700
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 20,
    "visible_controls": 20,
    "walk_steps": 144,
@@ -1212,7 +1352,12 @@
   },
   {
    "state": "1280x700:proc/tab4",
+   "size": [
+    1280,
+    700
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 15,
    "visible_controls": 15,
    "walk_steps": 114,
@@ -1269,14 +1414,19 @@
   },
   {
    "state": "1280x700:proc/stage:upscale",
+   "size": [
+    1280,
+    700
+   ],
    "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
    "reached": 38,
    "visible_controls": 38,
    "walk_steps": 252,
    "declared_checks": 14,
    "outcomes": {
-    "no-move": 54,
-    "moved-visible": 193,
+    "no-move": 52,
+    "moved-visible": 195,
     "moved-scrolled": 2,
     "moved-partial": 1,
     "handled-scroll": 2
