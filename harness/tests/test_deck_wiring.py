@@ -172,6 +172,13 @@ def test_preview_clock_starts_on_show_and_stops_on_hide(qapp, monkeypatch):
     page.generalSettings.show()
     _settle(qapp)
     assert clock.isActive() is True
+    # A resting card does not animate (owner, 2026-12-04): playback is gated on the pointer being over the card.
+    resting = [preview._phase for preview in page._tile_previews.values()]
+    clock.timeout.emit()
+    _settle(qapp)
+    assert [preview._phase for preview in page._tile_previews.values()] == resting
+    for preview in page._tile_previews.values():
+        preview.set_hovered(True)
     clock.timeout.emit()
     _settle(qapp)
     assert [preview._phase for preview in page._tile_previews.values()] != phases_before
@@ -394,3 +401,16 @@ def test_panel_hint_fits_inside_the_open_stage_at_the_page_width(qapp):
         deck.close()
         _settle(qapp)
 
+
+
+def test_the_card_pointer_gates_both_pictures(qapp):
+    """Owner, 2026-12-04: the artwork plays only while the card is pointed at - the face AND the open stage's header."""
+    page = _build(qapp)
+    _show(page, qapp)
+    tile = page.pipelineDeck.tile("denoise")
+    face = page._tile_previews["denoise"]
+    header = page._header_previews["denoise"]
+    tile.hovered_changed.emit(True)
+    assert face._hovered and header._hovered, "hovering the card must start both of its pictures"
+    tile.hovered_changed.emit(False)
+    assert not face._hovered and not header._hovered, "leaving must stop both"

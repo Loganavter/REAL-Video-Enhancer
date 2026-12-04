@@ -79,6 +79,7 @@ def test_every_effect_paints_a_non_uniform_picture(qapp, effect):
 @pytest.mark.parametrize("effect", TILE_EFFECTS)
 def test_advance_changes_the_render(qapp, effect):
     tile = _tile(effect)
+    tile.set_hovered(True)          # playback is gated on hover (owner, 2026-12-04)
     first = _bytes(_render(tile))
     before_frame = _frame(tile)
     for _ in range(3):
@@ -252,6 +253,28 @@ def test_a_movie_whose_first_frame_is_in_flight_is_kept_and_fills_in(qapp, monke
     tile.show()                       # advance() steps only a visible preview, like the page's clock
     qapp.processEvents()
     tile.grab()                       # paints the plate, then takes the frame if it exists
+    tile.set_hovered(True)
     tile.advance(1 / 15)
     image = tile.grab().toImage()
     assert image.pixelColor(20, 20).red() > 200, "the frame that landed must reach the paint"
+
+
+def test_a_resting_card_shows_the_first_frame_and_plays_only_on_hover(qapp):
+    """Owner, 2026-12-04: five tiles animating at once is noise - play on hover, from the beginning, rest on frame 0."""
+    tile = _tile("denoise")
+    resting = _bytes(_render(tile))
+    for _ in range(8):
+        tile.advance(0.25)                    # the page clock keeps ticking, the card is not pointed at
+    assert _bytes(_render(tile)) == resting, "a card without the pointer on it must not animate"
+    assert _frame(tile) == 0, "a resting card shows its FIRST frame"
+
+    tile.set_hovered(True)
+    for _ in range(4):
+        tile.advance(0.25)
+    playing = _bytes(_render(tile))
+    assert playing != resting, "a pointed-at card must play"
+    assert _frame(tile) > 0
+
+    tile.set_hovered(False)
+    assert _bytes(_render(tile)) == resting, "leaving rewinds to the first frame"
+    assert _frame(tile) == 0

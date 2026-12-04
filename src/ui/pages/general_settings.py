@@ -1141,6 +1141,10 @@ class GeneralSettingsPage:
             header.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             self._header_previews[tile_id] = header
             tile.set_header_picture(header)
+            # The artwork PLAYS only while the card is pointed at (owner, 2026-12-04), and starts from its first frame;
+            # the tile reports the pointer for both pictures of this stage.
+            tile.hovered_changed.connect(
+                lambda hovered, name=tile_id: self._set_tile_hovered(name, hovered))
             # Escape is scoped to THIS panel and its children: a key press elsewhere in the window is not ours.
             escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), panel)
             escape.setObjectName(f"deckEscape_{tile_id}")
@@ -2567,6 +2571,13 @@ class GeneralSettingsPage:
             # (motionPreference / KDE factor) into its one-pass path.
             self.pipelineDeck.set_animated(not reduced)
             self._deck_motion_disabled = reduced
+
+    def _set_tile_hovered(self, tile_id: str, hovered: bool) -> None:
+        """The card's pointer state, handed to BOTH pictures of that stage (face and header)."""
+        for previews in (self._tile_previews, self._header_previews):
+            preview = previews.get(tile_id)
+            if preview is not None:
+                preview.set_hovered(bool(hovered))
 
     def _ensure_deck_visible(self) -> None:
         self.scrollArea_4.ensureWidgetVisible(self.pipelineDeck)
