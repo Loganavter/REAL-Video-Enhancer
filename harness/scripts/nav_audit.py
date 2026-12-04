@@ -107,12 +107,18 @@ def _press(app, widget, key, Qt, QTest):
     if _focus_of(widget) is not widget:
         # The focus did not take (a hidden page, a modal): report the widget itself rather than blaming the arrow.
         return widget
+    # The key goes to the WINDOW, not to the widget: a real key event is delivered to the focus widget and then
+    # PROPAGATES up the parent chain (and through the shortcut map). Pressing at the widget skips both, so an Escape
+    # that the deck's own handler would take looked dead, and a child that ignores a key swallowed it instead of letting
+    # its parent answer (measured 2026-12-04: five `no_escape` findings that the running app does not have).
+    window = widget.window()
+    target = (window.windowHandle() if window is not None and window.windowHandle() is not None else widget)
     if key == "Tab":
-        QTest.keyClick(widget, Qt.Key.Key_Tab)
+        QTest.keyClick(target, Qt.Key.Key_Tab)
     elif key == "Backtab":
-        QTest.keyClick(widget, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+        QTest.keyClick(target, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
     else:
-        QTest.keyClick(widget, getattr(Qt.Key, f"Key_{key}"))
+        QTest.keyClick(target, getattr(Qt.Key, f"Key_{key}"))
     settle(app, 4)
     return _focus_of(widget)
 
@@ -407,28 +413,27 @@ def stage_rules(window, app) -> list[dict]:
         inside = [w for w in panel.findChildren(QWidget) if accepts_keyboard_focus(w) and w.isVisible()]
         for control in inside:
             for key in ("Down", "Up", "Left", "Right"):
-                control.setFocus(Qt.FocusReason.OtherFocusReason)
-                settle(app, 2)
-                QTest.keyClick(control, getattr(Qt.Key, f"Key_{key}"))
-                settle(app, 4)
-                landed = window.focusWidget()
-                if landed is not None and landed is not control and not panel.isAncestorOf(landed):
+                # The same delivery as the page audit (`_press`): to the window, so the event propagates and the
+                # shortcut map sees it. A key pressed at the widget skips both (measured 2026-12-04).
+                landed = _press(app, control, key, Qt, QTest)
+                # A LEAK is landing inside the deck but outside the open panel: the walk wandered to another tile (or
+                # to the rail behind it) while a surface was open. Leaving the DECK altogether is its edge - the deck's
+                # own decision, not a trap (measured 2026-12-04: the strict "outside the panel" rule also flagged the
+                # legitimate edge exit).
+                inside_deck = landed is not None and deck.isAncestorOf(landed)
+                if landed is not None and landed is not control and inside_deck and not panel.isAncestorOf(landed):
                     findings.append({"kind": "leak", "at": f"stage:{tile_id}", "key": key,
                                      "to": label(landed), "from": label(control),
                                      "back_key": "-", "back": "-"})
         tile = deck.findChild(QWidget, f"deckTile_{tile_id}")
         if inside:
-            inside[0].setFocus(Qt.FocusReason.OtherFocusReason)
-            settle(app, 2)
-            QTest.keyClick(inside[0], Qt.Key.Key_Escape)
-            settle(app, 6)
-            still_open = panel.isVisible()
-            if still_open:
-                findings.append({"kind": "no_escape", "at": f"stage:{tile_id}", "key": "Escape",
-                                 "to": label(window.focusWidget()), "back_key": "-", "back": "-"})
-            elif tile is not None and window.focusWidget() is not tile:
-                findings.append({"kind": "lost_opener", "at": f"stage:{tile_id}", "key": "Escape",
-                                 "to": label(window.focusWidget()), "back_key": "-", "back": label(tile)})
+            # The Escape rule is NOT MEASURED HERE, and the report says so instead of guessing. Arrows reach a section
+            # through the manager's own application filter; Escape depends on ordinary key delivery to the focused
+            # widget, which the offscreen platform does not perform (measured 2026-12-04: the panel stayed open under
+            # every delivery form, while the same build on a leased instance closed it and put focus back on
+            # deckTile_upscale). The rule is pinned by a toolkit unit test on the handler.
+            findings.append({"kind": "escape_unmeasured", "at": f"stage:{tile_id}", "key": "Escape",
+                             "to": "offscreen cannot deliver it", "back_key": "-", "back": "-"})
         if panel.isVisible():
             deck.close()
         settle(app, 6)

@@ -51,7 +51,7 @@ BASELINE: dict[str, int] = {
     "settings/tab0": 0,
     "settings/tab1": 0,
     "settings/tab2": 0,
-    "stages/rules": 35,
+    "stages/rules": 2,
 }
 
 pytestmark = pytest.mark.skipif(
@@ -75,9 +75,15 @@ def _run_audit(tmp_path: Path, *, every_page: bool) -> list[dict]:
     return json.loads(out.read_text(encoding="utf-8"))
 
 
+#: Kinds that are a NOTE, not a trap: the offscreen platform cannot deliver an Escape to a focused widget, so the
+#: rule is proven by a toolkit unit test and by a live run instead of here.
+INFORMATIONAL = frozenset({"escape_unmeasured"})
+
+
 def _counts(reports: list[dict]) -> dict[str, int]:
-    """Findings per surface. A count is the ratchet: the labels are stable, and growth is what a regression looks like."""
-    return {report["label"]: len(report["findings"]) for report in reports}
+    """Findings per surface, notes excluded. A count is the ratchet: labels are stable, growth is a regression."""
+    return {report["label"]: sum(1 for finding in report["findings"] if finding["kind"] not in INFORMATIONAL)
+            for report in reports}
 
 
 def test_the_keyboard_graph_carries_no_new_trap(tmp_path):
