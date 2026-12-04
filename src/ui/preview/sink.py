@@ -90,11 +90,16 @@ class PreviewSink(QObject):
                  poster_commit: Callable[[QImage, int], None] | None = None,
                  poster_provider: Callable[[str], QImage | None] | None = None,
                  decode_runner: Callable[[object], None] | None = None,
+                 refusal_reason: Callable[[], str | None] | None = None,
                  parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._active_source = active_source
         self._current_serial = current_serial
         self._commit = commit
+        #: The page names WHY a source is currently refused (`"panning"`, else `None` for "not this source"). The
+        #: refusal itself is still the policy's; this only gives the ONE `sink drop` line a reason field, so a
+        #: gesture stand-down needs no second logger or second counter in the host (review 2026-12-04 §4.3b).
+        self._refusal_reason = refusal_reason
         self._poster_commit = poster_commit
         self._poster_provider = poster_provider
         #: How a decode is dispatched. The app uses the global thread pool; a test injects its own so no Qt thread
@@ -132,14 +137,44 @@ class PreviewSink(QObject):
             telemetry.event("pane owner", source=source or "-")
         return source
 
+    def set_refusal_reason(self, reason: Callable[[], str | None] | None) -> None:
+        """Wire the page's named refusal reason once (the page owns the wiring, the sink owns the decision)."""
+        self._refusal_reason = reason
+
+    def _refuse(self, source: str, active: str | None) -> None:
+        """The ONE counter and the ONE `sink drop` line for a source the policy did not name.
+
+        `why` comes from the page's reason callable, so a gesture stand-down is named without a second logger. One
+        line per (source, active, why) CHANGE: 24 fps of refusals must not drown the decision that matters.
+        """
+        self._dropped[source] = self._dropped.get(source, 0) + 1
+        why = None
+        reason = self._refusal_reason
+        if callable(reason):
+            try:
+                why = reason()
+            except Exception:
+                why = None
+        why = str(why or "source")
+        key = (source, active, why)
+        if key not in self._logged_drops:
+            self._logged_drops.add(key)
+            telemetry.event("sink drop", source=source, active=active or "-", why=why,
+                            total=self._dropped[source])
+
     def accepts(self, source: str) -> bool:
         """Whether the policy names `source` right now (the ONE gate a frame path asks).
 
         `present` asks the same question when it paints; a producer that has non-paint work to do (side effects that
-        belong to a picture, like a playhead) asks this first instead of re-deriving the owner table.
+        belong to a picture, like a playhead) asks this first instead of re-deriving the owner table. A refusal is
+        counted HERE as well: the display bridge asks this question before it commits, so a stand-down decided by
+        the owner would otherwise be silent - the review's "the refusal must be expressed through the sink".
         """
         active = self.active_source()
-        return active is not None and source == active
+        if active is not None and source == active:
+            return True
+        self._refuse(source, active)
+        return False
 
     def present(self, source: str, *, frame: FrameRef,
                 commit: Callable[[], None] | None = None) -> bool:
@@ -151,11 +186,6 @@ class PreviewSink(QObject):
         keep the held picture: no refusal ever empties the pane.
         """
         if not self.accepts(source):
-            self._dropped[source] = self._dropped.get(source, 0) + 1
-            key = (source, self.active_source())
-            if key not in self._logged_drops:
-                self._logged_drops.add(key)
-                telemetry.event("sink drop", source=source, active=key[1] or "-", total=self._dropped[source])
             return False
         serial = int(frame.serial)
         current = self._page_serial()
