@@ -75,44 +75,47 @@ class ActionSpec:
 #: The catalog. One list for both bars: `bar` puts a control in the picture's top row or the transport below it.
 ACTIONS: tuple[ActionSpec, ...] = (
     ActionSpec(
-        id="mode_single", command=PreviewCommand.SET_MODE, value="single", tip="Single picture",
+        id="mode_single", command=PreviewCommand.SET_MODE, value="single", tip="Single picture (1)",
         icon=icon("square"), checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
+        shortcut="1",
         enabled_when=_picture, checked_when=lambda s: s.mode == "single",
     ),
     ActionSpec(
-        id="mode_sbs", command=PreviewCommand.SET_MODE, value="sbs", tip="Side by side: source | result",
+        id="mode_sbs", command=PreviewCommand.SET_MODE, value="sbs", tip="Side by side: source | result (2)",
         icon=icon("columns"), checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
+        shortcut="2",
         enabled_when=_picture, checked_when=lambda s: s.mode == "sbs",
     ),
     ActionSpec(
-        id="mode_split", command=PreviewCommand.SET_MODE, value="split", tip="Split: source left of the divider",
+        id="mode_split", command=PreviewCommand.SET_MODE, value="split", tip="Split: source left of the divider (3)",
         icon=icon("divide-square"), checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
+        shortcut="3",
         enabled_when=_picture, checked_when=lambda s: s.mode == "split",
     ),
     ActionSpec(
-        id="zoom_out", command=PreviewCommand.ZOOM_OUT, tip="Zoom out", icon=icon("zoom-out"),
+        id="zoom_out", command=PreviewCommand.ZOOM_OUT, tip="Zoom out (-)", icon=icon("zoom-out"),
         variant="ghost", group="zoom", bar=TOP, size=(28, 30), priority=30,
-        enabled_when=_picture,
+        enabled_when=_picture, shortcut="-",
     ),
     ActionSpec(
-        id="zoom_fit", command=PreviewCommand.ZOOM_FIT, text="Fit", tip="Fit the picture to the pane",
+        id="zoom_fit", command=PreviewCommand.ZOOM_FIT, text="Fit", tip="Fit the picture to the pane (0)",
         checkable=True, group="zoom", variant="ghost", bar=TOP, size=(0, 30), priority=40,
-        enabled_when=_picture, checked_when=lambda s: s.zoom_fit,
+        enabled_when=_picture, checked_when=lambda s: s.zoom_fit, shortcut="0",
     ),
     ActionSpec(
-        id="zoom_one", command=PreviewCommand.ZOOM_ONE, text="1:1", tip="One source pixel per screen pixel",
+        id="zoom_one", command=PreviewCommand.ZOOM_ONE, text="1:1", tip="One source pixel per screen pixel (9)",
         checkable=True, group="zoom", variant="ghost", bar=TOP, size=(0, 30), priority=40,
-        enabled_when=_picture,
+        enabled_when=_picture, shortcut="9",
         checked_when=lambda s: (not s.zoom_fit) and abs(float(s.zoom) - 1.0) < 1e-3,
     ),
     ActionSpec(
-        id="zoom_in", command=PreviewCommand.ZOOM_IN, tip="Zoom in", icon=icon("zoom-in"),
+        id="zoom_in", command=PreviewCommand.ZOOM_IN, tip="Zoom in (+)", icon=icon("zoom-in"),
         variant="ghost", group="zoom", bar=TOP, size=(28, 30), priority=30,
-        enabled_when=_picture,
+        enabled_when=_picture, shortcut="Shift+=",   # the "+" key on a US layout; the pane also takes bare "="
     ),
     ActionSpec(
-        id="step_back", command=PreviewCommand.STEP_BACK, tip="One frame back", icon=icon("skip-back"),
-        variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, enabled_when=_timeline, shortcut="Left",
+        id="step_back", command=PreviewCommand.STEP_BACK, tip="One frame back (,)", icon=icon("skip-back"),
+        variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, enabled_when=_timeline, shortcut=",",
     ),
     ActionSpec(
         id="play", command=PreviewCommand.PLAY_PAUSE, tip="Play / pause",
@@ -121,8 +124,8 @@ ACTIONS: tuple[ActionSpec, ...] = (
         icon_when=lambda s: icon("pause") if s.playing() else icon("play"),
     ),
     ActionSpec(
-        id="step_forward", command=PreviewCommand.STEP_FORWARD, tip="One frame forward", icon=icon("skip-forward"),
-        variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, enabled_when=_timeline, shortcut="Right",
+        id="step_forward", command=PreviewCommand.STEP_FORWARD, tip="One frame forward (.)", icon=icon("skip-forward"),
+        variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, enabled_when=_timeline, shortcut=".",
     ),
 )
 
