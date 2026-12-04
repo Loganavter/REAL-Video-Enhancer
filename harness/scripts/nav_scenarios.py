@@ -39,7 +39,10 @@ for entry in (str(ROOT), str(ROOT / "src"), str(ROOT / "harness" / "scripts")):
 KEYS = ("Down", "Up", "Left", "Right")
 
 #: Outcomes that are findings on their own (the rest are legal or are counted separately).
-DEFECT_OUTCOMES = ("off-window", "clipped", "not-scrolled", "hidden", "disabled", "occluded", "focus-fight",
+#: What fails the gate. `disabled` is NOT here on purpose: a control disabled by the current state (the output row
+#: before an input, a stage's parameters while the stage is off) is a FACT about the app, not a broken ring - but it is
+#: counted in the denominator and printed, so the harness cannot claim "all reached" over a zone nobody can enter.
+DEFECT_OUTCOMES = ("off-window", "clipped", "not-scrolled", "hidden", "occluded", "focus-fight",
                    "dead", "unreachable", "trap")
 
 
@@ -452,6 +455,7 @@ def main(argv: list[str]) -> int:
                 "size": [window.width(), window.height()],
                 "entry": name_of(entry) if entry is not None else None,
                 "reached": walked.reached,
+                "disabled": walked.disabled,
                 "visible_controls": walked.total,
                 "walk_steps": walked.steps,
                 "declared_checks": checked,
@@ -469,8 +473,8 @@ def main(argv: list[str]) -> int:
             for finding in defects:
                 kinds[finding["kind"]] = kinds.get(finding["kind"], 0) + 1
             print(f"{label:34s} walk {walked.reached:2d}/{walked.total:2d} steps={walked.steps:3d} "
-                  f"declared={checked:3d} visual-pairs={visual_checked:4d}  {kinds or 'clean'}  "
-                  f"{walked.outcomes or ''}", flush=True)
+                  f"disabled={walked.disabled:2d} declared={checked:3d} visual-pairs={visual_checked:4d}  "
+                  f"{kinds or 'clean'}  {walked.outcomes or ''}", flush=True)
             if stage_id is not None:
                 deck = window.findChild(QWidget, "pipelineDeck")
                 if deck is not None:
@@ -496,7 +500,7 @@ def main(argv: list[str]) -> int:
     if args.json:
         Path(args.json).write_text(json.dumps({"environment": env, "states": [
             {"state": entry["state"], "size": entry.get("size"), "entry": entry["entry"],
-             "sibling": entry.get("sibling"), "reached": entry["reached"],
+             "sibling": entry.get("sibling"), "reached": entry["reached"], "disabled": entry.get("disabled", 0),
              "visible_controls": entry["visible_controls"], "walk_steps": entry["walk_steps"],
              "declared_checks": entry["declared_checks"], "outcomes": entry["outcomes"],
              "invariants": entry["invariants"], "exits": entry["exits"],

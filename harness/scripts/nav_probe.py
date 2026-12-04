@@ -36,6 +36,7 @@ OUTCOMES = (
     "moved-visible",    # focus moved and the target is fully visible
     "moved-scrolled",   # focus moved, the target was out of view, the app scrolled it in as part of the answer
     "moved-partial",    # focus moved onto a control LARGER than its pane: the pane shows the most it can (contract §5)
+    "disabled",         # visible and in the layout, but disabled - unfocusable, so the zone is unreachable by construction
     "no-move",          # focus did not change (a value control may own the key - legal only for fields)
     "handled-scroll",   # focus did not change, a scroll value did: the pane handled the key by design
     "off-window",       # the target sits outside the window after quiescence
@@ -388,7 +389,6 @@ class NavProbe:
         Backtab as its way out - the contract's terminal-member rule; without it the walk would stop on the first pane
         and call the page unreachable.
         """
-        from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
         from PySide6.QtWidgets import QWidget
 
         report = WalkReport()
@@ -398,13 +398,32 @@ class NavProbe:
         report.entry = entry
         report.invariants["entry-visible"] = True
 
+        # THE DENOMINATOR IS EVERYTHING THE EYE SEES, enabled or not. `accepts_keyboard_focus` requires `isEnabled()`,
+        # so a visible-but-disabled control used to vanish from the count and the walk reported "all controls reached"
+        # while the user stared at a zone they could not enter (measured live 2026-12-04: the upscale card's Quality
+        # Preset and both reuse switches are disabled while the stage's On switch is off -
+        # `qualityPresetContainer.setEnabled(isUpscale)` - and the harness never said a word about them).
+        from PySide6.QtCore import Qt as _Qt
+
+        def _tab_focusable(widget) -> bool:
+            try:
+                return bool(widget.isVisible() and (widget.focusPolicy() & _Qt.FocusPolicy.TabFocus))
+            except RuntimeError:
+                return False
+
         visible = []
         for widget in surface.findChildren(QWidget):
             try:
-                if accepts_keyboard_focus(widget) and widget.isVisible() and widget.isEnabled():
+                if _tab_focusable(widget):
                     visible.append(widget)
             except RuntimeError:
                 continue
+        enabled_visible = [widget for widget in visible if widget.isEnabled()]
+        for widget in visible:
+            if widget.isEnabled():
+                continue
+            report.findings.append(("disabled", _label(widget), "", {"reason": "visible but disabled"}))
+        report.disabled = len(visible) - len(enabled_visible)
         report.declared_visible = len(visible)
 
         def _step(path: str, key: str) -> str:
@@ -472,11 +491,11 @@ class NavProbe:
             else:
                 report.exits[name] = _step(exit_edge["path"], exit_edge["key"])
 
-        report.reached = sum(1 for widget in visible if id(widget) in seen)
+        report.reached = sum(1 for widget in enabled_visible if id(widget) in seen)
         report.total = len(visible)
         report.steps = steps
-        report.invariants["reachability"] = all(id(w) in seen for w in visible)
-        report.unreached = [_label(w) for w in visible if id(w) not in seen]
+        report.invariants["reachability"] = all(id(w) in seen for w in enabled_visible)
+        report.unreached = [_label(w) for w in enabled_visible if id(w) not in seen]
         report.invariants["no-fight"] = not any(e["fight"] for e in report.edges)
         report.invariants["no-trap"] = not any(f[0] == "trap" for f in report.findings)
         report.invariants["visible-focus"] = not any(
@@ -498,6 +517,7 @@ class WalkReport:
     findings: list = field(default_factory=list)
     stuck: list = field(default_factory=list)
     unreached: list = field(default_factory=list)
+    disabled: int = 0
     exits: dict = field(default_factory=dict)
     invariants: dict = field(default_factory=dict)
 
