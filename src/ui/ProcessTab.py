@@ -2106,11 +2106,45 @@ class ProcessTab:
         table calls the painter to draw a row. The card's pin is wired here too, because selecting an inner tab is the
         page's glue business, not the page's (the page does not know `processSettingsContainer`).
         """
-        from .queue_rows import queue_row_painter, queue_tooltip
+        from .queue_rows import QUEUE_THUMB_H_PX, QUEUE_THUMB_W_PX, queue_row_painter, queue_tooltip
+        from .video import fast_seek
 
         queue = self.parent.renderQueue
         paint = queue_row_painter(queue)
         tip = queue_tooltip(queue)
+
+        def thumb_provider(path):
+            """The row's 64x36 still: the middle frame of the queued FILE, or None when there is no answer.
+
+            THE GLUE owns this decoder (a widget module must not import ffmpeg). It is handed to both
+            tables as ONE provider; each table's cache calls it on that cache's pool thread, never here
+            on the GUI thread. The moment is the source's `videoFrameCount / videoFps` over two - the
+            queue's own duration, no probe of the file - and the picture comes back through the app's
+            existing one-shot still route, capped to the row's box. A path with no job, no usable
+            duration or no decoded frame answers None, which leaves the row's film-glyph plate in place.
+            """
+            source = str(path or "")
+            if not source:
+                return None
+            try:
+                jobs = queue.getQueue()
+            except Exception:  # pragma: no cover - a queue double without the accessor
+                return None
+            job = next((item for item in jobs if str(getattr(item, "inputFile", "") or "") == source), None)
+            if job is None:
+                return None
+            try:
+                frames = float(getattr(job, "videoFrameCount", 0) or 0)
+                fps = float(getattr(job, "videoFps", 0) or 0)
+                if frames <= 0 or fps <= 0:
+                    return None
+                seconds = frames / fps / 2.0
+                size = (int(getattr(job, "videoWidth", 0) or 0), int(getattr(job, "videoHeight", 0) or 0))
+                return fast_seek.decode_once(source, seconds,
+                                             (QUEUE_THUMB_W_PX, QUEUE_THUMB_H_PX), video_size=size)
+            except Exception:  # pragma: no cover - an unreadable file is a plate, never a broken row
+                return None
+
         panels = [self.page_handles.queue.renderQueueListWidget]
         page = self._general_settings_page()
         if page is not None:
@@ -2119,6 +2153,7 @@ class ProcessTab:
         for panel in panels:
             panel.set_row_painter(paint)
             panel.set_row_tooltip_provider(tip)
+            panel.set_thumb_provider(thumb_provider)
         self._sync_queue_preview()
 
     def _select_render_queue_tab(self) -> bool:
