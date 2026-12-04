@@ -457,6 +457,10 @@ class ProcPagePage:
         self.gridLayout_3.setObjectName(u"gridLayout_3")
         self.processInfoContainer = SurfacePanel(self.pageScrollBody, background_token="dialog.background", radius=10)
         self.processInfoContainer.setObjectName(u"processInfoContainer")
+        #: The typed name for the RIGHT column as ONE navigable region. It contains the picture bar (transport/zoom/
+        #: mode) and the time-code band; the page declares it as one row slot and walks its controls as a nested island,
+        #: so Right from the queue enters it and Left returns (see `nav_rows` / `preview_nav_rows`).
+        self.previewColumn = self.processInfoContainer
         sizePolicy3 = QSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Expanding)
         sizePolicy3.setHorizontalStretch(0)
         sizePolicy3.setVerticalStretch(0)
@@ -890,6 +894,11 @@ class ProcPagePage:
         # reachable rows without any re-registration and a hidden tab is never a Down target.
         self.procPage.nav_rows = self.nav_rows
         self.procPage.decorate_navigation = self.decorate_navigation
+        # The preview column states its OWN rows (the nested island's provider); its horizontal exits are declared on
+        # the two owners and read by `decorate_nested` at island creation.
+        self.previewColumn.nav_rows = self.preview_nav_rows
+        self.previewColumn.nav_exit_left = self._leave_preview_column
+        self.renderQueueTab_page.renderQueueListWidget.nav_exit_right = self._enter_preview_column
         return self.procPage
 
     # -- keyboard navigation: one section, rows from the strip down to the transport ----------------------------
@@ -906,42 +915,126 @@ class ProcPagePage:
         return builders[index] if 0 <= index < len(builders) else None
 
     def nav_rows(self):
-        """Strip, current tab's rows, transport — in visual order, re-read on every key press."""
+        """Strip, current tab's rows, transport, the preview column — re-read on every key press.
+
+        The STRIP is the bar itself, not the host: a host row's `_focusable()` would also collect the current tab's
+        controls (they are descendants), so Left/Right and Up would land inside the body instead of on a tab.
+
+        The PREVIEW COLUMN is ONE row slot (`previewColumn`, the right column) whose controls are walked as a nested
+        island: the picture's transport/zoom/mode bar, the pane's scrubber, then the time-code band. It used to be
+        declared as the picture plus the band, which made its controls reachable by Up/Down but left the column a
+        vertical island with no way in from the queue and no way out by Left (measured 2026-12-04). As one slot with its
+        own island, the queue's Right edge enters it and the column's Left edge returns (see `preview_nav_rows`).
+        """
         host = self.processSettingsContainer
         page = self._tab_page(host.currentIndex())
         body = [row for row in page.nav_rows() if row is not None] if page is not None else []
         transport = self.renderRowFooter if self.renderRowFooter.isVisible() else self.renderRow
-        # The STRIP is the bar itself, not the host: a host row's `_focusable()` would also collect the current tab's
-        # controls (they are descendants), so Left/Right and Up would land inside the body instead of on a tab.
-        # The PREVIEW COLUMN is a row set of its own: the picture, the time-code band and the preview transport were
-        # focusable and belonged to no row at all, so an arrow pressed on them did nothing (measured 2026-12-04: six of
-        # the eight remaining findings were exactly these). They come after the settings column, which is where they
-        # sit visually.
-        # Three rows: the picture, the time-code band and the preview transport. ONE row left the band's controls dead
-        # (arrows on them did nothing: they are an overlay of the picture and the picture's row did not claim them),
-        # while three rows make them reachable - what is left is the way BACK, which is recorded in the audit's
-        # KNOWN_TRAPS (measured 2026-12-04: 8 findings before the rows, 6 after).
-        # TWO rows: the picture and the band. The preview button is a CHILD of the band's container (`widget_14` lives
-        # inside `widget_30`), so listing it as a third row nested one row inside another and its way back resolved to
-        # the picture (measured 2026-12-04: four of the six findings were exactly that).
-        # TWO rows: the picture and the band container. Declaring the band's CONTROLS as separate rows made a field and
-        # its own step button two rows, and the way back from the step button landed on itself (measured 2026-12-04: five
-        # real `no_return` findings that the container form does not have). The map resolves a container to its nearest
-        # leaf instead; that leaves one documented mismatch (a horizontal move into a field's own step button).
-        preview = [self.previewSubContainer, self.widget_30]
-        return [host.tab_bar] + body + [transport] + [row for row in preview if row is not None]
+        return [host.tab_bar] + body + [transport, self.previewColumn]
+
+    def preview_nav_rows(self):
+        """The preview column's own rows, in reading order: bar → scrubber → time codes.
+
+        The BAR is the one navigable row the owner asked for: every transport/zoom/mode button of the pane's
+        `PreviewControls` (built by the process tab, so it is discovered here at key time, never enumerated at build).
+        The SCRUBBER is the pane's `PreviewTimeline`; Down from the bar lands on it and Up returns. The TIME-CODE band
+        is last: `DoubleSpinBox` is a typed field, so Up/Down stay navigation keys (the toolkit's value-edit contract,
+        NAVIGATION.md §1.1) and stepping is PageUp/PageDown.
+
+        Declared as an explicit band list instead of a geometry scan: the controls are an OVERLAY of the picture, and
+        a y-band of an unplaced overlay would merge the top and bottom bars into one row (measured 2026-12-04 in the
+        offscreen page: every bar button shared one y). Explicit rows also keep the bar in its own section.
+        """
+        from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+
+        rows: list[list] = []
+        controls = None
+        try:
+            from src.ui.preview.controls import PreviewControls
+
+            controls = self.previewSubContainer.findChild(PreviewControls)
+        except Exception:  # a page built without the control module keeps the picture row
+            controls = None
+        if controls is not None:
+            bar = [button for button in controls.focus_chain() if accepts_keyboard_focus(button)]
+            # The pane itself is a Tab stop (its Space/seek chords are WidgetShortcuts on it), so it belongs to the
+            # bar row: otherwise arrows pressed on the picture would have no row and the column would have a second
+            # focus island. It goes LAST so entering the column still lands on the first bar button.
+            if accepts_keyboard_focus(self.previewLabel):
+                bar.append(self.previewLabel)
+            if bar:
+                rows.append(bar)
+            timeline = getattr(controls, "timeline", None)
+            if timeline is not None and accepts_keyboard_focus(timeline):
+                rows.append([timeline])
+        elif accepts_keyboard_focus(self.previewLabel):
+            rows.append([self.previewLabel])   # no glue: the pane itself is the column's one focus stop
+        times = [widget for widget in (self.startTimeSpinBox, self.endTimeSpinBox, self.renderPreviewBtn)
+                 if accepts_keyboard_focus(widget)]
+        if times:
+            rows.append(times)
+        return rows
 
     def nav_nested(self):
-        """The current tab's nested islands (General's deck, the Render Queue table)."""
+        """The current tab's nested islands (General's deck, the Render Queue table) and the preview column."""
         page = self._tab_page(self.processSettingsContainer.currentIndex())
         getter = getattr(page, "nav_nested", None)
-        return getter() if callable(getter) else ()
+        tab_islands = tuple(getter() if callable(getter) else ())
+        return tab_islands + ((self.previewColumn, self.previewColumn),)
+
+    def _island_for(self, owner):
+        """The nested section currently walking *owner*, or None when it is not in the present tab."""
+        section = getattr(self, "_nav_section", None)
+        if section is None:
+            return None
+        try:
+            walk = section._walk()
+        except Exception:
+            return None
+        for _row, sub in walk:
+            if sub is not None and getattr(sub, "_owner", None) is owner:
+                return sub
+        return None
+
+    def _enter_preview_column(self) -> bool:
+        """Right at the queue's right edge: enter the preview column's first row (the bar)."""
+        from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+
+        preview = self._island_for(self.previewColumn)
+        return bool(preview is not None and preview.focus_first(reason=focus_reason()))
+
+    def _leave_preview_column(self) -> bool:
+        """Left at the preview column's left edge: return to the queue's rows, else to the row above."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication
+
+        from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
+
+        queue = self._island_for(self.renderQueueTab_page.renderQueueListWidget)
+        if queue is not None and queue.focus_last(reason=focus_reason()):
+            return True
+        section = getattr(self, "_nav_section", None)
+        if section is None:
+            return False
+        walk = section._walk()
+        slot = next((index for index, (row, _sub) in enumerate(walk) if row is self.previewColumn), None)
+        if slot is None or slot == 0:
+            return False
+        reference = QApplication.focusWidget() or self.previewColumn
+        return bool(section._focus_next_slot(walk, slot - 1, -1, reference, Qt.Key.Key_Up, focus_reason()))
 
     def decorate_navigation(self, section) -> None:
-        """Shell seam: keep deck/queue sub-sections bound to their rows as tabs and stages change."""
-        from src.core.page_navigation import decorate_nested
+        """Shell seam: keep deck/queue islands bound to their rows as tabs and stages change.
 
+        The preview column is the page's one SIDE-BY-SIDE region: its island declares horizontal exits (entered from
+        the queue by Right, left back to it by Left), and the page scroller hands its arrows to the rows instead of
+        scrolling itself into a dead end.
+        """
+        from src.core.page_navigation import claim_page_scroll_keys, decorate_nested
+
+        self._nav_section = section
         decorate_nested(section, self.nav_nested, tag="process")
+        claim_page_scroll_keys(section, self.procPage, self.pageScroll, tag="process")
 
     # -- the layout policy: cascade, then stack ---------------------------------------------------------------
 
