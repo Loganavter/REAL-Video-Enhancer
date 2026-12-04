@@ -36,7 +36,7 @@ from sli_ui_toolkit.theme import ThemeManager
 from sli_ui_toolkit.ui.widgets.atomic.slider import Slider
 
 from ..video import telemetry as _telemetry
-from .state import PreviewState
+from .state import PreviewBackendKind, PreviewState
 
 #: The toolbar's slider range: a 0..1000 integer track is finer than a millisecond at any realistic clip length.
 TRACK_STEPS = 1000
@@ -68,10 +68,14 @@ DRAG_LOST_TICKS = 2
 #: `rgba(255,255,255,.5)`). `accent` must never be the PLAYED fill: this app's theme resolves it to white, which is
 #: why the bar used to show a white "played" bar and a solid blue band - both roles swapped against the design.
 TIMELINE_TOKENS = {
-    # GREY is "not upscaled yet", blue is "produced": the pointer plays no part in either (owner, 2026-11-26). The
+    # NEUTRAL is "not upscaled yet", blue is "produced": the pointer plays no part in either (owner, 2026-11-26). The
     # track token is the theme's own unfilled groove, not the darker background, so the unproduced part reads as grey
     # next to the blue instead of disappearing into the panel.
     "track": "slider.track.unfilled",
+    # What the bar states while the pane's output is INCOMPLETE - nothing written yet, or a run that has not reached the
+    # end: the owner's "полоса ... должна быть белой" (2026-12-04), the theme's neutral separator rather than the
+    # accent blue (`slider.track.filled`), which is what "produced" means and must never be claimed here.
+    "unprocessed": "separator.color",
     "produced": "slider.track.filled",
     "played": "slider.track.filled",
     "marker": "accent",
@@ -98,6 +102,48 @@ def format_content_time(seconds: float | None) -> str:
     return f"{minutes:d}:{whole_seconds:02d}.{milliseconds:03d}"
 
 
+def output_unfinished(state: PreviewState) -> bool:
+    """Whether the pane's output is still being made: something of the timeline does not exist yet.
+
+    The ONE reading is the state's own `produced` band (seconds the upscaler has written) against the clip's length -
+    the same number the blue band is painted from, so the white part of the track and the blue part cannot disagree.
+    A finished file and a queue item with its output have `produced == duration`; a run in progress and a queue item
+    with no output at all do not.
+    """
+    duration = max(0.0, float(getattr(state, "duration", 0.0) or 0.0))
+    produced = max(0.0, float(getattr(state, "produced", 0.0) or 0.0))
+    return duration > 0.0 and produced + 1e-6 < duration
+
+
+def position_unprocessed(state: PreviewState) -> bool:
+    """Whether the moment the pane stands on is past what the upscaler has produced.
+
+    At every position while nothing is produced (`produced <= 0`), which is the queue item selected before its job
+    has written a frame; past the band's edge during a run, where the boundary advances with the renderer. The pane's
+    own `playhead` is the moment being looked at - no second clock is read here.
+    """
+    duration = max(0.0, float(getattr(state, "duration", 0.0) or 0.0))
+    if duration <= 0.0:
+        return False
+    produced = max(0.0, float(getattr(state, "produced", 0.0) or 0.0))
+    if produced <= 0.0:
+        return True
+    playhead = max(0.0, float(getattr(state, "playhead", 0.0) or 0.0))
+    return playhead > produced + state.frame_interval()
+
+
+def output_missing(state: PreviewState) -> bool:
+    """Whether the pane's item has NO produced output at all: a queue item whose job has not written yet.
+
+    A queue item is a finished file the queue owns (`QUEUE_FILE`), so `produced <= 0` on that clock can only mean the
+    job it stands for has no output - the owner's "ещё не апскейленное видео". A render's own feed/tail is a different
+    kind and is not blocked by this: its band grows while the run writes.
+    """
+    return (state.backend is PreviewBackendKind.QUEUE_FILE
+            and max(0.0, float(getattr(state, "duration", 0.0) or 0.0)) > 0.0
+            and max(0.0, float(getattr(state, "produced", 0.0) or 0.0)) <= 0.0)
+
+
 def _token(name: str, fallback: str) -> QColor:
     try:
         return QColor(ThemeManager.get_instance().get_color(TIMELINE_TOKENS[name]))
@@ -120,6 +166,7 @@ class PreviewTimeline(Slider):
                         "Idle arrows navigate.")
         self.setAccessibleDescription("Scrubber. While idle, arrows belong to navigation. Enter enters edit mode "
                                       "and captures the position; arrows then seek; Enter commits and Esc reverts.")
+        self._state = PreviewState()
         self._duration = 0.0
         self._produced_fraction = 0.0
         #: The played FILL and the THUMB are two facts (see `PreviewState.played`): the fill follows the picture, the
@@ -172,13 +219,16 @@ class PreviewTimeline(Slider):
         """
         before_value = int(self.value())
         before_fill = float(self._played_fraction)
+        self._state = state
         self._duration = max(0.0, float(state.duration))
         self._produced_fraction = max(0.0, min(1.0, state.progress_percent()))
         self._played_fraction = state.played_fraction()
         self._playhead_fraction = state.playhead_fraction()
         self._state_finished = bool(state.finished())
         self._state_fill_source = str(getattr(state, "fill_source", "") or "")
-        self.setEnabled(state.has_picture() and self._duration > 0.0)
+        # A queue item whose job has written nothing has no timeline of produced frames to scrub or play (owner,
+        # 2026-12-04): the bar still SHOWS its length, white, and the pane states why.
+        self.setEnabled(state.has_picture() and self._duration > 0.0 and not output_missing(state))
         self._reconcile_drag()
         if not self._scrubbing:
             self._set_silent_value(self._thumb_value(state))
@@ -187,6 +237,10 @@ class PreviewTimeline(Slider):
 
     def produced_fraction(self) -> float:
         return self._produced_fraction
+
+    def _preview_state(self) -> PreviewState:
+        """The state the last `set_state` adopted - the only source the painter's colours read."""
+        return getattr(self, "_state", PreviewState())
 
     # -- who owns the thumb ------------------------------------------------------------------------
 
@@ -466,10 +520,15 @@ class PreviewTimeline(Slider):
 
         painter.save()
         painter.setPen(Qt.PenStyle.NoPen)
-        track = _token("track", "#3a3d44")
+        # WHITE while the output is incomplete (owner, 2026-12-04): the neutral separator colour, never the accent,
+        # because the accent blue is what "produced" already means. A finished file paints the whole groove blue
+        # below, so this only ever shows where nothing has been upscaled yet.
+        unfinished = output_unfinished(self._preview_state())
+        track = _token("unprocessed" if unfinished else "track", "#3a3d44")
         painter.setBrush(QBrush(track))
         painter.drawRect(rect)
-        record("track", 1.0, rect, track, "the whole clip")
+        record("track", 1.0, rect, track,
+               "not produced yet" if unfinished else "the whole clip")
 
         produced = max(0.0, min(1.0, self._produced_fraction))
         if produced > 0.0:
