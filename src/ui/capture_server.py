@@ -1793,7 +1793,13 @@ def install(window) -> None:
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QWidget
 
-        target = window.findChild(QWidget, name.strip())
+        # PREFER THE VISIBLE MATCH: the queue's `queueRow0` exists in the tab's table AND in the pane card's, and
+        # `findChild` answers the first built - measured 2026-12-04, a probe read the hidden 100 px copy while the
+        # user's 588 px row was on screen, so every coordinate it computed was wrong. `click:` has preferred the
+        # visible match since 2026-12-02; `state:` now answers about the widget the user can see.
+        matches = window.findChildren(QWidget, name.strip())
+        target = next((candidate for candidate in matches if candidate.isVisible()),
+                      matches[0] if matches else None)
         if target is None and name.strip() == window.objectName():
             target = window          # the window itself is not its own child
         report = {"stamp": _stamp(), "kind": "state", "target": name.strip(), "error": None}
