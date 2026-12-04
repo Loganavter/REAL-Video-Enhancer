@@ -1,0 +1,351 @@
+"""An imported model reaches every list without an application restart.
+
+Owner report (2026-12-04): *whoever is on the model work should also make adding a model not require an app restart.*
+
+Measured shape at this base: the model lists are filled ONCE, from `src/ModelHandler.py` (`getModels` hands out the
+module-level tables), so an import wrote the file and the entry only appeared after the next launch. The row itself
+even said so ("Please restart the app for the changes to take effect").
+
+What this pins, in the order the acceptance names it:
+
+1. ONE re-scan owns "read the models tree again" (`ModelHandler.rescanCustomModels`), it publishes into the SAME
+   table objects every caller already holds, and no page or glue lists the tree itself;
+2. after an import the open card's combo holds the new model exactly once, the previous selection survives when the
+   new catalogue still has it, and the new model is what `getCurrentRenderOptions` reads when the render is built
+   (the method's own body, extracted by AST and bound to a stand-in window - the device
+   `test_output_path_owner.py` and `test_render_queue_add_during_run.py` use);
+3. a failed or duplicate import leaves every list byte-identical (no rebuild, no duplicate entry);
+4. the refresh's cost on a large tree is measured here and reported in `DONE.md`.
+
+Nothing here touches the real models directory: the scan takes a root, and the glue's refresh path is pointed at a
+`tmp_path` tree by monkeypatching the module constant.
+
+Runs offscreen only. The live window (the card's look at 1.5/2.0 and a real file dialog) is `LIVE-PROOF WANTED`.
+"""
+
+from __future__ import annotations
+
+import ast
+import sys
+import time
+import types
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("sli_ui_toolkit")
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+if "resources_rc" not in sys.modules:
+    sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+if "cpuinfo" not in sys.modules:
+    _cpuinfo = types.ModuleType("cpuinfo")
+    _cpuinfo.get_cpu_info = lambda *a, **k: {"brand_raw": "unknown"}
+    sys.modules["cpuinfo"] = _cpuinfo
+if "pypresence" not in sys.modules:
+    sys.modules["pypresence"] = types.ModuleType("pypresence")
+    sys.modules["pypresence"].Presence = object  # type: ignore[attr-defined]
+
+from src import ModelHandler  # noqa: E402
+from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.pages.general_settings import GeneralSettingsPage  # noqa: E402
+
+#: The backend token `getModels` splits (`backend.split(" ")[0]`); the real combo's text is this plus a suffix.
+BACKEND = "pytorch (cuda)"
+
+#: The imported model's name. A `.pth` file, so the scan files it as a PyTorch upscale model (and, as always, a
+#: TensorRT one too - both tables take the custom set).
+IMPORTED = "my_upscale_4x.pth"
+
+
+# --- the smallest stand-ins the shipped methods touch ------------------------------------------------------------
+
+
+class _Parent:
+    """The window as the glue uses it: one import dialog's result, and one repaint entry."""
+
+    def __init__(self) -> None:
+        self.imported: list[str] = []
+        self.details_updates = 0
+
+    def importCustomModel(self, format: str) -> None:  # noqa: N802 - the window's spelling
+        self.imported.append(format)
+
+    def updateVideoGUIDetails(self) -> None:  # noqa: N802
+        self.details_updates += 1
+
+
+class _Glue:
+    """The shipped `ProcessTab` methods, bound to a stand-in - not a re-implementation of them."""
+
+    populateModels = ProcessTab.populateModels
+    prefer_scale_matched_model = ProcessTab.prefer_scale_matched_model
+    refreshModels = ProcessTab.refreshModels
+    _importCustomModel = ProcessTab._importCustomModel
+
+
+# --- fixtures ----------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def catalogue():
+    """Put the live catalogue back after a test: the tables are module globals and the suite shares them."""
+    before = (dict(ModelHandler.customPytorchUpscaleModels), dict(ModelHandler.customNCNNUpscaleModels))
+    yield
+    ModelHandler._publishCustomModels(*before)
+
+
+@pytest.fixture()
+def page(qapp):
+    """The real General page, built offscreen: its combos are the card's own widgets.
+
+    The backend combo is filled with the token `getModels` understands (`pytorch (cuda)`): the shell normally adds the
+    items at startup, and the render-options proof reads the same combo.
+    """
+    built = GeneralSettingsPage()
+    root = built.build()
+    built.backendComboBox.clear()
+    built.backendComboBox.addItem(BACKEND)
+    built.backendComboBox.setCurrentIndex(0)
+    built._test_root = root  # keep the C++ side alive for the duration
+    yield built
+    root.deleteLater()
+
+
+@pytest.fixture()
+def glue(page):
+    """The glue's model-list surface over the real page handles."""
+    instance = _Glue()
+    instance.page_handles = SimpleNamespace(general=page._handles)
+    instance.settings = SimpleNamespace(settings={})
+    instance.parent = _Parent()
+    return instance
+
+
+@pytest.fixture()
+def models_tree(tmp_path, monkeypatch):
+    """An empty custom-models tree that the glue's own refresh path reads."""
+    tree = tmp_path / "models"
+    tree.mkdir()
+    monkeypatch.setattr(ModelHandler, "CUSTOM_MODELS_PATH", str(tree))
+    return tree
+
+
+def _import(tree: Path, name: str = IMPORTED, payload: bytes = b"not a real checkpoint") -> Path:
+    path = tree / name
+    path.write_bytes(payload)
+    return path
+
+
+def _texts(combo) -> tuple[str, ...]:
+    return tuple(combo.itemText(index) for index in range(combo.count()))
+
+
+# --- 1. one re-scan, in place ------------------------------------------------------------------------------------
+
+
+def test_the_rescan_publishes_into_the_objects_every_list_already_holds(models_tree):
+    """A caller that kept `getModels`' result must see the new model without asking again.
+
+    Replacing the module globals instead of filling them would leave the window's lists on the startup snapshot -
+    exactly the defect the report describes, only quieter.
+    """
+    live = ModelHandler.getModels(BACKEND)[1]
+    identity = id(live)
+    assert IMPORTED not in live
+
+    _import(models_tree)
+    assert ModelHandler.rescanCustomModels() is True
+
+    assert id(ModelHandler.getModels(BACKEND)[1]) == identity, "the live table was replaced, not filled"
+    assert live[IMPORTED] == (IMPORTED, IMPORTED, 4, "custom")
+    assert IMPORTED in ModelHandler.totalModels
+
+
+def test_no_other_module_lists_the_models_tree():
+    """The reader lives in `ModelHandler`; a page that lists the tree itself would be the second implementation."""
+    offenders = []
+    for path in (ROOT / "src").rglob("*.py"):
+        if path.name == "ModelHandler.py":
+            continue
+        source = path.read_text(encoding="utf-8")
+        for needle in ("os.listdir(CUSTOM_MODELS_PATH", "os.scandir(CUSTOM_MODELS_PATH",
+                       "listdir(CUSTOM_MODELS_PATH"):
+            if needle in source:
+                offenders.append(f"{path.relative_to(ROOT)}: {needle}")
+    assert not offenders, "the models tree is read outside ModelHandler: " + "; ".join(offenders)
+
+
+# --- 2. the import: once, selected, and read by the render -------------------------------------------------------
+
+
+def test_an_imported_model_appears_once_and_keeps_the_selection(glue, page, models_tree):
+    """The combo gains ONE entry, the model the user was on stays chosen, and the new one can be picked."""
+    glue.populateModels(BACKEND)
+    combo = page._handles.upscaleModelComboBox
+    assert combo.count() > 2
+    shipped = combo.itemText(1)
+    combo.setCurrentIndex(1)
+
+    _import(models_tree)
+    assert glue.refreshModels() is True
+
+    entries = _texts(combo)
+    assert entries.count(IMPORTED) == 1, f"{IMPORTED} is listed {entries.count(IMPORTED)} times"
+    assert combo.currentText() == shipped, "the refresh moved the selection off a model that still exists"
+
+    combo.setCurrentIndex(combo.findText(IMPORTED))
+    assert combo.currentText() == IMPORTED
+
+
+def test_the_new_model_reaches_the_options_the_render_reads(glue, page, models_tree):
+    """`getCurrentRenderOptions` is the shipped method, extracted by AST and bound to a stand-in window.
+
+    This is the end of the chain the report cares about: the selection is not merely painted - it is the name the
+    render's option set resolves to a model FILE and the `custom` arch (which is also what skips the download
+    path, `REAL-Video-Enhancer.py:714`).
+    """
+    glue.populateModels(BACKEND)
+    _import(models_tree)
+    glue.refreshModels()
+
+    combo = page._handles.upscaleModelComboBox
+    combo.setCurrentIndex(combo.findText(IMPORTED))
+    page.upscaleCheckBox.setChecked(True)
+    window = _render_window(page)
+
+    options = window.getCurrentRenderOptions(input_file="/videos/clip.mkv", output_path="/videos/clip_out.mkv")
+
+    assert not isinstance(options, int), "getCurrentRenderOptions refused the configuration"
+    assert options.upscaleModelFile == IMPORTED
+    assert options.upscaleModelArch == "custom"
+
+
+def _render_window(page) -> SimpleNamespace:
+    """`getCurrentRenderOptions` bound to the page's own combos, everything else the smallest fake it reads."""
+    source = (ROOT / "REAL-Video-Enhancer.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    main_window = next(node for node in tree.body
+                       if isinstance(node, ast.ClassDef) and node.name == "MainWindow")
+    wanted = {"getCurrentRenderOptions", "getInterpolationMultiplier"}
+    found = [node for node in main_window.body
+             if isinstance(node, ast.FunctionDef) and node.name in wanted]
+    assert {node.name for node in found} == wanted
+
+    from src.ui.RenderQueue import RenderOptions
+    from src.ui.use_cases import models as model_io
+
+    def _refuse(_message, _parent=None, timeout=0):  # a dialog must never open in this run
+        raise AssertionError("getCurrentRenderOptions tried to open a dialog")
+
+    namespace = {
+        "RenderOptions": RenderOptions,
+        "getModels": ModelHandler.getModels,
+        "model_io": model_io,
+        "NotificationOverlay": _refuse,
+        "DownloadModel": object,
+    }
+    exec(compile(ast.Module(body=found, type_ignores=[]), "REAL-Video-Enhancer.py", "exec"), namespace)
+
+    general = page._handles
+    window = SimpleNamespace(
+        page_handles=SimpleNamespace(
+            general=general,
+            output=SimpleNamespace(scene_change_detection_method=SimpleNamespace(currentText=lambda: "None")),
+            advanced=SimpleNamespace(
+                tilingCheckBox=SimpleNamespace(isChecked=lambda: False),
+                tileSizeComboBox=SimpleNamespace(currentText=lambda: "512"),
+                benchmarkModeCheckBox=SimpleNamespace(isChecked=lambda: False),
+                dynamicScaledOpticalFlowCheckBox=SimpleNamespace(isChecked=lambda: False),
+                ensembleCheckBox=SimpleNamespace(isChecked=lambda: False),
+            ),
+            encoder=SimpleNamespace(EncoderCommand=SimpleNamespace(text=lambda: "")),
+        ),
+        settings=SimpleNamespace(settings={"auto_hdr_mode": "False"}),
+        isVideoLoaded=True,
+        videoWidth=1440,
+        videoHeight=1080,
+        videoFps=24.0,
+        videoFrameCount=493,
+        videoHDR=False,
+        videoBitDepth=8,
+    )
+    for name in wanted:
+        setattr(window, name, types.MethodType(namespace[name], window))
+    return window
+
+
+# --- 3. nothing changed on disk, nothing changed on screen --------------------------------------------------------
+
+
+def test_a_cancelled_import_leaves_every_list_exactly_as_it_was(glue, page, models_tree):
+    """The dialog's "cancel" is the ordinary failed import: no file, so no rebuild and no repaint."""
+    glue.populateModels(BACKEND)
+    combos = (
+        page._handles.interpolateModelComboBox,
+        page._handles.upscaleModelComboBox,
+        page._handles.deblurModelComboBox,
+        page._handles.denoiseModelComboBox,
+        page._handles.decompressModelComboBox,
+    )
+    before = [(combo, _texts(combo), combo.currentText()) for combo in combos]
+
+    glue._importCustomModel("pytorch")           # the stand-in writes nothing: the user cancelled
+
+    assert glue.parent.imported == ["pytorch"], "the button still goes through the window's one dialog"
+    for combo, texts, current in before:
+        assert _texts(combo) == texts
+        assert combo.currentText() == current
+    assert glue.parent.details_updates == 0, "a cancelled import repainted the card for nothing"
+
+
+def test_a_duplicate_import_is_listed_once_and_changes_nothing(glue, page, models_tree):
+    """Importing a name the catalogue already has is a no-op: one entry, same lists, same selection."""
+    glue.populateModels(BACKEND)
+    _import(models_tree)
+    assert glue.refreshModels() is True
+    combo = page._handles.upscaleModelComboBox
+    combo.setCurrentIndex(combo.findText(IMPORTED))
+    texts = _texts(combo)
+    current = combo.currentText()
+
+    _import(models_tree)                         # the same filename again, the same tree
+    assert glue.refreshModels() is False, "a duplicate import rebuilt the lists"
+    assert _texts(combo) == texts
+    assert _texts(combo).count(IMPORTED) == 1
+    assert combo.currentText() == current
+
+
+# --- 4. the cost of the refresh on a large tree -------------------------------------------------------------------
+
+
+def test_the_refresh_is_bounded_on_a_large_models_tree(glue, page, models_tree, capsys):
+    """A large tree must not block the GUI thread for a visible time.
+
+    The tree is 400 entries (200 `.pth` files, 200 NCNN directories) - far more than any real custom-models folder -
+    and the number below is the whole user-visible refresh: the scan, the in-place publish and the five combo
+    rebuilds. It is printed so `DONE.md` can quote it instead of this file restating a measurement.
+    """
+    for index in range(200):
+        (models_tree / f"bulk_{index:03d}.pth").write_bytes(b"x")
+        (models_tree / f"bulk_ncnn_{index:03d}").mkdir()
+    glue.populateModels(BACKEND)
+    assert glue.refreshModels() is True, "the fixture tree is not in the catalogue"
+
+    started = time.perf_counter()
+    changed = glue.refreshModels()
+    elapsed = time.perf_counter() - started
+
+    print(f"refresh of a 400-entry tree: {elapsed * 1000:.1f} ms")
+    assert changed is False, "the second scan of an unchanged tree must not rebuild"
+    imported = _import(models_tree, name="late_import_4x.pth")
+    assert imported.exists()
+    started = time.perf_counter()
+    assert glue.refreshModels() is True
+    elapsed = time.perf_counter() - started
+    print(f"refresh after one added model on a 400-entry tree: {elapsed * 1000:.1f} ms")
+    assert elapsed < 0.5, f"the refresh blocked the GUI thread for {elapsed:.2f} s"
