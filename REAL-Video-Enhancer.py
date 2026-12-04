@@ -207,7 +207,7 @@ class MainWindow(QMainWindow):
             from src.ui.devtools import nav_debug
 
             if nav_debug.install(self) is not None:
-                log(f"nav debug: Ctrl+Shift+M toggles the arrow readout"
+                log(f"nav debug: Ctrl+Shift+M toggles the arrow readout; lines -> {log_file()}"
                     + (" (visible: RVE_NAV_DEBUG=1)" if nav_debug.enabled() else ""))
         except Exception as _nav_debug_exc:
             log(f"nav debug failed: {_nav_debug_exc}")
