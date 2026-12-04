@@ -200,6 +200,59 @@ def _stage_panel(deck, tile_id: str):
     return deck.findChild(QWidget, f"{tile_id}StagePanel")
 
 
+def _section_rows(mgr) -> list[tuple[str, list[list]]]:
+    """[(tag, rows)] for every registered section and island, as they are right now."""
+    out = []
+    for owner, spec in mgr._sections:
+        out.append((getattr(spec, "_tag", "") or owner.objectName() or type(owner).__name__, _rows(spec)))
+        for _row, sub in spec._walk():
+            if sub is None:
+                continue
+            sub_owner = getattr(sub, "_owner", None)
+            if sub_owner is not None:
+                out.append((getattr(sub, "_tag", "") or sub_owner.objectName() or type(sub_owner).__name__, _rows(sub)))
+    return out
+
+
+def _declared_vs_visual(rows_by_section, name_of) -> tuple[int, list[dict]]:
+    """Partition agreement: two controls in one DECLARED row must be in one VISUAL band, and vice versa.
+
+    The third side the review demanded. Until this existed the harness only proved "the app does what the app declared"
+    - the declared rows themselves were never crossed with geometry, so a container spanning two visual bands could not
+    be seen as a defect. Counts every compared pair (the denominator) and reports each disagreement once.
+    """
+    from sli_ui_toolkit.ui.managers.nav_rows import group_visual_rows
+
+    checked = 0
+    findings: list[dict] = []
+    for tag, rows in rows_by_section:
+        members = [widget for row in rows for widget in row if _usable(widget)]
+        if len(members) < 2:
+            continue
+        bands = group_visual_rows(members)
+        band_of = {id(widget): index for index, band in enumerate(bands) for widget in band}
+        declared_of = {id(widget): index for index, row in enumerate(rows) for widget in row if _usable(widget)}
+        seen_pairs = set()
+        for left in members:
+            for right in members:
+                if left is right:
+                    continue
+                key = tuple(sorted((id(left), id(right))))
+                if key in seen_pairs:
+                    continue
+                seen_pairs.add(key)
+                if id(left) not in band_of or id(right) not in band_of:
+                    continue
+                checked += 1
+                same_declared = declared_of.get(id(left)) == declared_of.get(id(right))
+                same_visual = band_of[id(left)] == band_of[id(right)]
+                if same_declared != same_visual:
+                    findings.append({"kind": "declared-vs-visual", "at": name_of(left), "key": name_of(right),
+                                     "declared_same_row": same_declared, "visual_same_band": same_visual,
+                                     "section": tag})
+    return checked, findings
+
+
 def _declared_checks(widgets_by_path, expected_by_path, published, name_of, Qt) -> tuple[int, list[dict], list[dict]]:
     """Cross the declared map with what the walk measured: `(checked, findings, notes)`."""
     findings, notes = [], []
@@ -216,7 +269,8 @@ def _declared_checks(widgets_by_path, expected_by_path, published, name_of, Qt) 
                 notes.append({"kind": "ambiguous_expectation", "at": name_of(widget), "key": key_name})
                 continue
             if callable(getattr(target, "verticalScrollBar", None)):
-                notes.append({"kind": "pane_expectation", "at": name_of(widget), "key": key_name})
+                notes.append({"kind": "pane_expectation", "suppression": "download-pane-member",
+                              "at": name_of(widget), "key": key_name, "contract_ref": "NAVIGATION.md §2.3"})
                 continue
             landed = published[id(widget)].get(key_name)
             if landed is None:
@@ -227,7 +281,12 @@ def _declared_checks(widgets_by_path, expected_by_path, published, name_of, Qt) 
             if id(landed) == id(widget):
                 findings.append({"kind": "stuck", "at": name_of(widget), "key": key_name,
                                  "to": name_of(landed), "expected": name_of(target)})
-            elif id(landed) == id(target) or target.isAncestorOf(landed) or landed.isAncestorOf(target):
+            elif id(landed) == id(target):
+                continue
+            elif target.isAncestorOf(landed) or landed.isAncestorOf(target):
+                notes.append({"kind": "deeper_target", "suppression": "settings-container-step",
+                              "at": name_of(widget), "key": key_name, "to": name_of(landed),
+                              "expected": name_of(target), "contract_ref": "NAVIGATION.md §3"})
                 continue
             elif callable(getattr(landed, "verticalScrollBar", None)):
                 notes.append({"kind": "scroll_landing", "at": name_of(widget), "key": key_name,
@@ -244,6 +303,8 @@ def main(argv: list[str]) -> int:
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QWidget
+
+    from sli_ui_toolkit.managers import NavigationManager
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--json")
@@ -350,6 +411,8 @@ def main(argv: list[str]) -> int:
                 widgets_by_path, reference["map"], measured, name_of, Qt)
             findings.extend(declared_findings)
             notes.extend(declared_notes)
+            visual_checked, visual_findings = _declared_vs_visual(_section_rows(NavigationManager.get_instance()), name_of)
+            findings.extend(visual_findings)
             defects = [f for f in findings if f["kind"] in DEFECT_OUTCOMES or f["kind"] in ("wrong", "stuck")]
             total += len(defects)
             entry_report = {
@@ -359,6 +422,7 @@ def main(argv: list[str]) -> int:
                 "visible_controls": walked.total,
                 "walk_steps": walked.steps,
                 "declared_checks": checked,
+                "visual_pairs_checked": visual_checked,
                 "outcomes": walked.outcomes,
                 "invariants": walked.invariants,
                 "findings": defects,
@@ -369,7 +433,8 @@ def main(argv: list[str]) -> int:
             for finding in defects:
                 kinds[finding["kind"]] = kinds.get(finding["kind"], 0) + 1
             print(f"{label:34s} walk {walked.reached:2d}/{walked.total:2d} steps={walked.steps:3d} "
-                  f"declared={checked:3d}  {kinds or 'clean'}  {walked.outcomes or ''}", flush=True)
+                  f"declared={checked:3d} visual-pairs={visual_checked:4d}  {kinds or 'clean'}  "
+                  f"{walked.outcomes or ''}", flush=True)
             if stage_id is not None:
                 deck = window.findChild(QWidget, "pipelineDeck")
                 if deck is not None:

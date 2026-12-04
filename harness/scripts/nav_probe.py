@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 OUTCOMES = (
     "moved-visible",    # focus moved and the target is fully visible
     "moved-scrolled",   # focus moved, the target was out of view, the app scrolled it in as part of the answer
+    "moved-partial",    # focus moved onto a control LARGER than its pane: the pane shows the most it can (contract §5)
     "no-move",          # focus did not change (a value control may own the key - legal only for fields)
     "handled-scroll",   # focus did not change, a scroll value did: the pane handled the key by design
     "off-window",       # the target sits outside the window after quiescence
@@ -220,6 +221,13 @@ class NavProbe:
                                      "scrolled": scrolled})
             if scrolled:
                 return "moved-scrolled", details
+            # A control LARGER than the pane can never be fully inside it (the deck's tile is 515 px inside a 475 px
+            # viewport). The contract asks the pane to show as much as it can, so a centred control is visible enough;
+            # only a control whose CENTRE is outside is a defect.
+            fits_inside = visible.width() >= rect.width() and visible.height() >= rect.height()
+            centre_inside = visible.contains(_centre(rect))
+            if not fits_inside and centre_inside:
+                return "moved-partial", details
             return ("clipped" if rng == 0 else "not-scrolled"), details
         occluder = self._occluder(widget)
         if occluder is not None:
@@ -431,6 +439,10 @@ def _label(widget) -> str:
         return f"{type(widget).__name__}#{name}" if name else type(widget).__name__
     except RuntimeError:
         return "<dead>"
+
+
+def _centre(rect):
+    return rect.center()
 
 
 def _rect_key(rect) -> tuple[int, int, int, int]:

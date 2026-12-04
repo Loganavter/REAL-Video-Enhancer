@@ -1,0 +1,23 @@
+# Nav-harness suppressions. Not a place where defects go to die: every entry names the contract rule it leans on, an
+# owner, and an expiry. `harness/tests/test_nav_suppressions.py` fails on a missing field and on an expired entry, and
+# the generator stamps the id onto the note it produces, so a suppression that stops applying is visible as an unused
+# id (warning, not pass).
+schema: 1
+suppressions:
+  - id: download-pane-member
+    kind: pane_expectation
+    reason: >-
+      A scroll pane is a TERMINAL member: its arrows scroll it by design (contract §2.3), while the dump-derived map
+      still names it as a row member and expects the ring to move off it.
+    contract_ref: "NAVIGATION.md §2.3"
+    owner: "@supervisor"
+    expires: 2026-01-15
+
+  - id: settings-container-step
+    kind: deeper_target
+    reason: >-
+      The map resolves a container member to its nearest focusable child; the app enters the child's own step button.
+      A finer move than the map's container-level expectation, not a disagreement.
+    contract_ref: "NAVIGATION.md §3"
+    owner: "@supervisor"
+    expires: 2026-01-15
