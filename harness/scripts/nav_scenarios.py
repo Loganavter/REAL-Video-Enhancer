@@ -1,21 +1,32 @@
-"""Generate EVERY navigation scenario of the app and check them as a matrix.
+"""Generate EVERY navigation scenario of the app and check it against the DECLARED rows.
 
-Owner, 2026-12-04: "прогнал очевидный сценарий, и он не работал — ну следует сделать генератор всевозможных сценариев".
-A hand-written walk proves one path; a keyboard bug lives in the paths nobody chose. This enumerates them:
+Owner, 2026-12-04: "прогнал очевидный сценарий, и он не работал — ну следует сделать генератор всевозможных
+сценариев", and then "я про весь интерфейс аппки имел ввиду". A hand-written walk proves one path; a keyboard bug
+lives in the paths nobody chose.
 
-  STATES   = every page × every inner tab × every open deck stage (the states that change what is walkable);
-  SCENARIO = (state, control, key) - press that key from that control, up to `--steps` times;
-  EDGES    = the measured landing of each scenario, which is the graph the checks run on;
-  CHECKS   =  unreachable   a control of the state that no arrow sequence reaches from the entry point
-              stuck         three presses of one arrow do not move at all (and the control is not a value field)
-              escape        (stages only) an arrow lands outside the stage's own declared surface
-              dead_end      no arrow moves from the control at all
+WHAT A SCENARIO IS
+    STATE    = every page x every inner tab x every open deck stage.
+    REFERENCE = for a page state, the map `nav_map.py` derives from a LIVE dump of that same state (declared rows of
+                every registered section, members ordered by x). For an open stage, the island's own declared rows
+                (`deck.nav_rows()`).
+    SCENARIO = (state, control, arrow) -> the MEASURED landing.
+    CHECK    = the measured landing against the reference:
+                 wrong        the reference names a neighbour, the arrow lands somewhere else
+                 stuck        the reference names a neighbour, the arrow does not move
+                 unreachable  a control of a section that no arrow path reaches from the section's entry
+                 leak         (stage) the arrow lands inside the deck but outside the open surface
+                 no_escape    (stage) Escape from inside does not close the panel
+                 lost_opener  (stage) Escape closed it, but focus did not return to the tile
+                 unowned      a focusable control that belongs to NO registered section
+                 isolated     (informational) a control with no neighbour at all - nothing to walk to
 
-Every finding names the state, the control and the key, so it is a scenario, not an opinion.
+Why the reference is the dump and not a rule I wrote: a rule can be bent to fit the measurement, a dumped geometry
+cannot. `nav_map.py` is the same map `nav_audit.py --compare` uses, so a page finding here and a map disagreement there
+are the same fact.
 
-    python3 harness/scripts/nav_scenarios.py [--steps 3] [--json out.json] [--only proc,settings]
+    python3 harness/scripts/nav_scenarios.py [--json out.json] [--only proc,settings]
 
-Exit code 1 when any state has a finding.
+Exit code 1 when a state has a defect (isolated controls are informational and do not count).
 """
 
 from __future__ import annotations
@@ -37,11 +48,197 @@ for entry in (str(ROOT), str(ROOT / "src"), str(ROOT / "harness" / "scripts")):
 
 KEYS = ("Down", "Up", "Left", "Right")
 
+#: A control that owns its arrows by the toolkit's own contract is never "stuck" for staying put.
+_INFORMATIONAL = {"isolated"}
 
-def _value_control(widget) -> bool:
-    """A field owns its arrows by contract - three presses that do not move it are correct, not a trap."""
-    return callable(getattr(widget, "text", None)) or type(widget).__name__ in (
-        "DoubleSpinBox", "ComboBox", "CustomLineEdit", "StepButton", "Slider", "CheckBox")
+
+
+def _usable(widget) -> bool:
+    try:
+        return bool(widget is not None and widget.isVisible() and widget.isEnabled())
+    except RuntimeError:
+        return False
+
+
+def _handles(widget, key: int) -> bool:
+    """Does the widget itself want this arrow? The toolkit's trial-dispatch, not a second opinion."""
+    from sli_ui_toolkit.ui.managers.navigation_sections import ToolbarRowsSection
+
+    try:
+        return bool(ToolbarRowsSection._widget_handles(key, widget))
+    except Exception:
+        return False
+
+
+def _center_x(widget) -> float:
+    from PySide6.QtCore import QPoint
+
+    return float(widget.mapToGlobal(QPoint(widget.width() // 2, 0)).x())
+
+
+def _settle_widget(widget) -> None:
+    """Close a dropdown the widget may have opened, so it cannot swallow the next press.
+
+    `ComboBox.hideDropdown()` is the control's own close path (no Escape, which inside an open deck stage would close
+    the CARD instead of the list - measured 2026-12-04).
+    """
+    try:
+        if callable(getattr(widget, "hideDropdown", None)) and getattr(widget, "is_editing", lambda: False)():
+            widget.hideDropdown()
+    except Exception:
+        pass
+
+
+def _nearest(row: list, reference) -> object:
+    x = _center_x(reference)
+    return min(row, key=lambda w: abs(_center_x(w) - x))
+
+
+def _rows(spec) -> list[list]:
+    """The section's live rows, filtered to what can actually take focus right now.
+
+    A `ToolbarRowsSection` keeps ROW CONTAINERS and answers their members through `_row_focusables` (which already
+    subtracts a nested island's controls); an auto section answers ready-made control rows. Both shapes reduce to a list
+    of member lists here, because that is the granularity every check works at.
+
+    A container's members are ordered by X, not by the order the widget tree happens to hold them: Left/Right is a
+    HORIZONTAL move, and a container that stacks a download button above its uninstall button is one row only by
+    declaration. Walking document order there jumps from a control at y=67 to one at y=459 (measured on `download`,
+    2026-12-04) - the trap is the container, and the sorted order is what a user sees.
+    """
+    visual = getattr(spec, "_visual_rows", None)
+    if callable(visual):
+        try:
+            raw = [list(row) for row in visual()]
+        except Exception:
+            raw = []
+        rows = [[w for w in row if _usable(w)] for row in raw]
+        return [row for row in rows if row]
+    try:
+        walk = list(spec._walk())
+    except Exception:
+        return []
+    rows = []
+    for row, sub in walk:
+        if sub is not None or row is None:
+            continue
+        members = spec._row_focusables(row) if callable(getattr(spec, "_row_focusables", None)) else []
+        members = [w for w in members if _usable(w)]
+        if members:
+            rows.append(sorted(members, key=_center_x))
+    return rows
+
+def _expectations(rows: list[list], Qt) -> dict[int, dict[str, tuple[str, object]]]:
+    """{id(widget): {key: (kind, target)}} for every interior move the row model states.
+
+    An EDGE STATES NOTHING: a section's first/last row yields upward/downward (to the neighbour section or to its own
+    parent island) and a row's last member consumes horizontally. Asserting those edges is how a generator reports a
+    screen full of "stuck" for controls that are behaving exactly as designed (measured 2026-12-04: 455 of them).
+    """
+    out: dict[int, dict[str, tuple[str, object]]] = {}
+    index_of_row = {id(row): i for i, row in enumerate(rows)}
+    for i, row in enumerate(rows):
+        for j, widget in enumerate(row):
+            moves: dict[str, tuple[str, object]] = {}
+            if j + 1 < len(row):
+                moves["Right"] = ("move", row[j + 1])
+            if j - 1 >= 0:
+                moves["Left"] = ("move", row[j - 1])
+            if i + 1 < len(rows):
+                moves["Down"] = ("move", _nearest(rows[i + 1], widget))
+            if i - 1 >= 0:
+                moves["Up"] = ("move", _nearest(rows[i - 1], widget))
+            if moves:
+                out[id(widget)] = moves
+    assert len(index_of_row) == len(rows)
+    return out
+
+
+def _walk_children(widget):
+    from PySide6.QtWidgets import QWidget
+
+    for child in widget.children():
+        if isinstance(child, QWidget):
+            yield child
+
+
+def _path_index(root) -> dict[str, list]:
+    """Dump paths -> widgets, built with the SAME rule `ui_dump.node`/`nav_map._walk` use."""
+    index: dict[str, list] = {}
+
+    def walk(node, ancestors: tuple[str, ...]) -> None:
+        name = node.objectName() or type(node).__name__
+        path = "/".join(ancestors + (name,))
+        index.setdefault(path, []).append(node)
+        for child in _walk_children(node):
+            walk(child, ancestors + (name,))
+
+    walk(root, ())
+    return index
+
+
+def _page_reference(window, app) -> dict:
+    """The declared map of this exact state, from a live dump (same function the canonical dump uses)."""
+    import nav_map
+    from ui.devtools.ui_dump import dump_widget_tree
+
+    app.processEvents()
+    dump = dump_widget_tree(window)
+    return nav_map.map_from_dump(dump)
+
+
+def _islands(mgr):
+    """[(owner, spec)] for every NESTED section the app registered right now (a deck, a queue card)."""
+    found = []
+    for _owner, spec in mgr._sections:
+        try:
+            walk = spec._walk()
+        except Exception:
+            continue
+        for _row, sub in walk:
+            if sub is None:
+                continue
+            owner = getattr(sub, "_owner", None)
+            if owner is not None:
+                found.append((owner, sub))
+    return found
+
+
+def _live_sections(mgr):
+    """[(tag, widgets, entry)] for every registered section and nested island, as they are right now.
+
+    Membership is by OWNERSHIP (the section's own rows), not by a name match: `Button` is several controls and a
+    name-based split silently merges the rail with the page.
+    """
+    found = []
+    for owner, spec in mgr._sections:
+        found.append((getattr(spec, "_tag", "") or owner.objectName() or type(owner).__name__, spec, owner))
+        for _row, sub in spec._walk():
+            if sub is None:
+                continue
+            sub_owner = getattr(sub, "_owner", None)
+            if sub_owner is not None:
+                found.append((getattr(sub, "_tag", "") or sub_owner.objectName() or type(sub_owner).__name__,
+                              sub, sub_owner))
+    out = []
+    for tag, spec, owner in found:
+        rows = _rows(spec)
+        widgets = [widget for row in rows for widget in row]
+        out.append((tag, widgets, rows[0][0] if rows else None))
+    return out
+
+
+def _stage_panel(deck, tile_id: str):
+    """The panel widget of an open tile: the deck child that contains the tile's own enable switch."""
+    from PySide6.QtWidgets import QWidget
+
+    probe = deck.findChild(QWidget, f"{tile_id}CheckBox")
+    node = probe
+    while node is not None and node is not deck:
+        if node.parentWidget() is deck:
+            return node
+        node = node.parentWidget()
+    return deck.findChild(QWidget, f"{tile_id}StagePanel")
 
 
 def main(argv: list[str]) -> int:
@@ -50,23 +247,20 @@ def main(argv: list[str]) -> int:
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QWidget
 
-    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+    from sli_ui_toolkit.managers import NavigationManager
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--steps", type=int, default=3)
     parser.add_argument("--json")
     parser.add_argument("--only", help="comma-separated page names to restrict the sweep")
+    parser.add_argument("--stage", help="restrict stage states to this tile id (debugging one card)")
+    parser.add_argument("--no-stages", action="store_true", help="skip the open-stage states")
     args = parser.parse_args(argv)
 
     app = QApplication.instance() or QApplication([])
     graph, _builder, window = A._shell(app)
     only = {name.strip() for name in (args.only or "").split(",") if name.strip()}
 
-    # A STATE IS AN ACTION, not a captured widget: the sweep applies it and only then measures. The first version built
-    # the list up front and measured every state against whatever window survived at the end - 25 states with identical
-    # numbers (19 controls, 76 edges), which is a measurement of the last page repeated, not of the app.
     pages = window.page_handles.menu.pages
-    states: list[tuple[str, object, object]] = []
 
     def _page_state(name: str, tab: int):
         def apply() -> None:
@@ -81,18 +275,10 @@ def main(argv: list[str]) -> int:
                 A.settle(app, 8)
         return apply
 
-    def _stage_state(name: str, tile_id: str):
-        def apply() -> None:
-            _page_state(name, 0)()
-            deck = window.findChild(QWidget, "pipelineDeck")
-            if deck is not None and callable(getattr(deck, "open", None)):
-                try:
-                    deck.open(tile_id)
-                except Exception:
-                    pass
-                A.settle(app, 10)
-        return apply
-
+    # A STATE IS AN ACTION, applied immediately before its matrix is measured. The first version built the list up
+    # front and measured every entry against whatever window survived at the end - 25 states with identical numbers,
+    # a measurement of the last page repeated.
+    states: list[tuple[str, object, str | None]] = []
     for name in getattr(pages, "names", ()):
         if only and name not in only:
             continue
@@ -107,84 +293,256 @@ def main(argv: list[str]) -> int:
         tabs = range(host.count()) if host is not None and hasattr(host, "count") else [0]
         for index in tabs:
             states.append((f"{name}/tab{index}", _page_state(name, index), None))
-        if page.findChild(QWidget, "pipelineDeck") is not None:
+        if page.findChild(QWidget, "pipelineDeck") is not None and not args.no_stages:
             for tile_id in A.STAGE_IDS:
-                states.append((f"{name}/stage:{tile_id}", _stage_state(name, tile_id), tile_id))
+                if args.stage and tile_id != args.stage:
+                    continue
+                states.append((f"{name}/stage:{tile_id}", _page_state(name, 0), tile_id))
 
     report = []
     total = 0
     for label, apply_state, stage_id in states:
         apply_state()
-        page = window.page_handles.menu.pages.stack.currentWidget()
-        surface = None
-        if stage_id:
-            deck = window.findChild(QWidget, "pipelineDeck")
-            surface = deck.tile(stage_id) if deck is not None and callable(getattr(deck, "tile", None)) else None
-        # THE WHOLE WINDOW, not just the page: the rail, the preview pane, the tab bars and the page are all live at one
-        # state, and a keyboard bug shows up crossing between them (owner, 2026-12-04: "я про весь интерфейс аппы имел
-        # ввиду"). A stage state narrows the scope to the stage surface plus the window's chrome.
-        root = window if surface is None else window
-        controls = [w for w in root.findChildren(QWidget) if accepts_keyboard_focus(w) and w.isVisible()]
-        if not controls:
-            report.append({"state": label, "controls": 0, "findings": []})
-            continue
-        names = {id(w): A.label(w) for w in controls}
-        edges: dict[str, dict[str, str]] = {}
         findings: list[dict] = []
-        for widget in controls:
-            source = names[id(widget)]
-            row: dict[str, str] = {}
-            for key in KEYS:
-                widget.setFocus(Qt.FocusReason.OtherFocusReason)
-                A.settle(app, 2)
-                landed = A._press(app, widget, key, Qt, QTest)
-                row[key] = names.get(id(landed), A.label(landed))
-                if surface is not None and landed is not None and landed is not widget:
-                    inside = surface is landed or surface.isAncestorOf(landed)
-                    if not inside:
-                        findings.append({"kind": "escape", "at": source, "key": key, "to": row[key]})
-            edges[source] = row
-            if all(target == source for target in row.values()) and not _value_control(widget):
-                findings.append({"kind": "dead_end", "at": source, "key": "-", "to": "-"})
+        notes: list[dict] = []
+        arcs: dict[str, dict[str, str]] = {}
+        manager = NavigationManager.get_instance()
 
-        # stuck: the measured edge already says it - a non-value control whose key returns to itself does not move
-        for widget in controls:
-            if _value_control(widget):
-                continue
-            source = names[id(widget)]
-            for key in KEYS:
-                if edges[source].get(key) == source:
-                    findings.append({"kind": "stuck", "at": source, "key": key, "to": source})
+        if stage_id is None:
+            # THE PAGE STATE: the reference is the dump's declared map, so a finding cites the window.
+            reference = _page_reference(window, app)
+            expected_by_path: dict[str, dict[str, str]] = reference["map"]
+            paths = _path_index(window)
+            widgets_by_path = {path: seen[0] for path, seen in paths.items() if len(seen) == 1}
+            ambiguous = sum(1 for seen in paths.values() if len(seen) > 1)
+            sections = _live_sections(manager)
+            controls: list = []
+            seen_controls: set[int] = set()
+            for _tag, widgets, _entry in sections:
+                for widget in widgets:
+                    if id(widget) not in seen_controls:
+                        seen_controls.add(id(widget))
+                        controls.append(widget)
+            index_of = {id(widget): i for i, widget in enumerate(controls)}
 
-        # reachability over the measured edges
-        seen = {names[id(controls[0])]}
-        queue = deque(seen)
-        while queue:
-            current = queue.popleft()
-            for target in edges.get(current, {}).values():
-                if target in edges and target not in seen:
-                    seen.add(target)
-                    queue.append(target)
-        for widget in controls:
-            if names[id(widget)] not in seen:
-                findings.append({"kind": "unreachable", "at": names[id(widget)], "key": "-", "to": "-"})
+            def _name(widget) -> str:
+                return A.label(widget, index_of.get(id(widget)))
 
-        total += len(findings)
-        entry = {"state": label, "controls": len(controls), "edges": sum(len(r) for r in edges.values()),
-                 "findings": findings}
+            # MEASURE EVERY CONTROL first: the map declares moves only for the rows it can resolve, so a graph built
+            # from the declared keys alone is half a graph and its reachability is meaningless (measured 2026-12-04:
+            # 21 of 31 controls "unreachable" because only eight of them had a declared expectation to press).
+            measured: dict[int, dict[str, object]] = {}
+            for widget in controls:
+                row: dict[str, object] = {}
+                for key in KEYS:
+                    row[key] = A._press(app, widget, key, Qt, QTest)
+                measured[id(widget)] = row
+                _settle_widget(widget)
+
+            checked = 0
+            for path, expected in expected_by_path.items():
+                widget = widgets_by_path.get(path)
+                if widget is None or id(widget) not in measured:
+                    continue
+                for key_name, target_path in expected.items():
+                    key = getattr(Qt.Key, f"Key_{key_name}")
+                    # A CONTROL THAT OWNS THE ARROW is out of the ring's scope: a spin box steps its value on Up/Down
+                    # and a closed combo keeps nothing. Asserting the map's row move for it reports a correct widget as
+                    # stuck - the same reason the map states no horizontal expectation for a field.
+                    target = widgets_by_path.get(target_path)
+                    if target is None:
+                        # AN AMBIGUOUS PATH IS NOT AN EXPECTATION: two unnamed siblings share the dump path, so the
+                        # map cannot say WHICH one it means. Reporting "wrong" there blames the app for the map's
+                        # inability to name a widget (measured 2026-12-04: every `renderPreviewBtn --Left-->` finding
+                        # was this).
+                        notes.append({"kind": "ambiguous_expectation", "at": _name(widget), "key": key_name})
+                        continue
+                    if callable(getattr(target, "verticalScrollBar", None)):
+                        # The map still names a PANE as a row member; the ring never lands on one (its arrows scroll
+                        # it), so the expectation cannot be asserted against a real landing.
+                        notes.append({"kind": "pane_expectation", "at": _name(widget), "key": key_name})
+                        continue
+                    expected_name = _name(target)
+                    landed = measured[id(widget)][key_name]
+                    # The widget's own verdict is asked AFTER the press and only when the press did not move:
+                    # trial-dispatching before a press opened a dropdown that then swallowed the following press
+                    # (measured 2026-12-04: the interpolate model combo "moved" Down to the panel and Up into the page).
+                    if id(landed) == id(widget) and _handles(widget, key):
+                        continue
+                    checked += 1
+                    if landed is None:
+                        continue
+                    if id(landed) == id(widget):
+                        findings.append({"kind": "stuck", "at": _name(widget), "key": key_name,
+                                         "to": _name(landed), "expected": expected_name})
+                    elif id(landed) != id(target) and (target.isAncestorOf(landed) or landed.isAncestorOf(target)):
+                        # The app entered the container's own child (or the container above it): a FINER move than the
+                        # map's container-level expectation, not a disagreement (home page: Up from a link lands on the
+                        # text canvas inside the pane the map names).
+                        notes.append({"kind": "deeper_target", "at": _name(widget), "key": key_name,
+                                      "to": _name(landed), "expected": expected_name})
+                    elif id(landed) != id(target) and callable(getattr(landed, "verticalScrollBar", None)):
+                        # A pane is a documented stop: its arrows scroll it, and the way out is Tab. The audit counts
+                        # it apart for the same reason (`documented_scroll_panes`).
+                        notes.append({"kind": "scroll_landing", "at": _name(widget), "key": key_name,
+                                      "to": _name(landed)})
+                    elif id(landed) != id(target):
+                        findings.append({"kind": "wrong", "at": _name(widget), "key": key_name,
+                                         "to": _name(landed), "expected": expected_name})
+
+            # reachability, per declared section, from that section's entry (its first row's first member). Membership
+            # is by OWNERSHIP, not by name: two controls share an objectName and a name-based split merges sections.
+            for tag, section_widgets, entry in sections:
+                members = {id(w) for w in section_widgets}
+                if not members:
+                    continue
+                seed = entry if entry is not None and id(entry) in members else next(iter(section_widgets), None)
+                if seed is None:
+                    continue
+                seen = {id(seed)}
+                frontier = deque([seed])
+                while frontier:
+                    current = frontier.popleft()
+                    for landed in measured.get(id(current), {}).values():
+                        # A path may pass THROUGH another section (the rail leads into the page, the page into a nested
+                        # island): the question is "can the keyboard get here at all", not "without leaving home". The
+                        # first version restricted hops to the section's own members and reported the transport row
+                        # unreachable because Down entered the deck island on the way (measured 2026-12-04).
+                        if landed is not None and id(landed) in measured and id(landed) not in seen:
+                            seen.add(id(landed))
+                            frontier.append(landed)
+                for widget in section_widgets:
+                    if id(widget) not in seen:
+                        findings.append({"kind": "unreachable", "section": tag, "at": _name(widget),
+                                         "key": "-", "to": "-"})
+
+            # A focusable control in NO section is a surface the keyboard cannot enter at all - the check the old
+            # whole-window matrix could not make, because it had no notion of ownership.
+            island_owners = {id(owner) for owner, _spec in _islands(manager)}
+            for widget in A.focusables(window, Qt=Qt):
+                if id(widget) in seen_controls:
+                    continue
+                if callable(getattr(widget, "verticalScrollBar", None)):
+                    notes.append({"kind": "scroll_pane", "at": _name(widget)})
+                    continue
+                if id(widget) in island_owners:
+                    notes.append({"kind": "island_owner", "at": _name(widget)})
+                    continue
+                if any(widget.isAncestorOf(member) for member in controls):
+                    # A focusable CONTAINER of the row's own controls is not a stop: the row walks its children. It is
+                    # still focusable (Tab), which is why it appears here - but it belongs to no row by design.
+                    notes.append({"kind": "container", "at": _name(widget)})
+                    continue
+                findings.append({"kind": "unowned", "at": _name(widget), "key": "-", "to": "-"})
+            arcs = {_name(widget): {k: _name(v) for k, v in measured[id(widget)].items() if v is not None}
+                    for widget in controls}
+            if ambiguous:
+                notes.append({"kind": "ambiguous_paths", "count": ambiguous})
+
+        else:
+            # THE STAGE STATE: the surface is the open tile (the declaration), not the page behind it.
+            deck = window.findChild(QWidget, "pipelineDeck")
+            checked = 0
+            _, island_spec = next(((owner, spec) for owner, spec in _islands(manager)
+                                   if owner is not None and owner is deck), (None, None))
+            if deck is None or island_spec is None:
+                notes.append({"kind": "no_island", "at": label})
+            else:
+                deck.open(stage_id)
+                A.settle(app, 10)
+                rows = _rows(island_spec)
+                expected = _expectations(rows, Qt)
+                panel = _stage_panel(deck, stage_id)
+                measured = {}
+                for row in rows:
+                    for widget in row:
+                        moves = expected.get(id(widget), {})
+                        landed_row = {}
+                        for key_name, (kind, target) in moves.items():
+                            landed = A._press(app, widget, key_name, Qt, QTest)
+                            landed_row[key_name] = landed
+                            checked += 1
+                            if landed is None:
+                                continue
+                            if id(landed) == id(widget):
+                                if _handles(widget, getattr(Qt.Key, f"Key_{key_name}")):
+                                    continue
+                                findings.append({"kind": "stuck", "at": A.label(widget), "key": key_name,
+                                                 "to": A.label(landed), "expected": A.label(target)})
+                            elif id(landed) != id(target):
+                                findings.append({"kind": "wrong", "at": A.label(widget), "key": key_name,
+                                                 "to": A.label(landed), "expected": A.label(target)})
+                            if panel is not None and deck.isAncestorOf(landed) and not panel.isAncestorOf(landed):
+                                findings.append({"kind": "leak", "at": A.label(widget), "key": key_name,
+                                                 "to": A.label(landed)})
+                        if not landed_row:
+                            notes.append({"kind": "isolated", "at": A.label(widget)})
+                        measured[id(widget)] = landed_row
+                        _settle_widget(widget)
+
+                # reachability inside the card, from its first declared row
+                if rows:
+                    seed = rows[0][0]
+                    seen = {id(seed)}
+                    frontier = deque([seed])
+                    members = {id(w) for row in rows for w in row}
+                    while frontier:
+                        current = frontier.popleft()
+                        for landed in measured.get(id(current), {}).values():
+                            if landed is not None and id(landed) in members and id(landed) not in seen:
+                                seen.add(id(landed))
+                                frontier.append(landed)
+                    for row in rows:
+                        for widget in row:
+                            if id(widget) not in seen:
+                                findings.append({"kind": "unreachable", "section": f"stage:{stage_id}",
+                                                 "at": A.label(widget), "key": "-", "to": "-"})
+
+                # Escape, MEASURED: the deck installs its filter on the panel's descendants, so a key delivered to the
+                # focused inside control reaches it. The window-handle delivery is what offscreen cannot do; the
+                # filter is not the platform's business (measured 2026-12-04: direct delivery closes the panel).
+                inside = [w for row in rows for w in row if w.isVisible()]
+                if inside and panel is not None:
+                    inside[0].setFocus(Qt.FocusReason.OtherFocusReason)
+                    A.settle(app, 3)
+                    QTest.keyClick(inside[0], Qt.Key.Key_Escape)
+                    A.settle(app, 8)
+                    still_open = getattr(deck, "_open", None)
+                    if still_open is not None:
+                        findings.append({"kind": "no_escape", "at": f"stage:{stage_id}", "key": "Escape",
+                                         "to": "panel still open"})
+                    else:
+                        focus = window.focusWidget()
+                        tile = deck.findChild(QWidget, f"deckTile_{stage_id}")
+                        if tile is not None and focus is not tile:
+                            findings.append({"kind": "lost_opener", "at": f"stage:{stage_id}", "key": "Escape",
+                                             "to": A.label(focus)})
+                    if getattr(deck, "_open", None) is None:
+                        try:
+                            deck.close()
+                        except Exception:
+                            pass
+                        A.settle(app, 4)
+
+        defects = [f for f in findings if f["kind"] not in _INFORMATIONAL]
+        total += len(defects)
+        entry = {"state": label, "checked": checked, "findings": defects, "graph": arcs,
+                 "notes": notes + [f for f in findings if f["kind"] in _INFORMATIONAL]}
         report.append(entry)
-        # PRINT AS IT GOES: a sweep that only prints at the end is indistinguishable from a hang (measured
-        # 2026-12-04: 3m54s with an empty log). One line per state, immediately.
-        kinds = {}
-        for finding in findings:
+        kinds: dict[str, int] = {}
+        for finding in defects:
             kinds[finding["kind"]] = kinds.get(finding["kind"], 0) + 1
-        print(f"{label:26s} ctl={len(controls):3d} edges={entry['edges']:4d}  {kinds or 'clean'}", flush=True)
+        note_kinds: dict[str, int] = {}
+        for note in entry["notes"]:
+            note_kinds[note["kind"]] = note_kinds.get(note["kind"], 0) + 1
+        extra = f"  notes={note_kinds}" if note_kinds else ""
+        print(f"{label:26s} checks={checked:4d}  {kinds or 'clean'}{extra}", flush=True)
 
     for entry in report:
-        for finding in entry["findings"][:4]:
-            print(f"    {entry['state']:20s} {finding['kind']:12s} {finding['at']:34s} "
-                  f"--{finding['key']}--> {finding['to']}")
-    print(f"\n{total} finding(s) over {len(report)} state(s), {args.steps} presses per scenario")
+        for finding in entry["findings"][:8]:
+            print(f"    {entry['state']:22s} {finding['kind']:11s} {finding['at']:36s} "
+                  f"--{finding['key']}--> {finding['to']}  (expected {finding.get('expected', '-')})")
+    print(f"\n{total} defect(s) over {len(report)} state(s)")
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     return 1 if total else 0

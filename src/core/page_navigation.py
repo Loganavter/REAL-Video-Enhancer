@@ -15,6 +15,8 @@ re-registration — the provider simply returns the new tab's rows.
 
 from __future__ import annotations
 
+import os
+
 from typing import Callable, Iterable
 
 from PySide6.QtWidgets import QWidget
@@ -50,42 +52,62 @@ def visible_rows(rows: Rows) -> list[QWidget]:
 
 
 def bands_with_focus(page_root) -> list:
-    """A page's navigable BANDS: the containers of its layout that actually hold a focusable control.
+    """A page's navigable ROWS: the layout items that each hold ONE visual band of focusable controls.
 
-    For a page whose rows are not stated one by one (home, download): the top level of the layout is usually a single
-    wrapper, and declaring that wrapper as a row gave a row with nothing in it - all eight controls of the home page
-    stayed outside every row and every arrow was a dead end (measured 2026-12-04). This descends while a container has
-    no focusable descendant of its own, so the rows are the bands a user would name: the links row, each document, each
-    settings band.
+    For a page whose rows are not stated one by one (home, download, more) the top level of the layout is usually a
+    single wrapper, and declaring that wrapper as a row gave a row with nothing in it - all eight controls of the home
+    page stayed outside every row and every arrow was a dead end (measured 2026-12-04). Descending only while a
+    container has NO focusable descendant is not enough either: the download page's installer block is one container
+    whose controls sit in two columns and a dozen bands, so it became ONE row and Left/Right walked document order from
+    a button at y=67 to one at y=459 (measured 2026-12-04: five `wrong` and a `stuck` on the custom-model buttons).
+
+    The rule is geometric, not structural: a container is a row only while its focusable leaves share ONE visual band
+    (`group_visual_rows`); otherwise its layout items are visited in order and each becomes a row of its own. A leaf
+    control is its own row - the section expands a row that is itself focusable as a row of one.
     """
     from PySide6.QtWidgets import QWidget
 
-    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+    from sli_ui_toolkit.ui.managers.nav_rows import (
+        accepts_keyboard_focus,
+        group_visual_rows,
+        is_scroll_pane,
+    )
 
-    def holds_focus(widget) -> bool:
-        return any(accepts_keyboard_focus(child) and child.isVisible() for child in widget.findChildren(QWidget))
-
-    rows: list = []
-
-    def walk(layout) -> None:
+    def children_in_order(layout) -> list:
+        """The layout's widgets in layout order, descending through bare sub-layouts (spacers are skipped)."""
+        items = []
         if layout is None:
-            return
+            return items
         for index in range(layout.count()):
             item = layout.itemAt(index)
             if item is None:
                 continue
             widget = item.widget()
-            if widget is None:
-                walk(item.layout())
-                continue
-            if not widget.isVisible():
-                continue
-            if holds_focus(widget) or accepts_keyboard_focus(widget):
-                rows.append(widget)
-            elif widget.layout() is not None:
-                walk(widget.layout())
+            if widget is not None:
+                if widget.isVisible():
+                    items.append(widget)
+            elif item.layout() is not None:
+                items.extend(children_in_order(item.layout()))
+        return items
 
-    walk(page_root.layout())
+    def rows_of(widget) -> list:
+        if widget is None or not widget.isVisible():
+            return []
+        leaves = [child for child in widget.findChildren(QWidget)
+                  if accepts_keyboard_focus(child) and child.isVisible() and not is_scroll_pane(child)]
+        if not leaves:
+            return [widget] if accepts_keyboard_focus(widget) else []
+        layout = widget.layout()
+        if layout is None or len(group_visual_rows(leaves)) <= 1:
+            return [widget]
+        rows: list = []
+        for child in children_in_order(layout):
+            rows.extend(rows_of(child))
+        return rows or [widget]
+
+    rows: list = []
+    for child in children_in_order(page_root.layout()) if page_root.layout() is not None else [page_root]:
+        rows.extend(rows_of(child))
     return rows
 
 
@@ -104,8 +126,8 @@ def decorate_nested(section, nested: Nested, *, tag: str = "page") -> None:
         declarations = nested() if callable(nested) else nested
         by_row = {row: widget for row, widget in declarations}
         rows = visible_rows(original)
-        section._sub_sections.clear()
-        for index, row in enumerate(rows):
+        pairs = []
+        for row in rows:
             widget = by_row.get(row)
             if widget is None:
                 continue
@@ -118,7 +140,12 @@ def decorate_nested(section, nested: Nested, *, tag: str = "page") -> None:
 
                 cache[widget] = YieldingAutoSection(widget, tag=f"{tag}-nested", yield_at_edges=True,
                                                     on_exit_left=_contain, on_exit_right=_contain)
-            section.add_sub_section(index, cache[widget])
+            pairs.append((row, cache[widget]))
+        # BY ROW WIDGET, not by index: the provider re-reads live state and a row may appear or hide between two
+        # reads, so an index binding walked the neighbouring row (measured 2026-12-04: the deck's island sat on
+        # `generalUpscaleContainer` while `_walk()` had the deck one index later, and Down from the stage's close
+        # button left the card for the page behind it).
+        section.set_row_sub_sections(pairs)
         return rows
 
     section._rows_provider = provider

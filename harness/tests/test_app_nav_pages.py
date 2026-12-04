@@ -251,7 +251,14 @@ def test_process_strip_row_down_enters_body_and_up_returns(qapp, nav_cleanup):
     host = page.processSettingsContainer
     rows = list(page._section._rows())
     assert rows[0] is host.tab_bar, "the tab strip must be the first row"
-    assert rows[-1] in (page.renderRow, page.renderRowFooter), "transport must be the last row"
+    # The page's own declaration puts the PREVIEW COLUMN after the transport (`nav_rows`: strip, body, transport,
+    # preview). The transport is therefore the last row of the settings column, not of the page (measured 2026-12-04:
+    # `rows[-1]` is the preview band's container the page declares last).
+    transport = page.renderRowFooter if page.renderRowFooter.isVisible() else page.renderRow
+    assert transport in rows, "the transport row must be in the walk"
+    assert rows.index(transport) < len(rows) - 1, "the preview column must come after the transport"
+    assert rows[-1] in (page.previewSubContainer, page.widget_30), (
+        f"the page's last row must be the preview band, not {_label(rows[-1])}")
     assert rows[1] is page.generalSettings_page.nav_rows()[0], "the body rows are missing"
 
     button = _tab_button(host)
@@ -386,15 +393,29 @@ def test_page_widgets_declare_rows_for_the_shell(qapp, nav_cleanup):
 
     from src.ui.pages.render_queue_tab import RenderQueueTabPage
 
-    standalone_queue = RenderQueueTabPage().build()
+    queue_page = RenderQueueTabPage()
+    standalone_queue = queue_page.build()
     standalone_queue.show()
     _settle(qapp)
-    for widget in (proc.generalSettings, standalone_queue, proc.procPage):
+    # The nav declaration lives on the PAGE objects (`generalSettings_page`), which the shell registers; the WIDGETS
+    # (`generalSettings`, `procPage`) only answer the rows build handed them. Using the widgets here made the test
+    # assert islands on objects that never declared any (pre-existing red at b2199ea2, measured 2026-12-04).
+    for widget in (proc.generalSettings_page, queue_page, proc):
         decorate = getattr(widget, "decorate_navigation", None)
         assert callable(decorate), f"{_label(widget)} does not declare decorate_navigation"
         section = ToolbarRowsSection(getattr(widget, "nav_rows"), tag="probe")
         decorate(section)
-        assert section._sub_sections, f"{_label(widget)} declared no nested island"
+        # The islands are bound to their ROW WIDGET (`set_row_sub_sections`), not to an index: a host provider that
+        # re-reads live state can add or hide a row between two reads, and an index binding then walks the neighbour
+        # row (measured 2026-12-04). Assert the BEHAVIOUR - the walk hands each declared island its own row slot - so
+        # the test does not care which binding the seam uses.
+        walk = dict(section._walk())
+        declared = getattr(widget, "nav_nested", None)
+        islands = list(declared()) if callable(declared) else []
+        assert islands, f"{_label(widget)} declares no nested island"
+        for row, island_owner in islands:
+            assert walk.get(row) is not None, f"{_label(row)} lost its nested slot"
+            assert walk[row].owns(island_owner), f"{_label(island_owner)} is no longer owned by its slot"
 
 
 def test_log_pane_owns_its_scroll_keys_when_the_islands_helper_is_merged(qapp, nav_cleanup):

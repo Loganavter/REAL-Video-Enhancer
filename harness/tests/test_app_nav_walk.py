@@ -146,13 +146,10 @@ def test_down_walks_forward_and_up_returns_to_the_strip(page, qapp):
 #: wave made these controls Focusable (Tab reaches them) without giving them a row, so they are reachable but not
 #: walkable. Filed as `app-nav-preview-column` on the rve queue; this list may only SHRINK.
 UNREACHABLE_BY_ARROWS = {
-    "renderPreviewBtn",      # preview bar transport
-    "startTimeSpinBox",
-    "endTimeSpinBox",
-    "previewLabel",
+    # RATCHET, tightened 2026-12-04: the preview band's transport (`renderPreviewBtn`, `previewLabel`, the two time
+    # fields and their step buttons) is a declared row now, so the walk reaches it and the five names left the list.
     "procPageScroll",        # scroll containers: focusable to scroll, arrows scroll them on purpose
     "scrollArea_4",
-    "StepButton",            # the spin boxes' step affordances, children of the pair above
 }
 
 

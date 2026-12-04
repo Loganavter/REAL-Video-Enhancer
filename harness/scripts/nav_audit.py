@@ -458,13 +458,21 @@ def stage_rules(window, app) -> list[dict]:
                                      "back_key": "-", "back": "-"})
         tile = deck.findChild(QWidget, f"deckTile_{tile_id}")
         if inside:
-            # The Escape rule is NOT MEASURED HERE, and the report says so instead of guessing. Arrows reach a section
-            # through the manager's own application filter; Escape depends on ordinary key delivery to the focused
-            # widget, which the offscreen platform does not perform (measured 2026-12-04: the panel stayed open under
-            # every delivery form, while the same build on a leased instance closed it and put focus back on
-            # deckTile_upscale). The rule is pinned by a toolkit unit test on the handler.
-            findings.append({"kind": "escape_unmeasured", "at": f"stage:{tile_id}", "key": "Escape",
-                             "to": "offscreen cannot deliver it", "back_key": "-", "back": "-"})
+            # MEASURED, not assumed. What offscreen lacks is the PLATFORM step that routes a key from the window to the
+            # focused widget; the deck installs its filter on the panel's descendants, so a key delivered straight to
+            # the focused inside control reaches it (measured 2026-12-04: the panel closes and focus returns to the
+            # tile). Delivering to the window handle is the form that silently does nothing here.
+            control = inside[0]
+            control.setFocus(Qt.FocusReason.OtherFocusReason)
+            settle(app, 3)
+            QTest.keyClick(control, Qt.Key.Key_Escape)
+            settle(app, 8)
+            if getattr(deck, "_open", None) is not None:
+                findings.append({"kind": "no_escape", "at": f"stage:{tile_id}", "key": "Escape",
+                                 "to": "panel stayed open", "back_key": "-", "back": "-"})
+            elif tile is not None and window.focusWidget() is not tile:
+                findings.append({"kind": "lost_opener", "at": f"stage:{tile_id}", "key": "Escape",
+                                 "to": label(window.focusWidget()), "back_key": "-", "back": "-"})
         if panel.isVisible():
             deck.close()
         settle(app, 6)
