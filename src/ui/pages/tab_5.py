@@ -19,6 +19,13 @@ from src.ui.typography import apply, SMALL_PT
 from src.ui.pages.handles import LogsHandles
 from src.ui import i18n
 
+# The log pane's own scroll keys are owned by the islands cell (`src/ui/pages/home_page.py`); guard the import so this
+# page can be built in a cell that has not merged that module yet.
+try:
+    from src.ui.pages.home_page import ReadOnlyScrollKeys
+except ImportError:  # pragma: no cover - the merged tree provides it
+    ReadOnlyScrollKeys = None
+
 
 class Tab5Page:
     """`tab_5` - placed by its parent with `addTab`."""
@@ -38,6 +45,10 @@ class Tab5Page:
         self.renderOutput.setObjectName(u"renderOutput")
         # An empty document at build time (never in `retranslate`, which used to wipe the user's log on a switch).
         self.renderOutput.setHtml("")
+        # The console keeps PageUp/PageDown/Home/End for itself and leaves Up/Down/Tab to navigation. The helper is
+        # parented to the pane, so it survives after this plain page builder is discarded.
+        if ReadOnlyScrollKeys is not None:
+            self._render_output_keys = ReadOnlyScrollKeys(self.renderOutput, self.tab_5)
 
         sizePolicy10 = QSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         sizePolicy10.setHorizontalStretch(0)
@@ -56,7 +67,14 @@ class Tab5Page:
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
         i18n.bind_page(self, self.tab_5)
         self.retranslate()
+        self.tab_5.nav_rows = self.nav_rows
         return self.tab_5
+
+    # -- keyboard navigation -------------------------------------------------------------------------
+
+    def nav_rows(self):
+        """The console is a leaf: one row, with its own PageUp/PageDown/Home/End and Tab to leave."""
+        return [self.renderOutput]
 
     def retranslate(self, language: str | None = None) -> None:
         # The pane holds RUNTIME text (the render log), not a label: it has nothing to translate, and the empty

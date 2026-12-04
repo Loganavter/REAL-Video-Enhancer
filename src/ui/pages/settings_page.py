@@ -21,6 +21,7 @@ from sli_ui_toolkit.widgets import Button, SurfacePanel, SurfaceScrollArea, TopT
 from src.ui.pages.proc_page import TabButtonFactory, TabStripHost, overflow_style
 from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_style
 from src.ui.pages.handles import SettingsPageHandles
+from src.core.page_navigation import bind_tab_strip
 from src.ui import i18n
 from src.ui.pages.tab_2 import Tab2Page
 from src.ui.pages.tab_3 import Tab3Page
@@ -109,7 +110,50 @@ class SettingsPagePage:
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
         i18n.bind_page(self, self.settingsPage)
         self.retranslate()
+        # The strip keeps its native Left/Right; Down enters the active tab's rows. The three tabs each own one row
+        # section, swapped on `currentChanged`, and the reset button is the last row below them.
+        self._page_nav = bind_tab_strip(
+            self.settingsPage,
+            self.tabWidget,
+            [
+                (0, self.tab_2, lambda: [
+                    self.tab_2_page.sceneChangeDetectionSettingContainer,
+                    self.tab_2_page.widget_12,
+                    self.tab_2_page.widget_7,
+                    self.tab_2_page.widget_9,
+                ], "settings-output", ()),
+                (1, self.tab_3, lambda: [
+                    self.tab_3_page.precision,
+                    self.tab_3_page.tensorrt_optimization_level,
+                    self.tab_3_page.auto_hdr_mode,
+                    self.tab_3_page.dynamic_tensorrt_engine,
+                    self.tab_3_page.uhd_mode,
+                    self.tab_3_page.ncnn_gpu_id,
+                    self.tab_3_page.pytorch_gpu_id,
+                ], "settings-render", ()),
+                (2, self.tab_4, lambda: [
+                    self.tab_4_page.previewEnabledContainer,
+                    self.tab_4_page.discordRPCSettingsContainer,
+                    self.tab_4_page.language,
+                    self.tab_4_page.font_family,
+                    self.tab_4_page.widget_29,
+                ], "settings-app", ()),
+            ],
+            tag="settings",
+            footer=(self.widget_4, lambda: [self.widget_4], "settings-reset"),
+        )
+        self.settingsPage.nav_rows = self.nav_rows
         return self.settingsPage
+
+    # -- keyboard navigation: the page's top-level regions -----------------------------------------------------
+
+    def nav_rows(self):
+        """The shell's page-level entry point: the reset row.
+
+        The tab strip and its three bodies are left to `bind_tab_strip`: a plain page row section would claim the
+        strip's native Left/Right and could not swap the body when the active tab changes.
+        """
+        return [self.widget_4]
 
     def retranslate(self, language: str | None = None) -> None:
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_2), QCoreApplication.translate("MainWindow", u"Output Settings", None))

@@ -1313,7 +1313,57 @@ class GeneralSettingsPage:
         # Every design number in this page is stated once in `_apply_scale`: the first run is construction, and the
         # follower re-runs it on a live factor change. After `retranslate` so the labels are final.
         self._scale = ScaleFollower(self.generalSettings, self._apply_scale)
+        # The shell reads declarations off the PAGE WIDGET (not the discarded builder); attach the same methods so a
+        # page registered by either path walks the same rows and the same nested slots.
+        self.generalSettings.nav_rows = self.nav_rows
+        self.generalSettings.decorate_navigation = self.decorate_navigation
         return self.generalSettings
+
+    # -- keyboard navigation: one ordered set of rows ------------------------------------------------
+
+    def nav_rows(self) -> list[QWidget]:
+        """The page's navigable regions in visual order (top to bottom).
+
+        Rows are CONTAINERS, never bare controls, and they do not overlap: a stage's checkbox row and its expanded
+        parameter section are separate slots, so a control can be reached exactly once. Hidden stage sections are
+        filtered by `ToolbarRowsSection._rows()` when the walk is built. The deck occupies one slot and the queue
+        card one slot; their tables are nested sections (below) instead of extra rows of the page.
+        """
+        return [
+            self.inputFileContainer,
+            self.inputFileText,
+            self.outputFileContainer,
+            self.outputFileText,
+            self.widget_3,                      # backend
+            self.widget_35,                     # interpolation switch
+            self.interpolationContainer,
+            self.decompressModelContainer_2,
+            self.decompressContainer,
+            self.denoiseCheckBoxContainer,
+            self.denoiseContainer,
+            self.deblurCheckBoxContainer,
+            self.deblurContainer,
+            self.widget_38,                     # upscale switch
+            self.generalUpscaleContainer,
+            self.pipelineDeck,
+            self.qualityPresetContainer,
+            self.widget_25,                     # add to queue
+            self.infoPipelineCard,              # the video-info pane's ribbon row
+            self.infoQueueCard,                 # the pane's queue card (its table is nested below)
+        ]
+
+    def nav_nested(self):
+        """Slots whose content is a 2-D island, with edges that yield back to the page's row walk."""
+        return (
+            (self.pipelineDeck, self.pipelineDeck),
+            (self.infoQueueCard, self.infoQueueRows),
+        )
+
+    def decorate_navigation(self, section) -> None:
+        """Shell seam: attach the deck and the queue table to their row slots, not as extra registered sections."""
+        from src.core.page_navigation import decorate_nested
+
+        decorate_nested(section, self.nav_rows(), self.nav_nested(), tag="general")
 
     # -- video-info pane (variant A: transition headline, facts grid, run card) ----------------------
 
