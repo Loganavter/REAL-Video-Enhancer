@@ -63,8 +63,9 @@ LANGUAGE_NAMES: dict[str, str] = {
 #: catalogue is filled in slices.
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "ru": {
-        # --- The pipeline deck's faces (`general_settings.py::_restate_deck_tile`) --------------------------
-        # A stage's state in one word: the tile's detail line starts with it.
+        # --- The pipeline deck's stage card (`general_settings.py`, the enable card's caption) --------------
+        # The card's switch caption. `Off` stays catalogued: it is the state word a face may still carry if a host
+        # turns the detail line back on.
         "On": "Вкл",
         "Off": "Выкл",
         # --- Process page chrome (`src/ui/pages/proc_page.py::retranslate`) -------------------------------
