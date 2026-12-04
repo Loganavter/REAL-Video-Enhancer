@@ -372,10 +372,19 @@ def test_enabled_predicates_read_the_state():
 
 
 def test_the_catalog_carries_the_keyboard_routes():
+    """The owner's map: Space plays, the arrows SEEK, the comma/period step one frame, 1/2/3 pick the comparison.
+
+    Changed 2026-12-04 on the owner's words ("пробел это пауза, влево/вправо - перемотка, точка - на кадр вперёд").
+    Left/Right used to step one frame; a viewer expects them to move through the clip, and the frame step moved to
+    the pair that every player uses for it.
+    """
     by_id = {spec.id: spec for spec in ACTIONS}
     assert by_id["play"].shortcut == "Space"
-    assert by_id["step_back"].shortcut == "Left"
-    assert by_id["step_forward"].shortcut == "Right"
+    assert by_id["step_back"].shortcut == ","
+    assert by_id["step_forward"].shortcut == "."
+    assert by_id["mode_single"].shortcut == "1"
+    assert by_id["mode_sbs"].shortcut == "2"
+    assert by_id["mode_split"].shortcut == "3"
 
 
 def test_a_spec_builds_a_real_toolkit_button():

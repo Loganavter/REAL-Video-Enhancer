@@ -325,6 +325,12 @@ class PreviewControls(QWidget):
         `WidgetShortcut` (not `WidgetWithChildren`): the slider keeps its own arrow navigation, and the pane only
         answers when it has the focus, exactly as it did for the strip's presses.
         """
+        # The map is a contract, so the pane states it where a screen reader and a live probe can read it.
+        self._pane.setAccessibleDescription(
+            "Preview. Space plays or pauses; Left/Right seek one second back or forward, Shift+Left/Right ten; "
+            "comma and period step one frame; Home and End go to the ends; "
+            "1, 2 and 3 choose single, side by side or split; plus and minus zoom, 0 fits, 9 is one to one; "
+            "F11 toggles full screen.")
         self._shortcuts: list[QShortcut] = []
         for spec in ACTIONS:
             if not spec.shortcut:
@@ -332,6 +338,25 @@ class PreviewControls(QWidget):
             shortcut = QShortcut(QKeySequence(spec.shortcut), self._pane)
             shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
             shortcut.activated.connect(lambda s=spec: self.commandRequested.emit(s.command, s.value))
+            self._shortcuts.append(shortcut)
+        # The pane's own transport keys, beyond the catalog's one-route-per-button. They are `WidgetShortcut` on the
+        # PANE, so they fire when the preview holds the keyboard and never while a text field elsewhere has it: typing
+        # a path must not pause a playing preview.
+        for keys, handler in (
+            ("Left", lambda: self.seek_by(-self.SEEK_STEP)),
+            ("Right", lambda: self.seek_by(self.SEEK_STEP)),
+            ("Shift+Left", lambda: self.seek_by(-self.SEEK_JUMP)),
+            ("Shift+Right", lambda: self.seek_by(self.SEEK_JUMP)),
+            ("Home", self.seek_to_start),
+            ("End", self.seek_to_end),
+            # The unshifted key next to Backspace: on a US layout "+" is Shift+=, so a viewer who presses the key the
+            # cap shows must get the same zoom as one who presses "=".
+            ("=", lambda: self.commandRequested.emit(PreviewCommand.ZOOM_IN, None)),
+            ("F11", lambda: self.commandRequested.emit(PreviewCommand.TOGGLE_FULLSCREEN, None)),
+        ):
+            shortcut = QShortcut(QKeySequence(keys), self._pane)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.activated.connect(handler)
             self._shortcuts.append(shortcut)
 
     # -- geometry ---------------------------------------------------------------------------------
@@ -491,6 +516,32 @@ class PreviewControls(QWidget):
         self._place()
 
     # -- transport ---------------------------------------------------------------------------------
+
+    #: One arrow press moves this far; Shift moves ten times as far. Seconds, because the preview's clock is content
+    #: time and the timeline reports it that way (`SEEK_TO` takes seconds).
+    SEEK_STEP = 1.0
+    SEEK_JUMP = 10.0
+
+    def _playhead(self) -> float:
+        """Where the viewer is: the frame on SCREEN when known, else the requested position."""
+        state = self._state
+        if state.played is not None:
+            return float(state.played)
+        return float(state.playhead)
+
+    def seek_by(self, delta: float) -> None:
+        """Move the view by `delta` seconds through the session, which is the only place a target is clamped."""
+        target = max(0.0, self._playhead() + float(delta))
+        if self._state.duration > 0.0:
+            target = min(target, float(self._state.duration))
+        self.commandRequested.emit(PreviewCommand.SEEK_TO, target)
+
+    def seek_to_start(self) -> None:
+        self.commandRequested.emit(PreviewCommand.SEEK_TO, 0.0)
+
+    def seek_to_end(self) -> None:
+        if self._state.duration > 0.0:
+            self.commandRequested.emit(PreviewCommand.SEEK_TO, float(self._state.duration))
 
     def _on_seek_requested(self, seconds: float) -> None:
         self.commandRequested.emit(PreviewCommand.SEEK_TO, float(seconds))
