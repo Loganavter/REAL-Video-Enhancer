@@ -2295,6 +2295,22 @@ class ProcessTab:
             self.refreshQueueRows()
 
         def on_context_menu(point) -> None:
+            # A SECOND PRESS ON THE SAME ROW'S "..." CLOSES THE MENU IT OPENED (owner, 2026-12-04). The menu is an
+            # in-window surface (`popup_at`, not `exec`), so a press on the button reaches the button while the menu
+            # is up: without this, every press opened a fresh menu and the button could never dismiss its own.
+            opened = getattr(self, "_queue_menu", None)
+            requested_row = getattr(widget, "_last_queue_menu_row", None)
+            try:
+                still_open = opened is not None and opened.isVisible()
+            except RuntimeError:          # the popup surface was destroyed with its hide
+                still_open = False
+            if (still_open and requested_row is not None
+                    and requested_row == getattr(self, "_queue_menu_row", None)):
+                try:
+                    opened.close()
+                except RuntimeError:      # pragma: no cover - already gone
+                    pass
+                return
             # A FRESH menu per request: the toolkit's popup surface destroys itself when it hides, so reusing one
             # instance raised "Internal C++ object (ContextMenu) already deleted" on the second right-click (measured).
             # NO `surface="popup"`: this was the app's only Qt.Popup, and the reference host's investigation of exactly
@@ -2329,6 +2345,7 @@ class ProcessTab:
             # `on_triggered` is constructor state (the toolkit keeps it as `_on_triggered`), so it is passed here and
             # not assigned afterwards - an attribute set after construction would never fire.
             self._queue_menu = menu
+            self._queue_menu_row = requested_row
             # A NAME for the probe: the menu sets WA_TransparentForMouseEvents on its surface (its rows take the
             # clicks), so `probe_at` cannot see it and every live check of its geometry would be a guess from a
             # screenshot. `state:queueMenu` answers its class, size and parent live instead.

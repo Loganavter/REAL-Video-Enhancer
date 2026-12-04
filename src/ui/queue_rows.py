@@ -828,6 +828,12 @@ class QueueRowSource:
         if widget is None:
             return
         try:
+            # The HOST needs to know WHICH row's "..." asked: a second press on the same one must close the menu it
+            # opened, not open a second one (owner, 2026-12-04).
+            widget._last_queue_menu_row = int(row)
+        except Exception:  # pragma: no cover - a list double without attribute writes
+            pass
+        try:
             if point is None:
                 point = anchor.rect().center()
             global_point = anchor.mapToGlobal(QPoint(int(point.x()), int(point.y())))

@@ -182,6 +182,9 @@ class _QueueDouble:
     def selectedRows(self):
         return []
 
+    def is_locked(self):
+        return False
+
 
 def _fake_tab(qapp, tab_list, card, jobs):
     queue = _QueueDouble(jobs, tab_list)
@@ -296,3 +299,43 @@ def test_a_queue_that_changes_under_the_pool_thread_answers_a_plate(qapp, monkey
 
     queue.getQueue = lambda: _ReplacedMidWalk()
     assert provider(job.inputFile) is None, "a model replaced mid-walk must answer a plate, not raise"
+
+
+def test_a_second_press_on_the_same_rows_menu_closes_it(qapp):
+    """Owner, 2026-12-04: pressing the row's "..." again did not close its context menu.
+
+    The menu is an in-window surface (`popup_at`, not `exec`), so the press reaches the button while the menu is up.
+    The host tracks WHICH row's menu is open: the same row's second press closes it instead of building another.
+    """
+    from PySide6.QtCore import QPoint
+
+    tab_list = RenderQueueTable(metrics=QueueRowMetrics.resolve(), selection_mode="extended")
+    card = RenderQueueTable(metrics=QueueRowMetrics.resolve(), visible_rows=4)
+    tab_list.resize(420, 240)
+    tab_list.show()
+    card.show()
+    _settle(qapp)
+    job = SimpleNamespace(inputFile="/videos/menu.mkv", videoFrameCount=120, videoFps=24,
+                          videoWidth=1920, videoHeight=1080)
+    tab, _queue = _fake_tab(qapp, tab_list, card, [job])
+    ProcessTab = _process_tab()
+    ProcessTab.installQueueMenu(tab)
+
+    tab_list._last_queue_menu_row = 0
+    tab_list.customContextMenuRequested.emit(QPoint(4, 4))
+    _settle(qapp)
+    first = getattr(tab, "_queue_menu", None)
+    assert first is not None, "the first press must open the menu"
+    assert first.isVisible(), "the first press opens it"
+
+    tab_list.customContextMenuRequested.emit(QPoint(4, 4))
+    _settle(qapp)
+    assert getattr(tab, "_queue_menu", None) is first, "a second press must not build a second menu"
+    assert not first.isVisible(), "the same row's second press closes the menu it opened"
+
+    # A press on ANOTHER row still opens a menu (the toggle is per row, not a global "any press closes").
+    tab_list._last_queue_menu_row = 0 if len(_queue.getQueue()) < 2 else 1
+    tab_list.customContextMenuRequested.emit(QPoint(4, 4))
+    _settle(qapp)
+    reopened = getattr(tab, "_queue_menu", None)
+    assert reopened is not None and reopened.isVisible(), "another row's press must still open its own menu"
