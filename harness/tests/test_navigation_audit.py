@@ -55,7 +55,10 @@ BASELINE: dict[str, int] = {
 }
 
 pytestmark = pytest.mark.skipif(
-    not VENV_PYTHON.exists(), reason="the audit builds the real window and needs the app's interpreter (venv)")
+    not VENV_PYTHON.exists() or not TOOLKIT_SRC.is_dir(),
+    reason="the audit builds the real window and needs the app's interpreter (venv) AND the toolkit source the "
+           "subprocess puts on PYTHONPATH; a clone cell carries neither the sibling checkout nor a wired venv, and "
+           "the supervisor runs this gate in the full tree")
 
 
 def _run_audit(tmp_path: Path, *, every_page: bool) -> list[dict]:

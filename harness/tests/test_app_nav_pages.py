@@ -325,8 +325,8 @@ def test_process_strip_row_down_enters_body_and_up_returns(qapp, nav_cleanup):
     transport = page.renderRowFooter if page.renderRowFooter.isVisible() else page.renderRow
     assert transport in rows, "the transport row must be in the walk"
     assert rows.index(transport) < len(rows) - 1, "the preview column must come after the transport"
-    assert rows[-1] in (page.previewSubContainer, page.widget_30), (
-        f"the page's last row must be the preview band, not {_label(rows[-1])}")
+    assert rows[-1] is page.previewColumn, (
+        f"the page's last row must be the preview column, not {_label(rows[-1])}")
     assert rows[1] is page.generalSettings_page.nav_rows()[0], "the body rows are missing"
 
     button = _tab_button(host)
