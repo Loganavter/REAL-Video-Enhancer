@@ -1004,24 +1004,18 @@ class ProcPagePage:
         return bool(preview is not None and preview.focus_first(reason=focus_reason()))
 
     def _leave_preview_column(self) -> bool:
-        """Left at the preview column's left edge: return to the queue's rows, else to the row above."""
-        from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QApplication
+        """Left at the preview column's left edge: return to the queue's last row, or DECLINE.
 
+        The column's Right neighbour is the queue's row model (`renderQueueListWidget.nav_exit_right`), so Left must land
+        on that same partner. An EMPTY queue has no row to land on: the queue's list is hidden then, and the previous
+        fallback (the row above = the transport) left focus on `killRenderButton`, whose Right is not wired back - the
+        one `no_return` finding the keyboard audit reported. Declining keeps focus in a visible row and leaves the pair
+        symmetric; the page's own rows are still reachable from the column's Down.
+        """
         from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
 
         queue = self._island_for(self.renderQueueTab_page.renderQueueListWidget)
-        if queue is not None and queue.focus_last(reason=focus_reason()):
-            return True
-        section = getattr(self, "_nav_section", None)
-        if section is None:
-            return False
-        walk = section._walk()
-        slot = next((index for index, (row, _sub) in enumerate(walk) if row is self.previewColumn), None)
-        if slot is None or slot == 0:
-            return False
-        reference = QApplication.focusWidget() or self.previewColumn
-        return bool(section._focus_next_slot(walk, slot - 1, -1, reference, Qt.Key.Key_Up, focus_reason()))
+        return bool(queue is not None and queue.focus_last(reason=focus_reason()))
 
     def decorate_navigation(self, section) -> None:
         """Shell seam: keep deck/queue islands bound to their rows as tabs and stages change.
