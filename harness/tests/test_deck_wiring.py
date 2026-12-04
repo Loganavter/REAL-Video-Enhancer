@@ -408,17 +408,25 @@ def test_panel_hint_fits_inside_the_open_stage_at_the_page_width(qapp):
 
 
 
-def test_the_card_pointer_gates_both_pictures(qapp):
-    """Owner, 2026-12-04: the artwork plays only while the card is pointed at - the face AND the open stage's header."""
+def test_the_card_pointer_gates_the_face_only(qapp):
+    """Owner, 2026-12-04: the FACE plays while its card is pointed at; the open stage's HEADER never pauses.
+
+    The header followed the same pointer rule until 2026-12-04, and `TilePreview.set_hovered(False)` rewinds to frame 0
+    - so leaving the card (or pointing at another one) froze the animation above the open stage. The owner's report:
+    *"анимацию сверху нельзя прерывать даже когда курсор убран или направление на кнопку другой карточки"*. So the page
+    starts the header once at build and the clock advances it while its stage is on screen; only the face is gated.
+    """
     page = _build(qapp)
     _show(page, qapp)
     tile = page.pipelineDeck.tile("denoise")
     face = page._tile_previews["denoise"]
     header = page._header_previews["denoise"]
+    assert header._hovered, "the header is started with the page, not by the pointer"
     tile.hovered_changed.emit(True)
-    assert face._hovered and header._hovered, "hovering the card must start both of its pictures"
+    assert face._hovered, "hovering the card must start its face"
     tile.hovered_changed.emit(False)
-    assert not face._hovered and not header._hovered, "leaving must stop both"
+    assert not face._hovered, "leaving must rest the face"
+    assert header._hovered, "leaving must not pause the open stage's header"
 
 
 def test_the_open_stage_survives_a_width_sweep(qapp):

@@ -215,6 +215,28 @@ INFO_ROW_GAP_PX = 10
 #: window, the cut the owner's screenshot shows.
 INFO_STAGE_ORDER = (("Interpolate", 13), ("Decompress", 14), ("Denoise", 10), ("Deblur", 9), ("Upscale", 12))
 
+#: The ribbon's stage key -> the deck's tile id: the one seam between the two catalogues, stated as data. The keys are
+#: catalogue KEYS (never a painted, translated label) and the ids are the `TileDeck` ones the page builds in
+#: `_deck_stages`/`STAGE_ACCENTS`/`TILE_PREVIEW_EFFECTS`; a cell click opens the card of ITS stage through this map, so
+#: a language switch can never retarget a click and no label is parsed (owner, 2026-12-04: a click on a stage cell must
+#: open that stage's card).
+INFO_STAGE_TILE_IDS = {
+    "Interpolate": "interpolate",
+    "Decompress": "decompress",
+    "Denoise": "denoise",
+    "Deblur": "deblur",
+    "Upscale": "upscale",
+}
+
+#: The map read backwards: deck tile id -> ribbon stage key (the deck's signals name tiles, the page's stages are keyed
+#: by the catalogue key). Derived once from the map above, so the two directions cannot drift.
+INFO_TILE_STAGE_KEYS = {tile_id: key for key, tile_id in INFO_STAGE_TILE_IDS.items()}
+
+#: The palette tokens a stage cell's hover plate is resolved from, in order: the wash this page's own list rows use,
+#: then the dialog control's plate. Resolved per pointer entry, never cached (`_token_color`), so a theme switch cannot
+#: leave a stale QColor on the next hover.
+INFO_STAGE_HOVER_TOKENS = ("list_item.background.hover", "button.dialog.default.background")
+
 #: The ribbon footer's one fact (owner, 2026-12-01): the preset and reuse switches stay on the settings rows, but their
 #: duplicated summary is gone from the footer. The key is a catalogue entry, like the stage names.
 
@@ -227,11 +249,6 @@ INFO_STAGE_TOOLTIP_MODEL_CHARS = 48
 #: rather than guessing a default. The map is the display half of `SettingsTab.QUALITY_PRESET_LABELS` (which maps the
 #: other way, from the combo's label to the stored value).
 INFO_PRESET_LABELS = {"best": "Best quality", "fast": "Fast"}
-
-#: The pane's one sentence for the idle state (the mockup's). The plan is true with no video loaded; the three filled
-#: blocks are not, so this line is what the reader gets instead of a labelled skeleton.
-INFO_IDLE_NOTE = "No video loaded. Nothing will run until a stage is on and an input file is chosen."
-
 
 #: Qt's spin-box text alignment (`QAbstractSpinBox().alignment()` is AlignLeft|AlignVCenter); the toolkit field
 #: defaults to centre, which would move every value to the middle of its box.
@@ -561,6 +578,33 @@ class _RibbonReflowFilter(QObject):
             if width > 0:
                 self._page._ribbon_width_known = True
             self._page._reflow_ribbon(width)
+        return False
+
+
+class _RibbonStageHoverFilter(QObject):
+    """The pointer plate of ONE stage cell, and nothing outside it.
+
+    `bare` is the right variant for these cells - it paints no fill in any state, which is what stopped the toolkit's
+    ghost washing a plate over all five at once (2026-12-02) - but a cell still has to answer the pointer (owner,
+    2026-12-04: *"нужно у этих 5ти кнопко вернуть ховер"*). So the wash is stated by the page instead of a variant:
+    Enter paints this cell's `main` region (the group's fill is the united cell rect, so the rail gap and the chevron
+    come with it), Leave restores the exact colour the region carried before the pointer arrived.
+
+    ONE object per cell, parented to the page widget like `_ThemeRepaintRelay`/`_RibbonReflowFilter`, so Qt
+    disconnects it when the page goes. It is built once with the cell - never per repaint, never per event.
+    """
+
+    def __init__(self, page: "GeneralSettingsPage", stage_key: str) -> None:
+        super().__init__(page.generalSettings)
+        self._page = page
+        self._stage_key = stage_key
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
+        kind = event.type()
+        if kind == QEvent.Type.Enter:
+            self._page._set_stage_hovered(self._stage_key, True)
+        elif kind == QEvent.Type.Leave:
+            self._page._set_stage_hovered(self._stage_key, False)
         return False
 
 
@@ -1142,6 +1186,11 @@ class GeneralSettingsPage:
             header.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             self._header_previews[tile_id] = header
             tile.set_header_picture(header)
+            # The header is the OPEN stage's artwork and the page clock must never pause it (owner, 2026-12-04:
+            # *"анимацию сверху нельзя прерывать даже когда курсор убран или направление на кнопку другой карточки"*).
+            # It is told ONCE that it is playing; `advance` still skips it while its stage is hidden or reduced motion
+            # is on, so a closed tile costs nothing. The pointer rule belongs to the FACE alone (`_set_tile_hovered`).
+            header.set_hovered(True)
             # The artwork PLAYS only while the card is pointed at (owner, 2026-12-04), and starts from its first frame;
             # the tile reports the pointer for both pictures of this stage.
             tile.hovered_changed.connect(
@@ -1458,6 +1507,12 @@ class GeneralSettingsPage:
         #: The rebuilds so far - the counter that says a splitter drag is not a per-pixel re-layout.
         self._ribbon_rebuilds = 0
         self._ribbon_rebuilding = False
+        #: One pointer filter per cell, built with the cell and kept here so the list is inspectable (the parent keeps
+        #: them alive too). Never rebuilt: a reflow only re-places the buttons.
+        self._stage_hover_filters: list[_RibbonStageHoverFilter] = []
+        #: stage key -> the `main` region's `override_bg_color` from BEFORE the pointer entered it (`None` at rest). The
+        #: leave restores exactly that, so a future resting colour on `main` cannot be wiped by a hover.
+        self._stage_hover_restore: dict[str, QColor | None] = {}
         for stage_key, _share in INFO_STAGE_ORDER:
             # `Ignored` horizontally: a model name is long and a stage is ~80 px, so the button takes what the grid
             # gives it and its rows elide - its own text must never become the page's minimum width
@@ -1467,13 +1522,21 @@ class GeneralSettingsPage:
             # `bare`, not `ghost` (owner, 2026-12-02, screenshot of the five cells: "вот тут 5 кнопок - нужно прозрачный
             # сделать ховер"). A cell IS the card's surface - the rail, the rows and the chevron are painted regions of
             # it - so a ghost hover washed a plate over all five cells under the pointer. `bare` paints no fill in any
-            # state; the toolkit's ghost keeps its own hover for the controls it was written for.
+            # state; the hover is the PAGE's now (`_RibbonStageHoverFilter`): one cell under the pointer, never five.
             button = Button(parent=ribbon_host, variant=BARE_VARIANT, size=(0, 0),
                             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                             regions=self._stage_regions())
             button.setObjectName(f"videoInfoStage{stage_key}")
             button.setSizePolicy(narrow)
             button.setMinimumWidth(0)
+            hover_filter = _RibbonStageHoverFilter(self, stage_key)
+            button.installEventFilter(hover_filter)
+            self._stage_hover_filters.append(hover_filter)
+            # A click on the cell opens that stage's card (owner, 2026-12-04). The tile id comes from the page's own
+            # map (`INFO_STAGE_TILE_IDS`), never from the painted - and translated - caption; the lambda carries it so
+            # the connection cannot read a label later.
+            button.clicked.connect(
+                lambda tile_id=INFO_STAGE_TILE_IDS[stage_key]: self._toggle_stage_card(tile_id))
             self.infoStages[stage_key] = {"button": button}
         # The shipped arrangement, placed before any width exists; the first Resize re-arranges it if the column cannot
         # hold five (a page built in a narrow window starts stacked instead of flashing five slivers).
@@ -1489,10 +1552,6 @@ class GeneralSettingsPage:
         self._theme_relay = _ThemeRepaintRelay(self)
         ThemeManager.get_instance().theme_changed.connect(self._theme_relay.refresh)
         pipeline_layout.addWidget(ribbon_host)
-
-        self.infoPipelineRule = SurfacePanel(self.infoPipelineCard, background_token="separator.color")
-        self.infoPipelineRule.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        pipeline_layout.addWidget(self.infoPipelineRule)
 
         self.videoInfoLayout.addWidget(self.infoPipelineCard)
 
@@ -1770,18 +1829,6 @@ class GeneralSettingsPage:
         # item) replaces it through `set_queue_preview_names`, the card's only content writer.
         self.set_queue_preview_names([])
 
-        # The idle line under the plan (the mockup's): shown only while the plan is up and no clip is loaded. Built here
-        # so it is a sibling of the cards, and `setVisible` is the only thing a re-render does to it.
-        self.infoIdleNote = Text(parent=self.videoInfoPane, color_token="label.text.muted", word_wrap=True)
-        self.infoIdleNote.setObjectName("videoInfoIdleNote")
-        # `Ignored` horizontally: `word_wrap=True` alone wrapped nothing, because the widget's own size hint was the whole
-        # sentence - it took that width, the pane clipped it, and the reader got "…an input file is chos" on the live
-        # window (2026-11-28). A word-wrapped label must be told it does NOT get a vote on the row's width.
-        self.infoIdleNote.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        apply(self.infoIdleNote, CAPTION_PT)
-        self.infoIdleNote.setVisible(False)
-        self.videoInfoLayout.addWidget(self.infoIdleNote)
-
     @staticmethod
     def _shrinkable(policy: QSizePolicy) -> QSizePolicy:
         """A readout GROUP's policy with the horizontal vote removed: it takes the width its row has left.
@@ -2019,8 +2066,6 @@ class GeneralSettingsPage:
         self._render_pipeline(language)
         # ONE card holds the plan and the clip block; it is on screen when either has something to state.
         self.infoPipelineCard.setVisible(self._pipeline is not None or self._video_values is not None)
-        # Rebuilt on every pass so it is already correct when a clip is dropped and the note comes back.
-        self.infoIdleNote.setText(i18n.translate(INFO_IDLE_NOTE, language))
         # The queue card's one sentence follows the same rule (a language switch must not touch its list).
         self._render_queue_preview_text(language)
         # The run card paints in BOTH states: it is the transport's plate too, so it stays on screen with no clip (idle
@@ -2032,12 +2077,11 @@ class GeneralSettingsPage:
             # 2026-11-26: "зачем мы это рисуем пока не выбрано ни одно видео? Какой-то рудимент"). The host paints
             # nothing of its own, so a hidden card collapses the block completely. The PLAN stays: it is what the user
             # configured, and with no clip loaded it is the whole answer. The RUN card stays too (painted above), and
-            # that is deliberate: it carries the transport that starts a render.
+            # that is deliberate: it carries the transport that starts a render. No sentence explains the empty state
+            # any more (owner, 2026-12-04: "убери пояснение для дебилов") - the plan above it is the statement.
             self.infoFilled.setVisible(False)
-            self.infoIdleNote.setVisible(self._pipeline is not None)
             return
 
-        self.infoIdleNote.setVisible(False)
         self.infoFilled.setVisible(True)
         get = self._video_values.get
         resolution_in, resolution_out = get("Resolution:", ("", ""))
@@ -2107,6 +2151,64 @@ class GeneralSettingsPage:
 
         return ThemeManager.get_instance().try_get_color(token)
 
+    def _stage_hover_color(self) -> QColor | None:
+        """The plate a pointed-at stage cell paints: the list-row wash, then the dialog plate as the fallback.
+
+        Resolved on every pointer ENTRY, not cached: `_token_color` answers the live palette, so a theme switch costs
+        nothing here and a hover can never carry the previous theme's colour.
+        """
+        for token in INFO_STAGE_HOVER_TOKENS:
+            colour = self._token_color(token)
+            if colour is not None:
+                return colour
+        return None
+
+    def _set_stage_hovered(self, stage_key: str, hovered: bool) -> None:
+        """Wash ONE cell under the pointer; clear every sibling and restore this one on the way out.
+
+        `bare` paints no fill, so the plate is the page's statement: `main` carries the `override_bg_color`, and because
+        the three regions share one `group=` the toolkit paints that fill as the UNITED cell rect - the rail gap and the
+        chevron come with the rows. Only the pointed-at cell may carry it: entering a cell clears the others (a missed
+        `Leave` cannot leave a plate behind), and leaving restores exactly the colour `main` had before the pointer
+        arrived (`_stage_hover_restore`, `None` at rest).
+        """
+        widgets = self.infoStages.get(stage_key)
+        if widgets is None:
+            return
+        button = widgets["button"]
+        if hovered:
+            for other_key, other in self.infoStages.items():
+                if other_key != stage_key:
+                    self._clear_stage_hover(other_key)
+            colour = self._stage_hover_color()
+            if colour is None:
+                return
+            self._stage_hover_restore[stage_key] = button.region(INFO_STAGE_MAIN_REGION).override_bg_color
+            button.update_region(INFO_STAGE_MAIN_REGION, override_bg_color=colour)
+            return
+        self._clear_stage_hover(stage_key)
+
+    def _clear_stage_hover(self, stage_key: str) -> None:
+        """Put `main` back to the colour it carried before the pointer arrived, and forget the saved one."""
+        widgets = self.infoStages.get(stage_key)
+        if widgets is None:
+            return
+        if stage_key not in self._stage_hover_restore:
+            return
+        button = widgets["button"]
+        button.update_region(INFO_STAGE_MAIN_REGION,
+                             override_bg_color=self._stage_hover_restore.pop(stage_key))
+
+    def _toggle_stage_card(self, tile_id: str) -> None:
+        """A click on a stage cell opens that stage's card - and closes it again on the next click.
+
+        `toggle`, not `open`: `TileDeck.open` returns early for the tile that is already open, so a click on the cell of
+        the card in view would be a silent no-op. The cell is the deck tile's own summary, and a tile click closes its
+        stage, so the cell does the same. The opening half is untouched - `open` still emits `opened`, which
+        `_deck_opened` answers with focus and the scroll.
+        """
+        self.pipelineDeck.toggle(tile_id)
+
     def _render_pipeline(self, language: str | None = None) -> None:
         """Paint the ribbon and its footer from the stored facts - the only writer of the plan's text.
 
@@ -2168,7 +2270,17 @@ class GeneralSettingsPage:
             # widget; now the button is the region a pointer can enter, so it is also the region that explains it.
             # `_stage_tooltip` gets the SAME `facts` and `PipelineStage` the rows came from, so a tooltip can never
             # disagree with the ribbon; a language switch or a plan change re-runs this pass and restates it.
-            button.setToolTip(self._stage_tooltip(facts, stage, language))
+            tooltip = self._stage_tooltip(facts, stage, language)
+            button.setToolTip(tooltip)
+            # The deck's rail is those same five stages, so its closed mini card states the SAME hover facts as the
+            # cell below it (owner, 2026-12-04: *"нужно добавить у карточек слева тултипы при наведении"*) - one text,
+            # written once here, never a second copy invented by the tile. The OPEN card is not a rail card any more,
+            # so it is left exactly as it is.
+            tile_id = INFO_STAGE_TILE_IDS.get(key)
+            if tile_id is not None and tile_id != self.pipelineDeck.current():
+                deck_tile = self.pipelineDeck.tile(tile_id)
+                if deck_tile is not None:
+                    deck_tile.setToolTip(tooltip)
 
         # A language switch only repaints text: the stage names can change width, so the count is recomputed through
         # the one reflow path - and rebuilt only if the column could hold a different number of stages now.
@@ -2356,17 +2468,17 @@ class GeneralSettingsPage:
         for row in range(bands * INFO_RIBBON_BAND_ROWS, layout.rowCount()):
             layout.setRowMinimumHeight(row, 0)
         # The rows are a MINIMUM for the card, not a hint a crowded pane may shrink: the pane's vertical policy is
-        # `Fixed` and its last child is the word-wrapped idle note, whose hint is one line while it paints two at a
-        # narrow width - the shortfall used to come out of whatever card sat above it, which is now the stage cell
-        # itself. Stating the band height here keeps the text whole and lets the note take the squeeze (it already did:
-        # measured at 380 px, 18 px short before this change too). A restore to one band lowers the minimum back.
+        # `Fixed`, so a shortfall between the pane's hint and what its children paint comes out of whatever card sat
+        # above the gap - which is the stage cell itself. Stating the band height here keeps the text whole and lets the
+        # last block take the squeeze. A restore to one band lowers the minimum back.
         gutter_px = max(0, scaled_px(INFO_ROW_GAP_PX))
         content = bands * cell_height + max(0, bands - 1) * gutter_px
         host_min = inset + content
         self.infoRibbonHost.setMinimumHeight(host_min)
-        rule = getattr(self, "infoPipelineRule", None)
-        if rule is not None:
-            self.infoPipelineCard.setMinimumHeight(host_min + max(1, scaled_px(INFO_HAIRLINE_PX)))
+        # No hairline under the ribbon any more (owner, 2026-12-04: *"И убрать в самом низу этого виджета подчеркивание
+        # горизонтальное"*): the rule's own height used to be ADDED to the card's minimum, so the card would now leave a
+        # phantom gap under the last band if it were kept. The card's minimum is the host's, exactly.
+        self.infoPipelineCard.setMinimumHeight(host_min)
         # Every column the grid has ever held is reset first: Qt never shrinks a QGridLayout's column count, so a grid
         # that has been through a 5-stage arrangement still carries its columns 8 and 9 - and a leftover 14/58 stretch
         # there would eat the width of a 4-stage row it no longer belongs to.
@@ -2567,7 +2679,6 @@ class GeneralSettingsPage:
         # (`_apply_ribbon_rows`).
         self._apply_ribbon_rows()
         self._reflow_ribbon()
-        self.infoPipelineRule.setFixedHeight(hairline)
 
     def _apply_scale(self) -> None:
         """Resolve this page's design numbers at the factor in force now.
@@ -2652,11 +2763,16 @@ class GeneralSettingsPage:
             self._deck_motion_disabled = reduced
 
     def _set_tile_hovered(self, tile_id: str, hovered: bool) -> None:
-        """The card's pointer state, handed to BOTH pictures of that stage (face and header)."""
-        for previews in (self._tile_previews, self._header_previews):
-            preview = previews.get(tile_id)
-            if preview is not None:
-                preview.set_hovered(bool(hovered))
+        """The FACE picture's pointer state, for the card that was pointed at - and only the face.
+
+        The header is the open stage's artwork: it is told `set_hovered(True)` once at build and the page clock advances
+        it while its stage is visible, so leaving the card (or pointing at a different one) cannot rewind it. Those were
+        one call until 2026-12-04, when the paused header read as a broken animation (owner: *"анимацию сверху нельзя
+        прерывать"*).
+        """
+        preview = self._tile_previews.get(tile_id)
+        if preview is not None:
+            preview.set_hovered(bool(hovered))
 
     def _ensure_deck_visible(self) -> None:
         """Bring the opened stage into view - the deck, not the page top (see `_deck_opened`)."""
@@ -2687,6 +2803,14 @@ class GeneralSettingsPage:
         """Focus goes back to the tile that opened the panel, not wherever it landed in between."""
         opener = self._deck_opener
         self._deck_opener = None
+        # The card is a RAIL card again, so it states the ribbon's hover facts as of now: a plan that changed while the
+        # stage was open was skipped by `_render_pipeline` (an open card is left alone) and would otherwise come back
+        # with the older text. One widget's tooltip, taken from the cell - still no second copy of the facts.
+        key = INFO_TILE_STAGE_KEYS.get(_tile_id)
+        widgets = self.infoStages.get(key) if key is not None else None
+        deck_tile = self.pipelineDeck.tile(_tile_id)
+        if widgets is not None and deck_tile is not None:
+            deck_tile.setToolTip(widgets["button"].toolTip())
         if opener is not None:
             opener.setFocus(Qt.FocusReason.OtherFocusReason)
 

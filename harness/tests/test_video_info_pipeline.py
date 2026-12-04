@@ -226,8 +226,13 @@ def test_the_plan_and_the_facts_are_one_card_with_no_footer(language, qapp):
 # --- 3. idle: the plan is the page, the measurement is not ----------------------------------------
 
 
-def test_the_idle_pane_shows_the_plan_and_its_note(language, qapp):
-    """No clip loaded: the plan card and its one sentence, and none of the three filled blocks."""
+def test_the_idle_pane_shows_the_plan_and_no_sentence_about_it(language, qapp):
+    """No clip loaded: the plan card is the whole answer, and none of the three filled blocks.
+
+    Owner, 2026-12-04 (screenshot of the empty pipeline card): *"убери пояснение для дебилов"* - the muted sentence
+    under the plan (`No video loaded. Nothing will run until a stage is on and an input file is chosen.`) is gone, and
+    so is the row it painted in: the pane stays exactly the plan.
+    """
     page = _page(qapp)
     assert not page.infoPipelineCard.isVisible(), "nothing states a plan before the feeder has run"
     assert not page.infoFilled.isVisible()
@@ -237,18 +242,16 @@ def test_the_idle_pane_shows_the_plan_and_its_note(language, qapp):
 
     assert page.infoPipelineCard.isVisible()
     assert page.infoPipelineCard.height() > 0
-    assert page.infoIdleNote.isVisible()
-    assert page.infoIdleNote.text().startswith("No video loaded.")
+    assert not hasattr(page, "infoIdleNote"), "the idle sentence is gone, not merely hidden"
     # The owner's rule stands: a clip-less pane is not a labelled skeleton - only the plan is painted.
     assert not page.infoFilled.isVisible()
     assert page.video_info_text() == "", "the plan must not become a tenth row of the probe's record"
 
-    # A loaded clip hides the note and brings the filled blocks back, with the plan still above them.
+    # A loaded clip brings the filled blocks back, with the plan still above them.
     page.set_video_info({"FPS:": ("24.0", "48.0"), "Resolution:": ("1440x1080", "2880x2160"),
                          "Frame Count:": ("493", "986")})
     _settle(qapp)
     assert page.infoFilled.isVisible()
-    assert not page.infoIdleNote.isVisible()
     assert page.infoPipelineCard.isVisible()
     assert page.videoInfoPane.height() == page.videoInfoPane.sizeHint().height()
 
@@ -274,7 +277,6 @@ def test_a_language_switch_repaints_the_ribbon(language, qapp):
     assert ribbon["Upscale"][0] == "Увеличение"
     assert ribbon["Deblur"][1] == "выкл"
     assert ribbon["Upscale"][2] == "масштаб ×2"
-    assert page.infoIdleNote.text().startswith("Видео не загружено"), "the note follows the catalogue too"
 
     # The pipeline itself did not move: a parameter is a DATA value (a model file name, a multiplier), so it survives
     # the switch byte-identical; only the catalogue words - the stage names, the `off`/`on` state, `scale` - turn.
