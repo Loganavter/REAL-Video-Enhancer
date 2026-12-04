@@ -28,6 +28,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
+from PySide6.QtCore import QPoint
 from PySide6.QtGui import QFontInfo
 from PySide6.QtWidgets import QWidget
 
@@ -95,6 +96,16 @@ def _palette_of(widget: QWidget) -> dict:
     return out
 
 
+def _accepts_focus(widget: QWidget) -> bool:
+    """Does the keyboard reach this widget at all? The toolkit's own predicate, not a second opinion."""
+    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+
+    try:
+        return bool(accepts_keyboard_focus(widget))
+    except Exception:
+        return False
+
+
 def _policy_of(widget: QWidget) -> dict:
     try:
         policy = widget.sizePolicy()
@@ -107,10 +118,16 @@ def _policy_of(widget: QWidget) -> dict:
 def node(widget: QWidget, *, depth: int = 0) -> dict:
     """One widget and its children, as plain data. `depth` is kept only so a truncated tree can say where it stopped."""
     geometry = widget.geometry()
+    origin = widget.mapToGlobal(QPoint(0, 0))
     out = {
         "class": type(widget).__name__,
         "object_name": widget.objectName(),
         "geometry": [geometry.x(), geometry.y(), geometry.width(), geometry.height()],
+        # GLOBAL rect and focus policy: a keyboard map cannot be built from parent-local geometry, and "is this control
+        # reachable by arrows at all" is the focus policy. Both were the two facts the dump lacked (2026-12-04).
+        "global": [origin.x(), origin.y()],
+        "focus_policy": int(widget.focusPolicy()),
+        "focusable": bool(_accepts_focus(widget)),
         "visible": widget.isVisible(),
         "enabled": widget.isEnabled(),
         "size_hint": [widget.sizeHint().width(), widget.sizeHint().height()],
@@ -141,7 +158,24 @@ def dump_widget_tree(root: QWidget | None) -> dict:
         "geometry_space": GEOMETRY_SPACE,
         "app": "REAL-Video-Enhancer",
         "root": node(root),
+        # The navigation manager's own sections, by owner class and tag. A keyboard map is PER SECTION (the rail and the
+        # page body are separate columns; grouping the whole window into visual rows merged them - measured 2026-12-04),
+        # so the dump has to say which section a control belongs to. Only facts are recorded: the owner's class and the
+        # tag the app registered it under.
+        "sections": _sections(),
     }
+
+
+def _sections() -> list[dict]:
+    """What the navigation manager registered right now: tag, section class, owner class."""
+    try:
+        from sli_ui_toolkit.managers import NavigationManager
+
+        return [{"tag": getattr(spec, "_tag", ""), "section": type(spec).__name__,
+                 "owner": type(owner).__name__, "owner_name": owner.objectName()}
+                for owner, spec in NavigationManager.get_instance()._sections]
+    except Exception:
+        return []
 
 
 def _stamp() -> str:
