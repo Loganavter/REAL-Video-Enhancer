@@ -63,6 +63,25 @@ def _qt():
     return Qt, QTest, QApplication
 
 
+def widget_path(widget) -> str:
+    """The widget's path from the WINDOW root, in the same form `ui_dump` writes: `name/name[1]/name`.
+
+    The join between the dump's map and the measured matrix has to be a PATH, not an object name: `StepButton` appears
+    twice in one panel, and an object-name join made both of them noise (measured 2026-12-04).
+    """
+    node, parts = widget, []
+    while node is not None:
+        name = node.objectName() or type(node).__name__
+        parent = node.parentWidget()
+        if parent is not None:
+            siblings = [child for child in parent.findChildren(type(node), name) if child.parentWidget() is parent]
+            if len(siblings) > 1 and node in siblings:
+                name = f"{name}[{siblings.index(node)}]"
+        parts.append(name)
+        node = parent
+    return "/".join(reversed(parts))
+
+
 def label(widget, index: int | None = None) -> str:
     """A UNIQUE name per widget: several controls share an empty objectName, and a matrix keyed on "Button" collapses
     (measured 2026-12-04: the first run reported a `Button --Left--> Button` "no return" that was two different
@@ -276,7 +295,8 @@ def audit(root, *, label_prefix: str = "") -> dict:
             findings.append({"kind": "island", "at": source})
 
     return {"label": label_prefix, "controls": names, "matrix": matrix, "findings": findings,
-            "documented_scroll_panes": documented}
+            "documented_scroll_panes": documented,
+            "paths": {label(widget, index_of[id(widget)]): widget_path(widget) for widget in controls}}
 
 
 def _shell(app):
@@ -535,24 +555,26 @@ def main(argv: list[str]) -> int:
         def _leaf(path: str) -> str:
             return path.rsplit("/", 1)[-1]
 
-        expected_by_name: dict[str, dict[str, str]] = {}
-        for path, expected in reference.items():
-            expected_by_name[_leaf(path)] = {key: _leaf(target) for key, target in expected.items()}
+        # joined by PATH (the dump writes the same form), so two `StepButton`s are two entries
+        expected_by_path: dict[str, dict[str, str]] = dict(reference)
         mismatches = 0
         checked = 0
         for report in results:
+            paths = report.get("paths", {})
             for source, row in report["matrix"].items():
-                name = source.split(":", 1)[-1].split("#", 1)[0]
-                expected = expected_by_name.get(name)
+                path = paths.get(source)
+                expected = expected_by_path.get(path) if path else None
                 if not expected:
                     continue
                 for key, actual in row.items():
                     if key not in expected:
                         continue
                     checked += 1
-                    if actual.split(":", 1)[-1].split("#", 1)[0] != expected[key]:
+                    actual_path = paths.get(actual)
+                    if actual_path != expected[key]:
                         mismatches += 1
-                        print(f"  [map] {name:34s} --{key:5s}--> expected {expected[key]:28s} got {actual}")
+                        print(f"  [map] {source:34s} --{key:5s}--> expected "
+                              f"{expected[key].rsplit('/', 1)[-1]:28s} got {actual}")
         print(f"\n=== map: {checked} transitions checked, {mismatches} disagree with the dump's reference")
     if args.rules:
         # The stage panels live on the process page's General tab: after the sweep the current page is whatever came

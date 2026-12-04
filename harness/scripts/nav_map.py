@@ -38,12 +38,20 @@ def _section_of(control: dict, sections: list[dict]) -> str:
     visual rows merged them (measured 2026-12-04: `homeBtn` shared a row with the tab bar). The dump names the owners, so
     the scoping is a fact, not a choice.
     """
-    chain = control.get("ancestors") or ()
+    chain = list(control.get("ancestors") or ())
+    # The DEEPEST owner wins, and an island counts as its own scope: the queue card's pin and the preview band's time
+    # code sit side by side, so only the island tells them apart.
+    best, best_depth = "", -1
     for section in sections:
-        owner = section.get("owner_name") or ""
-        if owner and owner in chain:
-            return section.get("tag") or owner
-    return ""
+        candidates = [section] + list(section.get("islands", []) or [])
+        for candidate in candidates:
+            owner = candidate.get("owner_name") or ""
+            if not owner or owner not in chain:
+                continue
+            depth = len(chain) - chain.index(owner)
+            if depth > best_depth:
+                best, best_depth = (candidate.get("tag") or owner), depth
+    return best
 
 
 def map_from_dump(dump: dict) -> dict:
@@ -56,42 +64,45 @@ def map_from_dump(dump: dict) -> dict:
         widget["section"] = _section_of(widget, sections)
     controls.sort(key=lambda w: (w["global"][1], w["global"][0]))
 
-    # CENTRE-Y bands with the toolkit's own tolerance (half the median height, floored at 4 px): overlap grouping
-    # merged the whole page into one row as soon as a tall scroll container was present (measured 2026-12-04: 27
-    # controls in one row). The rule is `sli_ui_toolkit.ui.managers.nav_rows.group_visual_rows`, mirrored here because
-    # the map is built from the dump's data, not from live widgets.
-    heights = sorted(widget["geometry"][3] for widget in controls)
-    tolerance = max(4.0, (heights[len(heights) // 2] if heights else 0) / 2.0)
+    # COLUMNS first, then rows inside a column. A section may hold two columns at the same height - the process page's
+    # settings column and its preview band - and a plain y-band merged them into one row (measured 2026-12-04: the queue
+    # card, the pin and the time codes shared row 9, so 50 of 77 transitions "disagreed" with a map that was wrong).
+    # ROWS FROM THE DECLARATION, members ordered by geometry. Each registered section states its rows in order
+    # (`spec._walk()`, carried in the dump); a control belongs to the first declared row whose name appears in its
+    # ancestor chain. Geometry then only decides the left-to-right order INSIDE a row - which is all it can honestly
+    # answer, and the reason a geometry-only map merged the queue card with the preview band and "found" 48 errors.
     rows: list[list[dict]] = []
-    ordered = []
-    for tag in {w["section"] for w in controls}:
-        ordered.extend(sorted((w for w in controls if w["section"] == tag),
-                              key=lambda w: (w["global"][1], w["global"][0])))
-    for widget in ordered:
-        centre = widget["global"][1] + widget["geometry"][3] / 2.0
-        if rows:
-            first = rows[-1][0]
-            first_centre = first["global"][1] + first["geometry"][3] / 2.0
-            if abs(centre - first_centre) <= tolerance:
-                rows[-1].append(widget)
+    reference: dict[str, dict[str, str]] = {}
+    for section in sections:
+        declared = [row.get("row") or "" for row in (section.get("rows") or [])]
+        members = [w for w in controls if w["section"] == (section.get("tag") or section.get("owner_name"))]
+        buckets: list[list[dict]] = [[] for _ in declared]
+        for widget in members:
+            chain = list(widget.get("ancestors") or ())
+            for index, name in enumerate(declared):
+                if name and name in chain:
+                    buckets[index].append(widget)
+                    break
+        section_rows: list[list[dict]] = []
+        for bucket in buckets:
+            if not bucket:
                 continue
-        rows.append([widget])
-    for row in rows:
-        row.sort(key=lambda w: w["global"][0])
-
-    reference: dict[str, dict[str, list[str]]] = {}
-    for index, row in enumerate(rows):
-        for position, widget in enumerate(row):
-            expected = {}
-            if position + 1 < len(row):
-                expected["Right"] = row[position + 1]["path"]
-            if position > 0:
-                expected["Left"] = row[position - 1]["path"]
-            if index + 1 < len(rows):
-                expected["Down"] = rows[index + 1][0]["path"]
-            if index > 0:
-                expected["Up"] = rows[index - 1][0]["path"]
-            reference[widget["path"]] = expected
+            bucket.sort(key=lambda w: w["global"][0])
+            section_rows.append(bucket)
+        for index, row in enumerate(section_rows):
+            rows.append(row)
+            for position, widget in enumerate(row):
+                expected: dict[str, str] = {}
+                if position + 1 < len(row):
+                    expected["Right"] = row[position + 1]["path"]
+                if position > 0:
+                    expected["Left"] = row[position - 1]["path"]
+                if index + 1 < len(section_rows):
+                    expected["Down"] = section_rows[index + 1][0]["path"]
+                if index > 0:
+                    expected["Up"] = section_rows[index - 1][0]["path"]
+                if expected:
+                    reference[widget["path"]] = expected
 
     return {"stamp": dump.get("stamp"), "sections": dump.get("sections", []),
             "rows": [[w["path"] for w in row] for row in rows], "map": reference}

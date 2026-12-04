@@ -174,9 +174,39 @@ def _sections() -> list[dict]:
     try:
         from sli_ui_toolkit.managers import NavigationManager
 
-        return [{"tag": getattr(spec, "_tag", ""), "section": type(spec).__name__,
-                 "owner": type(owner).__name__, "owner_name": owner.objectName()}
-                for owner, spec in NavigationManager.get_instance()._sections]
+        out = []
+        for owner, spec in NavigationManager.get_instance()._sections:
+            entry = {"tag": getattr(spec, "_tag", ""), "section": type(spec).__name__,
+                     "owner": type(owner).__name__, "owner_name": owner.objectName()}
+            # NESTED sections, by the owner of each island: a deck's open stage, a queue card's table. Without them a
+            # keyboard map cannot tell the queue card's pin from the preview band beside it - they sit in one column at
+            # one height (measured 2026-12-04: the map asserted 50 transitions the page never had).
+            islands = []
+            try:
+                for _row, sub in spec._walk():
+                    island_owner = getattr(sub, "_owner", None)
+                    if island_owner is not None:
+                        islands.append({"tag": getattr(sub, "_tag", ""), "owner_name": island_owner.objectName(),
+                                        "owner": type(island_owner).__name__})
+            except Exception:
+                islands = []
+            entry["islands"] = islands
+            # The section's DECLARED rows, in its own order: the walk is the app's statement of what a row is, and a
+            # geometry-only map cannot recover it (the queue card and the preview band share one container and one
+            # height - measured 2026-12-04: 48 of 75 'disagreements' were the map merging two declared rows).
+            declared = []
+            try:
+                for row, sub in spec._walk():
+                    if row is None:
+                        continue
+                    declared.append({"row": row.objectName() or type(row).__name__,
+                                     "island": (getattr(sub, "_owner", None).objectName()
+                                                if getattr(sub, "_owner", None) is not None else None)})
+            except Exception:
+                declared = []
+            entry["rows"] = declared
+            out.append(entry)
+        return out
     except Exception:
         return []
 
