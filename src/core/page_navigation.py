@@ -1,0 +1,78 @@
+"""Page-side helpers for the app's one navigation graph.
+
+The shell (`src/core/app_navigation.py`) is the ONLY registrar: it builds one `ToolbarRowsSection` per current
+top-level page from a callable `nav_rows()` provider and calls `decorate_navigation(section)` for nested islands.
+This module has no registration code — a second `NavigationManager.register()` here would put the same controls into
+two graph nodes and break the neighbour chain. What it owns is:
+
+* the nested-island type (`YieldingAutoSection`) that declines Up/Down at its edges;
+* `decorate_nested`, the one place that binds those islands to ROW WIDGETS instead of frozen numeric indices.
+
+A tab strip is NOT a separate section: it is row zero of its page's provider, followed by the current tab body's rows
+and the bottom row. Because `ToolbarRowsSection` re-reads its provider on every key press, switching tabs needs no
+re-registration — the provider simply returns the new tab's rows.
+"""
+
+from __future__ import annotations
+
+from typing import Callable, Iterable
+
+from PySide6.QtWidgets import QWidget
+
+from sli_ui_toolkit.ui.managers.navigation_sections import AutoNavigationSection
+
+Rows = Iterable[QWidget] | Callable[[], Iterable[QWidget]]
+_NESTED = tuple[tuple[QWidget, QWidget], ...]
+Nested = _NESTED | Callable[[], _NESTED]
+
+
+class YieldingAutoSection(AutoNavigationSection):
+    """An auto section whose rows are the ones the user can actually see.
+
+    The toolkit's `_visual_rows()` uses `isHidden()`, which is False for a control inside a collapsed stage panel;
+    such a row is listed but `_focus_in_row()` then rejects every member because none is `isVisible()`. That produced
+    a dead Up at the deck's and the queue card's lower edge: the nested section yielded, the parent's neighbour jump
+    called `focus_last()`, and it failed on the invisible last row. Filtering here keeps the walk and its entry
+    points on the rows that are on screen; a stage opening later is picked up by the next rescan.
+    """
+
+    def _visual_rows(self):
+        return [
+            row for row in super()._visual_rows()
+            if any(widget.isVisible() and widget.isEnabled() for widget in row)
+        ]
+
+
+def visible_rows(rows: Rows) -> list[QWidget]:
+    """The provider's answer as a live, non-None, visible list in visual order."""
+    value = rows() if callable(rows) else rows
+    return [row for row in value if row is not None and row.isVisible()]
+
+
+def decorate_nested(section, nested: Nested, *, tag: str = "page") -> None:
+    """Bind nested islands to their ROW WIDGETS on the section the shell built.
+
+    `add_sub_section` takes an index into the live visible rows. An inner tab switch, a hidden stage or a collapsed
+    queue card shifts that index between key presses, so the provider is wrapped: on every read it clears old slots
+    and re-adds them at the index the current row list actually has. The sections themselves are cached per island —
+    a new `AutoNavigationSection` on every keypress would reset its own state.
+    """
+    cache: dict[QWidget, YieldingAutoSection] = {}
+    original = section._rows_provider
+
+    def provider() -> list[QWidget]:
+        declarations = nested() if callable(nested) else nested
+        by_row = {row: widget for row, widget in declarations}
+        rows = visible_rows(original)
+        section._sub_sections.clear()
+        for index, row in enumerate(rows):
+            widget = by_row.get(row)
+            if widget is None:
+                continue
+            if widget not in cache:
+                cache[widget] = YieldingAutoSection(widget, tag=f"{tag}-nested", yield_at_edges=True)
+            section.add_sub_section(index, cache[widget])
+        return rows
+
+    section._rows_provider = provider
+    provider()  # decorate now, as the shell expects, before the first key press

@@ -311,7 +311,21 @@ class Tab6Page:
         # The log row is host geometry: re-stated at the factor in force now and on every later change, so the header
         # band and the command row grow with the text inside them instead of clipping it.
         self._log_row_scale = ScaleFollower(self.tab_6, self._apply_log_row_geometry)
+        self.tab_6.nav_rows = self.nav_rows
         return self.tab_6
+
+    # -- keyboard navigation -------------------------------------------------------------------------
+
+    def nav_rows(self):
+        """The command row, then each encoder option in visual order; the console field is a leaf in row one."""
+        return [
+            self.widget_33,
+            self.widget_17,
+            self.widget_16,
+            self.widget_18,
+            self.widget_27,
+            self.widget_21,
+        ]
 
     def _apply_log_row_geometry(self) -> None:
         """State the encoder log row's boxes at the factor in force now (design px through `scaled_px`).

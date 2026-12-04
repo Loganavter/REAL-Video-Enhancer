@@ -292,7 +292,14 @@ class AdvancedSettingsPage:
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
         i18n.bind_page(self, self.advancedSettings)
         self.retranslate()
+        self.advancedSettings.nav_rows = self.nav_rows
         return self.advancedSettings
+
+    # -- keyboard navigation -------------------------------------------------------------------------
+
+    def nav_rows(self):
+        """The three groups in visual order; a hidden stage's group drops out of the walk itself."""
+        return [self.generalContainer, self.upscaleContainer, self.interpolateContainer_2]
 
     def retranslate(self, language: str | None = None) -> None:
         self.label_41.setText(QCoreApplication.translate("MainWindow", u"General Settings", None))

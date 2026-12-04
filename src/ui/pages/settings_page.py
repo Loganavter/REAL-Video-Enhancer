@@ -109,7 +109,46 @@ class SettingsPagePage:
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
         i18n.bind_page(self, self.settingsPage)
         self.retranslate()
+        # One shell-owned section: strip, active tab's rows, reset row. The provider re-reads the active tab on every
+        # key press, so switching tabs needs no re-registration.
+        self.settingsPage.nav_rows = self.nav_rows
         return self.settingsPage
+
+    # -- keyboard navigation: one section, rows from the tab strip down to Reset -------------------------------
+
+    def _tab_rows(self, index: int):
+        if index == 0:
+            return [
+                self.tab_2_page.sceneChangeDetectionSettingContainer,
+                self.tab_2_page.widget_12,
+                self.tab_2_page.widget_7,
+                self.tab_2_page.widget_9,
+            ]
+        if index == 1:
+            return [
+                self.tab_3_page.precision,
+                self.tab_3_page.tensorrt_optimization_level,
+                self.tab_3_page.auto_hdr_mode,
+                self.tab_3_page.dynamic_tensorrt_engine,
+                self.tab_3_page.uhd_mode,
+                self.tab_3_page.ncnn_gpu_id,
+                self.tab_3_page.pytorch_gpu_id,
+            ]
+        if index == 2:
+            return [
+                self.tab_4_page.previewEnabledContainer,
+                self.tab_4_page.discordRPCSettingsContainer,
+                self.tab_4_page.language,
+                self.tab_4_page.font_family,
+                self.tab_4_page.widget_29,
+            ]
+        return []
+
+    def nav_rows(self):
+        """Strip, current tab's rows, reset button — in visual order."""
+        return [self.tabWidget.tab_bar] + [
+            r for r in self._tab_rows(self.tabWidget.currentIndex()) if r is not None
+        ] + [self.widget_4]
 
     def retranslate(self, language: str | None = None) -> None:
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_2), QCoreApplication.translate("MainWindow", u"Output Settings", None))
