@@ -200,6 +200,13 @@ class TabButtonFactory:
     `TopTabBar` exposes no per-tab button (its `TabItem` carries text and data only), and the host's own factory is
     the one place that sees what it builds - so the host keeps them, in tab order, for the geometry answer and for
     the selected plate. A strip is built once; nothing here rebuilds tabs.
+
+    A strip is built once *per button the bar keeps*, but a host that inserts a tab at the front (`insertTab`) makes
+    the bar clear and rebuild its row: the discarded buttons stay in this list with no parent while the live ones are
+    re-created in the new order. So the list is NOT the tab order by itself - `live()` is, and every question the host
+    asks (how wide is the strip, which button is index N, which one carries the selection) must go through it. The
+    Settings strip inserts RVE Settings at index 0, which is exactly how it came to answer for three dead `' '`
+    buttons while the inference strip answered correctly (owner, 2026-12-04: the Settings chips painted no label).
     """
 
     def __init__(self) -> None:
@@ -209,6 +216,10 @@ class TabButtonFactory:
         button = tab_button(text, tab_height, style)
         self.buttons.append(button)
         return button
+
+    def live(self) -> list:
+        """The buttons still on the strip, in tab order - a replaced strip's orphans are dropped."""
+        return [button for button in self.buttons if button.parent() is not None]
 
 
 class TabStripHost(QObject):
@@ -221,7 +232,9 @@ class TabStripHost(QObject):
       strip that fits drops any stale offset (a widened window must not leave the first tabs pushed out);
     * **the selection's colour** - the plate is the host's `TabStyle.selected_token`, resolved at paint time, so a
       theme restyles the selected tab without touching this page. The toolkit paints a host-built button from its
-      own variant token (and recolours only the tab's TEXT from `accent`), so the plate is the host's to state.
+      own variant token (and recolours only the tab's TEXT from `accent`), so the plate is the host's to state - and
+      so is the ink: both are re-resolved from the palette on every refresh, the selected word held to the text bar
+      against the plate it sits on (`tab_strip.readable_ink`), because `accent` is RVE's fill token.
     """
 
     def __init__(self, host, style, factory: TabButtonFactory) -> None:
@@ -232,6 +245,12 @@ class TabStripHost(QObject):
         self._bar = host.tabBar()
         self._bar.installEventFilter(self)
         host.currentChanged.connect(self._on_current_changed)
+        # The BAR's own signal too: `TopTabBar.setCurrentIndex` writes each tab's ink (`_sync_tab_chrome`) and only then
+        # emits, so a host that painted on the host's signal alone could be overwritten by the bar's accent on the next
+        # selection. Listening to the bar puts this host's ink last, which is where the guarded colour has to land.
+        bar_signal = getattr(self._bar, "currentChanged", None)
+        if bar_signal is not None:
+            bar_signal.connect(self._on_current_changed)
         try:
             from sli_ui_toolkit.theme import ThemeManager
 
@@ -244,7 +263,7 @@ class TabStripHost(QObject):
 
     def strip_fit(self) -> TabStripFit:
         """This strip, measured now: the buttons' natural hints and everything around them."""
-        hints = [button.sizeHint().width() for button in self._factory.buttons]
+        hints = [button.sizeHint().width() for button in self._factory.live()]
         # The gap is what the bar needs on top of those buttons - its own margins and the spacing between tabs,
         # reported by the bar itself so no number is duplicated here.
         gap = max(0, self._bar.required_width() - sum(hints))
@@ -263,9 +282,10 @@ class TabStripHost(QObject):
 
     def reveal(self, index: int) -> None:
         """Scroll the strip so tab ``index`` is whole inside the bar, if the strip is offset at all."""
-        if not 0 <= index < len(self._factory.buttons):
+        buttons = self._factory.live()
+        if not 0 <= index < len(buttons):
             return
-        button = self._factory.buttons[index]
+        button = buttons[index]
         left = button.x()
         right = left + button.width()
         offset = self._bar.scroll_offset()
@@ -287,20 +307,38 @@ class TabStripHost(QObject):
     # -- the selection's colour -------------------------------------------------------------------
 
     def _paint_selection(self) -> None:
-        """The selected tab's plate is the host's token, read now (not a colour frozen at build time)."""
-        colour = None
+        """The selected tab's plate is the host's token, read now (not a colour frozen at build time).
+
+        The tab's WORD is the host's too. `TopTabBar._sync_tab_chrome` writes `accent` into a selected tab's widget style
+        and clears the rest, which leaves the ink owned by a colour resolved once and by whichever theme was in force at
+        that moment - and `accent` is RVE's FILL token (a progress chunk), not a text token. Both inks are therefore
+        re-resolved from the palette here, on every refresh (`theme_changed` is connected to it), and the selected one
+        is held to the text bar against the plate it is about to sit on (`readable_ink`). A chip can then never paint its
+        word in the colour of the chip, whatever a palette says - the defect the Settings strip showed in the light
+        theme.
+        """
+        from PySide6.QtGui import QColor
+
+        from src.ui.widgets.tab_strip import TAB_INK_TOKEN, TAB_SELECTED_INK_TOKEN, readable_ink
+
+        plate_colour = None
+        resting_ink = None
+        selected_ink = None
         try:
             from sli_ui_toolkit.theme import ThemeManager
 
-            colour = ThemeManager.get_instance().try_get_color(self._style.selected_token)
+            manager = ThemeManager.get_instance()
+            plate_colour = manager.try_get_color(self._style.selected_token)
+            resting_ink = manager.try_get_color(TAB_INK_TOKEN)
+            selected_ink = manager.try_get_color(TAB_SELECTED_INK_TOKEN)
         except Exception:
-            colour = None
+            plate_colour = resting_ink = selected_ink = None
         current = self._host.currentIndex()
-        for index, button in enumerate(self._factory.buttons):
+        for index, button in enumerate(self._factory.live()):
             selected = index == current
             # `set_override_bg_color` is the toolkit's exact-base-fill spelling: the selected tab's plate is the host's
             # token, read now rather than frozen at build time.
-            button.set_override_bg_color(QColor(colour) if (selected and colour is not None) else None)
+            button.set_override_bg_color(QColor(plate_colour) if (selected and plate_colour is not None) else None)
             # ... and the plate is the tab's STATE, not a hover target: without this the variant's hover layer is
             # appended ON TOP of the override and the active tab loses its plate under the pointer (owner, 2026-12-02:
             # "у активированной кнопки ховер снимал эффект активации"). `bg_locked` returns the base only, so the
@@ -308,6 +346,26 @@ class TabStripHost(QObject):
             # solved the same symptom for its own bars by composing checked+hover in the resolver - RVE's strip is a
             # `surface` button with an override, so the composition has to be stopped here instead.
             button.set_bg_locked(bool(selected))
+            button.setForegroundColor(self._tab_ink(bool(selected), plate_colour, resting_ink, selected_ink,
+                                                    readable_ink))
+            button.update()
+
+    @staticmethod
+    def _tab_ink(selected: bool, plate, resting_ink, selected_ink, guard):
+        """The word's colour for one tab, or None to leave the toolkit's own resolution in place."""
+        from PySide6.QtGui import QColor
+
+        if not resting_ink:
+            return None
+        resting = QColor(resting_ink)
+        if not selected or not selected_ink:
+            return resting
+        if plate is None:
+            return QColor(selected_ink)
+        chosen = guard((plate.red(), plate.green(), plate.blue()),
+                       (selected_ink.red(), selected_ink.green(), selected_ink.blue()),
+                       (resting.red(), resting.green(), resting.blue()))
+        return QColor(*chosen)
 
 
 # --- opt-in splitter stage logging -------------------------------------------------------------------------------
@@ -457,10 +515,6 @@ class ProcPagePage:
         self.gridLayout_3.setObjectName(u"gridLayout_3")
         self.processInfoContainer = SurfacePanel(self.pageScrollBody, background_token="dialog.background", radius=10)
         self.processInfoContainer.setObjectName(u"processInfoContainer")
-        #: The typed name for the RIGHT column as ONE navigable region. It contains the picture bar (transport/zoom/
-        #: mode) and the time-code band; the page declares it as one row slot and walks its controls as a nested island,
-        #: so Right from the queue enters it and Left returns (see `nav_rows` / `preview_nav_rows`).
-        self.previewColumn = self.processInfoContainer
         sizePolicy3 = QSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Expanding)
         sizePolicy3.setHorizontalStretch(0)
         sizePolicy3.setVerticalStretch(0)
@@ -894,11 +948,6 @@ class ProcPagePage:
         # reachable rows without any re-registration and a hidden tab is never a Down target.
         self.procPage.nav_rows = self.nav_rows
         self.procPage.decorate_navigation = self.decorate_navigation
-        # The preview column states its OWN rows (the nested island's provider); its horizontal exits are declared on
-        # the two owners and read by `decorate_nested` at island creation.
-        self.previewColumn.nav_rows = self.preview_nav_rows
-        self.previewColumn.nav_exit_left = self._leave_preview_column
-        self.renderQueueTab_page.renderQueueListWidget.nav_exit_right = self._enter_preview_column
         return self.procPage
 
     # -- keyboard navigation: one section, rows from the strip down to the transport ----------------------------
@@ -915,120 +964,42 @@ class ProcPagePage:
         return builders[index] if 0 <= index < len(builders) else None
 
     def nav_rows(self):
-        """Strip, current tab's rows, transport, the preview column — re-read on every key press.
-
-        The STRIP is the bar itself, not the host: a host row's `_focusable()` would also collect the current tab's
-        controls (they are descendants), so Left/Right and Up would land inside the body instead of on a tab.
-
-        The PREVIEW COLUMN is ONE row slot (`previewColumn`, the right column) whose controls are walked as a nested
-        island: the picture's transport/zoom/mode bar, the pane's scrubber, then the time-code band. It used to be
-        declared as the picture plus the band, which made its controls reachable by Up/Down but left the column a
-        vertical island with no way in from the queue and no way out by Left (measured 2026-12-04). As one slot with its
-        own island, the queue's Right edge enters it and the column's Left edge returns (see `preview_nav_rows`).
-        """
+        """Strip, current tab's rows, transport — in visual order, re-read on every key press."""
         host = self.processSettingsContainer
         page = self._tab_page(host.currentIndex())
         body = [row for row in page.nav_rows() if row is not None] if page is not None else []
         transport = self.renderRowFooter if self.renderRowFooter.isVisible() else self.renderRow
-        return [host.tab_bar] + body + [transport, self.previewColumn]
-
-    def preview_nav_rows(self):
-        """The preview column's own rows, in reading order: bar → scrubber → time codes.
-
-        The BAR is the one navigable row the owner asked for: every transport/zoom/mode button of the pane's
-        `PreviewControls` (built by the process tab, so it is discovered here at key time, never enumerated at build).
-        The SCRUBBER is the pane's `PreviewTimeline`; Down from the bar lands on it and Up returns. The TIME-CODE band
-        is last: `DoubleSpinBox` is a typed field, so Up/Down stay navigation keys (the toolkit's value-edit contract,
-        NAVIGATION.md §1.1) and stepping is PageUp/PageDown.
-
-        Declared as an explicit band list instead of a geometry scan: the controls are an OVERLAY of the picture, and
-        a y-band of an unplaced overlay would merge the top and bottom bars into one row (measured 2026-12-04 in the
-        offscreen page: every bar button shared one y). Explicit rows also keep the bar in its own section.
-        """
-        from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
-
-        rows: list[list] = []
-        controls = None
-        try:
-            from src.ui.preview.controls import PreviewControls
-
-            controls = self.previewSubContainer.findChild(PreviewControls)
-        except Exception:  # a page built without the control module keeps the picture row
-            controls = None
-        if controls is not None:
-            bar = [button for button in controls.focus_chain() if accepts_keyboard_focus(button)]
-            # The pane itself is a Tab stop (its Space/seek chords are WidgetShortcuts on it), so it belongs to the
-            # bar row: otherwise arrows pressed on the picture would have no row and the column would have a second
-            # focus island. It goes LAST so entering the column still lands on the first bar button.
-            if accepts_keyboard_focus(self.previewLabel):
-                bar.append(self.previewLabel)
-            if bar:
-                rows.append(bar)
-            timeline = getattr(controls, "timeline", None)
-            if timeline is not None and accepts_keyboard_focus(timeline):
-                rows.append([timeline])
-        elif accepts_keyboard_focus(self.previewLabel):
-            rows.append([self.previewLabel])   # no glue: the pane itself is the column's one focus stop
-        times = [widget for widget in (self.startTimeSpinBox, self.endTimeSpinBox, self.renderPreviewBtn)
-                 if accepts_keyboard_focus(widget)]
-        if times:
-            rows.append(times)
-        return rows
+        # The STRIP is the bar itself, not the host: a host row's `_focusable()` would also collect the current tab's
+        # controls (they are descendants), so Left/Right and Up would land inside the body instead of on a tab.
+        # The PREVIEW COLUMN is a row set of its own: the picture, the time-code band and the preview transport were
+        # focusable and belonged to no row at all, so an arrow pressed on them did nothing (measured 2026-12-04: six of
+        # the eight remaining findings were exactly these). They come after the settings column, which is where they
+        # sit visually.
+        # Three rows: the picture, the time-code band and the preview transport. ONE row left the band's controls dead
+        # (arrows on them did nothing: they are an overlay of the picture and the picture's row did not claim them),
+        # while three rows make them reachable - what is left is the way BACK, which is recorded in the audit's
+        # KNOWN_TRAPS (measured 2026-12-04: 8 findings before the rows, 6 after).
+        # TWO rows: the picture and the band. The preview button is a CHILD of the band's container (`widget_14` lives
+        # inside `widget_30`), so listing it as a third row nested one row inside another and its way back resolved to
+        # the picture (measured 2026-12-04: four of the six findings were exactly that).
+        # TWO rows: the picture and the band container. Declaring the band's CONTROLS as separate rows made a field and
+        # its own step button two rows, and the way back from the step button landed on itself (measured 2026-12-04: five
+        # real `no_return` findings that the container form does not have). The map resolves a container to its nearest
+        # leaf instead; that leaves one documented mismatch (a horizontal move into a field's own step button).
+        preview = [self.previewSubContainer, self.widget_30]
+        return [host.tab_bar] + body + [transport] + [row for row in preview if row is not None]
 
     def nav_nested(self):
-        """The current tab's nested islands (General's deck, the Render Queue table) and the preview column."""
+        """The current tab's nested islands (General's deck, the Render Queue table)."""
         page = self._tab_page(self.processSettingsContainer.currentIndex())
         getter = getattr(page, "nav_nested", None)
-        tab_islands = tuple(getter() if callable(getter) else ())
-        return tab_islands + ((self.previewColumn, self.previewColumn),)
-
-    def _island_for(self, owner):
-        """The nested section currently walking *owner*, or None when it is not in the present tab."""
-        section = getattr(self, "_nav_section", None)
-        if section is None:
-            return None
-        try:
-            walk = section._walk()
-        except Exception:
-            return None
-        for _row, sub in walk:
-            if sub is not None and getattr(sub, "_owner", None) is owner:
-                return sub
-        return None
-
-    def _enter_preview_column(self) -> bool:
-        """Right at the queue's right edge: enter the preview column's first row (the bar)."""
-        from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
-
-        preview = self._island_for(self.previewColumn)
-        return bool(preview is not None and preview.focus_first(reason=focus_reason()))
-
-    def _leave_preview_column(self) -> bool:
-        """Left at the preview column's left edge: return to the queue's last row, or DECLINE.
-
-        The column's Right neighbour is the queue's row model (`renderQueueListWidget.nav_exit_right`), so Left must land
-        on that same partner. An EMPTY queue has no row to land on: the queue's list is hidden then, and the previous
-        fallback (the row above = the transport) left focus on `killRenderButton`, whose Right is not wired back - the
-        one `no_return` finding the keyboard audit reported. Declining keeps focus in a visible row and leaves the pair
-        symmetric; the page's own rows are still reachable from the column's Down.
-        """
-        from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
-
-        queue = self._island_for(self.renderQueueTab_page.renderQueueListWidget)
-        return bool(queue is not None and queue.focus_last(reason=focus_reason()))
+        return getter() if callable(getter) else ()
 
     def decorate_navigation(self, section) -> None:
-        """Shell seam: keep deck/queue islands bound to their rows as tabs and stages change.
+        """Shell seam: keep deck/queue sub-sections bound to their rows as tabs and stages change."""
+        from src.core.page_navigation import decorate_nested
 
-        The preview column is the page's one SIDE-BY-SIDE region: its island declares horizontal exits (entered from
-        the queue by Right, left back to it by Left), and the page scroller hands its arrows to the rows instead of
-        scrolling itself into a dead end.
-        """
-        from src.core.page_navigation import claim_page_scroll_keys, decorate_nested
-
-        self._nav_section = section
         decorate_nested(section, self.nav_nested, tag="process")
-        claim_page_scroll_keys(section, self.procPage, self.pageScroll, tag="process")
 
     # -- the layout policy: cascade, then stack ---------------------------------------------------------------
 

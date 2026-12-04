@@ -74,6 +74,46 @@ NAMED = (
     "settings_tab_rest",
 )
 
+#: The two tab strips, one case per STATE per strip (owner, 2026-12-04: the Settings strip painted its four chips with
+#: no label in the light theme while the inference strip in the same window painted normally). The strips are the same
+#: factory, the same `TabStyle` and the same host (`src/ui/widgets/tab_strip.py`, `TabStripHost`), so the two cases
+#: sets must agree; what a single-widget crop cannot see is a word painted in the colour of the chip under it, and
+#: that is exactly what `ink == plate` reports.
+STRIPS = ("proc", "settings")
+STRIP_STATES = ("selected", "rest", "hover")
+STRIP_NAMES: tuple[str, ...] = tuple(
+    f"strip_{page}_{state}" for page in STRIPS for state in STRIP_STATES
+) + tuple(f"strip_{page}_edge" for page in STRIPS)
+
+#: The five pipeline stages, in render order - the ribbon's cells. These are the CATALOGUE keys the page paints the
+#: stage names from (`INFO_STAGE_ORDER` in the General page, `PipelineStage.key`), not the deck's lowercase tile ids:
+#: `infoStages` is keyed by them, so a lowercase name here reads as "no ribbon at all".
+RIBBON_STAGES = ("Interpolate", "Decompress", "Denoise", "Deblur", "Upscale")
+
+#: The shell's four navigation-rail buttons: icons, not words, so the bar is the non-text one and the sample is the
+#: whole plate minus its edge (the glyph is left-aligned, and a centre band missed it entirely - measured 2026-12-04:
+#: every rail button answered `has_ink False` while its glyph was painted).
+RAIL_BUTTONS = ("homeBtn", "processBtn", "settingsBtn", "downloadBtn")
+
+#: Each rail button's glyph FILE. The app's icons live in the compiled qrc; a clone cell has no compiled resources, so
+#: the audit feeds the same SVG through the app's own `_themed_icon` (a vector engine that tints with `dialog.text`) -
+#: without it every rail button paints an empty plate here and the audit would report "no ink" as if the glyph were
+#: missing from the app (the same substitution `_build_preview` makes, and for the same reason).
+RAIL_GLYPHS = {"homeBtn": "home.svg", "processBtn": "cpu.svg",
+               "settingsBtn": "settings.svg", "downloadBtn": "download.svg"}
+
+#: The queue's caption band (Exports / Properties / Status), by the catalogue key it is painted from.
+QUEUE_CAPTIONS = ("Exports", "Properties", "Status")
+
+#: Everything the shell adds that no page builder shows at rest. `chrome_cases()` returns these plus the ribbons.
+CHROME_NAMES: tuple[str, ...] = (
+    tuple(f"rail_{name[:-3].lower()}" for name in RAIL_BUTTONS)
+    + ("proc_phase_word",)
+    + tuple(f"queue_caption_{key.lower()}" for key in QUEUE_CAPTIONS)
+    + tuple(f"ribbon_{stage.lower()}" for stage in RIBBON_STAGES)
+    + tuple(f"ribbon_{stage.lower()}_hover" for stage in RIBBON_STAGES)
+)
+
 #: The app's SVG set as files. The qrc compiles `icons/` under the `:/icons/icons/` prefix, so the pixels are the same;
 #: a clone cell has no compiled `resources_rc`. Used to give the preview bar's buttons their real glyphs here.
 GLYPH_FILES = {
@@ -571,6 +611,277 @@ def _walk_pages(app, pages, add_ink, add_edge, named_only: bool):
         _settle(app)
 
 
+def _recorder(theme: str, theme_dir: Path):
+    """The three things every walk needs: a case list, an ink recorder, an edge recorder.
+
+    One implementation for the page walk and the shell walk, so a control measured twice cannot be measured two ways.
+    """
+    from PySide6.QtCore import QRect
+
+    cases: list[Case] = []
+
+    def save(widget, slug: str, rect):
+        image = widget.window().grab().toImage()
+        x, y, w, h = rect
+        image.copy(QRect(x + 1, y + 1, max(1, w - 2), max(1, h - 2))).save(str(theme_dir / f"{slug}.png"))
+
+    def record(name, kind, bar, measured, detail, enforced=True):
+        if measured is None:
+            return
+        cases.append(Case(theme=theme, name=name, kind=kind, plate=_hex(measured["plate"]),
+                          ink=_hex(measured["ink"]), ratio=measured["ratio"], bar=bar,
+                          passed=measured["ratio"] >= bar, detail=detail, enforced=enforced))
+
+    def add_ink(widget, name, kind, *, always: bool = False, region: str = "inner",
+                inset_override: int | None = None, enforced: bool = True):
+        image = _to_pil(widget.window().grab().toImage())
+        measured = _measure_ink(image, widget, kind, region, inset_override)
+        if measured is None or (not measured["has_ink"] and not always):
+            return None
+        save(widget, name.replace(":", "_"), measured["rect"])
+        record(name, kind, BARS[kind], measured, _label(widget), enforced)
+        return measured
+
+    def add_edge(widget, name, reference=None):
+        image = _to_pil(widget.window().grab().toImage())
+        reference_plate = None
+        if reference is not None:
+            parent_rect = _crop(image, reference)
+            if parent_rect is not None:
+                inner = _inner_pixels(image, parent_rect, INK_INSET)
+                if inner:
+                    reference_plate = _plate(inner)
+        if reference_plate is None:
+            from sli_ui_toolkit.theme import ThemeManager
+
+            colour = ThemeManager.get_instance().get_color("surface.page")
+            reference_plate = (colour.red(), colour.green(), colour.blue())
+        measured = _measure_edge(image, widget, reference_plate)
+        if measured is None:
+            return None
+        save(widget, name.replace(":", "_"), measured["rect"])
+        record(name, "edge", BARS["edge"], measured, _label(widget))
+        return measured
+
+    return cases, add_ink, add_edge
+
+
+def _enter(widget) -> None:
+    """Put `widget` under the pointer through the event Qt sends - the toolkit's own hover path, no fake state."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QEnterEvent
+    from PySide6.QtWidgets import QApplication
+
+    pos = QPointF(widget.width() / 2, widget.height() / 2)
+    QApplication.sendEvent(widget, QEnterEvent(pos, pos, widget.mapToGlobal(widget.rect().topLeft()).toPointF()))
+    widget.update()
+
+
+def _leave(widget) -> None:
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.sendEvent(widget, QEvent(QEvent.Type.Leave))
+    widget.update()
+
+
+def _build_shell(app):
+    """The REAL window shell: pages, the nav rail, the strips inside their page and the run card.
+
+    The page walk builds each page on its own, which is right for a control a page owns - but the two strips and the
+    rail are placed by the SHELL (`src/ui/shell/window.py`), and a strip measured outside its page is not the strip the
+    user sees (the Settings strip sits inside a scroll area, the inference strip inside the process column). Building
+    the shell is what puts both in the tree the owner's screenshot shows.
+    """
+    from PySide6.QtWidgets import QMainWindow
+
+    from src.ui.shell.window import MainWindowShell
+
+    window = QMainWindow()
+    shell = MainWindowShell()
+    shell.build(window)
+    window.resize(1163, 700)
+    window.show()
+    _settle(app, 14)
+    return window, shell
+
+
+def _strip_buttons(host):
+    """The tab buttons a strip built, in tab order (`TopTabBar` exposes no per-tab widget)."""
+    from PySide6.QtWidgets import QWidget
+
+    bar = getattr(host, "tab_bar", None)
+    if bar is None:
+        return None, []
+    return bar, [w for w in bar.findChildren(QWidget) if type(w).__name__ == "Button"]
+
+
+def _measure_strips(app, shell, add_ink, add_edge) -> None:
+    """The two strips: selected / resting / hovered chip, and the selected chip's own plate edge."""
+    for page_name in STRIPS:
+        shell.page_handles.menu.pages.show(page_name)
+        _settle(app, 12)
+        page = shell.settingsPage_page if page_name == "settings" else shell.procPage_page
+        host = getattr(page, "tabWidget", None) if page_name == "settings" else page.processSettingsContainer
+        bar, buttons = _strip_buttons(host)
+        if bar is None or not buttons:
+            print(f"theme_contrast_audit: the {page_name} strip did not build", file=sys.stderr)
+            continue
+        current = bar.currentIndex()
+        # The chips are identified by the STATE they paint, not by their position in a children list: the selected chip
+        # is the CHECKED one (the bar checks it and the host paints the plate on it), which is what a screenshot shows.
+        selected = next((b for b in buttons if b.isChecked()), None)
+        if selected is None:
+            selected = buttons[current] if 0 <= current < len(buttons) else buttons[0]
+        resting = next((b for b in buttons if b is not selected and not b.isChecked() and b.isVisible()), None)
+        # A tab paints its WORD from a token: `dialog.text` at rest, `accent` when selected (the toolkit's
+        # `_sync_tab_chrome`). Measuring the word against the chip it sits on is the only way to see "the label is
+        # painted in the colour of the plate", which is what the owner's screenshot shows.
+        add_ink(selected, f"strip_{page_name}_selected", "text", always=True)
+        if resting is not None:
+            add_ink(resting, f"strip_{page_name}_rest", "text", always=True)
+            _enter(resting)
+            _settle(app, 6)
+            add_ink(resting, f"strip_{page_name}_hover", "text", always=True)
+            _leave(resting)
+            _settle(app, 4)
+        add_edge(selected, f"strip_{page_name}_edge", reference=bar)
+
+
+def _measure_rail(app, shell, add_ink) -> None:
+    """The shell's four navigation-rail buttons: icon plates, measured on the glyph the app paints."""
+    from src.ui.shell.window import _themed_icon
+
+    shell.page_handles.menu.pages.show("proc")
+    _settle(app, 10)
+    for name in RAIL_BUTTONS:
+        button = getattr(shell, name, None)
+        if button is None or not button.isVisible():
+            continue
+        source = _ROOT / "icons" / RAIL_GLYPHS.get(name, "")
+        if source.exists():
+            # The compiled qrc is absent in a cell; the file is what it compiles. Painted through the app's own engine,
+            # so the ink is the theme's text colour and the size is the rail's (the shell already stated `NAV_ICON_PX`).
+            button.setIcon(_themed_icon(str(source)))
+            button.update()
+            _settle(app, 4)
+        # `inner`, not `centre`: the glyph is left-aligned in a 55 px rail, so a centre band samples the empty plate.
+        add_ink(button, f"rail_{name[:-3].lower()}", "glyph", always=True, region="inner")
+
+
+def _measure_chrome(app, add_ink) -> None:
+    """The transport's phase word, the queue's caption band and the ribbon's five cells, on the page that owns them.
+
+    These are a PAGE's controls (the run card, the queue's table, the ribbon's grid), so the page is built the way every
+    other page in this audit is - the shell walk above is for what the shell PLACES (the strips and the rail). Two
+    states are stated rather than assumed: the ribbon is shown with a plan (it is hidden with none - an empty card is
+    not a control) and the queue's caption band with its captions on (it is hidden while the queue is empty).
+    """
+    from src.ui.pages.general_settings import PipelineFacts, PipelineStage
+    from src.ui.pages.proc_page import ProcPagePage
+
+    page = ProcPagePage()
+    root = page.build()
+    # Tall enough that the ribbon's row is INSIDE the grabbed frame: the cells sit under the video-info block, and a
+    # crop that lands outside the window is not a measurement (`_crop` refuses it) - which read as "no ribbon" until
+    # the page was grown.
+    root.resize(1000, 1700)
+    root.show()
+    _settle(app, 12)
+    try:
+        general = page.generalSettings_page
+        # -- the transport's phase word: the run card's own sentence, from `label.text.muted` -----------------
+        phase = getattr(general, "infoStatus", None)
+        if phase is not None and phase.isVisible():
+            # A `Text` on a PAGE is normally advisory (its colour is the page's rich text). This one is NOT page-authored:
+            # its colour token is the theme's, so it is gated like any other themed control.
+            add_ink(phase, "proc_phase_word", "text", always=True, enforced=True)
+
+        # -- the queue's caption band (Exports / Properties / Status) ----------------------------------------
+        queue_page = page.renderQueueTab_page
+        table = getattr(queue_page, "renderQueueListWidget", None)
+        strip = table.header() if table is not None and hasattr(table, "header") else None
+        host = page.processSettingsContainer
+        if strip is not None:
+            host.setCurrentIndex(host.indexOf(page.renderQueueTab))
+            _settle(app, 10)
+            strip.setVisible(True)
+            strip.set_captions_visible(True)
+            _settle(app, 8)
+            for key in QUEUE_CAPTIONS:
+                label = strip.caption_labels().get(key)
+                if label is not None and label.isVisible():
+                    add_ink(label, f"queue_caption_{key.lower()}", "text", always=True, enforced=True)
+            host.setCurrentIndex(0)
+            _settle(app, 10)
+
+        # -- the pipeline ribbon's five cells -----------------------------------------------------------------
+        facts = PipelineFacts(
+            stages=tuple(
+                PipelineStage(key=stage, enabled=stage != "Denoise",
+                              model="4x-UltraSharp" if stage == "Upscale" else "",
+                              factor=2 if stage in ("Interpolate", "Upscale") else None)
+                for stage in RIBBON_STAGES
+            ),
+            backend="PyTorch",
+            preset="Fast",
+        )
+        general.set_pipeline(facts)
+        _settle(app, 10)
+        for stage in RIBBON_STAGES:
+            cell = general.infoStages.get(stage, {}).get("button")
+            if cell is None or not cell.isVisible():
+                continue
+            add_ink(cell, f"ribbon_{stage.lower()}", "text", always=True)
+            _enter(cell)
+            _settle(app, 6)
+            add_ink(cell, f"ribbon_{stage.lower()}_hover", "text", always=True)
+            _leave(cell)
+            _settle(app, 4)
+    finally:
+        root.close()
+        _settle(app, 4)
+
+
+def shell_cases(theme: str = "light", *, artifacts: Path | None = None, prepare=None) -> list[Case]:
+    """Every case that needs the REAL shell: both strips, the rail, the phase word, the queue strip, the ribbon.
+
+    ``prepare`` runs after the shell is built and before the walk: a test's way to state the state it wants measured
+    (the collision pin gives a chip the colour of its own plate). It returns nothing the audit reads.
+    """
+    _require_qt()
+    out = Path(artifacts) if artifacts is not None else DEFAULT_ARTIFACTS
+    app = _app()
+    _install_theme(app, theme)
+    theme_dir = out / theme
+    theme_dir.mkdir(parents=True, exist_ok=True)
+    cases, add_ink, add_edge = _recorder(theme, theme_dir)
+    window, shell = _build_shell(app)
+    try:
+        if prepare is not None:
+            prepare(shell)
+            _settle(app, 8)
+        _measure_strips(app, shell, add_ink, add_edge)
+        _measure_rail(app, shell, add_ink)
+        _measure_chrome(app, add_ink)
+    finally:
+        window.close()
+        _settle(app, 4)
+    return cases
+
+
+def strip_cases(theme: str = "light", *, artifacts: Path | None = None, prepare=None) -> list[Case]:
+    """Just the two strips (the owner's named defect) - the fast path the regression test drives."""
+    wanted = set(STRIP_NAMES)
+    return [case for case in shell_cases(theme, artifacts=artifacts, prepare=prepare) if case.name in wanted]
+
+
+def chrome_cases(theme: str = "light", *, artifacts: Path | None = None) -> list[Case]:
+    """Everything else the shell owns: the rail, the phase word, the queue's captions, the ribbon's cells."""
+    wanted = set(CHROME_NAMES)
+    return [case for case in shell_cases(theme, artifacts=artifacts) if case.name in wanted]
+
+
 def _run_theme(app, theme: str, out_dir: Path, *, named_only: bool = False) -> list[Case]:
     from PySide6.QtCore import QRect
 
@@ -667,6 +978,12 @@ def _run_theme(app, theme: str, out_dir: Path, *, named_only: bool = False) -> l
     host.close()
     pane.close()
     _settle(app)
+
+    # --- the shell: the two strips, the rail, the phase word, the queue band, the ribbon --------------------------
+    # The page walk above builds each page on its own; the strip and the rail are placed by the SHELL, and the strip
+    # the user reported lives inside the settings page's scroll area - so the shell is what this wave measures.
+    if not named_only:
+        cases.extend(shell_cases(theme, artifacts=out_dir))
 
     # --- the owner's named tab chip, on the settings strip ------------------------------------------------------
     page_object, root = _build_settings_only(app)
