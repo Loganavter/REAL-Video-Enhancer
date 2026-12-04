@@ -2258,7 +2258,15 @@ class ProcessTab:
         from PySide6.QtWidgets import QSplitter
         from sli_ui_toolkit.widgets import ContextMenu
 
-        widget = self.page_handles.queue.renderQueueListWidget
+        tab_table = self.page_handles.queue.renderQueueListWidget
+        # The pane's COMPACT card is the same table class and the same rows. It used to be wired only for the painter,
+        # the tooltip and the thumbnail, so its "..." and its right-click emitted into nothing - the one FUNCTIONAL
+        # difference the compact card had from the tab (owner, 2026-12-04: "the mini version differs, you cannot even
+        # click it"). One menu implementation, two hosts.
+        sources = [tab_table]
+        page = self._general_settings_page()
+        if page is not None and getattr(page, "infoQueueList", None) is not None:
+            sources.append(page.infoQueueList)
 
         def on_action(action_id: str, _data=None) -> None:
             queue = self.parent.renderQueue
@@ -2294,7 +2302,7 @@ class ProcessTab:
             # the GUI-thread point where the pane's compact card catches up at once instead of on the next tick.
             self.refreshQueueRows()
 
-        def on_context_menu(point) -> None:
+        def show_menu(widget, point) -> None:
             # A SECOND PRESS ON THE SAME ROW'S "..." CLOSES THE MENU IT OPENED (owner, 2026-12-04). The menu is an
             # in-window surface (`popup_at`, not `exec`), so a press on the button reaches the button while the menu
             # is up: without this, every press opened a fresh menu and the button could never dismiss its own.
@@ -2352,7 +2360,8 @@ class ProcessTab:
             menu.setObjectName("queueMenu")
             menu.popup_at(widget.mapToGlobal(point))
 
-        widget.customContextMenuRequested.connect(on_context_menu)
+        for source in sources:
+            source.customContextMenuRequested.connect(lambda point, w=source: show_menu(w, point))
 
     def openQueueProperties(self) -> None:
         """Open the Properties window for the queue's first selected row (nothing selected -> nothing to show).

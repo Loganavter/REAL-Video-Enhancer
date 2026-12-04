@@ -339,3 +339,31 @@ def test_a_second_press_on_the_same_rows_menu_closes_it(qapp):
     _settle(qapp)
     reopened = getattr(tab, "_queue_menu", None)
     assert reopened is not None and reopened.isVisible(), "another row's press must still open its own menu"
+
+
+def test_the_compact_card_opens_the_same_queue_menu(qapp):
+    """Owner, 2026-12-04: the mini queue card "cannot even be clicked" - its "..." and right-click emitted into
+    nothing because only the tab's table was connected. One handler, both hosts."""
+    from PySide6.QtCore import QPoint
+
+    tab_list = RenderQueueTable(metrics=QueueRowMetrics.resolve(), selection_mode="extended")
+    card = RenderQueueTable(metrics=QueueRowMetrics.resolve(), visible_rows=4)
+    tab_list.resize(420, 240)
+    tab_list.show()
+    card.show()
+    _settle(qapp)
+    job = SimpleNamespace(inputFile="/videos/card-menu.mkv", videoFrameCount=120, videoFps=24,
+                          videoWidth=1920, videoHeight=1080)
+    tab, _queue = _fake_tab(qapp, tab_list, card, [job])
+    ProcessTab = _process_tab()
+    ProcessTab.installQueueMenu(tab)
+
+    card._last_queue_menu_row = 0
+    card.customContextMenuRequested.emit(QPoint(4, 4))
+    _settle(qapp)
+    opened = getattr(tab, "_queue_menu", None)
+    assert opened is not None and opened.isVisible(), "the compact card's '...' must open the queue menu"
+
+    card.customContextMenuRequested.emit(QPoint(4, 4))
+    _settle(qapp)
+    assert not opened.isVisible(), "and a second press on the same row closes it, exactly like the tab's"
