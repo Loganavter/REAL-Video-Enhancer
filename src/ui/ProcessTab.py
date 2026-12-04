@@ -1,6 +1,7 @@
 import subprocess
 import os
 import time
+import weakref
 from types import SimpleNamespace
 from threading import Thread
 import re
@@ -9,7 +10,19 @@ from multiprocessing import shared_memory
 
 from PySide6 import QtGui
 from PySide6.QtGui import QImage, QPixmap, QPainter, QPainterPath, QColor
-from PySide6.QtCore import QObject, QPoint, QSize, Qt, QThread, QUrl, Slot
+from PySide6.QtCore import (
+    QEvent,
+    QObject,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QThread,
+    QUrl,
+    Slot,
+)
 
 from .RenderQueue import RenderQueue
 from ..render_jobs import short_duration
@@ -840,6 +853,136 @@ def _note_stream_refusal(page, bridge) -> None:
     ticket.note_stream(seq=named[1] if named else None,
                        media_time=bridge.shown_time(),
                        landed_gen=bridge.picture_seek_answer())
+
+
+def queue_menu_row_widget(widget, row):
+    """The row widget at `row` for a `RenderQueueTable` (the tab's or the card's), or None."""
+    for name in ("row_at", "row_widget"):
+        resolver = getattr(widget, name, None)
+        if not callable(resolver) or row is None:
+            continue
+        try:
+            found = resolver(int(row))
+        except Exception:
+            found = None
+        if found is not None:
+            return found
+    return None
+
+
+def arm_queue_menu_press_guard(tab) -> None:
+    """Install (or re-install) the press guard as the application's newest event filter, once per menu."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        return
+    previous = getattr(tab, "_queue_menu_press_guard", None)
+    if previous is not None:
+        try:
+            app.removeEventFilter(previous)
+        except Exception:
+            pass
+    guard = _QueueMenuPressGuard(tab)
+    app.installEventFilter(guard)
+    tab._queue_menu_press_guard = guard
+
+
+def queue_menu_owns_press(tab, global_pos) -> bool:
+    """Whether this press landed on the "..." of the row whose menu is open right now.
+
+    The menu is up (the guard is only consulted while it is), so the only press that may CLOSE it is the one on
+    its own opener. A press on the row's title, another row, or the pane is an ordinary outside press and keeps
+    the toolkit's dismissal, which is already the correct behaviour.
+    """
+    opened = getattr(tab, "_queue_menu", None)
+    try:
+        if opened is None or not opened.isVisible():
+            return False
+    except RuntimeError:              # the surface was destroyed with its hide
+        return False
+    row = getattr(tab, "_queue_menu_row_widget", None)
+    if row is None:
+        return False
+    try:
+        from .queue_rows import QUEUE_REGION_MENU
+    except Exception:                 # pragma: no cover - a tree without the row module
+        return False
+    try:
+        rect = QRectF(row.region_rect(QUEUE_REGION_MENU))
+        local = row.mapFromGlobal(QPoint(int(global_pos.x()), int(global_pos.y())))
+        return rect.contains(QPointF(float(local.x()), float(local.y())))
+    except Exception:
+        # A row double without the region map: its whole rect is the opener. A press on the title then closes the
+        # menu and arms the marker - and the release there produces no menu request, so the marker is cleared by
+        # the next press instead of swallowing a later open.
+        try:
+            return QRect(row.mapToGlobal(QPoint(0, 0)), row.size()).contains(global_pos)
+        except Exception:
+            return False
+
+def queue_menu_press_event(tab, event) -> bool:
+    """One application event, filtered for the queue menu's own opener (see `_QueueMenuPressGuard`).
+
+    Never consumes the event: the press must still reach the row (selection, ripple) and the toolkit's flyout
+    manager. It only states that this gesture's menu request must not open a second menu.
+    """
+    if event.type() != QEvent.Type.MouseButtonPress:
+        return False
+    # A NEW GESTURE: whatever a previous press left behind cannot answer for this one.
+    tab._queue_menu_toggle_press = False
+    try:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return False
+        point = event.globalPosition().toPoint()
+    except Exception:                 # pragma: no cover - a non-mouse event with a press type
+        return False
+    if not queue_menu_owns_press(tab, point):
+        return False
+    tab._queue_menu_toggle_press = True
+    opened = getattr(tab, "_queue_menu", None)
+    if opened is not None:
+        try:
+            opened.close()
+        except RuntimeError:          # pragma: no cover - already gone
+            pass
+    return False
+
+
+class _QueueMenuPressGuard(QObject):
+    """The press that dismisses the queue menu never re-opens it (owner, 2026-12-04).
+
+    The queue menu is an in-window surface, so a press on the row's "..." reaches the button while the menu is up -
+    and the toolkit closes the menu on that press (an outside press dismisses a flyout) BEFORE the row's release
+    handler runs. The handler then found "no menu open" and built a fresh one, which is the owner's "the kebab cannot
+    close its own menu, it spawns a new one".
+
+    The decision cannot wait for the release: by then the toolkit has already hidden the menu and `isVisible()` can no
+    longer tell "this menu's own opener" from "any press". So the press is read first - this filter is re-installed on
+    every open, which makes it the most recently installed application filter and therefore the first one Qt calls -
+    and it records ONE fact on the tab (`_queue_menu_toggle_press`): the press landed on the open menu's own opener.
+    The tab closes the menu itself (idempotent with the toolkit's dismiss) and the release's `show_menu` request is
+    consumed instead of building a second menu.
+
+    A new press clears the marker first, so a gesture that ends away from the kebab cannot swallow a later open: the
+    marker is only ever read by the request that this very press produces.
+    """
+
+    def __init__(self, tab) -> None:
+        super().__init__(None)
+        try:
+            self._tab = weakref.ref(tab)
+        except TypeError:              # pragma: no cover - a double that cannot be weakly referenced
+            self._tab = lambda: tab
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
+        tab = self._tab()
+        if tab is None:
+            return False
+        try:
+            return bool(queue_menu_press_event(tab, event))
+        except Exception:              # the tab went away mid-gesture: nothing to guard any more
+            return False
 
 
 class ProcessTab:
@@ -2308,6 +2451,22 @@ class ProcessTab:
             # is up: without this, every press opened a fresh menu and the button could never dismiss its own.
             opened = getattr(self, "_queue_menu", None)
             requested_row = getattr(widget, "_last_queue_menu_row", None)
+            # THE PRESS THAT DISMISSED IT IS THE SAME GESTURE (see `_QueueMenuPressGuard`). The toolkit hides the
+            # menu on the PRESS, so by this release-time handler `isVisible()` is already False; the guard saw that
+            # press on the opener's "..." and this request is its click. Close it (already closed) and build nothing.
+            if (getattr(self, "_queue_menu_toggle_press", False)
+                    and requested_row is not None
+                    and requested_row == getattr(self, "_queue_menu_row", None)):
+                self._queue_menu_toggle_press = False
+                try:
+                    if opened is not None:
+                        opened.close()
+                except RuntimeError:      # pragma: no cover - already gone
+                    pass
+                return
+            # Any other request is a fresh open: a marker left by a gesture that ended away from the kebab cannot
+            # survive into it (see the guard's docstring).
+            self._queue_menu_toggle_press = False
             try:
                 still_open = opened is not None and opened.isVisible()
             except RuntimeError:          # the popup surface was destroyed with its hide
@@ -2354,11 +2513,17 @@ class ProcessTab:
             # not assigned afterwards - an attribute set after construction would never fire.
             self._queue_menu = menu
             self._queue_menu_row = requested_row
+            # WHICH WIDGET OPENED IT: the press guard has to tell "this menu's own \"...\"" from a press anywhere
+            # else, and the region rect lives on the ROW (the card and the tab hand the same row class to the menu).
+            self._queue_menu_row_widget = queue_menu_row_widget(widget, requested_row)
             # A NAME for the probe: the menu sets WA_TransparentForMouseEvents on its surface (its rows take the
             # clicks), so `probe_at` cannot see it and every live check of its geometry would be a guess from a
             # screenshot. `state:queueMenu` answers its class, size and parent live instead.
             menu.setObjectName("queueMenu")
             menu.popup_at(widget.mapToGlobal(point))
+            # AFTER the popup: a re-install makes this the newest application filter, and Qt calls the newest first -
+            # so the guard reads the press BEFORE the toolkit's flyout manager dismisses the menu (see its docstring).
+            arm_queue_menu_press_guard(self)
 
         for source in sources:
             source.customContextMenuRequested.connect(lambda point, w=source: show_menu(w, point))
