@@ -25,6 +25,13 @@ keeps Down/Up meaningful, and a horizontal key that changes rows makes the verti
     python3 harness/scripts/nav_audit.py --all            # every page and inner tab of the process/settings hosts
 
 Exit code: 0 when no violation, 1 when there is one (so a test can call it and a CI job can gate on it).
+
+NOT THE ACCEPTANCE GATE (review of `inv-navmap-crossing-review-2026-12-04`, 2026-12-04). This module's per-control
+matrix focuses each source with `setFocus` before pressing, so it measures the section's row model and cannot prove that
+a key sequence reaches a control; its reachability seed is the surface's first focusable, which may itself be off-screen
+or inside an island. The gate is `nav_scenarios.py` (`nav_probe.NavProbe.walk`: a real traversal from the visible entry,
+judged after quiescence). This file stays as a diagnostic (`--compare` against the dump's map, stage rules), and its
+"0 findings" line is not evidence of correctness.
 """
 
 from __future__ import annotations
