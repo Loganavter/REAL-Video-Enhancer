@@ -9,8 +9,9 @@ counts that gate records.
 
 from __future__ import annotations
 
-from PySide6.QtCore import (QCoreApplication, QSize, Qt)
-from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout,
+from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QSize, Qt)
+from PySide6.QtGui import QResizeEvent
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout,
     QWidget)
 import resources_rc
 import resources_rc
@@ -22,6 +23,7 @@ from src.ui.pages.proc_page import TabButtonFactory, TabStripHost, overflow_styl
 from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_style
 from src.ui.pages.handles import SettingsPageHandles
 from src.ui import i18n
+from src.ui.pages.advanced_settings import AdvancedSettingsPage
 from src.ui.pages.tab_2 import Tab2Page
 from src.ui.pages.tab_3 import Tab3Page
 from src.ui.pages.tab_4 import Tab4Page
@@ -29,6 +31,50 @@ from src.ui.pages.tab_4 import Tab4Page
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this, not
 #: the toolkit's default 10: measured on the settings rows, the 2 px difference narrowed every row.
 STOCK_SCROLLBAR_WIDTH = 8
+
+
+class _HiddenTabResizeSettle(QObject):
+    """Re-deliver a hidden tab page's scroll-area resize after the tab host resized the page.
+
+    `TopTabHost._fit_pages` resizes EVERY page (shown or hidden) so a later switch cannot paint at a stale size,
+    but the page's scroll area only re-lays its viewport when it receives its own Resize event. For a hidden page
+    that event is delivered a turn later, which is one frame of the viewport at Qt's 90x20 placeholder when the
+    page is first shown (measured on this page's strip: `test_page_fit_box` caught the viewport moving from
+    90x20 to 979x697 one turn after the switch). Sending the resize synchronously keeps the move out of the frame.
+    """
+
+    def __init__(self, host, page) -> None:
+        super().__init__(host)
+        self._host = host
+        self._page = page
+
+    def eventFilter(self, watched, event):  # noqa: N802 - Qt API
+        if (watched is self._host.pages_stack or watched is self._page) and event.type() in (
+                QEvent.Type.Resize, QEvent.Type.Show):
+            # Run the host's own fit FIRST: it is the pass that gives every page the stack's new size. Then
+            # re-deliver each page's scroll-area resize against the size that pass just applied (the host's
+            # settle idiom reads `page.scroll_area`, which the alias in `build()` supplies).
+            fit = getattr(self._host, "_fit_pages", None)
+            if callable(fit):
+                fit()
+            from sli_ui_toolkit.ui.layout_settle import settle_layout
+            for index in range(self._host.count()):
+                page = self._host.widget(index)
+                if page is None:
+                    continue
+                # A hidden page's layout is not activated by the host's settle pass, so its scroll area can still be
+                # the placeholder size here. Settle the page deeply, then re-deliver the scroll area's own resize -
+                # that is the event QAbstractScrollArea uses to lay out its viewport, and for a hidden page Qt has not
+                # delivered it yet. The overlay bars ride the same event; positioning them here keeps their first
+                # frame out of the stale-width geometry too.
+                area = getattr(page, "scroll_area", None)
+                settle_layout(page, area, deep=True)
+                if area is not None and area.size().isValid() and not area.size().isEmpty():
+                    QApplication.sendEvent(area, QResizeEvent(area.size(), area.size()))
+                    position = getattr(area, "_position_scrollbars", None)
+                    if callable(position):
+                        position()
+        return False
 
 
 class SettingsPagePage:
@@ -75,15 +121,39 @@ class SettingsPagePage:
                                    pane_inset=(10, 5, 10, 5), chrome_inset=0, tab_radius=8,
                                    pane_fill_token=None, tab_factory=strip_buttons, tab_style=strip_style)
         self.tabWidget.setObjectName(u"tabWidget")
+        # Strip order (owner, 2026-12-04): RVE Settings, Output Settings, Render Settings, Advanced. The Advanced page
+        # moved here from the process page's strip; it keeps its builder, widget and object names, so every control and
+        # the window's `advanced` handles keep resolving by name.
+        #
+        # The pages are still CONSTRUCTED in the old order (Output, Render, RVE, Advanced), then RVE is inserted at the
+        # front: the first page added is the one the host lays out while the settings page itself is still hidden, and
+        # building a different page first left the old first tab (and its overlay scrollbars) at Qt's placeholder
+        # geometry until the first show (measured: `test_page_fit_box`). Order on screen comes from `insertTab`, not
+        # from construction.
         self.tab_2_page = Tab2Page()
         self.tab_2 = self.tab_2_page.build()
+        # `TopTabHost._fit_pages` settles each page with `page.scroll_area`; these Designer-named pages carry
+        # `scrollArea_3`/`scrollArea_5`, so a HIDDEN tab's viewport stayed at Qt's 90x20 placeholder until the next
+        # event-loop turn (measured on this page's switch: `test_page_fit_box`). The alias is the name the host's
+        # settle idiom reads, so every tab lands on its final geometry in the same turn, shown or hidden.
+        self.tab_2.scroll_area = self.tab_2_page.scrollArea_3
         self.tabWidget.addTab(self.tab_2, "")
         self.tab_3_page = Tab3Page()
         self.tab_3 = self.tab_3_page.build()
         self.tabWidget.addTab(self.tab_3, "")
         self.tab_4_page = Tab4Page()
         self.tab_4 = self.tab_4_page.build()
-        self.tabWidget.addTab(self.tab_4, "")
+        self.advancedSettings_page = AdvancedSettingsPage()
+        self.advancedSettings = self.advancedSettings_page.build()
+        self.advancedSettings.scroll_area = self.advancedSettings_page.scrollArea_5
+        self.tabWidget.addTab(self.advancedSettings, "")
+        # RVE Settings is the FIRST tab. `insertTab` keeps the constructed order intact (the current page shifts to the
+        # old first tab) and only the strip's order changes; the explicit selection below opens on RVE Settings.
+        self.tabWidget.insertTab(0, self.tab_4, "")
+        self.tabWidget.setCurrentIndex(0)
+        self._hidden_tab_settle = _HiddenTabResizeSettle(self.tabWidget, self.settingsPage)
+        self.tabWidget.pages_stack.installEventFilter(self._hidden_tab_settle)
+        self.settingsPage.installEventFilter(self._hidden_tab_settle)
         self.verticalLayout_18.addWidget(self.tabWidget)
         self.widget_4 = QWidget(self.scrollAreaWidgetContents)
         self.widget_4.setObjectName(u"widget_4")
@@ -117,24 +187,11 @@ class SettingsPagePage:
     # -- keyboard navigation: one section, rows from the tab strip down to Reset -------------------------------
 
     def _tab_rows(self, index: int):
-        if index == 0:
-            return [
-                self.tab_2_page.sceneChangeDetectionSettingContainer,
-                self.tab_2_page.widget_12,
-                self.tab_2_page.widget_7,
-                self.tab_2_page.widget_9,
-            ]
-        if index == 1:
-            return [
-                self.tab_3_page.precision,
-                self.tab_3_page.tensorrt_optimization_level,
-                self.tab_3_page.auto_hdr_mode,
-                self.tab_3_page.dynamic_tensorrt_engine,
-                self.tab_3_page.uhd_mode,
-                self.tab_3_page.ncnn_gpu_id,
-                self.tab_3_page.pytorch_gpu_id,
-            ]
-        if index == 2:
+        # Bound to the WIDGET at the index, not to a positional table: the strip order changed on 2026-12-04 and a
+        # second reorder must not silently give a tab another tab's rows. Strip order today: RVE Settings, Output
+        # Settings, Render Settings, Advanced.
+        page = self.tabWidget.widget(index) if 0 <= index < self.tabWidget.count() else None
+        if page is self.tab_4:
             return [
                 self.tab_4_page.previewEnabledContainer,
                 self.tab_4_page.discordRPCSettingsContainer,
@@ -144,6 +201,25 @@ class SettingsPagePage:
                 self.tab_4_page.theme,
                 self.tab_4_page.widget_29,
             ]
+        if page is self.tab_2:
+            return [
+                self.tab_2_page.sceneChangeDetectionSettingContainer,
+                self.tab_2_page.widget_12,
+                self.tab_2_page.widget_7,
+                self.tab_2_page.widget_9,
+            ]
+        if page is self.tab_3:
+            return [
+                self.tab_3_page.precision,
+                self.tab_3_page.tensorrt_optimization_level,
+                self.tab_3_page.auto_hdr_mode,
+                self.tab_3_page.dynamic_tensorrt_engine,
+                self.tab_3_page.uhd_mode,
+                self.tab_3_page.ncnn_gpu_id,
+                self.tab_3_page.pytorch_gpu_id,
+            ]
+        if page is self.advancedSettings:
+            return list(self.advancedSettings_page.nav_rows())
         return []
 
     def nav_rows(self):
@@ -153,9 +229,10 @@ class SettingsPagePage:
         ] + [self.widget_4]
 
     def retranslate(self, language: str | None = None) -> None:
+        self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_4), QCoreApplication.translate("MainWindow", u"RVE Settings", None))
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_2), QCoreApplication.translate("MainWindow", u"Output Settings", None))
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_3), QCoreApplication.translate("MainWindow", u"Render Settings", None))
-        self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_4), QCoreApplication.translate("MainWindow", u"RVE Settings", None))
+        self.tabWidget.setTabText(self.tabWidget.indexOf(self.advancedSettings), QCoreApplication.translate("MainWindow", u"Advanced", None))
         # The strip measures the real labels, not the placeholders it was built with.
         self._tab_strip.refresh()
         self.resetSettingsBtn.setText(QCoreApplication.translate("MainWindow", u"Reset Settings", None))

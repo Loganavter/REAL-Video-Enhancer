@@ -7,12 +7,12 @@ Owner decisions (2026-11-24), stated here so every pin has a subject:
   the policy's: at 1.5 in the design window the column yields to 681 so the preview keeps its 320 px floor, and at 2.0
   the page stacks (both panes full width) instead of overflowing horizontally;
 * the process page body **scrolls**, through the toolkit's own `OverlayScrollArea` rather than a stock `QScrollArea`;
-* 1.0 is unchanged: the column is exactly 500 px and the five English labels still fit it whole.
+* 1.0 is unchanged: the column is exactly 500 px and the four English labels still fit it whole.
 
 Two numbers are recorded rather than assumed, because the live run and this offscreen tree disagree about which factor
-they belong to: at 1.5 in English the five labels need **674 px**, so they fit the 681 px column; the 878 px figure
-from the live session is the 2.0 strip (898 px here now that the gutters follow the factor). The overflow path is therefore pinned
-where it actually happens - the Russian labels at 1.5 need 865 px in a 681 px column - where the strip's own row has
+they belong to: at 1.5 in English the four labels need **549 px**, so they fit the 681 px column; the 732 px figure
+is the 2.0 strip. The overflow path is therefore pinned
+where it actually happens - the Russian labels at 1.5 need 685 px in a 681 px column - where the strip's own row has
 to carry the last tab and `layout_audit` must not call a scrollable bar clipped.
 
 Everything is offscreen and builds the real `MainWindowShell`; the compiled resource blob is stubbed because a test
@@ -49,13 +49,13 @@ from src.ui.pages.proc_page import PROCESS_COLUMN_PX  # noqa: E402
 SIDE_COLUMN_WIDTHS = {1.0: 500, 1.5: 681}
 
 #: The English strip's natural width at each factor, measured off the real buttons on this tree (the pins below state
-#: them so a font or style change that moves the labels is a failure, not a surprise). At 1.0 the five widths are the
+#: them so a font or style change that moves the labels is a failure, not a surprise). At 1.0 the four widths are the
 #: same numbers `test_tab_strip_fit.py` pins one by one.
-STRIP_ENGLISH = {1.0: 450, 1.5: 674, 2.0: 898}
+STRIP_ENGLISH = {1.0: 367, 1.5: 549, 2.0: 732}
 
 #: The Russian strip at 1.5: the labels grow faster than the column (500 design px, so 750), which is the overflow the
 #: host's own row has to carry.
-STRIP_RUSSIAN_1_5 = 865
+STRIP_RUSSIAN_1_5 = 685
 
 #: The size every layout gate measures the shell at; the body fits its content here at 1.0, so 1.0 geometry is
 #: unchanged by the scroll area.

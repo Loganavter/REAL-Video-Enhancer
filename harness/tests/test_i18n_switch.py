@@ -144,7 +144,7 @@ def test_a_switch_repaints_the_process_page_chrome(i18n_state, qapp):
     i18n_state.emit_language_changed("ru")
 
     assert proc.processSettingsContainer.tabText(1) == "Параметры кодирования"
-    assert proc.processSettingsContainer.tabText(4) == "Журнал"
+    assert proc.processSettingsContainer.tabText(3) == "Журнал"
     assert proc.label_9.text() == "Начало (секунды)"
     # The tooltip is a catalogue document built from parts, and the pass used to restate only the text: the label
     # beside the control followed a switch while its tooltip stayed in the old language (measured 2026-11-27).
@@ -206,18 +206,20 @@ def test_the_settings_page_headings_follow_the_switch(i18n_state, qapp):
     shell, _window = _build_shell(qapp)
     page = shell.settingsPage_page
 
-    assert [page.tabWidget.tabText(index) for index in range(3)] == [
+    assert [page.tabWidget.tabText(index) for index in range(4)] == [
+        "RVE Settings",
         "Output Settings",
         "Render Settings",
-        "RVE Settings",
+        "Advanced",
     ]
 
     i18n_state.emit_language_changed("ru")
 
-    assert [page.tabWidget.tabText(index) for index in range(3)] == [
+    assert [page.tabWidget.tabText(index) for index in range(4)] == [
+        "Настройки RVE",
         "Настройки вывода",
         "Настройки рендера",
-        "Настройки RVE",
+        "Дополнительно",
     ]
     assert shell.procPage_page.label_9.text() == "Начало (секунды)"
 

@@ -33,8 +33,8 @@ pytest.importorskip("sli_ui_toolkit")
 _HERE = Path(__file__).resolve()
 
 #: The catalogue-document tooltip on each settings page, by the widget's object name, with the English title it
-#: carries. 4 (Output Settings) + 7 (Render Settings) + 1 (RVE Settings) on the settings page, 4 (Encoder Options) +
-#: 4 (Advanced) on the process page = 20 documents; plus the two plain-text tooltips asserted below = 22 tooltips.
+#: carries. 4 (Output Settings) + 7 (Render Settings) + 1 (RVE Settings) + 4 (Advanced) on the settings page, 4
+#: (Encoder Options) on the process page = 20 documents; plus the two plain-text tooltips asserted below = 22 tooltips.
 CATALOGUE_TOOLTIPS = {
     "tab_2": {
         "scene_change_detection_enabled": "Scene Change Detection Enabled:",
@@ -109,14 +109,14 @@ def _pages(shell):
         "tab_3": settings.tab_3_page,
         "tab_4": settings.tab_4_page,
         "tab_6": proc.tab_6_page,
-        "advancedSettings": proc.advancedSettings_page,
+        "advancedSettings": settings.advancedSettings_page,
     }
     roots = {
         "tab_2": settings.tab_2,
         "tab_3": settings.tab_3,
         "tab_4": settings.tab_4,
         "tab_6": proc.tab_6,
-        "advancedSettings": proc.advancedSettings,
+        "advancedSettings": settings.advancedSettings,
     }
     return builders, roots
 

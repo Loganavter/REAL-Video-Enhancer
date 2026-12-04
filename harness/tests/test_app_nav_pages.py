@@ -426,12 +426,12 @@ def test_settings_strip_row_enters_tab_and_reset_is_last_row(qapp, nav_cleanup):
     button = _tab_button(host)
     button.setFocus(focus_reason())
     QTest.keyClick(button, Qt.Key.Key_Down)
-    assert page.tab_2.isAncestorOf(_focus()), "Down from the settings strip missed the active tab"
+    assert page.tab_4.isAncestorOf(_focus()), "Down from the settings strip missed the active tab"
     assert host.currentIndex() == 0
 
     page.resetSettingsBtn.setFocus(focus_reason())
     QTest.keyClick(page.resetSettingsBtn, Qt.Key.Key_Up)
-    assert page.tab_2.isAncestorOf(_focus()), "Up from the last row must return to the active tab"
+    assert page.tab_4.isAncestorOf(_focus()), "Up from the last row must return to the active tab"
 
     host.setCurrentIndex(2)
     _settle(qapp)
@@ -450,7 +450,7 @@ def test_page_widgets_declare_rows_for_the_shell(qapp, nav_cleanup):
     proc = _proc(qapp, nav_cleanup)
     settings = _settings(qapp, nav_cleanup)
     for widget in (proc.procPage, proc.generalSettings, proc.tab_6, proc.renderQueueTab,
-                   proc.advancedSettings, proc.tab_5, settings.settingsPage):
+                   proc.tab_5, settings.settingsPage):
         getter = getattr(widget, "nav_rows", None)
         assert callable(getter), f"{_label(widget)} does not declare nav_rows"
         assert [row for row in getter() if row is not None], f"{_label(widget)} declares no row"

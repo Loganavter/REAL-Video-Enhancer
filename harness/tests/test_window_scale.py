@@ -329,7 +329,7 @@ def test_the_advanced_page_gaps_follow_the_factor(qapp, factor_state, factor):
     inset, group, row = ADVANCED_GAPS[factor]
     builder, window = _shell(qapp, factor)
     try:
-        page = builder.procPage_page.advancedSettings_page
+        page = builder.settingsPage_page.advancedSettings_page
         assert page.verticalLayout_33.spacing() == group
         assert page.verticalLayout_33.contentsMargins().left() == inset
         assert page.verticalLayout_33.contentsMargins().top() == inset

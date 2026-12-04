@@ -29,17 +29,17 @@ if "resources_rc" not in sys.modules:
 from PySide6.QtCore import QPointF  # noqa: E402
 from src.ui.pages.proc_page import TabButtonFactory, TabStripHost, fit_tab_strip, overflow_style  # noqa: E402
 
-#: The process page's five labels at the app's font, as their buttons measure them (label + the shared style's
+#: The process page's four labels at the app's font, as their buttons measure them (label + the shared style's
 #: padding), the bar's own chrome and spacings around them, and the column the page caps itself at.
-PROC_LABELS = ("General", "Encoder Options", "Render Queue", "Advanced", "Logs")
-PROC_WIDTHS = (68, 118, 106, 79, 51)
-PROC_GAP = 28
+PROC_LABELS = ("General", "Encoder Options", "Render Queue", "Logs")
+PROC_WIDTHS = (68, 118, 106, 51)
+PROC_GAP = 24
 PROC_COLUMN = 500
 
-#: The settings page's three labels and the wide column they sit in.
-SETTINGS_LABELS = ("Output Settings", "Render Settings", "RVE Settings")
-SETTINGS_WIDTHS = (113, 113, 94)
-SETTINGS_GAP = 20
+#: The settings page's four labels and the wide column they sit in.
+SETTINGS_LABELS = ("RVE Settings", "Output Settings", "Render Settings", "Advanced")
+SETTINGS_WIDTHS = (94, 113, 113, 79)
+SETTINGS_GAP = 24
 SETTINGS_COLUMN = 1027
 
 
@@ -49,24 +49,24 @@ SETTINGS_COLUMN = 1027
 def test_the_process_strip_fits_its_real_column():
     fit = fit_tab_strip(PROC_WIDTHS, PROC_COLUMN, gap=PROC_GAP)
 
-    assert fit.fits, f"the five process labels need {fit.needed} px and the column has {PROC_COLUMN}"
+    assert fit.fits, f"the four process labels need {fit.needed} px and the column has {PROC_COLUMN}"
     assert fit.overflow == 0
-    assert fit.needed == 450, "the pinned need changed - re-measure the labels before editing this number"
+    assert fit.needed == 367, "the pinned need changed - re-measure the labels before editing this number"
 
 
 def test_the_process_strip_reports_its_overflow_when_the_column_narrows():
-    """The defect: 382 px of bar, 450 px of tabs - the last two tabs sit outside it."""
-    fit = fit_tab_strip(PROC_WIDTHS, 382, gap=PROC_GAP)
+    """The defect: 300 px of bar, 367 px of tabs - the last tab sits outside it."""
+    fit = fit_tab_strip(PROC_WIDTHS, 300, gap=PROC_GAP)
 
     assert not fit.fits
-    assert fit.overflow == 68, "a strip that does not fit must say exactly how much does not"
+    assert fit.overflow == 67, "a strip that does not fit must say exactly how much does not"
 
 
 def test_the_settings_strip_fits_its_real_column():
     fit = fit_tab_strip(SETTINGS_WIDTHS, SETTINGS_COLUMN, gap=SETTINGS_GAP)
 
     assert fit.fits
-    assert fit.needed == 340
+    assert fit.needed == 423
 
 
 def test_a_single_huge_label_reports_the_whole_strip_as_overflow():
@@ -95,14 +95,14 @@ def test_the_answer_is_measured_in_whole_pixels():
 
 @pytest.fixture()
 def narrow_strip(qapp):
-    """The process page's strip in a bar too narrow for it: 450 px of tabs, ~382 px of room."""
-    built = _build_strip(qapp, 400)
+    """The process page's strip in a bar too narrow for it: 367 px of tabs, ~300 px of room."""
+    built = _build_strip(qapp, 300)
     yield built
     built[3].close()
 
 
 def _build_strip(qapp, width, style=None):
-    """A real `TopTabHost` with the process page's five labels, its style, factory and host half."""
+    """A real `TopTabHost` with the process page's four labels, its style, factory and host half."""
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
     from sli_ui_toolkit.widgets import TopTabHost
@@ -136,10 +136,10 @@ def _whole_in_view(host, factory, index) -> bool:
 
 
 def test_the_process_labels_fit_whole_in_the_real_column(qapp):
-    """The owner's report, pinned: "Logs" is not clipped when the five labels fit the column."""
+    """The owner's report, pinned: "Logs" is not clipped when the four labels fit the column."""
     host, strip, factory, window = _build_strip(qapp, 502)
     try:
-        assert strip.strip_fit().fits, "the five labels must fit the process page's 500 px column"
+        assert strip.strip_fit().fits, "the four labels must fit the process page's 500 px column"
         for index in range(host.count()):
             assert _whole_in_view(host, factory, index), (
                 f"tab {host.tabText(index)!r} is cut at the strip's edge in a column that has room for it"
