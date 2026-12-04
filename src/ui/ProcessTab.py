@@ -3784,6 +3784,10 @@ class ProcessTab:
 
         produced = self._produced_for_band(owner.kind, duration, fraction=self._live_produced_fraction(),
                                            rendering=True)
+        if owner.kind is PreviewBackendKind.QUEUE_FILE and self._queue_output_missing():
+            # Nothing of this item exists to stand on: a press cannot start a timeline of produced frames (owner,
+            # 2026-12-04). The bar still paints the item's length, white, with the "not processed yet" plate.
+            return 0.0
         return reach_seconds(owner.kind, duration=duration, produced=produced,
                              any_frame=owner.may_seek_any)
 
@@ -3798,8 +3802,29 @@ class ProcessTab:
         """
         from .preview.facts import produced_seconds
 
+        if kind is PreviewBackendKind.QUEUE_FILE and self._queue_output_missing():
+            # THE QUEUE ITEM HAS NO OUTPUT YET (owner, 2026-12-04): the pane is showing the job's INPUT, and an input
+            # is not "produced" - claiming the whole clip blue was the bar reading the source file as the result.
+            # 0 seconds is the honest band: the timeline paints white, the plate states "not processed yet" at every
+            # position, and the band starts growing from the renderer's own edge once the job writes.
+            return 0.0
         return produced_seconds(kind, fraction=fraction, duration=duration, rendering=rendering,
                                 queue_rendering=self._queue_item_is_the_job())
+
+    def _queue_output_missing(self) -> bool:
+        """Whether the queue item on the pane has NO produced output file yet.
+
+        `job_paths` (the queue controller's one resolver) answers the job's OUTPUT only when the job is `done` and
+        that file exists; until then the pane shows the INPUT and `_queue_pane_output` is None. Reading the field -
+        never re-deriving "done" - keeps the answer the same one the pane's file came from. An owner with no item
+        path at all has not answered "which file", so it is not treated as a missing output (a harness double that
+        names only the owner must keep the old "a queue item is a finished file" answer).
+        """
+        if not self._queue_owns_pane():
+            return False
+        if not str(getattr(self, "_queue_pane_path", "") or ""):
+            return False
+        return not str(getattr(self, "_queue_pane_output", "") or "")
 
     def _queue_item_is_the_job(self) -> bool:
         """Whether the item the Render Queue tab shows on the pane is the job being rendered.

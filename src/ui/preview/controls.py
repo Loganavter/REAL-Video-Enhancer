@@ -34,7 +34,7 @@ from sli_ui_toolkit.widgets import Button, ButtonFamily, Layer, Text
 
 from .actions import ACTIONS, ActionSpec, actions_for, build_button, checked_for, enabled_for, visible_for
 from .state import PreviewCommand, PreviewState
-from .timeline import PreviewTimeline, format_content_time
+from .timeline import PreviewTimeline, format_content_time, output_missing, position_unprocessed
 from src.ui.layout_metrics import scale_layout
 
 #: Design px: the bars' inset from the pane edge, their gap, and their heights.
@@ -90,6 +90,11 @@ def group_corner_radii(count: int, recipe: str = CORNER_NESTED) -> list[tuple[in
 
 #: The time readout keeps a stable width, so a changing number cannot reflow the row.
 TIME_MIN_WIDTH = 148
+
+#: What the pane states at a moment the upscaler has not produced yet (owner, 2026-12-04: *"на любой позиции должно
+#: писаться что мол 'видео ещё не обработано'"*). A plain literal, not a catalogue key: this string is not part of the
+#: i18n slice this change touches, and an uncatalogued key would fail `check_translations` as a NEW missing key.
+UNPROCESSED_NOTE = "Video is not processed yet"
 
 
 class CheckedOutlineLayer(Layer):
@@ -167,6 +172,12 @@ class PreviewControls(QWidget):
         self.bottom_bar.setObjectName("preview_bottom_bar")
         self._build_top()
         self._build_bottom()
+        #: The pane's empty state for an unproduced moment (`position_unprocessed`): a plate over the picture that says
+        #: so at any position, and leaves when the frames arrive. Parented to this overlay (the pane itself belongs to
+        #: another lane); its rect joins the widget mask only while it is shown, so the picture's middle stays the
+        #: pane's compare/pan everywhere else.
+        self._unprocessed_shown = False
+        self.unprocessed_note = self._make_unprocessed_note()
         self._build_shortcuts()
 
         self._pane.installEventFilter(self)
@@ -280,6 +291,22 @@ class PreviewControls(QWidget):
                 return
             self.commandRequested.emit(spec.command, spec.value)
         return handle
+
+    def _make_unprocessed_note(self) -> SurfacePanel:
+        """The "not processed yet" plate: a toolkit surface with one caption line, above the picture, inert to the mouse."""
+        plate = SurfacePanel(self, background_token="dialog.background", border_token="dialog.border",
+                             radius=scaled_px(6))
+        plate.setObjectName("previewUnprocessedNote")
+        plate.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        row = QHBoxLayout(plate)
+        pad = scaled_px(CAPSULE_PAD)
+        row.setContentsMargins(pad, scaled_px(2), pad, scaled_px(2))
+        row.setSpacing(0)
+        self.unprocessed_text = Text(UNPROCESSED_NOTE, variant="caption", color_token="label.text", parent=plate)
+        self.unprocessed_text.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        row.addWidget(self.unprocessed_text)
+        plate.setVisible(False)
+        return plate
 
     def _build_top(self) -> None:
         layout = self.top_bar._row                   # noqa: SLF001
@@ -403,6 +430,19 @@ class PreviewControls(QWidget):
         event.accept()
         return True
 
+    def _show_unprocessed(self, shown: bool) -> None:
+        """Show or hide the "not processed yet" plate and re-shape the overlay's mask around it."""
+        shown = bool(shown)
+        note = getattr(self, "unprocessed_note", None)
+        if note is None:
+            return
+        if shown != self._unprocessed_shown:
+            self._unprocessed_shown = shown
+            note.setVisible(shown)
+            self._place()
+        elif note.isVisible() != shown:
+            note.setVisible(shown)
+
     def _place(self) -> None:
         width = max(0, self.width())
         height = max(0, self.height())
@@ -421,8 +461,22 @@ class PreviewControls(QWidget):
             self.bottom_bar.setGeometry(bottom_rect)
         self.top_bar.raise_()
         self.bottom_bar.raise_()
+        # The note sits in the picture's middle (it is only up while the pane's output does not exist); `_place` is the
+        # only writer of its geometry, like the bars'.
+        note_rect = QRect()
+        note = getattr(self, "unprocessed_note", None)
+        if note is not None:
+            note.adjustSize()
+            hint = note.size()
+            note_rect = QRect(max(0, (width - hint.width()) // 2), max(0, (height - hint.height()) // 2),
+                              hint.width(), hint.height())
+            if note.geometry() != note_rect:
+                note.setGeometry(note_rect)
+            note.raise_()
         # Only the bars take the mouse; the rest of the overlay is a hole the pane's compare/pan sees through.
         mask = QRegion(top_rect) | QRegion(bottom_rect)
+        if getattr(self, "_unprocessed_shown", False) and not note_rect.isEmpty():
+            mask = mask | QRegion(note_rect)
         if mask == self._mask:
             return
         self._mask = mask
@@ -513,6 +567,15 @@ class PreviewControls(QWidget):
         self.time_text.setText(
             f"{format_content_time(state.playhead)} / {format_content_time(state.duration)}")
         self.timeline.set_state(state)
+        # THE PANE'S EMPTY STATE AT AN UNPRODUCED MOMENT: nothing has been upscaled at this position, so the plate says
+        # so instead of leaving the input's picture to read as the result. The same fact disables the transport: there
+        # is no timeline of produced frames to play (the queue item whose job has written nothing).
+        self._show_unprocessed(position_unprocessed(state))
+        if output_missing(state):
+            for spec_id in ("play", "step_back", "step_forward"):
+                button = self._buttons.get(spec_id)
+                if button is not None:
+                    button.setEnabled(False)
         # Visibility changes above can widen the row; re-run the collapse so the bars keep their place in the pane.
         self._place()
 
