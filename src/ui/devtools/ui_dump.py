@@ -32,8 +32,11 @@ from PySide6.QtCore import QPoint
 from PySide6.QtGui import QFontInfo
 from PySide6.QtWidgets import QWidget
 
-#: Geometry coordinate space declared on the dump root (see the module docstring).
-GEOMETRY_SPACE = "parent-local; the root's own geometry is screen-relative"
+#: Geometry coordinate space declared on the dump root. TWO fields, two spaces, and the difference is the point:
+#: `geometry` is parent-local (what Qt lays out with), `global` is the widget's top-left on the SCREEN - where the control
+#: actually is in the user's window, window placement included. A keyboard map needs the second (measured 2026-12-04:
+#: TopTabBar geometry [0, 0, 500, 34] against global [109, 35]).
+GEOMETRY_SPACE = "geometry: parent-local; global: screen coordinates (window placement included)"
 
 #: How much of a widget's text the dump keeps - enough to identify it, never enough to paste a document in.
 TEXT_LIMIT = 300
