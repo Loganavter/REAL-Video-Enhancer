@@ -49,6 +49,46 @@ def visible_rows(rows: Rows) -> list[QWidget]:
     return [row for row in value if row is not None and row.isVisible()]
 
 
+def bands_with_focus(page_root) -> list:
+    """A page's navigable BANDS: the containers of its layout that actually hold a focusable control.
+
+    For a page whose rows are not stated one by one (home, download): the top level of the layout is usually a single
+    wrapper, and declaring that wrapper as a row gave a row with nothing in it - all eight controls of the home page
+    stayed outside every row and every arrow was a dead end (measured 2026-12-04). This descends while a container has
+    no focusable descendant of its own, so the rows are the bands a user would name: the links row, each document, each
+    settings band.
+    """
+    from PySide6.QtWidgets import QWidget
+
+    from sli_ui_toolkit.ui.managers.nav_rows import accepts_keyboard_focus
+
+    def holds_focus(widget) -> bool:
+        return any(accepts_keyboard_focus(child) and child.isVisible() for child in widget.findChildren(QWidget))
+
+    rows: list = []
+
+    def walk(layout) -> None:
+        if layout is None:
+            return
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            if item is None:
+                continue
+            widget = item.widget()
+            if widget is None:
+                walk(item.layout())
+                continue
+            if not widget.isVisible():
+                continue
+            if holds_focus(widget) or accepts_keyboard_focus(widget):
+                rows.append(widget)
+            elif widget.layout() is not None:
+                walk(widget.layout())
+
+    walk(page_root.layout())
+    return rows
+
+
 def decorate_nested(section, nested: Nested, *, tag: str = "page") -> None:
     """Bind nested islands to their ROW WIDGETS on the section the shell built.
 

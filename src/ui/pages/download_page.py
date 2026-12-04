@@ -24,6 +24,7 @@ from src.ui.typography import apply, BODY_PT, DISPLAY_PT
 from src.ui.scale_follower import ScaleFollower
 from src.ui.pages.handles import DownloadPageHandles
 from src.ui import i18n
+from src.ui.layout_metrics import scale_layout
 
 #: The icon buttons' design box and glyph, in DESIGN px (owner, 2026-11-24): the box grows with the UI factor, the
 #: glyph is resolved by the toolkit at paint time (`Button.setIconSize` stores a design value and the style bridge
@@ -119,7 +120,7 @@ class DownloadPagePage:
         self.ApplicationUpdateContainer.setObjectName(u"ApplicationUpdateContainer")
         self.verticalLayout_30 = QVBoxLayout(self.ApplicationUpdateContainer)
         self.verticalLayout_30.setObjectName(u"verticalLayout_30")
-        self.verticalLayout_30.setContentsMargins(9, 9, 9, 9)
+        scale_layout(self.verticalLayout_30, margins=(9, 9, 9, 9))
         self.gridLayout_5.addWidget(self.ApplicationUpdateContainer, 0, 0, 1, 1)
         self.backendSelectContainer = QWidget(self.downloadPage)
         self.backendSelectContainer.setObjectName(u"backendSelectContainer")
@@ -177,7 +178,7 @@ class DownloadPagePage:
         # interface honours at any factor (the `raw-chrome-px` ratchet records that, `harness/scripts/ui_gates.py`).
         self.verticalLayout_13 = QVBoxLayout(self.scrollAreaWidgetContents_2)
         self.verticalLayout_13.setObjectName(u"verticalLayout_13")
-        self.verticalLayout_13.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.verticalLayout_13, margins=(0, 0, 0, 0))
         self.horizontalLayout_46 = QHBoxLayout()
         self.horizontalLayout_46.setObjectName(u"horizontalLayout_46")
         self.gridLayout_9 = QGridLayout()
@@ -221,7 +222,7 @@ class DownloadPagePage:
         self.pytorchBackendInstallerContainer_5.setObjectName(u"pytorchBackendInstallerContainer_5")
         self.horizontalLayout_37 = QHBoxLayout(self.pytorchBackendInstallerContainer_5)
         self.horizontalLayout_37.setObjectName(u"horizontalLayout_37")
-        self.horizontalLayout_37.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_37, margins=(0, 0, 0, 0))
         self.downloadRecommendedBtn = Button(parent=self.pytorchBackendInstallerContainer_5, text="", variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=ICON_BUTTON_CONTENT_PADDING, corner_radius=10, size=(0, 0))
@@ -244,7 +245,7 @@ class DownloadPagePage:
         self.pytorchBackendInstallerContainer_4.setObjectName(u"pytorchBackendInstallerContainer_4")
         self.horizontalLayout_9 = QHBoxLayout(self.pytorchBackendInstallerContainer_4)
         self.horizontalLayout_9.setObjectName(u"horizontalLayout_9")
-        self.horizontalLayout_9.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_9, margins=(0, 0, 0, 0))
         self.downloadNCNNBtn = Button(parent=self.pytorchBackendInstallerContainer_4, text="", variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=ICON_BUTTON_CONTENT_PADDING, corner_radius=10, size=(0, 0))
@@ -273,7 +274,7 @@ class DownloadPagePage:
         self.pytorchBackendInstallerContainer.setObjectName(u"pytorchBackendInstallerContainer")
         self.horizontalLayout_6 = QHBoxLayout(self.pytorchBackendInstallerContainer)
         self.horizontalLayout_6.setObjectName(u"horizontalLayout_6")
-        self.horizontalLayout_6.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_6, margins=(0, 0, 0, 0))
         self.downloadTorchBtn = Button(parent=self.pytorchBackendInstallerContainer, text="", variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=ICON_BUTTON_CONTENT_PADDING, corner_radius=10, size=(0, 0))
@@ -304,7 +305,7 @@ class DownloadPagePage:
         self.pytorchBackendInstallerContainer_2.setObjectName(u"pytorchBackendInstallerContainer_2")
         self.horizontalLayout_24 = QHBoxLayout(self.pytorchBackendInstallerContainer_2)
         self.horizontalLayout_24.setObjectName(u"horizontalLayout_24")
-        self.horizontalLayout_24.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_24, margins=(0, 0, 0, 0))
         self.downloadTensorRTBtn = Button(parent=self.pytorchBackendInstallerContainer_2, text="", variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=ICON_BUTTON_CONTENT_PADDING, corner_radius=10, size=(0, 0))
@@ -333,7 +334,7 @@ class DownloadPagePage:
         self.directMLBackendInstallerContainer.setObjectName(u"directMLBackendInstallerContainer")
         self.horizontalLayout_8 = QHBoxLayout(self.directMLBackendInstallerContainer)
         self.horizontalLayout_8.setObjectName(u"horizontalLayout_8")
-        self.horizontalLayout_8.setContentsMargins(0, 0, 0, 0)
+        scale_layout(self.horizontalLayout_8, margins=(0, 0, 0, 0))
         self.downloadDirectMLBtn = Button(parent=self.directMLBackendInstallerContainer, text="", variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=ICON_BUTTON_CONTENT_PADDING, corner_radius=10, size=(0, 0))
@@ -406,6 +407,7 @@ class DownloadPagePage:
             self.uninstallDirectMLBtn,
         )
         self._icon_button_scale = ScaleFollower(self.downloadPage, self._apply_icon_button_geometry)
+        self.downloadPage.nav_rows = self.nav_rows
         return self.downloadPage
 
     def _apply_icon_button_geometry(self) -> None:
@@ -420,6 +422,18 @@ class DownloadPagePage:
         for button in self._icon_buttons:
             button.setMaximumSize(box)
             button.setIconSize(icon)
+
+    # -- keyboard navigation: the page's bands as rows ------------------------------------------------
+
+    def nav_rows(self):
+        """The page's bands: the containers of its layout that hold a real control (see `bands_with_focus`).
+
+        `home` and `download` were the only pages with no declaration at all, so the navigation graph never registered
+        them and every arrow did nothing (measured 2026-12-04: 8/8 and 15/15 focusable controls were dead ends).
+        """
+        from src.core.page_navigation import bands_with_focus
+
+        return bands_with_focus(self.downloadPage)
 
     def retranslate(self, language: str | None = None) -> None:
         self.encoderLabel_4.setText(QCoreApplication.translate("MainWindow", u"Import Custom Upscale Model", None))
