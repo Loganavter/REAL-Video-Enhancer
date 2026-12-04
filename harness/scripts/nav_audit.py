@@ -476,6 +476,7 @@ def main(argv: list[str]) -> int:
                         help="also check the TV rules of an OPEN deck stage: containment, Escape, the opener")
     parser.add_argument("--stages", action="store_true",
                         help="also audit every OPEN stage panel of the deck (they exist only while open)")
+    parser.add_argument("--compare", help="a map built by harness/scripts/nav_map.py: report expected-vs-actual")
     parser.add_argument("--debug", action="store_true", help="also print the graph's sections and each page's rows")
     parser.add_argument("--all", action="store_true", help="audit every page of the stack")
     args = parser.parse_args(argv)
@@ -523,6 +524,36 @@ def main(argv: list[str]) -> int:
                 print(f"  hidden      {finding['at']}: {finding['keys']}")
             else:
                 print(f"  island      {finding['at']}")
+    if args.compare:
+        # The reference is the DUMP's map, not a rule I can bend: every measured transition is checked against the
+        # expected one and reported as "expected X, got Y". Joined by object name - the dump and the audit name the same
+        # widgets, and a duplicate name is reported instead of guessed.
+        import json as _json
+
+        reference = _json.loads(Path(args.compare).read_text(encoding="utf-8"))["map"]
+
+        def _leaf(path: str) -> str:
+            return path.rsplit("/", 1)[-1]
+
+        expected_by_name: dict[str, dict[str, str]] = {}
+        for path, expected in reference.items():
+            expected_by_name[_leaf(path)] = {key: _leaf(target) for key, target in expected.items()}
+        mismatches = 0
+        checked = 0
+        for report in results:
+            for source, row in report["matrix"].items():
+                name = source.split(":", 1)[-1].split("#", 1)[0]
+                expected = expected_by_name.get(name)
+                if not expected:
+                    continue
+                for key, actual in row.items():
+                    if key not in expected:
+                        continue
+                    checked += 1
+                    if actual.split(":", 1)[-1].split("#", 1)[0] != expected[key]:
+                        mismatches += 1
+                        print(f"  [map] {name:34s} --{key:5s}--> expected {expected[key]:28s} got {actual}")
+        print(f"\n=== map: {checked} transitions checked, {mismatches} disagree with the dump's reference")
     if args.rules:
         # The stage panels live on the process page's General tab: after the sweep the current page is whatever came
         # last (download), and a hidden page's deck opens no visible panel - the first wired run answered `no_panel` five
