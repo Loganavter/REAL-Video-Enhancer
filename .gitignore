@@ -44,3 +44,6 @@ harness/docs/wsp/ledger.db
 
 # the preview pane's own measurement record (src/ui/video/telemetry.py)
 /preview-log.txt
+
+# The nav runner keeps its isolated log next to the reports; the reports are committed, the log is not.
+harness/artifacts/nav/log.txt
