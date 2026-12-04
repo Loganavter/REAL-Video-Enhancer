@@ -74,6 +74,8 @@ class TilePreview(QWidget):
         self._accum = 0.0
         self._running = True
         self._still = False
+        #: Player state: the card plays only while the pointer is over it and rests on the FIRST frame otherwise.
+        self._hovered = False
         self._accent = QColor(*_DEFAULT_ACCENT_RGB)
         self._plate = QColor(*_PLATE_RGB)
         self._movie: QMovie | None = None
@@ -122,7 +124,7 @@ class TilePreview(QWidget):
 
     def advance(self, seconds: float) -> None:
         """Advance this tile by the page's ``dt``. No-op when paused, still or hidden."""
-        if self._still or not self._running or self._movie is None or not self.isVisible():
+        if self._still or not self._hovered or not self._running or self._movie is None or not self.isVisible():
             return
         step = float(seconds)
         if step <= 0.0 or not math.isfinite(step):
@@ -145,6 +147,34 @@ class TilePreview(QWidget):
                 self._frame_pixmap = frame
             self.update()
 
+    def set_hovered(self, hovered: bool) -> None:
+        """Play only while the pointer is over the card; rest on the FIRST frame otherwise.
+
+        Owner, 2026-12-04: five tiles animating at once is noise - the artwork should start when the reader points at
+        the card, and from the beginning. Entering rewinds to frame 0, leaving rewinds back to it, so a resting card is
+        always the same picture. Reduced motion outranks this: a still tile never plays.
+        """
+        hovered = bool(hovered)
+        if hovered == self._hovered:
+            return
+        self._hovered = hovered
+        if self._movie is not None and not self._still:
+            self._rewind_to_first_frame()
+        self.update()
+
+    def _rewind_to_first_frame(self) -> None:
+        """Frame 0, decoded: `jumpToFrame()` is unsupported by the WebP plugin, so restart the movie and pause it."""
+        if self._movie is None:
+            return
+        self._movie.stop()
+        self._movie.start()
+        self._movie.setPaused(True)
+        self._phase = 0.0
+        self._accum = 0.0
+        frame = self._movie.currentPixmap()
+        if not frame.isNull():
+            self._frame_pixmap = frame
+
     def set_still(self, still: bool) -> None:
         """Pin to the mockup's still moment (reduced motion) or resume from that frame."""
         still = bool(still)
@@ -160,6 +190,8 @@ class TilePreview(QWidget):
                     break
             self._frame_pixmap = self._movie.currentPixmap()
         self._still = still
+        if not still and not self._hovered:
+            self._rewind_to_first_frame()
         self.update()
 
     def set_accent(self, colour: QColor) -> None:
@@ -186,6 +218,7 @@ class TilePreview(QWidget):
             "frame_null": bool(self._frame_pixmap.isNull()),
             "still": self._still,
             "running": self._running,
+            "hovered": self._hovered,
         }
 
     # ---- Qt events --------------------------------------------------------------------------
