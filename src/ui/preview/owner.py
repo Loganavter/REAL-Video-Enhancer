@@ -74,7 +74,11 @@ def owner_of(inputs: PreviewInputs) -> Owner:
     * **display_attached** - the renderer's frame-on-demand block is usable;
     * **is_preview** - this job is a preview, not an export;
     * **rendering** - a render process is alive (`poll()` was None when the snapshot was taken);
-    * **paused** / **seek_pending** - the transport is holding, and whether it asked for one frame anyway.
+    * **paused** / **seek_pending** - the transport is holding, and whether it asked for one frame anyway;
+    * **panning** - the pane is being dragged: a full-size display upload would land on the GPU the inference is
+      using, on a picture the eye is not looking at. The display feed stands down (no paint, no want) for the length
+      of the gesture. The ONE exception is a frame an outstanding loan asked for (`seek_pending`): dropping that
+      answer would leave the press that asked for it open forever (review 2026-12-04 §4.3e).
 
     The answers, in the rules the deleted gates each held:
 
@@ -136,6 +140,11 @@ def owner_of(inputs: PreviewInputs) -> Owner:
         else:
             # A preview: the tail is the painter, except for exactly the frame a strip press asked the block for.
             may_paint = inputs.seek_pending
+        if inputs.panning and not inputs.seek_pending:
+            # A pan runs alone. `may_paint` is the DISPLAY FEED's permission, so this is where the gesture stands it
+            # down - not a second refusal in the host. `may_want` below falls with it, so the renderer stops paying
+            # for pictures nobody shows. A pending loan keeps its one answer: the press must still close.
+            may_paint = False
         # A held pane costs the renderer nothing: the transport asked for one frame, or nobody is watching. This is
         # the whole reason the request byte exists.
         may_want = bool(may_paint and (not inputs.paused or inputs.seek_pending) and inputs.rendering)

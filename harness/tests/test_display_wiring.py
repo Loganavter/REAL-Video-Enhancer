@@ -1802,24 +1802,76 @@ def test_the_start_hold_is_applied_on_the_gui_thread(qapp):
     pane.deleteLater()
 
 
-def test_a_display_frame_is_dropped_while_the_pane_pans():
+def test_a_display_frame_is_dropped_while_the_pane_pans(monkeypatch):
     """A pan runs alone: each feed frame is a full-size upload on the GPU the inference is using.
 
     Measured from the owner's own log (2026-12-04): the pan ran at 17.7 draws/s during a render and 48.7/s right
     after it, with the CPU pass at 0.03 ms - the competing work was the feed's 1720x1290 uploads, not the drawing.
     Dropping them for the length of the gesture is safe: the picture the gesture inspects does not move while the view
-    does, and the next publication after the release paints.
+    does, and the next publication after the release paints. The refusal now belongs to the owner/sink: one
+    `sink drop why=panning` line, no host-side `feed dropped` line (review 2026-12-04 section 4.3a/b).
     """
     image = QImage(2, 2, QImage.Format.Format_RGB888)
+    events: list[tuple] = []
+    monkeypatch.setattr("src.ui.video.telemetry.event", lambda kind, **kw: events.append((kind, kw)))
 
     panning = _Pane()
     panning.is_panning = lambda: True
     tab = _tab(pane=panning, preview=False, paused=False, reader=_Reader())
+    tab._preview_sink()                        # the sink exists once a job has painted; the bridge asks it
     tab._on_display_frame(image)
     assert panning.frames == [], "a frame that arrives mid-pan must not reach the pane"
+    drops = [kw for kind, kw in events if kind == "sink drop"]
+    assert drops and drops[-1].get("why") == "panning", (
+        f"the gesture stand-down must be a named sink refusal: {events}")
+    assert not [kind for kind, _ in events if kind == "feed dropped"], "no second host-side logger"
 
     still = _Pane()
     still.is_panning = lambda: False
     after = _tab(pane=still, preview=False, paused=False, reader=_Reader())
     after._on_display_frame(image)
     assert still.frames == [image], "the release's next publication paints"
+
+
+def test_a_pan_withdraws_the_request_byte_through_the_owner():
+    """`wanted` falls with `may_paint`: the renderer must stop paying for pictures nobody shows.
+
+    Red before: `may_want` ignored the pane's gesture, so `wants[-1]` stayed True. The page writes through the same
+    `set_wanted` route a pause uses; the pane's gesture is mirrored into the input before the owner is asked. The
+    guarded `end_pan()` is asked on the three endings the review listed (clear, job finish, hidden pane).
+    """
+    reader = _Reader()
+    pane = _Pane()
+    pane.is_panning = lambda: True
+    tab = _tab(pane=pane, preview=False, paused=False, reader=reader)
+    tab._update_display_wanted()
+    assert reader.wants[-1] is False, "a panning pane must cost the renderer nothing"
+
+    ended = []
+    pane.end_pan = lambda: ended.append("ended")
+    tab._clear_pane()
+    tab._ensure_job = lambda: SimpleNamespace(finish=lambda: None)
+    tab.guiChangesOnRenderCompletion()
+    pane.visible = False
+    assert tab.pane_visible() is False
+    assert ended == ["ended", "ended", "ended"], (
+        "the page asks the pane's own ender on a clear, a job finish and a hide")
+
+
+def test_a_loan_answer_arriving_mid_pan_still_paints_and_closes_the_press():
+    """Review 2026-12-04 section 4.3e: a pan must not swallow the one frame a press asked for.
+
+    The owner keeps `may_paint` for an outstanding loan even while panning; dropping that answer would leave the
+    press that asked for it open with no other route to close it. A streaming frame mid-pan is still refused.
+    """
+    pane = _Pane()
+    pane.is_panning = lambda: True
+    reader = _Reader()
+    tab = _tab(pane=pane, preview=True, paused=True, reader=reader)
+    tab.currentRenderOptions = SimpleNamespace(videoFrameCount=100, videoFps=10, inputFile="/tmp/clip.mkv")
+    tab._display_seek_pending = True
+    tab._preview_sink()
+
+    tab._on_display_frame(QImage(2, 2, QImage.Format.Format_RGB888))
+    assert len(pane.frames) == 1, "the loan's answer paints even though the pane is being dragged"
+    assert tab._display_seek_pending is False, "the press it answered is closed"
