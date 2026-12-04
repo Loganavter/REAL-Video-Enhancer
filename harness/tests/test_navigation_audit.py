@@ -33,14 +33,17 @@ TOOLKIT_SRC = ROOT.parent / "sli-ui-toolkit" / "src"
 #: Every trap measured so far, as `(kind, control)`. It may ONLY shrink: fix the trap, delete its line. An entry here
 #: is a recorded defect, never an accepted behaviour.
 KNOWN_TRAPS: frozenset[tuple[str, str]] = frozenset({
-    # The six controls of the preview column: focusable, reachable by Tab, and no row in the graph - filed as
-    # `app-nav-preview-column`. The two on the queue table's strip: its nested island hands Down/Up out, but the return
-    # from the pin lands on a neighbouring row instead of the table's.
-    ("dead_end", "Button:renderPreviewBtn"),
-    ("dead_end", "DoubleSpinBox:endTimeSpinBox"),
-    ("dead_end", "DoubleSpinBox:startTimeSpinBox"),
-    ("dead_end", "StepButton"),
+    # The preview column: focusable, Tab-reachable, and no row in the graph - filed as `app-nav-preview-column`
+    # (`QueueRow` measured: with focus on any of these, Down/Up/Right leave focus where it was).
     ("dead_end", "VideoPreviewSurface:previewLabel"),
+    ("dead_end", "DoubleSpinBox:startTimeSpinBox"),
+    ("dead_end", "DoubleSpinBox:endTimeSpinBox"),
+    ("dead_end", "StepButton"),
+    ("dead_end", "Button:renderPreviewBtn"),
+    # The queue card's pin. `infoQueueStrip` IS the table's header (`RenderQueueTable.header()`), so the table's own row
+    # list starts with the pin: the island's first row is the pin itself, and Down from the pin returns to it. Left from
+    # the pin leaves the page for the rail. Both are measured transitions, not guesses; the fix is to make the island
+    # start at the table's BODY, not at its header.
     ("no_return", "RenderQueueTable:videoInfoQueueRows"),
 })
 

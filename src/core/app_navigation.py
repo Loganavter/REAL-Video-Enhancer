@@ -150,14 +150,19 @@ class AppNavigation:
         except Exception:
             return False
 
-    def _rows_for(self, page) -> list:
+    def _rows_for(self, page):
+        """The page's rows as a LIVE provider, not a snapshot.
+
+        `register_page` accepts a callable and re-reads it on every key press (`_provider`), which is what the pages
+        need: their rows are filtered by visibility, and a row that is still hidden at the moment of the page switch
+        must appear the moment it shows. Taking `list(getter())` here froze the list at switch time - the queue card's
+        table dropped out of the graph when the page was reached from another page and two traps appeared that were
+        absent when the page was opened first (measured 2026-12-04 by the key-press audit).
+        """
         getter = getattr(page, "nav_rows", None)
         if not callable(getter):
             return []
-        try:
-            return list(getter() or [])
-        except Exception:
-            return []
+        return getter
 
     @staticmethod
     def _provider(rows: Any) -> Callable[[], list] | None:
