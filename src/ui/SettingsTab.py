@@ -485,19 +485,19 @@ class SettingsTab:
         self.page_handles.general.frameReuse.stateChanged.connect(
             lambda: self.settings.writeSetting(
                 "temporal_reuse", "True" if self.page_handles.general.frameReuse.isChecked() else "False"))
-        self.page_handles.general.frameReuse.stateChanged.connect(self.onFrameReuseSwitch)
         self.page_handles.general.celReuse.setToolTip(
             "Decide reuse on the drawing instead of on the film: a 3 px low-pass with the scan's sub-pixel "
             "wobble compensated, and the reused frame is moved by that estimate. On a denoised animation this "
             "raises the reusable share from ~12% to ~64% at the same acceptance, because a half-pixel wobble "
             "of a 1-2 px line otherwise reads as a changed cel. It also means grain, dust dots and the scan's "
             "own jitter are NOT preserved on the reused frames - that is the trade this switch makes.")
-        self.page_handles.general.celReuse.setEnabled(self.page_handles.general.frameReuse.isChecked())
+        # "By cel" stays enabled whether or not reuse is on (owner, 2026-12-04: a control is not switched off by
+        # another control's state - the gate lives where the work is built, and the backend reads this setting only
+        # on the reuse branch). Disabling it made an option inside an option read as a dead control with no reason.
         self.page_handles.general.celReuse.stateChanged.connect(
             lambda: self.settings.writeSetting(
                 "temporal_reuse_statistic",
                 "coarse" if self.page_handles.general.celReuse.isChecked() else "mean_abs"))
-        self.onFrameReuseSwitch()
         self.page_handles.general.qualityPresetComboBox.currentIndexChanged.connect(
             lambda: self.settings.writeSetting(
                 "quality_preset",
@@ -534,15 +534,6 @@ class SettingsTab:
         # `textEdited`, not `textChanged`: the latter also fires for the programmatic `setText` above, which would mark
         # the field as user-owned the moment the app generated it.
         self.page_handles.encoder.EncoderCommand.textEdited.connect(self.onEncoderCommandEdited)
-
-    def onFrameReuseSwitch(self, *args):
-        """The cel switch only means something while reuse is on - an option inside an option.
-
-        Disabled rather than hidden: a hidden checkbox that is checked would still write its setting, and the
-        user would have no way to see what the gate is about to compare.
-        """
-        self.page_handles.general.celReuse.setEnabled(
-            self.page_handles.general.frameReuse.isChecked())
 
     def onOutputPathEdited(self, text: str) -> None:
         """The user typed in the path field: from now on it is theirs, and it is persisted.
@@ -672,7 +663,6 @@ class SettingsTab:
         finally:
             for control, was_blocked in blocked:
                 control.blockSignals(was_blocked)
-        self.onFrameReuseSwitch()
         self.report_setting_mirror("restore")
 
     def _restore_settings_into_controls(self) -> None:

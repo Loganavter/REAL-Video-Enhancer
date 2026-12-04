@@ -49,6 +49,7 @@ from src.ui.use_cases import startup as startup_io
 # The output path's one owner: the string the field shows, the string a render writes to, and the directory fallback
 # (`src/ui/output_path.py` holds the rules; this module only wires them to widgets and to the settings file).
 from src.ui import output_path as output_path_io
+from src.ui.stage_cards import keep_stage_cards_operable
 from src.ui.use_cases import models as model_io
 from src.ui.HomeTab import HomeTab
 from src.Backendhandler import BackendHandler
@@ -612,36 +613,13 @@ class MainWindow(QMainWindow):
         return output_path_io.apply_default(general, derivation, self.settings)
 
     def updateVideoGUIDetails(self):
-        isInterpolate = self.page_handles.general.interpolateCheckBox.isChecked()
+        # A stage checkbox says ONE thing: whether that stage runs in the processing. It does not decide what the user
+        # can see or touch (owner, 2026-12-04: "вот этот on должен только означать что апскейл/денойз и т.д. вообще
+        # применяется в обработке, а не то будут ли контроллы показаны"). Every stage's settings stay visible and
+        # enabled; the flag itself is read where the work is built - `getCurrentRenderOptions` nulls the model of an
+        # unchecked stage, so an off stage renders nothing regardless of the values still sitting in its controls.
+        keep_stage_cards_operable(self.page_handles)
         isUpscale = self.page_handles.general.upscaleCheckBox.isChecked()
-        isDeblur = self.page_handles.general.deblurCheckBox.isChecked()
-        isDenoise = self.page_handles.general.denoiseCheckBox.isChecked()
-        isDecompress = self.page_handles.general.decompressCheckBox.isChecked()
-        
-        self.page_handles.general.interpolationContainer.setVisible(isInterpolate)
-        self.page_handles.advanced.interpolateContainer_2.setVisible(isInterpolate)
-        self.page_handles.general.deblurContainer.setVisible(isDeblur)
-        self.page_handles.general.denoiseContainer.setVisible(isDenoise)
-        self.page_handles.general.decompressContainer.setVisible(isDecompress)
-        
-        # disable decompress for now
-        #self.decompressCheckBoxContainer.setVisible(False)
-        #self.page_handles.general.decompressContainer.setVisible(False)
-        
-        # set interpolation container visible if interpolate model is not none
-        self.page_handles.advanced.upscaleContainer.setVisible(isUpscale or isDeblur or isDenoise or isDecompress)
-        self.page_handles.general.generalUpscaleContainer.setVisible(isUpscale)
-        # Quality Preset / "Reuse unchanged frames" / "By cel" need an UPSCALE model specifically - denoise, deblur and
-        # decompress alone do not use them:
-        #   * `temporal_reuse` is only created when there is an upscale model (backend/src/RenderVideo.py:455:
-        #     `if temporal_reuse and self.upscaleModel and not self.interpolateModel ...`);
-        #   * `quality_preset` resolves the int8 BODY of the upscale model (RenderVideo.resolve_int8_fit ->
-        #     pytorch/UpscaleTorch._int8_body);
-        #   * the restoration models run on their own branch (RenderVideo.py:1098-1099).
-        # So the container follows `isUpscale` alone, not the whole "upscale body" group (owner's question, 2026-11-22).
-        # The block lives in the upscale card (2026-12-04), so it is SHOWN always and DISABLED while the stage that
-        # consumes it is off: hiding it made the reuse switches look removed from the card they belong to.
-        self.page_handles.general.qualityPresetContainer.setEnabled(isUpscale)
         self.settings.readSettings()
         # The one call site for an option change. It shows a derived path only while the user has not chosen one; a
         # stored choice wins, and its directory is the one the fallback stops moving away from.
