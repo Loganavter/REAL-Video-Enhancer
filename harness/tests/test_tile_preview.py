@@ -1,4 +1,4 @@
-"""Offscreen gates for the five plain-QPainter tile previews.
+"""Offscreen gates for the five mockup-artwork tile previews.
 
 No timer lives in ``TilePreview``: these tests call ``advance`` by hand, which is exactly the page's
 contract. Two of the guards are deliberate tripwires rather than behaviour checks:
@@ -6,23 +6,27 @@ contract. Two of the guards are deliberate tripwires rather than behaviour check
 * ``still`` / ``paused`` byte-identity catch a tile that sneaks in a ``QTimer``, reads the wall clock, or
   uses unseeded randomness - any of those would make two consecutive ``render()`` calls differ even
   though the page's clock never ticked.
-* ``cost`` catches a return to the naive pixel grid (hundreds of ``fillRect`` calls per tile): that was
-  measured at 1.01 ms/tile, about 5 ms/frame for five tiles, against this module's cached-background +
-  small-``QImage`` path. It also catches a per-frame rebuild of the *large* scene pixmaps.
+* ``cost`` catches a return to per-frame re-encoding of the artwork or a paint path that scales the
+  full-size frame without the one cover-crop draw; the plan bar is 0.4-1.0 ms/frame for all five.
 
 Pixels on a real display remain a supervisor job: see ``LIVE-PROOF WANTED`` in the cell's ``DONE.md``.
 """
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PySide6")
+pytest.importorskip("sli_ui_toolkit")
 
-from PySide6.QtGui import QImage  # noqa: E402
+from PySide6.QtGui import QColor, QImage  # noqa: E402
 
+from src.ui.widgets import tile_preview as tp  # noqa: E402
 from src.ui.widgets.tile_preview import (  # noqa: E402
+    FRAME_RATE,
+    STILL_FRAME,
     STILL_PHASE,
     TILE_EFFECTS,
     TilePreview,
@@ -30,8 +34,8 @@ from src.ui.widgets.tile_preview import (  # noqa: E402
 
 TILE_SIZE = (260, 160)
 FRAMES = 100
-#: The plan's bar is 0.4-1.0 ms/frame for all five. 2.0 is the regression tripwire: the naive
-#: 1600-rect grid measured ~5 ms/frame for five tiles, so it lands well above this line.
+#: The plan's bar is 0.4-1.0 ms/frame for all five. 2.0 is the regression tripwire: a per-frame
+#: re-encode or a naive fillRect grid lands well above this line.
 COST_CEILING_MS = 2.0
 
 
@@ -47,19 +51,24 @@ def _bytes(image: QImage) -> bytes:
     return bytes(image.constBits())
 
 
-def _tile(effect: str) -> TilePreview:
+def _tile(effect: str, *, shown: bool = True) -> TilePreview:
     tile = TilePreview(effect)
     tile.resize(*TILE_SIZE)
+    if shown:
+        tile.show()  # advance() deliberately skips stepping a hidden preview
     return tile
 
 
+def _frame(tile: TilePreview) -> int:
+    return tile._movie.currentFrameNumber() if tile._movie is not None else -1
+
+
 @pytest.mark.parametrize("effect", TILE_EFFECTS)
-def test_every_effect_paints_something(qapp, effect):
+def test_every_effect_paints_a_non_uniform_picture(qapp, effect):
     image = _render(_tile(effect))
     assert not image.isNull(), f"{effect} rendered a null image"
     assert (image.width(), image.height()) == TILE_SIZE
-    # A non-empty image here means more than a flat background fill: every effect draws its own
-    # dynamic geometry on top of the cached gradient.
+    # The mockup artwork is a real picture, not a flat plate: many distinct byte values.
     distinct = set(_bytes(image))
     assert len(distinct) > 8, f"{effect} painted only {len(distinct)} distinct byte values"
 
@@ -68,10 +77,12 @@ def test_every_effect_paints_something(qapp, effect):
 def test_advance_changes_the_render(qapp, effect):
     tile = _tile(effect)
     first = _bytes(_render(tile))
+    before_frame = _frame(tile)
     for _ in range(3):
         tile.advance(0.25)
     second = _bytes(_render(tile))
     assert first != second, f"{effect} did not animate when the page clock advanced 0.75 s"
+    assert _frame(tile) != before_frame, f"{effect} did not step the movie frames"
 
 
 @pytest.mark.parametrize("effect", TILE_EFFECTS)
@@ -90,12 +101,14 @@ def test_paused_is_byte_identical(qapp, effect):
     tile = _tile(effect)
     tile.set_running(False)
     first = _bytes(_render(tile))
+    before_frame = _frame(tile)
     tile.advance(1.0)
     second = _bytes(_render(tile))
     assert first == second, f"{effect} changed while paused - advance must be a no-op"
+    assert _frame(tile) == before_frame, f"{effect} stepped a frame while paused"
 
 
-def test_still_pins_the_documented_phase(qapp):
+def test_still_pins_the_documented_moment(qapp):
     tile = _tile("interpolation")
     tile.advance(0.7)
     tile.set_still(True)
@@ -104,15 +117,42 @@ def test_still_pins_the_documented_phase(qapp):
     fresh.set_still(True)
     assert still_bytes == _bytes(_render(fresh)), "still mode must always paint the one fixed phase"
     assert fresh._phase == STILL_PHASE
+    assert _frame(fresh) == STILL_FRAME == round(STILL_PHASE * FRAME_RATE)
 
 
-def test_set_accent_changes_the_render(qapp):
+def test_set_accent_keeps_the_mockup_palette(qapp):
     tile = _tile("interpolation")
     before = _bytes(_render(tile))
-    from PySide6.QtGui import QColor
-
     tile.set_accent(QColor("#ff5533"))
-    assert _bytes(_render(tile)) != before, "accent colour must reach the painted geometry"
+    # The picture comes from the mockup's artwork; accent is page state, not a painter here.
+    assert _bytes(_render(tile)) == before
+
+
+def test_hidden_preview_does_not_step(qapp):
+    tile = _tile("interpolation")
+    assert tile.isVisible()
+    tile.hide()
+    assert not tile.isVisible()
+    before_frame, before_phase = _frame(tile), tile._phase
+    before_bytes = _bytes(_render(tile))
+    for _ in range(6):
+        tile.advance(0.25)
+    assert _frame(tile) == before_frame, "a hidden preview must not decode frames"
+    assert tile._phase == before_phase
+    assert _bytes(_render(tile)) == before_bytes
+
+
+def test_missing_asset_paints_the_plate_without_raising(qapp, monkeypatch, tmp_path):
+    monkeypatch.setattr(tp, "_assets_dir", lambda: Path(tmp_path))
+    tile = TilePreview("deblur")
+    tile.resize(*TILE_SIZE)
+    tile.show()
+    assert tile._movie is None
+    image = _render(tile)
+    assert not image.isNull()
+    assert image.pixelColor(0, 0) == QColor("#161922"), "the neutral plate must be painted"
+    assert len(set(_bytes(image))) == 4, "a missing asset must have no picture drawn on the plate"
+    tile.advance(0.5)  # no movie: a no-op, not an exception
 
 
 def test_unknown_effect_is_rejected(qapp):
@@ -127,8 +167,9 @@ def test_cost_five_tiles_one_hundred_frames(qapp):
     images = []
     for tile in tiles:
         tile.resize(*TILE_SIZE)
+        tile.show()
         images.append(QImage(tile.size(), QImage.Format_ARGB32))
-        _render(tile, images[-1])  # warm up caches and the paint engine
+        _render(tile, images[-1])  # warm up the paint engine
 
     started = time.perf_counter()
     for _ in range(FRAMES):
@@ -142,6 +183,5 @@ def test_cost_five_tiles_one_hundred_frames(qapp):
         f"(all five), {elapsed:.2f} s total; plan bar 0.4-1.0 ms/frame"
     )
     assert ms_per_frame < COST_CEILING_MS, (
-        f"{ms_per_frame:.3f} ms/frame for five tiles exceeds {COST_CEILING_MS} ms: a per-frame large "
-        "pixmap rebuild or the naive fillRect pixel grid has crept back in"
+        f"{ms_per_frame:.3f} ms/frame for five tiles exceeds {COST_CEILING_MS} ms"
     )
