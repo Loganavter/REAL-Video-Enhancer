@@ -50,7 +50,9 @@ if str(ROOT) not in sys.path:
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-KEYS = ("Down", "Up", "Left", "Right")
+#: The keys a user navigates with. Tab is in the set on purpose: it is the universal escape, and a widget where Tab
+#: does not move focus has no way out at all (the arrows may all be swallowed by a value control).
+KEYS = ("Down", "Up", "Left", "Right", "Tab")
 
 
 def _qt():
@@ -105,7 +107,12 @@ def _press(app, widget, key, Qt, QTest):
     if _focus_of(widget) is not widget:
         # The focus did not take (a hidden page, a modal): report the widget itself rather than blaming the arrow.
         return widget
-    QTest.keyClick(widget, getattr(Qt.Key, f"Key_{key}"))
+    if key == "Tab":
+        QTest.keyClick(widget, Qt.Key.Key_Tab)
+    elif key == "Backtab":
+        QTest.keyClick(widget, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+    else:
+        QTest.keyClick(widget, getattr(Qt.Key, f"Key_{key}"))
     settle(app, 4)
     return _focus_of(widget)
 
@@ -152,6 +159,8 @@ def audit(root, *, label_prefix: str = "") -> dict:
         for key in KEYS:
             target = _press(app, widget, key, Qt, QTest)
             row[key] = label(target, index_of.get(id(target)))
+            if key == "Tab" and target is not None and target is not widget:
+                row["Backtab"] = label(_press(app, target, "Backtab", Qt, QTest))
             if target is not None and (not target.isVisible() or not target.isEnabled()):
                 hidden.setdefault(source, []).append(f"{key}->{row[key]}")
         matrix[source] = row
@@ -175,7 +184,7 @@ def audit(root, *, label_prefix: str = "") -> dict:
         findings.append({"kind": "hidden_target", "at": source, "keys": keys})
 
     # 4. no way back to the ROW you left (widget identity is too strict: a row holds several controls)
-    opposite = {"Down": "Up", "Up": "Down", "Left": "Right", "Right": "Left"}
+    opposite = {"Down": "Up", "Up": "Down", "Left": "Right", "Right": "Left", "Tab": "Backtab"}
     rows_of = _row_map(root, controls)
     for source, row in matrix.items():
         for key, target in row.items():
@@ -235,7 +244,28 @@ def _shell(app):
     return graph, builder, window
 
 
-def _surfaces(graph, window, app):
+def _tab_surfaces(page_root, prefix, app, *, Qt):
+    """(name, root) for every INNER tab of a page, switched to.
+
+    The first version audited only the CURRENT inner tab of each page: the process page has five (General, Encoder
+    Options, Render Queue, Advanced, Logs) and Settings has three, so most of the app's controls - and the traps the
+    owner found in them - were never pressed (2026-12-04).
+    """
+    from PySide6.QtWidgets import QWidget
+
+    host = page_root.findChild(QWidget, "processSettingsContainer")
+    if host is None or not hasattr(host, "count"):
+        host = page_root.findChild(QWidget, "tabWidget")
+    if host is None or not hasattr(host, "count"):
+        return
+    for index in range(host.count()):
+        host.setCurrentIndex(index)
+        settle(app, 8)
+        body = host.currentWidget() or page_root
+        yield f"{prefix}/tab{index}", body
+
+
+def _surfaces(graph, window, app, *, args_tabs: bool = False):
     """(name, root) for every page, SWITCHED TO first.
 
     A hidden page's controls are not visible, and `focusables()` filters on visibility - iterating the stack without
@@ -251,7 +281,10 @@ def _surfaces(graph, window, app):
         if graph is not None:
             graph.switch_page(name)
         settle(app, 8)                      # a hidden page audits 0: visibility is published after the events run
-        yield name, pages.stack.currentWidget()
+        page = pages.stack.currentWidget()
+        yield name, page
+        if args_tabs and page is not None:
+            yield from _tab_surfaces(page, name, app, Qt=_qt()[0])
 
 
 def main(argv: list[str]) -> int:
@@ -260,6 +293,8 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--page", help="the stack page to switch to before the audit (home/proc/settings/download)")
     parser.add_argument("--json", help="write the full matrix here")
+    parser.add_argument("--tabs", action="store_true",
+                        help="also audit every INNER tab of each page (proc has 5, settings 3)")
     parser.add_argument("--debug", action="store_true", help="also print the graph's sections and each page's rows")
     parser.add_argument("--all", action="store_true", help="audit every page of the stack")
     args = parser.parse_args(argv)
@@ -277,7 +312,7 @@ def main(argv: list[str]) -> int:
 
     # NOT a list(): a page is only visible while it is the current one, so each surface is switched to and audited in
     # turn. Materialising the sequence first left four pages hidden and reported 0 controls for them (2026-12-04).
-    surfaces = _surfaces(graph, window, app) if args.all else [
+    surfaces = _surfaces(graph, window, app, args_tabs=args.tabs) if args.all else [
         (args.page or "current", window.page_handles.menu.pages.stack.currentWidget())]
 
     total = 0

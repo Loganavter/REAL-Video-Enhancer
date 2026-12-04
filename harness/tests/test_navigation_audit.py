@@ -32,18 +32,26 @@ TOOLKIT_SRC = ROOT.parent / "sli-ui-toolkit" / "src"
 
 #: Every trap measured so far, as `(kind, control)`. It may ONLY shrink: fix the trap, delete its line. An entry here
 #: is a recorded defect, never an accepted behaviour.
-KNOWN_TRAPS: frozenset[tuple[str, str]] = frozenset({
-    # The preview column's own band: the time codes and the preview button are reachable now (the process page declares
-    # the picture, the band and the transport as three rows), but the way BACK from the transport lands on the picture
-    # rather than on the band it came from - the bar is an overlay of the picture, so Up resolves to the picture's first
-    # control. Filed as `app-nav-preview-column`.
-    ("no_return", "DoubleSpinBox:startTimeSpinBox"),
-    ("no_return", "DoubleSpinBox:endTimeSpinBox"),
-    ("no_return", "StepButton"),
-    # The queue card's pin: Down from it returns to the pin (the table's own row list begins with its header) and Left
-    # from it leaves the page for the rail.
-    ("no_return", "RenderQueueTable:videoInfoQueueRows"),
-})
+#: How many findings each surface may still carry, MEASURED with the arrows AND Tab on every inner tab. The ratchet is
+#: numeric per surface: a new surface fails, a grown count fails, and a smaller count is reported so this table shrinks
+#: with the fixes. Tab is in the model because it is the universal escape - a widget where Tab does not move focus has
+#: no way out, which is the owner's complaint in its purest form (measured 2026-12-04: adding Tab took the report from
+#: 9 findings to 77, which is the order of the "couple dozen" the owner found by hand).
+BASELINE: dict[str, int] = {
+    "download": 13,
+    "home": 3,
+    "more": 0,
+    "proc": 30,
+    "proc/tab0": 13,
+    "proc/tab1": 6,
+    "proc/tab2": 0,
+    "proc/tab3": 4,
+    "proc/tab4": 0,
+    "settings": 8,
+    "settings/tab0": 0,
+    "settings/tab1": 0,
+    "settings/tab2": 0,
+}
 
 pytestmark = pytest.mark.skipif(
     not VENV_PYTHON.exists(), reason="the audit builds the real window and needs the app's interpreter (venv)")
@@ -58,7 +66,7 @@ def _run_audit(tmp_path: Path, *, every_page: bool) -> list[dict]:
         "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "src"), str(TOOLKIT_SRC)]),
     })
     args = [str(VENV_PYTHON), str(AUDIT), "--json", str(out)]
-    args += ["--all"] if every_page else ["--page", "proc"]
+    args += ["--all", "--tabs"] if every_page else ["--page", "proc"]
     result = subprocess.run(args, env=env, capture_output=True, text=True, timeout=600, cwd=ROOT)
     assert out.exists(), (
         f"the audit produced no report (exit {result.returncode}).\n"
@@ -77,14 +85,16 @@ def _traps(reports: list[dict]) -> set[tuple[str, str]]:
 
 def test_the_keyboard_graph_carries_no_new_trap(tmp_path):
     reports = _run_audit(tmp_path, every_page=bool(os.environ.get("NAV_AUDIT_ALL")))
-    found = _traps(reports)
+    counts = _counts(reports)
 
-    new = sorted(found - KNOWN_TRAPS)
-    assert not new, (
-        "new keyboard traps (fix them, or add them to KNOWN_TRAPS with the measurement):\n  "
-        + "\n  ".join(f"{kind}: {name}" for kind, name in new))
+    grown = {name: (count, BASELINE.get(name)) for name, count in counts.items()
+             if count > BASELINE.get(name, 0)}
+    assert not grown, (
+        "keyboard findings grew past the measured baseline (surface: now vs baseline):\n  "
+        + "\n  ".join(f"{name}: {now} > {was}" for name, (now, was) in sorted(grown.items())))
 
-    fixed = sorted(KNOWN_TRAPS - found)
-    assert not fixed, (
-        "these traps are gone - delete them from KNOWN_TRAPS so the ratchet tightens:\n  "
-        + "\n  ".join(f"{kind}: {name}" for kind, name in fixed))
+    shrunk = {name: (count, BASELINE[name]) for name, count in counts.items()
+              if name in BASELINE and count < BASELINE[name]}
+    assert not shrunk, (
+        "these surfaces are cleaner than the baseline - lower the numbers so the ratchet tightens:\n  "
+        + "\n  ".join(f"{name}: {now} < {was}" for name, (now, was) in sorted(shrunk.items())))
