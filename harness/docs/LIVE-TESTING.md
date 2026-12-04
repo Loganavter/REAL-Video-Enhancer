@@ -37,6 +37,20 @@ QRhi probe described below.
 Answers are JSON files written under the control directory (`/tmp/opencode/.rve-control` by default), so two clients never
 eat each other's reply.
 
+9. **Boot from an INSTALLED root, not from the checkout.** The app resolves its data root as `APP_DIR/backend` else
+   `os.getcwd()/backend` else `~/.local/share/REAL-Video-Enhancer` (`src/constants.py`). Booted with the checkout as
+   cwd it finds no backend, `anyBackendsInstalled` is False, and a first run opens
+   *"Welcome to REAL Video Enhancer! Please install at least one backend to get started."* as a MODAL — the main window
+   never appears, and every key or click is eaten by that dialog (measured 2026-12-04: a whole keyboard walk reported
+   `Button < ConfirmPopup < MainWindow` for thirty steps). `cd` into an installed root (one that has `backend/rve-backend.py`
+   and `python/python/bin/python3`) before `live.sh up`; `PYTHONPATH` still puts the checkout's code first, so the code
+   under test is the checkout and only the data root is the install.
+
+10. **X input focus is nobody's job on a bare Xvfb.** There is no window manager, so a click does not give the window
+   keyboard focus and `xdotool key` delivers to the root: the app sees nothing. Set it explicitly —
+   `xdotool windowfocus "$(xdotool search --onlyvisible --name '.+' | tail -1)"` — after boot and after every
+   programmatic page switch.
+
 ## The `rhi:` probe — is a `QRhiWidget` safe in this window?
 
 The preview surface will be the first `QRhiWidget` in RVE's window. `ask "rhi:2500"` creates a plain one inside the
