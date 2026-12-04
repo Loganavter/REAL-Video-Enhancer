@@ -159,8 +159,10 @@ def audit(root, *, label_prefix: str = "") -> dict:
         for key in KEYS:
             target = _press(app, widget, key, Qt, QTest)
             row[key] = label(target, index_of.get(id(target)))
-            if key == "Tab" and target is not None and target is not widget:
-                row["Backtab"] = label(_press(app, target, "Backtab", Qt, QTest))
+            if key == "Tab":
+                # Shift+Tab measured from the SAME control: the first version measured it from the Tab TARGET, so every
+                # Tab move looked irreversible (69 of 77 findings, measured 2026-12-04).
+                row["Backtab"] = label(_press(app, widget, "Backtab", Qt, QTest), index_of.get(id(app.focusWidget())))
             if target is not None and (not target.isVisible() or not target.isEnabled()):
                 hidden.setdefault(source, []).append(f"{key}->{row[key]}")
         matrix[source] = row
@@ -184,7 +186,8 @@ def audit(root, *, label_prefix: str = "") -> dict:
         findings.append({"kind": "hidden_target", "at": source, "keys": keys})
 
     # 4. no way back to the ROW you left (widget identity is too strict: a row holds several controls)
-    opposite = {"Down": "Up", "Up": "Down", "Left": "Right", "Right": "Left", "Tab": "Backtab"}
+    opposite = {"Down": "Up", "Up": "Down", "Left": "Right", "Right": "Left",
+                "Tab": "Backtab", "Backtab": "Tab"}
     rows_of = _row_map(root, controls)
     for source, row in matrix.items():
         for key, target in row.items():

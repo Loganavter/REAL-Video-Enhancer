@@ -38,16 +38,16 @@ TOOLKIT_SRC = ROOT.parent / "sli-ui-toolkit" / "src"
 #: no way out, which is the owner's complaint in its purest form (measured 2026-12-04: adding Tab took the report from
 #: 9 findings to 77, which is the order of the "couple dozen" the owner found by hand).
 BASELINE: dict[str, int] = {
-    "download": 13,
-    "home": 3,
+    "download": 0,
+    "home": 0,
     "more": 0,
-    "proc": 30,
-    "proc/tab0": 13,
-    "proc/tab1": 6,
+    "proc": 2,
+    "proc/tab0": 2,
+    "proc/tab1": 0,
     "proc/tab2": 0,
-    "proc/tab3": 4,
+    "proc/tab3": 0,
     "proc/tab4": 0,
-    "settings": 8,
+    "settings": 0,
     "settings/tab0": 0,
     "settings/tab1": 0,
     "settings/tab2": 0,
