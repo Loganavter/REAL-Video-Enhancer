@@ -200,6 +200,17 @@ class MainWindow(QMainWindow):
             bisect.apply_mode(self)
         except Exception as _debug_keys_exc:
             log(f"debug keys failed: {_debug_keys_exc}")
+        # The arrow-navigation readout: Ctrl+Shift+M toggles a click-through HUD that says what each key did
+        # (`Down  Button#x -> ComboBox#y  [page-proc 11]  OFF-SCREEN(window)`), and the same lines go to the app log.
+        # Armed always, like the debug keys: a diagnosis tool behind an env var silently answers nothing.
+        try:
+            from src.ui.devtools import nav_debug
+
+            if nav_debug.install(self) is not None:
+                log(f"nav debug: Ctrl+Shift+M toggles the arrow readout"
+                    + (" (visible: RVE_NAV_DEBUG=1)" if nav_debug.enabled() else ""))
+        except Exception as _nav_debug_exc:
+            log(f"nav debug failed: {_nav_debug_exc}")
         # The v2 runtime swap (`toolkit_swap.py`, `toolkit_spike.py`) is gone with W3: pages are built by their own
         # modules now, so a migration is an edit in a page module, not a splice into a live Designer tree.
         #self.page_handles.proc.VideoPreview.setVisible(False)

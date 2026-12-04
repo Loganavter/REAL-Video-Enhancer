@@ -89,6 +89,63 @@ def _settle_widget(widget) -> None:
         pass
 
 
+def _screen_state(window, widget) -> str:
+    """Why the focused control is NOT on screen: "window", "viewport", or "" when it is fully visible.
+
+    The keyboard ring and the eye disagree when focus moves into a control the user cannot see: the walk "works" in a
+    matrix and the zone is unreachable in practice. The deck's stage panel is 359 px tall whatever the window does, so on
+    a shorter window its lower rows (Quality Preset, the reuse switches) sit below the window's edge while the panel's
+    own scroll range is 0 - nothing can bring them into view (measured 2026-12-04, owner: "в эту зону невозможно
+    попасть никаким путем с клавиатуры").
+    """
+    if widget is None:
+        return "none"
+    from PySide6.QtCore import QPoint
+
+    try:
+        pos = widget.mapTo(window, QPoint(0, 0))
+        width, height = widget.width(), widget.height()
+    except RuntimeError:
+        return "dead"
+    if pos.x() < 0 or pos.y() < 0 or pos.x() + width > window.width() or pos.y() + height > window.height():
+        return "window"
+    area = widget.parentWidget()
+    while area is not None and not callable(getattr(area, "viewport", None)):
+        area = area.parentWidget()
+    if area is not None:
+        viewport = area.viewport()
+        try:
+            vpos = widget.mapTo(viewport, QPoint(0, 0))
+        except RuntimeError:
+            return "dead"
+        if (vpos.x() < 0 or vpos.y() < 0 or vpos.x() + width > viewport.width()
+                or vpos.y() + height > viewport.height()):
+            return "viewport"
+    return ""
+
+
+def _real_walk(app, window, start, steps: int, Qt, QTest) -> list:
+    """What the USER gets: keys to the window, no programmatic focus, the focus read after every press.
+
+    The seeded matrix sets focus before each press, so it measures the section's row model rather than the path a user
+    walks in from outside. This walk starts where the user stands and records only what a key sequence actually reaches.
+    """
+    reached = []
+    if start is not None:
+        start.setFocus(Qt.FocusReason.OtherFocusReason)
+        app.processEvents()
+    for _ in range(steps):
+        target = window.windowHandle() if window.windowHandle() is not None else window
+        QTest.keyClick(target, Qt.Key.Key_Down)
+        for _round in range(4):
+            app.processEvents()
+        focus = window.focusWidget()
+        if focus is None:
+            break
+        reached.append(focus)
+    return reached
+
+
 def _nearest(row: list, reference) -> object:
     x = _center_x(reference)
     return min(row, key=lambda w: abs(_center_x(w) - x))
@@ -254,6 +311,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--only", help="comma-separated page names to restrict the sweep")
     parser.add_argument("--stage", help="restrict stage states to this tile id (debugging one card)")
     parser.add_argument("--no-stages", action="store_true", help="skip the open-stage states")
+    parser.add_argument("--sizes", default="",
+                        help="comma-separated WxH windows to sweep, e.g. 1280x900,1163x700 (default: the current one)")
     args = parser.parse_args(argv)
 
     app = QApplication.instance() or QApplication([])
@@ -299,244 +358,291 @@ def main(argv: list[str]) -> int:
                     continue
                 states.append((f"{name}/stage:{tile_id}", _page_state(name, 0), tile_id))
 
+    sizes: list[tuple[int, int]] = []
+    for chunk in (args.sizes or "").split(","):
+        chunk = chunk.strip()
+        if "x" in chunk:
+            width, _, height = chunk.partition("x")
+            sizes.append((int(width), int(height)))
+    if not sizes:
+        sizes = [(window.width(), window.height())]
+
     report = []
     total = 0
-    for label, apply_state, stage_id in states:
-        apply_state()
-        findings: list[dict] = []
-        notes: list[dict] = []
-        arcs: dict[str, dict[str, str]] = {}
-        manager = NavigationManager.get_instance()
+    for size in sizes:
+        # ALWAYS a resize, even for a single size: the live app serves a post-show resize (saved geometry), and the
+        # first layout without it is compact - the deck's panel then fits by accident and the clipped layout that the
+        # user actually sees is never measured (2026-12-04). `QWidget.resize` to the CURRENT size sends no event, so
+        # the size is changed twice: the intermediate one is what actually re-lays the page out.
+        width, height = size
+        window.resize(max(1, width - 1), height)
+        A.settle(app, 6)
+        window.resize(width, height)
+        A.settle(app, 10)
+        for label, apply_state, stage_id in states:
+            if len(sizes) > 1:
+                label = f"{size[0]}x{size[1]}:{label}"
+            apply_state()
+            findings: list[dict] = []
+            notes: list[dict] = []
+            arcs: dict[str, dict[str, str]] = {}
+            manager = NavigationManager.get_instance()
 
-        if stage_id is None:
-            # THE PAGE STATE: the reference is the dump's declared map, so a finding cites the window.
-            reference = _page_reference(window, app)
-            expected_by_path: dict[str, dict[str, str]] = reference["map"]
-            paths = _path_index(window)
-            widgets_by_path = {path: seen[0] for path, seen in paths.items() if len(seen) == 1}
-            ambiguous = sum(1 for seen in paths.values() if len(seen) > 1)
-            sections = _live_sections(manager)
-            controls: list = []
-            seen_controls: set[int] = set()
-            for _tag, widgets, _entry in sections:
-                for widget in widgets:
-                    if id(widget) not in seen_controls:
-                        seen_controls.add(id(widget))
-                        controls.append(widget)
-            index_of = {id(widget): i for i, widget in enumerate(controls)}
+            if stage_id is None:
+                # THE PAGE STATE: the reference is the dump's declared map, so a finding cites the window.
+                reference = _page_reference(window, app)
+                expected_by_path: dict[str, dict[str, str]] = reference["map"]
+                paths = _path_index(window)
+                widgets_by_path = {path: seen[0] for path, seen in paths.items() if len(seen) == 1}
+                ambiguous = sum(1 for seen in paths.values() if len(seen) > 1)
+                sections = _live_sections(manager)
+                controls: list = []
+                seen_controls: set[int] = set()
+                for _tag, widgets, _entry in sections:
+                    for widget in widgets:
+                        if id(widget) not in seen_controls:
+                            seen_controls.add(id(widget))
+                            controls.append(widget)
+                index_of = {id(widget): i for i, widget in enumerate(controls)}
 
-            def _name(widget) -> str:
-                return A.label(widget, index_of.get(id(widget)))
+                def _name(widget) -> str:
+                    return A.label(widget, index_of.get(id(widget)))
 
-            # MEASURE EVERY CONTROL first: the map declares moves only for the rows it can resolve, so a graph built
-            # from the declared keys alone is half a graph and its reachability is meaningless (measured 2026-12-04:
-            # 21 of 31 controls "unreachable" because only eight of them had a declared expectation to press).
-            measured: dict[int, dict[str, object]] = {}
-            for widget in controls:
-                row: dict[str, object] = {}
-                for key in KEYS:
-                    row[key] = A._press(app, widget, key, Qt, QTest)
-                measured[id(widget)] = row
-                _settle_widget(widget)
+                # MEASURE EVERY CONTROL first: the map declares moves only for the rows it can resolve, so a graph built
+                # from the declared keys alone is half a graph and its reachability is meaningless (measured 2026-12-04:
+                # 21 of 31 controls "unreachable" because only eight of them had a declared expectation to press).
+                measured: dict[int, dict[str, object]] = {}
+                for widget in controls:
+                    row: dict[str, object] = {}
+                    for key in KEYS:
+                        row[key] = A._press(app, widget, key, Qt, QTest)
+                    measured[id(widget)] = row
+                    _settle_widget(widget)
 
-            checked = 0
-            for path, expected in expected_by_path.items():
-                widget = widgets_by_path.get(path)
-                if widget is None or id(widget) not in measured:
-                    continue
-                for key_name, target_path in expected.items():
-                    key = getattr(Qt.Key, f"Key_{key_name}")
-                    # A CONTROL THAT OWNS THE ARROW is out of the ring's scope: a spin box steps its value on Up/Down
-                    # and a closed combo keeps nothing. Asserting the map's row move for it reports a correct widget as
-                    # stuck - the same reason the map states no horizontal expectation for a field.
-                    target = widgets_by_path.get(target_path)
-                    if target is None:
-                        # AN AMBIGUOUS PATH IS NOT AN EXPECTATION: two unnamed siblings share the dump path, so the
-                        # map cannot say WHICH one it means. Reporting "wrong" there blames the app for the map's
-                        # inability to name a widget (measured 2026-12-04: every `renderPreviewBtn --Left-->` finding
-                        # was this).
-                        notes.append({"kind": "ambiguous_expectation", "at": _name(widget), "key": key_name})
+                checked = 0
+                for path, expected in expected_by_path.items():
+                    widget = widgets_by_path.get(path)
+                    if widget is None or id(widget) not in measured:
                         continue
-                    if callable(getattr(target, "verticalScrollBar", None)):
-                        # The map still names a PANE as a row member; the ring never lands on one (its arrows scroll
-                        # it), so the expectation cannot be asserted against a real landing.
-                        notes.append({"kind": "pane_expectation", "at": _name(widget), "key": key_name})
+                    for key_name, target_path in expected.items():
+                        key = getattr(Qt.Key, f"Key_{key_name}")
+                        # A CONTROL THAT OWNS THE ARROW is out of the ring's scope: a spin box steps its value on Up/Down
+                        # and a closed combo keeps nothing. Asserting the map's row move for it reports a correct widget as
+                        # stuck - the same reason the map states no horizontal expectation for a field.
+                        target = widgets_by_path.get(target_path)
+                        if target is None:
+                            # AN AMBIGUOUS PATH IS NOT AN EXPECTATION: two unnamed siblings share the dump path, so the
+                            # map cannot say WHICH one it means. Reporting "wrong" there blames the app for the map's
+                            # inability to name a widget (measured 2026-12-04: every `renderPreviewBtn --Left-->` finding
+                            # was this).
+                            notes.append({"kind": "ambiguous_expectation", "at": _name(widget), "key": key_name})
+                            continue
+                        if callable(getattr(target, "verticalScrollBar", None)):
+                            # The map still names a PANE as a row member; the ring never lands on one (its arrows scroll
+                            # it), so the expectation cannot be asserted against a real landing.
+                            notes.append({"kind": "pane_expectation", "at": _name(widget), "key": key_name})
+                            continue
+                        expected_name = _name(target)
+                        landed = measured[id(widget)][key_name]
+                        # The widget's own verdict is asked AFTER the press and only when the press did not move:
+                        # trial-dispatching before a press opened a dropdown that then swallowed the following press
+                        # (measured 2026-12-04: the interpolate model combo "moved" Down to the panel and Up into the page).
+                        if id(landed) == id(widget) and _handles(widget, key):
+                            continue
+                        checked += 1
+                        if landed is None:
+                            continue
+                        boundary = _screen_state(window, landed)
+                        if boundary and id(landed) != id(widget):
+                            findings.append({"kind": "off_screen", "at": _name(landed), "key": key_name,
+                                             "to": _name(widget), "boundary": boundary})
+                        if id(landed) == id(widget):
+                            findings.append({"kind": "stuck", "at": _name(widget), "key": key_name,
+                                             "to": _name(landed), "expected": expected_name})
+                        elif id(landed) != id(target) and (target.isAncestorOf(landed) or landed.isAncestorOf(target)):
+                            # The app entered the container's own child (or the container above it): a FINER move than the
+                            # map's container-level expectation, not a disagreement (home page: Up from a link lands on the
+                            # text canvas inside the pane the map names).
+                            notes.append({"kind": "deeper_target", "at": _name(widget), "key": key_name,
+                                          "to": _name(landed), "expected": expected_name})
+                        elif id(landed) != id(target) and callable(getattr(landed, "verticalScrollBar", None)):
+                            # A pane is a documented stop: its arrows scroll it, and the way out is Tab. The audit counts
+                            # it apart for the same reason (`documented_scroll_panes`).
+                            notes.append({"kind": "scroll_landing", "at": _name(widget), "key": key_name,
+                                          "to": _name(landed)})
+                        elif id(landed) != id(target):
+                            findings.append({"kind": "wrong", "at": _name(widget), "key": key_name,
+                                             "to": _name(landed), "expected": expected_name})
+
+                # reachability, per declared section, from that section's entry (its first row's first member). Membership
+                # is by OWNERSHIP, not by name: two controls share an objectName and a name-based split merges sections.
+                for tag, section_widgets, entry in sections:
+                    members = {id(w) for w in section_widgets}
+                    if not members:
                         continue
-                    expected_name = _name(target)
-                    landed = measured[id(widget)][key_name]
-                    # The widget's own verdict is asked AFTER the press and only when the press did not move:
-                    # trial-dispatching before a press opened a dropdown that then swallowed the following press
-                    # (measured 2026-12-04: the interpolate model combo "moved" Down to the panel and Up into the page).
-                    if id(landed) == id(widget) and _handles(widget, key):
+                    seed = entry if entry is not None and id(entry) in members else next(iter(section_widgets), None)
+                    if seed is None:
                         continue
-                    checked += 1
-                    if landed is None:
-                        continue
-                    if id(landed) == id(widget):
-                        findings.append({"kind": "stuck", "at": _name(widget), "key": key_name,
-                                         "to": _name(landed), "expected": expected_name})
-                    elif id(landed) != id(target) and (target.isAncestorOf(landed) or landed.isAncestorOf(target)):
-                        # The app entered the container's own child (or the container above it): a FINER move than the
-                        # map's container-level expectation, not a disagreement (home page: Up from a link lands on the
-                        # text canvas inside the pane the map names).
-                        notes.append({"kind": "deeper_target", "at": _name(widget), "key": key_name,
-                                      "to": _name(landed), "expected": expected_name})
-                    elif id(landed) != id(target) and callable(getattr(landed, "verticalScrollBar", None)):
-                        # A pane is a documented stop: its arrows scroll it, and the way out is Tab. The audit counts
-                        # it apart for the same reason (`documented_scroll_panes`).
-                        notes.append({"kind": "scroll_landing", "at": _name(widget), "key": key_name,
-                                      "to": _name(landed)})
-                    elif id(landed) != id(target):
-                        findings.append({"kind": "wrong", "at": _name(widget), "key": key_name,
-                                         "to": _name(landed), "expected": expected_name})
-
-            # reachability, per declared section, from that section's entry (its first row's first member). Membership
-            # is by OWNERSHIP, not by name: two controls share an objectName and a name-based split merges sections.
-            for tag, section_widgets, entry in sections:
-                members = {id(w) for w in section_widgets}
-                if not members:
-                    continue
-                seed = entry if entry is not None and id(entry) in members else next(iter(section_widgets), None)
-                if seed is None:
-                    continue
-                seen = {id(seed)}
-                frontier = deque([seed])
-                while frontier:
-                    current = frontier.popleft()
-                    for landed in measured.get(id(current), {}).values():
-                        # A path may pass THROUGH another section (the rail leads into the page, the page into a nested
-                        # island): the question is "can the keyboard get here at all", not "without leaving home". The
-                        # first version restricted hops to the section's own members and reported the transport row
-                        # unreachable because Down entered the deck island on the way (measured 2026-12-04).
-                        if landed is not None and id(landed) in measured and id(landed) not in seen:
-                            seen.add(id(landed))
-                            frontier.append(landed)
-                for widget in section_widgets:
-                    if id(widget) not in seen:
-                        findings.append({"kind": "unreachable", "section": tag, "at": _name(widget),
-                                         "key": "-", "to": "-"})
-
-            # A focusable control in NO section is a surface the keyboard cannot enter at all - the check the old
-            # whole-window matrix could not make, because it had no notion of ownership.
-            island_owners = {id(owner) for owner, _spec in _islands(manager)}
-            for widget in A.focusables(window, Qt=Qt):
-                if id(widget) in seen_controls:
-                    continue
-                if callable(getattr(widget, "verticalScrollBar", None)):
-                    notes.append({"kind": "scroll_pane", "at": _name(widget)})
-                    continue
-                if id(widget) in island_owners:
-                    notes.append({"kind": "island_owner", "at": _name(widget)})
-                    continue
-                if any(widget.isAncestorOf(member) for member in controls):
-                    # A focusable CONTAINER of the row's own controls is not a stop: the row walks its children. It is
-                    # still focusable (Tab), which is why it appears here - but it belongs to no row by design.
-                    notes.append({"kind": "container", "at": _name(widget)})
-                    continue
-                findings.append({"kind": "unowned", "at": _name(widget), "key": "-", "to": "-"})
-            arcs = {_name(widget): {k: _name(v) for k, v in measured[id(widget)].items() if v is not None}
-                    for widget in controls}
-            if ambiguous:
-                notes.append({"kind": "ambiguous_paths", "count": ambiguous})
-
-        else:
-            # THE STAGE STATE: the surface is the open tile (the declaration), not the page behind it.
-            deck = window.findChild(QWidget, "pipelineDeck")
-            checked = 0
-            _, island_spec = next(((owner, spec) for owner, spec in _islands(manager)
-                                   if owner is not None and owner is deck), (None, None))
-            if deck is None or island_spec is None:
-                notes.append({"kind": "no_island", "at": label})
-            else:
-                deck.open(stage_id)
-                A.settle(app, 10)
-                rows = _rows(island_spec)
-                expected = _expectations(rows, Qt)
-                panel = _stage_panel(deck, stage_id)
-                measured = {}
-                for row in rows:
-                    for widget in row:
-                        moves = expected.get(id(widget), {})
-                        landed_row = {}
-                        for key_name, (kind, target) in moves.items():
-                            landed = A._press(app, widget, key_name, Qt, QTest)
-                            landed_row[key_name] = landed
-                            checked += 1
-                            if landed is None:
-                                continue
-                            if id(landed) == id(widget):
-                                if _handles(widget, getattr(Qt.Key, f"Key_{key_name}")):
-                                    continue
-                                findings.append({"kind": "stuck", "at": A.label(widget), "key": key_name,
-                                                 "to": A.label(landed), "expected": A.label(target)})
-                            elif id(landed) != id(target):
-                                findings.append({"kind": "wrong", "at": A.label(widget), "key": key_name,
-                                                 "to": A.label(landed), "expected": A.label(target)})
-                            if panel is not None and deck.isAncestorOf(landed) and not panel.isAncestorOf(landed):
-                                findings.append({"kind": "leak", "at": A.label(widget), "key": key_name,
-                                                 "to": A.label(landed)})
-                        if not landed_row:
-                            notes.append({"kind": "isolated", "at": A.label(widget)})
-                        measured[id(widget)] = landed_row
-                        _settle_widget(widget)
-
-                # reachability inside the card, from its first declared row
-                if rows:
-                    seed = rows[0][0]
                     seen = {id(seed)}
                     frontier = deque([seed])
-                    members = {id(w) for row in rows for w in row}
                     while frontier:
                         current = frontier.popleft()
                         for landed in measured.get(id(current), {}).values():
-                            if landed is not None and id(landed) in members and id(landed) not in seen:
+                            # A path may pass THROUGH another section (the rail leads into the page, the page into a nested
+                            # island): the question is "can the keyboard get here at all", not "without leaving home". The
+                            # first version restricted hops to the section's own members and reported the transport row
+                            # unreachable because Down entered the deck island on the way (measured 2026-12-04).
+                            if landed is not None and id(landed) in measured and id(landed) not in seen:
                                 seen.add(id(landed))
                                 frontier.append(landed)
+                    for widget in section_widgets:
+                        if id(widget) not in seen:
+                            findings.append({"kind": "unreachable", "section": tag, "at": _name(widget),
+                                             "key": "-", "to": "-"})
+
+                # A focusable control in NO section is a surface the keyboard cannot enter at all - the check the old
+                # whole-window matrix could not make, because it had no notion of ownership.
+                island_owners = {id(owner) for owner, _spec in _islands(manager)}
+                for widget in A.focusables(window, Qt=Qt):
+                    if id(widget) in seen_controls:
+                        continue
+                    if callable(getattr(widget, "verticalScrollBar", None)):
+                        notes.append({"kind": "scroll_pane", "at": _name(widget)})
+                        continue
+                    if id(widget) in island_owners:
+                        notes.append({"kind": "island_owner", "at": _name(widget)})
+                        continue
+                    if any(widget.isAncestorOf(member) for member in controls):
+                        # A focusable CONTAINER of the row's own controls is not a stop: the row walks its children. It is
+                        # still focusable (Tab), which is why it appears here - but it belongs to no row by design.
+                        notes.append({"kind": "container", "at": _name(widget)})
+                        continue
+                    findings.append({"kind": "unowned", "at": _name(widget), "key": "-", "to": "-"})
+                arcs = {_name(widget): {k: _name(v) for k, v in measured[id(widget)].items() if v is not None}
+                        for widget in controls}
+                if ambiguous:
+                    notes.append({"kind": "ambiguous_paths", "count": ambiguous})
+
+            else:
+                # THE STAGE STATE: the surface is the open tile (the declaration), not the page behind it.
+                deck = window.findChild(QWidget, "pipelineDeck")
+                checked = 0
+                _, island_spec = next(((owner, spec) for owner, spec in _islands(manager)
+                                       if owner is not None and owner is deck), (None, None))
+                if deck is None or island_spec is None:
+                    notes.append({"kind": "no_island", "at": label})
+                else:
+                    deck.open(stage_id)
+                    A.settle(app, 10)
+                    rows = _rows(island_spec)
+                    expected = _expectations(rows, Qt)
+                    panel = _stage_panel(deck, stage_id)
+                    measured = {}
                     for row in rows:
                         for widget in row:
-                            if id(widget) not in seen:
-                                findings.append({"kind": "unreachable", "section": f"stage:{stage_id}",
-                                                 "at": A.label(widget), "key": "-", "to": "-"})
+                            moves = expected.get(id(widget), {})
+                            landed_row = {}
+                            for key_name, (kind, target) in moves.items():
+                                landed = A._press(app, widget, key_name, Qt, QTest)
+                                landed_row[key_name] = landed
+                                checked += 1
+                                if landed is None:
+                                    continue
+                                boundary = _screen_state(window, landed)
+                                if boundary and id(landed) != id(widget):
+                                    findings.append({"kind": "off_screen", "at": A.label(landed), "key": key_name,
+                                                     "to": A.label(widget), "boundary": boundary})
+                                if id(landed) == id(widget):
+                                    if _handles(widget, getattr(Qt.Key, f"Key_{key_name}")):
+                                        continue
+                                    findings.append({"kind": "stuck", "at": A.label(widget), "key": key_name,
+                                                     "to": A.label(landed), "expected": A.label(target)})
+                                elif id(landed) != id(target):
+                                    findings.append({"kind": "wrong", "at": A.label(widget), "key": key_name,
+                                                     "to": A.label(landed), "expected": A.label(target)})
+                                if panel is not None and deck.isAncestorOf(landed) and not panel.isAncestorOf(landed):
+                                    findings.append({"kind": "leak", "at": A.label(widget), "key": key_name,
+                                                     "to": A.label(landed)})
+                            if not landed_row:
+                                notes.append({"kind": "isolated", "at": A.label(widget)})
+                            measured[id(widget)] = landed_row
+                            _settle_widget(widget)
 
-                # Escape, MEASURED: the deck installs its filter on the panel's descendants, so a key delivered to the
-                # focused inside control reaches it. The window-handle delivery is what offscreen cannot do; the
-                # filter is not the platform's business (measured 2026-12-04: direct delivery closes the panel).
-                inside = [w for row in rows for w in row if w.isVisible()]
-                if inside and panel is not None:
-                    inside[0].setFocus(Qt.FocusReason.OtherFocusReason)
-                    A.settle(app, 3)
-                    QTest.keyClick(inside[0], Qt.Key.Key_Escape)
-                    A.settle(app, 8)
-                    still_open = getattr(deck, "_open", None)
-                    if still_open is not None:
-                        findings.append({"kind": "no_escape", "at": f"stage:{stage_id}", "key": "Escape",
-                                         "to": "panel still open"})
-                    else:
-                        focus = window.focusWidget()
-                        tile = deck.findChild(QWidget, f"deckTile_{stage_id}")
-                        if tile is not None and focus is not tile:
-                            findings.append({"kind": "lost_opener", "at": f"stage:{stage_id}", "key": "Escape",
-                                             "to": A.label(focus)})
-                    if getattr(deck, "_open", None) is None:
-                        try:
-                            deck.close()
-                        except Exception:
-                            pass
-                        A.settle(app, 4)
+                    # reachability inside the card, from its first declared row
+                    if rows:
+                        seed = rows[0][0]
+                        seen = {id(seed)}
+                        frontier = deque([seed])
+                        members = {id(w) for row in rows for w in row}
+                        while frontier:
+                            current = frontier.popleft()
+                            for landed in measured.get(id(current), {}).values():
+                                if landed is not None and id(landed) in members and id(landed) not in seen:
+                                    seen.add(id(landed))
+                                    frontier.append(landed)
+                        for row in rows:
+                            for widget in row:
+                                if id(widget) not in seen:
+                                    findings.append({"kind": "unreachable", "section": f"stage:{stage_id}",
+                                                     "at": A.label(widget), "key": "-", "to": "-"})
 
-        defects = [f for f in findings if f["kind"] not in _INFORMATIONAL]
-        total += len(defects)
-        entry = {"state": label, "checked": checked, "findings": defects, "graph": arcs,
-                 "notes": notes + [f for f in findings if f["kind"] in _INFORMATIONAL]}
-        report.append(entry)
-        kinds: dict[str, int] = {}
-        for finding in defects:
-            kinds[finding["kind"]] = kinds.get(finding["kind"], 0) + 1
-        note_kinds: dict[str, int] = {}
-        for note in entry["notes"]:
-            note_kinds[note["kind"]] = note_kinds.get(note["kind"], 0) + 1
-        extra = f"  notes={note_kinds}" if note_kinds else ""
-        print(f"{label:26s} checks={checked:4d}  {kinds or 'clean'}{extra}", flush=True)
+                    # THE USER'S PATH, not the seeded one: from the tile the page hands focus to, Down as far as it goes.
+                    # The graph above starts ON the card's close button, so it cannot see whether the card is enterable
+                    # from outside, and it never asks whether the focus it proves is somewhere a person can SEE.
+                    tile = deck.findChild(QWidget, f"deckTile_{stage_id}")
+                    walked = _real_walk(app, window, tile, 40, Qt, QTest)
+                    walked_ids = {id(w) for w in walked}
+                    for index, focus in enumerate(walked):
+                        boundary = _screen_state(window, focus)
+                        if boundary:
+                            findings.append({"kind": "off_screen_walk", "at": A.label(focus),
+                                             "key": f"Down#{index + 1}", "to": "-", "boundary": boundary})
+                        _settle_widget(focus)
+                    for row in rows:
+                        for widget in row:
+                            if id(widget) not in walked_ids:
+                                findings.append({"kind": "unwalked", "at": A.label(widget), "key": "Down",
+                                                 "to": "-"})
+
+                    # Escape, MEASURED: the deck installs its filter on the panel's descendants, so a key delivered to the
+                    # focused inside control reaches it. The window-handle delivery is what offscreen cannot do; the
+                    # filter is not the platform's business (measured 2026-12-04: direct delivery closes the panel).
+                    inside = [w for row in rows for w in row if w.isVisible()]
+                    if inside and panel is not None:
+                        inside[0].setFocus(Qt.FocusReason.OtherFocusReason)
+                        A.settle(app, 3)
+                        QTest.keyClick(inside[0], Qt.Key.Key_Escape)
+                        A.settle(app, 8)
+                        still_open = getattr(deck, "_open", None)
+                        if still_open is not None:
+                            findings.append({"kind": "no_escape", "at": f"stage:{stage_id}", "key": "Escape",
+                                             "to": "panel still open"})
+                        else:
+                            focus = window.focusWidget()
+                            tile = deck.findChild(QWidget, f"deckTile_{stage_id}")
+                            if tile is not None and focus is not tile:
+                                findings.append({"kind": "lost_opener", "at": f"stage:{stage_id}", "key": "Escape",
+                                                 "to": A.label(focus)})
+                        if getattr(deck, "_open", None) is None:
+                            try:
+                                deck.close()
+                            except Exception:
+                                pass
+                            A.settle(app, 4)
+
+            defects = [f for f in findings if f["kind"] not in _INFORMATIONAL]
+            total += len(defects)
+            entry = {"state": label, "checked": checked, "findings": defects, "graph": arcs,
+                     "notes": notes + [f for f in findings if f["kind"] in _INFORMATIONAL]}
+            report.append(entry)
+            kinds: dict[str, int] = {}
+            for finding in defects:
+                kinds[finding["kind"]] = kinds.get(finding["kind"], 0) + 1
+            note_kinds: dict[str, int] = {}
+            for note in entry["notes"]:
+                note_kinds[note["kind"]] = note_kinds.get(note["kind"], 0) + 1
+            extra = f"  notes={note_kinds}" if note_kinds else ""
+            print(f"{label:26s} checks={checked:4d}  {kinds or 'clean'}{extra}", flush=True)
 
     for entry in report:
         for finding in entry["findings"][:8]:
