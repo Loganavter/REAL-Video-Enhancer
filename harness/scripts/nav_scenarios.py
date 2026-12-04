@@ -412,11 +412,20 @@ def main(argv: list[str]) -> int:
                 # from the declared keys alone is half a graph and its reachability is meaningless (measured 2026-12-04:
                 # 21 of 31 controls "unreachable" because only eight of them had a declared expectation to press).
                 measured: dict[int, dict[str, object]] = {}
+                # The visibility of a landing is captured AT the moment of the move: the page scrolls as the walk goes,
+                # so judging every landing against the layout left at the end of the matrix reported the file row
+                # "off the window" for moves that had happened while the page was scrolled elsewhere (measured
+                # 2026-12-04).
+                boundaries: dict[int, dict[str, str]] = {}
                 for widget in controls:
                     row: dict[str, object] = {}
+                    places: dict[str, str] = {}
                     for key in KEYS:
                         row[key] = A._press(app, widget, key, Qt, QTest)
+                        A.settle(app, 3)
+                        places[key] = _screen_state(window, row[key])
                     measured[id(widget)] = row
+                    boundaries[id(widget)] = places
                     _settle_widget(widget)
 
                 checked = 0
@@ -452,7 +461,7 @@ def main(argv: list[str]) -> int:
                         checked += 1
                         if landed is None:
                             continue
-                        boundary = _screen_state(window, landed)
+                        boundary = boundaries[id(widget)][key_name]
                         if boundary and id(landed) != id(widget):
                             findings.append({"kind": "off_screen", "at": _name(landed), "key": key_name,
                                              "to": _name(widget), "boundary": boundary})
