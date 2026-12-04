@@ -26,6 +26,8 @@ import time
 HEADER = struct.Struct("<IHHBBBI d")
 FMT_RGB888 = 1
 OFF_WANTED = 9
+#: `backend/src/utils/DisplayChannel.py` DISPLAY_FLAG_SEEK_ANSWER: this picture answers a seek.
+DISPLAY_FLAG_SEEK_ANSWER = 0x01
 
 
 def read_header(buf):
@@ -111,8 +113,14 @@ def main() -> int:
                 if first is None:
                     first = time.time() - started
                 if seeked_at is not None and time.time() - started > seeked_at:
-                    print(f"  frame after seek: seq={seq} {w}x{h} fmt={fmt} at t={time.time() - started:.2f}s")
-                    seeked_at = float("inf")
+                    # The frame's OWN media time and flags, not the probe's wall clock: printing the elapsed time as
+                    # "t=" made this probe read as an app defect (a 3.0 s seek "answered" at 8.32 s, which was simply
+                    # 8.32 s since the probe started). `DISPLAY_FLAG_SEEK_ANSWER` marks the picture that answers a seek.
+                    answers = "SEEK-ANSWER" if _flags & DISPLAY_FLAG_SEEK_ANSWER else "streaming"
+                    print(f"  frame after seek: seq={seq} {w}x{h} fmt={fmt} media_t={_stamp:.3f}s flags={answers}"
+                          f" (probe elapsed {time.time() - started:.2f}s)")
+                    if _flags & DISPLAY_FLAG_SEEK_ANSWER:
+                        seeked_at = float("inf")
             time.sleep(0.05)
     finally:
         seq, w, h, fmt, wanted, _flags, _reserved, _stamp = read_header(block.buf)
