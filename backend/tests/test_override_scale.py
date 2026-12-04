@@ -251,8 +251,12 @@ def test_the_thread_guard_logs_one_failure_line_and_returns_non_zero(util, capsy
     assert exits == [1], "the process must be told to leave non-zero"
     failure_lines = [line for line in captured.err.splitlines() if "RENDER FAILED" in line]
     assert len(failure_lines) == 1, captured.err
+    # The guard appends `[{path}]` after the message so a log with several render stages names the one that died; the
+    # GUI's own contract is the `RENDER FAILED` prefix (`ProcessTab` ends the job on `"RENDER FAILED" in line`), so the
+    # row pins prefix + message + path, not a bare message at the end of the line.
     assert failure_lines[0].endswith(
-        "RENDER FAILED: ValueError: cannot reshape array of size 230400 into shape (480,640,3)")
+        "RENDER FAILED: ValueError: cannot reshape array of size 230400 into shape (480,640,3)"
+        " [RenderVideo.render]")
     assert "Traceback (most recent call last)" in captured.err
 
 
