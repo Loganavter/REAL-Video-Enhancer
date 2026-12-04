@@ -29,7 +29,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
@@ -231,10 +231,10 @@ def test_open_scrolls_the_deck_to_the_top(qapp):
     page._ensure_deck_visible = lambda: (ensure_calls.append(1), original())[1]
 
     page.pipelineDeck.open("upscale")
-    # setValue(0) is the immediate half of one scroll decision; ensureWidgetVisible is deferred.
-    assert bar.value() == 0
+    # The scroll decision is `ensureWidgetVisible(deck)`, twice: immediately and after the morph (owner, 2026-12-04:
+    # the old `setValue(0)` jumped to the PAGE top and left the opened card below the fold on a narrow window).
     _settle(qapp)
-    assert ensure_calls == [1], "the deferred ensureWidgetVisible half never ran"
+    assert ensure_calls, "the ensureWidgetVisible half never ran"
 
 
 def test_reduced_motion_pins_previews_and_stops_deck_frames(qapp, monkeypatch):
@@ -449,3 +449,5 @@ def test_the_open_stage_survives_a_width_sweep(qapp):
         fits = panel.height() >= panel.sizeHint().height() - 1
         scrolls = scroll.verticalScrollBar().maximum() > 0
         assert fits or scrolls, f"the form is clipped at {width} px with nothing to scroll"
+
+

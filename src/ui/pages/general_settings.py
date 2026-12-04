@@ -2580,7 +2580,8 @@ class GeneralSettingsPage:
                 preview.set_hovered(bool(hovered))
 
     def _ensure_deck_visible(self) -> None:
-        self.scrollArea_4.ensureWidgetVisible(self.pipelineDeck)
+        """Bring the opened stage into view - the deck, not the page top (see `_deck_opened`)."""
+        self.scrollArea_4.ensureWidgetVisible(self.pipelineDeck, 0, scaled_px(12))
 
     def _deck_opened(self, tile_id: str) -> None:
         """A stage came up: its parameters show, focus enters its panel, the deck returns to its top."""
@@ -2596,9 +2597,12 @@ class GeneralSettingsPage:
         tile = self.pipelineDeck.tile(tile_id)
         if tile is not None and tile.panel() is not None:
             tile.panel().setFocus(Qt.FocusReason.OtherFocusReason)
-        # The instant half and the deferred half of one scroll decision (plan P3).
-        self.scrollArea_4.verticalScrollBar().setValue(0)
+        # The instant half and the deferred half of one scroll decision (plan P3): `setValue(0)` is the PAGE top, so
+        # on a narrow window (the deck below the fold) the card opened off-screen - measured 2026-12-04 at 950x870:
+        # the page stayed at 0 with 186 px of range. Scroll to the DECK instead, once now and once after the morph
+        # settles (the deck is still growing while the tiles move).
         QTimer.singleShot(0, self.pipelineDeck, self._ensure_deck_visible)
+        QTimer.singleShot(420, self.pipelineDeck, self._ensure_deck_visible)
 
     def _deck_closed(self, _tile_id: str) -> None:
         """Focus goes back to the tile that opened the panel, not wherever it landed in between."""
