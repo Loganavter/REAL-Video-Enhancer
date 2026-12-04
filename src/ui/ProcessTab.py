@@ -1,6 +1,7 @@
 import subprocess
 import os
 import time
+import weakref
 from types import SimpleNamespace
 from threading import Thread
 import re
@@ -9,7 +10,19 @@ from multiprocessing import shared_memory
 
 from PySide6 import QtGui
 from PySide6.QtGui import QImage, QPixmap, QPainter, QPainterPath, QColor
-from PySide6.QtCore import QObject, QPoint, QSize, Qt, QThread, QUrl, Slot
+from PySide6.QtCore import (
+    QEvent,
+    QObject,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QThread,
+    QUrl,
+    Slot,
+)
 
 from .RenderQueue import RenderQueue
 from ..render_jobs import short_duration
@@ -842,6 +855,154 @@ def _note_stream_refusal(page, bridge) -> None:
                        landed_gen=bridge.picture_seek_answer())
 
 
+#: The one word the run card must never state (owner, 2026-12-04: *"нужно не писать idle, когда ещё ничего не
+#: обрабатывается"*). The card's numbers have their placeholders before a job; a PHASE word over them claims something
+#: is happening. Kept as a module constant because the harness and the job's freeze both read it.
+IDLE_STATE_WORD = "Idle"
+
+
+def run_card_state_word(status) -> str:
+    """The phase word the run card MAY state: everything except the idle word, which is no phase at all.
+
+    The card is the transport's plate, on screen from the first paint, so "Idle" was a claim about a job that does not
+    exist. Empty is the honest answer: the plate still shows `frame 0 / —`, `0% · — left`, `— fps`, `0:00:00 elapsed`.
+    A finished job keeps its frozen numbers but not this word either (owner, 2026-12-04: the word may not reach the
+    label in ANY state); `Failed` and the live phases pass through untouched.
+    """
+    text = str(status or "").strip()
+    return "" if text.casefold() == IDLE_STATE_WORD.casefold() else text
+
+
+def queue_menu_row_widget(widget, row):
+    """The row widget at `row` for a `RenderQueueTable` (the tab's or the card's), or None."""
+    for name in ("row_at", "row_widget"):
+        resolver = getattr(widget, name, None)
+        if not callable(resolver) or row is None:
+            continue
+        try:
+            found = resolver(int(row))
+        except Exception:
+            found = None
+        if found is not None:
+            return found
+    return None
+
+
+def arm_queue_menu_press_guard(tab) -> None:
+    """Install (or re-install) the press guard as the application's newest event filter, once per menu."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        return
+    previous = getattr(tab, "_queue_menu_press_guard", None)
+    if previous is not None:
+        try:
+            app.removeEventFilter(previous)
+        except Exception:
+            pass
+    guard = _QueueMenuPressGuard(tab)
+    app.installEventFilter(guard)
+    tab._queue_menu_press_guard = guard
+
+
+def queue_menu_owns_press(tab, global_pos) -> bool:
+    """Whether this press landed on the "..." of the row whose menu is open right now.
+
+    The menu is up (the guard is only consulted while it is), so the only press that may CLOSE it is the one on
+    its own opener. A press on the row's title, another row, or the pane is an ordinary outside press and keeps
+    the toolkit's dismissal, which is already the correct behaviour.
+    """
+    opened = getattr(tab, "_queue_menu", None)
+    try:
+        if opened is None or not opened.isVisible():
+            return False
+    except RuntimeError:              # the surface was destroyed with its hide
+        return False
+    row = getattr(tab, "_queue_menu_row_widget", None)
+    if row is None:
+        return False
+    try:
+        from .queue_rows import QUEUE_REGION_MENU
+    except Exception:                 # pragma: no cover - a tree without the row module
+        return False
+    try:
+        rect = QRectF(row.region_rect(QUEUE_REGION_MENU))
+        local = row.mapFromGlobal(QPoint(int(global_pos.x()), int(global_pos.y())))
+        return rect.contains(QPointF(float(local.x()), float(local.y())))
+    except Exception:
+        # A row double without the region map: its whole rect is the opener. A press on the title then closes the
+        # menu and arms the marker - and the release there produces no menu request, so the marker is cleared by
+        # the next press instead of swallowing a later open.
+        try:
+            return QRect(row.mapToGlobal(QPoint(0, 0)), row.size()).contains(global_pos)
+        except Exception:
+            return False
+
+def queue_menu_press_event(tab, event) -> bool:
+    """One application event, filtered for the queue menu's own opener (see `_QueueMenuPressGuard`).
+
+    Never consumes the event: the press must still reach the row (selection, ripple) and the toolkit's flyout
+    manager. It only states that this gesture's menu request must not open a second menu.
+    """
+    if event.type() != QEvent.Type.MouseButtonPress:
+        return False
+    # A NEW GESTURE: whatever a previous press left behind cannot answer for this one.
+    tab._queue_menu_toggle_press = False
+    try:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return False
+        point = event.globalPosition().toPoint()
+    except Exception:                 # pragma: no cover - a non-mouse event with a press type
+        return False
+    if not queue_menu_owns_press(tab, point):
+        return False
+    tab._queue_menu_toggle_press = True
+    opened = getattr(tab, "_queue_menu", None)
+    if opened is not None:
+        try:
+            opened.close()
+        except RuntimeError:          # pragma: no cover - already gone
+            pass
+    return False
+
+
+class _QueueMenuPressGuard(QObject):
+    """The press that dismisses the queue menu never re-opens it (owner, 2026-12-04).
+
+    The queue menu is an in-window surface, so a press on the row's "..." reaches the button while the menu is up -
+    and the toolkit closes the menu on that press (an outside press dismisses a flyout) BEFORE the row's release
+    handler runs. The handler then found "no menu open" and built a fresh one, which is the owner's "the kebab cannot
+    close its own menu, it spawns a new one".
+
+    The decision cannot wait for the release: by then the toolkit has already hidden the menu and `isVisible()` can no
+    longer tell "this menu's own opener" from "any press". So the press is read first - this filter is re-installed on
+    every open, which makes it the most recently installed application filter and therefore the first one Qt calls -
+    and it records ONE fact on the tab (`_queue_menu_toggle_press`): the press landed on the open menu's own opener.
+    The tab closes the menu itself (idempotent with the toolkit's dismiss) and the release's `show_menu` request is
+    consumed instead of building a second menu.
+
+    A new press clears the marker first, so a gesture that ends away from the kebab cannot swallow a later open: the
+    marker is only ever read by the request that this very press produces.
+    """
+
+    def __init__(self, tab) -> None:
+        super().__init__(None)
+        try:
+            self._tab = weakref.ref(tab)
+        except TypeError:              # pragma: no cover - a double that cannot be weakly referenced
+            self._tab = lambda: tab
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
+        tab = self._tab()
+        if tab is None:
+            return False
+        try:
+            return bool(queue_menu_press_event(tab, event))
+        except Exception:              # the tab went away mid-gesture: nothing to guard any more
+            return False
+
+
 class ProcessTab:
     #: Kept here as well so the page's tick and the harness read the same constant the bridge renews with.
     START_LOAN_RETRY_S = DisplayBridge.START_LOAN_RETRY_S
@@ -1099,7 +1260,7 @@ class ProcessTab:
         #: The queue row the live job came from belongs to the job controller now (`currentRenderOptions`, phase
         #: 5b-4), together with its process, its return codes and its generation; the page reads them through the
         #: properties below.
-        self.status = "Idle"
+        self.status = ""
         #: The run card's repaint gate (`_run_card_state`) and the FINISHED job's frozen snapshot (`_run_card_final`)
         #: are the job controller's fields now; their comments moved with them, into `preview/render_job.py`. The page
         #: reaches them through the properties below, and `_update_run_card` stays the card's one painter.
@@ -1205,7 +1366,10 @@ class ProcessTab:
         # The pane's plan card states what the pipeline does; the options that define it are wired here, once, and the
         # first state is handed over before the window is painted (see `_install_pipeline_feed`).
         self._install_pipeline_feed()
-        self.setStatus("Idle")
+        self.setStatus("")
+        # The page built its idle plate with the word before this tab existed; the plate keeps its numbers
+        # and drops the claim (see `run_card_state_word`).
+        self._clear_run_card_idle_word()
         # The glue just hid the pause/kill pair and populated the model combos; the row's hint and the General tab's
         # content are final now, so the page takes one more policy pass (the footer height is read from that row).
         self.page_handles.proc.layoutState.reapplyRequested.emit()
@@ -1449,7 +1613,9 @@ class ProcessTab:
         """The one place that decides what the run card's status says - never leave a stale phase on screen.
 
         The card reads this field (`_run_card_values`), so a phase written outside the 100 ms tick (pause/resume, the
-        job's end) still reaches the pane on the next tick `_update_run_card` call.
+        job's end) still reaches the pane on the next tick `_update_run_card` call. The idle word is not a phase: the
+        field may hold it (the job's own teardown still states it) and `_run_card_values` blanks it at the card's edge
+        (`run_card_state_word`), so no caller has to remember the rule.
         """
         self.status = str(text)
 
@@ -1468,6 +1634,27 @@ class ProcessTab:
         shell = getattr(getattr(self, "parent", None), "shell", None)
         return getattr(getattr(shell, "procPage_page", None), "generalSettings_page", None)
 
+    def _paint_idle_card(self, page) -> None:
+        """Paint the idle plate: the numbers at their placeholders and NO phase word (owner, 2026-12-04).
+
+        `reset_run_status` is the page's idle writer and it states `Idle`; the word is the one thing the owner took off
+        the plate, so it is cleared right after the reset. Two public page calls instead of a private field write: the
+        page stays the only writer of its own label.
+        """
+        page.reset_run_status()
+        page.set_run_status(status="")
+
+    def _clear_run_card_idle_word(self) -> None:
+        """Take the page's own built-in `Idle` off the card before any job has run.
+
+        The page builds its idle plate with the word (`GeneralSettingsPage.__init__`), and this tab is constructed
+        right after it. Nothing else in this file paints the label, so one clear here covers the state the user sees
+        before the first render (the tick's idle branch runs through `_paint_idle_card` from then on).
+        """
+        page = self._general_settings_page()
+        if page is not None:
+            page.set_run_status(status="")
+
     def _run_card_values(self) -> tuple:
         """The run card's numbers as ONE comparable tuple, from the state this tick already carries.
 
@@ -1485,7 +1672,11 @@ class ProcessTab:
         started = self._render_started_mono
         if started is None:
             frozen = getattr(self, "_run_card_final", None)
-            return frozen if frozen is not None else ("idle",)
+            if frozen is None:
+                return ("idle",)
+            # The frozen snapshot is the JOB's tuple, and the job states `Idle` when the pass ended cleanly: the card
+            # keeps every number and loses only the word (owner, 2026-12-04).
+            return frozen[:5] + (run_card_state_word(frozen[5]),) + tuple(frozen[6:])
         total = max(0, int(self.max_value or 0))
         frame = max(0, int(self.currentFrame or 0))
         if total:
@@ -1497,7 +1688,7 @@ class ProcessTab:
             percent,
             str(self.eta) if self.eta else "",
             str(self.fps) if self.fps else "",
-            str(self.status),
+            run_card_state_word(self.status),
             format_eta(max(0.0, time.monotonic() - started)),
         )
 
@@ -1513,7 +1704,7 @@ class ProcessTab:
         self._clear_run_card()
         page = self._general_settings_page()
         if page is not None:
-            page.reset_run_status()
+            self._paint_idle_card(page)
 
     def _on_input_file_changed(self) -> None:
         """A clip was loaded anew: the finished job's numbers describe the PREVIOUS file, so the card returns to idle.
@@ -1845,7 +2036,7 @@ class ProcessTab:
             return
         self._run_card_state = values
         if values == ("idle",):
-            page.reset_run_status()
+            self._paint_idle_card(page)
             return
         frame, total, percent, eta, fps, status, elapsed = values
         page.set_run_status(frame=frame, total=total, percent=percent, eta=eta,
@@ -2354,6 +2545,22 @@ class ProcessTab:
             # is up: without this, every press opened a fresh menu and the button could never dismiss its own.
             opened = getattr(self, "_queue_menu", None)
             requested_row = getattr(widget, "_last_queue_menu_row", None)
+            # THE PRESS THAT DISMISSED IT IS THE SAME GESTURE (see `_QueueMenuPressGuard`). The toolkit hides the
+            # menu on the PRESS, so by this release-time handler `isVisible()` is already False; the guard saw that
+            # press on the opener's "..." and this request is its click. Close it (already closed) and build nothing.
+            if (getattr(self, "_queue_menu_toggle_press", False)
+                    and requested_row is not None
+                    and requested_row == getattr(self, "_queue_menu_row", None)):
+                self._queue_menu_toggle_press = False
+                try:
+                    if opened is not None:
+                        opened.close()
+                except RuntimeError:      # pragma: no cover - already gone
+                    pass
+                return
+            # Any other request is a fresh open: a marker left by a gesture that ended away from the kebab cannot
+            # survive into it (see the guard's docstring).
+            self._queue_menu_toggle_press = False
             try:
                 still_open = opened is not None and opened.isVisible()
             except RuntimeError:          # the popup surface was destroyed with its hide
@@ -2400,11 +2607,17 @@ class ProcessTab:
             # not assigned afterwards - an attribute set after construction would never fire.
             self._queue_menu = menu
             self._queue_menu_row = requested_row
+            # WHICH WIDGET OPENED IT: the press guard has to tell "this menu's own \"...\"" from a press anywhere
+            # else, and the region rect lives on the ROW (the card and the tab hand the same row class to the menu).
+            self._queue_menu_row_widget = queue_menu_row_widget(widget, requested_row)
             # A NAME for the probe: the menu sets WA_TransparentForMouseEvents on its surface (its rows take the
             # clicks), so `probe_at` cannot see it and every live check of its geometry would be a guess from a
             # screenshot. `state:queueMenu` answers its class, size and parent live instead.
             menu.setObjectName("queueMenu")
             menu.popup_at(widget.mapToGlobal(point))
+            # AFTER the popup: a re-install makes this the newest application filter, and Qt calls the newest first -
+            # so the guard reads the press BEFORE the toolkit's flyout manager dismisses the menu (see its docstring).
+            arm_queue_menu_press_guard(self)
 
         for source in sources:
             source.customContextMenuRequested.connect(lambda point, w=source: show_menu(w, point))
@@ -3626,6 +3839,10 @@ class ProcessTab:
 
         produced = self._produced_for_band(owner.kind, duration, fraction=self._live_produced_fraction(),
                                            rendering=True)
+        if owner.kind is PreviewBackendKind.QUEUE_FILE and self._queue_output_missing():
+            # Nothing of this item exists to stand on: a press cannot start a timeline of produced frames (owner,
+            # 2026-12-04). The bar still paints the item's length, white, with the "not processed yet" plate.
+            return 0.0
         return reach_seconds(owner.kind, duration=duration, produced=produced,
                              any_frame=owner.may_seek_any)
 
@@ -3640,8 +3857,29 @@ class ProcessTab:
         """
         from .preview.facts import produced_seconds
 
+        if kind is PreviewBackendKind.QUEUE_FILE and self._queue_output_missing():
+            # THE QUEUE ITEM HAS NO OUTPUT YET (owner, 2026-12-04): the pane is showing the job's INPUT, and an input
+            # is not "produced" - claiming the whole clip blue was the bar reading the source file as the result.
+            # 0 seconds is the honest band: the timeline paints white, the plate states "not processed yet" at every
+            # position, and the band starts growing from the renderer's own edge once the job writes.
+            return 0.0
         return produced_seconds(kind, fraction=fraction, duration=duration, rendering=rendering,
                                 queue_rendering=self._queue_item_is_the_job())
+
+    def _queue_output_missing(self) -> bool:
+        """Whether the queue item on the pane has NO produced output file yet.
+
+        `job_paths` (the queue controller's one resolver) answers the job's OUTPUT only when the job is `done` and
+        that file exists; until then the pane shows the INPUT and `_queue_pane_output` is None. Reading the field -
+        never re-deriving "done" - keeps the answer the same one the pane's file came from. An owner with no item
+        path at all has not answered "which file", so it is not treated as a missing output (a harness double that
+        names only the owner must keep the old "a queue item is a finished file" answer).
+        """
+        if not self._queue_owns_pane():
+            return False
+        if not str(getattr(self, "_queue_pane_path", "") or ""):
+            return False
+        return not str(getattr(self, "_queue_pane_output", "") or "")
 
     def _queue_item_is_the_job(self) -> bool:
         """Whether the item the Render Queue tab shows on the pane is the job being rendered.
