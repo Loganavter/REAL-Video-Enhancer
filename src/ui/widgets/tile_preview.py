@@ -62,6 +62,25 @@ def _assets_dir() -> Path:
     return Path(__file__).resolve().parents[3] / "assets" / "tiles"
 
 
+def _contained_rect(frame_w: int, frame_h: int, rect: QRectF) -> QRectF:
+    """Where to draw the WHOLE frame so it fits inside ``rect`` with one uniform scale.
+
+    The old cover crop expanded the 240x160 loop to fill the slot's height and cut ~31 px off each side, so the
+    mockup's right-hand "original" plate never reached the painted face (owner, 2026-12-05). Contain keeps the full
+    width: whatever band is left by the fit is the plate the caller already painted under the rounded clip, so the
+    letterbox reads as the card itself, not as a black bar. Callers must fill ``rect`` with the plate before drawing.
+    """
+    if frame_w <= 0 or frame_h <= 0 or rect.width() <= 0 or rect.height() <= 0:
+        return QRectF(rect)
+    scale = min(rect.width() / frame_w, rect.height() / frame_h)
+    w, h = frame_w * scale, frame_h * scale
+    return QRectF(
+        rect.x() + (rect.width() - w) / 2.0,
+        rect.y() + (rect.height() - h) / 2.0,
+        w, h,
+    )
+
+
 class TilePreview(QWidget):
     """A small animated preview of one effect. No timer, no wall-clock reads, no unseeded randomness."""
 
@@ -244,11 +263,12 @@ class TilePreview(QWidget):
         painter.setClipPath(path)
         painter.fillRect(rect, self._plate)
         if not frame.isNull() and rect.width() > 0 and rect.height() > 0:
-            # Cover crop: scale by expanding, then show the centred part that fits the widget.
-            ratio = max(rect.width() / frame.width(), rect.height() / frame.height())
-            src_w, src_h = rect.width() / ratio, rect.height() / ratio
-            source = QRectF(
-                (frame.width() - src_w) / 2.0, (frame.height() - src_h) / 2.0, src_w, src_h
+            # Contain, never cover: fit the whole loop inside the slot, centred. The right-hand "original"
+            # plate of the mockup composition must stay visible in a near-square face (174x156) and in the
+            # 128x80 header; a cover crop cut ~31 px off each side and hid it. One scaled draw, same cost.
+            painter.drawPixmap(
+                _contained_rect(frame.width(), frame.height(), rect),
+                frame,
+                QRectF(0.0, 0.0, float(frame.width()), float(frame.height())),
             )
-            painter.drawPixmap(rect, frame, source)
         painter.end()
