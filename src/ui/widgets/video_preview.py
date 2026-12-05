@@ -60,6 +60,7 @@ from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
 from src.ui.i18n import tr
+from src.ui.toolkit_theme import picture_surface_colour
 from src.ui.video import telemetry
 from src.ui.preview.pair import CommittedPair, Half, PairWriter
 from src.ui.preview.source_register import ResultPicture, SourcePicture
@@ -259,9 +260,13 @@ class VideoPreviewSurface(QRhiWidget):
         #: Opaque clear colour for the pane. QRhiWidgets composite by OVERWRITING their rect, so a clear with alpha
         #: below 255 punches a hole (black on Wayland, white on xcb) instead of letting the page show through - the
         #: framework's `lifecycle-first-frame-signal-gating` and `painting-qrhiwidget-cannot-alpha-blend-siblings`
-        #: precedents. The pane is therefore always opaque, with the page's own colour. (Written ONCE: the two-line
-        #: duplicate of this paragraph and assignment was audit 2026-11-27 §6.10's dead copy.)
-        self._clear_colour = self.palette().window().color()
+        #: precedents. The pane is therefore always opaque, and the colour is the theme's PICTURE SURFACE: the dark
+        #: matte in the dark look, the page's paper in the light one (`toolkit_theme.picture_surface_colour`), so the
+        #: letterbox and the empty pane belong to the window instead of staying a dark plate inside a light one. The
+        #: look in force is applied before this widget exists (`toolkit_theme.install`, called from `main()`), and a
+        #: live switch restates it in `_on_theme_changed`. (Written ONCE: the two-line duplicate of this paragraph and
+        #: assignment was audit 2026-11-27 §6.10's dead copy.)
+        self._clear_colour = QColor(picture_surface_colour())
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         # The `split` divider's hover (its cursor, and the fade once the pointer leaves) needs move events while NO
         # button is held: without tracking, `mouseMoveEvent` only arrives during a drag and the divider never shows as a
@@ -1051,7 +1056,11 @@ class VideoPreviewSurface(QRhiWidget):
             self._request_standing_original()
 
     def set_background_colour(self, colour) -> None:
-        """The opaque colour the pane shows where no frame is drawn (the page's surface token).
+        """The opaque colour the pane shows where no frame is drawn (the theme's picture surface).
+
+        The page builder states it once (`toolkit_theme.picture_surface_colour()`) and `_on_theme_changed` restates it
+        from the same source on every switch, so a pane built under one look cannot keep that look's letterbox after
+        the window moves to the other one.
 
         A colour is not a picture: a theme change must not re-open a pane that was told to be empty (the old body reset
         the "told to be empty" latch here, which let a late source repaint a cleared pane after a theme flip).
@@ -1362,11 +1371,17 @@ class VideoPreviewSurface(QRhiWidget):
     def _on_theme_changed(self) -> None:
         """Restate what the pane baked at build, then repaint what it resolves at paint time.
 
-        The compare boundary reads its tokens in the paint pass, so a light/dark switch only needs `update()`; the
-        ORIGINAL badge keeps its colours in a QSS string instead (`_style_original_badge`), so that string has to be
-        rebuilt from the new tokens before the repaint - otherwise the one pill over the picture keeps the previous
-        theme's plate while everything around it switches.
+        Three things are baked and must be restated:
+
+        * the CLEAR colour, which is the theme's picture surface (a dark matte in dark, the page's paper in light) -
+          without this the letterbox and the empty pane keep the previous look, and the light theme's whole previewer
+          reads dark (owner, 2026-12-05);
+        * the ORIGINAL badge's QSS string (`_style_original_badge`), whose plate/ink pair is rebuilt from the new
+          tokens.
+
+        The compare boundary reads its tokens in the paint pass, so it only needs `update()`.
         """
+        self.set_background_colour(picture_surface_colour())
         self._style_original_badge()
         self.update()
 
