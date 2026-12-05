@@ -1,10 +1,15 @@
-"""A live theme switch reaches the Home wordmark and the Logs pane's buffered lines.
+"""A live theme switch re-colours the Logs pane's already-buffered lines.
 
-Offscreen only - this cell cannot boot the app, so the two elements the owner sees are driven through the shipped
-page and the real toolkit console: `HomePagePage.build()` produces the wordmark label, and the page's own
-`syncRenderConsole` buffers three real `LogLine`s into a real `ConsoleView`. The palette is flipped with the same
-`ThemeManager.set_theme` signal the app uses; both sides of a dark -> light -> dark switch are read back and compared,
-never asserted as a literal hex. The live window walk is left to the supervisor (`LIVE-PROOF WANTED:` in DONE.md).
+Offscreen only - this cell cannot boot the app, so the pane is driven through the shipped append path
+(`ProcessTab.syncRenderConsole`) into a real toolkit `ConsoleView`. Three real `LogLine`s are buffered, the palette is
+flipped with the same `ThemeManager.set_theme` signal the app uses, and both sides of a dark -> light -> dark switch
+are read back and compared against the tokens resolved at that moment - never a literal hex. The live window walk is
+left to the supervisor (`LIVE-PROOF WANTED:` in DONE.md).
+
+Scope note: the Home wordmark is NOT themed by this change and is not asserted here. `icons/logo-v2.svg` is
+multi-colour artwork (purple gradient, white circle, dark play triangle), so resolving it through a `SourceIn` tint
+flattens it (rank 4 of `_reference/THEME_SWITCH_REPORT.md` is REFUTED - supervisor evidence: the themed pixmap is one
+colour in dark and a solid dark blob in light, while the shipped pixmap renders the artwork correctly on both).
 """
 
 from __future__ import annotations
@@ -30,8 +35,6 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 
 def _toolkit(qapp) -> None:
     from src.ui import i18n, toolkit_boot, toolkit_theme
@@ -43,93 +46,65 @@ def _toolkit(qapp) -> None:
     toolkit_theme.install(qapp)
 
 
-def _channel(value: int) -> float:
-    c = value / 255.0
-    return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+def _build_tab(console):
+    """A `ProcessTab` carrying only what `syncRenderConsole` touches, with three buffered lines.
+
+    One line per paint slot that differs between themes: phase (accent token), error (red token), warn (the view's
+    default token) - plus a status line, which is the italic ambient row.
+    """
+    from src.ui import ProcessTab as process_tab_module
+    from src.ui.render_log import LEVEL_ERROR, LEVEL_PHASE, LEVEL_STATUS, LEVEL_WARN, LogLine
+
+    tab = object.__new__(process_tab_module.ProcessTab)
+    tab.page_handles = types.SimpleNamespace(logs=types.SimpleNamespace(renderOutput=console))
+    tab.renderLogLines = [
+        LogLine("BACKEND: Rendering", LEVEL_PHASE),
+        LogLine("error: device out of memory", LEVEL_ERROR),
+        LogLine("warn: falling back", LEVEL_WARN),
+        LogLine("Preparing frame 1/500", LEVEL_STATUS),
+    ]
+    tab.syncRenderConsole()
+    return tab
 
 
-def _luminance(colour) -> float:
-    return (0.2126 * _channel(colour.red()) + 0.7152 * _channel(colour.green())
-            + 0.0722 * _channel(colour.blue()))
+def _colours(lines):
+    return [line.color.name() if line.color is not None else None for line in lines]
 
 
-def _contrast(a, b) -> float:
-    la, lb = _luminance(a), _luminance(b)
-    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-
-
-def _strongest_ink(image):
-    """The most opaque pixel the glyph painted - with a SourceIn tint that pixel IS the resolved ink."""
-    best = None
-    for y in range(image.height()):
-        for x in range(image.width()):
-            colour = image.pixelColor(x, y)
-            if colour.alpha() > 0 and (best is None or colour.alpha() > best.alpha()):
-                best = colour
-    assert best is not None, "the resolved wordmark painted no pixels"
-    return best
-
-
-def test_wordmark_and_buffered_console_lines_follow_a_live_theme_switch(qapp):
-    from PySide6.QtCore import QSize
+def test_buffered_console_lines_follow_a_live_theme_switch(qapp):
     from PySide6.QtGui import QColor
 
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.ui.widgets.composite.console_view import ConsoleView
 
     from src.ui import ProcessTab as process_tab_module
-    from src.ui.pages.home_page import WORDMARK_NATIVE_PX, HomePagePage
-    from src.ui.render_log import LEVEL_ERROR, LEVEL_PHASE, LEVEL_WARN, LogLine
 
     _toolkit(qapp)
     manager = ThemeManager.get_instance()
     previous_theme = manager.get_current_theme()
 
-    root = None
+    console = None
     try:
-        # The page under test: the SAME build the app calls, with a real file source because the suite stubs the
-        # compiled qrc (the shipped `:/icons/icons/logo-v2.svg` cannot resolve without it).
-        page = HomePagePage()
-        root = page.build()
-        root.resize(900, 700)
-        root.show()
-        logo = os.path.join(_ROOT, "icons", "logo-v2.svg")
-        assert os.path.isfile(logo), logo
-        page.label_2.set_source(logo)
-        assert callable(getattr(page.label_2, "resolved_icon", None)), "the wordmark is still a raw QPixmap label"
-
-        # Three buffered lines, each with a different paint slot: phase (accent token), error (red token), warn
-        # (the view's default token). `syncRenderConsole` is the shipped append path; the theme relay is installed
-        # there, so this is the same wiring a real render tick establishes.
         console = ConsoleView()
         console.set_max_lines(4000)
-        tab = object.__new__(process_tab_module.ProcessTab)
-        tab.page_handles = types.SimpleNamespace(logs=types.SimpleNamespace(renderOutput=console))
-        tab.renderLogLines = [
-            LogLine("BACKEND: Rendering", LEVEL_PHASE),
-            LogLine("error: device out of memory", LEVEL_ERROR),
-            LogLine("warn: falling back", LEVEL_WARN),
-        ]
-        tab.syncRenderConsole()
-        assert len(console.lines()) >= 3
+        tab = _build_tab(console)
+        assert len(console.lines()) == len(tab.renderLogLines)
+
+        # The relay is a QObject PARENTED to the console, which is what gives a plain (non-QObject) page owner Qt's
+        # automatic disconnect when the pane dies - a later switch must not paint a deleted widget.
+        relay = tab._console_theme_relay  # noqa: SLF001 - the wiring under test
+        assert relay is not None and relay.parent() is console
+
         original = list(console.lines())
 
         def snapshot():
             qapp.processEvents()
-            icon = page.label_2.resolved_icon()
-            assert not icon.isNull(), "the wordmark handle resolved to no icon"
-            image = icon.pixmap(QSize(WORDMARK_NATIVE_PX, WORDMARK_NATIVE_PX)).toImage()
-            ink = _strongest_ink(image)
-            # What the same ingest would resolve RIGHT NOW, from the live palette - not a hard-coded colour.
+            # What the same ingest resolves RIGHT NOW, from the live palette - not a hard-coded colour.
             fresh = process_tab_module.ProcessTab._console_lines(tab.renderLogLines)
             return {
-                "ink": ink.name(),
-                "expected_ink": QColor(manager.get_color("dialog.text")).name(),
-                "pixmap": page.label_2.pixmap(),
-                "contrast": _contrast(ink, QColor(manager.get_color("surface.page"))),
                 "lines": list(console.lines()),
-                "fresh": [line.color.name() if line.color is not None else None for line in fresh],
-                "default_ink": QColor(console._text_color).name(),  # noqa: SLF001 - the view's own refreshed default
+                "fresh": _colours(fresh),
+                "default_ink": QColor(console._text_color).name(),  # noqa: SLF001 - the view's refreshed default
                 "expected_default": QColor(manager.get_color("dialog.text")).name(),
             }
 
@@ -141,22 +116,13 @@ def test_wordmark_and_buffered_console_lines_follow_a_live_theme_switch(qapp):
         again = snapshot()
     finally:
         manager.set_theme(previous_theme, qapp, await_ripples=False)
-        if root is not None:
-            root.close()
-            root.deleteLater()
+        if console is not None:
+            console.close()
+            console.deleteLater()
         qapp.processEvents()
 
-    # Wordmark: non-null on every theme, its ink IS the palette's text token, and it contrasts with the page plate.
-    for name, snap in (("dark", dark), ("light", light), ("dark-again", again)):
-        assert not snap["pixmap"].isNull(), f"{name}: the label has no pixmap to paint"
-        assert snap["ink"] == snap["expected_ink"], (
-            f"{name}: wordmark ink {snap['ink']} is not the palette's {snap['expected_ink']}")
-        assert snap["contrast"] >= 4.5, f"{name}: wordmark does not contrast its page ({snap['contrast']:.2f}:1)"
-    assert dark["ink"] != light["ink"], "the wordmark kept one ink across the switch"
-    assert again["ink"] == dark["ink"], "switching back did not restore the dark ink"
-
-    # Console: text and emphasis are untouched; every coloured line carries the palette resolved at switch time,
-    # and the default-ink line (None) follows the view's refreshed default token.
+    # Content is untouched by a switch; every coloured line carries the palette resolved at switch time, and the
+    # default-ink rows follow the view's own refreshed default token.
     for name, snap in (("dark", dark), ("light", light), ("dark-again", again)):
         assert len(snap["lines"]) == len(original), f"{name}: the switch changed the number of log lines"
         for before, after, expected in zip(original, snap["lines"], snap["fresh"]):
@@ -165,10 +131,53 @@ def test_wordmark_and_buffered_console_lines_follow_a_live_theme_switch(qapp):
             actual = after.color.name() if after.color is not None else None
             assert actual == expected, f"{name}: '{after.text}' kept {actual} instead of the palette's {expected}"
         assert snap["default_ink"] == snap["expected_default"], f"{name}: the view's default ink went stale"
-    assert [line.color.name() if line.color is not None else None for line in dark["lines"]] != [
-        line.color.name() if line.color is not None else None for line in light["lines"]], (
+
+    assert _colours(dark["lines"]) != _colours(light["lines"]), (
         "the buffered lines kept their original theme's colours")
-    assert [line.color.name() if line.color is not None else None for line in again["lines"]] == [
-        line.color.name() if line.color is not None else None for line in dark["lines"]], (
+    assert _colours(again["lines"]) == _colours(dark["lines"]), (
         "switching back did not restore the original colours")
     assert light["default_ink"] != dark["default_ink"], "the default-ink line did not follow the view's palette"
+
+    # The accent and error tokens are theme-dependent in this pair of themes; if they ever collapse to one value the
+    # assertions above would go quiet, so pin that the ingest itself moved.
+    assert [c for c in _colours(dark["lines"]) if c is not None] != [
+        c for c in _colours(light["lines"]) if c is not None]
+
+
+def test_the_console_relay_dies_with_its_console(qapp):
+    """A switch after the pane is gone must be a no-op, not a call into a deleted widget."""
+    import shiboken6
+
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.ui.widgets.composite.console_view import ConsoleView
+
+    _toolkit(qapp)
+    manager = ThemeManager.get_instance()
+    previous_theme = manager.get_current_theme()
+
+    try:
+        console = ConsoleView()
+        tab = _build_tab(console)
+        relay = tab._console_theme_relay  # noqa: SLF001 - the wiring under test
+
+        shiboken6.delete(console)
+        assert not shiboken6.isValid(relay), "the relay outlived the console it repaints"
+
+        other = "light" if previous_theme != "light" else "dark"
+        manager.set_theme(other, qapp, await_ripples=False)  # must not raise
+        manager.set_theme(previous_theme, qapp, await_ripples=False)
+        qapp.processEvents()
+
+        # A rebuilt pane must get its own relay: the dead one is not reused.
+        rebuilt = ConsoleView()
+        try:
+            rebuilt_tab = _build_tab(rebuilt)
+            assert rebuilt_tab._console_theme_relay is not relay  # noqa: SLF001
+            assert rebuilt_tab._console_theme_relay.parent() is rebuilt  # noqa: SLF001
+        finally:
+            rebuilt.close()
+            rebuilt.deleteLater()
+            qapp.processEvents()
+    finally:
+        manager.set_theme(previous_theme, qapp, await_ripples=False)
+        qapp.processEvents()

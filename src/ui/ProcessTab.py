@@ -5083,9 +5083,17 @@ class ProcessTab:
         self._log_status_entry = entry
 
     def _ensure_console_theme_relay(self, console) -> None:
-        """Attach one console-owned listener on the first sync; later ticks and theme flips reuse it."""
-        if getattr(self, "_console_theme_relay", None) is not None:
-            return
+        """Attach one console-owned listener per LIVE console; later ticks reuse it, a rebuilt pane gets a fresh one.
+
+        A relay whose console is gone is not reused: its C++ half died with the parent, and `parent()` on it raises.
+        """
+        relay = getattr(self, "_console_theme_relay", None)
+        if relay is not None:
+            try:
+                if relay.parent() is console:
+                    return
+            except RuntimeError:  # the pane it was parented to has been deleted
+                pass
         from sli_ui_toolkit.theme import ThemeManager
 
         relay = _ConsoleThemeRelay(self, console)
