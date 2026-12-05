@@ -1195,6 +1195,14 @@ class GeneralSettingsPage:
 
         self.pipelineDeck = TileDeck(self.scrollAreaWidgetContents_4)
         self.pipelineDeck.setObjectName(u"pipelineDeck")
+        # The deck's island rows are ONE PER FOCUSABLE control, not one per visual line: `TileDeck.nav_rows()` sorts
+        # every focusable leaf by global y/x and returns them flat (measured 2026-12-05 on this clone), and the nested
+        # section then makes each a row of one. For a card that stacks its controls that is right; for the custom-model
+        # PAIR - two buttons on one visual line - it turned the line into a column: Right did nothing and Down stepped
+        # between the two. The page is the only owner of that line, so it re-states the deck's rows with the pair folded
+        # into one row while the buttons share a band (`_deck_nav_rows`); everything else stays the deck's own answer.
+        self._deck_nav_rows_base = self.pipelineDeck.nav_rows
+        self.pipelineDeck.nav_rows = self._deck_nav_rows
         # A stage's height follows its panel's hint (up to this cap, in WIDGET px - `scaled_px` resolves the
         # design number once here). The deck's default 420 px cap clipped the last row of a two-card stage.
         self._deck_stage_max_height = scaled_px(640)
@@ -1517,6 +1525,41 @@ class GeneralSettingsPage:
             (self.pipelineDeck, self.pipelineDeck),
             (self.infoQueueCard, self.infoQueueRows),
         )
+
+    def _deck_nav_rows(self):
+        """The deck's island rows, with the custom-model pair on ONE visual line treated as ONE keyboard row.
+
+        `TileDeck.nav_rows()` reports one element per focusable control (flat, sorted by global y then x), so the
+        section's documented banding never runs inside an open card: a pair laid out side by side became two vertical
+        stops (measured 2026-12-05 at the shipped width - Right from "Select Model (PyTorch...)" did nothing, Down moved
+        to the NCNN button). The pair's line is the PAGE's fact, not the deck's: `_reflow_custom_model_row` decides
+        whether the two buttons share a line or are stacked, so this provider folds them into one row exactly while
+        `group_visual_rows` puts them in one band - and leaves them as two rows when the narrow card has stacked them.
+
+        Every other row is passed through untouched, including the closed deck's tiles; the method is read on every key
+        press, so a narrow -> wide reflow is picked up without rebuilding the section (the stale-list case).
+        """
+        rows = self._deck_nav_rows_base()
+        first, second = self.selectPytorchCustomModel, self.selectNCNNCustomModel
+        if not (first.isVisible() and second.isVisible()):
+            return rows
+        if not (any(row is first for row in rows) and any(row is second for row in rows)):
+            return rows
+        # The toolkit's own banding (the one `AutoNavigationSection` documents): one band while the pair is one line,
+        # two bands once `_reflow_custom_model_row` has stacked them.
+        from sli_ui_toolkit.ui.managers.nav_rows import group_visual_rows
+
+        if len(group_visual_rows([first, second])) != 1:
+            return rows
+        folded = []
+        for row in rows:
+            if row is first:
+                folded.append([first, second])
+            elif row is second:
+                continue
+            else:
+                folded.append(row)
+        return folded
 
     def decorate_navigation(self, section) -> None:
         """Shell seam: attach the deck and the queue table to their row slots, not as extra registered sections."""
