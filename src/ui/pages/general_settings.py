@@ -9,6 +9,8 @@ counts that gate records.
 
 from __future__ import annotations
 
+import os
+
 from dataclasses import dataclass
 
 from PySide6.QtCore import (QCoreApplication, QElapsedTimer, QEvent, QObject, QRect, QRectF, QSettings,
@@ -2992,6 +2994,20 @@ class GeneralSettingsPage:
         tile = self.pipelineDeck.tile(tile_id)
         if tile is not None and tile.panel() is not None:
             tile.panel().setFocus(Qt.FocusReason.OtherFocusReason)
+        if os.environ.get("RVE_DECK_TRACE"):
+            # A one-line placement record for a bug that reproduces only in a window we cannot build here: the card's
+            # box, the body, the scroller and the panel on the frame the stage opens (owner, 2026-12-05).
+            live = self.pipelineDeck.tile(tile_id)
+            if live is not None:
+                print(
+                    f"deck-open {tile_id}: tile={live.geometry().getRect()} "
+                    f"body={live.body_rect().getRect()} "
+                    f"scroll={live._scroll.geometry().getRect() if live._scroll else None} "
+                    f"panel={live.panel().geometry().getRect() if live.panel() else None} "
+                    f"effect={getattr(live, '_panel_effect', None) is not None}",
+                    flush=True,
+                )
+                QTimer.singleShot(900, lambda tile_id=tile_id: self._log_deck_settle(tile_id))
         # The instant half and the deferred half of one scroll decision (plan P3): `setValue(0)` is the PAGE top, so
         # on a narrow window (the deck below the fold) the card opened off-screen - measured 2026-12-04 at 950x870:
         # the page stayed at 0 with 186 px of range. Scroll to the DECK instead, once now and once after the morph
@@ -3003,6 +3019,20 @@ class GeneralSettingsPage:
         # deferred half as the scroll above).
         QTimer.singleShot(0, self.generalSettings, self._reflow_custom_model_row)
         QTimer.singleShot(420, self.generalSettings, self._reflow_custom_model_row)
+
+    def _log_deck_settle(self, tile_id: str) -> None:
+        """The same placement record once the flight is over, for `RVE_DECK_TRACE` (owner, 2026-12-05)."""
+        live = self.pipelineDeck.tile(tile_id)
+        if live is None:
+            return
+        print(
+            f"deck-settled {tile_id}: tile={live.geometry().getRect()} "
+            f"body={live.body_rect().getRect()} "
+            f"scroll={live._scroll.geometry().getRect() if live._scroll else None} "
+            f"panel={live.panel().geometry().getRect() if live.panel() else None} "
+            f"effect={getattr(live, '_panel_effect', None) is not None}",
+            flush=True,
+        )
 
     def _deck_closed(self, _tile_id: str) -> None:
         """Focus goes back to the tile that opened the panel, not wherever it landed in between."""
