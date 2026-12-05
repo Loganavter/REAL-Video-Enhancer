@@ -104,34 +104,37 @@ def glyph_ink(spec_id: str, parent: QWidget | None = None) -> QColor:
 
     * a **capsule** (`SurfacePanel`, the mode and zoom groups) paints
       `button.dialog.default.background` - white in the light theme, #3c3c3c in the dark one;
-    * a **standalone transport button** (step back/forward) is a ghost over the PICTURE MATTE, so its glyph must read
-      on the matte, not on the theme's page;
-    * **play** is `set_background_color(accent)`, which the toolkit paints as an 18 % TINT over the matte (measured
-      #3d3f42 in dark, #1b2733 in light) - near the matte in both themes, not the accent itself.
+    * a **standalone transport button** (step back/forward) is a ghost over the PANE'S PICTURE SURFACE, so its glyph
+      must read on that surface: the dark matte in the dark look, the page's paper in the light one
+      (`toolkit_theme.picture_surface_colour` - the pane's clear colour, which a theme switch restates);
+    * **play** is `set_background_color(accent)`, which the toolkit paints as an 18 % TINT over that same surface
+      (measured #3d3f42 in dark; over the light theme's paper it lands near #c5cbcd) - the ink is chosen against the
+      COMPOSITE, not against the accent itself.
 
     The old copy used one colour for every bar glyph (`dialog.text`), which is white in dark and dark in light: the
     light theme's step arrows became dark-on-matte (1.0:1) - the owner's "white glyphs on a white plate" read from the
-    other side of the same mistake.
+    other side of the same mistake. The fixed matte had the same defect once the pane itself followed the light theme:
+    white glyphs on paper, which is why the surface is read from the theme rather than from `PICTURE_MATTE`.
     """
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.ui.widgets.atomic.surface_panel import SurfacePanel
 
-    from src.ui.toolkit_theme import PICTURE_MATTE
+    from src.ui.toolkit_theme import picture_surface_colour
 
     manager = ThemeManager.get_instance()
-    matte = QColor(PICTURE_MATTE)
+    surface = QColor(picture_surface_colour())
     if spec_id == "play":
         accent = QColor(manager.get_color("accent"))
         # The toolkit's `_derive_tint` normal alpha; the plate the glyph sits on is this composite.
         plate = QColor(
-            round(0.18 * accent.red() + 0.82 * matte.red()),
-            round(0.18 * accent.green() + 0.82 * matte.green()),
-            round(0.18 * accent.blue() + 0.82 * matte.blue()),
+            round(0.18 * accent.red() + 0.82 * surface.red()),
+            round(0.18 * accent.green() + 0.82 * surface.green()),
+            round(0.18 * accent.blue() + 0.82 * surface.blue()),
         )
     elif isinstance(parent, SurfacePanel):
         plate = QColor(manager.get_color("button.dialog.default.background"))
     else:
-        plate = matte
+        plate = surface
     return QColor("#1b1d21") if plate.lightness() > 140 else QColor("#ffffff")
 
 
@@ -147,8 +150,8 @@ def bar_glyph(spec: ActionSpec, plate: QWidget, source: QIcon | None = None):
 
     A lazy handle instead of an eager icon is what makes a live theme switch work with no re-tint pass: the toolkit's
     `Button` repaints on `theme_changed`, the content layer calls `resolve_icon`, and the provider below re-reads
-    `glyph_ink` (a token) against the PLATE the glyph sits on - the group's `SurfacePanel`, or the translucent bar for a
-    standalone control over the picture matte. The plate is captured, not the button, so no handle outlives a child and
+    `glyph_ink` (a token) against the PLATE the glyph sits on - the group's `SurfacePanel`, or the picture surface for a
+    standalone control over the pane. The plate is captured, not the button, so no handle outlives a child and
     asks a destroyed widget for its parent. `source` overrides `spec.icon` for the state glyph (play/pause).
     """
     from src.ui.icons import IconHandle
@@ -279,8 +282,8 @@ class PreviewControls(QWidget):
         extra_layers = [CheckedOutlineLayer()] if outline_when_checked else None
         button = build_button(spec, parent=parent, corner_radii=corner_radii, extra_layers=extra_layers)
         # The bundled glyphs are white (the dark theme's look); the plate they sit on is a token, so the ink is one
-        # too. A paint-time handle: the plate can be a capsule or the picture matte, and both the plate's token and the
-        # theme change, so the ink is resolved on every paint rather than pinned at build.
+        # too. A paint-time handle: the plate can be a capsule or the pane's picture surface, and both the plate's token
+        # and the theme change, so the ink is resolved on every paint rather than pinned at build.
         source = spec.icon
         if source is not None and not source.isNull():
             button.setIcon(bar_glyph(spec, parent))
