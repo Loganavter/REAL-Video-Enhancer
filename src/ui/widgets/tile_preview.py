@@ -122,6 +122,10 @@ def _family_for_size(width: int, height: int) -> str:
 class TilePreview(QWidget):
     """A small animated preview of one effect. No timer, no wall-clock reads, no unseeded randomness."""
 
+    #: The deck must not mask this widget: `paintEvent` clips its own plate with an antialiased path, and a QWidget
+    #: mask is a 1-bit region that would cut that arc into jagged steps (owner, 2026-12-05).
+    paints_own_corners = True
+
     def __init__(self, effect: str, parent=None):
         super().__init__(parent)
         if effect not in TILE_EFFECTS:
