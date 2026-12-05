@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QColor, QIcon
 
 from sli_ui_toolkit.widgets import Button, Layer
 
@@ -140,6 +140,47 @@ def actions_for(bar: str) -> tuple[ActionSpec, ...]:
     return tuple(spec for spec in ACTIONS if spec.bar == bar)
 
 
+#: The play control's plate is a toolkit VARIANT, not a stored colour: a variant's `resolve_bg` is called by the
+#: painter on every paint, with the state it is about to draw, so it reads the accent token the theme has NOW.
+PLAY_PLATE_VARIANT = "rve_play_plate"
+
+
+def play_plate_palette(theme_manager=None):
+    """The play control's plate per state, derived from the live accent token.
+
+    `Button.set_background_color()` takes a `QColor` and stores it as a token override, so the old call here froze the
+    theme the button was built under while `glyph_ink` (`preview/controls.py`) re-read the accent on every paint -
+    after a switch the glyph and its plate came from two different themes. This is the same "surface" custom-background
+    tint the toolkit derived for that override, but the seed is read from the theme manager when the painter asks.
+    """
+    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+    from sli_ui_toolkit.ui.widgets.buttons.variants import derive_custom_palette
+
+    manager = theme_manager or ThemeManager.get_instance()
+    return derive_custom_palette(QColor(manager.get_color("accent")), "surface")
+
+
+def _play_plate(states, theme_manager) -> QColor:
+    """The play plate's painter hook: the toolkit calls it with the states it is about to draw."""
+    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+
+    palette = play_plate_palette(theme_manager)
+    if ButtonState.DISABLED in states:
+        return palette.disabled
+    if ButtonState.PRESSED in states:
+        return palette.pressed
+    if ButtonState.HOVERED in states:
+        return palette.hover
+    return palette.normal
+
+
+def _register_play_plate_variant() -> None:
+    """Register the paint-time plate variant (idempotent: the toolkit registry is a dict keyed by name)."""
+    from sli_ui_toolkit.ui.widgets.buttons.variants import VariantSpec, register_variant
+
+    register_variant(VariantSpec(PLAY_PLATE_VARIANT, "button.dialog.default", resolve_bg=_play_plate))
+
+
 def build_button(spec: ActionSpec, parent=None, *,
                  corner_radii: tuple[int, int, int, int] | None = None,
                  extra_layers: list[Layer] | None = None) -> Button:
@@ -158,11 +199,18 @@ def build_button(spec: ActionSpec, parent=None, *,
     (`VideoPreviewSurface.mousePressEvent`), not a bar button (owner, 2026-11-25: "Зачем нужна кнопка compare?").
     """
     width, height = spec.size
+    variant = spec.variant
+    if spec.id == "play":
+        # The transport's one accent control. Its plate must follow a live theme switch like its glyph does, so it is a
+        # variant the PAINTER resolves from the accent token (idle/hover/pressed/disabled from the same tint the toolkit
+        # derived for `set_background_color`); nothing theme-derived is stored on the button.
+        _register_play_plate_variant()
+        variant = PLAY_PLATE_VARIANT
     button = Button(
         icon=spec.icon,
         text=spec.text,
         toggle=spec.checkable,
-        variant=spec.variant,
+        variant=variant,
         icon_size=spec.icon_size,
         size=(width, height),
         corner_radii=corner_radii,
@@ -175,16 +223,6 @@ def build_button(spec: ActionSpec, parent=None, *,
         button.setToolTip(spec.tip)
     # A stable name for the control channel and the tests: `preview_<id>` addresses the button without coordinates.
     button.setObjectName(f"preview_{spec.id}")
-    if spec.id == "play":
-        # The transport's one accent control: an exact opaque base (a tint seed would wash out over the picture).
-        # The toolkit's API is `set_background_color` (`set_override_bg_color` does not exist; the old call raised and
-        # was swallowed, leaving the surface white under a white glyph - measured live 2026-11-25).
-        from sli_ui_toolkit.theme import ThemeManager
-
-        try:
-            button.set_background_color(ThemeManager.get_instance().get_color("accent"))
-        except Exception:
-            pass
     return button
 
 
