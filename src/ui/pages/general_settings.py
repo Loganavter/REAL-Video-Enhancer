@@ -3032,11 +3032,13 @@ class GeneralSettingsPage:
         live = self.pipelineDeck.tile(tile_id)
         if live is None:
             return
+        ticks, elapsed = live.flight_report() if hasattr(live, "flight_report") else (0, 0.0)
         line = (
             f"deck-{tag} {tile_id}: tile={live.geometry().getRect()} body={live.body_rect().getRect()} "
             f"scroll={live._scroll.geometry().getRect() if live._scroll else None} "
             f"panel={live.panel().geometry().getRect() if live.panel() else None} "
-            f"effect={getattr(live, '_panel_effect', None) is not None}"
+            f"effect={getattr(live, '_panel_effect', None) is not None} "
+            f"ticks={ticks} flight_ms={elapsed:.0f}"
         )
         print(line, flush=True)
         try:
