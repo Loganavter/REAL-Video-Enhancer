@@ -97,42 +97,6 @@ TIME_MIN_WIDTH = 148
 UNPROCESSED_NOTE = "Video is not processed yet"
 
 
-class _TintedGlyphEngine(QIconEngine):
-    """An SVG-backed `QIcon` painted in ONE ink colour, rendered per request.
-
-    The app's SVG set is the dark theme's look: every file strokes `white`. On the light theme's control plates (a
-    white capsule over the picture matte) that glyph is literally invisible - the owner's "white icon glyphs on a white
-    plate", measured 1.02:1. The plate is a token (`button.dialog.default.background`), so the glyph has to follow the
-    theme too, and it must stay a VECTOR: a `QIcon` built from one rasterized pixmap answers every request with that
-    size, which blurs the glyph at 1.5/2.0 (the same trap `src/ui/shell/window.py::_themed_icon` documents for the
-    rail). This engine asks the SOURCE for the size the painter wants and recolours the result.
-    """
-
-    def __init__(self, source: QIcon, colour: QColor) -> None:
-        super().__init__()
-        self._source = source
-        self._colour = QColor(colour)
-
-    def clone(self) -> "_TintedGlyphEngine":  # noqa: D401 - Qt requires the English name
-        return _TintedGlyphEngine(self._source, self._colour)
-
-    def pixmap(self, size: QSize, mode, state) -> QPixmap:  # noqa: N802 - Qt API
-        pixmap = self._source.pixmap(size, mode, state)
-        if pixmap.isNull():
-            return pixmap
-        tinted = pixmap.copy()
-        painter = QPainter(tinted)
-        try:
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
-            painter.fillRect(tinted.rect(), self._colour)
-        finally:
-            painter.end()
-        return tinted
-
-    def paint(self, painter: QPainter, rect, mode, state) -> None:  # noqa: N802 - Qt API
-        painter.drawPixmap(rect, self.pixmap(rect.size(), mode, state))
-
-
 def glyph_ink(spec_id: str, parent: QWidget | None = None) -> QColor:
     """The ink a bar glyph is painted in, chosen against the plate it actually sits on.
 
@@ -172,10 +136,10 @@ def glyph_ink(spec_id: str, parent: QWidget | None = None) -> QColor:
 
 
 def themed_glyph(source: QIcon, ink: QColor) -> QIcon:
-    """The action glyph as a vector icon painted in `ink` (see `_TintedGlyphEngine`)."""
-    if source.isNull():
-        return source
-    return QIcon(_TintedGlyphEngine(source, ink))
+    """The action glyph as a vector icon painted in `ink` - the app's ONE resolver, `src.ui.icons.tinted`."""
+    from src.ui.icons import tinted
+
+    return tinted(source, ink)
 
 
 class CheckedOutlineLayer(Layer):

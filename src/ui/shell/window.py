@@ -218,69 +218,15 @@ def _scale_text(factor: float) -> str:
 
 
 def _themed_icon(path: str):
-    """The rail's glyph in the theme's TEXT colour, rendered at whatever size the painter asks for.
+    """The rail's glyph in the theme's TEXT colour - one shared resolver, `src.ui.icons.themed_icon`.
 
-    The bundled SVGs are white on purpose (the rail's dark look), and the light theme paints the rail plate beige
-    (#e5dfd2): a white glyph on it measures 1.3:1 - an icon that is not there (measured 2026-12-04).
-
-    Tinting a PIXMAP is not enough. `QIcon` built from one 24 px pixmap answers EVERY request with that 24 px image
-    (measured: `pixmap(48)` -> 24x24), while the toolkit paints the rail's glyph into `scaled_px(icon_size)` - so at
-    1.5/2.0 the glyph was drawn small and blurry inside its plate. A `QIconEngine` keeps the SVG a VECTOR: it renders
-    at the requested size (and at the requested device ratio) and tints the result, so the icon is crisp and the right
-    size at every factor. `QSvgRenderer` is the toolkit's own renderer for the bundled resources.
+    Kept as a name because the rail's retint pass reads `icon_source` and calls it; the engine itself (vector at the
+    requested size, tinted with the theme ink) lives in `src/ui/icons.py` so the rail, the preview bar and the queue rows
+    cannot drift into three implementations.
     """
-    from PySide6.QtCore import QSize, Qt
-    from PySide6.QtGui import QColor, QIcon, QIconEngine, QPainter, QPixmap
+    from src.ui.icons import themed_icon
 
-    try:
-        from PySide6.QtSvg import QSvgRenderer
-
-        renderer = QSvgRenderer(path)
-    except Exception:
-        return QIcon(path)
-    if not renderer.isValid():
-        return QIcon(path)
-
-    colour = toolkit_theme.token_color("dialog.text")
-    if colour is None:
-        return QIcon(path)
-
-    class _TintedSvgEngine(QIconEngine):
-        """The SVG painted in one colour, rasterized per request so a scale change cannot soften it."""
-
-        def __init__(self) -> None:
-            super().__init__()
-            self._colour = QColor(colour)
-
-        def clone(self):
-            return _TintedSvgEngine()
-
-        def _render(self, size: QSize) -> QPixmap:
-            pixmap = QPixmap(size)
-            pixmap.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(pixmap)
-            renderer.render(painter)
-            # Keep only the glyph's own coverage and replace the colour: the SVG's white strokes become the theme's
-            # text colour, the transparent background stays transparent.
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
-            painter.fillRect(pixmap.rect(), self._colour)
-            painter.end()
-            return pixmap
-
-        def pixmap(self, size, mode, state):  # noqa: N802 - Qt API
-            return self._render(size)
-
-        def scaledPixmap(self, size, mode, state, scale):  # noqa: N802 - Qt API
-            device = QSize(max(1, round(size.width() * scale)), max(1, round(size.height() * scale)))
-            pixmap = self._render(device)
-            pixmap.setDevicePixelRatio(scale)
-            return pixmap
-
-        def paint(self, painter, rect, mode, state):  # noqa: N802 - Qt API
-            painter.drawPixmap(rect.topLeft(), self._render(rect.size().toSize()))
-
-    return QIcon(_TintedSvgEngine())
-
+    return themed_icon(str(path))
 
 class MainWindowShell:
     """Builds the main window's chrome and the five nav pages into a `QMainWindow`."""

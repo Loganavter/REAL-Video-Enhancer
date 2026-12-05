@@ -69,3 +69,40 @@ def themed_icon(source: str | QByteArray, ink: QColor | None = None) -> QIcon:
     if ink is None:
         return QIcon(str(source)) if not isinstance(source, QByteArray) else QIcon()
     return QIcon(GlyphEngine(source, QColor(ink)))
+
+
+class TintedEngine(QIconEngine):
+    """An existing `QIcon` re-painted in ONE ink, rendered per request.
+
+    Some call sites carry a `QIcon` (the preview's `ActionSpec.icon`) rather than a path. Wrapping it keeps the vector
+    path intact when the source is itself a `GlyphEngine`: the source renders at the requested size and only the colour
+    is replaced.
+    """
+
+    def __init__(self, source: QIcon, colour: QColor) -> None:
+        super().__init__()
+        self._source = QIcon(source)
+        self._colour = QColor(colour)
+
+    def clone(self) -> "TintedEngine":  # noqa: D401 - Qt requires the English name
+        return TintedEngine(self._source, self._colour)
+
+    def pixmap(self, size: QSize, mode, state) -> QPixmap:  # noqa: N802 - Qt API
+        pixmap = self._source.pixmap(size, mode, state)
+        if pixmap.isNull():
+            return pixmap
+        tinted = pixmap.copy()
+        painter = QPainter(tinted)
+        try:
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+            painter.fillRect(tinted.rect(), self._colour)
+        finally:
+            painter.end()
+        return tinted
+
+
+def tinted(icon: QIcon, ink: QColor) -> QIcon:
+    """`icon` painted in `ink`, as a vector icon. A null source stays null."""
+    if icon is None or icon.isNull():
+        return icon
+    return QIcon(TintedEngine(icon, QColor(ink)))
