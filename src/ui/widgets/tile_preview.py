@@ -12,7 +12,10 @@ Page contract (the wiring lane owns this, this module never creates a timer):
   moment (``STILL_PHASE`` seconds) and holds it forever, byte-identically.
 
 The picture is no longer drawn here: it is the mockup's own canvas animation, rendered to
-``assets/tiles/<file>.webp`` (240x160, 15 fps). A ``QMovie`` decodes those frames with ``CacheNone`` and
+``assets/tiles/<file>.webp`` (240x160, 15 fps). Each effect also ships a genuinely authored square render
+(``<file>_square.webp``, 240x240) and a button-sized one (``<file>_square_small.webp``, 96x96); the tile
+picks the shape its own geometry asks for, so a near-square deck face is not a letterboxed wide loop (owner,
+2026-12-05). A ``QMovie`` decodes those frames with ``CacheNone`` and
 is paused immediately after ``start()``, so it keeps no timer of its own; ``advance`` steps it with
 ``jumpToNextFrame()`` (sequential stepping wraps by itself - ``jumpToFrame()`` is unsupported by the
 WebP plugin on this machine). A missing asset paints only the neutral plate, never an exception.
@@ -40,6 +43,10 @@ _ASSET_FILES = {
     "deblur": "deblur.webp",
     "upscale": "upscale.webp",
 }
+#: The square and button renders of the same composition, authored at their own width (not cropped/padded
+#: wide frames). Same fps and loop length, so the three shapes stay interchangeable.
+_SQUARE_ASSET_FILES = {effect: f"{name[:-5]}_square.webp" for effect, name in _ASSET_FILES.items()}
+_SMALL_ASSET_FILES = {effect: f"{name[:-5]}_square_small.webp" for effect, name in _ASSET_FILES.items()}
 FRAME_RATE = 15
 #: Seconds per still moment, and the frame it lands on (t = 1.3 s -> frame 20).
 STILL_PHASE = 1.3
@@ -81,6 +88,37 @@ def _contained_rect(frame_w: int, frame_h: int, rect: QRectF) -> QRectF:
     )
 
 
+def _covered_rect(frame_w: int, frame_h: int, rect: QRectF) -> QRectF:
+    """Where to draw a square frame so it FILLS ``rect`` with one uniform scale (no plate bars).
+
+    A square asset in the deck's near-square face (174x153) must reach every edge: containing it would leave
+    two 9 px plate bands on the sides, which is the letterbox the owner rejected. Cover keeps the full width
+    (no side crop) and gives up at most the top/bottom sliver - the square render is authored with its scene
+    reaching all four edges, so the sliver is more sky/ground, never a bar.
+    """
+    if frame_w <= 0 or frame_h <= 0 or rect.width() <= 0 or rect.height() <= 0:
+        return QRectF(rect)
+    scale = max(rect.width() / frame_w, rect.height() / frame_h)
+    w, h = frame_w * scale, frame_h * scale
+    return QRectF(
+        rect.x() + (rect.width() - w) / 2.0,
+        rect.y() + (rect.height() - h) / 2.0,
+        w, h,
+    )
+
+
+def _family_for_size(width: int, height: int) -> str:
+    """The shape family a slot asks for: ``square`` or ``wide``.
+
+    The deck's face is 174x153 (ratio 1.14) and the open stage's header is 128x80 (ratio 1.6). A near-square
+    slot wants the square composition; a wide slot the original 240x160 loop. The 96 px button render is the
+    square family at a small size. The threshold sits at 1.30, clear of both real slots.
+    """
+    if width <= 0 or height <= 0:
+        return "wide"
+    return "square" if width / height <= 1.30 else "wide"
+
+
 class TilePreview(QWidget):
     """A small animated preview of one effect. No timer, no wall-clock reads, no unseeded randomness."""
 
@@ -99,7 +137,33 @@ class TilePreview(QWidget):
         self._plate = QColor(*_PLATE_RGB)
         self._movie: QMovie | None = None
         self._frame_pixmap = QPixmap()
-        path = _assets_dir() / _ASSET_FILES[effect]
+        #: Which authored render is loaded; chosen again when the slot's geometry changes.
+        self._shape = "wide"
+        self._family: str | None = None
+        self._asset_name = _ASSET_FILES[effect]
+        self._ever_visible = False
+        self._load_asset(_ASSET_FILES[effect])
+        # NOT opaque: the picture is a ROUNDED plate, and an opaque widget paints its whole RECT first - the
+        # square corners then cover the parent's rounded slot and read as "the picture has square corners"
+        # (owner, 2026-12-04, third report of it; the same idiom as BlinkTable's `_rounded_top_pixmap`, where the
+        # rounded alpha lives in the pixmap and the square plate is never painted over it). A non-opaque child lets
+        # the parent's plate show through the corners.
+        self.setAttribute(Qt.WA_OpaquePaintEvent, False)
+        # Translucent so Qt does not erase the widget with the palette Window brush before `paintEvent`: that erase
+        # is what painted the square corners even after the plate's own fill was clipped.
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setMinimumSize(_MIN_WIDTH, _MIN_HEIGHT)
+
+    def _load_asset(self, name: str) -> None:
+        """Load ``name`` into the paused ``QMovie``, keeping any already-loaded frame when nothing changes."""
+        if name == self._asset_name and self._movie is not None:
+            return
+        if self._movie is not None:
+            self._movie.stop()
+        self._movie = None
+        self._frame_pixmap = QPixmap()
+        self._asset_name = name
+        path = _assets_dir() / name
         try:
             if path.is_file():
                 movie = QMovie(str(path))
@@ -119,16 +183,41 @@ class TilePreview(QWidget):
                     self._frame_pixmap = movie.currentPixmap()
         except (OSError, RuntimeError, TypeError):
             self._movie = None
-        # NOT opaque: the picture is a ROUNDED plate, and an opaque widget paints its whole RECT first - the
-        # square corners then cover the parent's rounded slot and read as "the picture has square corners"
-        # (owner, 2026-12-04, third report of it; the same idiom as BlinkTable's `_rounded_top_pixmap`, where the
-        # rounded alpha lives in the pixmap and the square plate is never painted over it). A non-opaque child lets
-        # the parent's plate show through the corners.
-        self.setAttribute(Qt.WA_OpaquePaintEvent, False)
-        # Translucent so Qt does not erase the widget with the palette Window brush before `paintEvent`: that erase
-        # is what painted the square corners even after the plate's own fill was clipped.
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.setMinimumSize(_MIN_WIDTH, _MIN_HEIGHT)
+
+    def _apply_shape(self) -> None:
+        """Pick the authored render the current slot asks for (wide / square / small).
+
+        The wide-vs-square choice is LATCHED at the first visible size. The deck morphs the face through wide
+        intermediate rectangles when a tile opens or closes (open: hidden at 530x226, close: 441x207 on the way
+        back to 174x153); re-reading the aspect on every one of those would reload the wrong loop in the middle
+        of the animation. The face is square for its resting slot, the header is wide for its 128x80 slot, and
+        the square family may still drop to the 96 px render when the slot shrinks below 96 px (the mini).
+        """
+        if self._ever_visible and not self.isVisible():
+            return
+        width, height = self.width(), self.height()
+        if width <= 0 or height <= 0:
+            return
+        if self._family is None:
+            self._family = _family_for_size(width, height)
+        if self._family == "square" and max(width, height) <= 96:
+            shape = "small"
+        else:
+            shape = self._family
+        if shape == self._shape and self._movie is not None:
+            return
+        table = {"wide": _ASSET_FILES, "square": _SQUARE_ASSET_FILES, "small": _SMALL_ASSET_FILES}[shape]
+        self._shape = shape
+        self._load_asset(table[self._effect])
+        if self._still and self._movie is not None:
+            self._phase = STILL_PHASE
+            self._accum = 0.0
+            for _ in range(STILL_FRAME):
+                if not self._movie.jumpToNextFrame():
+                    break
+            frame = self._movie.currentPixmap()
+            if not frame.isNull():
+                self._frame_pixmap = frame
 
     # ---- page-facing interface ---------------------------------------------------------------
 
@@ -230,6 +319,8 @@ class TilePreview(QWidget):
         movie = self._movie
         return {
             "effect": self._effect,
+            "asset": self._asset_name,
+            "shape": self._shape,
             "movie": movie is not None,
             "valid": bool(movie is not None and movie.isValid()),
             "frame": int(movie.currentFrameNumber()) if movie is not None else -1,
@@ -244,7 +335,13 @@ class TilePreview(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        self._apply_shape()
         self.update()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._ever_visible = True
+        self._apply_shape()
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -263,11 +360,15 @@ class TilePreview(QWidget):
         painter.setClipPath(path)
         painter.fillRect(rect, self._plate)
         if not frame.isNull() and rect.width() > 0 and rect.height() > 0:
-            # Contain, never cover: fit the whole loop inside the slot, centred. The right-hand "original"
-            # plate of the mockup composition must stay visible in a near-square face (174x156) and in the
-            # 128x80 header; a cover crop cut ~31 px off each side and hid it. One scaled draw, same cost.
+            # The authored square renders FILL the slot (cover): no plate bands, and the full width is kept,
+            # so a 174x153 face gives up only a top/bottom sliver of sky/ground. The wide loop is contained:
+            # its right-hand "original" plate must stay visible (owner, 2026-12-05). One scaled draw either way.
+            if self._shape in ("square", "small"):
+                target = _covered_rect(frame.width(), frame.height(), rect)
+            else:
+                target = _contained_rect(frame.width(), frame.height(), rect)
             painter.drawPixmap(
-                _contained_rect(frame.width(), frame.height(), rect),
+                target,
                 frame,
                 QRectF(0.0, 0.0, float(frame.width()), float(frame.height())),
             )

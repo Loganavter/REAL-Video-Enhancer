@@ -16,6 +16,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import math
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -232,6 +234,8 @@ def test_a_movie_whose_first_frame_is_in_flight_is_kept_and_fills_in(qapp, monke
     from src.ui.widgets import tile_preview
 
     (tmp_path / "interp.webp").write_bytes(b"placeholder")
+    (tmp_path / "interp_square.webp").write_bytes(b"placeholder")
+    (tmp_path / "interp_square_small.webp").write_bytes(b"placeholder")
     monkeypatch.setattr(tile_preview, "_assets_dir", lambda: tmp_path)
 
     real = QPixmap(8, 8)
@@ -271,7 +275,8 @@ def test_a_movie_whose_first_frame_is_in_flight_is_kept_and_fills_in(qapp, monke
     monkeypatch.setattr(tile_preview, "QMovie", _InFlight)
     tile = tile_preview.TilePreview("interpolation")
     assert tile._movie is not None, "a valid movie with a frame in flight must not be dropped"
-    tile.resize(40, 40)
+    # 120x120 is a square slot (> 96, so not the button render): the shape switch must not drop the movie.
+    tile.resize(120, 120)
     tile.show()                       # advance() steps only a visible preview, like the page's clock
     qapp.processEvents()
     tile.grab()                       # paints the plate, then takes the frame if it exists
@@ -302,56 +307,96 @@ def test_a_resting_card_shows_the_first_frame_and_plays_only_on_hover(qapp):
     assert _frame(tile) == 0
 
 
-def test_face_shows_the_whole_frame_no_side_crop(qapp):
-    """Owner, 2026-12-05: the right-hand "original" plate must be painted in the 174x156 face.
+@pytest.mark.parametrize("effect", TILE_EFFECTS)
+def test_face_paints_the_authored_square_with_no_bars_and_no_side_crop(qapp, effect):
+    """Owner, 2026-12-05: the near-square face must be a REAL square render, not the wide loop letterboxed.
 
-    The old cover crop scaled the 240x160 loop by 0.975 to fill the slot HEIGHT, cutting
-    (240 - 174/0.975)/2 = 30.8 px off each side - the composition's right edge never reached the card.
-    Contain keeps the full width and letterboxes with the plate the widget already painted. Measured on
-    columns: the source's right 10% must land on the painted content's right 10%, within smoothing error.
+    The face (174x156) asks for ``<effect>_square.webp`` (240x240), which is authored at its own width - the
+    scene reaches all four edges. It is drawn to COVER: full width in the slot (no side crop, the old wide
+    cover lost 30.8 px per side) and at most a top/bottom sliver given up, so there is no plate band anywhere.
+    Each painted edge band is compared to the source band it maps from: left/right must be the source's
+    left/right (no side crop), top/bottom the source rows the cover keeps (no plate bar).
     """
-    tile = TilePreview("deblur")
+    tile = TilePreview(effect)
     tile.resize(*FACE_SIZE)
+    tile.show()                       # a hidden widget defers its resize event until shown
+    report = tile.scrub_report()
+    asset = tp._ASSET_FILES[effect].replace(".webp", "_square.webp")
+    assert report["shape"] == "square", f"the face must ask for the square render, got {report}"
+    assert report["asset"] == asset, report["asset"]
     src = _source_frame(tile)
+    assert (src.width(), src.height()) == (240, 240), "the face must be playing the square asset"
+
     img = _render(tile)
-    content = tp._contained_rect(src.width(), src.height(), QRectF(tile.rect()))
+    target = tp._covered_rect(src.width(), src.height(), QRectF(tile.rect()))
+    assert target.width() >= tile.width() - 0.5, "cover must fill the face's width"
+    assert abs(target.x()) < 0.5 and abs(target.x() + target.width() - tile.width()) < 0.5
+    scale = target.width() / src.width()
 
-    # Resting card is frame 0 of the chosen asset - the same picture a hover starts from.
-    assert tile.scrub_report()["frame"] == 0
-    assert not tile._frame_pixmap.isNull()
-    frame_img = tile._frame_pixmap.toImage().convertToFormat(QImage.Format_ARGB32)
-    assert _band_mean(frame_img, 0, src.width(), 0, src.height()) == pytest.approx(
-        _band_mean(src, 0, src.width(), 0, src.height()), abs=0.01
-    )
+    # Compare each painted edge band to the source rows/columns it maps from, over the central part of the
+    # edge (away from the rounded corners).
+    k_dst = max(2, int(img.width() * 0.03))
+    k_src = max(2, int(k_dst / scale))
+    py0, py1 = int(img.height() * 0.28), int(img.height() * 0.60)
+    sy0 = max(0, int((py0 - target.y()) / scale))
+    sy1 = min(src.height(), int((py1 - target.y()) / scale))
+    for source_x, painted_x in ((0, 0), (src.width() - k_src, img.width() - k_dst)):
+        source_band = _band_mean(src, source_x, source_x + k_src, sy0, sy1)
+        painted_band = _band_mean(img, painted_x, painted_x + k_dst, py0, py1)
+        assert max(abs(a - b) for a, b in zip(source_band, painted_band)) < 10, (
+            f"{effect}: the face's {'left' if source_x == 0 else 'right'} edge is not the source edge: "
+            f"{source_band} vs {painted_band}"
+        )
 
-    # One uniform scale, full frame contained, centred; never a side crop.
-    assert abs(content.width() / src.width() - content.height() / src.height()) < 1e-6
-    assert content.width() <= tile.width() and content.height() <= tile.height()
-    assert content.x() >= 0 and content.y() >= 0
-    # Cover would have dropped 30.8 px (> 10% of 240) off the right; contain maps source x=239 into the slot.
-    cover_ratio = max(tile.width() / src.width(), tile.height() / src.height())
-    assert (src.width() - tile.width() / cover_ratio) / 2 > src.width() * 0.1
+    x0, x1 = int(img.width() * 0.2), int(img.width() * 0.8)
+    sy_top = max(0, int((0 - target.y()) / scale))
+    sy_bottom = min(src.height(), int(((img.height() - 1) - target.y()) / scale))
+    for painted_band, source_band in (
+        (_band_mean(img, x0, x1, 0, 2), _band_mean(src, x0, x1, sy_top, sy_top + 2)),
+        (_band_mean(img, x0, x1, img.height() - 2, img.height()),
+         _band_mean(src, x0, x1, sy_bottom - 1, sy_bottom)),
+    ):
+        assert max(abs(a - b) for a, b in zip(source_band, painted_band)) < 10, (
+            f"{effect}: the face's top/bottom edge is not the source edge: {source_band} vs {painted_band}"
+        )
 
-    # Right 10% of the source vs right 10% of the painted content: same colours.
-    src_right = _band_mean(src, int(src.width() * 0.9), src.width(),
-                           int(src.height() * 0.3), int(src.height() * 0.7))
-    painted_right = _band_mean(img, int(content.x() + content.width() * 0.9),
-                               int(content.x() + content.width()),
-                               int(content.y() + content.height() * 0.3),
-                               int(content.y() + content.height() * 0.7))
-    assert max(abs(a - b) for a, b in zip(src_right, painted_right)) < 8, (
-        f"the source's right 10% is missing from the painted face: {src_right} vs {painted_right}"
-    )
-    # And the left 10% - the crop used to eat both sides.
-    src_left = _band_mean(src, 0, int(src.width() * 0.1),
-                          int(src.height() * 0.3), int(src.height() * 0.7))
-    painted_left = _band_mean(img, int(content.x()),
-                              int(content.x() + content.width() * 0.1),
-                              int(content.y() + content.height() * 0.3),
-                              int(content.y() + content.height() * 0.7))
-    assert max(abs(a - b) for a, b in zip(src_left, painted_left)) < 8, (
-        f"the source's left 10% is missing from the painted face: {src_left} vs {painted_left}"
-    )
+    # On a landscape effect the plate must not appear anywhere on the four edges at all: that is the letterbox.
+    if effect in ("compression", "denoise", "deblur"):
+        plate = (0x16, 0x19, 0x22)
+        y0, y1 = int(img.height() * 0.3), int(img.height() * 0.7)
+        for band in (
+            _band_mean(img, x0, x1, 0, 2),
+            _band_mean(img, x0, x1, img.height() - 2, img.height()),
+            _band_mean(img, 0, 2, y0, y1),
+            _band_mean(img, img.width() - 2, img.width(), y0, y1),
+        ):
+            assert math.dist(band, plate) > 20, f"{effect}: an edge of the face is the plate: {band}"
+
+
+@pytest.mark.parametrize("effect", TILE_EFFECTS)
+def test_the_mini_slot_stays_square_with_the_96px_render(qapp, effect):
+    """The collapsed mini is ~60x60: it must use the authored 96x96 button render, square like its slot."""
+    tile = TilePreview(effect)
+    tile.setMinimumSize(0, 0)     # the deck does this: a 60 px mini may shrink below the standalone floor
+    tile.resize(60, 60)
+    tile.show()
+    report = tile.scrub_report()
+    assert report["shape"] == "small", report
+    assert report["asset"] == tp._SMALL_ASSET_FILES[effect], report["asset"]
+    src = _source_frame(tile)
+    assert (src.width(), src.height()) == (96, 96)
+
+
+def test_the_wide_header_keeps_the_wide_loop(qapp):
+    """The open stage's 128x80 header is a wide slot: it must not be forced onto the square render."""
+    tile = TilePreview("interpolation")
+    tile.resize(128, 80)
+    tile.show()
+    report = tile.scrub_report()
+    assert report["shape"] == "wide", report
+    assert report["asset"] == "interp.webp", report["asset"]
+    src = _source_frame(tile)
+    assert (src.width(), src.height()) == (240, 160)
 
 
 def test_hover_leave_cycle_changes_no_face_geometry(qapp):
