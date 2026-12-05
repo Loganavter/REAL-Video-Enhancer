@@ -331,11 +331,13 @@ class TilePreview(QWidget):
         preview has no cheap way for a probe to tell "the plate is up because the movie is gone" from "the movie is
         fine and this frame is dark": four tiles of five looked blank on the live window (2026-12-04) and a state
         read could not say why. `movie` is whether a movie is held at all, `frame` the current frame number, and
-        `frame_null` whether the pixmap is still the plate.
+        `frame_null` whether the pixmap is still the plate. `alpha` is the deck's dissolve value (`set_paint_alpha`),
+        so a live read can say how far a handover has gone instead of guessing from a screenshot.
         """
         movie = self._movie
         return {
             "effect": self._effect,
+            "alpha": round(self._paint_alpha, 3),
             "asset": self._asset_name,
             "shape": self._shape,
             "movie": movie is not None,
