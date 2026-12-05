@@ -29,7 +29,12 @@ BOTTOM = "bottom"
 
 
 def icon(name: str) -> QIcon:
-    return QIcon(f"{ICON_PREFIX}{name}.svg")
+    """The app's glyph as a THEMED VECTOR: `QIcon(path)` answers every size with its own raster size (asked 48, got 24),
+    which is how a glyph ends up small inside its control (owner, 2026-12-05). The resolver renders at the requested size
+    and tints with the theme ink; `themed_glyph` then applies the bar's own ink on top."""
+    from src.ui.icons import themed_icon
+
+    return themed_icon(f"{ICON_PREFIX}{name}.svg")
 
 
 def _picture(state: PreviewState) -> bool:
