@@ -75,10 +75,33 @@ def _restore_session_palette():
         manager.set_theme(previous[2], QApplication.instance(), await_ripples=False)
 
 
+#: ONE build per (kind, theme, palette variant) for the whole module.
+#:
+#: `strip_cases` / `chrome_cases` build the real shell (about 1.4 s) and render its controls (about 2.5 s), so a file whose
+#: seventeen cases each called them spent 58 s doing seventeen identical builds - the slowest file in the suite, and the
+#: reason BlinkTable's suite feels faster: there every expensive fixture is session-scoped and only the assertion is per
+#: test. `prepare` is part of the key because a test that edits the palette needs its own render.
+_CASES: dict[tuple, list] = {}
+
+
+@pytest.fixture(scope="module")
+def cases_for(qapp, tmp_path_factory):
+    def cases(theme: str, kind: str = "strips", prepare=None) -> list:
+        key = (kind, theme, getattr(prepare, "__name__", ""))
+        if key not in _CASES:
+            build = audit_mod.strip_cases if kind == "strips" else audit_mod.chrome_cases
+            _CASES[key] = build(theme, artifacts=tmp_path_factory.mktemp(f"{kind}-{theme}"), prepare=prepare) \
+                if kind == "strips" else build(theme, artifacts=tmp_path_factory.mktemp(f"{kind}-{theme}"))
+        return _CASES[key]
+
+    yield cases
+    _CASES.clear()
+
+
 @pytest.mark.parametrize("theme", THEMES)
-def test_the_gate_measures_both_strips(qapp, theme, tmp_path):
+def test_the_gate_measures_both_strips(qapp, theme, tmp_path, cases_for):
     """Every chip state of BOTH strips is a case: selected, resting, hovered, and the plate's own edge."""
-    cases = audit_mod.strip_cases(theme, artifacts=tmp_path)
+    cases = cases_for(theme)
     names = {case.name for case in cases}
     missing = set(audit_mod.STRIP_NAMES) - names
     assert not missing, f"{theme}: the gate does not see {sorted(missing)}"
@@ -86,9 +109,9 @@ def test_the_gate_measures_both_strips(qapp, theme, tmp_path):
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_every_strip_chip_clears_the_text_bar(qapp, theme, tmp_path):
+def test_every_strip_chip_clears_the_text_bar(qapp, theme, tmp_path, cases_for):
     """A chip's word is readable against the chip it sits on - in both themes, on both pages."""
-    cases = [case for case in audit_mod.strip_cases(theme, artifacts=tmp_path) if case.kind == "text"]
+    cases = [case for case in cases_for(theme) if case.kind == "text"]
     assert cases, f"{theme}: no strip chip was measured"
     for case in cases:
         assert case.plate != case.ink, f"{theme}: {case.name} paints its word in its own plate ({case.ink})"
@@ -96,7 +119,7 @@ def test_every_strip_chip_clears_the_text_bar(qapp, theme, tmp_path):
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_the_gate_fails_a_strip_whose_ink_is_its_plate(qapp, theme, tmp_path):
+def test_the_gate_fails_a_strip_whose_ink_is_its_plate(qapp, theme, tmp_path, cases_for):
     """Pin the instrument: a palette whose TEXT tokens are the chip colours must be reported, not passed.
 
     The state is the one the owner reported on the Settings strip, restated as a palette move - the ink and the plate
@@ -123,7 +146,7 @@ def test_the_gate_fails_a_strip_whose_ink_is_its_plate(qapp, theme, tmp_path):
             if strip is not None:
                 strip.refresh()
 
-    cases = [case for case in audit_mod.strip_cases(theme, artifacts=tmp_path, prepare=collide)
+    cases = [case for case in cases_for(theme, "strips", collide)
              if case.name.startswith("strip_settings") and not case.name.endswith("_edge")]
     assert cases, f"{theme}: the collided strip was not measured"
     assert [case for case in cases if not case.passed], (
@@ -152,7 +175,7 @@ def test_the_selected_word_keeps_off_its_plate():
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_a_colliding_accent_leaves_every_chip_readable(qapp, theme, tmp_path):
+def test_a_colliding_accent_leaves_every_chip_readable(qapp, theme, tmp_path, cases_for):
     """End to end: move `accent` onto the selected chip's plate and the strip is still legible."""
     from PySide6.QtWidgets import QApplication
     from sli_ui_toolkit.theme import ThemeManager
@@ -172,7 +195,7 @@ def test_a_colliding_accent_leaves_every_chip_readable(qapp, theme, tmp_path):
             if strip is not None:
                 strip.refresh()
 
-    cases = audit_mod.strip_cases(theme, artifacts=tmp_path, prepare=collide_accent)
+    cases = cases_for(theme, "strips", collide_accent)
     assert cases
     for case in cases:
         assert case.passed, case.line()
@@ -180,11 +203,11 @@ def test_a_colliding_accent_leaves_every_chip_readable(qapp, theme, tmp_path):
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_the_strip_ink_is_a_theme_token(qapp, theme, tmp_path):
+def test_the_strip_ink_is_a_theme_token(qapp, theme, tmp_path, cases_for):
     """The strip's words come from the palette, not from a frozen colour: a switch restates them."""
     from sli_ui_toolkit.theme import ThemeManager
 
-    cases = {case.name: case for case in audit_mod.strip_cases(theme, artifacts=tmp_path)}
+    cases = {case.name: case for case in cases_for(theme)}
     manager = ThemeManager.get_instance()
     for page in ("proc", "settings"):
         resting = cases[f"strip_{page}_rest"]
@@ -203,7 +226,7 @@ def test_the_strip_ink_is_a_theme_token(qapp, theme, tmp_path):
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_a_strip_answers_for_its_tabs_and_not_for_replaced_ones(qapp, theme, tmp_path):
+def test_a_strip_answers_for_its_tabs_and_not_for_replaced_ones(qapp, theme, tmp_path, cases_for):
     """The Settings strip inserts a tab at the front, and the bar rebuilds its row: the host must answer for the LIVE
     buttons only.
 
@@ -242,9 +265,9 @@ def test_a_strip_answers_for_its_tabs_and_not_for_replaced_ones(qapp, theme, tmp
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_the_phase_word_and_the_queue_captions_clear_their_bar(qapp, theme, tmp_path):
+def test_the_phase_word_and_the_queue_captions_clear_their_bar(qapp, theme, tmp_path, cases_for):
     """`label.text.muted` is RVE's, not FLUENT's: 3.49:1 on the light card is not a muted caption, it is a bug."""
-    cases = {case.name: case for case in audit_mod.chrome_cases(theme, artifacts=tmp_path)}
+    cases = {case.name: case for case in cases_for(theme, "chrome")}
     assert "proc_phase_word" in cases, f"{theme}: the transport's phase word is not in the set"
     for name in ("proc_phase_word", "queue_caption_exports", "queue_caption_properties",
                  "queue_caption_status"):
@@ -254,9 +277,9 @@ def test_the_phase_word_and_the_queue_captions_clear_their_bar(qapp, theme, tmp_
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_the_rail_and_the_ribbon_are_in_the_set(qapp, theme, tmp_path):
+def test_the_rail_and_the_ribbon_are_in_the_set(qapp, theme, tmp_path, cases_for):
     """The four rail buttons and the ribbon's five cells are measured, and every one is readable."""
-    cases = {case.name: case for case in audit_mod.chrome_cases(theme, artifacts=tmp_path)}
+    cases = {case.name: case for case in cases_for(theme, "chrome")}
     for name in ("rail_home", "rail_process", "rail_settings", "rail_download"):
         assert name in cases, f"{theme}: {name} is not measured"
         assert cases[name].passed, cases[name].line()
