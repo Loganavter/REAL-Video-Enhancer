@@ -350,9 +350,13 @@ def test_each_panel_holds_its_cards(qapp):
 
 
 def test_header_preview_is_parented_to_the_tile_and_visible_only_when_open(qapp):
+    """Ownership, not motion: the header ARRIVES at the end of the flight (owner, 2026-12-05), so the visibility
+    assertions need a settled deck - `set_animated(False)` settles in one pass, and the swap timing itself is pinned
+    in the toolkit's `test_the_picture_and_the_body_swap_at_the_end_of_the_flight`."""
     page = _build(qapp)
     _show(page, qapp)
     deck = page.pipelineDeck
+    deck.set_animated(False)
     for tile_id, _effect in TILES:
         tile = deck.tile(tile_id)
         face, header = tile.face_picture(), tile.header_picture()
