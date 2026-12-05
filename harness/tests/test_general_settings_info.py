@@ -634,6 +634,9 @@ def test_opening_a_stage_shows_its_controls_and_closing_hides_them(qapp):
     assert [tile.state() for tile in deck.tiles()].count("mini") == 4
 
     deck.close()
-    _settle(qapp)
+    # The body is hidden at the END of the close (owner, 2026-12-05: a closing card keeps its content until it has
+    # almost arrived), so a settled deck is what "closed" means; `_settle` only pumps a few event turns.
+    while deck.isAnimating():
+        qapp.processEvents()
     assert model.isVisible() is False
     assert deck.current() is None
