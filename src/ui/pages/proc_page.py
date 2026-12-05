@@ -218,8 +218,22 @@ class TabButtonFactory:
         return button
 
     def live(self) -> list:
-        """The buttons still on the strip, in tab order - a replaced strip's orphans are dropped."""
-        return [button for button in self.buttons if button.parent() is not None]
+        """The buttons still on the strip, in tab order - a replaced strip's orphans are dropped.
+
+        `button.parent()` alone is NOT enough: when the bar clears and rebuilds its row, the discarded buttons lose their
+        C++ object too, and touching a dead wrapper raises `Internal C++ object (Button) already deleted` inside
+        `eventFilter` (a live crash on the first `enterEvent` after a strip rebuild - the traceback pointed straight at
+        this line). So validity is asked first with `shiboken6.isValid`, and the dead wrappers are dropped from the list
+        in the same pass so it cannot grow without bound.
+        """
+        try:
+            import shiboken6
+        except Exception:                      # pragma: no cover - shiboken ships with PySide6
+            return [button for button in self.buttons if button.parent() is not None]
+        alive = [button for button in self.buttons
+                 if shiboken6.isValid(button) and button.parent() is not None]
+        self.buttons = alive
+        return list(alive)
 
 
 class TabStripHost(QObject):
