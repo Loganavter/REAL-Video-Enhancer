@@ -202,3 +202,40 @@ def _hang_guard(request):
         yield
     finally:
         faulthandler.cancel_dump_traceback_later()
+
+
+# --- tier markers, assigned from the file path ---------------------------------------------------------------
+#
+# The technique measured in BlinkTable's suite: the everyday gate runs a TIER, not the whole world, and the tier is a
+# property of the FILE, so a new test inherits it instead of relying on a decorator somebody has to remember. The list
+# below is built from measured wall time (the junit of the full run: 2681 tests / 350 s), not from taste - every entry
+# costs >= 3 s a case, and most of them build the real shell + render it.
+#
+# Every entry carries the ONE marker the fast gate deselects, `slow` - a second name (`tier-slow`) would sit outside
+# `-m "not slow"` and silently never be excluded (measured while writing this: 11 marked files, 7 tests deselected).
+TIER_MARKERS: dict[str, str] = {
+    "test_theme_contrast.py": "slow",          # 62 s before the per-variant cache, 34 s after - still the top file
+    "test_proc_page_layout_modes.py": "slow",  # 17.9 s: every measured layout cell
+    "test_preview_splitter.py": "slow",        # 16.8 s
+    "test_splitter_live_preview.py": "slow",   # 15.3 s, one case at 9.6 s
+    "test_gate_selftest.py": "slow",           # 12.4 s
+    "test_control_verbs_invariants.py": "slow",  # 11.5 s, one case at 6.4 s
+    "test_preview_seek_held.py": "slow",       # 10.2 s
+    "test_splitter_drag_cost.py": "slow",      # 10.2 s
+    "test_proc_page_scale.py": "slow",         # 9.7 s
+    "test_window_scale.py": "slow",            # 8.3 s
+    "test_check_report_locators.py": "slow",   # 4.6 s: shells out to the gate's CLI
+}
+
+
+def pytest_collection_modifyitems(config, items) -> None:
+    """Attach the tier marker of each item's file (idempotent, never fails collection)."""
+    import os
+
+    for item in items:
+        path = getattr(item, "path", None)
+        if path is None:
+            continue
+        marker = TIER_MARKERS.get(os.path.basename(str(path)))
+        if marker is not None:
+            item.add_marker(getattr(pytest.mark, marker))
