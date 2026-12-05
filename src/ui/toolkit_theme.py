@@ -272,8 +272,12 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     "QToolTip{border}": ("tooltip.border", "#cfc7b7"),
 }
 
-#: The colour a PICTURE sits on, in both themes: a video preview on a paper-white page reads as a silhouette, so the
-#: pane keeps a dark matte even in the light theme (the lightbox in a lit room). Everything else follows the theme.
+#: The colour the DARK look puts behind a picture: the preview pane's own dark plate, one step below the page it sits on
+#: (#16191d), so an empty pane reads as a recessed well and a video reads as a lit picture in a dark room.
+#:
+#: The LIGHT look does NOT use it. A dark matte inside a paper app was the owner's report of 2026-12-05 ("сделай
+#: превьюверу светлую тему") - the whole previewer still read dark inside a light window. In light the pane follows the
+#: theme's own page surface (see :func:`picture_surface_colour`); only the picture's own pixels are theme-independent.
 PICTURE_MATTE = "#14161a"
 
 
@@ -371,8 +375,35 @@ def palette(theme: str = DEFAULT_THEME) -> dict[str, QColor]:
     return resolved
 
 
-def picture_surface_colour(theme: str = DEFAULT_THEME) -> str:
-    """What the preview pane paints where no frame is drawn: the matte, in both themes."""
+def picture_surface_colour(theme: str | None = None) -> str:
+    """The colour the preview pane paints where no frame is drawn: behind a picture and around an empty pane.
+
+    One answer per theme, because the pane is a SURFACE of the window, not a lightbox that ignores it:
+
+    * **dark** - :data:`PICTURE_MATTE`. It is one step below the page (#16191d) so the pane reads as a recessed well,
+      and the transport's ghost glyphs are picked against it (``preview/controls.glyph_ink``);
+    * **light** - the theme's page surface (`surface.page`), i.e. the paper the page around the pane is painted on.
+      Keeping the matte here is what made the previewer read dark inside a paper app (owner, 2026-12-05).
+
+    `theme` None reads the look in force, which is what the built pane and the page builder need: the stored theme is
+    applied in `install()` before any window exists, so the first build must not guess the default look.
+
+    Only the pane's PLATE follows this. The picture's own pixels are never touched by a theme switch - the pane paints
+    the frame through its own shader with the texture's colours, and this function only feeds the clear that shows
+    through the letterbox.
+    """
+    name = theme
+    if name is None:
+        try:
+            from sli_ui_toolkit.theme import ThemeManager
+
+            name = ThemeManager.get_instance().get_current_theme()
+        except Exception:
+            name = DEFAULT_THEME
+    if name not in THEMES:
+        name = DEFAULT_THEME
+    if name == "light":
+        return TOKENS_LIGHT.get("surface.page", PICTURE_MATTE)
     return PICTURE_MATTE
 
 
