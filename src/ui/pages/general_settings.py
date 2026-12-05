@@ -2992,9 +2992,7 @@ class GeneralSettingsPage:
         tile = self.pipelineDeck.tile(tile_id)
         if tile is not None and tile.panel() is not None:
             tile.panel().setFocus(Qt.FocusReason.OtherFocusReason)
-        self._safe_log_deck_placement("open", tile_id)
-        QTimer.singleShot(900, self.generalSettings,
-                          lambda tile_id=tile_id: self._safe_log_deck_placement("settled", tile_id))
+
         # The instant half and the deferred half of one scroll decision (plan P3): `setValue(0)` is the PAGE top, so
         # on a narrow window (the deck below the fold) the card opened off-screen - measured 2026-12-04 at 950x870:
         # the page stayed at 0 with 186 px of range. Scroll to the DECK instead, once now and once after the morph
@@ -3002,10 +3000,18 @@ class GeneralSettingsPage:
         QTimer.singleShot(0, self.pipelineDeck, self._ensure_deck_visible)
         QTimer.singleShot(420, self.pipelineDeck, self._ensure_deck_visible)
         # The upscale card is where the custom-model pair lives; opening it is the one width change the page root does
-        # not resize for, so the pair's line question is measured again once the morph has placed the card (the same
-        # deferred half as the scroll above).
+        # not resize for, so the pair's line question is measured again once the morph has placed the card.
+        # The FIRST pass runs NOW: `opened` is emitted inside the deck's `open()`, before the deck's own settle
+        # re-measures the stage, so a wrap decided here is already part of the box the deck animates to. Deferred to
+        # a timer it landed after the flight and the form re-flowed under the settled card (owner, 2026-12-05: the
+        # content took its coordinates only after the animation - the trace showed the stage 38 px taller at the open
+        # than at the settle).
+        self._reflow_custom_model_row()
         QTimer.singleShot(0, self.generalSettings, self._reflow_custom_model_row)
         QTimer.singleShot(420, self.generalSettings, self._reflow_custom_model_row)
+        self._safe_log_deck_placement("open", tile_id)
+        QTimer.singleShot(900, self.generalSettings,
+                          lambda tile_id=tile_id: self._safe_log_deck_placement("settled", tile_id))
 
     def _safe_log_deck_placement(self, tag: str, tile_id: str) -> None:
         """A diagnostic must never break an open - the tile may be gone, the host may have no logger."""
