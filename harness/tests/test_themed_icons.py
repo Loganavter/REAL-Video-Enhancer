@@ -81,6 +81,56 @@ def test_a_small_glyph_paints_its_ink_not_a_ghost(qapp):
     assert min(shades) <= 60, f"a 16 px glyph never reaches its ink (darkest shade {min(shades)} of 255)"
 
 
+def test_a_tinted_glyph_carries_the_scale_it_was_asked_for(qapp):
+    """`tinted` renders at the painter's scale, and the pixmap is tagged with that same scale.
+
+    The preview bar's glyphs are the only `tinted` callers, so this engine is where a DPR mistake is visible; the rail
+    and the queue go through `themed_icon` (a plain `GlyphEngine`) and never had the problem.
+    """
+    from src.ui.icons import themed_icon, tinted
+
+    icon = tinted(themed_icon(GLYPH, QColor("#000000")), QColor("#ff0000"))
+    for dpr in (1.0, 1.25, 1.5, 2.0):
+        pixmap = icon.pixmap(QSize(16, 16), dpr)
+        assert pixmap.width() == round(16 * dpr), (dpr, pixmap.width())
+        assert abs(pixmap.devicePixelRatio() - dpr) < 0.01, (dpr, pixmap.devicePixelRatio())
+
+
+def test_a_tinted_glyph_ignores_the_application_ratio():
+    """The application ratio and the painter's can disagree (KDE fractional scaling: app 2.0, window 1.25).
+
+    Delegating to the 3-arg `QIcon.pixmap` applied the APPLICATION ratio, so a 16 px request came back as a 32 px
+    pixmap that the outer `QIcon` re-tagged with the painter's 1.0 - drawn 2x from the control's top-left and clipped
+    bottom-right (owner, 2026-12-05: "в 2 раза больше и смещены вправо-вниз"). A subprocess sets the application ratio
+    explicitly; the parent process is whatever the suite runs under.
+    """
+    import os
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[2]
+    code = f"""
+import os, sys
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, {str(repo)!r})
+from PySide6.QtGui import QGuiApplication, QColor
+from PySide6.QtCore import QSize
+app = QGuiApplication([])
+assert app.devicePixelRatio() == 2.0, app.devicePixelRatio()
+from src.ui.icons import themed_icon, tinted
+from sli_ui_toolkit.ui.widgets.helpers.icon_pixmap import normalized_icon_pixmap
+glyph = themed_icon({str(repo / 'icons' / 'square.svg')!r}, QColor("#000000"))
+icon = tinted(glyph, QColor("#ff0000"))
+for dpr, expected in ((1.0, 16), (1.25, 20), (2.0, 32)):
+    pixmap = normalized_icon_pixmap(icon, 16, dpr=dpr)
+    print(dpr, pixmap.width(), pixmap.devicePixelRatio())
+    assert pixmap.width() == expected, (dpr, pixmap.width(), expected)
+    assert abs(pixmap.devicePixelRatio() - dpr) < 0.01, (dpr, pixmap.devicePixelRatio())
+"""
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_SCALE_FACTOR="2", PYTHONDONTWRITEBYTECODE="1")
+    result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr[-2000:]
+
+
 def test_a_handle_without_a_source_is_falsy_like_the_null_icon_it_stands_for(qapp):
     """A paint-time handle must answer the size-hint question the same way the icon it stands for does.
 
