@@ -480,3 +480,29 @@ def test_the_reuse_block_lives_in_the_upscale_card(qapp):
     assert page._upscale_reuse_card.parent() is panel
     assert page.frameReuse.parent() is container and page.celReuse.parent() is container
     assert page.qualityPresetComboBox.parent() is page.qualityPresetRow
+
+
+def test_the_row_under_the_deck_moves_with_it_in_the_same_turn(qapp):
+    """The "Add to Render Queue" row must not stay where the GRID ended once the deck has changed height.
+
+    The deck takes the destination height before the flight's clock; `setFixedHeight` only posts a LayoutRequest, so
+    without an activation the row stayed at the old position while the deck's box had already changed - it painted
+    OVER the travelling cards and cropped them (owner, 2026-12-05). Asserted synchronously, with no event turn in
+    between: that is exactly what the host's layout must do on its own.
+    """
+    page = _build(qapp)
+    _show(page, qapp)
+    deck = page.pipelineDeck
+    button = page.addToRenderQueueButton
+    root = page._test_root
+
+    def button_y() -> int:
+        return button.mapTo(root, button.rect().topLeft()).y()
+
+    before_y = button_y()
+    before_height = deck.height()
+    deck.open("upscale")
+    assert deck.height() != before_height, "the open changes the deck's height (grid rows -> the stage)"
+    assert button_y() != before_y, "and the row under it moves in the SAME turn, not on the next LayoutRequest"
+    assert button.mapTo(root, button.rect().topLeft()).y() > deck.mapTo(root, deck.rect().bottomLeft()).y(), \
+        "the row stays below the deck's new box"
