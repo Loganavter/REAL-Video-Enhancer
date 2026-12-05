@@ -10,7 +10,7 @@ counts that gate records.
 from __future__ import annotations
 
 from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QSize, Qt)
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import (QPixmap)
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem,
     QWidget)
 import resources_rc
@@ -25,7 +25,6 @@ from src.ui.typography import apply, BODY_PT, DISPLAY_PT, GROUP_TITLE_PT, label_
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `Button` where it had a
 # `QPushButton`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.widgets import Button, ImageLabel, RichTextView, SurfacePanel, Text
-from sli_ui_toolkit.theme import ThemeManager
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
 from src.ui.scale_follower import ScaleFollower
@@ -41,57 +40,6 @@ HOME_ICON_PX = 35
 
 #: The buttons' content inset: design px the toolkit scales at use time, named once instead of repeated per button.
 HOME_ICON_CONTENT_PADDING = (10, 5, 10, 5)
-
-#: The wordmark's native box: `logo-v2.svg` declares a 208.41 x 208.27 viewBox, which is the pixmap the stock label
-#: held. Keeping that box when the glyph is resolved through a handle leaves the page's layout where it was.
-WORDMARK_NATIVE_PX = 208
-
-
-class ThemedWordmark(ImageLabel):
-    """The Home wordmark, resolved through the app's themed-icon path instead of a frozen QPixmap.
-
-    `ImageLabel` already repaints on `theme_changed`, but a QPixmap holds pixels: the bundled wordmark is drawn in
-    white (`icons/logo-v2.svg:114`), so the pixmap built for the dark look vanished on paper. This label keeps the
-    same paint-time handle the two support buttons use and re-derives its pixmap from it whenever the palette moves;
-    the ink is read at resolve time, so both sides of a live switch are right with no separate re-tint pass.
-
-    `set_source` lets a host (and a test, where `resources_rc` is stubbed and the qrc path does not resolve) point the
-    glyph at a real file without changing the page's widget type or geometry.
-    """
-
-    def __init__(self, parent=None, *, source: str = u":/icons/icons/logo-v2.svg",
-                 size: QSize | None = None,
-                 alignment: Qt.AlignmentFlag = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter) -> None:
-        super().__init__(parent, alignment=alignment)
-        self._source = str(source)
-        self._size = QSize(size) if size is not None else QSize()
-        self._handle = themed_lazy(self._source)
-        self._manager = ThemeManager.get_instance()
-        try:
-            self._manager.theme_changed.connect(self.re_ink)
-        except Exception:  # pragma: no cover - the manager is a QObject
-            pass
-        self.re_ink()
-
-    def set_source(self, source: str, *, size: QSize | None = None) -> None:
-        """Rebind the glyph (and optionally its render box) and re-resolve it against the live palette."""
-        self._source = str(source)
-        if size is not None:
-            self._size = QSize(size)
-        self._handle = themed_lazy(self._source)
-        self.re_ink()
-
-    def resolved_icon(self) -> QIcon:
-        """The handle's icon resolved NOW - the same value the painter sees on the current theme."""
-        return self._handle()
-
-    def re_ink(self, *_args) -> None:
-        """Rebuild the label's pixmap from the handle; `ImageLabel` paints it with its usual alignment."""
-        icon = self.resolved_icon()
-        size = QSize(self._size)
-        if size.isEmpty():
-            size = QSize(WORDMARK_NATIVE_PX, WORDMARK_NATIVE_PX)
-        self.setPixmap(icon.pixmap(size))
 
 
 class ReadOnlyScrollKeys(QObject):
@@ -207,12 +155,10 @@ class HomePagePage:
         self.widget_8.setObjectName(u"widget_8")
         self.gridLayout_7 = QGridLayout(self.widget_8)
         self.gridLayout_7.setObjectName(u"gridLayout_7")
-        # The wordmark was a QPixmap of the white SVG, resolved once at build: on paper it painted white-on-white and
-        # no switch could change it. `ThemedWordmark` is the same `ImageLabel` surface with a paint-time ink handle,
-        # so this glyph follows the palette like the two support buttons a few rows above it.
-        self.label_2 = ThemedWordmark(self.widget_8,
+        self.label_2 = ImageLabel(self.widget_8,
             alignment=Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter)
         self.label_2.setObjectName(u"label_2")
+        self.label_2.setPixmap(QPixmap(u":/icons/icons/logo-v2.svg"))
         self.label_2.setScaledContents(False)
         self.gridLayout_7.addWidget(self.label_2, 0, 0, 1, 1)
         self.label = Text(parent=self.widget_8)
