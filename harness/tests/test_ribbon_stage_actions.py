@@ -30,6 +30,13 @@ The pointer is delivered as a real `QEvent.Type.Enter` / `Leave` sent to the but
 widget on the offscreen platform - the same note `test_ribbon_reflow.py` records). That is the entry the event filter
 watches, so this exercises the production path, not a private helper.
 
+The CLICK is delivered the same way (owner, 2026-12-05, screenshot: none of the five cells opened its card although the
+previous fix was green). The cells are three-REGION buttons, and on that shape the toolkit routes a real pointer
+press/release through the region (`regionClicked(id)`) and never emits the widget-level `clicked` that `.click()` calls
+directly - so the old `.click()` test proved a signal no pointer produces. `_click` is a `QTest.mouseClick` at the
+`main` region's centre, and the page connects both the pointer path and the keyboard path (a focused cell's Space/Return
+still emits `clicked`).
+
 Runs offscreen only; the LOOK of the wash at 1.0/1.5/2.0 on a real window is `LIVE-PROOF WANTED` in the cell's
 `DONE.md`.
 """
@@ -56,8 +63,9 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-from PySide6.QtCore import QEvent, QPointF  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QEnterEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sli_ui_toolkit.widgets import SurfacePanel  # noqa: E402
@@ -164,6 +172,39 @@ def _pointer(page, key: str, entered: bool, qapp) -> None:
     _settle(qapp)
 
 
+def _click(page, key: str, qapp) -> None:
+    """A REAL pointer click on the cell - `QTest.mouseClick`, never `Button.click()`.
+
+    The cell is a toolkit `Button` whose rail, rows and chevron are REGIONS of one control. On that shape the toolkit
+    routes a pointer press/release through the region and emits `regionClicked(id)`; the widget-level `clicked` is the
+    OTHER activation path (a focused cell answering Space/Return) and `.click()` calls it directly. The page listened
+    to `clicked` alone until 2026-12-05, so `.click()` was green while every real click in the window did nothing.
+    This helper is the production path: a press and release at the `main` region's centre.
+
+    The viewport check guards the geometry first: a page whose ribbon sits below the scroll viewport maps the
+    cell's centre to whatever is painted there instead (the supervisor's live note: at 1.0 the cell was at y=805 while
+    the viewport ended at 757, and the synthetic click landed on the start button). The check is against the scroll
+    AREA's viewport rather than the virtual screen - the offscreen platform's screen is smaller than this page, and
+    `widgetAt` answers None for points past it - so it states the one thing the test needs: the cell's centre is
+    inside the visible viewport, not scrolled out of it.
+    """
+    button = _button(page, key)
+    # The General tab is taller than its window: make the cell genuinely on-screen before asking where a click lands.
+    # (A cell that is below the viewport still has a geometry - the live note was y=805 against a viewport ending at
+    # 757 - so a check on the raw rect would measure a point nobody can see.)
+    page.scrollArea_4.ensureWidgetVisible(button)
+    _settle(qapp, 4)
+    centre = button.region_rect(INFO_STAGE_MAIN_REGION).center()
+    local = QPoint(int(centre.x()), int(centre.y()))
+    viewport = page.scrollArea_4.viewport()
+    in_viewport = viewport.mapFromGlobal(button.mapToGlobal(local))
+    assert viewport.rect().contains(in_viewport), (
+        f"a real click on {key}'s cell maps to {in_viewport.toTuple()} outside the {viewport.rect().getRect()} "
+        "viewport: the cell is scrolled out of sight, so the click would land on whatever is painted there")
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=local)
+    _settle(qapp)
+
+
 def _token(name: str):
     from sli_ui_toolkit.theme import ThemeManager
 
@@ -266,36 +307,82 @@ def test_a_click_opens_that_stages_card_and_a_second_click_closes_it(language, q
     """All five cells: the click opens the deck tile of THEIR stage, and the open one closes on the next click.
 
     `toggle` is the deliberate choice - `open` returns early for the tile that is already open, so the second click
-    would be a silent no-op; a card's own summary closing it is what a tile click does.
+    would be a silent no-op; a card's own summary closing it is what a tile click does. The click is a real
+    `QTest.mouseClick` through the cell's `main` region: the path the owner's window takes (see `_click`).
     """
     page = _page(qapp, language)
+    page.set_pipeline(PLAN)
+    _settle(qapp)
     deck = page.pipelineDeck
 
     for key in KEYS:
         tile_id = INFO_STAGE_TILE_IDS[key]
-        _button(page, key).click()
-        _settle(qapp)
-        assert deck.current() == tile_id, f"a click on {key} left the deck on {deck.current()!r}"
+        _click(page, key, qapp)
+        assert deck.current() == tile_id, f"a real click on {key} left the deck on {deck.current()!r}"
         tile = deck.tile(tile_id)
         assert tile is not None and tile.state() == "open", f"{tile_id}'s card did not open"
 
-        _button(page, key).click()
-        _settle(qapp)
+        _click(page, key, qapp)
         assert deck.current() is None, (
             f"the second click on {key} did nothing - the cell of the open card must close it")
         assert tile.state() != "open", f"{tile_id}'s card stayed open after the toggle"
 
 
+@pytest.mark.parametrize("state", ["plan", "clip"])
+def test_a_real_click_opens_every_cell_with_and_without_a_loaded_clip(state, language, qapp):
+    """The same five clicks in the pane's two real states: a stated plan, and a clip's facts with no plan.
+
+    The card that holds the ribbon is shown by `_render_video_info` for EITHER input, so both states put the cells on
+    screen; a click must still open the stage's deck tile and a second click close it. This is the state sweep the old
+    `.click()` test never took - it clicked a widget whose visibility nobody had stated.
+    """
+    page = _page(qapp, language)
+    if state == "plan":
+        page.set_pipeline(PLAN)
+    else:
+        page.set_video_info({"FPS:": ("24.0", "72.0"), "Resolution:": ("1920x1080", "3840x2160"),
+                             "Frame Count:": ("2158", "6474")})
+    _settle(qapp)
+    assert page.infoPipelineCard.isVisible(), f"the ribbon's card is not on screen in the {state} state"
+
+    deck = page.pipelineDeck
+    for key in KEYS:
+        tile_id = INFO_STAGE_TILE_IDS[key]
+        _click(page, key, qapp)
+        assert deck.current() == tile_id, f"a real click on {key} left the deck on {deck.current()!r} ({state} state)"
+        _click(page, key, qapp)
+        assert deck.current() is None, f"the second click on {key} left the deck on {deck.current()!r} ({state})"
+
+
+def test_the_keyboard_activation_the_cell_also_states_opens_its_card(language, qapp):
+    """Space/Return on a focused cell open its card - the second activation path the same Button provides.
+
+    A regional `Button` answers a pointer through `regionClicked` and a focused key through `clicked`; the page
+    connects both, and this pins that the keyboard half was not lost when the pointer half was corrected.
+    """
+    page = _page(qapp, language)
+    page.set_pipeline(PLAN)
+    _settle(qapp)
+    deck = page.pipelineDeck
+    button = _button(page, "Deblur")
+    button.setFocus()
+    _settle(qapp, 4)
+    QTest.keyClick(button, Qt.Key.Key_Space)
+    _settle(qapp)
+    assert deck.current() == INFO_STAGE_TILE_IDS["Deblur"], (
+        "a focused cell did not open its card on Space")
+
+
 def test_a_click_on_another_cell_switches_the_card(language, qapp):
     """Opening a stage while one is already open switches to the new one - never a second open card."""
     page = _page(qapp, language)
+    page.set_pipeline(PLAN)
+    _settle(qapp)
     deck = page.pipelineDeck
 
-    _button(page, "Interpolate").click()
-    _settle(qapp)
+    _click(page, "Interpolate", qapp)
     assert deck.current() == "interpolate"
-    _button(page, "Deblur").click()
-    _settle(qapp)
+    _click(page, "Deblur", qapp)
     assert deck.current() == "deblur"
     assert deck.tile("interpolate").state() != "open"
     assert deck.tile("deblur").state() == "open"

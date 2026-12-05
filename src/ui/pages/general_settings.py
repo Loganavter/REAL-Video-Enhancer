@@ -67,10 +67,17 @@ SECTION_INSET_PX = 9
 #: The upscale section's tighter design gap (the Designer's 6 between its two rows).
 SECTION_GAP_PX = 6
 
-#: The path fields' design width ceilings (the Designer's 1000/10000). A ceiling, not the row height, but it is part
-#: of the same size statement and scales with it.
-INPUT_PATH_MAX_WIDTH_PX = 1000
-OUTPUT_PATH_MAX_WIDTH_PX = 10000
+#: The path fields' ONE design width ceiling. The Designer gave the input field 1000 and the output field 10000, so
+#: above a 1000 px column the two inline pairs stated different width rules - measured 2026-12-05: a 1600 px window
+#: left the input field 1000 px under its 1576 px pair while the output field spanned its own pair. Both fields now
+#: state the same ceiling, so each spans exactly the pair above it at every width this app ships; the ceiling itself
+#: only stops a five-digit-wide column from stretching a one-line path field.
+PATH_FIELD_MAX_WIDTH_PX = 10000
+
+#: The gutter inside an inline button pair, in DESIGN px. Both pairs state it through `scale_layout`, so the split is
+#: the same at every factor: the input row used to pass a literal 4 while the output row left the toolkit's default 6,
+#: which is the 1-2 px difference the owner read as "different width logic" (2026-12-05).
+INLINE_PAIR_GAP_PX = 6
 
 #: The render-queue action icon's design px.
 ACTION_ICON_PX = 32
@@ -582,6 +589,26 @@ class _RibbonReflowFilter(QObject):
         return False
 
 
+class _CustomModelRowFilter(QObject):
+    """Re-wrap the custom-model pair when the page changes width.
+
+    The pair is two captions that must stay unclipped; whether they fit one line is a question about the width they are
+    given, so the page's own Resize is the trigger - the same shape `_RibbonReflowFilter` uses for the ribbon, and the
+    page root is the one watcher that already resizes with a splitter drag or a window resize. The OTHER width change -
+    the upscale card opening - arrives through `_deck_opened`, which measures once the deck has settled. ONE object,
+    parented to the page widget, so Qt disconnects it when the page goes.
+    """
+
+    def __init__(self, page: "GeneralSettingsPage") -> None:
+        super().__init__(page.generalSettings)
+        self._page = page
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
+        if event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self._page._reflow_custom_model_row()
+        return False
+
+
 class _RibbonStageHoverFilter(QObject):
     """The pointer plate of ONE stage cell, and nothing outside it.
 
@@ -725,7 +752,9 @@ class GeneralSettingsPage:
         self.inputFileContainer = QWidget(self.scrollAreaWidgetContents_4)
         self.inputFileContainer.setObjectName(u"inputFileContainer")
         self.horizontalLayout_4 = QHBoxLayout(self.inputFileContainer)
-        scale_layout(self.horizontalLayout_4, spacing=4)
+        # ONE inline-pair rule for this page (the input pair, the output pair and the custom-model buttons): the gap
+        # is this page's stated design number, never the toolkit's default in one row and a literal in the other.
+        scale_layout(self.horizontalLayout_4, spacing=INLINE_PAIR_GAP_PX)
         self.horizontalLayout_4.setObjectName(u"horizontalLayout_4")
         scale_layout(self.horizontalLayout_4, margins=(0, 0, 0, 0))
         # The label is passed HERE, not only in `retranslate`: the toolkit's empty-label transition
@@ -744,7 +773,7 @@ class GeneralSettingsPage:
         # above drops the standalone 36x36 control size; this states the row's share. The Designer's `setStyleSheet("")`
         # states no rule - a toolkit button paints itself - so it is dropped rather than kept as dead text.
         self.inputFileSelectButton.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.horizontalLayout_4.addWidget(self.inputFileSelectButton)
+        self.horizontalLayout_4.addWidget(self.inputFileSelectButton, 1)
         self.batchSelectButton = Button(parent=self.inputFileContainer,
             text=QCoreApplication.translate("MainWindow", u"Batch Select", None), variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
@@ -752,7 +781,7 @@ class GeneralSettingsPage:
         self.batchSelectButton.setObjectName(u"batchSelectButton")
         apply(self.batchSelectButton, BODY_PT)
         self.batchSelectButton.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.horizontalLayout_4.addWidget(self.batchSelectButton)
+        self.horizontalLayout_4.addWidget(self.batchSelectButton, 1)
         self.verticalLayout_32.addWidget(self.inputFileContainer)
         self.inputFileText = CustomLineEdit(self.scrollAreaWidgetContents_4)
         self.inputFileText.setObjectName(u"inputFileText")
@@ -767,6 +796,8 @@ class GeneralSettingsPage:
         self.outputFileContainer.setObjectName(u"outputFileContainer")
         self.horizontalLayout_5 = QHBoxLayout(self.outputFileContainer)
         self.horizontalLayout_5.setObjectName(u"horizontalLayout_5")
+        # The same pair rule the input row states: one gap, two equal shares, both from `INLINE_PAIR_GAP_PX`.
+        scale_layout(self.horizontalLayout_5, spacing=INLINE_PAIR_GAP_PX)
         scale_layout(self.horizontalLayout_5, margins=(0, 0, 0, 0))
         self.outputFileSelectButton = Button(parent=self.outputFileContainer,
             text=QCoreApplication.translate("MainWindow", u"Select Output Folder", None), variant="surface",
@@ -776,7 +807,7 @@ class GeneralSettingsPage:
         self.outputFileSelectButton.setEnabled(False)
         apply(self.outputFileSelectButton, BODY_PT)
         self.outputFileSelectButton.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.horizontalLayout_5.addWidget(self.outputFileSelectButton)
+        self.horizontalLayout_5.addWidget(self.outputFileSelectButton, 1)
         self.openOutputFolderButton = Button(parent=self.outputFileContainer,
             text=QCoreApplication.translate("MainWindow", u"Open Output Folder", None), variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
@@ -785,7 +816,7 @@ class GeneralSettingsPage:
         self.openOutputFolderButton.setEnabled(False)
         apply(self.openOutputFolderButton, BODY_PT)
         self.openOutputFolderButton.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.horizontalLayout_5.addWidget(self.openOutputFolderButton)
+        self.horizontalLayout_5.addWidget(self.openOutputFolderButton, 1)
         self.verticalLayout_32.addWidget(self.outputFileContainer)
         self.outputFileText = CustomLineEdit(self.scrollAreaWidgetContents_4)
         self.outputFileText.setObjectName(u"outputFileText")
@@ -1071,26 +1102,66 @@ class GeneralSettingsPage:
         # the Download page's, which made an upscale input look like an app-install action. It is a plain row of the
         # card (a layout, not another wrapper widget) and nothing here is gated by the stage switch: the card stays
         # operable whatever `upscaleCheckBox` says (`src/ui/stage_cards.py:keep_stage_cards_operable`).
-        self.customModelImportRow = QHBoxLayout()
+        # TWO lines, not one (owner, 2026-12-05: "переместить их на одну строку вниз" and "очень странная политика по
+        # тексту и ширине этих кнопок - нужно её приравнять к остальным кнопкам"). On ONE line the label, the stretch
+        # and two model buttons competed for a ~446 px card: the label elided and both buttons clipped their own text
+        # ("Select Model (PyT", "Select Model (NC"). The label now owns its line and the two buttons are the line under
+        # it. `customModelImportRow` keeps its name and its slot under the combo (the row test keys off both) and now
+        # stacks those two lines.
+        self.customModelImportRow = QVBoxLayout()
         self.customModelImportRow.setObjectName(u"customModelImportRow")
-        self.customModelImportLabel = Text(parent=self.generalUpscaleContainer)
+        scale_layout(self.customModelImportRow, spacing=SECTION_GAP_PX)
+        self.customModelImportLabelRow = QHBoxLayout()
+        self.customModelImportLabelRow.setObjectName(u"customModelImportLabelRow")
+        scale_layout(self.customModelImportLabelRow, margins=(0, 0, 0, 0))
+        self.customModelImportLabel = Text(parent=self.generalUpscaleContainer, word_wrap=True)
         self.customModelImportLabel.setObjectName(u"customModelImportLabel")
         apply(self.customModelImportLabel, BODY_PT)
-        self.customModelImportRow.addWidget(self.customModelImportLabel)
-        self.customModelImportRow.addStretch(1)
-        self.selectPytorchCustomModel = Button(parent=self.generalUpscaleContainer, text="", variant="surface",
+        self.customModelImportLabelRow.addWidget(self.customModelImportLabel)
+        # The label is the line's only content and it WRAPS instead of eliding: a known label is never silently cut
+        # with an ellipsis (at factor 2.0 in the shipped window the caption is 458 px against a 446 px card, so an
+        # eliding label would read "Import Custom Upscale ..."). The stretch keeps it left-aligned at its text width
+        # wherever the card has that width, and the wrap takes the extra line where it does not.
+        self.customModelImportLabelRow.addStretch(1)
+        self.customModelImportRow.addLayout(self.customModelImportLabelRow)
+        # The pair states the SAME policy as the page's two inline pairs: width from the caption (Minimum), equal shares
+        # of the line, the page's one pair gap. The grid exists so the pair can wrap when the card is narrower than both
+        # captions together (`_reflow_custom_model_row`); a QHBoxLayout would clip them instead.
+        self.customModelButtonsLayout = QGridLayout()
+        self.customModelButtonsLayout.setObjectName(u"customModelButtonsLayout")
+        scale_layout(self.customModelButtonsLayout, spacing=INLINE_PAIR_GAP_PX)
+        self.customModelButtonsLayout.setContentsMargins(0, 0, 0, 0)
+        # The text is passed HERE, like the Select Input File pair, and both buttons take the page's body typography:
+        # born with `text=""` and no `apply(..., BODY_PT)` the toolkit button's hint inflated to 1167 px at factor 2.0
+        # where its caption is 559 px (measured 2026-12-05 in this clone), so the pair could never fit and clipped its
+        # captions even when it had the whole line to itself.
+        self.selectPytorchCustomModel = Button(parent=self.generalUpscaleContainer,
+            text=QCoreApplication.translate("MainWindow", u"Select Model (PyTorch/TensorRT/.pth)", None),
+            variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
         self.selectPytorchCustomModel.setObjectName(u"selectPytorchCustomModel")
+        apply(self.selectPytorchCustomModel, BODY_PT)
         self.selectPytorchCustomModel.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.customModelImportRow.addWidget(self.selectPytorchCustomModel)
-        self.selectNCNNCustomModel = Button(parent=self.generalUpscaleContainer, text="", variant="surface",
+        self.selectNCNNCustomModel = Button(parent=self.generalUpscaleContainer,
+            text=QCoreApplication.translate("MainWindow", u"Select Model (NCNN/.bin+.param)", None),
+            variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
         self.selectNCNNCustomModel.setObjectName(u"selectNCNNCustomModel")
+        apply(self.selectNCNNCustomModel, BODY_PT)
         self.selectNCNNCustomModel.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.customModelImportRow.addWidget(self.selectNCNNCustomModel)
+        self.customModelButtonsLayout.addWidget(self.selectPytorchCustomModel, 0, 0)
+        self.customModelButtonsLayout.addWidget(self.selectNCNNCustomModel, 0, 1)
+        self.customModelButtonsLayout.setColumnStretch(0, 1)
+        self.customModelButtonsLayout.setColumnStretch(1, 1)
+        self.customModelImportRow.addLayout(self.customModelButtonsLayout)
+        #: Whether the pair is currently on ONE line (`True`), wrapped one per line (`False`), or not placed yet
+        #: (`None`) - the state `_reflow_custom_model_row` compares against so a resize does not re-add every pass.
+        self._custom_model_one_line: bool | None = None
         self.verticalLayout_39.addLayout(self.customModelImportRow)
+        self._custom_row_filter = _CustomModelRowFilter(self)
+        self.generalSettings.installEventFilter(self._custom_row_filter)
         self.widget_42 = QWidget(self.generalUpscaleContainer)
         self.widget_42.setObjectName(u"widget_42")
         self.horizontalLayout_50 = QHBoxLayout(self.widget_42)
@@ -1126,7 +1197,8 @@ class GeneralSettingsPage:
         self.pipelineDeck.setObjectName(u"pipelineDeck")
         # A stage's height follows its panel's hint (up to this cap, in WIDGET px - `scaled_px` resolves the
         # design number once here). The deck's default 420 px cap clipped the last row of a two-card stage.
-        self.pipelineDeck.set_stage_max_height(scaled_px(640))
+        self._deck_stage_max_height = scaled_px(640)
+        self.pipelineDeck.set_stage_max_height(self._deck_stage_max_height)
         # ONE page-owned clock for the five faces AND the five header pictures (plan-tile-deck-motion,
         # P2/P4). `showEvent`/`hideEvent` are observed through `_deck_relay`; a preview never creates a
         # timer or reads the wall clock itself.
@@ -1563,6 +1635,17 @@ class GeneralSettingsPage:
             # A click on the cell opens that stage's card (owner, 2026-12-04). The tile id comes from the page's own
             # map (`INFO_STAGE_TILE_IDS`), never from the painted - and translated - caption; the lambda carries it so
             # the connection cannot read a label later.
+            #
+            # A REAL pointer click on a THREE-REGION button is the toolkit's `regionClicked(id)`, not the widget-level
+            # `clicked`: measured 2026-12-05 on this clone, `QTest.mouseClick` on a `Button(regions=[...])` emits
+            # regionPressed/regionReleased/regionClicked and NEVER pressed/clicked, while `.click()` bypasses the
+            # region path and emits `clicked` alone. The old connection listened to `clicked`, so every test that
+            # called `.click()` was green and every real click in the window did nothing (the owner's screenshot).
+            # `clicked` stays connected for the OTHER activation path the same control states: a focused cell answers
+            # Space/Return with pressed/released/clicked, and that must open the card too. A real click emits only the
+            # region signal, so the two listeners never fire for one press.
+            button.regionClicked.connect(
+                lambda _region_id, tile_id=INFO_STAGE_TILE_IDS[stage_key]: self._toggle_stage_card(tile_id))
             button.clicked.connect(
                 lambda tile_id=INFO_STAGE_TILE_IDS[stage_key]: self._toggle_stage_card(tile_id))
             self.infoStages[stage_key] = {"button": button}
@@ -2726,8 +2809,8 @@ class GeneralSettingsPage:
                        self.outputFileSelectButton, self.openOutputFolderButton):
             button.setMinimumSize(QSize(0, row))
             button.setMaximumSize(QSize(16777215, row))
-        for edit, max_width in ((self.inputFileText, INPUT_PATH_MAX_WIDTH_PX),
-                                (self.outputFileText, OUTPUT_PATH_MAX_WIDTH_PX)):
+        for edit, max_width in ((self.inputFileText, PATH_FIELD_MAX_WIDTH_PX),
+                                (self.outputFileText, PATH_FIELD_MAX_WIDTH_PX)):
             edit.setMinimumSize(QSize(0, row))
             edit.setMaximumSize(QSize(scaled_px(max_width), row))
         for combo in (self.backendComboBox, self.interpolateModelComboBox, self.decompressModelComboBox,
@@ -2752,10 +2835,56 @@ class GeneralSettingsPage:
         self.verticalLayout_39.setContentsMargins(inset, inset, inset, inset)
         self.horizontalLayout_50.setSpacing(section_gap)
 
+        # The custom-model pair's own two gaps and its wrap decision: the row's line spacing and the pair's gutter are
+        # this page's design numbers, restated with the factor, and which line the second button sits on is measured
+        # again because both captions moved with the font.
+        scale_layout(self.customModelImportRow, spacing=section_gap)
+        scale_layout(self.customModelButtonsLayout, spacing=INLINE_PAIR_GAP_PX)
+        self._reflow_custom_model_row()
+
         self._apply_info_scale()
         # Re-state the pane at the factor just resolved: the texts are unchanged, but the fragments (units, frames,
         # elapsed) are rebuilt so nothing is left frozen from the previous language/scale pass.
         self._render_video_info(i18n.current_language())
+
+    def _reflow_custom_model_row(self) -> None:
+        """Place the two import buttons on ONE line when their full captions fit it, one per line when they do not.
+
+        The pair's width policy is the page's inline-pair policy: a caption decides the width (`Minimum`), both take an
+        equal share of the line, one gutter between them. What a `QHBoxLayout` cannot do is wrap: a toolkit `Button`'s
+        minimum is its caption, so in a narrow card the two shrink into each other and clip ("Select Model (PyT",
+        "Select Model (NC" - the owner's 2026-12-05 screenshot). This measures the card's own inner width against the
+        two captions plus the gutter and moves the second button to the next grid row when they do not fit. That is the
+        explicit two-line layout the narrow column needs; a wide window keeps both on the line under the label.
+
+        The result is remembered (`_custom_model_one_line`) because re-adding a widget on every Resize would churn the
+        layout; a genuine width change flips it at most once per side.
+        """
+        first, second = self.selectPytorchCustomModel, self.selectNCNNCustomModel
+        layout = self.customModelButtonsLayout
+        # The row layout's own geometry is the width the pair is given: the card's inner width with its margins
+        # already taken out by the parent layout, and a value that only exists once the layout has run.
+        inner = self.customModelImportRow.geometry().width()
+        needed = first.minimumSizeHint().width() + layout.spacing() + second.minimumSizeHint().width()
+        # An unlaid card reports a placeholder width; keep the shipped arrangement until a real width arrives.
+        one_line = inner <= 0 or needed <= inner
+        if one_line == self._custom_model_one_line:
+            return
+        self._custom_model_one_line = one_line
+        for widget in (first, second):
+            layout.removeWidget(widget)
+        layout.addWidget(first, 0, 0)
+        layout.addWidget(second, 0 if one_line else 1, 1 if one_line else 0)
+        layout.setColumnStretch(0, 1)
+        layout.setColumnStretch(1, 1 if one_line else 0)
+        # The stage's height follows its panel's hint, and the deck applies that height when it lays the stage out. A
+        # hint that changed AFTER the card opened (this wrap) is only re-read by a relayout, so the page re-states the
+        # one stage cap it handed the deck at build - the toolkit's public refresh, with the same value (measured
+        # 2026-12-05: without it the upscale panel kept the pre-wrap 433 px and clipped its last row).
+        deck = getattr(self, "pipelineDeck", None)
+        stage_cap = getattr(self, "_deck_stage_max_height", None)
+        if deck is not None and stage_cap is not None:
+            deck.set_stage_max_height(stage_cap)
 
     # -- the deck's one clock, focus, scroll and motion ------------------------------------------------
 
@@ -2826,6 +2955,11 @@ class GeneralSettingsPage:
         # settles (the deck is still growing while the tiles move).
         QTimer.singleShot(0, self.pipelineDeck, self._ensure_deck_visible)
         QTimer.singleShot(420, self.pipelineDeck, self._ensure_deck_visible)
+        # The upscale card is where the custom-model pair lives; opening it is the one width change the page root does
+        # not resize for, so the pair's line question is measured again once the morph has placed the card (the same
+        # deferred half as the scroll above).
+        QTimer.singleShot(0, self.generalSettings, self._reflow_custom_model_row)
+        QTimer.singleShot(420, self.generalSettings, self._reflow_custom_model_row)
 
     def _deck_closed(self, _tile_id: str) -> None:
         """Focus goes back to the tile that opened the panel, not wherever it landed in between."""
@@ -2910,3 +3044,6 @@ class GeneralSettingsPage:
         # Last: the pane re-renders from its STORED values, so the nine row names follow the catalogue while the
         # values a loaded video put there stay byte-identical.
         self._render_video_info(language)
+        # The custom-model captions are new words in a new font width: whether the two fit one line is a measurement,
+        # so it is taken again here instead of being frozen from the language the card was built in.
+        self._reflow_custom_model_row()
