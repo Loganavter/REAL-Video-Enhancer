@@ -154,6 +154,13 @@ class TintedEngine(QIconEngine):
     Some call sites carry a `QIcon` (the preview's `ActionSpec.icon`) rather than a path. Wrapping it keeps the vector
     path intact when the source is itself a `GlyphEngine`: the source renders at the requested size and only the colour
     is replaced.
+
+    **The scale must come from the PAINTER, not from the application.** The 3-arg `QIcon.pixmap(size, mode, state)`
+    applies `QGuiApplication.devicePixelRatio()`, which on a fractionally-scaled host differs from the window's ratio
+    (measured on KDE/Wayland: application 2.0, window 1.25). Delegating to it made the source come back at 2x and the
+    outer `QIcon` re-tag that pixmap with the painter's 1.0, so a 16 px glyph was drawn 32 px from the control's
+    top-left corner and clipped bottom-right (owner, 2026-12-05: "в 2 раза больше и смещены вправо-вниз"; the rail and
+    every `themed_icon` caller were fine because they never went through this engine).
     """
 
     def __init__(self, source: QIcon, colour: QColor) -> None:
@@ -165,7 +172,16 @@ class TintedEngine(QIconEngine):
         return TintedEngine(self._source, self._colour)
 
     def pixmap(self, size: QSize, mode, state) -> QPixmap:  # noqa: N802 - Qt API
-        pixmap = self._source.pixmap(size, mode, state)
+        return self._render(size, mode, state, 1.0)
+
+    def scaledPixmap(self, size: QSize, mode, state, scale: float) -> QPixmap:  # noqa: N802 - Qt API
+        return self._render(size, mode, state, float(scale))
+
+    def _render(self, size: QSize, mode, state, scale: float) -> QPixmap:
+        """The source at ``size`` LOGICAL px on a painter of ``scale``, tinted, tagged with that same scale."""
+        # The 4-arg overload passes `scale` down to the SOURCE's engine (`GlyphEngine` renders exactly size*scale px);
+        # the 3-arg one would silently multiply by the application ratio instead.
+        pixmap = self._source.pixmap(size, scale, mode, state)
         if pixmap.isNull():
             return pixmap
         tinted = pixmap.copy()
@@ -175,6 +191,7 @@ class TintedEngine(QIconEngine):
             painter.fillRect(tinted.rect(), self._colour)
         finally:
             painter.end()
+        tinted.setDevicePixelRatio(scale)
         return tinted
 
 
