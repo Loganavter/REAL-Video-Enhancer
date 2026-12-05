@@ -34,9 +34,20 @@ done
 
 # generated assets: only the icons/resources are compiled now. The interface used to be compiled from
 # `testRVEInterface.ui` here; since W3 of plan-rve-ui-on-toolkit it is code (`src/ui/pages`, `src/ui/shell`).
-if [ ! -f "$ROOT/resources_rc.py" ] && [ -x "$RUNTIME/venv/bin/pyside6-rcc" ]; then
-    "$RUNTIME/venv/bin/pyside6-rcc" -g python "$ROOT/resources.qrc" > "$ROOT/resources_rc.py"
-    echo "run.sh: generated resources_rc.py"
+# The blob is rebuilt when it is MISSING or STALE. A dev tree that keeps an old blob after an icon pass paints the
+# previous artwork (measured 2026-12-05: the white-theme icon fix was invisible to anyone running this script).
+if [ -x "$RUNTIME/venv/bin/pyside6-rcc" ]; then
+    stale=""
+    if [ ! -f "$ROOT/resources_rc.py" ]; then
+        stale="missing"
+    elif [ "$ROOT/resources.qrc" -nt "$ROOT/resources_rc.py" ] ||
+         [ -n "$(find "$ROOT/icons" -name '*.svg' -newer "$ROOT/resources_rc.py" -print -quit)" ]; then
+        stale="stale"
+    fi
+    if [ -n "$stale" ]; then
+        "$RUNTIME/venv/bin/pyside6-rcc" -g python "$ROOT/resources.qrc" > "$ROOT/resources_rc.py"
+        echo "run.sh: generated resources_rc.py ($stale)"
+    fi
 fi
 
 cd "$ROOT"

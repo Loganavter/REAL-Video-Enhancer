@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import (QCoreApplication, QElapsedTimer, QEvent, QObject, QRect, QRectF, QSettings,
     QSize, QStandardPaths, Qt, QTimer)
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPainterPath, QShortcut
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainterPath, QShortcut
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QGridLayout, QHBoxLayout,
     QSizePolicy, QSpacerItem, QStyle, QVBoxLayout, QWidget)
 import resources_rc
@@ -36,6 +36,7 @@ from src.ui import i18n
 from src.ui.toolkit_boot import MONO_ROLE
 from src.ui.toolkit_theme import BARE_VARIANT
 from src.ui.layout_metrics import scale_layout
+from src.ui.icons import themed_lazy
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
 #: not the toolkit's default 10: measured on these settings rows, the 2 px difference narrowed every row.
@@ -1306,9 +1307,9 @@ class GeneralSettingsPage:
         # buttons use `size=(0, 30)`), so the label is never elided at any factor.
 
         # No stylesheet: a toolkit button paints itself; the deleted rule only repeated its own alignment.
-        icon2 = QIcon()
-        icon2.addFile(u":/icons/icons/plus-circle.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.addToRenderQueueButton.setIcon(icon2)
+        # The glyph is the bundled WHITE artwork; a raw `QIcon` painted it white on the light theme's white plate.
+        # `themed_lazy` resolves it against the palette at paint time (the Button repaints on `theme_changed`).
+        self.addToRenderQueueButton.setIcon(themed_lazy(u":/icons/icons/plus-circle.svg"))
         self.horizontalLayout_40.addWidget(self.addToRenderQueueButton)
         self.verticalLayout_32.addWidget(self.widget_25)
         self.widget_26 = QWidget(self.scrollAreaWidgetContents_4)

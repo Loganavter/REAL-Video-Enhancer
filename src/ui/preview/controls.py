@@ -142,6 +142,21 @@ def themed_glyph(source: QIcon, ink: QColor) -> QIcon:
     return tinted(source, ink)
 
 
+def bar_glyph(spec: ActionSpec, plate: QWidget, source: QIcon | None = None):
+    """The bar glyph as a PAINT-TIME handle: ink resolved from the plate and the theme on every paint.
+
+    A lazy handle instead of an eager icon is what makes a live theme switch work with no re-tint pass: the toolkit's
+    `Button` repaints on `theme_changed`, the content layer calls `resolve_icon`, and the provider below re-reads
+    `glyph_ink` (a token) against the PLATE the glyph sits on - the group's `SurfacePanel`, or the translucent bar for a
+    standalone control over the picture matte. The plate is captured, not the button, so no handle outlives a child and
+    asks a destroyed widget for its parent. `source` overrides `spec.icon` for the state glyph (play/pause).
+    """
+    from src.ui.icons import IconHandle
+
+    glyph_source = spec.icon if source is None else source
+    return IconHandle(lambda: themed_glyph(glyph_source, glyph_ink(spec.id, plate)))
+
+
 class CheckedOutlineLayer(Layer):
     """The checked toggle's accent ring, painted through the toolkit's own layer pipeline.
 
@@ -225,11 +240,9 @@ class PreviewControls(QWidget):
         self.unprocessed_note = self._make_unprocessed_note()
         self._build_shortcuts()
 
-        # The glyph ink is a token, so a theme switch has to reach icons that were built once (the same pass the rail
-        # does for its own SVG set).
-        from sli_ui_toolkit.theme import ThemeManager
-
-        ThemeManager.get_instance().theme_changed.connect(self._retint_glyphs)
+        # The glyph ink is a token and the plates differ (a capsule, the matte), so every bar glyph is a paint-time
+        # handle (`bar_glyph`): the toolkit resolves it on each paint and re-inks it after a theme switch with no
+        # handler here. (`theme_changed` used to drive a `_retint_glyphs` pass; it read an undefined name and raised.)
 
         self._pane.installEventFilter(self)
         self.setGeometry(self._pane.rect())
@@ -240,18 +253,6 @@ class PreviewControls(QWidget):
         self._place()
 
     # -- construction -----------------------------------------------------------------------------
-
-    def _retint_glyphs(self, *_args) -> None:
-        """Re-paint every bar glyph in the current theme's ink (the icons are vectors, the colour is a token)."""
-        for spec in ACTIONS:
-            button = self._buttons.get(spec.id)
-            if button is None:
-                continue
-            source = button.property("glyph_source")
-            if source is None or source.isNull():
-                continue
-            button.setIcon(themed_glyph(source, glyph_ink(spec.id, parent)))
-            button.update()
 
     def _make_bar(self) -> QWidget:
         bar = QWidget(self)
@@ -278,11 +279,11 @@ class PreviewControls(QWidget):
         extra_layers = [CheckedOutlineLayer()] if outline_when_checked else None
         button = build_button(spec, parent=parent, corner_radii=corner_radii, extra_layers=extra_layers)
         # The bundled glyphs are white (the dark theme's look); the plate they sit on is a token, so the ink is one
-        # too. The source is kept on the widget so a theme switch can re-tint without rebuilding the bar.
+        # too. A paint-time handle: the plate can be a capsule or the picture matte, and both the plate's token and the
+        # theme change, so the ink is resolved on every paint rather than pinned at build.
         source = spec.icon
         if source is not None and not source.isNull():
-            button.setProperty("glyph_source", source)
-            button.setIcon(themed_glyph(source, glyph_ink(spec.id, parent)))
+            button.setIcon(bar_glyph(spec, parent))
         if outline_when_checked:
             # The ring follows the STATE, through one property the painter reads: `set_state` is its only writer.
             button.setProperty("outlineAllowed", False)
@@ -631,7 +632,7 @@ class PreviewControls(QWidget):
             if spec.icon_when is not None:
                 glyph = spec.icon_when(state)
                 if glyph is not None:
-                    button.setIcon(themed_glyph(glyph, glyph_ink(spec.id, button.parentWidget())))
+                    button.setIcon(bar_glyph(spec, button.parentWidget(), source=glyph))
 
         self.time_text.setText(
             f"{format_content_time(state.playhead)} / {format_content_time(state.duration)}")

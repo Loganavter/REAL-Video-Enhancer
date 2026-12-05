@@ -218,15 +218,16 @@ def _scale_text(factor: float) -> str:
 
 
 def _themed_icon(path: str):
-    """The rail's glyph in the theme's TEXT colour - one shared resolver, `src.ui.icons.themed_icon`.
+    """The rail's glyph as a paint-time handle - one shared resolver, `src.ui.icons.themed_lazy`.
 
-    Kept as a name because the rail's retint pass reads `icon_source` and calls it; the engine itself (vector at the
-    requested size, tinted with the theme ink) lives in `src/ui/icons.py` so the rail, the preview bar and the queue rows
-    cannot drift into three implementations.
+    A lazy handle instead of a QIcon built once: the toolkit's `Button` repaints on `theme_changed` and resolves the
+    handle on every paint, so the glyph follows the palette with no re-tint pass (the bar and the queue use the same
+    resolver). The vector engine lives in `src/ui/icons.py` so the rail, the preview bar and the queue rows cannot
+    drift into three implementations.
     """
-    from src.ui.icons import themed_icon
+    from src.ui.icons import themed_lazy
 
-    return themed_icon(str(path))
+    return themed_lazy(str(path))
 
 class MainWindowShell:
     """Builds the main window's chrome and the five nav pages into a `QMainWindow`."""
@@ -255,8 +256,8 @@ class MainWindowShell:
         sizePolicy12 = QSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         sizePolicy12.setHorizontalStretch(0)
         sizePolicy12.setVerticalStretch(0)
-        # the rail's icons are built by `_themed_icon` at each button (theme text colour); `_retint_rail_icons`
-        # re-renders them on a live theme switch
+        # the rail's icons are paint-time handles (`_themed_icon` -> `themed_lazy`): the Button repaints on
+        # `theme_changed` and re-resolves them, so a live switch needs no retint pass here
         # splitter: skipped 'sizePolicy12.setHeightForWidth(self.auto_hdr_mode.sizePolicy().hasHeightForWidth())' (['auto_hdr_mode'] live outside this page)
         # splitter: skipped 'sizePolicy12.setHeightForWidth(self.dynamic_tensorrt_engine.sizePolicy().hasHeightForWidth())' (['dynamic_tensorrt_engine'] live outside this page)
         if not window.objectName():
@@ -379,7 +380,6 @@ class MainWindowShell:
         self.homeBtn.setMinimumSize(QSize(scaled_px(NAV_BUTTON_MIN_PX), 0))
         self.homeBtn.setMaximumSize(QSize(scaled_px(NAV_RAIL_PX), UNBOUNDED_PX))
         self.homeBtn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.homeBtn.setProperty("icon_source", u":/icons/icons/home.svg")
         self.homeBtn.setIcon(_themed_icon(u":/icons/icons/home.svg"))
         self.homeBtn.setIconSize(QSize(NAV_ICON_PX, NAV_ICON_PX))
         self.homeBtn.setChecked(True)
@@ -390,7 +390,6 @@ class MainWindowShell:
         self.processBtn.setObjectName(u"processBtn")
         self.processBtn.setMaximumSize(QSize(scaled_px(NAV_RAIL_PX), UNBOUNDED_PX))
         self.processBtn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.processBtn.setProperty("icon_source", u":/icons/icons/cpu.svg")
         self.processBtn.setIcon(_themed_icon(u":/icons/icons/cpu.svg"))
         self.processBtn.setIconSize(QSize(NAV_ICON_PX, NAV_ICON_PX))
         self.verticalLayout_6.addWidget(self.processBtn)
@@ -411,7 +410,6 @@ class MainWindowShell:
         self.settingsBtn.setSizePolicy(sizePolicy12)
         self.settingsBtn.setMaximumSize(QSize(scaled_px(NAV_RAIL_PX), UNBOUNDED_PX))
         self.settingsBtn.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        self.settingsBtn.setProperty("icon_source", u":/icons/icons/settings.svg")
         self.settingsBtn.setIcon(_themed_icon(u":/icons/icons/settings.svg"))
         self.settingsBtn.setIconSize(QSize(NAV_ICON_PX, NAV_ICON_PX))
         self.verticalLayout_4.addWidget(self.settingsBtn)
@@ -421,7 +419,6 @@ class MainWindowShell:
         self.downloadBtn.setObjectName(u"downloadBtn")
         self.downloadBtn.setMaximumSize(QSize(scaled_px(NAV_RAIL_PX), UNBOUNDED_PX))
         self.downloadBtn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.downloadBtn.setProperty("icon_source", u":/icons/icons/download.svg")
         self.downloadBtn.setIcon(_themed_icon(u":/icons/icons/download.svg"))
         self.downloadBtn.setIconSize(QSize(NAV_ICON_PX, NAV_ICON_PX))
         self.verticalLayout_4.addWidget(self.downloadBtn)
@@ -727,18 +724,10 @@ class MainWindowShell:
         manager = ThemeManager.get_instance()
         if getattr(manager, "current_theme", None) != chosen:
             manager.set_theme(chosen, QApplication.instance(), await_ripples=False)
-        self._retint_rail_icons()
+        # No re-tint pass: the rail's glyphs are lazy handles and the toolkit repaints every Button on `theme_changed`.
         settings = getattr(window, "settings", None)
         if settings is not None and settings.settings.get("theme") != chosen:
             settings.writeSetting("theme", chosen)
-
-    def _retint_rail_icons(self) -> None:
-        """Re-render the rail's glyphs in the current theme's text colour (the icons are pixmaps, not tokens)."""
-        for name in ("homeBtn", "processBtn", "settingsBtn", "downloadBtn"):
-            button = getattr(self, name, None)
-            source = button.property("icon_source") if button is not None else None
-            if button is not None and source:
-                button.setIcon(_themed_icon(str(source)))
 
     def _apply_saved_ui_scale(self, window) -> float:
         """Put the stored interface factor in force and return it.
