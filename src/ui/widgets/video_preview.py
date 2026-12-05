@@ -1116,14 +1116,22 @@ class VideoPreviewSurface(QRhiWidget):
         event.accept()
 
     def _style_original_badge(self) -> None:
-        """A readable plate in the pane's own palette: dark on a dark theme, light on a light one.
+        """A readable plate in the CURRENT theme's tokens: dark on a dark theme, light on a light one.
 
-        The colours come from the widget palette, not from literals: the pane paints its picture with its own clear
-        colour, and a hard-coded plate would look pasted on one of the two themes.
+        The colours come from the theme tokens, not from literals and not from ``self.palette()``: the pane paints its
+        picture with its own clear colour, and a hard-coded plate would look pasted on one of the two themes. A widget
+        palette is a copy taken when the widget was built, and it does NOT follow the application palette in this app
+        (measured 2026-12-05: after dark->light the pane's palette still answered the dark Window while the tokens and
+        the application palette were already light), so re-reading it in the theme hook would restate the old look.
+
+        A QSS string holds the colours it was built with, therefore `_on_theme_changed` calls this again; the label is
+        a stock `QLabel`, so a stylesheet here is not the toolkit-QSS the painter pipeline forbids.
         """
+        from src.ui.toolkit_theme import token_color
+
         palette = self.palette()
-        back = palette.color(palette.ColorRole.Window)
-        text = palette.color(palette.ColorRole.WindowText)
+        back = token_color("dialog.background") or palette.color(palette.ColorRole.Window)
+        text = token_color("dialog.text") or palette.color(palette.ColorRole.WindowText)
         self._original_badge.setStyleSheet(
             "QLabel#previewOriginalBadge {"
             f" background: rgba({back.red()}, {back.green()}, {back.blue()}, 210);"
@@ -1352,7 +1360,14 @@ class VideoPreviewSurface(QRhiWidget):
         event.accept()
 
     def _on_theme_changed(self) -> None:
-        """The compare boundary resolves its tokens at paint time; a light/dark switch only needs a repaint."""
+        """Restate what the pane baked at build, then repaint what it resolves at paint time.
+
+        The compare boundary reads its tokens in the paint pass, so a light/dark switch only needs `update()`; the
+        ORIGINAL badge keeps its colours in a QSS string instead (`_style_original_badge`), so that string has to be
+        rebuilt from the new tokens before the repaint - otherwise the one pill over the picture keeps the previous
+        theme's plate while everything around it switches.
+        """
+        self._style_original_badge()
         self.update()
 
     # -- view ------------------------------------------------------------
