@@ -125,14 +125,38 @@ FALLBACK_ROLES: dict[str, str] = {
     # `Link` moved to LOOK: it is a theme token now (the toolkit palette carries `link`), so the table owns it and the
     # audit compares one source instead of two.
 }
-FALLBACK_DISABLED_ROLES: dict[str, str] = {
-    "Base": "#313131",
-    "Text": "#5a5a5a",
-    "Button": "#2a2a2a",
-    "ButtonText": "#5a5a5a",
-    "Window": "#313131",
-    "WindowText": "#5a5a5a",
+
+#: The dimmed `QPalette` group, one table per look. `ThemeManager._apply_theme_to_app_unlocked` writes every ENABLED
+#: role with `q_palette.setColor(role, colour)`, and that overload sets ALL colour groups - the Disabled one included -
+#: so whichever group the palette carried is gone after the first `set_theme` and a disabled control keeps
+#: full-strength ink (report rank 9). The host restates this group after every apply (`apply_disabled_roles`), which is
+#: why it has to be stated per theme rather than only for the fallback palette:
+#:
+#: * dark keeps the QTstyle numbers: `Base`/`Window` a step ABOVE the enabled plate, `Button` a step below it, and the
+#:   three inks at one shared grey;
+#: * light is the enabled ink (#1b1d21) greyed toward the paper, with the plates one small step off the enabled ones
+#:   (#ffffff / #ece7db): "off" reads as off without becoming a second palette.
+DISABLED_ROLES: dict[str, dict[str, str]] = {
+    "dark": {
+        "Base": "#313131",
+        "Text": "#5a5a5a",
+        "Button": "#2a2a2a",
+        "ButtonText": "#5a5a5a",
+        "Window": "#313131",
+        "WindowText": "#5a5a5a",
+    },
+    "light": {
+        "Base": "#f4f1ea",
+        "Text": "#a9a49b",
+        "Button": "#f0ece4",
+        "ButtonText": "#a9a49b",
+        "Window": "#e7e1d4",
+        "WindowText": "#a9a49b",
+    },
 }
+
+#: The theme-off fallback's dimmed group (`qt_palette()`): the dark look, which is what the fallback was written for.
+FALLBACK_DISABLED_ROLES: dict[str, str] = DISABLED_ROLES["dark"]
 
 
 def qt_palette():
@@ -265,6 +289,34 @@ THEMES: tuple[str, ...] = ("dark", "light")
 DEFAULT_THEME: str = "dark"
 
 
+def disabled_roles(theme: str = DEFAULT_THEME) -> dict[str, str]:
+    """The dimmed `QPalette` group for `theme`; an unknown or missing name answers the default look."""
+    return dict(DISABLED_ROLES[theme if theme in THEMES else DEFAULT_THEME])
+
+
+def apply_disabled_roles(palette, theme: str | None = None):
+    """Write `theme`'s dimmed group onto `palette` and return it - the host duty `set_theme` leaves open.
+
+    Every apply rebuilds the application palette with `q_palette.setColor(role, colour)`, which sets the Disabled group
+    as well, so a group written once at build stops saying "disabled" after the first switch (rank 9). `theme` None
+    reads the look in force. A widget-level palette copied from the application palette carries the same stale group,
+    so the shell restates it on the two palettes it owns too (`src/ui/shell/window.py::_restate_shell_surfaces`).
+    """
+    from PySide6.QtGui import QPalette
+
+    name = theme
+    if name not in THEMES:
+        from sli_ui_toolkit.theme import ThemeManager
+
+        try:
+            name = ThemeManager.get_instance().get_current_theme()
+        except Exception:
+            name = DEFAULT_THEME
+    for role, hex_value in disabled_roles(name).items():
+        palette.setColor(QPalette.ColorGroup.Disabled, getattr(QPalette.ColorRole, role), QColor(hex_value))
+    return palette
+
+
 def enabled() -> bool:
     """The theme is NOT optional any more - it always installs.
 
@@ -367,19 +419,52 @@ BORDERED_VARIANTS: dict[str, str] = {
 
 
 class _SurfaceBorderFilter(QObject):
-    """Apply the light look's control hairline through the toolkit's border API on polish and on theme change."""
+    """Apply the light look's control hairline through the toolkit's border API.
+
+    Two entry points, one sweep: `apply_all` walks the tree once per `theme_changed` and stamps every `Button` it
+    visits with the sweep it belongs to; a widget's own `QEvent.Polish` only fills in what that sweep could not have
+    seen yet - a control built after it (a queue row, a dialog's button). A polish for a button the current sweep has
+    already stated is one property read and returns, so the repolish pass a palette apply provokes cannot re-run the
+    per-widget work (report rank 8). `apply_all` stays on the signal because a switch emits no `QEvent.Polish` at all
+    (measured 2026-12-05: zero polish events, 574 widgets swept) - the sweep is the only thing that restates existing
+    buttons, and the polish branch is the only thing that catches the later ones.
+    """
+
+    #: Dynamic property carrying the id of the sweep a `Button` was last restated in.
+    STAMP_PROPERTY = "rveBorderSweep"
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._sweep = 0
+        self._button_type = None
+
+    def _button(self):
+        """The toolkit `Button` class, resolved once - the import stays out of module scope (scrollbar policy)."""
+        if self._button_type is None:
+            from sli_ui_toolkit.ui.widgets.buttons import Button
+
+            self._button_type = Button
+        return self._button_type
 
     def eventFilter(self, watched, event):  # noqa: N802 - Qt spelling
         if event.type() == QEvent.Type.Polish:
-            self.apply(watched)
+            self._polished(watched)
         return False
+
+    def _polished(self, widget) -> None:
+        """Fill in a control the current sweep never saw; a stamped button is already right."""
+        if not isinstance(widget, self._button()):
+            return
+        if widget.property(self.STAMP_PROPERTY) == self._sweep:
+            return
+        self.apply(widget)
 
     def apply(self, widget) -> None:
         from sli_ui_toolkit.theme import ThemeManager
-        from sli_ui_toolkit.ui.widgets.buttons import Button
 
-        if not isinstance(widget, Button):
+        if not isinstance(widget, self._button()):
             return
+        widget.setProperty(self.STAMP_PROPERTY, self._sweep)
         manager = ThemeManager.get_instance()
         colour = None
         if manager.get_current_theme() == "light":
@@ -398,6 +483,7 @@ class _SurfaceBorderFilter(QObject):
         app = QApplication.instance()
         if app is None:
             return
+        self._sweep += 1
         for widget in app.allWidgets():
             self.apply(widget)
 
