@@ -10,7 +10,7 @@ counts that gate records.
 from __future__ import annotations
 
 from PySide6.QtCore import (QCoreApplication, QSize, Qt)
-from PySide6.QtGui import (QColor, QIcon)
+from PySide6.QtGui import (QColor)
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem,
     QVBoxLayout, QWidget)
 import resources_rc
@@ -24,6 +24,7 @@ from src.ui.typography import apply, DISPLAY_PT
 from src.ui.scale_follower import ScaleFollower
 from src.ui.pages.handles import DownloadPageHandles
 from src.ui import i18n
+from src.ui.icons import themed_lazy
 from src.ui.layout_metrics import scale_layout
 
 #: The icon buttons' design box and glyph, in DESIGN px (owner, 2026-11-24): the box grows with the UI factor, the
@@ -105,9 +106,7 @@ class DownloadPagePage:
         sizePolicy5.setHeightForWidth(self.uninstallAppBtn.sizePolicy().hasHeightForWidth())
         self.uninstallAppBtn.setSizePolicy(sizePolicy5)
         self.uninstallAppBtn.setMaximumSize(icon_box)
-        icon6 = QIcon()
-        icon6.addFile(u":/icons/icons/trash-2.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.uninstallAppBtn.setIcon(icon6)
+        self.uninstallAppBtn.setIcon(themed_lazy(u":/icons/icons/trash-2.svg"))
         self.uninstallAppBtn.setIconSize(icon_size)
         self.horizontalLayout_49.addWidget(self.uninstallAppBtn)
         self.label_67 = Text(parent=self.widget_31)
@@ -197,9 +196,7 @@ class DownloadPagePage:
         sizePolicy5.setHeightForWidth(self.downloadRecommendedBtn.sizePolicy().hasHeightForWidth())
         self.downloadRecommendedBtn.setSizePolicy(sizePolicy5)
         self.downloadRecommendedBtn.setMaximumSize(icon_box)
-        icon7 = QIcon()
-        icon7.addFile(u":/icons/icons/download.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.downloadRecommendedBtn.setIcon(icon7)
+        self.downloadRecommendedBtn.setIcon(themed_lazy(u":/icons/icons/download.svg"))
         self.downloadRecommendedBtn.setIconSize(icon_size)
         self.horizontalLayout_37.addWidget(self.downloadRecommendedBtn)
         self.label_25 = Text(parent=self.pytorchBackendInstallerContainer_5, word_wrap=True)
@@ -220,7 +217,7 @@ class DownloadPagePage:
         sizePolicy5.setHeightForWidth(self.downloadNCNNBtn.sizePolicy().hasHeightForWidth())
         self.downloadNCNNBtn.setSizePolicy(sizePolicy5)
         self.downloadNCNNBtn.setMaximumSize(icon_box)
-        self.downloadNCNNBtn.setIcon(icon7)
+        self.downloadNCNNBtn.setIcon(themed_lazy(u":/icons/icons/download.svg"))
         self.downloadNCNNBtn.setIconSize(icon_size)
         self.horizontalLayout_9.addWidget(self.downloadNCNNBtn)
         self.uninstallNCNNBtn = Button(parent=self.pytorchBackendInstallerContainer_4, text="", variant="surface",
@@ -230,7 +227,7 @@ class DownloadPagePage:
         sizePolicy5.setHeightForWidth(self.uninstallNCNNBtn.sizePolicy().hasHeightForWidth())
         self.uninstallNCNNBtn.setSizePolicy(sizePolicy5)
         self.uninstallNCNNBtn.setMaximumSize(icon_box)
-        self.uninstallNCNNBtn.setIcon(icon6)
+        self.uninstallNCNNBtn.setIcon(themed_lazy(u":/icons/icons/trash-2.svg"))
         self.uninstallNCNNBtn.setIconSize(icon_size)
         self.horizontalLayout_9.addWidget(self.uninstallNCNNBtn)
         self.label_10 = Text(parent=self.pytorchBackendInstallerContainer_4, word_wrap=True)
@@ -249,7 +246,7 @@ class DownloadPagePage:
         sizePolicy5.setHeightForWidth(self.downloadTorchBtn.sizePolicy().hasHeightForWidth())
         self.downloadTorchBtn.setSizePolicy(sizePolicy5)
         self.downloadTorchBtn.setMaximumSize(icon_box)
-        self.downloadTorchBtn.setIcon(icon7)
+        self.downloadTorchBtn.setIcon(themed_lazy(u":/icons/icons/download.svg"))
         self.downloadTorchBtn.setIconSize(icon_size)
         self.horizontalLayout_6.addWidget(self.downloadTorchBtn)
         self.uninstallTorchBtn = Button(parent=self.pytorchBackendInstallerContainer, text="", variant="surface",
@@ -259,7 +256,7 @@ class DownloadPagePage:
         sizePolicy5.setHeightForWidth(self.uninstallTorchBtn.sizePolicy().hasHeightForWidth())
         self.uninstallTorchBtn.setSizePolicy(sizePolicy5)
         self.uninstallTorchBtn.setMaximumSize(icon_box)
-        self.uninstallTorchBtn.setIcon(icon6)
+        self.uninstallTorchBtn.setIcon(themed_lazy(u":/icons/icons/trash-2.svg"))
         self.uninstallTorchBtn.setIconSize(icon_size)
         self.horizontalLayout_6.addWidget(self.uninstallTorchBtn)
         self.label_6 = Text(parent=self.pytorchBackendInstallerContainer, word_wrap=True)
@@ -280,7 +277,7 @@ class DownloadPagePage:
         sizePolicy5.setHeightForWidth(self.downloadTensorRTBtn.sizePolicy().hasHeightForWidth())
         self.downloadTensorRTBtn.setSizePolicy(sizePolicy5)
         self.downloadTensorRTBtn.setMaximumSize(icon_box)
-        self.downloadTensorRTBtn.setIcon(icon7)
+        self.downloadTensorRTBtn.setIcon(themed_lazy(u":/icons/icons/download.svg"))
         self.downloadTensorRTBtn.setIconSize(icon_size)
         self.horizontalLayout_24.addWidget(self.downloadTensorRTBtn)
         self.uninstallTensorRTBtn = Button(parent=self.pytorchBackendInstallerContainer_2, text="", variant="surface",
@@ -290,7 +287,7 @@ class DownloadPagePage:
         sizePolicy5.setHeightForWidth(self.uninstallTensorRTBtn.sizePolicy().hasHeightForWidth())
         self.uninstallTensorRTBtn.setSizePolicy(sizePolicy5)
         self.uninstallTensorRTBtn.setMaximumSize(icon_box)
-        self.uninstallTensorRTBtn.setIcon(icon6)
+        self.uninstallTensorRTBtn.setIcon(themed_lazy(u":/icons/icons/trash-2.svg"))
         self.uninstallTensorRTBtn.setIconSize(icon_size)
         self.horizontalLayout_24.addWidget(self.uninstallTensorRTBtn)
         self.label_8 = Text(parent=self.pytorchBackendInstallerContainer_2, word_wrap=True)
@@ -309,7 +306,7 @@ class DownloadPagePage:
         sizePolicy5.setHeightForWidth(self.downloadDirectMLBtn.sizePolicy().hasHeightForWidth())
         self.downloadDirectMLBtn.setSizePolicy(sizePolicy5)
         self.downloadDirectMLBtn.setMaximumSize(icon_box)
-        self.downloadDirectMLBtn.setIcon(icon7)
+        self.downloadDirectMLBtn.setIcon(themed_lazy(u":/icons/icons/download.svg"))
         self.downloadDirectMLBtn.setIconSize(icon_size)
         self.horizontalLayout_8.addWidget(self.downloadDirectMLBtn)
         self.uninstallDirectMLBtn = Button(parent=self.directMLBackendInstallerContainer, text="", variant="surface",
@@ -319,7 +316,7 @@ class DownloadPagePage:
         sizePolicy5.setHeightForWidth(self.uninstallDirectMLBtn.sizePolicy().hasHeightForWidth())
         self.uninstallDirectMLBtn.setSizePolicy(sizePolicy5)
         self.uninstallDirectMLBtn.setMaximumSize(icon_box)
-        self.uninstallDirectMLBtn.setIcon(icon6)
+        self.uninstallDirectMLBtn.setIcon(themed_lazy(u":/icons/icons/trash-2.svg"))
         self.uninstallDirectMLBtn.setIconSize(icon_size)
         self.horizontalLayout_8.addWidget(self.uninstallDirectMLBtn)
         self.label_28 = Text(parent=self.directMLBackendInstallerContainer, word_wrap=True)

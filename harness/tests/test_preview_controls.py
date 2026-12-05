@@ -45,7 +45,8 @@ if "resources_rc" not in sys.modules:
     # A test tree has no compiled resource blob; the icons resolve to null QIcons and the widgets still build.
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, QSize, Qt  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
@@ -414,6 +415,57 @@ def controls(pane):
                                   playhead=4.171, source_frames=493, frames_done=100,
                                   output_frames=495, fps=24.0))
     return widget
+
+
+def test_a_theme_switch_re_inks_the_bar_glyphs(controls):
+    """A live theme switch must repaint the bar's glyphs in the new theme's ink.
+
+    The bar glyphs are paint-time handles (`bar_glyph`): the ink is a token resolved against the button's own plate on
+    every paint, so a switch needs no re-tint pass. The pass that used to exist read an undefined `parent`, raised
+    `NameError` inside the `theme_changed` slot, and left the previous theme's ink - white glyphs on the light theme's
+    white capsule. This resolves the handle the way the painter does, on both sides of a switch.
+    """
+    from pathlib import Path
+
+    from sli_ui_toolkit.icons import resolve_icon
+    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+
+    from src.ui.icons import themed_icon
+    from src.ui.preview.controls import bar_glyph
+
+    glyph = str(Path(__file__).resolve().parents[2] / "icons" / "square.svg")
+    spec = next(spec for spec in ACTIONS if spec.id == "mode_single")
+    button = controls.button("mode_single")
+    # The suite stubs `resources_rc`, so the catalog's own icons are null; a real source is what the painter resolves.
+    button.setIcon(bar_glyph(spec, button.parentWidget(), source=themed_icon(glyph, QColor("#ffffff"))))
+
+    manager = ThemeManager.get_instance()
+    app = QApplication.instance() or QApplication([])
+    previous = manager.get_current_theme()
+
+    def darkest_ink() -> int:
+        # What the painter does: `normalized_icon_pixmap` -> `resolve_icon` -> the handle's provider, reading the theme
+        # and the plate NOW. No widget is repainted by hand here.
+        icon = resolve_icon(button._icon_unchecked)  # noqa: SLF001 - no public accessor
+        image = icon.pixmap(QSize(16, 16)).toImage()
+        shades = [
+            image.pixelColor(x, y).red()
+            for y in range(image.height())
+            for x in range(image.width())
+            if image.pixelColor(x, y).alpha() > 0
+        ]
+        assert shades, "the bar glyph painted nothing"
+        return min(shades)
+
+    manager.set_theme("dark", app, await_ripples=False)
+    on_dark = darkest_ink()
+    manager.set_theme("light", app, await_ripples=False)
+    on_light = darkest_ink()
+    # The theme manager is a singleton: a test that leaves the light look in force changes every later test's ink.
+    manager.set_theme(previous, app, await_ripples=False)
+
+    assert on_dark >= 200, f"the dark look should ink the glyph white, darkest {on_dark}"
+    assert on_light <= 80, f"the light look should ink the glyph dark, darkest {on_light}"
 
 
 def test_set_state_applies_every_widget_in_one_pass_without_emitting(controls):

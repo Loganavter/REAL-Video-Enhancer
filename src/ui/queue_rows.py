@@ -54,7 +54,7 @@ from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrol
 from ..render_jobs import percentage, short_duration, state_text
 from .toolkit_theme import BARE_VARIANT
 from src.ui.layout_metrics import scale_layout
-from src.ui.icons import themed_icon
+from src.ui.icons import themed_icon, themed_lazy
 
 # -- the row's design geometry (DESIGN px; resolved through `scaled_px` at build/scale time) ---------------------
 #: The row: two text lines and a thumbnail, so the height is the thumb plus the row's own 4 px air top and bottom.
@@ -1331,7 +1331,10 @@ class QueueRowButton(Button):
                          rows=_props_rows(text, metrics, colors),
                          group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_PATH_ICON, rect_fn=_row(QUEUE_REGION_PATH_ICON, metrics),
-                         icon=themed_icon(QUEUE_FOLDER_ICON), icon_size_px=QUEUE_PATH_ICON_PX,
+                         # A paint-time handle: `set_row_colors` restates the row's QColors on a theme switch but does
+                         # not rebuild every region, so an eager glyph here kept the old theme's ink (the same defect
+                         # the bar had before `themed_lazy`). The toolkit resolves it per paint.
+                         icon=themed_lazy(QUEUE_FOLDER_ICON), icon_size_px=QUEUE_PATH_ICON_PX,
                          # A pressable sub-control (reveal the file) WITH its own hover plate - one of the row's two
                          # (owner, 2026-12-02: "нужно чтобы были ховеры на кнопке папки и троеточии"). It is NOT in
                          # the row's group, so the pointer elsewhere on the cell cannot light it, and its radii keep
@@ -1351,7 +1354,7 @@ class QueueRowButton(Button):
                          corner_radii=(QUEUE_BADGE_RADIUS_PX,) * 4,
                          group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
             ButtonRegion(id=QUEUE_REGION_MENU, rect_fn=_row(QUEUE_REGION_MENU, metrics),
-                         icon=themed_icon(QUEUE_MENU_ICON), icon_size_px=QUEUE_MENU_ICON_PX,
+                         icon=themed_lazy(QUEUE_MENU_ICON), icon_size_px=QUEUE_MENU_ICON_PX,
                          # A NORMAL button's plate at rest (owner, 2026-12-03) - the "..." is a control, not a ghost
                          # glyph - and its own hover plate, in a group of its own so only a pointer ON it lights it.
                          override_bg_color=colors.menu_bg,

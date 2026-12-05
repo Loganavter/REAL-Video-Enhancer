@@ -57,10 +57,26 @@ class GlyphEngine(QIconEngine):
         return pixmap
 
 
+#: `(source, ink)` -> the icon. A QIcon per PAIR, not per call: the toolkit caches a control's pixmap by
+#: `QIcon.cacheKey()`, and a fresh engine on every call changes that key on every paint (the trap the toolkit's own
+#: `icons.lazy_icon` docstring names). This cache is what makes a *lazy* handle safe: `themed_lazy` resolves per paint,
+#: and each theme keeps one stable icon per glyph. Bounded by the app's icon set times the numbers of inks in use.
+_ICON_CACHE: dict[tuple[str, str], QIcon] = {}
+
+#: `(source cacheKey, ink)` -> the tinted icon, for the same stability reason as `_ICON_CACHE`.
+_TINT_CACHE: dict[tuple[int, str], QIcon] = {}
+
+
+def _source_key(source: str | QByteArray) -> str:
+    return bytes(source).decode("utf-8", "replace") if isinstance(source, QByteArray) else str(source)
+
+
 def themed_icon(source: str | QByteArray, ink: QColor | None = None) -> QIcon:
     """The app's `source` glyph in the theme's text ink, as a vector icon.
 
     `ink` defaults to `dialog.text`; a caller that sits on a different plate (an accent capsule, a matte) passes its own.
+    The result is CACHED per `(source, ink)`, so repeated calls return the same `QIcon` (and the same `cacheKey`) - that
+    stability is what lets `themed_lazy` hand the toolkit a paint-time handle without busting its pixmap cache.
     """
     if ink is None:
         from sli_ui_toolkit.theme import ThemeManager
@@ -68,7 +84,68 @@ def themed_icon(source: str | QByteArray, ink: QColor | None = None) -> QIcon:
         ink = ThemeManager.get_instance().try_get_color("dialog.text")
     if ink is None:
         return QIcon(str(source)) if not isinstance(source, QByteArray) else QIcon()
-    return QIcon(GlyphEngine(source, QColor(ink)))
+    colour = QColor(ink)
+    key = (_source_key(source), colour.name(QColor.NameFormat.HexArgb))
+    cached = _ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+    # A source that does not resolve must come back as a NULL icon, not as an engine that paints nothing: `QIcon(engine)`
+    # is non-null by construction, so a missing resource would silently turn "no icon" into "an icon of some size" and
+    # move every geometry pin that depends on the control's size hint (measured: 19 layout rows went red when the
+    # preview bar's `QIcon(":/icons/...")` stopped being null under the suite's `resources_rc` stub).
+    try:
+        from PySide6.QtSvg import QSvgRenderer
+
+        probe = QSvgRenderer(source) if isinstance(source, QByteArray) else QSvgRenderer(str(source))
+        if not probe.isValid():
+            blank = QIcon(str(source)) if not isinstance(source, QByteArray) else QIcon()
+            _ICON_CACHE[key] = blank     # cached too: `ThemedIconHandle.__bool__` asks this on every size hint
+            return blank
+    except Exception:
+        blank = QIcon(str(source)) if not isinstance(source, QByteArray) else QIcon()
+        _ICON_CACHE[key] = blank
+        return blank
+    icon = QIcon(GlyphEngine(source, colour))
+    _ICON_CACHE[key] = icon
+    return icon
+
+
+class IconHandle:
+    """A paint-time icon handle: any provider, plus the truthiness a size hint needs.
+
+    A class rather than a bare lambda because of `__bool__`: the toolkit's `Button.sizeHint` asks
+    `if self._icon_unchecked` to choose between an icon-only control and the 36x36 floor, and a callable is always
+    truthy. A provider whose icon does not resolve (the suite stubs `resources_rc`) must therefore measure like the
+    null `QIcon` it stands for - measured 2026-12-05: a bare handle widened three geometry pins by exactly one icon box
+    (19 px at 1.0). `provider` must return a stable (cached) `QIcon` per theme; `themed_icon` and `tinted` both do.
+    """
+
+    __slots__ = ("_provider",)
+
+    def __init__(self, provider) -> None:
+        self._provider = provider
+
+    def __call__(self) -> QIcon:
+        return self._provider()
+
+    def __bool__(self) -> bool:
+        return not self._provider().isNull()
+
+    def __repr__(self) -> str:
+        return f"IconHandle({self._provider!r})"
+
+
+def themed_lazy(source: str | QByteArray, ink: QColor | None = None) -> IconHandle:
+    """`themed_icon` as a paint-time handle the toolkit resolves itself.
+
+    This is the sanctioned shape (the toolkit's `resolve_icon` resolves a zero-arg callable at paint time): a toolkit
+    `Button` repaints on `theme_changed`, the content layer resolves the handle on every paint, and the glyph therefore
+    changes ink with no `theme_changed` handler of its own. `ink=None` reads the token at resolve time, which is what
+    makes that work; passing an ink pins it (a glyph painted on the picture matte, not on a themed plate). `themed_icon`
+    caches the result per `(source, ink)`, so the provider returns a STABLE `QIcon` per theme (the toolkit's pixmap
+    cache keys on `cacheKey`).
+    """
+    return IconHandle(lambda: themed_icon(source, ink))
 
 
 class TintedEngine(QIconEngine):
@@ -102,7 +179,19 @@ class TintedEngine(QIconEngine):
 
 
 def tinted(icon: QIcon, ink: QColor) -> QIcon:
-    """`icon` painted in `ink`, as a vector icon. A null source stays null."""
+    """`icon` painted in `ink`, as a vector icon. A null source stays null.
+
+    Cached per `(source.cacheKey(), ink)` for the same reason `themed_icon` is: a `lazy_icon` provider must return a
+    STABLE `QIcon` per theme, or the toolkit's pixmap cache misses on every paint. `source` may itself be a cached
+    `themed_icon`, whose cacheKey is stable.
+    """
     if icon is None or icon.isNull():
         return icon
-    return QIcon(TintedEngine(icon, QColor(ink)))
+    colour = QColor(ink)
+    key = (int(icon.cacheKey()), colour.name(QColor.NameFormat.HexArgb))
+    cached = _TINT_CACHE.get(key)
+    if cached is not None:
+        return cached
+    result = QIcon(TintedEngine(icon, colour))
+    _TINT_CACHE[key] = result
+    return result

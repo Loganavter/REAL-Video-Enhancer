@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 
 from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QPoint, QSize, Qt,
     QTimer, Signal)
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout,
     QWidget)
 import resources_rc
@@ -30,6 +30,7 @@ from src.ui.pages.render_queue_tab import RenderQueueTabPage
 from src.ui.pages.tab_5 import Tab5Page
 from src.ui.pages.handles import ProcPageHandles
 from src.ui import i18n
+from src.ui.icons import themed_lazy
 from src.ui.typography import apply, CAPTION_PT
 from src.ui.scale_follower import ScaleFollower
 from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_button, tab_style
@@ -800,8 +801,10 @@ class ProcPagePage:
         # ONE transport button (owner, 2026-11-24): play and pause are the same control seen twice - the glyph is the
         # ACTION the press performs, exactly like the preview's own transport (`icon=(play, pause)` = unchecked,
         # checked). Checked means "a job is running"; `ProcessTab._set_render_controls` is the one writer of that state.
-        self.startRenderButton.setIcon((QIcon(u":/icons/icons/play-circle.svg"),
-                                        QIcon(u":/icons/icons/pause-circle.svg")))
+        # Both glyphs are paint-time handles: the bundled art is white and the card's plate is the theme's surface, so a
+        # raw `QIcon` was white-on-white in the light theme.
+        self.startRenderButton.setIcon((themed_lazy(u":/icons/icons/play-circle.svg"),
+                                        themed_lazy(u":/icons/icons/pause-circle.svg")))
         self.startRenderButton.setIconSize(QSize(TRANSPORT_GLYPH_WIDTH_PX, TRANSPORT_GLYPH_HEIGHT_PX))
         self.startRenderButton.setChecked(False)
         self.startRenderButton.setAutoRepeat(False)
@@ -823,8 +826,7 @@ class ProcPagePage:
         self.killRenderButton.setSizePolicy(sizePolicy11)
         self.killRenderButton.setMaximumSize(
             QSize(scaled_px(TRANSPORT_BUTTON_MAX_WIDTH_PX), scaled_px(TRANSPORT_BUTTON_MAX_HEIGHT_PX)))
-        icon5 = QIcon()
-        icon5.addFile(u":/icons/icons/x-circle.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+        icon5 = themed_lazy(u":/icons/icons/x-circle.svg")
         self.killRenderButton.setIcon(icon5)
         self.killRenderButton.setIconSize(QSize(TRANSPORT_GLYPH_WIDTH_PX, TRANSPORT_GLYPH_HEIGHT_PX))
         self.onRenderButtonsContiainer.addWidget(self.killRenderButton)

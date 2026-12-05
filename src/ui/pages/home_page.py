@@ -10,7 +10,7 @@ counts that gate records.
 from __future__ import annotations
 
 from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QSize, Qt)
-from PySide6.QtGui import (QIcon, QPixmap)
+from PySide6.QtGui import (QPixmap)
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem,
     QWidget)
 import resources_rc
@@ -30,6 +30,7 @@ from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from src.ui.scale_follower import ScaleFollower
 from src.ui.pages.handles import HomePageHandles
 from src.ui import i18n
+from src.ui.icons import themed_lazy
 
 #: The two icon buttons' design box: the width the text beside them leaves, and the glyph the toolkit paints. Same
 #: split as the download page - the box is host geometry and takes the factor here; the glyph is a design value the
@@ -127,9 +128,11 @@ class HomePagePage:
         # above drops the standalone 36x36 control size; this states the row's share.
         self.kofiBtn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.kofiBtn.setMaximumSize(home_icon_box)
-        icon = QIcon()
-        icon.addFile(u":/icons/icons/coffee.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.kofiBtn.setIcon(icon)
+        # The bundled artwork is WHITE (drawn for the dark theme). A raw `QIcon` painted it white-on-white in the light
+        # theme - the two "Support Me!" buttons were empty plates (owner, 2026-12-05). `themed_lazy` hands the toolkit a
+        # paint-time handle: the Button repaints on `theme_changed` and the content layer re-resolves the glyph, so the
+        # ink follows the palette with no re-tint pass of its own.
+        self.kofiBtn.setIcon(themed_lazy(u":/icons/icons/coffee.svg"))
         self.kofiBtn.setIconSize(home_icon_size)
         # `setCheckable(False)` states the button's own default, and `Button` has no such setter (toggle mode is the
         # constructor's `toggle=`), so the Designer's line is a no-op here.
@@ -143,9 +146,7 @@ class HomePagePage:
         self.githubBtn.setObjectName(u"githubBtn")
         self.githubBtn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.githubBtn.setMaximumSize(home_icon_box)
-        icon1 = QIcon()
-        icon1.addFile(u":/icons/icons/github.svg", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
-        self.githubBtn.setIcon(icon1)
+        self.githubBtn.setIcon(themed_lazy(u":/icons/icons/github.svg"))
         self.githubBtn.setIconSize(home_icon_size)
         self.horizontalLayout_29.addWidget(self.githubBtn)
         self.horizontalLayout_28.addWidget(self.widget_11)
