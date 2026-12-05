@@ -1,0 +1,175 @@
+environ({'SHELL': '/bin/bash', 'COLORTERM': 'truecolor', 'HISTCONTROL': 'ignoreboth:erasedups', 'no_proxy': '127.0.0.1,localhost,::1', 'XDG_MENU_PREFIX': 'gnome-', 'CONDA_EXE': '/opt/miniconda3/bin/conda', '_CE_M': '', 'QT_IM_MODULES': 'wayland;ibus', 'HISTSIZE': '10000', 'LANGUAGE': '', 'VSSCRIPT_PATH': '/usr/lib/python3.14/site-packages/vapoursynth/libvsscript.so', 'RVE_LIVE_WIDTH': '1163', 'LC_ADDRESS': 'ru_RU.UTF-8', 'LC_NAME': 'ru_RU.UTF-8', 'SSH_AUTH_SOCK': '/run/user/1000/gcr/ssh', 'XDG_DATA_HOME': '/home/jorj/.cache/opencode/live/trees/rve-live-654644/data', 'XDG_CONFIG_HOME': '/home/jorj/.cache/opencode/live/trees/rve-live-654644/config', 'MEMORY_PRESSURE_WRITE': 'c29tZSAyMDAwMDAgMjAwMDAwMAA=', 'XMODIFIERS': '@im=ibus', 'DESKTOP_SESSION': 'gnome', 'LC_MONETARY': 'ru_RU.UTF-8', 'EDITOR': 'nano', 'RVE_LIVE_HEIGHT': '900', 'GTK_MODULES': '', 'ZEITGEIST_DATA_PATH': '/home/jorj/.local/share/zeitgeist', 'PWD': '/home/jorj/Загрузки/projects/REAL-Video-Enhancer', 'LOGNAME': 'jorj', 'XDG_SESSION_DESKTOP': 'gnome', 'XDG_SESSION_TYPE': 'wayland', 'PNPM_HOME': '/home/jorj/.local/share/pnpm', 'RVE_REPO_ROOT': '/home/jorj/Загрузки/projects/REAL-Video-Enhancer', 'SYSTEMD_EXEC_PID': '5110', 'XAUTHORITY': '/run/user/1000/.mutter-Xwaylandauth.FGE6Y3', 'GJS_DEBUG_TOPICS': 'JS ERROR;JS LOG', 'MOTD_SHOWN': 'pam', 'GDM_LANG': 'ru_RU.UTF-8', 'HOME': '/home/jorj', 'USERNAME': 'jorj', 'LANG': 'ru_RU.UTF-8', 'LC_PAPER': 'ru_RU.UTF-8', 'XDG_CURRENT_DESKTOP': '', 'IMGSLI_CONTROL_DIR': '/home/jorj/.cache/opencode/live/trees/rve-live-654644/run', 'IMGSLI_MCP_ARTIFACTS': '/home/jorj/.cache/opencode/live/trees/rve-live-654644/artifacts', 'MEMORY_PRESSURE_WATCH': '/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/session.slice/org.gnome.Shell@user.service/memory.pressure', 'VTE_VERSION': '8402', 'WAYLAND_DISPLAY': 'wayland-0', 'PROMPT_COMMAND': 'history -a; history -c; history -r; history -a; history -c; history -r; ', 'IMGSLI_MCP_CONTROL_SOCKET': '/home/jorj/.cache/opencode/live/trees/rve-live-654644/run/control.sock', 'INVOCATION_ID': '189ebf7e6614492183ee5f6b3c8e7829', 'MANAGERPID': '3092', 'XDG_CACHE_HOME': '/home/jorj/.cache/opencode/live/trees/rve-live-654644/cache', 'GJS_DEBUG_OUTPUT': 'stderr', 'GNOME_SETUP_DISPLAY': 'unix:/tmp/.X11-unix/X1', 'XDG_ACTIVATION_TOKEN': '8bf64c19-93b0-4f9f-8e05-c122d69803d9_TIME0', '_CONDA_EXE': '/opt/miniconda3/bin/conda', 'XDG_SESSION_CLASS': 'user', '_CONDA_ROOT': '/opt/miniconda3', 'LC_IDENTIFICATION': 'ru_RU.UTF-8', 'TERM': 'xterm-256color', '_CE_CONDA': '', 'USER': 'jorj', 'NO_PROXY': '127.0.0.1,localhost,::1', 'CUDA_PATH': '/opt/cuda', 'CONDA_SHLVL': '0', 'DISPLAY': ':94', 'SHLVL': '1', 'LC_TELEPHONE': 'ru_RU.UTF-8', 'QT_IM_MODULE': 'ibus', 'LC_MEASUREMENT': 'ru_RU.UTF-8', 'UBUNTU_MENUPROXY': '1', 'MANAGERPIDFDID': '16658', 'ROCM_PATH': '/opt/rocm', 'CONDA_PYTHON_EXE': '/opt/miniconda3/bin/python', 'LIVE_LEASE': 'rve-live-654644', 'XDG_RUNTIME_DIR': '/home/jorj/.cache/opencode/live/trees/rve-live-654644/run', 'NVCC_CCBIN': '/usr/bin/g++', 'DEBUGINFOD_URLS': 'https://debuginfod.archlinux.org ', 'LC_TIME': 'ru_RU.UTF-8', 'JOURNAL_STREAM': '12:27874', 'XDG_DATA_DIRS': '/home/jorj/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share/:/usr/share/', 'BROWSER': 'firefox', 'PATH': '/home/jorj/.opencode/bin:/home/jorj/.local/bin:/home/jorj/.local/bin:/home/jorj/.kimi-code/bin:/home/jorj/.local/bin:/home/jorj/.npm-global/bin:/usr/lib/aurutils:/home/jorj/.elan/bin:/home/jorj/.local/bin:/home/jorj/.local/bin:/home/jorj/.opencode/bin:/home/jorj/.local/bin:/home/jorj/.local/bin:/home/jorj/.kimi-code/bin:/home/jorj/.local/bin:/opt/miniconda3/condabin:/home/jorj/.npm-global/bin:/usr/lib/aurutils:/usr/local/bin:/usr/bin:/usr/local/sbin:/opt/cuda/bin:/home/jorj/.local/share/flatpak/exports/bin:/var/lib/flatpak/exports/bin:/usr/lib/jvm/default/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl:/home/jorj/.local/share/pnpm/bin:/opt/rocm/bin:/usr/lib/rustup/bin:/usr/local/bin:/usr/bin:/bin:/home/jorj/.lmstudio/bin:/home/jorj/bin:/home/jorj/.lmstudio/bin:/usr/local/bin:/usr/bin:/bin:/home/jorj/.lmstudio/bin', 'GDMSESSION': 'gnome', 'XDG_SESSION_EXTRA_DEVICE_ACCESS': 'render:accel', 'HISTFILESIZE': '20000', 'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/run/user/1000/bus', 'HG': '/usr/bin/hg', 'MAIL': '/var/spool/mail/jorj', 'GIO_LAUNCHED_DESKTOP_FILE_PID': '16524', 'GIO_LAUNCHED_DESKTOP_FILE': '/home/jorj/.local/share/applications/org.kde.dolphin.desktop', 'LC_NUMERIC': 'ru_RU.UTF-8', '_': '/usr/bin/env', 'QT_QPA_PLATFORM': 'xcb', 'QT_QPA_PLATFORMTHEME': '', 'LIBGL_ALWAYS_SOFTWARE': '1', 'RVE_UI_CAPTURE_SERVER': '/home/jorj/.cache/opencode/live/trees/rve-live-654644/run/rve-live/control', 'RVE_UI_CAPTURE_DELAY_MS': '500', 'PYTHONPATH': '/home/jorj/Загрузки/projects/REAL-Video-Enhancer:/home/jorj/Загрузки/projects/REAL-Video-Enhancer/src:/home/jorj/Загрузки/projects/sli-ui-toolkit/src', 'RVE_TOOLKIT_PATH': '/home/jorj/Загрузки/projects/sli-ui-toolkit/src', 'PYTHONDONTWRITEBYTECODE': '1', 'PYSIDE6_OPTION_PYTHON_ENUM': 'True', 'PYTHONNOUSERSITE': '1', 'PYTHONIOENCODING': 'utf-8', 'NVIDIA_TENSORRT_DISABLE_INTERNAL_PIP': '0', 'PYTHON_JIT': '1'})
+Setup ui time: 0.5857446193695068
+[debug-keys] debug keys armed: Ctrl+Shift+R = repaint, Ctrl+Shift+H = hide under cursor, Ctrl+Shift+D/F9 = layout audit, Ctrl+Shift+P/F10 = pixel probe (every press is logged); if the Ctrl+Shift ones are swallowed by the input method, use the F keys
+debug keys: Ctrl+Shift+R repaint | H hide under cursor | D layout audit | P pixel probe
+Backend handler time: 2.6226043701171875e-06
+Render queue time: 8.58306884765625e-06
+Dependency download time: 4.76837158203125e-07
+
+Backend Version: 2.4.1-dev16
+
+Dependency update time: 0.10708498954772949
+System Information:
+OS: EndeavourOS rolling x86_64
+CPU: AMD Ryzen 5 5600 6-Core Processor
+RAM: 31.24 GB
+Available Disk Space: 88.93GB
+
+Software Information:
+REAL Video Enhancer Version: 2.4.1
+Python Version: 3.12.9
+Utilizing local backend: True
+Working Directory: /home/jorj/Загрузки/projects/REAL-Video-Enhancer
+RVE Backend Version: 2.4.1-dev16
+TensorRT Version: 10.12.0.36
+PyTorch Version: 2.9.0+cu130
+PyTorch GPU 0: NVIDIA GeForce RTX 4060 Ti
+Half precision support: True
+Available Backends: ['tensorrt', 'pytorch (cuda)']
+ 
+layout: process page stack at 82 px (preview band expanded)
+Settings: {'precision': 'auto', 'tensorrt_optimization_level': '5', 'dynamic_tensorrt_engine': 'False', 'encoder': 'libx264', 'video_encoder_speed': 'fastest', 'audio_encoder': 'copy_audio', 'subtitle_encoder': 'copy_subtitle', 'audio_bitrate': '192k', 'preview_enabled': 'True', 'last_upscale_model': '2x-Futsuu-Anime(1).pth', 'scene_change_detection_method': 'sudo_scene_detect', 'scene_change_detection_enabled': 'True', 'scene_change_detection_threshold': '3.6', 'discord_rich_presence': 'False', 'video_quality': 'Very_High', 'output_folder_location': '/home/jorj/', 'last_input_folder_location': '', 'uhd_mode': 'True', 'ncnn_gpu_id': '0', 'pytorch_gpu_id': '0', 'auto_border_cropping': 'False', 'video_container': 'mkv', 'video_pixel_format': 'yuv420p', 'pytorch_version': '2.9.0', 'pytorch_backend': 'CUDA', 'auto_hdr_mode': 'True', 'quality_preset': 'fast', 'encoder_command': '', 'temporal_reuse': 'True', 'temporal_reuse_statistic': 'coarse', 'language': 'en', 'output_file_path': '/home/jorj/native1440_20s_drunet_2x-futsuu-anime(6).pth_24.0fps_2880x2160.mkv', 'window_x': '', 'window_y': '', 'window_width': '', 'window_height': '', 'window_was_maximized': 'True', 'font_family': 'DejaVu Sans', 'preview_split_side': '500', 'preview_split_stack': ''}
+quality preset: Fast (int8) available - compute capability 8.9
+layout: process page side at 500 px (preview band expanded)
+RVE Backend Output:
+Duration: 75.7 seconds
+Total Frames: 2271
+Resolution: 720x1280
+FPS: 30.0
+Color Space: bt709
+Color Transfer: None
+Color Primaries: None
+Pixel Format: yuv420p
+Video Codec: h264
+Video Bitrate: 863 kbps
+Is HDR: False
+Bit Depth: 8
+RVE Backend Output:
+Duration: 75.7 seconds
+Total Frames: 2271
+Resolution: 720x1280
+FPS: 30.0
+Color Space: bt709
+Color Transfer: None
+Color Primaries: None
+Pixel Format: yuv420p
+Video Codec: h264
+Video Bitrate: 863 kbps
+Is HDR: False
+Bit Depth: 8
+RVE Backend Output:
+Duration: 75.7 seconds
+Total Frames: 2271
+Resolution: 720x1280
+FPS: 30.0
+Color Space: bt709
+Color Transfer: None
+Color Primaries: None
+Pixel Format: yuv420p
+Video Codec: h264
+Video Bitrate: 863 kbps
+Is HDR: False
+Bit Depth: 8
+display: block /image_display445818 at 2000x1400, seek /seek_state445818, status /status_state445818
+UHD mode enabled
+['/home/jorj/Загрузки/projects/REAL-Video-Enhancer/python/python/bin/python3', '-W', 'ignore', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer/backend/rve-backend.py', '-i', '/home/jorj/Загрузки/video_2026-10-26_00-18-50.mp4', '-o', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer/temp/video_2026-10-26_00-18-50.mp4_preview.mkv', '-b', 'pytorch', '--precision', 'auto', '--report', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer/temp/video_2026-10-26_00-18-50.mp4_preview.report.json', '--custom_encoder', ' -c:v libx264 -crf 15 -preset veryfast -pix_fmt yuv420p -c:a copy -c:s copy ', '--tensorrt_opt_profile', '5', '--pause_shared_memory_id', '/paused_state445818', '--display_state_id', '/image_display445818', '--display_size', '2000x1400', '--seek_state_id', '/seek_state445818', '--display_box_id', '/display_box445818', '--source_state_id', '/image_source445818', '--status_state_id', '/status_state445818', '--ncnn_gpu_id', '0', '--pytorch_gpu_id', '0', '--cwd', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer', '--ffmpeg_path', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer/bin/ffmpeg', '--upscale_model', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer/custom_models/2x-Futsuu-Anime(1).pth', '--override_upscale_scale', '2', '--preview_render', '--quality_preset', 'fast', '--temporal_reuse_statistic', 'coarse', '--scene_detect_method', 'sudo_scene_detect', '--scene_detect_threshold', '3.6', '--UHD_mode']
+source decoder: opened /home/jorj/Загрузки/video_2026-10-26_00-18-50.mp4
+preview: file timeline starts at 0.000s; picture names are CONTENT times (this one is 0.067s = 0.067s in the file)
+preview command id=seek_to value=62.830999999999996 phase=ready
+seek: press 83.0% of the strip (clip 75.700s, produced 100.0%, tail=yes, preview=True)
+seek: requested 62.831s (generation 1) from the running render
+seek: press wanted 62.831s, the picture landed at 0.067s (delta -62.764s, 1564 ms, NOT the asked frame (gave up))
+BACKEND: Getting Input Video Properties
+=======================================================================
+RVE Backend Version: 2.4.1-dev16
+=======================================================================
+CLI Arguments:
+['/home/jorj/Загрузки/projects/REAL-Video-Enhancer/backend/rve-backend.py', '-i', '/home/jorj/Загрузки/video_2026-10-26_00-18-50.mp4', '-o', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer/temp/video_2026-10-26_00-18-50.mp4_preview.mkv', '-b', 'pytorch', '--precision', 'auto', '--report', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer/temp/video_2026-10-26_00-18-50.mp4_preview.report.json', '--custom_encoder', ' -c:v libx264 -crf 15 -preset veryfast -pix_fmt yuv420p -c:a copy -c:s copy ', '--tensorrt_opt_profile', '5', '--pause_shared_memory_id', '/paused_state445818', '--display_state_id', '/image_display445818', '--display_size', '2000x1400', '--seek_state_id', '/seek_state445818', '--display_box_id', '/display_box445818', '--source_state_id', '/image_source445818', '--status_state_id', '/status_state445818', '--ncnn_gpu_id', '0', '--pytorch_gpu_id', '0', '--cwd', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer', '--ffmpeg_path', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer/bin/ffmpeg', '--upscale_model', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer/custom_models/2x-Futsuu-Anime(1).pth', '--override_upscale_scale', '2', '--preview_render', '--quality_preset', 'fast', '--temporal_reuse_statistic', 'coarse', '--scene_detect_method', 'sudo_scene_detect', '--scene_detect_threshold', '3.6', '--UHD_mode']
+=======================================================================
+BACKEND: Working Directory: /home/jorj/Загрузки/projects/REAL-Video-Enhancer
+BACKEND: phase: video probe 80 ms (720x1280, 2271 frames, 30.000 fps)
+BACKEND: status: publishing to '/status_state445818' (backend pytorch)
+BACKEND: 8-bit pipe: packing yuv420p on the GPU - 1.5 bytes/px instead of rgb24's 3, and no ffmpeg scale filter (RVE_YUV8=0 reverts)
+BORDERS w=720 h=1280 x=0 y=0
+BACKEND: Using backend: pytorch
+BACKEND: Setting up Upscale
+BACKEND: Handling device: auto, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Handling precision: auto
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+BACKEND: head convolution body.0: 3 input channels -> 8 (zeros, padded inside the head so the model's own residual keeps its 3 channels), so the engine can fuse it with its PReLU
+BACKEND: model scale: 2x (descriptor and the model's own forward pass agree)
+[vost#0:0/rawvideo @ 0x55cdbd28dbc0] Error submitting a packet to the muxer: Broken pipe
+Last message repeated 1 times
+[out#0/rawvideo @ 0x55cdbd300c40] Error muxing a packet
+[out#0/rawvideo @ 0x55cdbd300c40] Task finished with error: Broken pipe
+[out#0/rawvideo @ 0x55cdbd300c40] Terminating thread with error: Broken pipe
+[out#0/rawvideo @ 0x55cdbd300c40] Error writing trailer: Broken pipe
+[out#0/rawvideo @ 0x55cdbd300c40] Error closing file: Broken pipe
+BACKEND: int8 probe: calibration only, 16 frames (certification withdrawn 2026-11-19: its pair set moved with the configuration, so its percentages are not comparable across runs)
+BACKEND: int8 calibration frames handed to the body: 24 (forced verdict: int8)
+BACKEND: int8 fit FORCED to int8; the probe calibrated only
+BACKEND: phase: model load upscale '2x-Futsuu-Anime(1).pth' 3369 ms
+BACKEND: Using Upscaling Model: /home/jorj/Загрузки/projects/REAL-Video-Enhancer/custom_models/2x-Futsuu-Anime(1).pth
+BACKEND: head convolution body.0: 3 input channels -> 8 (zeros, padded inside the head so the model's own residual keeps its 3 channels), so the engine can fuse it with its PReLU
+BACKEND: model scale: 2x (descriptor and the model's own forward pass agree)
+BACKEND: Override upscale scale is set to the same value as the model scale, this will not change the output resolution.
+BACKEND: Upscale Times: 2
+BACKEND: Interpolate Factor: 1
+BACKEND: Total Output Frames: 2271
+BACKEND: Model Scale: 2
+BACKEND: HDR Mode: False
+BACKEND: phase: reader open 1 ms
+FFMPEG WRITE COMMAND: ['/home/jorj/Загрузки/projects/REAL-Video-Enhancer/bin/ffmpeg', '-loglevel', 'error', '-framerate', '30.0', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_range', 'tv', '-vcodec', 'rawvideo', '-s', '1440x2560', '-i', '-', '-r', '30.0', '-fflags', '+genpts', '-t', '75.700000', '-i', '/home/jorj/Загрузки/video_2026-10-26_00-18-50.mp4', '-map', '0:v', '-map', '1:a?', '-map', '1:s?', '-avoid_negative_ts', 'make_zero', '-max_interleave_delta', '0', '-muxpreload', '0', '-muxdelay', '0', '-c:v', 'libx264', '-crf', '15', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-c:s', 'copy', '-cluster_time_limit', '250', '-g', '30', '/home/jorj/Загрузки/projects/REAL-Video-Enhancer/temp/video_2026-10-26_00-18-50.mp4_preview.mkv']
+BACKEND: phase: writer/encoder init 0 ms
+BACKEND: display: publishing to '/image_display445818' at most every 1 rendered frame(s), box 2000x1400
+BACKEND: source: publishing the compare's half to '/image_source445818', box 2000x1400
+BACKEND: seek: watching '/seek_state445818' (newest request wins, generation 0)
+BACKEND: Reference-frame reuse: the correction is ON (frequency split, recursive base, alpha 1.35 on flat static blocks)
+BACKEND: Reference-frame reuse enabled (threshold 5.0/255, statistic coarse, max chain 4, pixel veto 0.0)
+BACKEND: auto gate: the noise-floor guard is off for the coarse statistic (its premise is the grain the low-pass removes); the acceptance certifier still bounds the picture, at the same scale as the decision
+BACKEND: auto gate tuning: the threshold will be chosen from the first rendered frames (LR delta vs the real HR delta they cause)
+Duration: 75.7 seconds
+Total Frames: 2271
+Resolution: 720x1280
+FPS: 30.0
+Color Space: bt709
+Color Transfer: None
+Color Primaries: None
+Pixel Format: yuv420p
+Video Codec: h264
+Video Bitrate: 863 kbps
+Is HDR: False
+Bit Depth: 8
+── BACKEND: Rendering ──────────────────────────────────────────
+BACKEND: display: pane announced 504x836; fitting it (generation 1)
+BACKEND: phase: backend init 3495 ms (backend pytorch, device auto, precision auto); 4.52 s since process start (Util import)
+int8: start (tilesize=0, tile_upscaler=False, int8Fit=int8)
+int8: wrapper=UpscaleModelWrapper model=SRVGGNetCompact
+int8 tail output: yuv420p payload (RVE_TAIL_YUV=1 -> tail_yuv=True, yuv8_output=True, pipe=yuv420p)
+int8: built (supports=True)
+int8 calibration frames: 24 x shape (1, 3, 1280, 720) dtype torch.float16 device cuda:0 | render frame shape (1, 3, 1280, 720) dtype torch.float16 device cuda:0
+int8 calibration: CACHE HIT 9b9c5ccb98643c73-345e94d0f9de47d1-1-c4.pt (24 frames not measured)
+int8 grid: clamp K=2 (RVE_INT8_GRID_K=default, auto=False) - s[c] = max(s_in[c], s_t/K)
+int8 head FUSED: one kernel writes the codes (K=32 from a 8-channel head, no separate quantise pass)
+int8 hops: ZERO-HALO buffers in use - 16 launches unmasked, one border zeroing/frame
+int8 tail FUSED with shuffle+residual: one kernel, scale 2
+int8 body first-frame sanity: 0.11860% of pixels >8 levels against the fp16 model (n=1, gross gate 1.0%; NOT an acceptance number - the picture is judged on renders)
+int8 tail writes the payload: yuv420p 5.27 MB directly from the epilogue (no fp16 RGB intermediate, pack copies instead of converting)
+BACKEND: auto gate: the output frame is a packed yuv420p payload, so the acceptance estimate (share of pixels >8 levels in RGB) is not computed on it; the luma grids still certify the threshold
+── BACKEND: startup: first frame enqueued 5.03 s after process start (Util import; interpreter, engine, ffmpeg/NVENC init) ──
+Initialized Frame PyTorch utils
+BACKEND: auto gate: threshold 4.0/255, chain 4, veto None, noise floor 0.03, would reuse 100% of the 64 calibration frames; certified d1 p90 0.21 at 12 (limit 2), d2 p90 0.24 at 12 (limit 12), d3 p90 0.27 at 12 (limit 12), d4 p90 0.28 at 12 (limit 12); calibration: 0 informative of 64 frames
+BACKEND: reuse correction failed (tuple index out of range); reuses emit verbatim for the rest of this render
+BACKEND: seek: resident reader on a 30.000 fps grid (33.333 ms/frame, first probe frame -0.000s)
+BACKEND: seek: displayed the frame at 62.831s (frame pts 62.833s) (generation 1, not written to the export); stages reader=0.0ms decode=72.7ms bytes=0.0ms model=13.9ms publish=0.0ms backend_total=86.7ms pickup_wall=1796089694.485
+── BACKEND: render loop: 29.71 s for 3387 frames (8.77 ms/frame), total 34.74 s since process start (Util import) ──
+BACKEND: reference reuse: 1174/2271 frames reused (51.7%), 18 scene cuts, 0 pixel vetoes, threshold=4.0/255 over scaledpx blocks (coarse on a 3 px low-pass with the translation compensated), max chain=4, pixel veto=off; depth histogram {1: 357, 2: 291, 3: 269, 4: 257}
+BACKEND: auto gate: threshold 4.0/255, chain 4, veto None, noise floor 0.03, would reuse 100% of the 64 calibration frames; certified d1 p90 0.21 at 12 (limit 2), d2 p90 0.24 at 12 (limit 12), d3 p90 0.27 at 12 (limit 12), d4 p90 0.28 at 12 (limit 12); calibration: 0 informative of 64 frames
+BACKEND: run report: /home/jorj/Загрузки/projects/REAL-Video-Enhancer/temp/video_2026-10-26_00-18-50.mp4_preview.report.json
+BACKEND: frame names: 3387 pictures named by their source time -> /home/jorj/Загрузки/projects/REAL-Video-Enhancer/temp/video_2026-10-26_00-18-50.mp4_preview.mkv.srcpts
+Time to complete render: 30.46
+— 658 telemetry lines hidden (125 blank, 6 dump, 440 per-frame, 10 periodic, 60 progress, 17 repeat)
+All render processes completed successfully
+preview: keeping the last painted frame at the end of the job

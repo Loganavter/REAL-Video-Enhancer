@@ -1,12 +1,19 @@
 import queue
+import re
+import threading
 import sys
 from abc import ABC, abstractmethod
 import os
 import subprocess
 import queue
 import time
-import cv2
-import numpy as np
+# Guarded like `utils/Util.py` does it: these two are used only by the reader's yuv420p path, and the argument
+# builder must stay importable where they are absent (the harness unit tests, a verification cell).
+try:
+    import cv2
+    import numpy as np
+except ImportError:
+    pass
 
 from .utils.Util import (
     log,
@@ -14,6 +21,7 @@ from .utils.Util import (
 )
 from .utils.Encoders import  EncoderSettings
 from .utils.Frame import Frame
+from .utils.Segment import audio_trim_filter, segment_args
 
 class Buffer(ABC):
     @abstractmethod
@@ -32,6 +40,7 @@ class FFmpegRead(Buffer):
             borderX, 
             borderY, 
             hdr_mode,
+            high_bitdepth: bool | None = None,
             backend: str = "pytorch",
             device: str = "cuda",
             gpu_id: int = 0,
@@ -39,8 +48,10 @@ class FFmpegRead(Buffer):
             color_space=None, 
             color_primaries=None, 
             color_transfer=None, 
+            color_range=None,
             input_pixel_format: str | None = None,
             ffmpeg_path: str = "./bin/ffmpeg",
+            stamp_pts: bool = False,
         ):
         
         self.inputFile = inputFile
@@ -51,6 +62,11 @@ class FFmpegRead(Buffer):
         self.borderX = borderX
         self.borderY = borderY
         self.hdr_mode = hdr_mode
+        # "high_bitdepth" is the DATA path (16-bit frames/pipe); "hdr_mode" is the COLOUR
+        # tagging (bt2020/PQ). A 10-bit SDR source needs the former without the latter,
+        # otherwise its precision is thrown away by an 8-bit rgb24 round trip (measured:
+        # the conversion caps at ~44 dB vs ~79.5 dB for the 16-bit path).
+        self.high_bitdepth = hdr_mode if high_bitdepth is None else high_bitdepth
         self.backend = backend
         self.device = device
         self.gpu_id = gpu_id
@@ -58,11 +74,20 @@ class FFmpegRead(Buffer):
         self.color_space = color_space
         self.color_primaries = color_primaries
         self.color_transfer = color_transfer
+        self.color_range = color_range
         self.input_pixel_format = input_pixel_format
-        self.yuv420pMOD = self.input_pixel_format == "yuv420p" and not self.hdr_mode
+        self.yuv420pMOD = self.input_pixel_format == "yuv420p" and not self.high_bitdepth
         self.ffmpeg_path = ffmpeg_path
+        #: Name every frame with its SOURCE presentation time (see `Frame.pts`). It costs one `showinfo` line per frame
+        #: and one stderr drain thread, and it switches the pipe to `-fps_mode passthrough`: with the default CFR the
+        #: muxer inserts held frames for PTS gaps, and those inserted frames exist in NO source frame, so a counter can
+        #: never name them (495 pipe frames against a 493-frame container, measured).
+        self.stamp_pts = bool(stamp_pts)
         #self.yuv420pMOD = False
-        if self.hdr_mode:
+        if self.high_bitdepth and not self.hdr_mode:
+            # 3 bytes/pixel: the GPU does YUV->RGB itself (see TorchUtils.yuv420p10_to_tensor)
+            self.inputFrameChunkSize = width * height * 3
+        elif self.high_bitdepth:
             self.inputFrameChunkSize = width * height * 6
         else:
             if self.yuv420pMOD:
@@ -74,40 +99,97 @@ class FFmpegRead(Buffer):
         self.readProcess = subprocess_popen_without_terminal(
             self.command(),
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if self.stamp_pts else subprocess.DEVNULL,
         )
         self.readQueue = queue.Queue(maxsize=25)
+        self._pts_queue = None
+        self._pts_thread = None
+        if self.stamp_pts:
+            # `showinfo` prints one line per frame that enters the pipe, and pairing is by COUNT, not by wall order:
+            # stderr is unbuffered and runs AHEAD of the pipe, so a frame's line is always ready before its bytes -
+            # never missing. The drain thread is mandatory: an unread stderr fills its pipe and ffmpeg blocks.
+            self._pts_queue = queue.Queue()
+            self._pts_thread = threading.Thread(target=self._drain_pts, daemon=True)
+            self._pts_thread.start()
 
     def command(self):
-        
-        command = [
-            f"{self.ffmpeg_path}",
+
+        command = [f"{self.ffmpeg_path}"]
+        # the segment bound, before the input so the seek does not decode what precedes it (see segment_args)
+        command += segment_args(self.start_time, self.end_time)
+        command += [
             "-i",
             f"{self.inputFile}",
         ]
 
-        filter_string = f"crop={self.width}:{self.height}:{self.borderX}:{self.borderY},scale=w=iw*sar:h=ih" #+ ":in_range=limited:out_range=full,format=yuv420p" if self.yuv420pMOD == "yuv420p" else "" # fix dar != sar
+        filter_string = f"crop={self.width}:{self.height}:{self.borderX}:{self.borderY},scale=w=iw*sar:h=ih"
+        if self.high_bitdepth and not self.hdr_mode:
+            # YUV in, YUV out: only the SAR fix applies, no colour matrix involved
+            pass
+        elif not self.hdr_mode:
+            # swscale defaults to bt601 when nothing says otherwise, which shifts chroma on
+            # a bt709 source (measured |dU| ~6.6 levels without these two options).
+            if self.color_space and not self.yuv420pMOD:
+                filter_string += f":in_color_matrix={self.color_space}"
+            # RGB output is full range; a YUV stream must stay in its own range.
+            filter_string += (
+                f":in_range={self.color_range or 'tv'}"
+                f":out_range={'tv' if self.yuv420pMOD else 'pc'}"
+            ) #+ ":in_range=limited:out_range=full,format=yuv420p" if self.yuv420pMOD == "yuv420p" else "" # fix dar != sar
         #if not self.hdr_mode:
         #    if self.input_pixel_format == "yuv420p":
         #        filter_string += ":in_range=tv:out_range=pc" # color shifts a smidgen but helps with artifacts when converting yuv to raw
+        if self.stamp_pts:
+            # The timestamp of the frame this filter chain hands over, printed once per frame; and NO CFR conversion,
+            # so the pipe carries the container's own frames (493, not 495) and the line count matches the chunk count.
+            filter_string += ",showinfo"
         command += [
             "-vf",
             filter_string,
             "-f",
             "image2pipe",
             "-pix_fmt",
-            "rgb48le" if self.hdr_mode else (self.input_pixel_format if self.yuv420pMOD else "rgb24"),
+            ("yuv420p10le" if not self.hdr_mode else "rgb48le") if self.high_bitdepth
+            else (self.input_pixel_format if self.yuv420pMOD else "rgb24"),
             #"rgb48le" if self.hdr_mode else "rgb24",
             "-vcodec",
             "rawvideo",
             "-s",
             f"{self.width}x{self.height}",
-            "-"
-            
         ]
+        if self.stamp_pts:
+            # After the output spec: passthrough is an output option, and the default (CFR) inserts duplicate frames
+            # for PTS gaps - frames no source contains.
+            command += ["-fps_mode", "passthrough"]
+        command += ["-"]
 
         log("FFMPEG READ COMMAND: " + str(command))
         return command
+
+    # -- timestamps ---------------------------------------------------------------------------------
+    _PTS_TIME = re.compile(r"pts_time:(-?\d+(?:\.\d+)?)")
+
+    def _drain_pts(self) -> None:
+        """One `pts_time` per pipe frame, in order; the sentinel None ends the stream (EOF or a dead process)."""
+        stream = self.readProcess.stderr
+        try:
+            for line in iter(stream.readline, b""):
+                match = self._PTS_TIME.search(line.decode("utf-8", "replace"))
+                if match is not None:
+                    self._pts_queue.put(float(match.group(1)))
+        except Exception:
+            pass
+        self._pts_queue.put(None)
+
+    def _take_pts(self) -> float | None:
+        """The next frame's source time; None when the stream ended or the line never came."""
+        if not self.stamp_pts or self._pts_queue is None:
+            return None
+        try:
+            value = self._pts_queue.get(timeout=5.0)
+        except queue.Empty:
+            return None
+        return None if value is None else float(value)
 
     def read_frame(self):
         chunk = self.readProcess.stdout.read(self.inputFrameChunkSize)
@@ -133,8 +215,13 @@ class FFmpegRead(Buffer):
             chunk = self.read_frame()
             if chunk is None:
                 break
-            frame = Frame(self.backend, self.width, self.height, self.device, self.gpu_id, self.hdr_mode, self.dtype)
+            frame = Frame(self.backend, self.width, self.height, self.device, self.gpu_id, self.hdr_mode, self.dtype,
+                          high_bitdepth=self.high_bitdepth)
+            frame.yuv10_input = bool(self.high_bitdepth and not self.hdr_mode)
             frame.set_frame_bytes(chunk)
+            if self.stamp_pts:
+                # Paired AFTER the chunk was read: the line is buffered or imminent (stderr runs ahead), never late.
+                frame.pts = self._take_pts()
             self.readQueue.put(frame)
         self.readQueue.put(None)
 
@@ -144,6 +231,44 @@ class FFmpegRead(Buffer):
     def close(self):
         self.readProcess.stdout.close()
         self.readProcess.terminate()
+
+
+#: Containers whose index (`moov`) is written last: with `+faststart` ffmpeg relocates it at close.
+_MP4_FAMILY = ("mp4", "mov", "m4v")
+
+
+def resolve_movflags(output_file: str | None, extension: str | None, preview: bool) -> list[str]:
+    """The `-movflags` value for this output, or `[]` when the container takes none.
+
+    An export keeps `+faststart`: a finished file with its index at the front, seekable immediately.
+    A *preview* render instead writes fragmented mp4 (`+frag_keyframe+empty_moov` - one fragment per
+    keyframe, an empty index up front), because `+faststart` moves the index to the end **at close**:
+    until ffmpeg exits the growing file has no index, so a reader following it cannot demux it at all.
+    That reader is the preview surface's tail reader (plan-rve-video-preview-widget-2026-11-23).
+    Matroska/TS (and everything else) are readable as they grow and stay untouched.
+    """
+    if not output_file:
+        return []
+    if str(extension or "").lower() not in _MP4_FAMILY:
+        return []
+    return ["+frag_keyframe+empty_moov"] if preview else ["+faststart"]
+
+
+def resolve_output_pixel_format(requested: str | None, high_bitdepth: bool,
+                                interpolating: bool = False) -> str:
+    """Output pixel format when the caller did not choose one.
+
+    A 10-bit source keeps its depth. That used to be a speed trade ("10-bit costs 2x NVENC"),
+    and it was not: the encoder costs 1.47x (9.4 against 6.4 ms/frame at 2160p), and the 2x
+    was swscale, inserted because the colour tags were declared on the *output* side - see
+    `FFmpegWrite._color_tags`. With the tags on the input side the same 94-frame 2160p render
+    takes 4.67 s at 10-bit against 4.64 s at 8-bit, so the ~6 dB are free.
+    An explicit request always wins, and interpolated frames keep 8-bit because the
+    interpolator works in 8 bits.
+    """
+    if requested:
+        return requested
+    return "yuv420p10le" if (high_bitdepth and not interpolating) else "yuv420p"
 
 
 class FFmpegWrite(Buffer):
@@ -172,11 +297,15 @@ class FFmpegWrite(Buffer):
         hdr_mode: bool,
         mpv_output: bool,
         merge_subtitles: bool,
+        high_bitdepth: bool | None = None,
+        pipe_input_pixel_format: str | None = None,
         color_space: str = None,
         color_primaries: str = None,
         color_transfer: str = None,
+        color_range: str = None,
         ffmpeg_path: str = "./bin/ffmpeg",
         ffmpeg_log_file: str = "ffmpeg_log.txt",
+        preview: bool = False,
     ):
         self.inputFile = inputFile
         self.outputFile = outputFile
@@ -204,16 +333,28 @@ class FFmpegWrite(Buffer):
         self.subtitle_encoder = subtitle_encoder
         self.mpv_output = mpv_output
         self.hdr_mode = hdr_mode
+        self.high_bitdepth = hdr_mode if high_bitdepth is None else high_bitdepth
+        self.pipe_input_pixel_format = pipe_input_pixel_format
         self.merge_subtitles = merge_subtitles
         self.writeQueue = queue.Queue(maxsize=25)
-        self.previewFrame = None
+        # Where the frame time actually goes on the writer side. `write_ms` is the part where
+        # the pipe blocks us (ffmpeg draining); `wait_ms` is the writer idling because the
+        # render loop has not produced anything. Comparing their sums against the render
+        # loop's own total answers "is the encoder serialized behind the model?" without
+        # guessing from a wall-clock difference that also contains startup and flush.
+        self.write_stats = {"frames": 0, "bytes": 0, "write_ms": 0.0, "wait_ms": 0.0,
+                            "max_write_ms": 0.0, "queue_max": 0}
         self.framesRendered: int = 1
         self.writeProcess = None
         self.color_space = color_space
         self.color_primaries = color_primaries
         self.color_transfer = color_transfer
+        self.color_range = color_range
         self.ffmpeg_path = ffmpeg_path
         self.ffmpeg_log_file = ffmpeg_log_file
+        # A preview render must be readable while it is still being written (fragmented mp4); an export must
+        # not be (it keeps `+faststart`). Explicit, never inferred from the output path or its name.
+        self.preview = preview
         self.outputFPS = (
             (self.fps * self.interpolateFactor)
             if not self.slowmo_mode
@@ -235,6 +376,84 @@ class FFmpegWrite(Buffer):
             self.onErroredExit()
 
 
+
+    def _pipe_input_pixel_format(self) -> str:
+        """What the raw pipe carries from the renderer to ffmpeg.
+
+        This MUST be what the renderer packed, not what the encoder would prefer. It used to
+        be derived from the encoder tag ("NVENC wants P010"), while the packer emits planar
+        `yuv420p10le` unless `RVE_P010` is set - so every 10-bit source rendered with NVENC fed
+        ffmpeg planar samples labelled P010 and came out at 12.7 dB against the reference.
+        A format disagreement here cannot fail loudly: both are 16-bit words at 3 bytes/pixel.
+        """
+        forced = os.environ.get("RVE_PIPE")
+        if forced:
+            # Diagnostic only: the A/B of the pipe formats has to run on one build, or the comparison measures the code
+            # as much as the pipe (`RVE_PIPE=rgb48le` is the old 6-bytes-per-pixel path).
+            return forced
+        if self.high_bitdepth:
+            # HDR included: the packer converts with the source's matrix, so the pipe no longer carries rgb48le
+            # (6 bytes/px) for ffmpeg to convert on the CPU.
+            return self.pipe_input_pixel_format or "yuv420p10le"
+        if not self.high_bitdepth and self.pipe_input_pixel_format == "yuv420p":
+            # 8-bit planar pipe (RVE_YUV8): what the renderer packed, 1.5 bytes/pixel
+            return "yuv420p"
+        return "rgb48le" if self.high_bitdepth else "rgb24"
+
+    def _color_tags(self) -> list[str]:
+        """The colour description of the raw pipe, for the INPUT side of ffmpeg.
+
+        These are input options, not output options, and that is not cosmetic: `-colorspace`
+        placed after the input tells ffmpeg the *output* must be that space, so it inserts a
+        swscale matrix conversion of every frame - measured 79.0 ms/frame against 16.6 ms/frame
+        for the same stream at 2880x2160 10-bit (a 4.8x tax for a metadata declaration, and the
+        real explanation of what looked like "10-bit output costs 2x NVENC": NVENC itself is
+        9.4 against 6.4 ms/frame). On the input side the same tags produce the same container
+        tags and no conversion at all.
+
+        One matrix for every pipe: the SOURCE's, or bt709 when the source declares nothing. The old code returned
+        nothing at all under `hdr_mode`, which left an RGB pipe to swscale's default matrix - measured bt601 against a
+        bt709 source: -6.4 levels of green on saturated content, and only there (2026-11-23, 1440x1080, 24 frames).
+        """
+        pipe = self._pipe_input_pixel_format()
+        args: list[str] = []
+        if self.color_space:
+            args += ["-colorspace", self.color_space]
+        if self.color_range:
+            args += ["-color_range", self.color_range]
+        if self.color_primaries:
+            args += ["-color_primaries", self.color_primaries]
+        if self.color_transfer:
+            args += ["-color_trc", self.color_transfer]
+        if pipe in ("yuv420p10le", "p010le", "yuv420p", "rgb48le", "rgb24"):
+            if not self.color_space:
+                args += ["-colorspace", "bt2020nc" if self.hdr_mode else "bt709"]
+            if not self.color_range:
+                args += ["-color_range", "tv"]
+        return args
+
+    def _color_convert_args(self) -> list[str]:
+        """RGB pipe -> YUV with an explicit matrix.
+
+        When ffmpeg converts RGB rawvideo to YUV it picks its own default matrix (bt601),
+        which shifts chroma on a bt709/bt2020 source - measured |dU| ~6.6 levels on a
+        bt709 clip. Passing the source's own matrix/range removes that shift entirely.
+
+        Only the RGB pipe needs a filter here; a YUV pipe is described by `_color_tags()` on the
+        input side and must not be touched again. P010 used to fall through to this branch and got
+        `scale=in_range=pc:...`: a full-range reinterpretation of a limited-range stream, which is
+        what cost that pipe 31 dB against the planar reference (ledger C4).
+        """
+        if self.hdr_mode or self.custom_encoder is not None:
+            return []
+        if self._pipe_input_pixel_format() in ("yuv420p10le", "p010le", "yuv420p"):
+            return []
+        cs = self.color_space or "bt709"
+        rng = self.color_range or "tv"
+        args = ["-vf", f"scale=in_range=pc:out_color_matrix={cs}:out_range={rng}"]
+        return args
+
+
     def command(self):
         if self.mpv_output:
             command = [
@@ -246,7 +465,8 @@ class FFmpegWrite(Buffer):
                 "-f",
                 "rawvideo",
                 "-pix_fmt",
-                "rgb48le" if self.hdr_mode else "rgb24",
+                self._pipe_input_pixel_format(),
+                *self._color_tags(),
                 "-vcodec",
                 "rawvideo",
                 "-s",
@@ -261,8 +481,9 @@ class FFmpegWrite(Buffer):
                 "15000k",
                 "-crf",
                 "0",
+                *self._color_convert_args(),
                 "-af",
-                f"atrim=start={self.start_time},asetpts=PTS-STARTPTS",
+                audio_trim_filter(self.start_time, self.end_time),
 
             ]
             
@@ -309,7 +530,8 @@ class FFmpegWrite(Buffer):
                 "-f",
                 "rawvideo",
                 "-pix_fmt",
-                "rgb48le" if self.hdr_mode else "rgb24",
+                self._pipe_input_pixel_format(),
+                *self._color_tags(),
                 "-vcodec",
                 "rawvideo",
                 "-s",
@@ -326,6 +548,13 @@ class FFmpegWrite(Buffer):
                     # Put timestamp hygiene flags *before* the input they apply to.
                     "-fflags",
                     "+genpts",
+                ]
+                # The same segment bound on the audio input. `-af atrim` cannot do this job on the shipped path:
+                # the audio is usually COPIED (`-c:a copy`), and a filter does not apply to a copied stream - a
+                # 3-second segment render came out 6:25 long, with the source's remaining audio after the last
+                # video frame. Bounding the input works for copy and for re-encode alike.
+                command += segment_args(self.start_time, self.end_time)
+                command += [
                     "-i",
                     f"{self.inputFile}",
                     "-map",
@@ -361,6 +590,16 @@ class FFmpegWrite(Buffer):
                         self.audio_bitrate,
                     ]
                 command += self.video_encoder.getPostInputSettings().split()
+                # NVENC defaults to p4; p1 is ~36% faster at a slightly worse quality/bit
+                # (measured 3.46x -> 4.71x realtime at 2880x2160 10-bit). The encoder is on the
+                # critical path again once the model and the gate are in place, so this is
+                # worth ~8% of the frame. Override with RVE_NVENC_PRESET=p4/p7.
+                try:
+                    _tag = self.video_encoder.getPresetTag()
+                except Exception:
+                    _tag = ""
+                if _tag in ("x265_nvenc", "x264_nvenc", "av1_nvenc"):
+                    command += ["-preset", os.environ.get("RVE_NVENC_PRESET", "p1")]
                 command += [self.video_encoder.getQualityControlMode(), str(self.crf)]
                 command += self.audio_encoder.getPostInputSettings().split()
                 command += self.subtitle_encoder.getPostInputSettings().split()
@@ -394,21 +633,54 @@ class FFmpegWrite(Buffer):
                             "full",
                         ]
 
+                command += self._color_convert_args()
                 command += [
                     "-pix_fmt",
                     self.pixelFormat,
 
                 ]
 
-                # MP4/MOV: improve seekability by moving the moov atom to the front.
-                if self.outputFile and self.outputFileExtension.lower() in ("mp4", "mov", "m4v"):
-                    command += [
-                        "-movflags",
-                        "+faststart",
-                    ]
-            command +=[
-                f"{self.outputFile}",
-            ]
+            # Streamability, for both encoder branches - a preview is a file that is READ while it is written, and
+            # this used to sit inside the `else` above: a custom `-c:v` line, which is this app's default
+            # (`encoder_command` in settings), skipped all of it. The preview then wrote a plain matroska with the
+            # encoder's default GOP and 5 s clusters, and the tail reader had nothing to show until the file closed
+            # (measured 2026-11-23: the pane stayed on the thumbnail for a whole 12 s preview while the code that
+            # should have prevented it never ran).
+            #
+            # An EXPORT's command line stays exactly as it was: the flag is added there only by the branch that always
+            # added it, so a user's own `-c:v` line is never joined by a faststart rewrite it did not ask for.
+            if self.preview or self.custom_encoder is None:
+                # MP4/MOV: an export moves the moov atom to the front; a preview fragments instead so the written part
+                # is a readable stream while the file is still growing (see resolve_movflags).
+                movflags = resolve_movflags(
+                    self.outputFile, getattr(self, "outputFileExtension", None), self.preview)
+                if movflags:
+                    command += ["-movflags", *movflags]
+            # Matroska holds a cluster until it has ~5 s of content by default, so a file being written grows in 5 s
+            # steps: the pane that follows it moves like a slideshow, and its first picture waits for the first
+            # cluster. 250 ms of content costs a few hundred bytes per cluster and keeps the file fully seekable.
+            # This is not a preview-only flag any more: a plain render is followed too, and an export that a user can
+            # watch benefits from the same granularity (owner, 2026-11-24: "видео куда-то пропало").
+            if str(getattr(self, "outputFileExtension", "") or "").lower() in ("mkv", "mka", "mks", "webm"):
+                command += ["-cluster_time_limit", "250"]
+            if self.preview:
+                # A SHORT GOP (~one second of output frames). Two measured reasons
+                # (projects/rve/docs/measurements/measure-video-preview-2026-11-23.md): with the encoder's default GOP
+                # a seek costs ~0.5-1 s of decode (480 ms mean, 932 ms p95 on a 4K clip), and `+frag_keyframe` emits a
+                # fragment per keyframe - a 250-frame GOP would hand the tail reader new data once per ~8 s instead of
+                # ~1 Hz. `-g` is AVCodecContext's gop_size: generic for every encoder this app exposes.
+                command += ["-g", str(max(1, int(round(float(self.outputFPS or 30)))))]
+
+            if str(self.outputFile) == "null":
+                # Fixed-cost measurement path: rawvideo encoding is a memcpy and the null muxer
+                # discards the packets, so the wall measures read + gate + inference only. Without
+                # it the encoder's cost depends on the content's entropy, which is what made a
+                # quantised output look 1.55x faster when the engine was not.
+                command += ["-c:v", "rawvideo", "-f", "null", "-"]
+            else:
+                command +=[
+                    f"{self.outputFile}",
+                ]
 
             if self.overwrite:
                 command.append("-y")
@@ -431,7 +703,8 @@ class FFmpegWrite(Buffer):
                 "-video_size",
                 f"{self.width * self.upscaleTimes}x{self.upscaleTimes * self.height}",
                 "-pix_fmt",
-                "rgb48le" if self.hdr_mode else "rgb24",
+                self._pipe_input_pixel_format(),
+                *self._color_tags(),
                 "-r",
                 str(self.outputFPS),
                 "-i",
@@ -455,15 +728,42 @@ class FFmpegWrite(Buffer):
     def write_out_frames(self):
         log("Rendering")
         self.startTime = time.time()
+        started_at = time.time()
 
         exit_code: int = 0
         try:
             while True:
+                _t_wait = time.perf_counter()
                 frame = self.writeQueue.get()
+                _wait_ms = (time.perf_counter() - _t_wait) * 1000.0
                 if frame is None:
                     break
                 
-                self.writeProcess.stdin.buffer.write(frame)
+                # A pooled-output item is the Frame itself (its payload is a live view on a
+                # pinned host slot); plain bytes still go through unchanged.
+                payload = frame.get_frame_bytes() if hasattr(frame, "get_frame_bytes") else frame
+                # a payload copied on the side stream is only readable once its event has fired
+                _ev = getattr(frame, "_payload_event", None)
+                if _ev is not None:
+                    _ev.synchronize()
+                _t_write = time.perf_counter()
+                self.writeProcess.stdin.buffer.write(payload)
+                _write_ms = (time.perf_counter() - _t_write) * 1000.0
+                if hasattr(frame, "release_payload"):
+                    # the bytes are in the pipe's own buffer now: the slot may be rewritten
+                    frame.release_payload()
+
+                st = self.write_stats
+                st["frames"] += 1
+                st["bytes"] += (getattr(payload, "nbytes", None)
+                                or (len(payload) if payload is not None else 0))
+                st["write_ms"] += _write_ms
+                st["wait_ms"] += _wait_ms
+                st["max_write_ms"] = max(st["max_write_ms"], _write_ms)
+                try:
+                    st["queue_max"] = max(st["queue_max"], self.writeQueue.qsize())
+                except Exception:
+                    pass
 
             self.writeProcess.stdin.close()
             self.writeProcess.wait()
@@ -471,6 +771,13 @@ class FFmpegWrite(Buffer):
 
             renderTime = time.time() - self.startTime
             log(f"\nTime to complete render: {round(renderTime, 2)}")
+            st = self.write_stats
+            n = st["frames"] or 1
+            log(f"writer: {st['frames']} frames, write {st['write_ms']/n:.2f} ms/frame "
+                f"(max {st['max_write_ms']:.1f}), wait for frames "
+                f"{st['wait_ms']/n:.2f} ms/frame, {st['bytes']/1e6:.0f} MB total, "
+                f"busy {st['write_ms']/1000.0:.2f} s of {time.time()-started_at:.2f} s, "
+                f"queue max {st['queue_max']}")
             
         except Exception as e:
             log(str(e))

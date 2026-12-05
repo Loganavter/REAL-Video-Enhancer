@@ -1,5 +1,9 @@
-from PySide6.QtWidgets import QListWidget
+import threading
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # the widget is only a type here: the model is plain Python and imports without Qt
+    from sli_ui_toolkit.widgets import TextListWidget
 
 
 @dataclass
@@ -290,59 +294,321 @@ class RenderOptions:
         
 
 
+from dataclasses import dataclass as _dataclass, field as _field
+from time import monotonic as _monotonic, time as _wallclock
+
+
+@_dataclass
+class JobState:
+    """Where one queued job stands: the queue row's progress bar and its hover line come from here.
+
+    Times are kept twice on purpose: `monotonic` for durations (wall-clock jumps must not produce a negative render time)
+    and wall clock for "18hr ago" (a monotonic origin means nothing to a human).
+    """
+
+    #: `cancelled` is a STOPPED job that is still in the queue: the owner's rule (2026-12-03) is that a cancel
+    #: keeps the row and it can be put back to work (`requeue_selected`). It is terminal for the pass
+    #: (`take_next_pending` takes `pending` only) and it outranks the process's own exit code - a killed render must
+    #: not become `done`/`failed` behind the user's back.
+    status: str = "pending"          # pending | rendering | done | failed | cancelled
+    progress: float | None = None    # 0..1 while rendering, 1.0 when done
+    added_mono: float | None = None   # when the item entered the queue
+    added_wall: float | None = None
+    started_mono: float | None = None
+    started_wall: float | None = None
+    finished_mono: float | None = None
+    finished_wall: float | None = None
+    source_seconds: float = 0.0      # the input's duration
+    error: str = ""
+
+    def elapsed(self) -> float:
+        if self.started_mono is None:
+            return 0.0
+        end = self.finished_mono if self.finished_mono is not None else _monotonic()
+        return max(0.0, end - self.started_mono)
+
+    def duration(self) -> float:
+        """Render time for a finished job, elapsed time for a running one."""
+        return self.elapsed()
+
+    def produced_seconds(self) -> float:
+        """Media duration produced so far (progress x source duration)."""
+        return max(0.0, (self.progress or 0.0)) * self.source_seconds
+
+
 class RenderQueue:
-    def __init__(self, qlistwidget: QListWidget):
+    """The render queue: the options, the names, and the list the user picks them from.
+
+    Selection is the manager's business now: the page has no Remove / Move Up / Move Down buttons (owner, 2026-11-22),
+    the actions live in the right-click menu and operate on everything selected - which is what makes a rubber-band
+    selection worth having.
+
+    Two different locks live here, and they answer different questions:
+
+    * ``locked`` is the RENDER lock. While a pass walks this queue, removing or reordering a row moves the ground under
+      the consumer, so ``removeSelected``/``moveSelected`` refuse while it is set. It does **not** close the queue:
+      a row added mid-run is the owner's request (2026-11-26, "добавить возможность пополнять очередь во время
+      работы"), and an append changes no row the consumer already holds. The pass takes rows by STATUS from the live
+      list (``take_next_pending``), so one added while it runs is simply the next one.
+    * ``_lock`` is a thread lock. ``queue`` and ``inputNameList`` are written by the GUI thread (add, remove, move,
+      clear) and read by the render thread (``take_next_pending``, the job-state writers). Every access goes through
+      it: a lock on one side only is the race it exists to prevent. It is re-entrant because a Qt signal fired by
+      ``qlistwidget.addItem``/``setItems`` inside a critical section runs on the same thread and asks the queue for
+      its rows again.
+
+    A locked queue still SCROLLS - the old `disableProcessPage` disabled the whole page, which froze the list
+    mid-render, and a log of finished files is exactly what a user scrolls through then.
+    """
+
+    def __init__(self, qlistwidget: "TextListWidget"):
         self.queue = []
         self.inputNameList = []  # this list links up 1:1 with the queue, storing input names allow for index searching
         self.qlistwidget = qlistwidget
+        self.locked = False
+        self._lock = threading.RLock()
+
+    def set_locked(self, locked: bool) -> None:
+        with self._lock:
+            self.locked = bool(locked)
+
+    def is_locked(self) -> bool:
+        with self._lock:
+            return bool(self.locked)
 
     def add(self, renderable: RenderOptions):
-        self.queue.append(renderable)
-        self.qlistwidget.addItem(renderable.inputFile)
-        self.inputNameList.append(renderable.inputFile)
-    
+        """Append a row. Allowed while a pass runs: that is what "add to the queue during a render" is."""
+        with self._lock:
+            self._ensure_state(renderable)
+            self._stamp_added(renderable)
+            self.queue.append(renderable)
+            self.qlistwidget.addItem(renderable.inputFile)
+            self.inputNameList.append(renderable.inputFile)
+
     def addToStart(self, renderable: RenderOptions):
-        self.queue.insert(0, renderable)
-        self.qlistwidget.insertItem(0, renderable.inputFile)
-        self.inputNameList.insert(0, renderable.inputFile)
+        """Insert a row at the top. Also allowed mid-run: the next ``take_next_pending`` picks it up first."""
+        with self._lock:
+            self._ensure_state(renderable)
+            self._stamp_added(renderable)
+            self.queue.insert(0, renderable)
+            self.qlistwidget.insertItem(0, renderable.inputFile)
+            self.inputNameList.insert(0, renderable.inputFile)
+
+    @staticmethod
+    def _ensure_state(renderable: RenderOptions) -> None:
+        """Give the row its job state (and the source duration the hover line reads) - once."""
+        if getattr(renderable, "state", None) is None:
+            renderable.state = JobState(source_seconds=float(getattr(renderable, "videoFrameCount", 0) or 0)
+                                        / max(1.0, float(getattr(renderable, "videoFps", 1) or 1)))
+
+    @staticmethod
+    def _stamp_added(renderable: RenderOptions) -> None:
+        """Record when the item entered the queue - once. `started_*`/`finished_*` already live on `JobState`; this is
+        the only moment the queue knows and the job does not, so it is stamped here and never overwritten (a re-add
+        of an item that carries a state keeps the arrival it already reported)."""
+        state = getattr(renderable, "state", None)
+        if state is None or getattr(state, "added_wall", None) is not None:
+            return
+        state.added_mono = _monotonic()
+        state.added_wall = _wallclock()
 
     def clear(self):
-        self.queue.clear()
-        self.inputNameList.clear()
-        self.qlistwidget.clear()
+        with self._lock:
+            self.queue.clear()
+            self.inputNameList.clear()
+            self.qlistwidget.clear()
 
     def getQueue(self) -> list[RenderOptions]:
-        return self.queue
+        """A COPY of the rows, taken under the lock.
 
-    def _swapListPositions(self, list1, index1, index2):
-        list1[index1], list1[index2] = (
-            list1[index2],
-            list1[index1],
-        )  # flip
+        Callers walk it while the render thread may be taking the next row, so handing out the live list would let a
+        snapshot be built from a list that changed mid-iteration. The queue's own methods are the only writers.
+        """
+        with self._lock:
+            return list(self.queue)
+
+    def pending_jobs(self) -> list[RenderOptions]:
+        """Jobs still to render - a finished row stays in the list as history, it is not run again.
+
+        A one-shot snapshot, kept for callers that want the whole set (counts, tests). The render pass does NOT use
+        it: it takes one row at a time with `take_next_pending`, so a row added mid-run is seen.
+        """
+        with self._lock:
+            return [item for item in self.queue
+                    if getattr(getattr(item, "state", None), "status", "pending") == "pending"]
+
+    def take_next_pending(self) -> RenderOptions | None:
+        """The next row still to render, marked `rendering`, or None when nothing is pending.
+
+        The scan, the check and the mark are ONE critical section: two consumers cannot take the same row, and a row
+        appended while the pass runs is seen by the next call (there is no snapshot to go stale). A row removed
+        before its turn is simply no longer in the list, so it is not resurrected; a row removed while it is being
+        rendered is detached from the list but keeps rendering - its own `mark_finished` then writes to a state no row
+        shows, which is harmless.
+        """
+        with self._lock:
+            for renderable in self.queue:
+                if getattr(getattr(renderable, "state", None), "status", "pending") == "pending":
+                    self._mark_rendering_locked(renderable)
+                    return renderable
+            return None
+
+    def _mark_rendering_locked(self, renderable: RenderOptions) -> None:
+        """`mark_rendering`'s body, for callers already holding `_lock`."""
+        state = getattr(renderable, "state", None)
+        if state is None:
+            return
+        state.status = "rendering"
+        state.progress = 0.0
+        state.started_mono = _monotonic()
+        state.started_wall = _wallclock()
+
+    def mark_rendering(self, renderable: RenderOptions) -> None:
+        with self._lock:
+            self._mark_rendering_locked(renderable)
+
+    def update_progress(self, renderable: RenderOptions, fraction: float) -> None:
+        with self._lock:
+            state = getattr(renderable, "state", None)
+            if state is None or state.status != "rendering":
+                return
+            state.progress = max(0.0, min(1.0, float(fraction)))
+
+    def mark_finished(self, renderable: RenderOptions, *, ok: bool = True, error: str = "") -> None:
+        with self._lock:
+            state = getattr(renderable, "state", None)
+            if state is None:
+                return
+            if getattr(state, "status", "") == "cancelled":
+                # A CANCELLED job's process ends too (SIGTERM looks like a clean exit to `userKilled`), and the end of
+                # a job must not turn the user's cancel into `done` - the row stays cancelled until it is re-queued.
+                state.finished_mono = _monotonic()
+                state.finished_wall = _wallclock()
+                return
+            state.status = "done" if ok else "failed"
+            state.progress = 1.0 if ok else state.progress
+            state.finished_mono = _monotonic()
+            state.finished_wall = _wallclock()
+            state.error = str(error)
+
+    def selectedRows(self) -> list[int]:
+        rows = getattr(self.qlistwidget, "selectedRows", None)
+        if callable(rows):
+            return list(rows())
+        current = self.qlistwidget.currentRow()
+        return [current] if current >= 0 else []
+
+    def _refresh(self, selection, current: int | None = None) -> None:
+        """Rebuild the visible rows from the model and restore the selection."""
+        self.qlistwidget.setItems(self.inputNameList)
+        valid = [row for row in selection if 0 <= row < len(self.inputNameList)]
+        if valid:
+            # Current row FIRST, selection after: `setCurrentRow` selects the one row it moves to (that is what a click
+            # does), so doing it second collapsed a moved block to a single row - the owner selected three, pressed Move
+            # Up and saw one highlighted (2026-11-22).
+            self.qlistwidget.setCurrentRow(valid[0] if current is None else current)
+            self.qlistwidget.setSelectedRows(valid)
+
+    def cancel_selected(self) -> int:
+        """Mark the selected pending/rendering rows CANCELLED - the rows STAY in the queue (owner, 2026-12-03).
+
+        Cancelling a row used to delete it when it had not started yet and leave a running one to end as `done`, so
+        neither could be rendered again. A cancelled row is terminal for the pass, keeps its place and its numbers,
+        and `requeue_selected` puts it back.
+        """
+        with self._lock:
+            rows = sorted({row for row in self.selectedRows() if 0 <= row < len(self.queue)})
+            cancelled = 0
+            for row in rows:
+                state = getattr(self.queue[row], "state", None)
+                if state is None or getattr(state, "status", "pending") not in ("pending", "rendering"):
+                    continue
+                state.status = "cancelled"
+                state.finished_mono = _monotonic()
+                state.finished_wall = _wallclock()
+                state.error = ""
+                cancelled += 1
+            if cancelled:
+                self._refresh(list(self.selectedRows()))
+            return cancelled
+
+    def requeue_selected(self) -> int:
+        """Put the selected CANCELLED/FAILED rows back into the pass: `pending`, no leftovers of the old run.
+
+        The row keeps its place in the queue; the next `take_next_pending` picks it. Progress, error and the run's
+        clock are cleared, so the row reads "Not yet started" again instead of a half-finished bar.
+        """
+        with self._lock:
+            rows = sorted({row for row in self.selectedRows() if 0 <= row < len(self.queue)})
+            requeued = 0
+            for row in rows:
+                state = getattr(self.queue[row], "state", None)
+                if state is None or getattr(state, "status", "pending") not in ("cancelled", "failed"):
+                    continue
+                state.status = "pending"
+                state.progress = None
+                state.error = ""
+                state.started_mono = None
+                state.started_wall = None
+                state.finished_mono = None
+                state.finished_wall = None
+                requeued += 1
+            if requeued:
+                self._refresh(list(self.selectedRows()))
+            return requeued
+
+    def removeSelected(self) -> int:
+        """Remove every selected row (descending, so the indices stay valid); returns how many went.
+
+        Refused while a pass runs: the consumer holds one row at a time from the live list, and deleting a row shifts
+        every index after it. Adding is allowed (`add`); removing is not.
+        """
+        with self._lock:
+            if self.locked:
+                return 0
+            rows = sorted({row for row in self.selectedRows() if 0 <= row < len(self.queue)}, reverse=True)
+            if not rows:
+                return 0
+            first = min(rows)
+            for row in rows:
+                del self.queue[row]
+                del self.inputNameList[row]
+            self._refresh([], current=max(0, min(first, len(self.inputNameList) - 1)))
+            return len(rows)
+
+    def moveSelected(self, direction: str = "up") -> bool:
+        """Move the selected rows one place (a block moves as a block); returns True when anything moved."""
+        with self._lock:
+            if self.locked:
+                return False
+            rows = sorted({row for row in self.selectedRows() if 0 <= row < len(self.queue)})
+            if not rows:
+                return False
+            selected = set(rows)
+            moved = False
+            # Ascending for up, descending for down: each row checks the neighbour it is moving towards, so a selected
+            # block slides together instead of collapsing into one row.
+            order = rows if direction != "down" else list(reversed(rows))
+            for row in order:
+                target = row + 1 if direction == "down" else row - 1
+                if target < 0 or target >= len(self.queue) or target in selected:
+                    continue
+                self.queue[row], self.queue[target] = self.queue[target], self.queue[row]
+                self.inputNameList[row], self.inputNameList[target] = (
+                    self.inputNameList[target],
+                    self.inputNameList[row],
+                )
+                selected.discard(row)
+                selected.add(target)
+                moved = True
+            if moved:
+                order_after = sorted(selected)
+                self._refresh(order_after, current=order_after[0])
+            return moved
+
+    # -- the QListWidget-era names this manager answers (the toolkit control keeps the same calls) ------
 
     def remove(self):
-        try:
-            index = self.qlistwidget.currentRow()
-            del self.queue[index]
-            del self.inputNameList[index]
-            self.qlistwidget.takeItem(index)  # remove the item from the list widget
-        except IndexError:
-            pass
+        return self.removeSelected()
 
     def moveitem(self, direction="up"):
-        try:
-            index = self.qlistwidget.currentRow()
-            if direction == "down":
-                new_index = index + 1
-            else:
-                new_index = index - 1
-            self._swapListPositions(self.queue, index, new_index)
-            self._swapListPositions(
-                self.inputNameList, index, new_index
-            )  # swap in index
-
-            currentItem = self.qlistwidget.takeItem(index)
-            self.qlistwidget.insertItem(new_index, currentItem)  # swap in gui
-            self.qlistwidget.setCurrentRow(new_index)
-        except Exception:  # catches out of index errors, not that much of an issue
-            pass
+        return self.moveSelected(direction)

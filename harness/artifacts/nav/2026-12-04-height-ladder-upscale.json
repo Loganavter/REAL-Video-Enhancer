@@ -1,0 +1,1469 @@
+{
+ "environment": {
+  "platform": "Linux-7.3.6-zen1-2-zen-x86_64-with-glibc2.44",
+  "python": "3.13.15",
+  "pyside": "6.8.0.2",
+  "qt": "6.8.0",
+  "offscreen": "offscreen",
+  "style": "fusion",
+  "commit": "d384e445",
+  "dirty_paths": 0,
+  "dpi": 96.0,
+  "dpr": 1.0,
+  "window_client": [
+   1280,
+   700
+  ]
+ },
+ "states": [
+  {
+   "state": "1280x900:proc/tab0",
+   "size": [
+    1280,
+    900
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 27,
+   "visible_controls": 27,
+   "walk_steps": 186,
+   "declared_checks": 14,
+   "outcomes": {
+    "no-move": 32,
+    "moved-visible": 152,
+    "handled-scroll": 2
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "process-nested": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:inputFileSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:batchSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x900:proc/tab1",
+   "size": [
+    1280,
+    900
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 22,
+   "visible_controls": 22,
+   "walk_steps": 156,
+   "declared_checks": 21,
+   "outcomes": {
+    "no-move": 31,
+    "moved-visible": 123,
+    "handled-scroll": 2
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "OverlayScrollArea:scrollArea_7": "Backtab/Backtab/Down/Tab/Backtab",
+    "OverlayScrollArea:scrollArea_6": "Backtab/Backtab/Down/Tab/Tab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "OverlayScrollArea:scrollArea_6",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x900:proc/tab2",
+   "size": [
+    1280,
+    900
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 15,
+   "visible_controls": 15,
+   "walk_steps": 114,
+   "declared_checks": 12,
+   "outcomes": {
+    "no-move": 20,
+    "moved-visible": 94
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "RenderQueueTable:renderQueueListWidget",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x900:proc/tab3",
+   "size": [
+    1280,
+    900
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 20,
+   "visible_controls": 20,
+   "walk_steps": 144,
+   "declared_checks": 23,
+   "outcomes": {
+    "no-move": 26,
+    "moved-visible": 118
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_5": "Backtab/Backtab/Down/Right/Right/Tab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "CheckBox:benchmarkModeCheckBox",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x900:proc/tab4",
+   "size": [
+    1280,
+    900
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 15,
+   "visible_controls": 15,
+   "walk_steps": 114,
+   "declared_checks": 9,
+   "outcomes": {
+    "no-move": 20,
+    "moved-visible": 94
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "TopTabBar:TopTabBar",
+     "key": "Down",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "ConsoleView:renderOutput",
+     "key": "Up"
+    },
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "Button:startRenderButton",
+     "key": "Up",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "Button:killRenderButton",
+     "key": "Up",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x900:proc/stage:upscale",
+   "size": [
+    1280,
+    900
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 38,
+   "visible_controls": 38,
+   "walk_steps": 252,
+   "declared_checks": 14,
+   "outcomes": {
+    "no-move": 52,
+    "moved-visible": 198,
+    "handled-scroll": 2
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true,
+    "restoration": true
+   },
+   "exits": {
+    "process-nested": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:deckScroll_upscale": "Backtab/Backtab/Down/Backtab/Up/Up/Down"
+   },
+   "restoration": "closed, focus back on the tile",
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:inputFileSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:batchSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x850:proc/tab0",
+   "size": [
+    1280,
+    850
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 27,
+   "visible_controls": 27,
+   "walk_steps": 186,
+   "declared_checks": 14,
+   "outcomes": {
+    "no-move": 32,
+    "moved-visible": 152,
+    "handled-scroll": 2
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "process-nested": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:inputFileSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:batchSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x850:proc/tab1",
+   "size": [
+    1280,
+    850
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 22,
+   "visible_controls": 22,
+   "walk_steps": 156,
+   "declared_checks": 21,
+   "outcomes": {
+    "no-move": 32,
+    "moved-visible": 123,
+    "handled-scroll": 1
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "OverlayScrollArea:scrollArea_7": "Backtab/Backtab/Down/Tab/Backtab",
+    "OverlayScrollArea:scrollArea_6": "Backtab/Backtab/Down/Tab/Tab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "OverlayScrollArea:scrollArea_6",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x850:proc/tab2",
+   "size": [
+    1280,
+    850
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 15,
+   "visible_controls": 15,
+   "walk_steps": 114,
+   "declared_checks": 12,
+   "outcomes": {
+    "no-move": 20,
+    "moved-visible": 94
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "RenderQueueTable:renderQueueListWidget",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x850:proc/tab3",
+   "size": [
+    1280,
+    850
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 20,
+   "visible_controls": 20,
+   "walk_steps": 144,
+   "declared_checks": 23,
+   "outcomes": {
+    "no-move": 26,
+    "moved-visible": 118
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_5": "Backtab/Backtab/Down/Right/Right/Tab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "CheckBox:benchmarkModeCheckBox",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x850:proc/tab4",
+   "size": [
+    1280,
+    850
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 15,
+   "visible_controls": 15,
+   "walk_steps": 114,
+   "declared_checks": 9,
+   "outcomes": {
+    "no-move": 20,
+    "moved-visible": 94
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "TopTabBar:TopTabBar",
+     "key": "Down",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "ConsoleView:renderOutput",
+     "key": "Up"
+    },
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "Button:startRenderButton",
+     "key": "Up",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "Button:killRenderButton",
+     "key": "Up",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x850:proc/stage:upscale",
+   "size": [
+    1280,
+    850
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 38,
+   "visible_controls": 38,
+   "walk_steps": 252,
+   "declared_checks": 14,
+   "outcomes": {
+    "no-move": 52,
+    "moved-visible": 197,
+    "moved-scrolled": 1,
+    "handled-scroll": 2
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true,
+    "restoration": true
+   },
+   "exits": {
+    "process-nested": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:deckScroll_upscale": "Backtab/Backtab/Down/Backtab/Up/Up/Down"
+   },
+   "restoration": "closed, focus back on the tile",
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:inputFileSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:batchSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x800:proc/tab0",
+   "size": [
+    1280,
+    800
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 27,
+   "visible_controls": 27,
+   "walk_steps": 186,
+   "declared_checks": 14,
+   "outcomes": {
+    "no-move": 32,
+    "moved-visible": 152,
+    "handled-scroll": 2
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "process-nested": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:inputFileSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:batchSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x800:proc/tab1",
+   "size": [
+    1280,
+    800
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 22,
+   "visible_controls": 22,
+   "walk_steps": 156,
+   "declared_checks": 21,
+   "outcomes": {
+    "no-move": 32,
+    "moved-visible": 123,
+    "handled-scroll": 1
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "OverlayScrollArea:scrollArea_7": "Backtab/Backtab/Down/Tab/Backtab",
+    "OverlayScrollArea:scrollArea_6": "Backtab/Backtab/Down/Tab/Tab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "OverlayScrollArea:scrollArea_6",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x800:proc/tab2",
+   "size": [
+    1280,
+    800
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 15,
+   "visible_controls": 15,
+   "walk_steps": 114,
+   "declared_checks": 12,
+   "outcomes": {
+    "no-move": 20,
+    "moved-visible": 94
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "RenderQueueTable:renderQueueListWidget",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x800:proc/tab3",
+   "size": [
+    1280,
+    800
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 20,
+   "visible_controls": 20,
+   "walk_steps": 144,
+   "declared_checks": 23,
+   "outcomes": {
+    "no-move": 26,
+    "moved-visible": 118
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_5": "Backtab/Backtab/Down/Right/Right/Tab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "CheckBox:benchmarkModeCheckBox",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x800:proc/tab4",
+   "size": [
+    1280,
+    800
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 15,
+   "visible_controls": 15,
+   "walk_steps": 114,
+   "declared_checks": 9,
+   "outcomes": {
+    "no-move": 20,
+    "moved-visible": 94
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "TopTabBar:TopTabBar",
+     "key": "Down",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "ConsoleView:renderOutput",
+     "key": "Up"
+    },
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "Button:startRenderButton",
+     "key": "Up",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "Button:killRenderButton",
+     "key": "Up",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x800:proc/stage:upscale",
+   "size": [
+    1280,
+    800
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 38,
+   "visible_controls": 38,
+   "walk_steps": 252,
+   "declared_checks": 14,
+   "outcomes": {
+    "no-move": 52,
+    "moved-visible": 198,
+    "handled-scroll": 2
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true,
+    "restoration": true
+   },
+   "exits": {
+    "process-nested": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:deckScroll_upscale": "Backtab/Backtab/Down/Backtab/Up/Up/Down"
+   },
+   "restoration": "closed, focus back on the tile",
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:inputFileSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:batchSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x750:proc/tab0",
+   "size": [
+    1280,
+    750
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 27,
+   "visible_controls": 27,
+   "walk_steps": 186,
+   "declared_checks": 14,
+   "outcomes": {
+    "no-move": 32,
+    "moved-visible": 152,
+    "handled-scroll": 2
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "process-nested": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:inputFileSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:batchSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x750:proc/tab1",
+   "size": [
+    1280,
+    750
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 22,
+   "visible_controls": 22,
+   "walk_steps": 156,
+   "declared_checks": 21,
+   "outcomes": {
+    "no-move": 32,
+    "moved-visible": 123,
+    "handled-scroll": 1
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "OverlayScrollArea:scrollArea_7": "Backtab/Backtab/Down/Tab/Backtab",
+    "OverlayScrollArea:scrollArea_6": "Backtab/Backtab/Down/Tab/Tab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "OverlayScrollArea:scrollArea_6",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x750:proc/tab2",
+   "size": [
+    1280,
+    750
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 15,
+   "visible_controls": 15,
+   "walk_steps": 114,
+   "declared_checks": 12,
+   "outcomes": {
+    "no-move": 20,
+    "moved-visible": 94
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "RenderQueueTable:renderQueueListWidget",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x750:proc/tab3",
+   "size": [
+    1280,
+    750
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 20,
+   "visible_controls": 20,
+   "walk_steps": 144,
+   "declared_checks": 23,
+   "outcomes": {
+    "no-move": 26,
+    "moved-visible": 118
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_5": "Backtab/Backtab/Down/Right/Right/Tab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "CheckBox:benchmarkModeCheckBox",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x750:proc/tab4",
+   "size": [
+    1280,
+    750
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 15,
+   "visible_controls": 15,
+   "walk_steps": 114,
+   "declared_checks": 9,
+   "outcomes": {
+    "no-move": 20,
+    "moved-visible": 94
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "TopTabBar:TopTabBar",
+     "key": "Down",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "ConsoleView:renderOutput",
+     "key": "Up"
+    },
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "Button:startRenderButton",
+     "key": "Up",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "Button:killRenderButton",
+     "key": "Up",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x750:proc/stage:upscale",
+   "size": [
+    1280,
+    750
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 38,
+   "visible_controls": 38,
+   "walk_steps": 252,
+   "declared_checks": 14,
+   "outcomes": {
+    "no-move": 52,
+    "moved-visible": 197,
+    "moved-scrolled": 1,
+    "handled-scroll": 2
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true,
+    "restoration": true
+   },
+   "exits": {
+    "process-nested": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:deckScroll_upscale": "Backtab/Backtab/Down/Backtab/Up/Up/Down"
+   },
+   "restoration": "closed, focus back on the tile",
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:inputFileSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:batchSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x700:proc/tab0",
+   "size": [
+    1280,
+    700
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 27,
+   "visible_controls": 27,
+   "walk_steps": 186,
+   "declared_checks": 14,
+   "outcomes": {
+    "no-move": 32,
+    "moved-visible": 152,
+    "handled-scroll": 2
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "process-nested": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:inputFileSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:batchSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x700:proc/tab1",
+   "size": [
+    1280,
+    700
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 22,
+   "visible_controls": 22,
+   "walk_steps": 156,
+   "declared_checks": 21,
+   "outcomes": {
+    "no-move": 32,
+    "moved-visible": 123,
+    "handled-scroll": 1
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "OverlayScrollArea:scrollArea_7": "Backtab/Backtab/Down/Tab/Backtab",
+    "OverlayScrollArea:scrollArea_6": "Backtab/Backtab/Down/Tab/Tab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "OverlayScrollArea:scrollArea_6",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x700:proc/tab2",
+   "size": [
+    1280,
+    700
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 15,
+   "visible_controls": 15,
+   "walk_steps": 114,
+   "declared_checks": 12,
+   "outcomes": {
+    "no-move": 20,
+    "moved-visible": 94
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "RenderQueueTable:renderQueueListWidget",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x700:proc/tab3",
+   "size": [
+    1280,
+    700
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 20,
+   "visible_controls": 20,
+   "walk_steps": 144,
+   "declared_checks": 23,
+   "outcomes": {
+    "no-move": 26,
+    "moved-visible": 118
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_5": "Backtab/Backtab/Down/Right/Right/Tab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "CheckBox:benchmarkModeCheckBox",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x700:proc/tab4",
+   "size": [
+    1280,
+    700
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 15,
+   "visible_controls": 15,
+   "walk_steps": 114,
+   "declared_checks": 9,
+   "outcomes": {
+    "no-move": 20,
+    "moved-visible": 94
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true
+   },
+   "exits": {
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab"
+   },
+   "restoration": null,
+   "findings": [],
+   "notes": [
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "TopTabBar:TopTabBar",
+     "key": "Down",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "ConsoleView:renderOutput",
+     "key": "Up"
+    },
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "Button:startRenderButton",
+     "key": "Up",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "pane_expectation",
+     "suppression": "download-pane-member",
+     "at": "Button:killRenderButton",
+     "key": "Up",
+     "contract_ref": "NAVIGATION.md §2.3"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  },
+  {
+   "state": "1280x700:proc/stage:upscale",
+   "size": [
+    1280,
+    700
+   ],
+   "entry": "DoubleSpinBox:startTimeSpinBox",
+   "sibling": null,
+   "reached": 38,
+   "visible_controls": 38,
+   "walk_steps": 252,
+   "declared_checks": 14,
+   "outcomes": {
+    "no-move": 52,
+    "moved-visible": 195,
+    "moved-scrolled": 2,
+    "moved-partial": 1,
+    "handled-scroll": 2
+   },
+   "invariants": {
+    "entry-visible": true,
+    "reachability": true,
+    "no-fight": true,
+    "no-trap": true,
+    "visible-focus": true,
+    "restoration": true
+   },
+   "exits": {
+    "process-nested": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:procPageScroll": "Backtab/Backtab",
+    "SurfaceScrollArea:scrollArea_4": "Backtab/Backtab/Down/Backtab/Down",
+    "OverlayScrollArea:deckScroll_upscale": "Backtab/Backtab/Down/Backtab/Up/Up/Down"
+   },
+   "restoration": "closed, focus back on the tile",
+   "findings": [],
+   "notes": [
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:inputFileSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:batchSelectButton",
+     "key": "Up"
+    },
+    {
+     "kind": "ambiguous_expectation",
+     "at": "Button:renderPreviewBtn",
+     "key": "Left"
+    }
+   ]
+  }
+ ]
+}

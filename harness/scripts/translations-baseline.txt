@@ -1,0 +1,2 @@
+# Accepted translation gaps, one English source per line. A NEW gap fails the run; this file may
+# only shrink (`--update` rewrites it and refuses growth).

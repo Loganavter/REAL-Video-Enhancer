@@ -1,6 +1,7 @@
 import torch
 import torch.nn.functional as F
 import sys
+import threading
 from ..utils.BackendDetect import (
     BackendDetect
 )
@@ -12,6 +13,7 @@ from ..utils.Util import (
 )
 HAS_PYTORCH_CUDA = CudaChecker().HAS_PYTORCH_CUDA
 import numpy as np
+import os
 
 def dummy_function(*args, **kwargs):
     """
@@ -26,6 +28,14 @@ def dummy_context_manager(*args, **kwargs):
     This is used as a placeholder for device-specific context managers that may not be available.
     """
     return DummyContextManager()
+
+#: Luma coefficients for the YUV packers (`tensor_to_yuv420p10`, `tensor_to_yuv420p`).
+#: Non-constant luminance, the form every SDR/HDR video pipeline actually uses.
+_LUMA_MATRICES = {
+    "bt709": (0.2126, 0.7152, 0.0722),
+    "bt2020": (0.2627, 0.6780, 0.0593),
+}
+
 
 class DummyContextManager:
     def __call__ (self, *args, **kwargs):
@@ -45,10 +55,12 @@ class DummyContextManager:
 
 class TorchUtils:
     # device and precision are in string formats, loaded straight from the command line arguments
-    def __init__(self, width, height, device_type:str, hdr_mode=False, padding=None, gpu_id=0):
+    def __init__(self, width, height, device_type:str, hdr_mode=False, padding=None, gpu_id=0,
+                 high_bitdepth: bool | None = None):
         self.width = width
         self.height = height
         self.hdr_mode = hdr_mode
+        self.high_bitdepth = hdr_mode if high_bitdepth is None else high_bitdepth
         self.gpu_id = gpu_id
         if device_type == "auto":
             self.device_type = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "xpu" if torch.xpu.is_available() else "cpu"    
@@ -68,6 +80,39 @@ class TorchUtils:
         self._pinned_buffer = None
         self._pinned_buffer_numel = 0
         self._pinned_buffer_dtype = None
+
+        # rotating pool(s) of pinned host buffers for the output payload, keyed by geometry
+        # (see utils.Frame.PinnedSlotPool). One pool per (slots, numel, dtype), reused for
+        # every frame of a render - the reader creates a Frame per frame, the pool must not.
+        self._pinned_pools: dict = {}
+        self._pinned_pool_lock = threading.Lock()
+
+    def pinned_slots(self, n: int, numel: int, dtype, allocator=None):
+        """The shared pool of `n` pinned host buffers of (numel, dtype).
+
+        `allocator(numel, dtype)` is injected so the pool can be exercised without torch;
+        in the app it defaults to pinned torch memory (pageable fallback when the build
+        cannot pin). See `utils.Frame.PinnedSlotPool` for the acquire/release contract.
+        """
+        key = (int(n), int(numel), str(dtype))
+        with self._pinned_pool_lock:
+            pool = self._pinned_pools.get(key)
+            if pool is None:
+                # imported here: utils.Frame imports this module lazily, so a module-level
+                # import in either direction would be a cycle
+                from ..utils.Frame import PinnedSlotPool
+
+                pool = PinnedSlotPool(n, numel, dtype, allocator=allocator)
+                self._pinned_pools[key] = pool
+        return pool
+
+    def pinned_pool_stats(self) -> str:
+        """One line per output pool: the numbers that show whether the writer bound us."""
+        with self._pinned_pool_lock:
+            pools = list(self._pinned_pools.values())
+        if not pools:
+            return "pinned pool: unused (no pooled output payloads)"
+        return " | ".join(pool.stats() for pool in pools)
 
     def __sync_all_streams_function(self):
         if self.device_type == "cuda":
@@ -170,17 +215,56 @@ class TorchUtils:
             self.sync_stream(stream)
 
     @torch.inference_mode()
+    def yuv420p10_to_tensor(self, frame, stream: torch.Stream, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
+        """Packed yuv420p10le bytes -> (1,3,H,W) float on the GPU.
+
+        Doing YUV->RGB here instead of piping rgb48le keeps the input pipe at 3 bytes/pixel
+        and removes ffmpeg's own RGB conversion from the loop. BT.709, limited range,
+        bilinear chroma upsampling; validated at mean |d| 1.85/255 against ffmpeg.
+        """
+        with self.run_stream(stream):
+            raw = torch.frombuffer(frame, dtype=torch.uint16)
+            n = self.width * self.height
+            c = (self.height // 2) * (self.width // 2)
+            planes = raw.to(device=device, non_blocking=True).half()
+            y = planes[:n].view(self.height, self.width)
+            uv = planes[n:n + 2 * c].view(2, self.height // 2, self.width // 2)
+
+            y.sub_(64.0).div_(876.0)
+            uv.sub_(512.0).div_(896.0)
+            # both chroma planes upsampled in one call instead of two
+            uv = torch.nn.functional.interpolate(uv[None], size=(self.height, self.width),
+                                                 mode="bilinear", align_corners=False)[0]
+            u, v = uv[0], uv[1]
+            # BT.709 with green derived from (y, u, v) directly. Computing it through r and b
+            # materialised two extra full frames; the algebra is the same:
+            #   g = y - kr*2(1-kr)/D * v - kb*2(1-kb)/D * u,  D = 1 - kr - kb
+            kr, kb = 0.2126, 0.0722
+            d = 1.0 - kr - kb
+            rgb = torch.empty((1, 3, self.height, self.width), dtype=torch.float16, device=device)
+            torch.add(y, v, alpha=2.0 * (1.0 - kr), out=rgb[0, 0])
+            torch.add(y, u, alpha=2.0 * (1.0 - kb), out=rgb[0, 2])
+            torch.mul(v, -2.0 * kr * (1.0 - kr) / d, out=rgb[0, 1])
+            rgb[0, 1].add_(y)
+            rgb[0, 1].add_(u, alpha=-2.0 * kb * (1.0 - kb) / d)
+            rgb.clamp_(0.0, 1.0)
+            rgb = rgb.to(dtype=dtype)
+            if stream is not None:
+                self.sync_stream(stream)
+        return rgb
+
+    @torch.inference_mode()
     def frame_to_tensor(self, frame, stream: torch.Stream, device: torch.device, dtype: torch.dtype) -> torch.Tensor: # stream might be None
         with self.run_stream(stream):  # type: ignore
              # ... (tensor creation and manipulation) ...
             frame = torch.frombuffer(
                     frame,
-                    dtype=torch.uint16 if self.hdr_mode else torch.uint8,
+                    dtype=torch.uint16 if self.high_bitdepth else torch.uint8,
                 ).to(device=device, non_blocking=True) 
             
             frame = (
                 frame
-                .div(65535.0 if self.hdr_mode else 255.0)
+                .div(65535.0 if self.high_bitdepth else 255.0)
                 .clamp(0.0, 1.0)
                 .reshape(self.height, self.width, 3)
                 .permute(2, 0, 1)
@@ -201,26 +285,141 @@ class TorchUtils:
             torch.cuda.reset_max_memory_cached()
     
     @torch.inference_mode()
-    def tensor_to_frame(self, frame: torch.Tensor):
+    def tensor_to_frame(self, frame: torch.Tensor, dest: torch.Tensor | None = None):
+        """(1,3,H,W) float 0..1 -> HWC uint8/uint16, on the host.
+
+        `dest` (a 1-D host buffer of `dest.numel() == H*W*3` elements, ideally pinned) is
+        filled in place: one DMA and no host allocation, which is the whole point of the
+        pooled output payload. Without `dest` this is exactly the previous behaviour - a
+        fresh host tensor plus the numpy view of it.
+        """
         # Prepare the tensor
         tensor = (
             frame.squeeze(0)
             .permute(1, 2, 0)
             .clamp(0., 1.)
-            .mul(65535.0 if self.hdr_mode else 255.0)
+            .mul(65535.0 if self.high_bitdepth else 255.0)
             .round()
-            .to(torch.uint16 if self.hdr_mode else torch.uint8)
+            .to(torch.uint16 if self.high_bitdepth else torch.uint8)
             .contiguous()
             .detach()
-            .cpu()
         )
+        if dest is not None:
+            target = dest if dest.shape == tensor.shape else dest.reshape(tensor.shape)
+            target.copy_(tensor, non_blocking=True)
+            # the writer thread reads the host buffer next, so the DMA must have landed
+            self.sync_all_streams()
+            return target
+        tensor = tensor.cpu()
         if self.use_numpy:
             # Convert to numpy array if possible
             return tensor.numpy()
         else:
-            np_dtype = np.uint16 if self.hdr_mode else np.uint8
+            np_dtype = np.uint16 if self.high_bitdepth else np.uint8
             return np.array(tensor.tolist(), dtype=np_dtype)
     
+    @torch.inference_mode()
+    def tensor_to_yuv420p10(self, frame: torch.Tensor, pixel_format: str = "yuv420p10le",
+                            dest: torch.Tensor | None = None, matrix: str = "bt709"):
+        """(1,3,H,W) float 0..1 -> packed yuv420p10le bytes (limited range, `matrix` luma).
+
+        `matrix` picks the luma coefficients: `bt709` for SDR 10-bit, `bt2020` for HDR (the encoder is told
+        bt2020nc/smpte2084, so the packer must convert with the same matrix or the chroma shifts - the class of
+        mistake this file has paid for twice, a P010/planar mismatch at 12.7 dB and a bt601 default at |dU| ~6.6).
+
+        Doing this on the GPU keeps the pipe at 3 bytes/pixel instead of 6 (rgb48le) while
+        preserving 10-bit precision: measured 26.6 ms vs 40.8 ms for the old uint8 rgb24
+        path at 4320x7680, and vs ~80 ms for piping rgb48le. Validated against ffmpeg's
+        own bt709 conversion (mean |d| 1.85/255, the remainder being chroma upsampling).
+
+        With `dest` the packed frame is written into that 1-D uint16 host buffer instead of
+        being `.tobytes()`-ed into a new one - same bytes, one less full-frame copy.
+        """
+        want = torch.float32 if os.environ.get("RVE_YUV10_FP32") else torch.float16
+        x = frame if frame.dtype == want else frame.to(want)
+        r, g, b = x[0, 0], x[0, 1], x[0, 2]
+        kr, kg, kb = _LUMA_MATRICES.get(str(matrix).lower(), _LUMA_MATRICES["bt709"])
+        y = (kr * r).add_(g, alpha=kg).add_(b, alpha=kb)
+        cb = b.sub(y).mul_(0.5 / (1.0 - kb))
+        cr = r.sub(y).mul_(0.5 / (1.0 - kr))
+        # 4:2:0 chroma. `avg` averages each 2x2 block (centre siting); `left` keeps the top-left sample of the block,
+        # which is the siting ffmpeg's own RGB->YUV conversion uses (MPEG-2 "left"), so a comparison against a
+        # `scale=`-based render measures the conversion, not the siting. Odd sizes are padded by replication.
+        if y.shape[0] % 2 or y.shape[1] % 2:
+            cb = torch.nn.functional.pad(cb[None, None], (0, y.shape[1] % 2, 0, y.shape[0] % 2), mode="replicate")[0, 0]
+            cr = torch.nn.functional.pad(cr[None, None], (0, y.shape[1] % 2, 0, y.shape[0] % 2), mode="replicate")[0, 0]
+        chroma = str(os.environ.get("RVE_YUV10_CHROMA", "avg")).lower()
+        if chroma == "left":
+            # top-left sample of each 2x2 block
+            cb = cb[::2, ::2]
+            cr = cr[::2, ::2]
+        elif chroma == "mpeg2":
+            # MPEG-2 siting: the chroma sample sits at the LEFT column, between the two luma rows - the location
+            # ffmpeg's own containers declare, and therefore what a decoder assumes when it upsamples.
+            cb = (cb[0::2, 0::2] + cb[1::2, 0::2]) * 0.5
+            cr = (cr[0::2, 0::2] + cr[1::2, 0::2]) * 0.5
+        else:
+            cb = torch.nn.functional.avg_pool2d(cb[None, None], 2)[0, 0]
+            cr = torch.nn.functional.avg_pool2d(cr[None, None], 2)[0, 0]
+        h, w = y.shape
+        yq = (y.mul_(876.0).add_(64.0).round_().clamp_(64, 940)).to(torch.uint16).reshape(-1)
+        uq = (cb.mul_(896.0).add_(512.0).round_().clamp_(64, 960)).to(torch.uint16).reshape(-1)
+        vq = (cr.mul_(896.0).add_(512.0).round_().clamp_(64, 960)).to(torch.uint16).reshape(-1)
+        if pixel_format == "p010le":
+            # P010LE keeps the 10-bit sample in the MSBs of the 16-bit word (x64); with the
+            # sample in the low bits ffmpeg decodes it as garbage (measured: R=B=0). CUDA has
+            # no uint16 shift, so shift in int32 and come back.
+            uv = torch.stack(((uq.to(torch.int32) << 6).to(torch.uint16),
+                              (vq.to(torch.int32) << 6).to(torch.uint16)), dim=-1).reshape(-1)
+            packed = torch.cat(((yq.to(torch.int32) << 6).to(torch.uint16), uv))
+        else:
+            packed = torch.cat((yq, uq, vq))
+        if dest is not None:
+            target = dest if dest.shape == packed.shape else dest.reshape(packed.shape)
+            target.copy_(packed, non_blocking=True)
+            self.sync_all_streams()  # the writer thread reads it next
+            return target
+        return packed.cpu().numpy()
+
+    def tensor_to_yuv420p(self, frame, dest=None):
+        """(1,3,H,W) float 0..1 -> packed planar yuv420p bytes (BT.709, limited range).
+
+        The 8-bit counterpart of `tensor_to_yuv420p10`. Why it exists: the pipe carries `rgb24`
+        = 3 bytes/pixel, while the encoder writes `yuv420p` = 1.5 - so half of every 4K frame
+        crosses to the host for nothing, and ffmpeg then does RGB->YUV on the CPU with a
+        `scale=` filter. Packing here halves the D2H (24.9 -> 12.4 MB at 3840x2160) and removes
+        that filter. It is opt-in (`RVE_YUV8=1`) until an A/B against the rgb24 pipe says the
+        picture is unchanged: this file already carries the scars of two colour-pipe mistakes
+        (a P010/planar mismatch at 12.7 dB, and a bt601 default matrix at |dU| ~6.6 levels).
+        """
+        import torch as _t
+
+        x = frame if frame.dtype == _t.float16 else frame.half()
+        r, g, b = x[0, 0], x[0, 1], x[0, 2]
+        y = (0.2126 * r).add_(g, alpha=0.7152).add_(b, alpha=0.0722)
+        cb = b.sub(y).mul_(0.5 / (1.0 - 0.0722))
+        cr = r.sub(y).mul_(0.5 / (1.0 - 0.2126))
+        if y.shape[0] % 2 or y.shape[1] % 2:
+            pad = (0, y.shape[1] % 2, 0, y.shape[0] % 2)
+            cb = _t.nn.functional.pad(cb[None, None], pad, mode="replicate")[0, 0]
+            cr = _t.nn.functional.pad(cr[None, None], pad, mode="replicate")[0, 0]
+        cb = _t.nn.functional.avg_pool2d(cb[None, None], 2)[0, 0]
+        cr = _t.nn.functional.avg_pool2d(cr[None, None], 2)[0, 0]
+        yq = (y.mul_(219.0).add_(16.0).round_().clamp_(16, 235)).to(_t.uint8).reshape(-1)
+        uq = (cb.mul_(224.0).add_(128.0).round_().clamp_(16, 240)).to(_t.uint8).reshape(-1)
+        vq = (cr.mul_(224.0).add_(128.0).round_().clamp_(16, 240)).to(_t.uint8).reshape(-1)
+        packed = _t.cat((yq, uq, vq))
+        if dest is not None:
+            target = dest if dest.shape == packed.shape else dest.reshape(packed.shape)
+            target.copy_(packed, non_blocking=True)
+            self.sync_all_streams()  # the writer thread reads it next
+            return target
+        # Hand back the numpy array itself: it is freshly allocated per frame, so the writer
+        # can put it straight into the pipe and we skip a full host copy of the frame
+        # (18.6 MB at 2880x2160, measured ~2-3 ms/frame). bytes are only needed if a caller
+        # wants an immutable snapshot.
+        return packed.cpu().numpy()
+
     @staticmethod
     @torch.inference_mode()
     def np_to_tensor(arr: np.ndarray, device, dtype):

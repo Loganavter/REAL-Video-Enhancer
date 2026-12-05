@@ -87,6 +87,8 @@ class VideoInfo(ABC):
     @abstractmethod
     def get_color_primaries(self) -> str: ...
     @abstractmethod
+    def get_color_range(self) -> str: ...
+    @abstractmethod
     def get_bitrate(self) -> int: ...
     @abstractmethod
     def get_codec(self) -> str: ...
@@ -157,8 +159,10 @@ class FFMpegInfoWrapper(VideoInfo):
         return [int(width), int(height)]
 
     def get_fps(self) -> float:
-        fps = re.search(r"(\d+\.?\d*) fps", self.ffmpeg_output_stripped).groups()[0]
-        return float(fps)
+        # An unreadable file has no "N fps" line: answer 0.0 instead of raising out of the probe. Every caller already
+        # treats a zero fps as "unknown" (`get_duration_seconds` returns 0.0, the output count falls back).
+        match = re.search(r"(\d+\.?\d*) fps", self.ffmpeg_output_stripped or "")
+        return float(match.group(1)) if match else 0.0
     
     def check_color_opt(self, color_opt:str) -> str | None:
         if self.stream_line:
@@ -201,6 +205,23 @@ class FFMpegInfoWrapper(VideoInfo):
 
     def get_color_primaries(self) -> str:
         return self.check_color_opt("Primaries")
+
+    def get_color_range(self) -> str | None:
+        """ffmpeg prints e.g. 'yuv420p10le(tv, bt709, progressive)'; the first field is
+        the range. Without it swscale falls back to its own defaults and the RGB<->YUV
+        round trip shifts colours (measured: |dU| ~6.6 levels on a bt709 source)."""
+        if not getattr(self, "stream_line", None):
+            return None
+        try:
+            inside = self.stream_line.split("(")[1].split(")")[0]
+            first = inside.split(",")[0].strip().lower()
+        except Exception:
+            return None
+        if first in ("tv", "limited"):
+            return "tv"
+        if first in ("pc", "full", "jpeg"):
+            return "pc"
+        return None
 
     def get_color_transfer(self) -> str:
         return self.check_color_opt("Transfer")
@@ -245,6 +266,7 @@ class OpenCVInfo(VideoInfo):
         self.start_time = start_time
         self.end_time = end_time
         self.cap = cv2.VideoCapture(input_file)
+        self.ffmpeg_path = ffmpeg_path
         self.ffmpeg_info = FFMpegInfoWrapper(input_file, ffmpeg_path=ffmpeg_path)
 
     def is_valid_video(self):
@@ -257,7 +279,12 @@ class OpenCVInfo(VideoInfo):
         return self.cap.isOpened() and self.cap.get(cv2.CAP_PROP_FRAME_COUNT) 
 
     def get_duration_seconds(self) -> float:
-        duration = self.cap.get(cv2.CAP_PROP_FRAME_COUNT) / self.get_fps()
+        # A probe of an UNREADABLE file answers 0.0, never a crash: the fps is 0 when the file could not be opened (an
+        # empty path, a container with no video stream), and dividing by it raised ZeroDivisionError out of the probe
+        # path - the app then showed `Rendering failed: ... Traceback` for what is really "this input cannot be read"
+        # (measured 2026-11-27).
+        fps = float(self.get_fps() or 0.0)
+        duration = (float(self.cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0) / fps) if fps > 0.0 else 0.0
 
         if self.start_time is not None and self.end_time is not None:
             duration = self.end_time - self.start_time
@@ -268,12 +295,29 @@ class OpenCVInfo(VideoInfo):
         return duration
 
     def get_total_frames(self) -> int:
-        
+        """The SOURCE frame count: exact for a whole file, an estimate only for a bounded segment.
+
+        `CAP_PROP_FRAME_COUNT` is a CFR-slot estimate (duration x fps): on the owner's clip it says 495 while the
+        container carries 493 packets across a PTS gap, and the UI then read `493/495` as two lost frames (measured
+        2026-11-25). A whole file is counted by demuxing it (`count_video_packets`, no decode); a segment keeps the
+        estimate because the exact count would need the same keyframe-refined walk the reader does, and the slot
+        estimate is the length that segment's timeline uses.
+        """
         if self.start_time or self.end_time:
             fc = int(self.get_duration_seconds() * self.get_fps())
         else:
-            fc =  int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        return fc
+            fc = None
+            try:
+                try:
+                    from .MediaCount import count_video_packets
+                except ImportError:
+                    from MediaCount import count_video_packets
+                fc = count_video_packets(self.ffmpeg_path, self.input_file)
+            except Exception:
+                fc = None
+            if fc is None or fc <= 1:
+                fc = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        return int(fc)
 
     def get_width_x_height(self) -> List[int]:
         res = [int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))]
@@ -295,6 +339,9 @@ class OpenCVInfo(VideoInfo):
 
     def get_color_primaries(self) -> str:
         return self.ffmpeg_info.get_color_primaries()
+
+    def get_color_range(self) -> str:
+        return self.ffmpeg_info.get_color_range()
 
     def get_bitrate(self) -> int:
         return self.ffmpeg_info.get_bitrate()

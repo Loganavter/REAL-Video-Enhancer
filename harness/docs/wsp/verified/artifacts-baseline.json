@@ -1,0 +1,4 @@
+{
+  "why": "Known-stale artifacts: the file changed after the record was written. The digest is what was read; a new mismatch fails the gate.",
+  "known": []
+}

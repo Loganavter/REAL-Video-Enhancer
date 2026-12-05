@@ -3,11 +3,15 @@ import sys
 import time
 import numpy as np
 
+
 if __name__ != "__main__":
-    from .utils.Util import log, padFrame, subprocess_popen_without_terminal
+    from .utils.Util import log, subprocess_popen_without_terminal, set_inplace_line
 else:
     def log(message):
         print(message)
+
+    def set_inplace_line(open_: bool = True):
+        pass
 
 
 
@@ -34,15 +38,17 @@ class PauseManager:
         self.prevState = None
         self.paused_shared_memory_id = paused_shared_memory_id
         if self.paused_shared_memory_id is not None:
+            # The segment is named after the GUI process and owned by it: attach through `utils.shm`, which keeps this
+            # process's resource tracker out of it (otherwise the tracker unlinks the GUI's flag on the way out, and
+            # prints `KeyError: '//paused_state<pid>'` when the GUI got there first - measured 2026-11-23 on a forced
+            # kill of the render process).
+            from .utils.shm import attach as _attach, create as _create
+
             try:
-                self.pausedSharedMemory = shared_memory.SharedMemory(
-                    name=self.paused_shared_memory_id
-                )
+                self.pausedSharedMemory = _attach(self.paused_shared_memory_id)
             except FileNotFoundError:
                 log(f"FileNotFoundError! Creating new paused shared memory: {self.paused_shared_memory_id}")
-                self.pausedSharedMemory = shared_memory.SharedMemory(
-                    name=self.paused_shared_memory_id, create=True, size=1
-                )
+                self.pausedSharedMemory = _create(self.paused_shared_memory_id, 1)
     def pause_manager(self):
         if self.paused_shared_memory_id is not None:
             return self.pausedSharedMemory.buf[0] == 1
@@ -50,43 +56,19 @@ class PauseManager:
 class InformationWriteOut:
     def __init__(
         self,
-        sharedMemoryID,  # image memory id
-        sharedMemoryChunkSize,  # size of the image memory
         paused_shared_memory_id,
         outputWidth,
         outputHeight,
-        croppedOutputWidth,
-        croppedOutputHeight,
         totalOutputFrames,
-        border_detect: bool = False,
-        hdr_mode: bool = False,
     ):
         self.startTime = time.time()
-        self.sharedMemoryID = sharedMemoryID
         self.paused_shared_memory_id = paused_shared_memory_id
         self.width = outputWidth
         self.height = outputHeight
-        self.croppedOutputWidth = croppedOutputWidth
-        self.croppedOututHeight = croppedOutputHeight
         self.totalOutputFrames = totalOutputFrames
-        self.border_detect = border_detect
-        self.previewFrame = None
         self.last_length = 0
         self.framesRendered = 1
-        self.hdr_mode = hdr_mode
-        self.sharedMemoryChunkSize = sharedMemoryChunkSize
 
-        if self.sharedMemoryID is not None:
-            while True:
-                try:
-                    self.shm = shared_memory.SharedMemory(
-                        name=self.sharedMemoryID
-                    )
-                    break
-                except FileNotFoundError:
-                    log(f"Waiting for shared memory to be created: {self.sharedMemoryID}")
-                    time.sleep(0.5)
-            
         self.pausedManager = PauseManager(paused_shared_memory_id)
         self.isPaused = False
         self.stop = False
@@ -103,9 +85,26 @@ class InformationWriteOut:
 
         # Update the length of the last printed line
         self.last_length = len(data)
+        # the line stays open until something writes a whole line (see Util.end_inplace_line);
+        # without this the next log record lands on its tail
+        set_inplace_line(True)
 
     def get_is_paused(self):
         return self.isPaused
+
+    def remaining_seconds(self, framesRendered):
+        """Seconds left, or -1 when there is no estimate yet (no frame rendered).
+
+        The one place the estimate is computed: `calculateETA` formats this number for the log line and
+        `RenderVideo._write_status` puts the same number on the render-status block, so the pane's ETA and
+        the printed ETA cannot drift apart.
+        """
+        if framesRendered <= 0:
+            return -1.0
+        elapsed_time = time.time() - self.startTime
+        time_per_iteration = elapsed_time / framesRendered
+        remaining_iterations = self.totalOutputFrames - framesRendered
+        return max(0.0, remaining_iterations * time_per_iteration)
 
     def calculateETA(self, framesRendered):
         """
@@ -117,18 +116,12 @@ class InformationWriteOut:
 
         """
 
-        # Estimate the remaining time
-        elapsed_time = time.time() - self.startTime
-        time_per_iteration = elapsed_time / framesRendered
-        remaining_iterations = self.totalOutputFrames - framesRendered
-        remaining_time = remaining_iterations * time_per_iteration
-        remaining_time = int(remaining_time)
+        # Estimate the remaining time (the same number the status block carries)
+        remaining_time = int(max(0.0, self.remaining_seconds(framesRendered)))
         # convert to hours, minutes, and seconds
         hours, minutes, seconds = convertTime(remaining_time)
         return f"{hours}:{minutes}:{seconds}"
 
-    def setPreviewFrame(self, frame):
-        self.previewFrame = frame
 
     def setFramesRendered(self, framesRendered: int):
         self.framesRendered = framesRendered
@@ -137,17 +130,17 @@ class InformationWriteOut:
         self.stop = True
 
     def writeOutInformation(self):
+        """Print FPS/ETA for the GUI's progress line.
+
+        The GUI's progress bar, the strip's produced band and the live seek all come from this one line ("FPS: ...
+        Current Frame: N ETA: ..."), so this loop must keep printing. It used to also announce the preview channel;
+        that channel is gone (the pane reads the preview file), and the leftover `self.preview` read took the whole
+        loop down with an AttributeError - the progress line stopped, and a seek had no produced band to aim at
+        (measured 2026-11-23 on the first run after the channel was deleted).
         """
-        fcs = framechunksize
-        """
-        # Create a shared memory block
-        if self.sharedMemoryID is not None:
-            log(f"Shared memory name: {self.shm.name}")
         i = 0
         while not self.stop:
-            
-            if self.previewFrame is not None and self.framesRendered > 0:
-                # print out data to stdout
+            if self.framesRendered > 0:
                 fps = round(self.framesRendered / (time.time() - self.startTime))
                 eta = self.calculateETA(framesRendered=self.framesRendered)
                 message = f"FPS: {fps} Current Frame: {self.framesRendered} ETA: {eta}"
@@ -155,24 +148,5 @@ class InformationWriteOut:
                     print("\n", file=sys.stderr)
                     i = 1
                 self.realTimePrint(message)
-                if self.sharedMemoryID is not None and self.previewFrame is not None:
-                    # Update the shared array
-                    if self.border_detect:
-                        padded_frame = padFrame(
-                            self.previewFrame,
-                            self.width,
-                            self.height,
-                            self.croppedOutputWidth,
-                            self.croppedOututHeight,
-                        )
-                        try:
-                            self.shm.buf[:self.sharedMemoryChunkSize] = bytes(padded_frame)
-                        except Exception:
-                            pass
-                    else:
-                        try:
-                            self.shm.buf[:self.sharedMemoryChunkSize] = bytes(self.previewFrame)
-                        except Exception:
-                            pass
                 self.isPaused = self.pausedManager.pause_manager()
             time.sleep(0.5) # setting this to a higher value will reduce the cpu usage, and increase fps
