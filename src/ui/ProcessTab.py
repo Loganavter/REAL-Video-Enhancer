@@ -1003,6 +1003,23 @@ class _QueueMenuPressGuard(QObject):
             return False
 
 
+class _ConsoleThemeRelay(QObject):
+    """Re-resolve the buffered log lines' colours when the palette moves, and die with the console.
+
+    `ProcessTab` is a plain object, so a bound method connected straight to the process-wide `theme_changed` would
+    outlive the C++ console it repaints: a later switch would call `set_lines` on a deleted widget. A small QObject
+    PARENTED to the console gets Qt's automatic disconnect - the same shape `_FrameRelay` and the General page's
+    `_ThemeRepaintRelay` use for their page-owned listeners.
+    """
+
+    def __init__(self, page: "ProcessTab", console) -> None:
+        super().__init__(console)
+        self._page = page
+
+    def refresh(self, *_args) -> None:
+        self._page._recolour_console()
+
+
 class ProcessTab:
     #: Kept here as well so the page's tick and the harness read the same constant the bridge renews with.
     START_LOAN_RETRY_S = DisplayBridge.START_LOAN_RETRY_S
@@ -5065,6 +5082,36 @@ class ProcessTab:
         entries.append(entry)
         self._log_status_entry = entry
 
+    def _ensure_console_theme_relay(self, console) -> None:
+        """Attach one console-owned listener per LIVE console; later ticks reuse it, a rebuilt pane gets a fresh one.
+
+        A relay whose console is gone is not reused: its C++ half died with the parent, and `parent()` on it raises.
+        """
+        relay = getattr(self, "_console_theme_relay", None)
+        if relay is not None:
+            try:
+                if relay.parent() is console:
+                    return
+            except RuntimeError:  # the pane it was parented to has been deleted
+                pass
+        from sli_ui_toolkit.theme import ThemeManager
+
+        relay = _ConsoleThemeRelay(self, console)
+        ThemeManager.get_instance().theme_changed.connect(relay.refresh)
+        self._console_theme_relay = relay
+
+    def _recolour_console(self) -> None:
+        """Rebuild the buffered lines with the CURRENT palette's tokens; their text and levels never change."""
+        handles = getattr(self, "page_handles", None)
+        logs = getattr(handles, "logs", None)
+        console = getattr(logs, "renderOutput", None)
+        if console is None:
+            return
+        entries = list(getattr(self, "renderLogLines", None) or [])
+        # The full-rebuild path the replace branch of `syncRenderConsole` already uses - only the tokens are new.
+        console.set_lines(self._console_lines(entries))
+        self._console_sent_entries = entries
+
     def syncRenderConsole(self) -> None:
         """Push the render log into the console INCREMENTALLY.
 
@@ -5078,6 +5125,7 @@ class ProcessTab:
         that decision O(1) on the common path.
         """
         console = self.page_handles.logs.renderOutput
+        self._ensure_console_theme_relay(console)
         entries = list(self.renderLogLines or [])
         sent = getattr(self, "_console_sent_entries", [])
         if len(entries) >= len(sent) and entries[:len(sent)] == sent:
