@@ -12,17 +12,15 @@ os.environ["PYTHONNOUSERSITE"] = "1" # Prevents python from installing packages 
 os.environ["PYTHONIOENCODING"] = "utf-8"
 os.environ["NVIDIA_TENSORRT_DISABLE_INTERNAL_PIP"] = "0"
 os.environ["PYTHON_JIT"] = "1" # enable python's experimental JIT for better performance in python 3.13
-from PySide6.QtCore import QLockFile
-from PySide6.QtWidgets import (
+from PySide6.QtCore import QLockFile, QTimer, Qt
+from PySide6.QtWidgets import (QStackedWidget, 
     QApplication,
     QMainWindow,
     QFileDialog,
-    QMessageBox,
 
 )
 from PySide6.QtGui import QIcon
 
-from mainwindow import Ui_MainWindow
 from PySide6 import QtSvg  # Import the QtSvg module so svg icons can be used on windows
 from src.version import version
 from src.ModelHandler import getModels, getModelDisplayName
@@ -43,15 +41,20 @@ createDirectory(os.path.join(CWD, "bin"))
 
 
 from src.DownloadModels import DownloadModel
-from src.DownloadDeps import Dependency, Python, DownloadDependencies
+from src.DownloadDeps import Python, DownloadDependencies
 from src.ui.ProcessTab import ProcessTab
 from src.ui.DownloadTab import DownloadTab
 from src.ui.SettingsTab import SettingsTab, Settings
+from src.ui.use_cases import startup as startup_io
+# The output path's one owner: the string the field shows, the string a render writes to, and the directory fallback
+# (`src/ui/output_path.py` holds the rules; this module only wires them to widgets and to the settings file).
+from src.ui import output_path as output_path_io
+from src.ui.stage_cards import keep_stage_cards_operable
+from src.ui.use_cases import models as model_io
 from src.ui.HomeTab import HomeTab
 from src.Backendhandler import BackendHandler
 from src.ModelHandler import totalModels
 from src.ui.AnimationHandler import AnimationHandler
-from src.ui.QTstyle import Palette
 from src.ui.QTcustom import RegularQTPopup, NotificationOverlay, TextOutputPopup
 from src.ui.RenderQueue import RenderQueue, RenderOptions
 from src.VideoInfo import VideoLoader
@@ -61,10 +64,11 @@ svg = (
 )  # utilize the imported QtSvg module to render svg icons on windows
 
 
-class MainWindow(QMainWindow, Ui_MainWindow):
+class MainWindow(QMainWindow):
     """Main window class for the REAL Video Enhancer application.
 
-    This class extends the QMainWindow and Ui_MainWindow classes to create the main window of the application.
+    This class extends QMainWindow; the interface itself is assembled by `src/ui/shell/window.py` (W3 of
+    plan-rve-ui-on-toolkit: pages are code modules, the Designer file is gone).
     It sets up the user interface, connects buttons to switch menus, and handles various functionalities such as rendering, file selection, and backend setup.
 
     Attributes:
@@ -93,8 +97,34 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         killRenderProcess(): Terminates the render process.
         closeEvent(event): Handles the close event of the main window."""
 
+    def paintEvent(self, event):
+        """Fill the window's own rect, so the surface can be declared opaque.
+
+        `MainWindowShell` sets `WA_OpaquePaintEvent`, which tells Qt (and through it the compositor) that every pixel of
+        this window is painted by the app. That claim has to hold: every page and panel inside is
+        `WA_TranslucentBackground`, so a widget that paints nothing shows whatever is under it - and without this fill
+        the "under it" was the other windows on the desktop (owner's terminal seen through the preview pane,
+        2026-11-22).
+        """
+        from PySide6.QtGui import QPainter
+
+        backdrop = getattr(self, "_backdrop_colour", None)
+        if backdrop is None or os.environ.get("RVE_UI_NO_BACKDROP_PAINT"):
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), backdrop)
+
     def __init__(self, file_to_open=None):
         super().__init__()
+
+        # Promote the top-level's backingstore to an RHI-capable surface BEFORE any real QRhiWidget exists. Qt does
+        # that lazily, and on a real Wayland session the promotion races the preview pane's first paint: Qt prints
+        # `QRhiWidget: No QRhi` and emits renderFailed (BlinkTable measured the same race; Telegram's lib_ui fixes it
+        # with `GL::EnsureWindowRhi`). This is that fix, ported in src/ui/rhi_surface.py.
+        from src.ui.rhi_surface import install_rhi_primer
+
+        install_rhi_primer(self)
 
         # set up base variables
         self.homeDir = os.path.expanduser("~")
@@ -106,6 +136,10 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.anyBackendsInstalled = True
         self.videoLength = 1
         self.batchVideos = []
+        #: `path -> probe record` from `src/ui/batch_probe.py`. The queue add reads this instead of launching a
+        #: `--print_video_info` interpreter per file a second time.
+        self.batchInfo = {}
+        self._batchProbe = None
 
 
         settings = Settings()
@@ -114,17 +148,77 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
         log(str(os.environ))
         # setup application
-        FileHandler.createDirectory(TEMP_DOWNLOAD_PATH)
+        startup_io.prepare_temp_directory(TEMP_DOWNLOAD_PATH, FileHandler.createDirectory)
 
-        # Set up the user interface from Designer.
+        # Assemble the interface: the shell builds the chrome and the five nav pages and hands back ONE object,
+        # `self.page_handles` (`src/ui/pages/handles.py`). Every page widget this class touches is a required field on
+        # it, reached as `self.page_handles.<group>.<name>` - the window copies no page attribute onto itself.
         start_time = time.time()
-        self.setupUi(self)
+        from src.ui import toolkit_boot
+        toolkit_boot.ensure()               # the pages import toolkit widgets: make that dependency explicit here
+        from src.ui.shell.window import MainWindowShell
+        self.shell = MainWindowShell()
+        self.shell.build(self)
         end_time = time.time()
         log("Setup ui time: " + str(end_time - start_time))
-        #self.VideoPreview.setVisible(False)
+        # P0 of plan-rve-ui-on-toolkit: put toolkit widgets into the live window and look at the result.
+        # Off by default; RVE_TOOLKIT_SPIKE=1 is a measurement, not a migration.
+        try:
+            from src.ui import capture_server, layout_dump, page_capture
+            if capture_server.enabled():
+                # Long-lived: boot once, answer snapshot requests from disk (harness/scripts/ui_live.py drives it).
+                capture_server.install(self)
+            elif page_capture.enabled():
+                # The capture walker writes the layout dump too when one was asked for (one walk, both artefacts).
+                page_capture.install(self)
+            elif layout_dump.enabled():
+                layout_dump.install(self)
+        except Exception as _cap_exc:
+            log(f"page capture failed: {_cap_exc}")
+        # The toolkit's UI inspector, opt-in (`RVE_UI_INSPECTOR=1`): the tool window plus Shift+click selection. It
+        # installs an application-wide event filter, so it is a development instrument, not a default.
+        try:
+            from src.ui.devtools import ui_inspector
+
+            if ui_inspector.enabled():
+                ui_inspector.install(self)
+                log("ui inspector: armed (Shift+click a widget; Ctrl+Shift+I raises the tool window)")
+        except Exception as _inspector_exc:
+            log(f"ui inspector failed: {_inspector_exc}")
+        # Debug keys for "there is a rectangle on my screen": Ctrl+Shift+R repaints the window, Ctrl+Shift+H hides the
+        # widget under the cursor and logs its chain, Ctrl+Shift+D writes a layout audit (clipped children, stale stacked
+        # pages), Ctrl+Shift+P probes the pixel under the cursor (what it renders vs what the screen shows). Armed
+        # always: a tool the owner has to remember an env var for is a tool that silently answers nothing.
+        try:
+            from src.ui.devtools import debug_keys
+
+            if debug_keys.enabled():
+                debug_keys.install(self)
+                log("debug keys: Ctrl+Shift+R repaint | H hide under cursor | D layout audit | P pixel probe")
+            debug_keys.force_composite(self)
+            from src.ui.devtools import bisect
+
+            bisect.apply_mode(self)
+        except Exception as _debug_keys_exc:
+            log(f"debug keys failed: {_debug_keys_exc}")
+        # The arrow-navigation readout: Ctrl+Shift+M toggles a click-through HUD that says what each key did
+        # (`Down  Button#x -> ComboBox#y  [page-proc 11]  OFF-SCREEN(window)`), and the same lines go to the app log.
+        # Armed always, like the debug keys: a diagnosis tool behind an env var silently answers nothing.
+        try:
+            from src.ui.devtools import nav_debug
+
+            if nav_debug.install(self) is not None:
+                # The message is built in the module (and tested there): the first version built it inline, called
+                # `log_file()` unqualified, raised NameError and logged "nav debug failed" while the readout WAS installed.
+                log(nav_debug.install_message())
+        except Exception as _nav_debug_exc:
+            log(f"nav debug failed: {_nav_debug_exc}")
+        # The v2 runtime swap (`toolkit_swap.py`, `toolkit_spike.py`) is gone with W3: pages are built by their own
+        # modules now, so a migration is an edit in a page module, not a splice into a live Designer tree.
+        #self.page_handles.proc.VideoPreview.setVisible(False)
 
         # remove false hope
-        self.directMLBackendInstallerContainer.setVisible(False)
+        self.page_handles.download.directMLBackendInstallerContainer.setVisible(False)
 
         start_time = time.time()
         backendHandler = BackendHandler(self, self.settings)
@@ -132,15 +226,13 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         log("Backend handler time: " + str(end_time - start_time))
 
         start_time = time.time()
-        self.renderQueue = RenderQueue(self.renderQueueListWidget)
+        self.renderQueue = RenderQueue(self.page_handles.queue.renderQueueListWidget)
         end_time = time.time()
         log("Render queue time: " + str(end_time - start_time))
 
         start_time = time.time()
         if not IS_INSTALLED:
-            for dep in Dependency.__subclasses__():
-                d = dep()
-                d.download()
+            startup_io.download_missing_dependencies()
         end_time = time.time()
         log("Dependency download time: " + str(end_time - start_time))
         
@@ -148,11 +240,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         #popupthread.start() 
 
         start_time = time.time()
-        for dep in Dependency.__subclasses__():
-            d = dep()
-            if d.get_if_update_available():
-        #        popupthread.terminate()
-                d.update_if_updates_available()
+        startup_io.update_available_dependencies()
         end_time = time.time()
         log("Dependency update time: " + str(end_time - start_time))
         #try:
@@ -161,39 +249,33 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         #    pass
 
         start_time = time.time()
-        self.backends, self.fullOutput = (
-            backendHandler.getAvailableBackends()
-        )
+        self.backends, self.fullOutput = startup_io.available_backends(backendHandler)
         end_time = time.time()
         
 
         # set default home page
-        self.stackedWidget.setCurrentIndex(0)
+        self.page_handles.menu.pages.show("home")
 
         self.anyBackendsInstalled = len(self.backends) > 0
         if not self.anyBackendsInstalled:
-            reply = QMessageBox.question(
-            self,
-            "",
-            "Do you want to use simple installation?\n(Recommended for most users)",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,  # type: ignore
+            from src.ui.dialogs.toolkit_dialogs import confirm
+
+            automaticInstall = confirm(
+                self,
+                "Do you want to use simple installation?\n(Recommended for most users)",
             )
-            automaticInstall = reply == QMessageBox.Yes  # type: ignore
             if automaticInstall:
                 self.downloadTab = DownloadTab(parent=self, backends=self.backends, skip_info_popup=True)
                 self.downloadTab.installRecommended()
-                self.backends, self.fullOutput = (
-                    backendHandler.getAvailableBackends()
-                )
+                self.backends, self.fullOutput = startup_io.available_backends(backendHandler)
                 self.anyBackendsInstalled = len(self.backends) > 0
             else:
-                self.processBtn.setEnabled(False) # disable process button if no backends are available
-                self.stackedWidget.setCurrentIndex(4)
-                self.homeBtn.setChecked(False)
-                self.downloadBtn.setChecked(True)
-                self.processBtn.setToolTip("Please install at least one backend to enable processing.")
-                self.processBtn.setToolTipDuration(0)
+                self.page_handles.menu.processBtn.setEnabled(False) # disable process button if no backends are available
+                self.page_handles.menu.pages.show("download")
+                self.page_handles.menu.homeBtn.setChecked(False)
+                self.page_handles.menu.downloadBtn.setChecked(True)
+                self.page_handles.menu.processBtn.setToolTip("Please install at least one backend to enable processing.")
+                self.page_handles.menu.processBtn.setToolTipDuration(0)
 
 
 
@@ -202,14 +284,23 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.setWindowIcon(QIcon(icon_path))
         QApplication.setWindowIcon(QIcon(icon_path))
         self.setWindowTitle("REAL Video Enhancer")
-        self.setPalette(QApplication.style().standardPalette())
+        # Under the toolkit theme this call is the one that put the window subtree back on Fusion's default palette
+        # after the theme had already applied RVE's (measured: unmigrated pages shifted, `mainwindow` palette != app
+        # palette). The stock build keeps it - that is the look being reproduced.
+        try:
+            from src.ui import toolkit_theme as _toolkit_theme
+            _theme_owns_look = _toolkit_theme.enabled()
+        except Exception:
+            _theme_owns_look = False
+        if not _theme_owns_look:
+            self.setPalette(QApplication.style().standardPalette())
         self.setMinimumSize(950, 600)
 
         self.aspect_ratio = self.width() / self.height()
 
         self.QConnect()
         # set up tabs
-        self.backendComboBox.addItems(self.backends)
+        self.page_handles.general.backendComboBox.addItems(self.backends)
         printOut = (
             "System Information:\n"
             + "OS: "
@@ -232,23 +323,14 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             + f"Working Directory: {CWD}\n"
             + self.fullOutput
         )
-        self.systemInfoText.setText(printOut)
+        self.page_handles.home.systemInfoText.setText(printOut)
         log(printOut)
 
         # process the output
-        total_ncnn_gpus = -1
-        total_pytorch_gpus = -1
-        halfPrecisionSupport = False
-        for line in self.fullOutput.lower().split("\n"):
-            if "half precision support:" in line:
-                halfPrecisionSupport = "true" in line
-            if "ncnn gpu " in line:  # this is to grab every line with "GPU "
-                total_ncnn_gpus += 1
-            if "pytorch gpu " in line:
-                total_pytorch_gpus += 1
-
-        total_pytorch_gpus = max(0, total_pytorch_gpus)  # minimum gpu id is 0
-        total_ncnn_gpus = max(0, total_ncnn_gpus)
+        report = startup_io.parse_backend_report(self.fullOutput)
+        halfPrecisionSupport = report.half_precision
+        ncnn_gpu_count = report.ncnn_gpu_count
+        pytorch_gpu_count = report.pytorch_gpu_count
 
         if self.anyBackendsInstalled:
             self.processTab = ProcessTab(
@@ -260,71 +342,116 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.settingsTab = SettingsTab(
             parent=self,
             halfPrecisionSupport=halfPrecisionSupport,
-            total_ncnn_gpus=total_ncnn_gpus,
-            total_pytorch_gpus=total_pytorch_gpus,
+            ncnn_gpu_count=ncnn_gpu_count,
+            pytorch_gpu_count=pytorch_gpu_count,
         )
+        # The container is part of the derived file NAME (`<name>_<tags>_<fps>fps_<wxh>.<container>`, `output_path.derive`),
+        # so choosing another one re-derives the name like every other option that enters it. The Encoder row's own
+        # handler only writes the setting; without this line the field kept `.mkv` after the user picked `.mp4`
+        # (owner, 2026-12-02: the name must follow the options, all of them). Connected after the tab, whose handler
+        # writes the setting, so the derivation reads the value the user just chose.
+        self.page_handles.encoder.video_container.currentIndexChanged.connect(self.updateVideoGUIDetails)
         downloadDeps = DownloadDependencies(False)
         self.downloadTab.hideUninstallButtons()
         self.downloadTab.showUninstallButton(self.backends)
 
-        # Startup Animation
+        # No startup fade: the window used to get a QGraphicsOpacityEffect here, BEFORE it was shown. The animation
+        # only advances while an event loop runs, and `show()`/`app.exec()` come later - so the first frames were
+        # rendered through an offscreen opacity surface that had not been painted yet: a dark window until the first
+        # input (owner report 2026-11-22). A window effect is worse than no animation: it changes how EVERYTHING below
+        # is painted. Page switches are instant for the same reason (see the switchTo* methods).
         self.animationHandler = AnimationHandler()
-        self.animationHandler.fadeInAnimation(self)
 
         if not self.anyBackendsInstalled:
             RegularQTPopup("Welcome to REAL Video Enhancer!\nPlease install at least one backend to get started.")
 
         # these additions are not ready for stable rve just yet.
-        #self.denoiseContainer.setVisible(False)
-        self.deblurContainer.setVisible(False)
+        #self.page_handles.general.denoiseContainer.setVisible(False)
+        self.page_handles.general.deblurContainer.setVisible(False)
         #self.denoiseCheckBoxContainer.setVisible(False)
-        self.deblurCheckBoxContainer.setVisible(False)
+        self.page_handles.general.deblurCheckBoxContainer.setVisible(False)
 
         #player = QMediaPlayer()
         #player.setSource(QUrl.fromLocalFile(r"C:\Users\tntwi\Downloads\CodeGeass-OP3.webm"))
-        #player.setVideoOutput(self.VideoPreview)
-        #self.VideoPreview.show()
+        #player.setVideoOutput(self.page_handles.proc.VideoPreview)
+        #self.page_handles.proc.VideoPreview.show()
         #self.playbutton.clicked.connect(lambda: player.play())
         if (file_to_open is not None and os.path.isfile(file_to_open) and len(self.backends) > 0):
             self.loadVideo(file_to_open)
             self.switchToProcessingPage()
             self.settings.writeSetting("last_input_folder_location", str(os.path.dirname(file_to_open)))
 
+        # The one navigation graph is installed here, after the shell and all five pages exist. main() calls
+        # install() too (idempotent); this is what makes the live harness — which builds MainWindow directly
+        # instead of running main() — walk the same rail as the shipped app.
+        try:
+            from src.core.app_navigation import install as _install_app_navigation
+            _install_app_navigation(self)
+        except Exception as _nav_exc:
+            log(f"[nav] graph install failed: {_nav_exc}")
+
+    def _switch_page(self, page_name):
+        """Hand a page change to the shell's one navigation graph.
+
+        The graph unregisters the page being left, registers the new one and moves focus to its first row,
+        unless the switch came from the rail (then the rail button keeps focus).  A failure here must not take
+        the page switch itself down — showing the page is the primary job of these slots.
+        """
+        try:
+            from src.core.app_navigation import install
+            nav = install(self)
+            if nav is not None and nav.switch_page(page_name) is not None:
+                return
+        except Exception as _nav_exc:
+            log(f"[nav] page switch to {page_name} failed: {_nav_exc}")
+        # A missing/broken graph must not lose the page itself: showing it is the slot's primary job.
+        self.page_handles.menu.pages.show(page_name)
+
     def QConnect(self):
         # connect buttons to switch menus
-        self.homeBtn.clicked.connect(self.switchToHomePage)
-        self.processBtn.clicked.connect(self.switchToProcessingPage)
-        self.settingsBtn.clicked.connect(self.switchToSettingsPage)
-        self.downloadBtn.clicked.connect(self.switchToDownloadPage)
-        self.renderPreviewBtn.clicked.connect(self.renderPreview)
-        self.VideoPreview.setVisible(False)
-        self.RenderedPreviewControlsContainer.setVisible(False)
+        self.page_handles.menu.homeBtn.clicked.connect(self.switchToHomePage)
+        self.page_handles.menu.processBtn.clicked.connect(self.switchToProcessingPage)
+        self.page_handles.menu.settingsBtn.clicked.connect(self.switchToSettingsPage)
+        self.page_handles.menu.downloadBtn.clicked.connect(self.switchToDownloadPage)
+        self.page_handles.proc.renderPreviewBtn.clicked.connect(self.renderPreview)
+        self.page_handles.proc.VideoPreview.setVisible(False)
+        self.page_handles.proc.RenderedPreviewControlsContainer.setVisible(False)
         # connect getting default output file
 
     def renderPreview(self):
+        # The preview renders ONE job, but it used to delete the whole queue to get there - queued work vanished from a
+        # button that says "preview" (owner: "items disappear without me deleting them", 2026-11-22). The queue is put
+        # aside and restored when the preview finishes (`guiChangesOnRenderCompletion`).
+        self._queue_after_preview = list(self.renderQueue.getQueue())
         self.renderQueue.clear()
         renderOptions = self.getCurrentRenderOptions()
+        # `getCurrentRenderOptions()` answers `1` when it refuses (no video loaded, no model ticked) and has already
+        # shown its own notification. Reading it as an object raised `AttributeError: 'int' object has no attribute
+        # 'inputFile'` inside a slot - the button did nothing, the refusal never reached the user, and a control-channel
+        # client saw "started" with no render (measured 2026-11-23: a preview job that finished in 0.9 s with no
+        # output). One shape for the refusal, checked here.
+        if not isinstance(renderOptions, RenderOptions):
+            return
         renderOptions.outputPath = os.path.join(TEMP_DOWNLOAD_PATH, f"{os.path.basename(renderOptions.inputFile)}_preview.mkv")
-        renderOptions.startTime = self.startTimeSpinBox.value()
+        renderOptions.startTime = self.page_handles.proc.startTimeSpinBox.value()
         FileHandler().removeFile(renderOptions.outputPath)
-        renderOptions.endTime = self.endTimeSpinBox.value()
+        renderOptions.endTime = self.page_handles.proc.endTimeSpinBox.value()
         if renderOptions.endTime <= renderOptions.startTime:
             NotificationOverlay("End time must be greater than start time!", self, timeout=1500)
             return
 
 
         renderOptions.isPreview = True
-        if renderOptions:
-            self.renderQueue.add(renderOptions)
-            self.startRender(self.renderQueue)
+        self.renderQueue.add(renderOptions)
+        self.startRender(self.renderQueue)
 
 
     def setButtonsUnchecked(self, buttonToIgnore):
         buttons = [
-            self.homeBtn,
-            self.processBtn,
-            self.settingsBtn,
-            self.downloadBtn,
+            self.page_handles.menu.homeBtn,
+            self.page_handles.menu.processBtn,
+            self.page_handles.menu.settingsBtn,
+            self.page_handles.menu.downloadBtn,
         ]
         for button in buttons:
             if button != buttonToIgnore:
@@ -334,170 +461,210 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
     # switch menus
     def switchToHomePage(self):
-        self.animationHandler.fadeOutAnimation(self.stackedWidget)
-        self.stackedWidget.setCurrentWidget(self.homePage)
-        self.setButtonsUnchecked(self.homeBtn)
-        self.animationHandler.fadeInAnimation(self.stackedWidget)
+        self._switch_page("home")
+        self.setButtonsUnchecked(self.page_handles.menu.homeBtn)
 
     def switchToProcessingPage(self):
-        self.animationHandler.fadeOutAnimation(self.stackedWidget)
-        self.stackedWidget.setCurrentWidget(self.procPage)
-        self.setButtonsUnchecked(self.processBtn)
-        self.animationHandler.fadeInAnimation(self.stackedWidget)
+        self._switch_page("proc")
+        self.setButtonsUnchecked(self.page_handles.menu.processBtn)
 
     def switchToSettingsPage(self):
-        self.animationHandler.fadeOutAnimation(self.stackedWidget)
-        self.stackedWidget.setCurrentWidget(self.settingsPage)
-        self.setButtonsUnchecked(self.settingsBtn)
-        self.animationHandler.fadeInAnimation(self.stackedWidget)
+        self._switch_page("settings")
+        self.setButtonsUnchecked(self.page_handles.menu.settingsBtn)
 
     def switchToDownloadPage(self):
-        self.animationHandler.fadeOutAnimation(self.stackedWidget)
-        self.stackedWidget.setCurrentWidget(self.downloadPage)
-        self.setButtonsUnchecked(self.downloadBtn)
-        self.animationHandler.fadeInAnimation(self.stackedWidget)
+        self._switch_page("download")
+        self.setButtonsUnchecked(self.page_handles.menu.downloadBtn)
 
     def updateVideoGUIText(self):
         self.settings.readSettings()
         if self.isVideoLoaded:
-            upscaleModelName = self.upscaleModelComboBox.currentText()
-            interpolateModelName = self.interpolateModelComboBox.currentText()
+            upscaleModelName = self.page_handles.general.upscaleModelComboBox.currentText()
+            interpolateModelName = self.page_handles.general.interpolateModelComboBox.currentText()
             interpolateTimes = self.getInterpolationMultiplier(interpolateModelName)
             scale = self.getUpscaleModelScale(upscaleModelName)
             new_bitrate = 8 if "10" not in self.settingsTab.in_pix_fmt else 10
-            inputText = (
-                f"FPS: {round(self.videoFps, 0)} -> {round(self.videoFps * interpolateTimes, 0) if not self.sloMoModeCheckBox.isChecked() else round(self.videoFps, 0)}\n"
-                + f"Resolution: {self.videoWidth}x{self.videoHeight} -> {self.videoWidth * scale}x{self.videoHeight * scale}\n"
-                + f"Frame Count: {self.videoFrameCount} -> {int(round(self.videoFrameCount * interpolateTimes, 0))}\n"
-                + f"Encoder: {self.videoEncoder} -> {self.settings.settings['encoder']}\n"
-                + f"Container: {self.videoContainer} -> {self.settings.settings['video_container']}\n"
-                + f"Color Space: {self.colorSpace} -> {self.colorSpace}\n"
-                + f"Pixel Format: {self.settingsTab.in_pix_fmt} -> {self.settingsTab.out_pixel_fmt}\n"
-                + f"HDR: {self.videoHDR} -> {self.videoHDR if self.settings.settings['auto_hdr_mode'] == 'True' else 'False'}\n"
-                + f"Bit Depth: {self.videoBitDepth} bit -> {new_bitrate if self.settings.settings['auto_hdr_mode'] == 'True' else 8} bit\n"
-            )
-            
-            self.inputVideoInfoTextEdit.setFontPointSize(10)
-            self.inputVideoInfoTextEdit.setText(inputText)
+            slo_mo = self.page_handles.general.sloMoModeCheckBox.isChecked()
+            auto_hdr = self.settings.settings['auto_hdr_mode'] == 'True'
+            # The pane owns the layout; this method owns the VALUES (and their formatting, unchanged). Keyed by the
+            # catalogue names the pane lists in `INFO_LABELS`, each pair is (input, output).
+            self.shell.procPage_page.generalSettings_page.set_video_info({
+                "FPS:": (f"{round(self.videoFps, 0)}",
+                         f"{round(self.videoFps, 0) if slo_mo else round(self.videoFps * interpolateTimes, 0)}"),
+                "Resolution:": (f"{self.videoWidth}x{self.videoHeight}",
+                                f"{self.videoWidth * scale}x{self.videoHeight * scale}"),
+                "Frame Count:": (f"{self.videoFrameCount}",
+                                 f"{int(round(self.videoFrameCount * interpolateTimes, 0))}"),
+                "Encoder:": (f"{self.videoEncoder}", f"{self.settings.settings['encoder']}"),
+                "Container:": (f"{self.videoContainer}", f"{self.settings.settings['video_container']}"),
+                "Color Space:": (f"{self.colorSpace}", f"{self.colorSpace}"),
+                "Pixel Format:": (f"{self.settingsTab.in_pix_fmt}", f"{self.settingsTab.out_pixel_fmt}"),
+                "Is HDR:": (f"{self.videoHDR}", f"{self.videoHDR if auto_hdr else 'False'}"),
+                "Bit Depth:": (f"{self.videoBitDepth} bit", f"{new_bitrate if auto_hdr else 8} bit"),
+            })
 
     def getInterpolationMultiplier(self, interpolateModelName):
-        if interpolateModelName == "None" or not self.interpolateCheckBox.isChecked():
+        if interpolateModelName == "None" or not self.page_handles.general.interpolateCheckBox.isChecked():
             interpolateTimes = 1
         else:
-            interpolateTimes = self.interpolationMultiplierSpinBox.value()
+            interpolateTimes = self.page_handles.general.interpolationMultiplierSpinBox.value()
         return interpolateTimes
 
     def getUpscaleModelScale(self, upscaleModelName):
-        if upscaleModelName == "None" or upscaleModelName == "" or not self.upscaleCheckBox.isChecked():
+        if upscaleModelName == "None" or upscaleModelName == "" or not self.page_handles.general.upscaleCheckBox.isChecked():
             scale = 1
         else:
-            scale = int(self.upscaleScaleSpinBox.value())
+            scale = int(self.page_handles.general.upscaleScaleSpinBox.value())
         return scale
 
+    def _output_stages(self):
+        """Every stage that can enter the file name, as `(switch, model combo)` in the order the name carries them.
+
+        The order is the one file names have always had - interpolate, decompress, denoise, upscale - with Deblur
+        inserted before Upscale: a configuration without deblur keeps byte-identical names, and Deblur, which the name
+        never carried at all, joins the restoration tags instead of silently disappearing from them.
+        """
+        general = self.page_handles.general
+        return (
+            (general.interpolateCheckBox, general.interpolateModelComboBox),
+            (general.decompressCheckBox, general.decompressModelComboBox),
+            (general.denoiseCheckBox, general.denoiseModelComboBox),
+            (general.deblurCheckBox, general.deblurModelComboBox),
+            (general.upscaleCheckBox, general.upscaleModelComboBox),
+        )
+
+    def _active_stages(self):
+        """The `(switch, combo)` pairs whose stage the render WILL run - the only stages a file name may advertise.
+
+        `getCurrentRenderOptions` (:626 below) turns a stage off by its switch and hands the combo's text to the
+        backend as the model, so a stage runs when its checkbox is checked AND the combo names a model: the "None" and
+        "" entries are the combo's absence of a model (`ProcessTab.pipeline_facts.chosen` reads the same two), and a
+        stage that does not run cannot be in the name.
+
+        Visibility is NOT part of the test. The Deblur row's checkbox is hidden at startup (`deblurCheckBoxContainer`,
+        :359) while its stage still runs if that checkbox is checked - the switch is the option, the row's visibility
+        is only the layout's - and that and only that is the rule `_output_path_tags` follows.
+        """
+        return tuple(
+            (switch, combo)
+            for switch, combo in self._output_stages()
+            if switch.isChecked() and str(combo.currentText() or "").strip() not in ("", "None")
+        )
+
+    def _output_path_tags(self):
+        """`_<model display name>` for each stage the render will run (see `_active_stages`)."""
+        return tuple(
+            f"_{getModelDisplayName(combo.currentText())}" for _, combo in self._active_stages()
+        )
+
+    def _outputDerivation(self, outputDirectory, inputFile=None):
+        """The values a default output path is derived from, read off the widgets.
+
+        This is the WIRING (which combo, which spin box); the path arithmetic and the rule that decides whether the
+        field may be touched at all live in `src/ui/output_path.py`.
+        """
+        general = self.page_handles.general
+        interpolateModelName = general.interpolateModelComboBox.currentText()
+        interpolateTimes = (
+            1 if general.sloMoModeCheckBox.isChecked()
+            else self.getInterpolationMultiplier(interpolateModelName)
+        )
+        scale = self.getUpscaleModelScale(general.upscaleModelComboBox.currentText())
+        return output_path_io.Derivation(
+            input_file=general.inputFileText.text() if inputFile is None else inputFile,
+            directory=outputDirectory,
+            tags=self._output_path_tags(),
+            container=self.settings.settings["video_container"],
+            fps=round(interpolateTimes * self.videoFps, 0),
+            width=scale * self.videoWidth,
+            height=scale * self.videoHeight,
+        )
+
+    def derivedOutputFile(self, inputFile, outputDirectory):
+        """The path `inputFile` would get in `outputDirectory` - no field write, no settings write.
+
+        The queue's batch add needs one answer per file in the folder; the field shows the folder's own answer (the
+        `{FILE_NAME}` placeholder), and asking this instead of `setDefaultOutputFile` keeps a user's path out of the
+        loop - it used to hand every queued file the same output when the field carried one.
+        """
+        if not self.isVideoLoaded:
+            return None
+        return output_path_io.derive(self._outputDerivation(outputDirectory, inputFile=inputFile))
+
     def setDefaultOutputFile(self, inputFile, outputDirectory):
+        """Derive the output path for `inputFile` in `outputDirectory` and show it unless it is this input's choice.
+
+        Called from every option change (`updateVideoGUIDetails`). It is the one place an option change may reach the
+        path field, and it never replaces a path the user chose FOR THIS INPUT (`src/ui/output_path.py::apply_default`)
+        - which was the owner's report: the derived path used to overwrite the choice made in the previous session, and
+        a path derived in a session with different stages outlived those stages.
+
+        Returns the path the field now carries, or `None` when no video is loaded.
         """
-        Sets the default output file for the video enhancer.
-        Parameters:
-        - useDefaultVideoPath (bool): Flag indicating whether to use the default video path for the output file.
-        Returns:
-        None
-        """
-
-        # check if there is a video loaded
-        if self.isVideoLoaded:
-            if inputFile.strip().replace(" ", "") == "{MULTIPLE_FILES}":
-                inputFile = " { FILE_NAME } "
-
-            upscaleModelName = self.upscaleModelComboBox.currentText()
-            decompressModelName = self.decompressModelComboBox.currentText()
-            denoiseModelName = self.denoiseModelComboBox.currentText()
-            interpolateModelName = self.interpolateModelComboBox.currentText()
-            
-            interpolateTimes = self.getInterpolationMultiplier(interpolateModelName) if not self.sloMoModeCheckBox.isChecked() else 1
-            scale = self.getUpscaleModelScale(upscaleModelName)
-            container = self.settings.settings["video_container"]
-
-            file_name = os.path.splitext(os.path.basename(inputFile))[0]
-            base_file_name = (
-                f"{file_name}"
-                + ("" if not self.interpolateCheckBox.isChecked() else f"_{getModelDisplayName(interpolateModelName)}")
-                + ("" if not self.decompressCheckBox.isChecked() else f"_{getModelDisplayName(decompressModelName)}")
-                + ("" if  not self.denoiseCheckBox.isChecked() else f"_{getModelDisplayName(denoiseModelName)}")
-                + ("" if  not self.upscaleCheckBox.isChecked() else f"_{getModelDisplayName(upscaleModelName)}")
-                + f"_{round(interpolateTimes * self.videoFps, 0)}fps"
-                + f"_{scale * self.videoWidth}x{scale * self.videoHeight}"
-            )
-            output_file = os.path.join(
-                outputDirectory,
-                f"{base_file_name}.{container}",
-            )
-            iteration = 0
-            while os.path.isfile(output_file):
-                output_file = os.path.join(
-                    outputDirectory,
-                    f"{base_file_name}_({iteration}).{container}",
-                )
-                iteration += 1
-            self.outputFileText.setText(output_file)
-            return output_file
+        if not self.isVideoLoaded:
+            return None
+        general = self.page_handles.general
+        derivation = self._outputDerivation(outputDirectory, inputFile=inputFile or None)
+        # A hand-typed path cannot name its input (the field's `textEdited` handler sees text only), so the one call
+        # site that knows both halves ties it here - before the guard asks, so a choice does not follow the next video.
+        output_path_io.adopt_choice_input(
+            self.settings, derivation.input_file, general.outputFileText.text()
+        )
+        return output_path_io.apply_default(general, derivation, self.settings)
 
     def updateVideoGUIDetails(self):
-        isInterpolate = self.interpolateCheckBox.isChecked()
-        isUpscale = self.upscaleCheckBox.isChecked()
-        isDeblur = self.deblurCheckBox.isChecked()
-        isDenoise = self.denoiseCheckBox.isChecked()
-        isDecompress = self.decompressCheckBox.isChecked()
-        
-        self.interpolationContainer.setVisible(isInterpolate)
-        self.interpolateContainer_2.setVisible(isInterpolate)
-        self.deblurContainer.setVisible(isDeblur)
-        self.denoiseContainer.setVisible(isDenoise)
-        self.decompressContainer.setVisible(isDecompress)
-        
-        # disable decompress for now
-        #self.decompressCheckBoxContainer.setVisible(False)
-        #self.decompressContainer.setVisible(False)
-        
-        # set interpolation container visible if interpolate model is not none
-        self.upscaleContainer.setVisible(isUpscale or isDeblur or isDenoise or isDecompress)
-        self.generalUpscaleContainer.setVisible(isUpscale)
+        # A stage checkbox says ONE thing: whether that stage runs in the processing. It does not decide what the user
+        # can see or touch (owner, 2026-12-04: "вот этот on должен только означать что апскейл/денойз и т.д. вообще
+        # применяется в обработке, а не то будут ли контроллы показаны"). Every stage's settings stay visible and
+        # enabled; the flag itself is read where the work is built - `getCurrentRenderOptions` nulls the model of an
+        # unchecked stage, so an off stage renders nothing regardless of the values still sitting in its controls.
+        keep_stage_cards_operable(self.page_handles)
+        isUpscale = self.page_handles.general.upscaleCheckBox.isChecked()
         self.settings.readSettings()
-        self.setDefaultOutputFile(self.inputFileText.text(), str(os.path.dirname(self.inputFileText.text())) if (self.settings.settings["use_same_output_folder_as_input_file_enabled"] == "True" and self.isVideoLoaded and len(self.batchVideos) == 0 and os.path.exists(os.path.dirname(self.inputFileText.text()))) else self.settings.settings["output_folder_location"])
+        # The one call site for an option change. It shows a derived path only while the user has not chosen one; a
+        # stored choice wins, and its directory is the one the fallback stops moving away from.
+        self.setDefaultOutputFile(
+            self.page_handles.general.inputFileText.text(),
+            output_path_io.directory_for(
+                self.page_handles.general.outputFileText.text(),
+                self.settings.settings["output_folder_location"],
+            ),
+        )
         self.updateVideoGUIText()
-        self.startTimeSpinBox.setMaximum(self.videoLength)
-        self.endTimeSpinBox.setMaximum(self.videoLength)
-        self.timeInVideoScrollBar.setMaximum(self.videoLength)
-        if isUpscale and (self.upscaleModelComboBox.currentText() != "" or self.upscaleModelComboBox.currentText() != "None"):
+        self.page_handles.proc.startTimeSpinBox.setMaximum(self.videoLength)
+        self.page_handles.proc.endTimeSpinBox.setMaximum(self.videoLength)
+        self.page_handles.proc.timeInVideoScrollBar.setMaximum(self.videoLength)
+        if isUpscale and (self.page_handles.general.upscaleModelComboBox.currentText() != "" or self.page_handles.general.upscaleModelComboBox.currentText() != "None"):
             try:
-                max_scale = totalModels[self.upscaleModelComboBox.currentText()][2]
-                self.upscaleScaleSpinBox.setMaximum(max_scale if max_scale > 0 else 4)
+                max_scale = totalModels[self.page_handles.general.upscaleModelComboBox.currentText()][2]
+                self.page_handles.general.upscaleScaleSpinBox.setMaximum(max_scale if max_scale > 0 else 4)
             except KeyError: # idk why it does this, gui is shit tbh.
-                self.upscaleScaleSpinBox.setMaximum(4)
+                self.page_handles.general.upscaleScaleSpinBox.setMaximum(4)
 
     def getCurrentRenderOptions(self, input_file=None, output_path=None):
-        interpolate = self.interpolateModelComboBox.currentText()
-        upscale = self.upscaleModelComboBox.currentText()
-        deblur = self.deblurModelComboBox.currentText()
-        denoise = self.denoiseModelComboBox.currentText()
-        decompress = self.decompressModelComboBox.currentText()
-        scene_detect_method = self.scene_change_detection_method.currentText()
-        input_file = self.inputFileText.text() if input_file is None else input_file
-        output_path = self.outputFileText.text() if output_path is None else output_path
+        interpolate = self.page_handles.general.interpolateModelComboBox.currentText()
+        upscale = self.page_handles.general.upscaleModelComboBox.currentText()
+        deblur = self.page_handles.general.deblurModelComboBox.currentText()
+        denoise = self.page_handles.general.denoiseModelComboBox.currentText()
+        decompress = self.page_handles.general.decompressModelComboBox.currentText()
+        scene_detect_method = self.page_handles.output.scene_change_detection_method.currentText()
+        input_file = self.page_handles.general.inputFileText.text() if input_file is None else input_file
+        output_path = self.page_handles.general.outputFileText.text() if output_path is None else output_path
         interpolateModelFile = None
         upscaleModelFile = None
         deblurModelFile = None
         denoiseModelFile = None
         decompressModelFile = None
         scene_detect_model_file = None
-        if not self.interpolateCheckBox.isChecked():
+        if not self.page_handles.general.interpolateCheckBox.isChecked():
             interpolate = None
-        if not self.upscaleCheckBox.isChecked():
+        if not self.page_handles.general.upscaleCheckBox.isChecked():
             upscale = None
-        if not self.deblurCheckBox.isChecked():
+        if not self.page_handles.general.deblurCheckBox.isChecked():
             deblur = None
-        if not self.denoiseCheckBox.isChecked():
+        if not self.page_handles.general.denoiseCheckBox.isChecked():
             denoise = None
-        if not self.decompressCheckBox.isChecked():
+        if not self.page_handles.general.decompressCheckBox.isChecked():
             decompress = None
         if not self.isVideoLoaded:
             NotificationOverlay("Video is not loaded!", self, timeout=1500)
@@ -507,7 +674,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             NotificationOverlay("Please select at least one model!", self, timeout=1500)
             return 1
 
-        backend = self.backendComboBox.currentText()
+        backend = self.page_handles.general.backendComboBox.currentText()
         upscaleModelArch = "custom"
         interpolateModels, upscaleModels, deblurModels, denoiseModels, decompressModels, sceneChangeModels = getModels(backend)
 
@@ -515,25 +682,21 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             interpolateDownloadFile = interpolateModels[interpolate][1]
             interpolateModelFile = interpolateModels[interpolate][0]
 
-            dm = DownloadModel(
-                modelFile=interpolateModelFile,
-                downloadModelFile=interpolateDownloadFile,
-            )
             if "sudo" in scene_detect_method:
                 scene_detect_model_file = sceneChangeModels[scene_detect_method][0]
                 scene_detect_download_file = sceneChangeModels[scene_detect_method][1]
-                dm_scene = DownloadModel(
-                    modelFile=scene_detect_model_file,
-                    downloadModelFile=scene_detect_download_file,
-                )
-                if not dm_scene.downloadModel():
+                if not model_io.ensure_models(
+                    [(scene_detect_model_file, scene_detect_download_file)], DownloadModel
+                ):
                     NotificationOverlay(
                         "Unable to download scene detection model, please check your network and try again.",
                         self,
                         timeout=1500,
                     )
                     return 1
-            if not dm.downloadModel():
+            if not model_io.ensure_models(
+                [(interpolateModelFile, interpolateDownloadFile)], DownloadModel
+            ):
                 NotificationOverlay(
                     "Unable to download model, please check your network and try again.",
                     self,
@@ -546,14 +709,12 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             upscaleModelFile = upscaleModels[upscale][0]
             upscaleDownloadFile = upscaleModels[upscale][1]
             modelScale = upscaleModels[upscale][2]
-            upscaleTimes = int(self.upscaleScaleSpinBox.value())
+            upscaleTimes = int(self.page_handles.general.upscaleScaleSpinBox.value())
             upscaleModelArch = upscaleModels[upscale][3]
             if upscaleModelArch != "custom":
-                dm = DownloadModel(
-                    modelFile=upscaleModelFile,
-                    downloadModelFile=upscaleDownloadFile,
-                )
-                if not dm.downloadModel():
+                if not model_io.ensure_models(
+                    [(upscaleModelFile, upscaleDownloadFile)], DownloadModel
+                ):
                     NotificationOverlay(
                         "Unable to add to render queue.\nModel can't be downloaded.\nPlease check your network and try again.",
                         self,
@@ -563,11 +724,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         if deblur:
             deblurModelFile = deblurModels[deblur][0]
             deblurDownloadFile = deblurModels[deblur][1]
-            dm = DownloadModel(
-                modelFile=deblurModelFile,
-                downloadModelFile=deblurDownloadFile,
-            )
-            if not dm.downloadModel():
+            if not model_io.ensure_models(
+                [(deblurModelFile, deblurDownloadFile)], DownloadModel
+            ):
                 NotificationOverlay(
                     "Unable to add to render queue.\nModel can't be downloaded.\nPlease check your network and try again.",
                     self,
@@ -578,11 +737,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         if denoise:
             denoiseModelFile = denoiseModels[denoise][0]
             denoiseDownloadFile = denoiseModels[denoise][1]
-            dm = DownloadModel(
-                modelFile=denoiseModelFile,
-                downloadModelFile=denoiseDownloadFile,
-            )
-            if not dm.downloadModel():
+            if not model_io.ensure_models(
+                [(denoiseModelFile, denoiseDownloadFile)], DownloadModel
+            ):
                 NotificationOverlay(
                     "Unable to add to render queue.\nModel can't be downloaded.\nPlease check your network and try again.",
                     self,
@@ -592,11 +749,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         if decompress:
             decompressModelFile = decompressModels[decompress][0]
             decompressDownloadFile = decompressModels[decompress][1]
-            dm = DownloadModel(
-                modelFile=decompressModelFile,
-                downloadModelFile=decompressDownloadFile,
-            )
-            if not dm.downloadModel():
+            if not model_io.ensure_models(
+                [(decompressModelFile, decompressDownloadFile)], DownloadModel
+            ):
                 NotificationOverlay(
                     "Unable to add to render queue.\nModel can't be downloaded.\nPlease check your network and try again.",
                     self,
@@ -615,17 +770,17 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             videoWidth=self.videoWidth,
             videoHeight=self.videoHeight,
             videoFps=self.videoFps,
-            tilingEnabled=self.tilingCheckBox.isChecked(),
-            tilesize=self.tileSizeComboBox.currentText(),
+            tilingEnabled=self.page_handles.advanced.tilingCheckBox.isChecked(),
+            tilesize=self.page_handles.advanced.tileSizeComboBox.currentText(),
             videoFrameCount=self.videoFrameCount,
-            backend=self.backendComboBox.currentText(),
+            backend=self.page_handles.general.backendComboBox.currentText(),
             interpolateTimes=self.getInterpolationMultiplier(
-                self.interpolateModelComboBox.currentText()
+                self.page_handles.general.interpolateModelComboBox.currentText()
             ),
-            benchmarkMode=self.benchmarkModeCheckBox.isChecked(),
-            sloMoMode=self.sloMoModeCheckBox.isChecked(),
-            dyanmicScaleOpticalFlow=self.dynamicScaledOpticalFlowCheckBox.isChecked(),
-            ensemble=self.ensembleCheckBox.isChecked(),
+            benchmarkMode=self.page_handles.advanced.benchmarkModeCheckBox.isChecked(),
+            sloMoMode=self.page_handles.general.sloMoModeCheckBox.isChecked(),
+            dyanmicScaleOpticalFlow=self.page_handles.advanced.dynamicScaledOpticalFlowCheckBox.isChecked(),
+            ensemble=self.page_handles.advanced.ensembleCheckBox.isChecked(),
             modelScale=modelScale,
             upscaleModelArch=upscaleModelArch,
             upscaleModelFile=upscaleModelFile,
@@ -635,59 +790,103 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             interpolateModelFile=interpolateModelFile,
             sceneChangeModelFile=scene_detect_model_file,
             hdrMode=hdrmode,
-            overrideUpscaleScale=upscaleTimes,
-            encoderCommand=self.EncoderCommand.text(),
+            # `--override_upscale_scale` is the "run the model once, then resize to this multiplier" switch. When the
+            # request IS the model's own scale there is nothing to override, and passing it anyway made the backend
+            # resize every frame to the size it already had (a full 2880x2160 10-bit copy in and out). The backend
+            # already falls back to the model's scale when this is None.
+            overrideUpscaleScale=(upscaleTimes if upscaleTimes != modelScale else None),
+            encoderCommand=self.page_handles.encoder.EncoderCommand.text(),
         )
+
+    def _applyVideoInfo(self, info: dict) -> None:
+        """The page's per-video fields, from a probe record (single file or a folder's batch)."""
+        self.videoWidth = info.get("width", 0)
+        self.videoHeight = info.get("height", 0)
+        self.videoFps = info.get("fps", 0)
+        self.videoLength = info.get("duration", 0)
+        self.videoFrameCount = info.get("total_frames", 0)
+        self.videoEncoder = info.get("codec", "")
+        self.videoBitrate = info.get("bitrate", "")
+        self.colorSpace = info.get("color_space", "")
+        self.pixelFMT = info.get("pixel_format", "")
+        self.videoHDR = info.get("is_hdr", False)
+        self.videoBitDepth = info.get("bit_depth", None)
 
     def addToRenderQueue(self):
         self.settings.readSettings()
-        input_file = self.inputFileText.text()
-        output_path = self.outputFileText.text()
+        input_file = self.page_handles.general.inputFileText.text()
+        output_path = self.page_handles.general.outputFileText.text()
 
         if "{MULTIPLE_FILES}" in input_file.strip().replace(" ", ""):
             output_path = os.path.dirname(output_path)
-            for video in self.batchVideos:
-                videoHandler = VideoLoader(video)
-                videoHandler.loadVideo()
-                videoHandler.getData()
-                self.videoWidth = videoHandler.width
-                self.videoHeight = videoHandler.height
-                self.videoFps = videoHandler.fps
-                self.videoLength = videoHandler.duration
-                self.videoFrameCount = videoHandler.total_frames
-                self.videoEncoder = videoHandler.codec_str
-                self.videoBitrate = videoHandler.bitrate
-                self.videoContainer = videoHandler.videoContainer
-                self.colorSpace = videoHandler.color_space
-                self.pixelFMT = videoHandler.pixel_format
-                self.videoHDR = videoHandler.is_hdr
-                self.videoBitDepth = videoHandler.bit_depth
-                
+            if not self.batchVideos:
+                NotificationOverlay("No videos loaded - pick the folder again.", self, timeout=2000)
+                return
+            added = 0
+            skipped = 0
+            for video in list(self.batchVideos):
+                # The folder read already probed this file; asking again is what made a batch add feel like a freeze
+                # (one backend interpreter per video on the GUI thread).
+                info = self.batchInfo.get(video)
+                if info:
+                    self._applyVideoInfo(info)
+                else:
+                    videoHandler = VideoLoader(video)
+                    videoHandler.loadVideo()
+                    videoHandler.getData()
+                    self._applyVideoInfo({
+                        "width": videoHandler.width, "height": videoHandler.height, "fps": videoHandler.fps,
+                        "duration": videoHandler.duration, "total_frames": videoHandler.total_frames,
+                        "codec": videoHandler.codec_str, "bitrate": videoHandler.bitrate,
+                        "color_space": videoHandler.color_space, "pixel_format": videoHandler.pixel_format,
+                        "is_hdr": videoHandler.is_hdr, "bit_depth": videoHandler.bit_depth,
+                    })
 
-                # set output_path for checking
-                default_output_path = self.setDefaultOutputFile(
-                    video, output_path
-                )
+                # The per-file answer (no field write): a batch of N files must get N output names even when the field
+                # carries one path the user chose.
+                default_output_path = self.derivedOutputFile(video, output_path)
 
                 # check if file already exists in renderQueue
                 if any(item.outputPath == default_output_path for item in self.renderQueue.getQueue()):
-                    NotificationOverlay(f"Skipped (Already in queue): {default_output_path}", self, timeout=1500)
+                    skipped += 1
                     continue
 
                 renderOptions = self.getCurrentRenderOptions(
                     input_file=video,
-                    output_path=self.setDefaultOutputFile(video, output_path),
+                    output_path=default_output_path,
                 )
                 if renderOptions == 1:
                     return
-                # alert user that item has been added to queue
                 self.renderQueue.add(renderOptions)
-                
+                added += 1
 
-            # clear batch file list
-            self.batchVideos = []
+            # The batch STAYS loaded: it used to be cleared right here, so a second "Add to queue" press did nothing at
+            # all and read as "the list reset itself" (owner, 2026-11-22). Pressing again now adds whatever is new and
+            # says how many were already there.
+            message = f"Added {added} to the queue"
+            if skipped:
+                message += f", {skipped} already in it"
+            if not added and not skipped:
+                message = "Nothing to add"
+            NotificationOverlay(message, self, timeout=2000)
+            # The compact card is a VIEW of this model and the 100 ms tick that mirrors it runs with a render, not at
+            # idle: without this call a row added by the Add button sat in the tab's list while the pane still said
+            # "The render queue is empty" (measured live 2026-12-02).
+            self.processTab.refreshQueueRows()
             return
 
+        # A path this app DERIVED that now exists is stale, not a choice: re-derive it, which is what bumps the
+        # `_(n)` suffix past the files already on disk. Without this the field kept the name a previous run wrote, so
+        # queueing the same job again asked "overwrite?" instead of picking the next free name (owner, 2026-11-28:
+        # "почему он не умеет циферку в скобочках сам менять на незанятую"). A path the USER chose for THIS input is
+        # never touched; one recorded for another input is stale by the same rule (`output_path.is_choice_for`).
+        if output_path and not output_path_io.is_choice_for(self.settings, input_file) and os.path.isfile(output_path):
+            refreshed = self.setDefaultOutputFile(
+                input_file,
+                output_path_io.directory_for(output_path, self.settings.settings["output_folder_location"]),
+            )
+            if refreshed:
+                output_path = refreshed
 
         for renderOptions in self.renderQueue.getQueue():
             if output_path == renderOptions.outputPath:
@@ -699,52 +898,114 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             return
         # alert user that item has been added to queue
         NotificationOverlay(
-            f"{self.inputFileText.text()} Added to queue!", self, timeout=1500
+            f"{self.page_handles.general.inputFileText.text()} Added to queue!", self, timeout=1500
         )
         self.renderQueue.add(renderOptions)
+        # The compact card is a VIEW of this model and its mirror runs on the 100 ms tick, which starts with a render:
+        # at idle a single-file add reached the tab's list and never the card (measured live 2026-12-02). The batch
+        # path above carries the same call.
+        self.processTab.refreshQueueRows()
 
     def startRender(self, renderQueue=None):
+        # Remember the model this job runs with: the upscale list's first entry is an accident of the file listing (a 4x
+        # model on top), and the next start should open with the model the user actually chose.
+        try:
+            general = self.page_handles.general
+            if general.upscaleCheckBox.isChecked():
+                chosen = general.upscaleModelComboBox.currentText()
+                if chosen and str(self.settings.settings.get("last_upscale_model", "")) != str(chosen):
+                    self.settings.writeSetting("last_upscale_model", str(chosen))
+        except Exception:
+            pass
         if not renderQueue:
             renderQueue = self.renderQueue
-        if len(renderQueue.queue) == 0:
+        if not renderQueue.getQueue():
             NotificationOverlay("Render queue is empty!", self, timeout=1500)
             return
-        self.startRenderButton.setEnabled(False)
-        self.VideoPreview.setVisible(False)
-        self.previewLabel.setVisible(True)
+        # An input that cannot be read is refused HERE: the backend's probe of an empty/unreadable path used to raise
+        # (ZeroDivisionError on a zero fps) and the pane reported a traceback for what is really "no file chosen".
+        from src.ui.render_jobs import missing_input
+
+        why = missing_input(renderQueue.getQueue())
+        if why:
+            log(f"render refused: {why}")
+            NotificationOverlay(f"Cannot start: {why}", self, timeout=2500)
+            return
+        # ASK BEFORE MUTATING ANYTHING (owner, 2026-11-28: the overwrite notice "жестко ебашит интерфейс что тот
+        # подвисает"). The confirmation used to arrive AFTER this method had already disabled the page, hidden the
+        # QRhi preview and told the transport the job was running - so the person saw the UI switch to "rendering" and
+        # stall (hiding a QRhiWidget rebuilds its surface; on Wayland that is exactly where `eglSwapBuffers failed`
+        # comes from) only then to be asked whether to render at all. A question about whether to start must not change
+        # the state it is asking about: the modal now comes first, and a "No" leaves the window exactly as it was.
+        if not self.processTab.checkForOverwrite(renderQueue):
+            return
+        self.page_handles.proc.startRenderButton.setEnabled(False)
+        self.page_handles.proc.VideoPreview.setVisible(False)
+        self.page_handles.proc.previewLabel.setVisible(True)
 
         self.disableProcessPage()
-        
-        self.processTab.run(renderQueue)
+
+        # The confirmation was answered above; asking again here would open the modal a second time.
+        self.processTab.run(renderQueue, confirm_overwrite=False)
 
     def disableProcessPage(self):
-        for child in self.generalSettings.children():
+        from src.ui.widget_tree import enabled_widget_children
+
+        # WIDGETS only: `children()` also returns plain `QObject`s, and the i18n relay (`src/ui/i18n._PageRelay`) is
+        # one - `child.setEnabled` on it raised AttributeError and killed `startRender` before the first frame
+        # (measured live 2026-11-24, found by a preview that answered nothing at all).
+        general = self.page_handles.general
+        for child in enabled_widget_children(general.generalSettings):
             child.setEnabled(False)
-        for child in self.advancedSettings.children():
+        for child in enabled_widget_children(self.page_handles.advanced.advancedSettings):
             child.setEnabled(False)
-        for child in self.renderQueueTab.children():
+        # NOT `self.renderQueueTab.children()`: disabling the page disabled its LIST, and the wheel over a disabled
+        # widget does nothing - the owner could not scroll the queue while a render ran (2026-11-22). The tab stays
+        # interactive; only mutations are locked, which keeps the queue coherent under the writer thread that is
+        # consuming it.
+        self.renderQueue.set_locked(True)
+        for child in enabled_widget_children(self.page_handles.encoder.encoderSettings):
             child.setEnabled(False)
-        for child in self.encoderSettings.children():
+        self.page_handles.proc.RenderedPreviewControlsContainer.setEnabled(False)
+        general.scrollArea_4.setEnabled(True)
+        # The settings form is locked through its SECTIONS, not by disabling the scroll contents: the contents also
+        # hold the two rows that stay usable during a render - the input row (choose the next file) and the Add row
+        # (`widget_25`). A child cannot be enabled under a disabled parent, so the parent has to stay enabled and the
+        # sections below it carry the lock (owner, 2026-11-26: the queue accepts new rows while a job runs).
+        general.scrollAreaWidgetContents_4.setEnabled(True)
+        for child in enabled_widget_children(general.scrollAreaWidgetContents_4):
             child.setEnabled(False)
-        self.RenderedPreviewControlsContainer.setEnabled(False)
-        self.scrollArea_4.setEnabled(True)
-        self.scrollAreaWidgetContents_4.setEnabled(False)
-        self.widget_5.setEnabled(True)
-        self.outputFileContainer.setEnabled(True)
-        self.openOutputFolderButton.setEnabled(True)
-        self.outputFileContainer.setEnabled(True)
+        # ... except the two rows that make "add to the queue while a job runs" reachable: the file row (choose the
+        # next input) and the Add row. Their containers are the generated `inputFileContainer`/`widget_25`, reached
+        # through the controls the handles already expose rather than adding two more names to the page's edge. The
+        # path FIELD stays read-only: a typed path never went through the probe, so the only way to load a file is
+        # the Select button, which does.
+        for row in (general.inputFileSelectButton.parentWidget(),
+                    general.addToRenderQueueButton.parentWidget()):
+            if row is not None:
+                row.setEnabled(True)
+        general.widget_5.setEnabled(True)
+        general.outputFileContainer.setEnabled(True)
+        general.openOutputFolderButton.setEnabled(True)
+        general.outputFileContainer.setEnabled(True)
 
     def enableProcessPage(self):
-        for child in self.generalSettings.children():
+        from src.ui.widget_tree import enabled_widget_children
+
+        general = self.page_handles.general
+        for child in enabled_widget_children(general.generalSettings):
             child.setEnabled(True)
-        for child in self.advancedSettings.children():
+        for child in enabled_widget_children(self.page_handles.advanced.advancedSettings):
             child.setEnabled(True)
-        for child in self.renderQueueTab.children():
+        self.renderQueue.set_locked(False)
+        for child in enabled_widget_children(self.page_handles.encoder.encoderSettings):
             child.setEnabled(True)
-        for child in self.encoderSettings.children():
+        self.page_handles.proc.RenderedPreviewControlsContainer.setEnabled(True)
+        # Undo `disableProcessPage`'s section-by-section lock (it keeps two rows usable mid-run, so the contents stay
+        # enabled and every section under them was disabled one by one).
+        general.scrollAreaWidgetContents_4.setEnabled(True)
+        for child in enabled_widget_children(general.scrollAreaWidgetContents_4):
             child.setEnabled(True)
-        self.RenderedPreviewControlsContainer.setEnabled(True)
-        self.scrollAreaWidgetContents_4.setEnabled(True)
 
     def loadVideo(self, inputFile, multi_file=False):
         if "{MULTIPLE_FILES}" in inputFile.strip().replace(" ", ""):
@@ -753,19 +1014,20 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             NotificationOverlay("Please select a video file!", self, timeout=1500)
             return
         if multi_file:
-            self.outputFileText.setEnabled(False)
-            for file in os.listdir(inputFile):
-                video = os.path.join(inputFile, file)
-                videoHandler = VideoLoader(video)
-                videoHandler.loadVideo()
-                if videoHandler.isValidVideo():
-                   self.batchVideos.append(video)
-            if self.batchVideos == 0:
+            from src.ui.batch_probe import BatchProbeThread
+            from src.ui.video_scan import video_files
+
+            self.page_handles.general.outputFileText.setEnabled(False)
+            # The batch is REPLACED by a new folder, never appended to: picking a folder twice used to double every
+            # entry, and the queue add then reported every file as "already in queue".
+            self.batchVideos = []
+            self.batchInfo = {}
+            files = video_files(inputFile)
+            if not files:
                 NotificationOverlay("No valid videos found in the selected folder!", self, timeout=1500)
                 return
-            NotificationOverlay("Loaded " + str(len(self.batchVideos)) + " videos.", self, timeout=1500)
-            self.inputFileText.setText(" { MULTIPLE_FILES } ")
-            self.inputFileText.setEnabled(False)
+            self.page_handles.general.inputFileText.setText(" { MULTIPLE_FILES } ")
+            self.page_handles.general.inputFileText.setEnabled(False)
             self.videoWidth = 0
             self.videoHeight = 0
             self.videoFps = 0
@@ -778,6 +1040,12 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             self.pixelFMT = "Multi File"
             self.videoHDR = "Multi File"
             self.videoBitDepth = "Multi File"
+            self._startBatchProbe(files, total=len(files))
+            self.page_handles.general.outputFileSelectButton.setEnabled(True)
+            self.page_handles.general.openOutputFolderButton.setEnabled(True)
+            self.isVideoLoaded = True
+            self.updateVideoGUIDetails()
+            return
         else:
                     
             videoHandler = VideoLoader(inputFile)
@@ -801,13 +1069,54 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             self.videoHDR = videoHandler.is_hdr
             self.videoBitDepth = videoHandler.bit_depth
 
-            self.inputFileText.setText(inputFile)
-            self.outputFileText.setEnabled(True)
+            self.page_handles.general.inputFileText.setText(inputFile)
+            self.page_handles.general.outputFileText.setEnabled(True)
 
-        self.outputFileSelectButton.setEnabled(True)
-        self.openOutputFolderButton.setEnabled(True)    
+        self.page_handles.general.outputFileSelectButton.setEnabled(True)
+        self.page_handles.general.openOutputFolderButton.setEnabled(True)    
         self.isVideoLoaded = True
         self.updateVideoGUIDetails()
+
+    def _startBatchProbe(self, files, total: int) -> None:
+        """Read the folder on a thread: the window keeps painting and every record shows up as progress.
+
+        This used to be a loop of `VideoLoader` on the GUI thread, one backend interpreter per file (0.16 s each here,
+        so half a minute for 200 files), and it re-ran for every file again when the batch was added to the queue.
+        """
+        from src.ui.batch_probe import BatchProbeThread
+
+        if getattr(self, "_batchProbe", None) is not None:
+            self._batchProbe.wait()
+        probe = BatchProbeThread(files, self)
+        self._batchProbe = probe
+        seen = {"count": 0}
+
+        def on_record(record: dict) -> None:
+            seen["count"] += 1
+            path = record.get("path")
+            if not record.get("valid") or not path:
+                return
+            self.batchInfo[path] = record
+            if path not in self.batchVideos:
+                self.batchVideos.append(path)
+            if seen["count"] % 10 == 0:
+                NotificationOverlay(f"Reading videos: {seen['count']} / {total}", self, timeout=600)
+
+        def on_done(records) -> None:
+            if not self.batchVideos:
+                NotificationOverlay("No valid videos found in the selected folder!", self, timeout=2000)
+                self.page_handles.general.inputFileText.setText("")
+                self.page_handles.general.inputFileText.setEnabled(True)
+                return
+            NotificationOverlay(f"Loaded {len(self.batchVideos)} videos.", self, timeout=1500)
+
+        def on_failed(message: str) -> None:
+            NotificationOverlay(f"Could not read the folder: {message}", self, timeout=2500)
+
+        probe.record.connect(on_record)
+        probe.completed.connect(on_done)
+        probe.failed.connect(on_failed)
+        probe.start()
 
     # input file button
     def openInputFile(self):
@@ -928,35 +1237,75 @@ class MainWindow(QMainWindow, Ui_MainWindow):
        
     # output file button
     def openOutputFolder(self):
-        """
-        Opens home folder or the same folder as the input file only if the input file is a single file,
-        sets the directory that is selected to the self.outputFolder variable
-        sets the outputFileText to the output directory
+        """The Select Output Folder button: the ONE explicit "use this directory" action.
 
-        It will also read the input file name, and generate an output file based on it.
+        It may replace even a path the user typed (`src/ui/output_path.py::apply_chosen`) - the user just asked - and
+        it persists the directory under the old key so a restart with no stored path still knows the folder. The file
+        NAME is then derived from the input and the options, in that folder.
+
+        Two defects of the old body went with it: it joined the dialog's folder onto an already-absolute path, and with
+        no video loaded `setDefaultOutputFile` returned `None`, so `os.path.join(folder, None)` raised `TypeError` on
+        a button that is only enabled once a video is loaded.
         """
+        general = self.page_handles.general
+        current = output_path_io.directory_for(
+            general.outputFileText.text(), output_path_io.stored_directory(self.settings, self.homeDir))
         outputFolder = QFileDialog.getExistingDirectory(
             self,
             caption="Select Output Directory",
-            dir=str(os.path.dirname(self.inputFileText.text())) if (self.isVideoLoaded and len(self.batchVideos) == 0 and os.path.exists(os.path.dirname(self.inputFileText.text()))) else self.homeDir,
+            dir=current,
         )
-        self.outputFileText.setText(
-            os.path.join(outputFolder, self.setDefaultOutputFile(self.inputFileText.text(), outputFolder))
-        )
+        if not outputFolder:
+            return
+        if not self.isVideoLoaded:
+            output_path_io.store_directory(self.settings, outputFolder)
+            return
+        output_path_io.apply_chosen(general, self._outputDerivation(outputFolder), self.settings)
+
+    def shutdown(self):
+        """Every exit path ends here: `app.quit()` never delivers `closeEvent`.
+
+        A quit (the control surface does it, and so does any non-window exit) left the backend render process ALIVE and
+        both shared segments in `/dev/shm` - the orphan then held the GPU and the next render "did nothing" (measured
+        2026-11-22: a render was still running after the window was gone). This is wired to `aboutToQuit`, which Qt
+        emits however the loop ends.
+        """
+        if getattr(self, "_shutdown_done", False):
+            return
+        self._shutdown_done = True
+        # QThreads die with their object unless they are joined: the window's close is the last moment they can be.
+        # `QThread: Destroyed while thread is still running` (owner, 2026-11-28) is what an unjoined one prints.
+        try:
+            self.homeTab.stop_notes_fetch()
+        except Exception:
+            pass
+        try:
+            self.processTab.stop_all_threads()
+        except Exception:
+            pass
+        if hasattr(self, "processTab"):
+            try:
+                self.processTab.killRenderProcess()
+            except Exception:
+                pass
+            try:
+                self.processTab.closePausedSharedMemory()
+            except Exception:
+                pass
 
     def closeEvent(self, event):
 
-        reply = QMessageBox.question(
-            self,
-            "",
-            "Are you sure you want to exit?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,  # type: ignore
-        )
-        if reply == QMessageBox.Yes:  # type: ignore
+        from src.ui.dialogs.toolkit_dialogs import confirm
+
+        if confirm(self, "Are you sure you want to exit?"):
+            # Remember the size/position/state at the moment the window actually closes, read from the live window
+            # (`src/ui/shell/window.py` owns the clamp on the way back in). Saved before `shutdown()` because that is
+            # the last moment the window still has its real geometry.
+            from src.ui.shell.window import save_window_geometry
+
+            save_window_geometry(self, self.settings)
             FileHandler.removeFolder(TEMP_DOWNLOAD_PATH)
-            if hasattr(self, "processTab"):
-                self.processTab.killRenderProcess()
+            self.shutdown()
             event.accept()
         else:
             event.ignore()
@@ -964,29 +1313,179 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
 
 def main(file_to_open=None):
+    import time as _time
+
+    _t0 = _time.perf_counter()
+    _timing = bool(os.environ.get("RVE_STARTUP_TIMING"))
+
+    def _stamp(label: str) -> None:
+        if _timing:
+            print(f"startup {_time.perf_counter() - _t0:6.2f}s  {label}", flush=True)
+
+    # A hung window must be dumpable without ptrace (this host runs yama ptrace_scope=1, so py-spy/gdb cannot attach):
+    # `kill -USR1 <pid>` writes every thread's Python stack next to log.txt.
+    try:
+        from src.ui.devtools import fault_stack
+
+        fault_stack.install(os.path.dirname(os.path.abspath(__file__)))
+    except Exception as _stack_exc:
+        print(f"[stack] dump handler unavailable: {_stack_exc}", flush=True)
+
+    # The surface format stays the platform default, like every other Qt application on this machine: the reference app
+    # (Telegram Desktop 7.2.9) never touches `QSurfaceFormat`, and the "desktop shows through the window" artifact turned
+    # out to be environment-level (it reproduces in BlinkTable and tdesktop on the same GNOME/NVIDIA session and is
+    # invisible in screenshots - projects/rve/docs/sessions/session-2026-11-22.md §20). Asking for an alpha-less surface is kept as
+    # an explicit experiment, not as a default deviation.
+    if os.environ.get("RVE_UI_ALPHA0"):
+        from PySide6.QtGui import QSurfaceFormat
+
+        _surface_format = QSurfaceFormat.defaultFormat()
+        _surface_format.setAlphaBufferSize(0)
+        QSurfaceFormat.setDefaultFormat(_surface_format)
+        print("[window] RVE_UI_ALPHA0: surface format without an alpha channel", flush=True)
+
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setPalette(Palette())
+    # The interface language goes in BEFORE any window exists: the pages call `QCoreApplication.translate(...)` while
+    # they build, so installing the translator here means the first paint is already in the chosen language, not
+    # English repainted into it after the window is up. `src/ui/i18n.py` owns the table and the toolkit binding; the
+    # value comes from `settings.txt` (`language`), and an unknown one reads as English.
+    try:
+        from src.ui import i18n
+
+        # Early on purpose: the window owner (`MainWindowShell.build`) guarantees the same configuration for every
+        # other entry point, but doing it before the window exists is what makes the FIRST paint translated.
+        _language = i18n.ensure_configured()
+        log(f"interface language: {_language}")
+    except Exception as _i18n_exc:
+        # A language is a preference, not a precondition: the app runs in English rather than not at all.
+        import traceback
+
+        log("interface language failed:\n" + traceback.format_exc())
+    # Before the theme: `toolkit_theme.install` imports the toolkit, and without the path it would "fail" into RVE's
+    # own palette and log an error nobody reads - the app would then run with toolkit widgets on a stock palette.
+    try:
+        from src.ui import toolkit_boot
+        toolkit_boot.ensure()
+    except Exception as _boot_exc:
+        log(f"toolkit bootstrap failed: {_boot_exc}")
+    # The look has exactly one owner at a time. With a toolkit migration on, `ThemeManager` writes the palette
+    # (`src/ui/toolkit_theme.py` maps RVE's colours onto its tokens); otherwise RVE's own palette is applied as
+    # before. Installing the theme here, before the window exists, is deliberate: every widget is then built against
+    # the palette it will keep - the previous placement (after `setupUi`) lost the race against
+    # `MainWindow.setPalette(standardPalette())` and left half the tree on Fusion defaults.
+    _stamp("QApplication ready")
+    theme_installed = False
+    try:
+        from src.ui import toolkit_theme
+        if toolkit_theme.enabled():
+            for line in toolkit_theme.install(app):
+                log("toolkit theme: " + line)
+            theme_installed = True
+    except Exception as _theme_exc:
+        # No theme = no tokens = panels that paint nothing (a compositor shows the desktop through them) and stock
+        # controls painted black. Fail visibly instead of handing out a ghost window.
+        import traceback
+
+        log("toolkit theme failed:\n" + traceback.format_exc())
+        raise
+    if not theme_installed:
+        # The theme is off: apply RVE's own palette, which now lives with the token table it mirrors
+        # (`toolkit_theme.qt_palette()`) rather than in the deleted `src/ui/QTstyle.py`.
+        from src.ui.toolkit_theme import qt_palette
+        app.setPalette(qt_palette())
 
     """if not "--unlock" in sys.argv:
         lock_file = QLockFile(LOCKFILE)
         if not lock_file.tryLock(10):
-            QMessageBox.warning(None, "Instance Running", "Another instance is already running.")
+            warn(None, "Another instance is already running.", title="Instance Running")
             sys.exit(0)"""
 
     # setting the pallette
+    _stamp("theme installed")
     window = MainWindow(file_to_open=file_to_open)
+    _stamp("MainWindow built")
 
-    if "--fullscreen" in sys.argv:
+    # The app's canonical install site: one ordered graph (rail, then current page), one owner of the
+    # NavigationManager registration order. Idempotent — MainWindow installs the same graph for the other
+    # entry points that construct it directly (live harness, tests).
+    try:
+        from src.core.app_navigation import install as _install_app_navigation
+        _install_app_navigation(window)
+    except Exception as _nav_exc:
+        log(f"[nav] graph install failed: {_nav_exc}")
+
+    # Paint the whole tree ONCE offscreen before the window is mapped: this warms the toolkit's text layout, style
+    # application and the deferred re-layout, so the frame the window manager presents is already complete. Cheap
+    # (one full render) and it does not depend on guessing how many event-loop turns a WM needs.
+    window.ensurePolished()
+
+    # Warm EVERY page of every stack, not just the current one. A QStackedWidget lays a page out the first time it is
+    # shown, and the toolkit settles its text engine and control style on that same first paint - so each page arrived
+    # with one empty frame when the user switched to it (owner report: "every content page, text ones included"). One
+    # offscreen render per page, before the window is mapped, pays that cost invisibly: `grab()` renders a hidden widget.
+    def _warm_widget(widget) -> None:
+        """Render a widget and every page of every stack below it, then recurse into those pages.
+
+        Recursive on purpose: an inner stack's non-current pages are not painted when its parent page is grabbed, so a
+        single pass over `findChildren(QStackedWidget)` leaves the nested tabs cold (a settings tab was exactly that).
+        """
+        if widget is None:
+            return
+        widget.ensurePolished()
+        widget.grab()
+        for stack in widget.findChildren(QStackedWidget):
+            current = stack.currentIndex()
+            for index in range(stack.count()):
+                page = stack.widget(index)
+                if page is None:
+                    continue
+                page.ensurePolished()
+                page.grab()
+                _warm_widget(page)
+            stack.setCurrentIndex(current)
+
+    _stamp("pages polished")
+    # The warm pass grabs widgets, and a grab PAINTS them. A `QRhiWidget` painted before its top-level has a platform
+    # window cannot get an RHI: Qt prints `QRhiWidget: No QRhi`, emits renderFailed and - measured on headless weston
+    # 2026-11-23 - draws nothing, so a pane painted in this window is literally transparent afterwards. Creating the
+    # window (without showing it) before the warm pass gives the grab a backingstore to paint into.
+    window.create()
+    _warm_widget(window)
+    window.grab()
+    _stamp("first frame warmed")
+    # One call, one state - `show()` after `showFullScreen()` asks the platform for a NORMAL window again, and
+    # QtWayland/GNOME can end up with a state/frame that disagrees with the surface geometry.
+    #
+    # `--fullscreen` means MAXIMIZED, not `showFullScreen()`: borderless fullscreen is by definition a window with no
+    # decorations, which the owner called "уродский, буквально без CSD" (2026-11-22). Maximized keeps the title bar and
+    # still covers the screen. The borderless case is its own flag, because it is its own thing.
+    if "--borderless-fullscreen" in sys.argv:
         window.showFullScreen()
-    window.show()
+    elif "--fullscreen" in sys.argv:
+        window.showMaximized()
+    else:
+        window.show()
+    # Drain the event loop before handing control to app.exec(). `show()` only QUEUES the map and the first paint, and
+    # the toolkit settles its controls on 0-timers (style/scale application, text layout, deferred re-layout): without
+    # these turns the first frame the window manager presents is the pre-settle one - measured as a dark page until the
+    # first input. The reference host drains four turns for the same reason (its lifecycle paints and flushes frame 1
+    # before releasing deferred work).
+    for _ in range(4):
+        app.processEvents()
+    window.repaint()
+    app.processEvents()
+    _stamp("first frame drained")
+    # `aboutToQuit` fires for every way the loop ends; `closeEvent` only for a window close, and the control surface (and
+    # any `app.quit()`) bypasses it. Without this the backend render process survived the window and held the GPU.
+    app.aboutToQuit.connect(window.shutdown)
     sys.exit(app.exec())
 
 
 """
 custom command args
 --debug: runs the app in debug mode
---fullscreen: runs the app in fullscreen
+--fullscreen: starts maximized (decorated); --borderless-fullscreen: real fullscreen, no frame
 --swap-flatpak-checks: swaps the flatpak checks, ex if the app is running in flatpak, it will run as if it is not
 """
 

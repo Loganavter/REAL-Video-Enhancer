@@ -1,8 +1,28 @@
 import os
 import argparse
 import sys
+import threading
+import time
 from src.version import __version__
 from src.utils.Util import log
+
+
+def parse_size(text: str | None) -> tuple[int, int] | None:
+    """`WxH` -> `(width, height)`; None stays None (no box was asked for).
+
+    The pane sends its box as one token because argparse has no tuple type; a bad token is refused at
+    parse time with the value in the message instead of reaching the renderer as a string it would have
+    to guess about.
+    """
+    if text in (None, ""):
+        return None
+    try:
+        width, height = (int(part) for part in str(text).lower().split("x"))
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(f"expected WxH (e.g. 640x360), got {text!r}")
+    if width <= 0 or height <= 0:
+        raise argparse.ArgumentTypeError(f"expected a positive WxH, got {text!r}")
+    return width, height
 
 
 class HandleApplication:
@@ -29,6 +49,37 @@ class HandleApplication:
                 print_video_info(video_info)
                 #profiler.stop()
                 #print(profiler.output_text(unicode=True, color=True))
+                sys.exit(0)
+
+            if self.args.print_video_info_batch:
+                # ONE interpreter for a whole folder. The GUI used to launch this process per file (a cv2 + ffmpeg
+                # probe each), which is where picking a folder of 50 videos spent a minute on the GUI thread.
+                import json as _json
+
+                for path in self.args.print_video_info_batch:
+                    record = {"path": path, "valid": False}
+                    try:
+                        info = OpenCVInfo(path, ffmpeg_path=self.ffmpeg_path)
+                        width, height = info.get_width_x_height()
+                        frames = int(info.get_total_frames() or 0)
+                        fps = float(info.get_fps() or 0.0)
+                        record.update({
+                            "valid": bool(frames > 1 and width > 0 and height > 0),
+                            "width": int(width),
+                            "height": int(height),
+                            "fps": fps,
+                            "total_frames": frames,
+                            "duration": (frames / fps) if fps else 0.0,
+                            "codec": info.get_codec(),
+                            "bitrate": info.get_bitrate(),
+                            "color_space": info.get_color_space(),
+                            "pixel_format": info.get_pixel_format(),
+                            "is_hdr": bool(info.is_hdr()),
+                            "bit_depth": info.get_bit_depth(),
+                        })
+                    except Exception as error:      # a broken file must not take the folder down with it
+                        record["error"] = str(error)
+                    print(_json.dumps(record), flush=True)
                 sys.exit(0)
             else:
                 video_info = OpenCVInfo(self.args.input, ffmpeg_path=self.ffmpeg_path)
@@ -163,9 +214,13 @@ class HandleApplication:
             merge_subtitles=self.args.merge_subtitles,
             # misc settings
             pause_shared_memory_id=self.args.pause_shared_memory_id,
+            display_state_id=self.args.display_state_id,
+            display_size=self.args.display_size,
+            display_box_id=self.args.display_box_id,
+            seek_state_id=self.args.seek_state_id,
+            status_state_id=self.args.status_state_id,
             sceneDetectMethod=self.args.scene_detect_method,
             sceneDetectSensitivity=self.args.scene_detect_threshold,
-            sharedMemoryID=self.args.preview_shared_memory_id,
             trt_optimization_level=self.args.tensorrt_opt_profile,
             trt_dynamic_shapes=self.args.tensorrt_dynamic_shapes,
             override_upscale_scale=self.args.override_upscale_scale,
@@ -175,6 +230,25 @@ class HandleApplication:
             dynamic_scaled_optical_flow=self.args.dynamic_scaled_optical_flow,
             ensemble=self.args.ensemble,
             output_to_mpv=self.args.output_to_mpv,
+            preview_render=self.args.preview_render,
+            trt_timing_iters=self.args.trt_timing_iters,
+            trt_streams=self.args.trt_streams,
+            trt_tiling_level=self.args.trt_tiling_level,
+            tile_reuse=("on" if self.args.tile_reuse else self.args.tile_reuse_mode),
+            tile_reuse_size=self.args.tile_reuse_size,
+            tile_reuse_threshold=self.args.tile_reuse_threshold,
+            temporal_reuse=bool(self.args.temporal_reuse and not self.args.no_temporal_reuse),
+            temporal_reuse_correction=not getattr(self.args, "no_temporal_reuse_correction", False),
+            report_path=getattr(self.args, "report", None),
+            temporal_reuse_threshold=self.args.temporal_reuse_threshold,
+            temporal_reuse_statistic=self.args.temporal_reuse_statistic,
+            temporal_reuse_max_block_mean=self.args.temporal_reuse_max_block_mean,
+            int8_fit=self.args.int8_fit,
+            temporal_reuse_max_chain=self.args.temporal_reuse_max_chain,
+            temporal_reuse_warp=not getattr(self.args, "no_temporal_reuse_warp", False),
+            temporal_reuse_pixel_veto=self.args.temporal_reuse_pixel_veto,
+            temporal_reuse_auto=not self.args.no_temporal_reuse_auto,
+            quality_preset=self.args.quality_preset,
         )
         
 
@@ -265,9 +339,9 @@ class HandleApplication:
         )
         parser.add_argument(
             "--tensorrt_opt_profile",
-            help="sets tensorrt optimization profile for model, (1/2/3/4/5, default=3)",
+            help="sets tensorrt optimization profile for model, (1/2/3/4/5, default=5)",
             type=int,
-            default=3,
+            default=5,
         )
         parser.add_argument(
             "--tensorrt_dynamic_shapes",
@@ -330,8 +404,11 @@ class HandleApplication:
         )
         parser.add_argument(
             "--video_pixel_format",
-            help="pixel format for output video. (Overwritten by custom encoder)",
-            default="yuv420p",
+            help="pixel format for output video. Default: the source's own depth - "
+                 "yuv420p10le for a 10-bit source, yuv420p otherwise, which is what keeps the "
+                 "10-bit pipe from being quantised away at the encoder. "
+                 "(Overwritten by custom encoder)",
+            default=None,
             choices=[
                 "yuv420p",
                 "yuv422p",
@@ -422,6 +499,169 @@ class HandleApplication:
             default=False,
         )
         parser.add_argument(
+            "--trt_timing_iters",
+            help="TensorRT num_avg_timing_iters (default 8; the old behaviour was 4).",
+            default=8,
+            type=int,
+        )
+        parser.add_argument(
+            "--trt_streams",
+            help="Number of independent TensorRT engine contexts to keep in flight (default 1). "
+                 "2 pipelines frames with one frame of latency; only for the tensorrt backend.",
+            default=1,
+            type=int,
+        )
+        parser.add_argument(
+            "--trt_tiling_level",
+            help="TensorRT tiling_optimization_level: none|moderate|full (default moderate).",
+            default="full",
+            type=str,
+        )
+        parser.add_argument(
+            "--tile_reuse",
+            help="Force tile-level reuse on (recompute only the LR tiles that changed). "
+                 "Equivalent to --tile_reuse_mode on; the default is auto, which samples the "
+                 "source first and enables tiles only where they are cheaper than a "
+                 "full-frame call. Needs a fully convolutional model and builds a separate "
+                 "tile engine.",
+            action="store_true",
+            default=False,
+        )
+        parser.add_argument(
+            "--tile_reuse_mode",
+            help="off (default): tile-level reuse costs 0.29%% of pixels above 8 levels (RGB, "
+                 "worst frame, peaks of 100) for 2.3 s per 21 s of anime, and its per-tile mean "
+                 "cannot be tightened without losing the whole benefit (3%% of tiles at "
+                 "threshold 0.10, slower than no tiles at all). auto: decode a few frames and "
+                 "enable it only where the predicted cost beats the halo tax - fast, not safe. "
+                 "on: always.",
+            choices=("auto", "on", "off"),
+            default="off",
+        )
+        parser.add_argument(
+            "--tile_reuse_size",
+            help="LR tile size for tile-level reuse (default 512). Larger tiles pay less halo "
+                 "overhead but qualify less often.",
+            default=512,
+            type=int,
+        )
+        parser.add_argument(
+            "--tile_reuse_threshold",
+            help="Worst-tile low-passed luma delta (0-255) under which a tile is reused. "
+                 "Default 0.35, the mean over the tile's blocks.",
+            default=0.35,
+            type=float,
+        )
+        parser.add_argument(
+            "--temporal_reuse",
+            help="Reuse the cached upscale when the frame is structurally unchanged, corrected by "
+                 "the frequency-split residual so the picture still follows the source. ON by "
+                 "default since 2026-11-20 (owner decision): 0/130 frames over the 0.1%% bar on the "
+                 "calibration cut, 1.87x on the render loop, and the auto gate refuses material it "
+                 "cannot certify (it refused dense moving line art outright). --no_temporal_reuse "
+                 "opts out; --no_temporal_reuse_correction keeps the gate but emits the reference "
+                 "verbatim, which is the pre-2026-11-20 behaviour and is not recommended.",
+            action="store_true",
+            default=True,
+        )
+        parser.add_argument(
+            "--no_temporal_reuse",
+            help="Turn the reuse gate off: every frame runs the model.",
+            action="store_true",
+            default=False,
+        )
+        parser.add_argument(
+            "--no_temporal_reuse_correction",
+            help="Keep the gate but emit the cached frame verbatim (no correction). Measurement "
+                 "only: verbatim reuse is what loses the changed part of the frame (37/130 over "
+                 "the bar on the calibration cut).",
+            action="store_true",
+            default=False,
+        )
+        parser.add_argument(
+            "--temporal_reuse_threshold",
+            help="Max 32px-block mean |delta| (0-255) under which a frame counts as a duplicate "
+                 "of the last KEPT frame. Default 5.0 (TheAnimeScripter: sens 35 / 7).",
+            default=5.0,
+            type=float,
+        )
+        parser.add_argument(
+            "--report",
+            help="Write a machine-readable run report (settings, per-stage ms/frame, reuse statistics, and the "
+                 "commit/card/versions it ran on) to this path. `python3 -m harness.ingest <report>` turns it into "
+                 "records, so a slowdown can be compared across commits instead of remembered.",
+            default=None,
+            type=str,
+        )
+        parser.add_argument(
+            "--quality_preset",
+            help="best (default): the body runs in fp16 - the picture is the model's own output. "
+                 "fast: the body runs in int8. Faster, but the picture may get worse or better and "
+                 "which one is not predictable in advance: it depends on the model and the material. "
+                 "--int8_fit overrides this switch.",
+            choices=("best", "fast"),
+            default="best",
+        )
+        parser.add_argument(
+            "--no_temporal_reuse_auto",
+            help="Disable automatic threshold/veto tuning (it is chosen from the first ~12 "
+                 "rendered frames, where both the LR delta and the real HR delta are known).",
+            action="store_true",
+            default=False,
+        )
+        parser.add_argument(
+            "--int8_fit",
+            help="unset (default): follow --quality_preset - best runs the fp16 engine, fast runs the "
+                 "int8 body. auto: ask the probe. int8/fp16: force it. The forced values are what the "
+                 "measurement runs in harness/docs/wsp use.",
+            choices=("auto", "int8", "fp16"),
+            default=None,
+        )
+        parser.add_argument(
+            "--temporal_reuse_statistic",
+            help="What the gate measures. mean_abs (default): the worst 32px block mean of |luma "
+                 "delta|, threshold in 8-bit levels. channel_max_share: the percentage of pixels "
+                 "whose worst CHANNEL moved by more than 8 levels - the quantity the acceptance bar "
+                 "counts - threshold in percent (this mode ignores the auto tuner, which works in "
+                 "levels). coarse: the same block statistic taken on a 3 px low-pass with the "
+                 "estimated translation compensated, then the minimum of the warped and un-warped "
+                 "comparison - the same threshold unit as mean_abs, and the mode that measures the "
+                 "drawing instead of the scan's registration (see harness/docs/wsp/verified/"
+                 "reuse-structural-gate.txt). It also moves the reused frame by the estimate.",
+            choices=("mean_abs", "channel_max_share", "coarse"),
+            default="mean_abs",
+        )
+        parser.add_argument(
+            "--no_temporal_reuse_warp",
+            help="Keep the reused frame's geometry as it is: do not move the cached picture by the gate's "
+                 "translation estimate before the residual correction. The A/B for that step alone - without "
+                 "it a reuse leaves the drawing where the previous frame put it, which is the scan's wobble "
+                 "(0.1-0.5 px here).",
+            action="store_true",
+            default=False,
+        )
+        parser.add_argument(
+            "--temporal_reuse_max_block_mean",
+            help="second condition for channel_max_share: a would-be duplicate whose worst 32 px block "
+                 "mean (channel-max, 8-bit levels) exceeds this is a miss, whatever its area. None = off.",
+            default=None,
+            type=float,
+        )
+        parser.add_argument(
+            "--temporal_reuse_max_chain",
+            help="Maximum number of consecutive frames taken from the cache. Default 4.",
+            default=4,
+            type=int,
+        )
+        parser.add_argument(
+            "--temporal_reuse_pixel_veto",
+            help="Full-res max |delta| (0-255) above which a would-be duplicate is kept anyway. "
+                 "0 = off (default). Use 40 for clean anime (catches mouth flaps/blinks); on "
+                 "grainy film it rejects nearly every duplicate (measured 1.1%% reuse vs 46.8%%).",
+            default=0.0,
+            type=float,
+        )
+        parser.add_argument(
             "--slomo_mode",
             help="Instead of increasing framerate, it will remain the same while just increasing the length of the video.",
             action="store_true",
@@ -446,20 +686,29 @@ class HandleApplication:
             type=str,
         )
         parser.add_argument(
+            "--print_video_info_batch",
+            help="Print one JSON line per video for every path given, then exit (one interpreter for a whole folder).",
+            default=None,
+            nargs="+",
+            type=str,
+        )
+        parser.add_argument(
             "--ensemble",
             help="Use ensemble when interpolating if the model supports it.",
             action="store_true",
             default=False,
         )
         parser.add_argument(
-            "--preview_shared_memory_id",
-            help="Memory ID to share preview on",
-            type=str,
-            default=None,
-        )
-        parser.add_argument(
             "--output_to_mpv",
             help="Outputs to mpv instead of an output file (requires mpv to be installed)",
+            action="store_true",
+            default=False,
+        )
+        parser.add_argument(
+            "--preview_render",
+            help="This job is the preview render: an mp4-family output is written fragmented "
+                 "(+frag_keyframe+empty_moov) so the file can be read while it is still being written. "
+                 "Real exports keep +faststart; the GUI passes this only for the preview job.",
             action="store_true",
             default=False,
         )
@@ -476,6 +725,41 @@ class HandleApplication:
         parser.add_argument(
             "--pause_shared_memory_id",
             help="File to store paused state (True means paused, False means unpaused)",
+            type=str,
+            default=None,
+        )
+        parser.add_argument(
+            "--display_state_id",
+            help="Shared-memory block the pane reads composited frames from (layout: "
+                 "backend/src/utils/DisplayChannel.py). The pane sizes it; the renderer only attaches.",
+            type=str,
+            default=None,
+        )
+        parser.add_argument(
+            "--display_size",
+            help="The pane's box as WxH (e.g. 640x360); frames are fitted into it, aspect preserved",
+            type=parse_size,
+            default=None,
+        )
+        parser.add_argument(
+            "--display_box_id",
+            help="Shared-memory record where the pane ANNOUNCES the box it wants frames fitted into, and the renderer "
+                 "answers with what the block really holds (layout: backend/src/utils/DisplayChannel.py). A resize "
+                 "inside the allocated maximum needs no reallocation.",
+            type=str,
+            default=None,
+        )
+        parser.add_argument(
+            "--seek_state_id",
+            help="Shared-memory block holding the newest seek request (a double time and a uint32 "
+                 "generation); the renderer displays that frame without writing it to the output",
+            type=str,
+            default=None,
+        )
+        parser.add_argument(
+            "--status_state_id",
+            help="Shared-memory block holding the render status (frames, ETA, FPS, phase; layout in "
+                 "backend/src/utils/DisplayChannel.py). The pane sizes it; the renderer only attaches.",
             type=str,
             default=None,
         )
@@ -518,6 +802,12 @@ class HandleApplication:
             raise ValueError("Tilesize must be greater than 0")
         if self.args.interpolate_factor < 0:
             raise ValueError("Interpolation factor must be greater than 0")
+        # A FRACTION cannot be honoured (it multiplies the frame rate and divides the interpolator's timestep): refuse it
+        # at the door instead of exporting a slow-motion clip or a clip blended toward its first frame (backend audit
+        # 2026-11-27, 5.13).
+        from src.utils.InterpFactor import whole_factor
+
+        self.args.interpolate_factor = whole_factor(self.args.interpolate_factor)
         if self.args.interpolate_factor == 1 and self.args.interpolate_model:
             raise ValueError(
                 "Interpolation factor must be greater than 1 if interpolation model is used.\nPlease use --interpolateFactor 2 for 2x interpolation!"
@@ -530,7 +820,81 @@ class HandleApplication:
             print("WARNING: HDR mode is not supported with ncnn backend, falling back to SDR",file=sys.stderr)
             self.args.hdr_mode = False            
 
+def _release_named_segments(names) -> None:
+    """Unlink the GUI's shared segments when it died without cleaning up after itself."""
+    from multiprocessing import shared_memory
+
+    for name in names:
+        if not name:
+            continue
+        try:
+            try:
+                from src.utils.shm import attach as _attach
+
+                stale = _attach(name)
+            except Exception:
+                continue
+        except Exception:
+            continue
+        try:
+            stale.close()
+            stale.unlink()
+        except Exception:
+            pass
+
+
+def watch_parent(names=(), interval: float = 1.0) -> None:
+    """Exit when the GUI that started us is gone.
+
+    The front end terminates the backend on a clean quit, but a crash, a SIGKILL or a closed terminal leaves it running -
+    and a live backend keeps holding the GPU and writing frames nobody sees, so the next render looks like it "does
+    nothing" (owner, 2026-11-22). A dead parent is visible without ptrace or prctl: we are reparented to init or to the
+    session's subreaper. The ffmpeg children then die on their own - their stdin pipe closes with us.
+
+    Everything here is guarded and `os._exit` is unconditional: the FIRST version logged before exiting, and with the
+    GUI gone, stderr is a broken pipe - the write raised, the thread died, and the backend rendered on for minutes while
+    looking like it was watching the window (measured: still alive 12 s after SIGKILL, with the GUI's segments left in
+    /dev/shm).
+    """
+    try:
+        parent = os.getppid()
+    except Exception:
+        return
+    if parent <= 1:
+        return
+    while True:
+        try:
+            time.sleep(interval)
+            if os.getppid() == parent:
+                continue
+        except Exception:
+            pass
+        # The parent changed (or the check itself failed): this process has no owner left.
+        try:
+            log(f"parent process {parent} is gone; exiting so the GPU is released")
+        except Exception:
+            pass
+        # The GUI could not run its own cleanup (it was killed), so its segments would sit in /dev/shm forever: the
+        # names carry its pid and nothing will ever look for them again.
+        try:
+            _release_named_segments(names)
+        except Exception:
+            pass
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            pass
+        os._exit(3)
+
+
 if __name__ == "__main__":
-    
+    _segments = []
+    for _flag in ("--pause_shared_memory_id", "--display_state_id"):
+        if _flag in sys.argv:
+            _index = sys.argv.index(_flag)
+            if _index + 1 < len(sys.argv):
+                _segments.append(sys.argv[_index + 1])
+    threading.Thread(target=watch_parent, args=(tuple(_segments),), name="parent-watchdog", daemon=True).start()
     HandleApplication()
     

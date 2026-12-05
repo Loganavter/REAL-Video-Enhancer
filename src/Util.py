@@ -15,7 +15,7 @@ import sys
 import time
 from functools import wraps
 
-from .constants import CWD, HAS_NETWORK_ON_STARTUP, IS_FLATPAK, PLATFORM, HOME_PATH, CPU_ARCH
+from .constants import CWD, IS_FLATPAK, PLATFORM, HOME_PATH, CPU_ARCH
 
 
 class FileHandler:
@@ -174,17 +174,100 @@ class FileHandler:
 
         return videos_folder
 
-def log(message: str):
-    
+class _FallbackLogPolicy:
+    """The gate the app uses when the backend's policy module is not next to it.
+
+    Kept tiny on purpose: only the level decision matters on the app side, and a missing
+    backend directory must never make logging raise.
+    """
+
+    DEBUG_ENV = "RVE_LOG_DEBUG"
+    LEVEL_DEBUG = "debug"
+    LEVEL_INFO = "info"
+
+    @staticmethod
+    def debug_enabled() -> bool:
+        return os.environ.get("RVE_LOG_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
+
+    @classmethod
+    def level_enabled(cls, level: str) -> bool:
+        return str(level or cls.LEVEL_INFO).strip().lower() != cls.LEVEL_DEBUG or cls.debug_enabled()
+
+
+_LOG_POLICY = None
+
+
+def log_policy():
+    """The shared policy module, loaded from the backend this app launches.
+
+    The app and the backend run as separate processes from one tree, so the policy is one
+    file (``backend/src/utils/LogPolicy.py``) loaded by path rather than a second copy that
+    can drift. A tree without that file falls back to the same ``RVE_LOG_DEBUG`` rule.
+    """
+    global _LOG_POLICY
+    if _LOG_POLICY is not None:
+        return _LOG_POLICY
+    import importlib.util
+
+    path = os.path.join(CWD, "backend", "src", "utils", "LogPolicy.py")
     try:
-        with open(os.path.join(CWD, "log.txt"), "a") as f:
+        spec = importlib.util.spec_from_file_location("rve_log_policy", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _LOG_POLICY = module
+    except Exception:
+        _LOG_POLICY = _FallbackLogPolicy
+    return _LOG_POLICY
+
+
+#: ``RVE_LOG_FILE`` moves the app's OWN log (``log.txt``) to another path. The tests and the harness need it: they run
+#: from the checkout, so their `log()` lines landed in the developer's `log.txt` and in `preview-log.txt` beside it,
+#: and the owner's session could not be told apart from a test run (measured 2026-12-03: a seek diagnosis read a test
+#: double's `/out/render.mkv` as the owner's output path). The unset default is unchanged: `CWD/log.txt`.
+LOG_FILE_ENV = "RVE_LOG_FILE"
+
+
+def log_file() -> str:
+    """The file `log()` appends to: `RVE_LOG_FILE` when set, else the app's `log.txt` beside the code."""
+    override = os.environ.get(LOG_FILE_ENV, "").strip()
+    return override or _LOG_PATH
+
+
+def log(message: str, level: str = "info"):
+    """Write one app line to ``log.txt`` (or `RVE_LOG_FILE`), gated by the shared log policy.
+
+    ``info`` (the default) is kept; ``level="debug"`` is per-frame / per-call detail and is
+    written only when ``RVE_LOG_DEBUG=1``. The file is the app's own record, so the gate is
+    the only change - a debug line that is enabled is written exactly as before.
+    """
+    if not log_policy().level_enabled(level):
+        return
+    try:
+        with open(log_file(), "a") as f:
             f.write(message + "\n")
     except Exception as e:
         print(f"An error occurred while logging: {e}", file=sys.stderr)
 
 
-with open(os.path.join(CWD, "log.txt"), "w") as f:
-    pass
+#: Keep the last TWO runs instead of erasing them. `log.txt` used to be truncated here, so the backend's `seek:` lines
+#: and the pane's own decisions of the run that just misbehaved were gone by the time anyone could read them -
+#: measured 2026-11-24: the owner's `log.txt` held 147 bytes (two lines) while `preview-log.txt` had three hours of
+#: history, because only the latter appends. One generation proved too few on 2026-11-25: two harness runs 33 s apart
+#: rotated the only backend seek breakdown of a session away, so the profile was measured on air.
+_LOG_PATH = os.path.join(CWD, "log.txt")
+try:
+    from .log_rotation import rotate
+
+    # The rotation and the truncation follow `RVE_LOG_FILE` too: a test run from the checkout used to rotate the
+    # owner's `log.txt` away at import, which is the one file a seek investigation needs.
+    rotate(log_file(), generations=2)
+    # The truncation belongs INSIDE the guard: if the rotate failed (a read-only tree, a full disk) the old log is the
+    # only copy left, and opening it "w" outside the except would erase the evidence the rotate failed to preserve -
+    # and raise during `src.Util`'s import, at that (telemetry audit 2026-11-27, 5.9).
+    with open(log_file(), "w"):
+        pass
+except Exception:
+    pass                                    # a read-only tree keeps the old behaviour rather than failing to start
 
 
 
@@ -273,6 +356,17 @@ def getCPUInfo() -> str:
             except Exception as e:
                 print(f"An error occurred while getting CPU brand: {e}")
                 return "X86_64 CPU" if CPU_ARCH == "x86_64" else "ARM64 CPU"
+        elif PLATFORM == "linux":
+            # /proc/cpuinfo's `model name` IS what py-cpuinfo reports, without its probe: measured 2026-11-22, the
+            # library costs 1.1 s on the startup path (it shells out to `lscpu` and parses more than the name).
+            try:
+                with open("/proc/cpuinfo", encoding="utf-8") as handle:
+                    for line in handle:
+                        if line.lower().startswith("model name"):
+                            return line.split(":", 1)[1].strip()
+            except OSError:
+                pass
+            return cpuinfo.get_cpu_info()["brand_raw"]
         else:
             return cpuinfo.get_cpu_info()["brand_raw"]
     except Exception as e:
