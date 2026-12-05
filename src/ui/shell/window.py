@@ -24,9 +24,9 @@ reachable only through `getattr(..., None)` and failed silently. The window now 
 
 from __future__ import annotations
 
-from PySide6.QtCore import QCoreApplication, QMetaObject, QRect, QSize, Qt
-from PySide6.QtGui import QIcon, QPalette
-from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QSpacerItem,
+from PySide6.QtCore import QCoreApplication, QMetaObject, QObject, QRect, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPalette
+from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QSpacerItem,
     QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 import resources_rc
 
@@ -229,6 +229,69 @@ def _themed_icon(path: str):
 
     return themed_lazy(str(path))
 
+
+def _restate_shell_surfaces(window, gutter) -> bool:
+    """State the CURRENT theme's `surface.page` on the window backdrop and the page-stack gutter.
+
+    These are the two surfaces the shell resolves for itself, and it cannot leave them to the application palette:
+    a widget-level `setPalette()` wins over the palette `ThemeManager` writes, so a copy taken at build framed every
+    page in the PREVIOUS theme after a live switch (report rank 1). One writer for both call sites - `build()` and the
+    `theme_changed` relay - so the first frame and every switch cannot disagree. `window._backdrop_colour` is the
+    value `MainWindow.paintEvent` fills with.
+
+    Returns `False` when the palette has no `surface.page` token; the build path treats that as a broken startup order.
+    """
+    colour = toolkit_theme.token_color("surface.page")
+    if colour is None:
+        return False
+    window._backdrop_colour = QColor(colour)
+    window_palette = window.palette()
+    window_palette.setColor(QPalette.ColorRole.Window, colour)
+    # After the Window role, never before: `setColor(role, colour)` writes every colour group, the Disabled one too.
+    toolkit_theme.apply_disabled_roles(window_palette)
+    window.setPalette(window_palette)
+    if gutter is not None:
+        # The gutter is a palette fill (`setAutoFillBackground`), because a plain `QStackedWidget` has no toolkit
+        # counterpart to paint a token; its palette is a second copy that goes stale exactly like the window's.
+        gutter.setAutoFillBackground(True)
+        gutter_palette = gutter.palette()
+        gutter_palette.setColor(QPalette.ColorRole.Window, colour)
+        toolkit_theme.apply_disabled_roles(gutter_palette)
+        gutter.setPalette(gutter_palette)
+        gutter.update()
+    return True
+
+
+class _ShellThemeRelay(QObject):
+    """The shell's answer to `theme_changed`: restate what the shell resolved for itself.
+
+    Parented to the window (the same shape as the settings page's `_ThemeRepaintRelay`), so the connection dies with
+    the C++ object instead of holding a dead window alive. Only colours are restated: the theme fan-out runs with the
+    top-level's updates suspended, and geometry written inside it is a frame that is never repainted (report §2 item 5).
+    """
+
+    def __init__(self, window, gutter):
+        super().__init__(window)
+        self._window = window
+        self._gutter = gutter
+
+    def retarget(self, gutter) -> None:
+        """Point the relay at a rebuilt shell's gutter; the window and the subscription stay."""
+        self._gutter = gutter
+
+    def restate(self, *_args) -> None:
+        if not _restate_shell_surfaces(self._window, self._gutter):
+            return
+        # The Disabled group is an application-palette fact, not a surface: `ThemeManager` rewrote it with the enabled
+        # ink (`setColor(role, colour)` sets every group), so the host states it again after every apply (rank 9).
+        app = QApplication.instance()
+        if app is not None:
+            app_palette = app.palette()
+            toolkit_theme.apply_disabled_roles(app_palette)
+            app.setPalette(app_palette)
+        self._window.update()
+
+
 class MainWindowShell:
     """Builds the main window's chrome and the five nav pages into a `QMainWindow`."""
 
@@ -310,13 +373,9 @@ class MainWindowShell:
         )
         # The gutter has to be the page colour, or it reads as a 10 px lighter frame: the deleted sheet also painted the
         # stack (`QStackedWidget{background-color:#16191d}`), and without it the palette's Window role shows through
-        # (measured: a 10x670 and a 1044x5 band, 2.9 % of the page, all of it that frame).
-        _gutter = toolkit_theme.token_color("surface.page")
-        if _gutter is not None:
-            self.stackedWidget.setAutoFillBackground(True)
-            _gutter_palette = self.stackedWidget.palette()
-            _gutter_palette.setColor(QPalette.ColorRole.Window, _gutter)
-            self.stackedWidget.setPalette(_gutter_palette)
+        # (measured: a 10x670 and a 1044x5 band, 2.9 % of the page, all of it that frame). The COLOUR is stated by
+        # `_restate_shell_surfaces` with the window backdrop below - one writer, so the live switch cannot leave this
+        # copy on the previous look (a palette taken only here is exactly report rank 1).
         self.homePage_page = HomePagePage()
         self.homePage = self.homePage_page.build()
         self.stackedWidget.addWidget(self.homePage)
@@ -476,8 +535,7 @@ class MainWindowShell:
         # The window paints the page colour itself. Every surface inside is token-painted, and a surface that fails to
         # paint (a missing token, a widget built before the theme) then shows the DESKTOP through a compositing WM -
         # observed 2026-11-22 on the owner's screen as a ghost window. An opaque backdrop makes that impossible.
-        _backdrop = toolkit_theme.token_color("surface.page")
-        if _backdrop is None:
+        if not _restate_shell_surfaces(window, self.stackedWidget):
             # Loud, not silent: with no backdrop the window is only opaque where its children happen to paint, and a
             # compositing WM shows whatever is behind through every surface that does not (a "ghost window" on the
             # owner's screen, 2026-11-22). The theme is mandatory before the window is built, so a missing token here
@@ -493,7 +551,6 @@ class MainWindowShell:
         # through the preview pane turned out to be environment-level - it reproduces in BlinkTable and in Telegram
         # Desktop on the same mutter/NVIDIA session and never in a screenshot (session note §20) - so it must not be
         # bought with a flag that breaks repainting.
-        window._backdrop_colour = _backdrop
         window.setAutoFillBackground(False)
         # `RVE_UI_FORCE_COMPOSITE=1` withholds the opaque DECLARATION only: the window still paints its own backdrop, so
         # the picture is identical, but the compositor has to blend it instead of trusting the opaque region. That is the
@@ -515,9 +572,10 @@ class MainWindowShell:
             # The canopy below is the reference host's pattern instead: the widget paints its own rect, the flag that
             # tells Qt "I paint everything, do not repaint for me" is NOT set.
             window.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
-        _window_palette = window.palette()
-        _window_palette.setColor(QPalette.ColorRole.Window, _backdrop)
-        window.setPalette(_window_palette)
+        # The shell resolved `surface.page` for itself, and a widget-level `setPalette()` beats the application palette
+        # `ThemeManager` writes: without this hook the two surfaces above (and the colour `MainWindow.paintEvent` fills
+        # with) keep the previous theme until restart. This is the one `theme_changed` subscriber the shell owns.
+        self._install_theme_relay(window)
 
         # The nav stack needs the same guarantee `TopTabHost` gives its sub-tabs: `QStackedLayout` in StackOne mode lays
         # out only the page it shows, so `procPage`/`settingsPage`/`downloadPage` sat at Qt's 640x480 while hidden and
@@ -699,6 +757,26 @@ class MainWindowShell:
         settings = getattr(window, "settings", None)
         if settings is not None and settings.settings.get("font_family") != applied:
             settings.writeSetting("font_family", applied)
+
+    def _install_theme_relay(self, window) -> None:
+        """Subscribe the shell's own surfaces to `theme_changed` - the hook report rank 1 found missing.
+
+        `ThemeManager.set_theme` swaps the application palette and emits `theme_changed`; it does not restate a
+        widget-level palette, so the two palettes `build()` states (the page gutter and the window backdrop) stayed the
+        previous look and a dark band framed a paper page until restart. A shell rebuilt on the same window REUSES its
+        relay (only the gutter moves), so the singleton's signal carries one subscriber per window, not one per build.
+        """
+        from sli_ui_toolkit.theme import ThemeManager
+
+        manager = ThemeManager.get_instance()
+        relay = getattr(window, "_shell_theme_relay", None)
+        if relay is None:
+            relay = _ShellThemeRelay(window, self.stackedWidget)
+            window._shell_theme_relay = relay
+            manager.theme_changed.connect(relay.restate)
+        else:
+            # A shell rebuilt on the same window keeps ONE subscriber per window: only the gutter it targets moved.
+            relay.retarget(self.stackedWidget)
 
     def _install_theme_row(self, window) -> None:
         """Point the Appearance row at the look in force; a pick applies and persists (index first, then the wire)."""
