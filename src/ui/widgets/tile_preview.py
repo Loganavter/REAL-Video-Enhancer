@@ -135,6 +135,9 @@ class TilePreview(QWidget):
         self._hovered = False
         self._accent = QColor(*_DEFAULT_ACCENT_RGB)
         self._plate = QColor(*_PLATE_RGB)
+        #: Paint alpha, driven by the tile deck's handover crossfade (`set_paint_alpha`) - the picture fades in its
+        #: OWN painting, so no offscreen effect is involved and the rounded mask stays intact.
+        self._paint_alpha = 1.0
         self._movie: QMovie | None = None
         self._frame_pixmap = QPixmap()
         #: Which authored render is loaded; chosen again when the slot's geometry changes.
@@ -307,6 +310,20 @@ class TilePreview(QWidget):
         self._accent = QColor(colour)
         self.update()
 
+    def set_paint_alpha(self, alpha: float) -> None:
+        """Fade the whole picture (plate included) without an offscreen effect.
+
+        The tile deck swaps its face picture for the stage header at the end of a flight; the two live in the SAME
+        rect, so ramping this alpha on both crossfades one into the other with nothing empty underneath. An effect
+        (`QGraphicsOpacityEffect`) would render the subtree offscreen and fight the rounded mask - this is the
+        picture's own painting.
+        """
+        alpha = max(0.0, min(1.0, float(alpha)))
+        if alpha == self._paint_alpha:
+            return
+        self._paint_alpha = alpha
+        self.update()
+
     def scrub_report(self) -> dict:
         """What the picture is doing, for the control channel's `state:` verb.
 
@@ -347,6 +364,8 @@ class TilePreview(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        if self._paint_alpha < 1.0:
+            painter.setOpacity(self._paint_alpha)     # the deck's handover crossfade, see set_paint_alpha
         rect = QRectF(self.rect())
         if self._frame_pixmap.isNull() and self._movie is not None:
             # The first frame may have been in flight when the tile was built; take it as soon as it exists
