@@ -1196,6 +1196,9 @@ class GeneralSettingsPage:
         from sli_ui_toolkit.widgets import TileDeck
 
         self.pipelineDeck = TileDeck(self.scrollAreaWidgetContents_4)
+        # Several stages may be open at once, stacked one under the other (owner, 2026-12-07): a click on a
+        # card or on its ribbon cell ADDS the stage instead of replacing the open one.
+        self.pipelineDeck.set_stacking(True)
         self.pipelineDeck.setObjectName(u"pipelineDeck")
         # The deck's island rows are ONE PER FOCUSABLE control, not one per visual line: `TileDeck.nav_rows()` sorts
         # every focusable leaf by global y/x and returns them flat (measured 2026-12-05 on this clone), and the nested
@@ -2362,8 +2365,11 @@ class GeneralSettingsPage:
         the card in view would be a silent no-op. The cell is the deck tile's own summary, and a tile click closes its
         stage, so the cell does the same. The opening half is untouched - `open` still emits `opened`, which
         `_deck_opened` answers with focus and the scroll.
+
+        `exclusive=False`: opening a second stage STACKS it under the first instead of replacing it (owner,
+        2026-12-07: "можно ... открыть сразу несколько карточек? Типа они там друг над другом открывались").
         """
-        self.pipelineDeck.toggle(tile_id)
+        self.pipelineDeck.toggle(tile_id, exclusive=False)
 
     def _render_pipeline(self, language: str | None = None) -> None:
         """Paint the ribbon and its footer from the stored facts - the only writer of the plan's text.
@@ -2433,7 +2439,7 @@ class GeneralSettingsPage:
             # written once here, never a second copy invented by the tile. The OPEN card is not a rail card any more,
             # so it is left exactly as it is.
             tile_id = INFO_STAGE_TILE_IDS.get(key)
-            if tile_id is not None and tile_id != self.pipelineDeck.current():
+            if tile_id is not None and not self.pipelineDeck.is_open(tile_id):
                 deck_tile = self.pipelineDeck.tile(tile_id)
                 if deck_tile is not None:
                     # A rail card paints the `mini` form, which has NO name block, so its hover starts with the name;
