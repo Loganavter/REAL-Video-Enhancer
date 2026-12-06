@@ -354,19 +354,13 @@ def main() -> int:
     strip = (sx + int(round(128 * scale)), sy, sx + sw, sy + sh)
     ref_static = ref_open_frames[0]
 
-    tile_width = tw
-    stage_width = stage_card[2] if 'stage_card' in dir() else sw
-    pairs = pair_frames(frames, ref_open_frames, strip, tile_width, sx + sw)
+    pairs = pair_frames(frames, ref_open_frames, strip, tw, sx + sw)
     if len(pairs) < 8:
         report.check("open-m0-flight-recorded", False, f"only {len(pairs)} paired frames")
         return report.emit()
 
-    alphas = []
     doubled = 0
     for run_index, ref_index, _phase in pairs:
-        alpha, ink = content_alpha(frames[run_index], ref_open_frames[ref_index], strip)
-        if alpha > 0:
-            alphas.append((run_index, alpha, _phase))
         run_ink = int((frames[run_index][strip[1]:strip[3], strip[0]:strip[2]].mean(axis=2) < 120).sum())
         ref_ink = int((ref_open_frames[ref_index][strip[1]:strip[3], strip[0]:strip[2]].mean(axis=2) < 120).sum())
         if ref_ink > 400 and run_ink > ref_ink * 1.35:
@@ -422,7 +416,7 @@ def main() -> int:
     cx, cy, cw, ch = widget_rect(close)
     close_frames = record(args.display, out / "close", (cx + cw // 2, cy + ch // 2))
     cframes = [frame(path) for path in close_frames]
-    cpairs = pair_frames(cframes, ref_close_frames, strip, tile_width, sx + sw)
+    cpairs = pair_frames(cframes, ref_close_frames, strip, tw, sx + sw)
     _open_ramp, close_ramp = alpha_ramps(LOG, args.tile)
     if close_ramp:
         report.check(
