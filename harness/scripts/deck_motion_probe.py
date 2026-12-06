@@ -269,12 +269,18 @@ def value_at(ticks: list, progress: float) -> float | None:
 def ramp_spec(side: str, progress: float) -> float:
     """The owner's curve, written out: an open starts at ZERO and is opaque only at the very end.
 
-    Owner, 2026-12-07: "стартовать прям с нуля и к 100% доходить лишь под самый конец" - a quadratic ease-in
-    (`p^2`: 0.04 at 0.2, 0.25 at half, 0.64 at 0.8, 1.00 at the end). A close walks the same path backwards
-    (`(1-p)^2`), which is the mirror the deck implements (`panel_fade_alpha`).
+    Owner, 2026-12-07: "стартовать прям с нуля и к 100% доходить лишь под самый конец", then "невидимым он держался
+    до 0.3 анимации". The deck holds ZERO through the first 0.3 of the flight and then climbs as a quadratic ease-in
+    over what is left (0.30 -> 0.00, 0.5 -> 0.08, 0.8 -> 0.51, 1.00 at the end). A close walks the same path
+    backwards; the deck's one implementation is `panel_fade_alpha`.
     """
     p = max(0.0, min(1.0, float(progress)))
-    return p * p if side == "open" else (1.0 - p) * (1.0 - p)
+    x = p if side == "open" else 1.0 - p
+    hold = 0.30
+    if x <= hold:
+        return 0.0
+    t = (x - hold) / (1.0 - hold)
+    return t * t
 
 
 # Fade windows: outside them a DIFFERENT layer legitimately paints over the panel (the grid face on an opening
@@ -286,7 +292,10 @@ def ramp_spec(side: str, progress: float) -> float:
 # The window is where the deck's own alpha is above the measurement's noise floor (~0.13). With a p^2
 # opening curve that is the last half of the flight; the early part of the curve is checked exactly (to
 # 0.01) by `m3-curve` against the deck's own numbers.
-FADE_WINDOW = {"open": (0.45, 0.98), "close": (0.05, 0.38)}
+# The window is where the deck's own alpha is above the measurement's noise floor (~0.13). With the hold
+# at zero through 0.30 and a quadratic climb after it, that is the last third of an open; the early part of
+# the curve (including the hold itself) is checked exactly on the deck's own numbers by `m2` and `m3`.
+FADE_WINDOW = {"open": (0.62, 0.98), "close": (0.05, 0.38)}
 
 
 # ---------------------------------------------------------------------------- screen geometry
@@ -679,7 +688,8 @@ def evaluate(frames: list[np.ndarray], ticks: list[tuple], join: dict,
             "alpha_screen": alpha_screen,
             "holes": page_holes(view, settled_view, mask, tolerance=3),
             "hole_samples": hole_samples(view, settled_view, mask, tolerance=3),
-            "stray": stray_ink(view, settled_view, mask),
+            "stray": stray_ink(view, settled_view,
+                               card_mask(tick[6], local, int(tick[8]), inset=2)),
             "inset": inset,
             "snapshot": bool(tick[4]),
         })
@@ -1028,8 +1038,10 @@ def _ramp_markers(report: Report, side: str, ticks: list[tuple], tol: float) -> 
     first, last = float(ticks[0][3]), float(ticks[-1][3])
     peak = max(float(tick[3]) for tick in ticks)
     if side == "open":
-        report.check("open-m2-ramp-starts-at-zero", first <= 0.08,
-                     f"first painted alpha {first:.2f} (spec 0.00 - nothing on the first frame)")
+        held = value_at(ticks, 0.30)
+        report.check("open-m2-ramp-invisible-until-hold", first <= 0.08 and (held is None or held <= 0.02),
+                     f"first painted alpha {first:.2f}, at p=0.30 {held if held is not None else 'not painted'} "
+                     "(spec 0.00 - the form is invisible until 0.3 of the flight)")
         # "Lands opaque" is the PEAK of the ramp: a short flight (a style hint of 150 ms) can end its record before
         # the settle tick is printed, and the deck did reach 1.0 (measured 2026-12-06: 6 ticks, last 0.91, peak 1.00
         # on the settle).
