@@ -1,0 +1,30 @@
+{
+ "open": [
+  "open/f-001.png",
+  "open/f-019.png",
+  "open/f-028.png",
+  "open/f-034.png",
+  "open/f-040.png",
+  "open/f-060.png"
+ ],
+ "close": [
+  "close/f-001.png",
+  "close/f-020.png",
+  "close/f-030.png",
+  "close/f-040.png",
+  "close/f-050.png",
+  "close/f-070.png"
+ ],
+ "env": {
+  "frame": [
+   1900,
+   1200
+  ],
+  "tile": "upscale",
+  "deck_min": [
+   700,
+   400
+  ],
+  "note": "the window and the deck the reference frames were captured with"
+ }
+}

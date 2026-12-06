@@ -58,6 +58,10 @@ PAGE = np.array([239, 233, 220], dtype=np.int16)
 # ---------------------------------------------------------------------------- control channel
 
 
+class ControlUnavailable(RuntimeError):
+    """The app's control channel did not answer: an INSTRUMENT failure, never a product verdict."""
+
+
 def ask(control: Path, verb: str, seconds: float = 10.0) -> dict:
     request_id = uuid.uuid4().hex[:10]
     answers = control / "answers"
@@ -72,7 +76,15 @@ def ask(control: Path, verb: str, seconds: float = 10.0) -> dict:
             except ValueError:
                 pass
         time.sleep(0.01)
-    raise SystemExit(f"control channel did not answer {verb!r}")
+    raise ControlUnavailable(f"control channel did not answer {verb!r}")
+
+
+def ask_optional(control: Path, verb: str, seconds: float = 5.0) -> dict | None:
+    """The same question, but "no answer" is a fact to report rather than a crash."""
+    try:
+        return ask(control, verb, seconds)
+    except ControlUnavailable:
+        return None
 
 
 def widget_rect(answer: dict) -> tuple[int, int, int, int]:
@@ -604,14 +616,29 @@ class Report:
 # ---------------------------------------------------------------------------- one measured gesture
 
 
-def measure(control: Path, display: str, tile: str, out: Path, log: Path) -> dict:
-    """Record one open and one close, join the frames to the deck's ticks, and judge them."""
-    result: dict = {"tile": tile, "out": str(out)}
-    deck_stage_rect(control)                       # the deck must exist before the drive
+def measure(control: Path, display: str, tile: str, out: Path, log: Path,
+            click_offset: int = 0) -> dict:
+    """Record one open and one close, join the frames to the deck's ticks, and judge them.
 
-    tile_rect = widget_rect(ask(control, f"state:deckTile_{tile}"))
+    Every step that can fail because of the DRIVE or the ENVIRONMENT is recorded on the result (not raised away):
+    the run must be able to say "I could not judge" instead of blaming the product for a missed click.
+    """
+    result: dict = {"tile": tile, "out": str(out), "preconditions": {}}
+
+    alive = ask_optional(control, "where:")
+    result["preconditions"]["control"] = alive is not None
+    deck = ask_optional(control, "state:pipelineDeck")
+    result["preconditions"]["deck"] = deck is not None
+    result["env"] = {"tile": tile, "deck": widget_rect(deck) if deck else None}
+
+    tile_answer = ask_optional(control, f"state:deckTile_{tile}")
+    result["preconditions"]["tile"] = tile_answer is not None
+    if tile_answer is None:
+        return result
+    tile_rect = widget_rect(tile_answer)
     tx, ty, tw, th = tile_rect
-    open_paths, open_grab, open_click = record(display, out / "open", (tx + tw // 2, ty + th // 2))
+    open_paths, open_grab, open_click = record(display, out / "open",
+                                               (tx + tw // 2, ty + th // 2 + click_offset))
     open_frames = [frame(path) for path in open_paths]
     lines = trace_lines(log, tile)
     ticks = gesture_ticks(journal(lines), open_click, rising=True)
@@ -626,16 +653,31 @@ def measure(control: Path, display: str, tile: str, out: Path, log: Path) -> dic
         reference, reference_tick = open_frames[ref_index], ticks[ref_tick_index]
     else:
         reference, reference_tick = open_frames[-1], None
+    close_answer = ask_optional(control, f"state:deckClose_{tile}")
     result["open"] = {
         "frames": open_frames, "paths": open_paths, "ticks": ticks, "join": join,
         "judged": evaluate(open_frames, ticks, join, reference, reference_tick) if reference_tick
         else {"rows": [], "settled_progress": 0.0},
         "violations": all_violations(lines),
+        # POST-CONDITION of the open: the deck finished an opening flight AND its own close button now exists (the
+        # card is up). A missed click fails HERE, as an instrument fault, not as "the fade has no ramp".
+        "post": {
+            "gesture": bool(ticks) and len(ticks) >= 3 and float(ticks[-1][3]) >= 0.90,
+            "close_button": close_answer is not None,
+            "ticks": len(ticks),
+            "last_alpha": float(ticks[-1][3]) if ticks else None,
+        },
     }
 
-    close_rect = widget_rect(ask(control, f"state:deckClose_{tile}"))
-    cx, cy, cw, ch = close_rect
-    close_paths, close_grab, close_click = record(display, out / "close", (cx + cw // 2, cy + ch // 2))
+    if close_answer is None:
+        result["close"] = {"frames": [], "paths": [], "ticks": [], "join": {
+            "pairs": [], "offset": 0, "residual": 1.0, "coverage": (0.0, 0.0)},
+            "judged": {"rows": [], "settled_progress": 0.0}, "violations": [],
+            "post": {"gesture": False, "close_button": False, "ticks": 0, "last_alpha": None}}
+        return result
+    cx, cy, cw, ch = widget_rect(close_answer)
+    close_paths, close_grab, close_click = record(display, out / "close",
+                                                  (cx + cw // 2, cy + ch // 2 + click_offset))
     lines = trace_lines(log, tile)
     ticks = gesture_ticks(journal(lines), close_click, rising=False)
     close_frames = [frame(path) for path in close_paths]
@@ -649,13 +691,51 @@ def measure(control: Path, display: str, tile: str, out: Path, log: Path) -> dic
         else {"rows": [], "settled_progress": 0.0},
         "violations": all_violations(lines),
     }
+    result["close"]["post"] = {
+        "gesture": bool(ticks) and len(ticks) >= 3 and float(ticks[-1][3]) <= 0.10,
+        "ticks": len(ticks),
+        "last_alpha": float(ticks[-1][3]) if ticks else None,
+    }
     return result
 
 
 # ---------------------------------------------------------------------------- markers
 
 
-def score(result: dict, report: Report, thresholds: dict) -> None:
+def score(result: dict, report: Report, thresholds: dict, env: dict | None = None) -> None:
+    """Every marker for one measured open + one measured close, instrument markers first."""
+    env = env or {}
+    pre = result.get("preconditions") or {}
+    ready = all(pre.get(key) for key in ("control", "deck", "tile"))
+    report.instrument(
+        "preconditions",
+        ready,
+        f"control channel {pre.get('control')}, deck {pre.get('deck')}, tile {pre.get('tile')}"
+        + ("" if ready else " - the drive cannot be judged, and a missed click is NOT a product result"),
+    )
+    frames = result.get("open", {}).get("frames") or []
+    shape = (frames[0].shape[1], frames[0].shape[0]) if frames else None
+    deck = (result.get("env") or {}).get("deck")
+    want_frame = tuple(env.get("frame") or ())
+    deck_min = tuple(env.get("deck_min") or ())
+    problems = []
+    if not shape:
+        problems.append("no frames")
+    elif want_frame and shape != want_frame:
+        problems.append(f"frame {shape} != {want_frame}")
+    if env.get("tile") and result.get("tile") != env["tile"]:
+        problems.append(f"tile {result.get('tile')} != {env['tile']}")
+    if deck is None:
+        problems.append("the deck answered no rect")
+    elif deck_min and (deck[2] < deck_min[0] or deck[3] < deck_min[1]):
+        problems.append(f"deck {deck[2]}x{deck[3]} < {deck_min[0]}x{deck_min[1]}")
+    report.instrument(
+        "env-match",
+        not problems,
+        (f"frame {shape}, tile {result.get('tile')}, deck {deck[2] if deck else None}x"
+         f"{deck[3] if deck else None}") + (f" - {', '.join(problems)}" if problems else " matches the manifest"),
+    )
+
     tol_alpha = float(thresholds.get("alpha_tolerance", 0.12))
     tol_double = float(thresholds.get("double_tolerance", 0.08))
     tol_outside = int(thresholds.get("outside_ink", 40))
@@ -665,6 +745,22 @@ def score(result: dict, report: Report, thresholds: dict) -> None:
         data = result[side]
         frames, ticks, join, judged = data["frames"], data["ticks"], data["join"], data["judged"]
 
+        post = data.get("post") or {}
+        if side == "open":
+            report.instrument(
+                "open-m0d-gesture-opened",
+                bool(post.get("gesture")) and bool(post.get("close_button")),
+                f"journal {post.get('ticks')} ticks, last alpha {post.get('last_alpha')}, "
+                f"close button {'present' if post.get('close_button') else 'MISSING'}"
+                + ("" if post.get("gesture") else " - the click did not open the card"),
+            )
+        else:
+            report.instrument(
+                "close-m0d-gesture-closed",
+                bool(post.get("gesture")),
+                f"journal {post.get('ticks')} ticks, last alpha {post.get('last_alpha')}"
+                + ("" if post.get("gesture") else " - the click did not close the card"),
+            )
         report.instrument(f"{side}-m0-captured", len(frames) >= 30,
                           f"{len(frames)} frames recorded at {FPS:.0f} fps")
         if not ticks:
@@ -860,6 +956,8 @@ def main() -> int:
                         help="measure and WRITE the baseline; acceptance markers do NOT run and the exit code is 0")
     parser.add_argument("--noise", type=int, default=3, help="with --record: how many runs the noise model uses")
     parser.add_argument("--debug", action="store_true", help="print every judged frame with the numbers behind it")
+    parser.add_argument("--click-offset", type=int, default=0,
+                        help="shift both clicks by N pixels down: the negative control for the gesture post-conditions")
     args = parser.parse_args()
 
     control = Path(args.control)
@@ -874,7 +972,8 @@ def main() -> int:
         print("RECORD MODE - measuring thresholds, NOT running acceptance markers (never use as a gate)")
         runs = []
         for index in range(max(1, args.noise)):
-            metrics = baseline_metrics(measure(control, args.display, args.tile, out / f"noise-{index}", log))
+            metrics = baseline_metrics(measure(control, args.display, args.tile, out / f"noise-{index}", log,
+                                                args.click_offset))
             runs.append(metrics)
             print(f"  run {index + 1}/{args.noise}: {metrics}")
         thresholds = noise_model(runs)
@@ -883,9 +982,17 @@ def main() -> int:
         print(f"wrote {baseline_path}")
         return 0
 
-    result = measure(control, args.display, args.tile, out, log)
+    manifest = {}
+    manifest_path = REPO / "harness/fixtures/deck-reference/manifest.json"
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     report = Report()
-    score(result, report, thresholds)
+    try:
+        result = measure(control, args.display, args.tile, out, log, args.click_offset)
+    except ControlUnavailable as exc:
+        report.instrument("preconditions", False, str(exc))
+        return report.emit()
+    score(result, report, thresholds, manifest.get("env"))
     if args.debug:
         for side in ("open", "close"):
             print(f"\n  {side} judged frames (frame, p, deck alpha, screen alpha, holes, stray, inset):")
