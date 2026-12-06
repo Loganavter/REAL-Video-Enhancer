@@ -373,11 +373,11 @@ def test_the_keyboard_activation_the_cell_also_states_opens_its_card(language, q
         "a focused cell did not open its card on Space")
 
 
-def test_a_click_on_another_cell_stacks_it_under_the_open_one(language, qapp):
-    """Owner, 2026-12-07: "можно ... открыть сразу несколько карточек? Типа они там друг над другом открывались".
+def test_a_click_on_another_cell_swaps_and_the_rails_control_adds(language, qapp):
+    """Owner, 2026-12-07: a click SWAPS the open stage; the rail card's own control ADDS one under it.
 
-    A click on a second cell ADDS its stage under the open one instead of replacing it; a click on a cell whose card
-    is open closes only that card and the other one stays.
+    "клик по ней это добавление карточки вместо свопа последней открытой ... Клик мимо неё - своп". The cell and the
+    card both deliver the swap; the rail's top-right control is the one stacking path.
     """
     page = _page(qapp, language)
     page.set_pipeline(PLAN)
@@ -387,22 +387,27 @@ def test_a_click_on_another_cell_stacks_it_under_the_open_one(language, qapp):
     _click(page, "Interpolate", qapp)
     assert deck.current() == "interpolate"
     _click(page, "Deblur", qapp)
-    assert deck.current() == "deblur"
-    assert deck.open_stages() == ["interpolate", "deblur"], (
-        f"a second cell replaced the open card instead of stacking: {deck.open_stages()}")
-    assert deck.tile("interpolate").state() == "open", "the first stage closed when the second opened"
-    assert deck.tile("deblur").state() == "open"
+    assert deck.open_stages() == ["deblur"], (
+        f"a second cell must SWAP the open stage, got {deck.open_stages()}")
+    assert deck.tile("interpolate").state() == "mini", "the card that lost its stage is a rail mini again"
+
+    control = deck.tile("interpolate").add_control()
+    assert control is not None and control.objectName() == "deckAdd_interpolate"
+    control.click()                            # the rail's control: a second stage, ADDED under the open one
+    _settle(qapp)
+    assert deck.open_stages() == ["deblur", "interpolate"], (
+        f"the rail's add control must ADD the stage, got {deck.open_stages()}")
+    assert deck.tile("interpolate").state() == "open" and deck.tile("deblur").state() == "open"
 
     rects = deck.target_rects()
-    assert rects["deblur"].top() > rects["interpolate"].bottom(), (
-        f"the second stage must sit under the first, got {rects['interpolate'].getRect()} then "
-        f"{rects['deblur'].getRect()}")
+    assert rects["interpolate"].top() > rects["deblur"].bottom(), (
+        "the card the rail's control ADDED lands UNDER the open ones (the column follows the order they were opened), "
+        f"got {rects['deblur'].getRect()} then {rects['interpolate'].getRect()}")
 
-    # Clicking the FIRST cell again closes only its card; the second stays open and takes the top slot.
+    # Clicking a cell whose card is open still closes only that card.
     _click(page, "Interpolate", qapp)
     _settle(qapp)
     assert deck.open_stages() == ["deblur"], f"closing one stage took the other with it: {deck.open_stages()}"
-    assert deck.tile("deblur").state() == "open"
     assert deck.target_rects()["deblur"].top() == 0
 
 
@@ -448,17 +453,29 @@ def test_the_rail_card_states_its_name_and_its_cells_facts(language, qapp):
     one thing the card cannot show. The facts stay the cell's, written by the one writer (`_render_pipeline`), never a
     second copy; a stage whose only parameter is its painted model still states nothing BEYOND the name, which is why
     the cell's hover is empty for it while the card's is not.
+
+    Owner, 2026-12-07 (later the same day): *"убрать тултипы с обычного режима сетки когда карточки не открыты"* - a
+    GRID card paints its own name under the artwork, so it states nothing at all; only the rail's mini needs a hover.
     """
     page = _page(qapp, language)
     page.set_pipeline(PLAN)
     _settle(qapp)
     deck = page.pipelineDeck
 
+    for key in KEYS:
+        assert deck.tile(INFO_STAGE_TILE_IDS[key]).toolTip() == "", (
+            f"{key}'s GRID card paints its name; a hover would only repeat it")
+
+    _click(page, "Upscale", qapp)              # one stage open: the other four ARE the rail
     stated = set()
     for key in KEYS:
         tile = deck.tile(INFO_STAGE_TILE_IDS[key])
         assert tile is not None
         facts = _button(page, key).toolTip()
+        if key == "Upscale":
+            assert tile.toolTip() == "", "the open stage paints its name in the band - no hover on it"
+            assert facts, "the cell keeps its own facts even while its card is open"
+            continue
         expected = f"{tile.title()}\n{facts}" if facts else tile.title()
         assert tile.toolTip() == expected, (
             f"{key}'s rail card must state its name and then the cell's facts: {tile.toolTip()!r} != {expected!r}")
@@ -466,8 +483,18 @@ def test_the_rail_card_states_its_name_and_its_cells_facts(language, qapp):
             f"{key}'s rail card states no name at all: {tile.toolTip()!r}")
         if facts:
             stated.add(key)
-    assert stated == {"Interpolate", "Upscale"}, (
-        f"the stages with a fact beyond their painted model are Interpolate and Upscale, not {sorted(stated)}")
+    assert stated == {"Interpolate"}, (
+        f"the rail's only card with a fact beyond its painted model is Interpolate, not {sorted(stated)}")
+
+    # The rail's ADD control names itself, in the page's language (owner, 2026-12-07: "сделай на кнопке тултип, типа
+    # «add»"): a 24 px glyph over the artwork has no other label. This fixture runs the page in English (the `language`
+    # fixture IS the i18n module), and the Russian entry is pinned in the catalogue itself.
+    for key in KEYS:
+        control = deck.tile(INFO_STAGE_TILE_IDS[key]).add_control()
+        assert control is not None
+        assert control.toolTip() == i18n.translate("Add"), (
+            f"{key}'s add control must name itself: {control.toolTip()!r}")
+    assert i18n.TRANSLATIONS["ru"]["Add"] == "Добавить", "the Russian catalogue lost the control's name"
 
     # A plan change repaints both surfaces from the same facts.
     page.set_pipeline(PLAN_MOVED)
@@ -476,42 +503,51 @@ def test_the_rail_card_states_its_name_and_its_cells_facts(language, qapp):
     assert "rife-v4.6" in _button(page, "Interpolate").toolTip()
 
 
-def test_an_open_card_states_nothing_and_a_closed_one_states_the_new_facts(language, qapp):
-    """The hover is for the RAIL: an open stage paints its name in the band, and its chrome states nothing.
+def test_an_open_card_states_nothing_and_the_rail_keeps_the_new_facts(language, qapp):
+    """The hover is for the RAIL: a grid card is silent, an open stage is silent, and a card that lands in the rail
+    states the facts as of NOW.
 
     Owner, 2026-12-07: the name surfaced over the close button of an open card ("с кнопки закрытия можно убрать
-    тултип"). So the open card's tile states nothing at all - and the page never writes one for it either - while a
-    card that folds back to the rail picks up the facts the plan moved to while it was open.
+    тултип") and the grid should carry none at all ("убрать тултипы с обычного режима сетки когда карточки не
+    открыты"). Facts can move while a stage is OPEN (`_render_pipeline` leaves an open card alone), so the card has to
+    pick up the new text when it becomes a rail mini again.
     """
     page = _page(qapp, language)
     page.set_pipeline(PLAN)
     _settle(qapp)
     deck = page.pipelineDeck
 
-    before = deck.tile("interpolate").toolTip()
-    assert before and "rife-v4.26" in before, f"the rail card carried no facts before it opened: {before!r}"
+    assert deck.tile("interpolate").toolTip() == "", "a grid card is silent"
 
-    page._toggle_stage_card("interpolate")
+    _click(page, "Deblur", qapp)               # a stage opens: interpolate becomes a rail mini
+    before = deck.tile("interpolate").toolTip()
+    assert before and "rife-v4.26" in before, f"the rail card carried no facts: {before!r}"
+
+    deck.tile("interpolate").add_control().click()      # the rail's control: a second stage, stacked
     _settle(qapp)
-    assert deck.current() == "interpolate"
+    assert deck.open_stages() == ["deblur", "interpolate"]
     assert deck.tile("interpolate").toolTip() == "", (
-        "the open card paints its name in the band; its hover (and the one that hung over the close button) must be "
+        "an open stage paints its name in the band; its hover (and the one that hung over the close button) must be "
         f"gone, got {deck.tile('interpolate').toolTip()!r}")
 
     page.set_pipeline(PLAN_MOVED)
     _settle(qapp)
-    # The closed rail cards moved with the plan...
     assert "rife-v4.6" in _button(page, "Interpolate").toolTip()
-    # ...and the open card still states nothing.
     assert deck.tile("interpolate").toolTip() == "", (
         f"the open card's tooltip came back: {deck.tile('interpolate').toolTip()!r}")
 
-    # Closing it makes it a rail card again, and it picks up the facts the plan moved to while it was open.
+    # Closing it lands it in the RAIL (deblur is still open), and it picks up the facts the plan moved to while open.
     page._toggle_stage_card("interpolate")
     _settle(qapp)
-    assert deck.current() is None
+    assert not deck.is_open("interpolate") and deck.is_open("deblur")
     assert "rife-v4.6" in deck.tile("interpolate").toolTip(), (
         "the closed rail card kept the tooltip it had before the plan moved")
+
+    # The last stage closed returns the deck to the GRID, where cards are silent again.
+    page._toggle_stage_card("deblur")
+    _settle(qapp)
+    assert deck.open_stages() == []
+    assert deck.tile("interpolate").toolTip() == "", "back in the grid the card is silent"
 
 
 # --- 5. the open stage's header never pauses --------------------------------------------

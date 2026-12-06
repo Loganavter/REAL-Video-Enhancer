@@ -10,6 +10,7 @@ counts that gate records.
 from __future__ import annotations
 
 import json
+import os
 
 from dataclasses import dataclass
 
@@ -237,6 +238,22 @@ INFO_STAGE_TILE_IDS = {
     "Deblur": "deblur",
     "Upscale": "upscale",
 }
+
+def _deck_trace_enabled() -> bool:
+    """Is the deck's diagnostic trace wanted?
+
+    The trace (one `deck-open`/`-settled`/`-closed` line per gesture, carrying the card's box, the alpha ramp and the
+    per-tick record) exists for the LIVE harness: `harness/scripts/deck_motion_probe.py` joins its recorded frames to
+    those ticks by the machine-wide monotonic clock. It is therefore ON when a control server is attached to the
+    instance - `RVE_UI_CAPTURE_SERVER`, which only an agent's private stand sets - and OFF in a normal run, where it
+    would only grow `log.txt` and the terminal. `RVE_DECK_TRACE=1`/`0` overrides either way (the harness sets nothing:
+    the server's presence is the switch).
+    """
+    flag = os.environ.get("RVE_DECK_TRACE")
+    if flag is not None:
+        return flag.strip().lower() not in ("", "0", "false", "no", "off")
+    return bool(os.environ.get("RVE_UI_CAPTURE_SERVER"))
+
 
 #: The map read backwards: deck tile id -> ribbon stage key (the deck's signals name tiles, the page's stages are keyed
 #: by the catalogue key). Derived once from the map above, so the two directions cannot drift.
@@ -1196,9 +1213,11 @@ class GeneralSettingsPage:
         from sli_ui_toolkit.widgets import TileDeck
 
         self.pipelineDeck = TileDeck(self.scrollAreaWidgetContents_4)
-        # Several stages may be open at once, stacked one under the other (owner, 2026-12-07): a click on a
-        # card or on its ribbon cell ADDS the stage instead of replacing the open one.
-        self.pipelineDeck.set_stacking(True)
+        # A click on a card or on its ribbon cell SWAPS the open stage; a stage that ADDS instead of replacing is the
+        # rail card's own control (top-right, on hover), so the deck's `stacking` stays off: the click means "show me
+        # this one", and the ambiguity is resolved by an explicit target (owner, 2026-12-07: "клик по ней это
+        # добавление карточки вместо свопа последней открытой ... клик мимо неё - своп").
+        self.pipelineDeck.set_stacking(False)
         self.pipelineDeck.setObjectName(u"pipelineDeck")
         # The deck's island rows are ONE PER FOCUSABLE control, not one per visual line: `TileDeck.nav_rows()` sorts
         # every focusable leaf by global y/x and returns them flat (measured 2026-12-05 on this clone), and the nested
@@ -2366,10 +2385,11 @@ class GeneralSettingsPage:
         stage, so the cell does the same. The opening half is untouched - `open` still emits `opened`, which
         `_deck_opened` answers with focus and the scroll.
 
-        `exclusive=False`: opening a second stage STACKS it under the first instead of replacing it (owner,
-        2026-12-07: "можно ... открыть сразу несколько карточек? Типа они там друг над другом открывались").
+        The click SWAPS: one stage at a time. A second stage is added by the rail card's own top-right control, which
+        the deck wires to `open(..., exclusive=False)` (owner, 2026-12-07: "клик по ней это добавление карточки вместо
+        свопа последней открытой ... Клик мимо неё - своп").
         """
-        self.pipelineDeck.toggle(tile_id, exclusive=False)
+        self.pipelineDeck.toggle(tile_id)
 
     def _render_pipeline(self, language: str | None = None) -> None:
         """Paint the ribbon and its footer from the stored facts - the only writer of the plan's text.
@@ -2434,20 +2454,22 @@ class GeneralSettingsPage:
             # disagree with the ribbon; a language switch or a plan change re-runs this pass and restates it.
             tooltip = self._stage_tooltip(facts, stage, language)
             button.setToolTip(tooltip)
-            # The deck's rail is those same five stages, so its closed mini card states the SAME hover facts as the
-            # cell below it (owner, 2026-12-04: *"нужно добавить у карточек слева тултипы при наведении"*) - one text,
-            # written once here, never a second copy invented by the tile. The OPEN card is not a rail card any more,
-            # so it is left exactly as it is.
+            # The deck's rail is those same five stages, so its mini card states the SAME hover facts as the cell below
+            # it (owner, 2026-12-04: *"нужно добавить у карточек слева тултипы при наведении"*) - one text, written
+            # once here, never a second copy invented by the tile. What the host states is the FACTS only: the card
+            # puts its own name first and decides whether to hover at all (only a rail mini does - a grid card paints
+            # its name, owner, 2026-12-07: "убрать тултипы с обычного режима сетки когда карточки не открыты"). The
+            # OPEN card's face is not a rail card, so its facts are left as they are until it folds back.
             tile_id = INFO_STAGE_TILE_IDS.get(key)
             if tile_id is not None and not self.pipelineDeck.is_open(tile_id):
                 deck_tile = self.pipelineDeck.tile(tile_id)
                 if deck_tile is not None:
-                    # A rail card paints the `mini` form, which has NO name block, so its hover starts with the name;
-                    # the facts follow when the stage has any. `_stage_tooltip` returns "" for a stage whose only
-                    # parameter is its model - correct for the ribbon CELL (the name and the model are on it), empty
-                    # and useless on a card (owner, 2026-12-07: "наводишь и пишется «интерполяция/денойз»").
-                    deck_tile.setToolTip(
-                        self._rail_tooltip(i18n.translate(stage.key, language), tooltip))
+                    deck_tile.set_hover_facts(tooltip)
+                    # The rail's add control names itself in the page's language: a 24 px glyph over artwork has no
+                    # other label (owner, 2026-12-07: "сделай на кнопке тултип, типа «add»").
+                    control = deck_tile.add_control()
+                    if control is not None:
+                        control.setToolTip(i18n.translate("Add", language))
 
         # A language switch only repaints text: the stage names can change width, so the count is recomputed through
         # the one reflow path - and rebuilt only if the column could hold a different number of stages now.
@@ -2676,19 +2698,6 @@ class GeneralSettingsPage:
         if stage.factor is not None:
             return (f"×{stage.factor}", "")
         return (i18n.translate("on", language), "")
-
-    @staticmethod
-    def _rail_tooltip(name: str, facts: str) -> str:
-        """A rail card's hover: its NAME first, the stage facts under it when there are any.
-
-        The mini form a rail card paints has no name block, so the name is the one thing the card cannot show; the
-        facts stay second, unchanged, and an empty facts string leaves the name alone.
-        """
-        name = (name or "").strip()
-        facts = (facts or "").strip()
-        if not facts:
-            return name
-        return f"{name}\n{facts}"
 
     @staticmethod
     def _stage_tooltip(facts: PipelineFacts, stage: PipelineStage, language: str | None) -> str:
@@ -3049,12 +3058,15 @@ class GeneralSettingsPage:
             pass
 
     def _log_deck_placement(self, tag: str, tile_id: str) -> None:
-        """One line per stage about where the deck put its content - into `log.txt` and onto a terminal run.
+        """One line per stage about where the deck put its content - the harness's join key, not a normal log line.
 
-        The card's content looked misplaced only in the owner's window, so the deck states the facts it cannot
-        argue with: the tile's box, the body the panel is placed in, the scroller, the panel itself and whether the
-        fade's effect is still installed (owner, 2026-12-05).
+        The card's content looked misplaced only in the owner's window, so the deck states the facts it cannot argue
+        with: the tile's box, the body the panel is placed in, the scroller, the panel itself, whether the fade's effect
+        is still installed, and the per-tick record a recorded frame is judged against (owner, 2026-12-05). Written only
+        where a control server is attached - see `_deck_trace_enabled`; a normal run stays silent.
         """
+        if not _deck_trace_enabled():
+            return
         live = self.pipelineDeck.tile(tile_id)
         if live is None:
             return
@@ -3086,15 +3098,16 @@ class GeneralSettingsPage:
                           lambda tile_id=tile_id: self._safe_log_deck_placement("closed", tile_id))
         opener = self._deck_opener
         self._deck_opener = None
-        # The card is a RAIL card again, so it states the ribbon's hover facts as of now: a plan that changed while the
-        # stage was open was skipped by `_render_pipeline` (an open card is left alone) and would otherwise come back
-        # with the older text. One widget's tooltip, taken from the cell - still no second copy of the facts.
+        # The card states the ribbon's hover facts as of now: a plan that changed while the stage was open was skipped
+        # by `_render_pipeline` (an open card is left alone) and would otherwise come back with the older text. One
+        # widget's tooltip, taken from the cell - still no second copy of the facts. Whether that hover is SHOWN belongs
+        # to the card: it is silent when the deck lands back in the grid, and names itself when it lands in the rail.
         key = INFO_TILE_STAGE_KEYS.get(tile_id)
         widgets = self.infoStages.get(key) if key is not None else None
         deck_tile = self.pipelineDeck.tile(tile_id)
         if deck_tile is not None:
             facts = widgets["button"].toolTip() if widgets is not None else ""
-            deck_tile.setToolTip(self._rail_tooltip(deck_tile.title(), facts))
+            deck_tile.set_hover_facts(facts)
         if opener is not None:
             opener.setFocus(Qt.FocusReason.OtherFocusReason)
 

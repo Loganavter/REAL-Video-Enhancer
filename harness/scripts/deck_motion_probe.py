@@ -241,6 +241,11 @@ def gesture_ticks(all_ticks: list[tuple], t_click: float, rising: bool) -> list[
     for tick in window[1:]:
         previous = float(chosen[-1][3])
         current = float(tick[3])
+        # The journal is ROLLING and the deck's clock (`ms`) restarts with every gesture: a `ms` that goes BACKWARDS is
+        # a different flight - the settle's own paint after a new `begin_paint_blend`, or the next gesture's first
+        # tick. Slicing across that made a ramp report "16 ticks over -1 ms" (measured 2026-12-07).
+        if float(tick[0]) < float(chosen[-1][0]):
+            break
         if rising and current < previous - 0.05:
             break
         if not rising and current > previous + 0.05:
@@ -848,6 +853,8 @@ def measure(control: Path, display: str, tile: str, out: Path, log: Path,
         else {"rows": [], "settled_progress": 0.0},
         "violations": all_violations(lines),
     }
+    result["stack"] = stack_geometry(control)
+    result["panels"] = panel_rects(control)
     result["close"]["post"] = {
         "gesture": bool(ticks) and len(ticks) >= 3 and float(ticks[-1][3]) <= 0.10,
         "ticks": len(ticks),
@@ -857,6 +864,44 @@ def measure(control: Path, display: str, tile: str, out: Path, log: Path,
 
 
 # ---------------------------------------------------------------------------- markers
+
+
+STAGE_TILES = ("interpolate", "decompress", "denoise", "deblur", "upscale")
+MINI_MAX_WIDTH = 200          # a rail mini is ~96 px wide; a stage is the deck's width
+
+
+def stack_geometry(control: Path) -> dict:
+    """The deck's own rect and every OPEN stage's, straight from the control channel.
+
+    The stage is told from a rail mini by WIDTH (a mini is ~96 px, a stage is the deck's width), so the probe needs no
+    new verb: `state:` answers any widget by name.
+    """
+    deck = ask_optional(control, "state:pipelineDeck")
+    stages = {}
+    for tile in STAGE_TILES:
+        answer = ask_optional(control, f"state:deckTile_{tile}")
+        if answer is None:
+            continue
+        x, y, w, h = widget_rect(answer)
+        if w > MINI_MAX_WIDTH:
+            stages[tile] = (x, y, w, h)
+    return {"deck": widget_rect(deck) if deck is not None else None, "stages": stages}
+
+
+def panel_rects(control: Path) -> dict[str, tuple[int, int, int, int]]:
+    """Each open stage's host panel, by the app's own object name (`<tile>StagePanel`)."""
+    rects = {}
+    for tile in STAGE_TILES:
+        answer = ask_optional(control, f"state:{tile}StagePanel")
+        if answer is not None:
+            rects[tile] = widget_rect(answer)
+    return rects
+
+
+def _inside(inner: tuple[int, int, int, int], outer: tuple[int, int, int, int], slop: int = 2) -> bool:
+    x, y, w, h = inner
+    ox, oy, ow, oh = outer
+    return (x >= ox - slop and y >= oy - slop and x + w <= ox + ow + slop and y + h <= oy + oh + slop)
 
 
 def score(result: dict, report: Report, thresholds: dict, env: dict | None = None) -> None:
@@ -891,6 +936,32 @@ def score(result: dict, report: Report, thresholds: dict, env: dict | None = Non
         not problems,
         (f"frame {shape}, tile {result.get('tile')}, deck {deck[2] if deck else None}x"
          f"{deck[3] if deck else None}") + (f" - {', '.join(problems)}" if problems else " matches the manifest"),
+    )
+
+    # The STACK must fit the deck, and every stage's panel must fit its card. These two are pure geometry from the
+    # control channel, and they name the defect a screenshot shows as "the second card is cut off at the deck's bottom
+    # edge" (owner, 2026-12-07: "pan всё ещё дико кривой"): the deck's height is computed from the panels it can see,
+    # and a panel that is not measured yet leaves the stack taller than the deck.
+    geometry = result.get("stack") or {}
+    deck = geometry.get("deck")
+    stages = geometry.get("stages") or {}
+    outside = {tile: rect for tile, rect in stages.items()
+               if deck is not None and not _inside(rect, deck)}
+    report.check(
+        "stack-fits-deck",
+        deck is not None and not outside,
+        f"{len(stages)} open stage(s) in a deck of {None if deck is None else f'{deck[2]}x{deck[3]}'}"
+        + ("" if not outside else f"; OUTSIDE the deck: " + ", ".join(
+            f"{tile} {rect}" for tile, rect in outside.items())),
+    )
+    panels = result.get("panels") or {}
+    spilled = {tile: rect for tile, rect in panels.items()
+               if tile in stages and not _inside(rect, stages[tile])}
+    report.check(
+        "panel-fits-stage",
+        not spilled,
+        f"{len(panels)} panel(s) measured" + ("" if not spilled else "; SPILLING over the card: " + ", ".join(
+            f"{tile} panel {rect} vs card {stages.get(tile)}" for tile, rect in spilled.items())),
     )
 
     tol_alpha = float(thresholds.get("alpha_tolerance", 0.12))
@@ -937,6 +1008,27 @@ def score(result: dict, report: Report, thresholds: dict, env: dict | None = Non
             f"{len(join['pairs'])} frames joined at offset {join['offset']} (area residual {join['residual']:.3f}), "
             f"progress {join['coverage'][0]:.2f}..{join['coverage'][1]:.2f}",
         )
+
+        # The room the DECK holds while it flies. Every tile keeps its old box for the first frames, so a deck that
+        # gives its height back mid-flight crops the cards with its own bottom edge and the row stacked under it (RVE's
+        # "Add to Render Queue") rides up over the animation (owner, 2026-12-07: "снова кнопка добавления в очередь у нас
+        # обрежет анимацию"). A GROWTH mid-flight is harmless - more room never crops - so the rule is one-sided, and
+        # it is read from the flight's own record rather than from a screenshot.
+        rooms = [int(tick[9]) for tick in ticks if len(tick) > 9 and bool(tick[4])]
+        if rooms:
+            dropped = [(index, height) for index, height in enumerate(rooms) if height < rooms[0]]
+            report.check(
+                f"{side}-room-not-given-up",
+                not dropped,
+                f"the deck held {rooms[0]} px at the first painted tick and never went below it over {len(rooms)} "
+                f"tick(s)" + ("" if not dropped else f" - it SHRANK to {dropped[0][1]} px at tick {dropped[0][0]}"),
+            )
+        else:
+            report.instrument(
+                f"{side}-room-not-given-up",
+                False,
+                "no flight tick carries the deck's height - a build older than the room record cannot answer it",
+            )
 
         report.check(
             f"{side}-m1b-deck-invariant",

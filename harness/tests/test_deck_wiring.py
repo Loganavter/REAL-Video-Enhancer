@@ -506,3 +506,39 @@ def test_the_row_under_the_deck_moves_with_it_in_the_same_turn(qapp):
     assert button_y() != before_y, "and the row under it moves in the SAME turn, not on the next LayoutRequest"
     assert button.mapTo(root, button.rect().topLeft()).y() > deck.mapTo(root, deck.rect().bottomLeft()).y(), \
         "the row stays below the deck's new box"
+
+
+def test_the_deck_trace_speaks_only_where_a_harness_is_attached(monkeypatch):
+    """The per-tick trace is the harness's join key, and a normal run must not pay for it in `log.txt`.
+
+    Owner, 2026-12-07: "заглуши отладочные логи". The line itself stays the instrument's input (`deck-open/-settled/
+    -closed` with the tick journal a recorded frame is judged against), so the switch is the control server: an
+    agent's private stand sets `RVE_UI_CAPTURE_SERVER`, the owner's window sets nothing, and `RVE_DECK_TRACE` overrides
+    both ways.
+    """
+    monkeypatch.delenv("RVE_UI_CAPTURE_SERVER", raising=False)
+    monkeypatch.delenv("RVE_DECK_TRACE", raising=False)
+    assert gs._deck_trace_enabled() is False, "a normal run is silent"
+
+    monkeypatch.setenv("RVE_UI_CAPTURE_SERVER", "/tmp/ctl")
+    assert gs._deck_trace_enabled() is True, "a control server means a recording stand"
+
+    monkeypatch.setenv("RVE_DECK_TRACE", "0")
+    assert gs._deck_trace_enabled() is False, "the host can silence it on a stand too"
+
+    monkeypatch.setenv("RVE_DECK_TRACE", "1")
+    monkeypatch.delenv("RVE_UI_CAPTURE_SERVER")
+    assert gs._deck_trace_enabled() is True, "and ask for it without a control server"
+
+
+def test_a_normal_run_prints_no_deck_trace(qapp, monkeypatch, capsys):
+    """Opening a card in a normal run writes nothing to the terminal - the line exists for the harness only."""
+    monkeypatch.delenv("RVE_UI_CAPTURE_SERVER", raising=False)
+    monkeypatch.delenv("RVE_DECK_TRACE", raising=False)
+    page = _build(qapp)
+    _show(page, qapp)
+    capsys.readouterr()
+    page.pipelineDeck.open("upscale")
+    page._safe_log_deck_placement("open", "upscale")
+    out = capsys.readouterr().out
+    assert "deck-" not in out, f"a normal run stayed silent, got {out!r}"

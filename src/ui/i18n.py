@@ -68,6 +68,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # turns the detail line back on.
         "On": "Вкл",
         "Off": "Выкл",
+        # The rail card's ADD control (its hover, `general_settings.py::_render_pipeline`): a 24 px glyph, so the bubble
+        # is its only label.
+        "Add": "Добавить",
         # --- Process page chrome (`src/ui/pages/proc_page.py::retranslate`) -------------------------------
         "Start Time (seconds)": "Начало (секунды)",
         "End Time (seconds)": "Конец (секунды)",
