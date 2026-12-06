@@ -178,19 +178,71 @@ class Report:
         return 1 if failed else 0
 
 
+def card_size(image: np.ndarray, strip: tuple[int, int, int, int], reference: np.ndarray) -> int:
+    """How many pixels changed inside the stage strip - monotonic through a flight, so frames can be paired."""
+    left, top, right, bottom = strip
+    diff = np.abs(image[top:bottom, left:right] - reference[top:bottom, left:right]).sum(axis=2)
+    return int((diff > 40).sum())
+
+
+def pair_frames(run: list[np.ndarray], ref: list[np.ndarray], strip, ref_static: np.ndarray) -> list[tuple[int, int]]:
+    """Pair each run frame with the reference frame of the same flight phase (closest changed area)."""
+    ref_sizes = [card_size(image, strip, ref_static) for image in ref]
+    pairs = []
+    for index, image in enumerate(run):
+        size = card_size(image, strip, ref_static)
+        if size < 400:
+            continue
+        best = min(range(len(ref)), key=lambda j: abs(ref_sizes[j] - size))
+        pairs.append((index, best))
+    return pairs
+
+
+def content_alpha(run: np.ndarray, ref: np.ndarray, strip, body_colour: float = 255.0) -> tuple[float, int]:
+    """How opaque the run's form is where the reference had dark ink.
+
+    On the same flight phase both frames draw the same form at the same place; the run's ink is the reference's ink
+    blended toward the body colour by the content's opacity. alpha = (body - run) / (body - ref) averaged over the
+    reference's ink, which is exactly the fade's value - and 1.0 for a build that does not fade at all.
+    """
+    left, top, right, bottom = strip
+    ref_grey = ref[top:bottom, left:right].mean(axis=2)
+    run_grey = run[top:bottom, left:right].mean(axis=2)
+    ink = ref_grey < 120
+    if ink.sum() < 200:
+        return -1.0, int(ink.sum())
+    ref_values = ref_grey[ink]
+    run_values = run_grey[ink]
+    denominators = body_colour - ref_values
+    usable = denominators > 40
+    if usable.sum() < 100:
+        return -1.0, int(ink.sum())
+    values = (body_colour - run_values[usable]) / denominators[usable]
+    return float(np.median(values)), int(ink.sum())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--display", required=True)
     parser.add_argument("--control", required=True)
     parser.add_argument("--tile", default="upscale")
     parser.add_argument("--out", default="/tmp/opencode/deck-probe")
-    parser.add_argument("--record", action="store_true", help="write the metrics as the baseline")
-    parser.add_argument("--baseline", default="", help="compare against this baseline json")
+    parser.add_argument("--reference", default="harness/fixtures/deck-reference",
+                        help="frames + baseline.json of the accepted build")
     args = parser.parse_args()
 
     control = Path(args.control)
     out = Path(args.out)
+    reference = Path(args.reference)
     report = Report()
+
+    ref_open = sorted((reference / "open").glob("f-*.png"))
+    ref_close = sorted((reference / "close").glob("f-*.png"))
+    if not ref_open or not ref_close:
+        report.check("ref-present", False, f"no reference frames under {reference}")
+        return report.emit()
+    ref_open_frames = [frame(path) for path in ref_open]
+    ref_close_frames = [frame(path) for path in ref_close]
 
     tile = ask(control, f"state:deckTile_{args.tile}")
     tx, ty, tw, th = widget_rect(tile)
@@ -199,128 +251,76 @@ def main() -> int:
 
     stage = deck_stage_rect(control, args.tile)
     sx, sy, sw, sh = stage
-    scale = max(0.5, sh / 589.0)          # 589 design px is the stage at 1x (the deck's own trace)
-    # the deck puts the stage at rail + gap from its own left edge (RAIL_WIDTH 112, GAP 16)
-    stage_card = (sx + int(round(128 * scale)), sy, sw - int(round(128 * scale)), sh)
-    strip = (stage_card[0], sy, sx + sw, sy + sh)
-    reference = frames[0]
+    scale = max(0.5, sh / 589.0)
+    strip = (sx + int(round(128 * scale)), sy, sx + sw, sy + sh)
+    ref_static = ref_open_frames[0]
 
-    def settle() -> np.ndarray:
-        return frames[-1]
-
-    settled = settle()
-    settled_box = (tx, ty, tw, th)
-    settled_ink = ink(settled, body_rect(stage_card, scale))
-
-    moved = [i for i in range(1, len(frames)) if moved_box(reference, frames[i], strip) is not None]
-    if not moved:
-        report.check("open-m0-card-moves", False, "no motion in the capture")
+    pairs = pair_frames(frames, ref_open_frames, strip, ref_static)
+    if len(pairs) < 8:
+        report.check("open-m0-flight-recorded", False, f"only {len(pairs)} paired frames")
         return report.emit()
-    start_i, end_i = moved[0], moved[-1]
-    span = max(1, end_i - start_i)
 
-    tile_rect = (tx, ty, tw, th)
-
-    def during(fraction: float) -> tuple[np.ndarray, tuple[int, int, int, int]]:
-        image = frames[min(len(frames) - 1, start_i + int(span * fraction))]
-        return image, lerp_rect(tile_rect, stage_card, eased(fraction))
-
-    early, early_box = during(0.10)
-    early_ink = ink(early, body_rect(early_box, scale))
-    report.check(
-        "open-m1-form-hidden-at-start",
-        early_ink[0] <= max(1, int(settled_ink[0] * 0.25)),
-        f"body ink {early_ink[0]}px at 10% vs {settled_ink[0]}px settled",
-    )
-
-    middle, mid_box = during(0.55)
-    mid_ink = ink(middle, body_rect(mid_box, scale))
-    fading = mid_ink[0] >= max(1, int(settled_ink[0] * 0.3)) and mid_ink[1] > settled_ink[1] + 18
-    report.check(
-        "open-m2-content-fades-in",
-        fading,
-        f"body ink {mid_ink[0]}px at 55%, mean {mid_ink[1]:.0f} (settled {settled_ink[0]}px, {settled_ink[1]:.0f})",
-    )
+    alphas = []
+    doubled = 0
+    for run_index, ref_index in pairs:
+        alpha, ink = content_alpha(frames[run_index], ref_open_frames[ref_index], strip)
+        if alpha > 0:
+            alphas.append((run_index, alpha))
+        run_ink = int((frames[run_index][strip[1]:strip[3], strip[0]:strip[2]].mean(axis=2) < 120).sum())
+        ref_ink = int((ref_open_frames[ref_index][strip[1]:strip[3], strip[0]:strip[2]].mean(axis=2) < 120).sum())
+        if ref_ink > 400 and run_ink > ref_ink * 1.35:
+            doubled += 1
 
     report.check(
-        "open-m3-settles-opaque",
-        settled_ink[0] > mid_ink[0] * 0.8 and settled_ink[1] <= mid_ink[1],
-        f"settled {settled_ink[0]}px mean {settled_ink[1]:.0f}",
+        "open-m1-no-doubled-content",
+        doubled == 0,
+        f"{doubled} frames carry far more ink than the reference (a doubled snapshot)",
     )
-
-    edges = {}
-    if mid_box is not None:
-        bx, by, bw, bh = mid_box
-        left, top, right, bottom = bx, by, bx + bw, by + bh
-        mid_x, mid_y = (left + right) // 2, (top + bottom) // 2
-        edges = {
-            "top": middle[top + 1, mid_x], "bottom": middle[bottom - 1, mid_x],
-            "left": middle[mid_y, left + 1], "right": middle[mid_y, right - 1],
-        }
-    report.check(
-        "open-m4-plate-not-over-the-ring",
-        bool(edges) and not any(near_white(pixel) for pixel in edges.values()),
-        "card edges " + ", ".join(f"{k}={tuple(int(v) for v in p)}" for k, p in edges.items()),
-    )
+    early = [a for i, a in alphas if i <= pairs[0][0] + max(2, len(pairs) // 8)]
+    if early:
+        report.check(
+            "open-m2-alpha-at-start",
+            0.55 <= float(np.mean(early)) <= 0.92,
+            f"content alpha {np.mean(early):.2f} over the first frames (reference build: 1.00)",
+        )
+    late = [a for i, a in alphas if i >= pairs[-1][0] - max(2, len(pairs) // 8)]
+    if late and early:
+        report.check(
+            "open-m3-alpha-climbs",
+            float(np.mean(late)) > float(np.mean(early)) + 0.05,
+            f"alpha {np.mean(early):.2f} -> {np.mean(late):.2f}",
+        )
+    if alphas:
+        report.check(
+            "open-m4-lands-opaque",
+            alphas[-1][1] >= 0.93,
+            f"alpha {alphas[-1][1]:.2f} on the last paired frame",
+        )
 
     close = ask(control, f"state:deckClose_{args.tile}")
     cx, cy, cw, ch = widget_rect(close)
     close_frames = record(args.display, out / "close", (cx + cw // 2, cy + ch // 2))
     cframes = [frame(path) for path in close_frames]
-    c_reference = cframes[0]
-    c_moved = [i for i in range(1, len(cframes)) if moved_box(c_reference, cframes[i], strip) is not None]
-    if not c_moved:
-        report.check("close-m0-card-moves", False, "no motion in the close capture")
-        return report.emit()
-    c_start, c_end = c_moved[0], c_moved[-1]
-    c_span = max(1, c_end - c_start)
+    cpairs = pair_frames(cframes, ref_close_frames, strip, ref_close_frames[0])
+    calphas = []
+    for run_index, ref_index in cpairs:
+        alpha, _ink = content_alpha(cframes[run_index], ref_close_frames[ref_index], strip)
+        if alpha > 0:
+            calphas.append((run_index, alpha))
+    if len(calphas) >= 6:
+        first = float(np.mean([a for i, a in calphas[: max(2, len(calphas) // 6)]]))
+        last = float(np.mean([a for i, a in calphas[-max(2, len(calphas) // 6):]]))
+        report.check(
+            "close-m1-alph-paths-down",
+            first - last > 0.15,
+            f"content alpha {first:.2f} -> {last:.2f} through the close",
+        )
+    else:
+        report.check("close-m1-alph-paths-down", False, "too few paired close frames")
 
-    def close_at(fraction: float) -> tuple[np.ndarray, tuple[int, int, int, int]]:
-        image = cframes[min(len(cframes) - 1, c_start + int(c_span * fraction))]
-        return image, lerp_rect(stage_card, tile_rect, eased(fraction))
-
-    early, early_box = close_at(0.05)
-    late, late_box = close_at(0.55)
-    early_ink = ink(early, body_rect(early_box, scale))
-    late_ink = ink(late, body_rect(late_box, scale)) if late_box else (0, 255.0)
-    report.check(
-        "close-m1-content-fades-out",
-        late_ink[0] <= max(1, int(early_ink[0] * 0.6)) and late_ink[1] >= early_ink[1],
-        f"body ink {early_ink[0]}px/{early_ink[1]:.0f} at 5% -> {late_ink[0]}px/{late_ink[1]:.0f} at 55%",
-    )
-
-    left, top, right, bottom = body_rect(late_box, scale)
-    crop = late[max(0, top): bottom, max(0, left): right]
-    white = int((np.abs(crop - 255).sum(axis=2) <= 12).sum())
-    report.check(
-        "close-m2-no-flat-white-plate",
-        white < 1500,
-        f"{white} pure-white pixels inside the closing body",
-    )
-
-    metrics = {
-        "open.early_ink": early_ink[0], "open.mid_ink": mid_ink[0], "open.mid_mean": round(mid_ink[1], 1),
-        "open.settled_ink": settled_ink[0], "open.settled_mean": round(settled_ink[1], 1),
-        "close.early_ink": early_ink[0], "close.late_ink": late_ink[0],
-        "close.early_mean": round(early_ink[1], 1), "close.late_mean": round(late_ink[1], 1),
-        "close.body_white": white,
-    }
-    baseline_path = out / "baseline.json"
-    if args.record:
-        baseline_path.write_text(json.dumps(metrics, indent=1), encoding="utf-8")
-        print(f"baseline written: {baseline_path}")
-    elif args.baseline:
-        base = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
-        for key, value in metrics.items():
-            reference = base.get(key)
-            if reference is None:
-                continue
-            tolerance = max(0.2 * abs(reference), 30 if "ink" in key or "white" in key else 12)
-            ok = abs(value - reference) <= tolerance
-            report.check(f"drift-{key}", ok, f"{value} vs baseline {reference} (tol {tolerance:.0f})")
-
-    print(f"\nframes: open {len(frames)}, close {len(cframes)}; stage {stage}; artifacts in {out}")
-    print(json.dumps(metrics))
+    print(f"\nframes: open {len(frames)} paired {len(pairs)}, close {len(cframes)} paired {len(cpairs)}")
+    print(f"open alpha by phase: " + " ".join(f"{a:.2f}" for _i, a in alphas[::max(1, len(alphas)//6)]))
+    print(f"close alpha by phase: " + " ".join(f"{a:.2f}" for _i, a in calphas[::max(1, len(calphas)//6)]))
     return report.emit()
 
 
