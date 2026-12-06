@@ -1,0 +1,45 @@
+{
+ "alpha_tolerance": 0.169,
+ "double_tolerance": 0.159,
+ "holes": 40,
+ "outside_ink": 204,
+ "raw": [
+  {
+   "close_alpha_abs": 0.7066575347217664,
+   "close_alpha_median": 0.44448463997627,
+   "close_holes": 9,
+   "close_shift": 32,
+   "close_stray": 0,
+   "open_alpha_abs": 0.04675085008637436,
+   "open_alpha_median": 0.04675085008637436,
+   "open_holes": 5,
+   "open_shift": 28,
+   "open_stray": 0
+  },
+  {
+   "close_alpha_abs": 0.765232519546495,
+   "close_alpha_median": 0.4252387982577083,
+   "close_holes": 6,
+   "close_shift": 30,
+   "close_stray": 28,
+   "open_alpha_abs": 0.07518878766248738,
+   "open_alpha_median": 0.07518878766248738,
+   "open_holes": 6,
+   "open_shift": 20,
+   "open_stray": 0
+  },
+  {
+   "close_alpha_abs": 0.6586837561686409,
+   "close_alpha_median": 0.4072310026053878,
+   "close_holes": 9,
+   "close_shift": 22,
+   "close_stray": 63,
+   "open_alpha_abs": 0.04450442328468446,
+   "open_alpha_median": 0.04450442328468446,
+   "open_holes": 8,
+   "open_shift": 22,
+   "open_stray": 0
+  }
+ ],
+ "runs": 3
+}

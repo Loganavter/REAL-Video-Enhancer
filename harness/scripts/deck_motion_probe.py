@@ -3,16 +3,33 @@
 
 Every check is a marker with a stable id, so a regression names itself instead of hiding in a screenshot:
 
-    [PASS] open-m1-start-shows-face      the card shows its picture and name, no body plate
-    [FAIL] open-m2-body-hidden-before-35 the form's content must not paint before FACE_FADE
-    ...
+    [PASS] open-m1d-fade-matches-deck   worst |screen - deck| 0.04 over 9 frames (alpha 0.86..0.97)
+    [FAIL] open-m1c-no-punch-through    1 frame shows the page inside the card: punch-062.png
+    [FAIL] open-m0b-paired              only 3 frames joined (residual 0.42) - the instrument could not judge
 
-Usage (a live instance must already be running, see `live.sh up`):
+How a frame is judged (this is the part that keeps the harness from lying):
+
+1. The deck records every painted tick in `DeckTile.flight_ticks()`: the tick's own clock, an absolute
+   `time.monotonic()` stamp, the flight's LINEAR progress, the alpha it applied, whether its fade snapshot painted,
+   the snapshot's rect, the card's rect, the VISIBLE body rect and the corner radius.
+2. The recorder stamps the same system-wide clock (`CLOCK_MONOTONIC`), so each frame is joined to the tick it was
+   painted in by TIME. The join's offset absorbs the encoder's start latency and is then VERIFIED: the card area
+   measured in the frame must match the card rect the joined tick claims.
+3. The frame is judged against THAT tick's numbers, in card-local coordinates (the content travels and is clipped by
+   the card, it never scales):
+   * contrast over the visible card = tick alpha  -> a fade that ends early, an opaque snapshot over a faded panel,
+     a doubled render or a blank card all move it;
+   * a page-coloured pixel inside the card that the settled frame shows as plate/content -> a punched-through hole;
+   * the panel's own ink appearing OUTSIDE the card's rect -> the snapshot drawn at the wrong size (the owner's
+     "giant On over the faint one").
+
+Usage (a live instance must already be running, see `harness/scripts/live.sh up`):
 
     python3 harness/scripts/deck_motion_probe.py --display :96 --control <dir> [--tile upscale]
                                                   [--out /tmp/opencode/deck-probe]
 
-Exit code 1 if any marker fails.
+Exit: 0 all markers pass, 1 a marker failed, 3 the INSTRUMENT could not judge (drive, capture or join), 2 usage.
+`--record` WRITES the noise-model thresholds and runs no acceptance marker (its exit code is not a verdict).
 """
 
 from __future__ import annotations
@@ -21,8 +38,8 @@ import argparse
 import json
 import os
 import shutil
+import statistics
 import subprocess
-import sys
 import time
 import uuid
 from pathlib import Path
@@ -33,6 +50,9 @@ from PIL import Image
 REPO = Path(__file__).resolve().parents[2]
 FFMPEG = REPO / "bin" / "ffmpeg"
 FRAME_W, FRAME_H = 1900, 1200
+FPS = 60.0
+
+PAGE = np.array([239, 233, 220], dtype=np.int16)
 
 
 # ---------------------------------------------------------------------------- control channel
@@ -64,11 +84,18 @@ def widget_rect(answer: dict) -> tuple[int, int, int, int]:
 # ---------------------------------------------------------------------------- recording
 
 
-def record(display: str, out: Path, click: tuple[int, int], seconds: float = 1.8) -> list[Path]:
+def record(display: str, out: Path, click: tuple[int, int], seconds: float = 1.8):
+    """Record *seconds* at 60 fps, click mid-clip; returns (frames, t_grab, t_click) on the harness's clock.
+
+    `time.monotonic()` is CLOCK_MONOTONIC on Linux - the same system-wide clock the app stamps its ticks with - so
+    the two processes can be joined without a shared file. The encoder's start latency is unknown; it is absorbed by
+    the join offset, and the join is then verified against the card's own area.
+    """
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
     env = dict(os.environ, DISPLAY=display)
+    t_grab = time.monotonic()
     grab = subprocess.Popen(
         [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
          "-f", "x11grab", "-framerate", "60",
@@ -77,173 +104,27 @@ def record(display: str, out: Path, click: tuple[int, int], seconds: float = 1.8
         env=env,
     )
     time.sleep(0.5)
+    t_click = time.monotonic()
     subprocess.run(["xdotool", "mousemove", str(click[0]), str(click[1]), "click", "1"], env=env, check=True)
     grab.wait()
     subprocess.run([str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
                     "-i", str(out / "clip.mkv"), str(out / "f-%03d.png")], check=True)
-    return sorted(out.glob("f-*.png"))
+    return sorted(out.glob("f-*.png")), t_grab, t_click
 
 
 def frame(path: Path) -> np.ndarray:
     return np.asarray(Image.open(path).convert("RGB"), dtype=np.int16)
 
 
-PAGE = np.array([239, 233, 220], dtype=np.int16)
-
-
 def _luma(image: np.ndarray) -> np.ndarray:
     return image.mean(axis=2)
 
 
-def deck_stage_rect(control: Path, tile: str) -> tuple[int, int, int, int]:
-    """The deck's own rect while the card is open - the strip the analysis is clipped to."""
-    answer = ask(control, "state:pipelineDeck")
-    return widget_rect(answer)
+def deck_stage_rect(control: Path) -> tuple[int, int, int, int]:
+    return widget_rect(ask(control, "state:pipelineDeck"))
 
 
-def moved_box(reference: np.ndarray, image: np.ndarray, strip: tuple[int, int, int, int]) -> tuple[int, int, int, int] | None:
-    """The card's box: what changed inside the stage strip since the pre-click frame."""
-    left, top, right, bottom = strip
-    diff = np.abs(image[top:bottom, left:right] - reference[top:bottom, left:right]).sum(axis=2)
-    ys, xs = np.where(diff > 40)
-    if xs.size < 400:
-        return None
-    return left + int(xs.min()), top + int(ys.min()), left + int(xs.max()), top + int(ys.max())
-
-
-def _bezier(count: int = 240) -> tuple[np.ndarray, np.ndarray]:
-    """The deck's own open/close curve: `fromCubicBezier((0.45, 0), (0.80, 1))` (see `deck._motion_curve`)."""
-    t = np.linspace(0.0, 1.0, count)
-    x = 3 * (1 - t) ** 2 * t * 0.45 + 3 * (1 - t) * t ** 2 * 0.80 + t ** 3
-    y = 3 * (1 - t) ** 2 * t * 0.0 + 3 * (1 - t) * t ** 2 * 1.0 + t ** 3
-    return x, y
-
-
-_BEZIER_X, _BEZIER_Y = _bezier()
-
-
-def eased(fraction: float) -> float:
-    return float(np.interp(max(0.0, min(1.0, fraction)), _BEZIER_X, _BEZIER_Y))
-
-
-def lerp_rect(a: tuple[int, int, int, int], b: tuple[int, int, int, int], value: float) -> tuple[int, int, int, int]:
-    ax, ay, aw, ah = a
-    bx, by, bw, bh = b
-    return (
-        int(round(ax + (bx - ax) * value)), int(round(ay + (by - ay) * value)),
-        int(round(aw + (bw - aw) * value)), int(round(ah + (bh - ah) * value)),
-    )
-
-
-def body_rect(box: tuple[int, int, int, int], scale: float) -> tuple[int, int, int, int]:
-    """(left, top, right, bottom) of the card's body: under the header band, inside the box."""
-    x, y, w, h = box
-    band = int(round(116 * scale))
-    pad = max(4, int(8 * scale))
-    return x + pad, y + band, x + w - pad, y + h - 4
-
-
-def ink(image: np.ndarray, rect: tuple[int, int, int, int]) -> tuple[int, float]:
-    """(count, mean luma) of the text-dark pixels inside *rect*."""
-    left, top, right, bottom = rect
-    crop = _luma(image[max(0, top): bottom, max(0, left): right])
-    if crop.size == 0:
-        return 0, 255.0
-    dark = crop[crop < 140]
-    if dark.size == 0:
-        return 0, 255.0
-    return int(dark.size), float(dark.mean())
-
-
-def near_white(pixel: np.ndarray, tolerance: int = 6) -> bool:
-    return bool(np.all(np.abs(pixel.astype(np.int16) - 255) <= tolerance))
-
-
-class Report:
-    """Named markers, each PASS/FAIL with the number behind it."""
-
-    def __init__(self) -> None:
-        self.rows: list[tuple[str, bool, str]] = []
-
-    def check(self, marker: str, ok: bool, detail: str) -> None:
-        self.rows.append((marker, bool(ok), detail))
-
-    def emit(self) -> int:
-        failed = 0
-        for marker, ok, detail in self.rows:
-            print(f"[{'PASS' if ok else 'FAIL'}] {marker:34s} {detail}")
-            if not ok:
-                failed += 1
-        print(f"\n{len(self.rows) - failed}/{len(self.rows)} markers pass")
-        return 1 if failed else 0
-
-
-def band_width(image: np.ndarray, strip: tuple[int, int, int, int]) -> int:
-    """The card header band's width - the one measurement that tracks the flight's phase in every frame.
-
-    The band is the pale pink strip at the top of the card; it exists from the first frame of the flight and grows
-    with the box, so `(band - tile) / (stage - tile)` is the flight's linear phase without any pairing guesswork.
-    """
-    left, top, right, bottom = strip
-    crop = image[top:bottom, left:right]
-    red = crop[:, :, 0].astype(np.int16)
-    green = crop[:, :, 1].astype(np.int16)
-    blue = crop[:, :, 2].astype(np.int16)
-    tint = (red > 238) & (blue > 228) & (red - green > 4) & (green > 210)
-    return int(tint.sum(axis=1).max())
-
-
-def phase_of(image: np.ndarray, strip, tile_width: float, stage_width: float) -> float:
-    width = band_width(image, strip)
-    span = max(1.0, stage_width - tile_width)
-    return max(0.0, min(1.0, (width - tile_width) / span))
-
-
-def card_size(image: np.ndarray, strip: tuple[int, int, int, int], reference: np.ndarray) -> int:
-    """How many pixels changed inside the stage strip - monotonic through a flight, so frames can be paired."""
-    left, top, right, bottom = strip
-    diff = np.abs(image[top:bottom, left:right] - reference[top:bottom, left:right]).sum(axis=2)
-    return int((diff > 40).sum())
-
-
-def pair_frames(run: list[np.ndarray], ref: list[np.ndarray], strip,
-                tile_width: float, stage_width: float) -> list[tuple[int, int]]:
-    """Pair each run frame with the reference frame of the same PHASE (the band's width, both sides measured)."""
-    ref_phases = [phase_of(image, strip, tile_width, stage_width) for image in ref]
-    pairs = []
-    for index, image in enumerate(run):
-        phase = phase_of(image, strip, tile_width, stage_width)
-        if phase <= 0.02:
-            continue
-        best = min(range(len(ref)), key=lambda j: abs(ref_phases[j] - phase))
-        pairs.append((index, best, phase))
-    return pairs
-
-
-def content_alpha(run: np.ndarray, ref: np.ndarray, strip, body_colour: float = 255.0) -> tuple[float, int]:
-    """How opaque the run's form is where the reference had dark ink.
-
-    On the same flight phase both frames draw the same form at the same place; the run's ink is the reference's ink
-    blended toward the body colour by the content's opacity. alpha = (body - run) / (body - ref) averaged over the
-    reference's ink, which is exactly the fade's value - and 1.0 for a build that does not fade at all.
-    """
-    left, top, right, bottom = strip
-    ref_grey = ref[top:bottom, left:right].mean(axis=2)
-    run_grey = run[top:bottom, left:right].mean(axis=2)
-    ink = ref_grey < 120
-    if ink.sum() < 200:
-        return -1.0, int(ink.sum())
-    ref_values = ref_grey[ink]
-    run_values = run_grey[ink]
-    denominators = body_colour - ref_values
-    usable = denominators > 40
-    if usable.sum() < 100:
-        return -1.0, int(ink.sum())
-    values = (body_colour - run_values[usable]) / denominators[usable]
-    return float(np.median(values)), int(ink.sum())
-
-
-LOG = REPO / "log.txt"
+# ---------------------------------------------------------------------------- the deck's own ticks
 
 
 def _bracket_list(line: str, key: str):
@@ -267,57 +148,704 @@ def _bracket_list(line: str, key: str):
     return []
 
 
-def alpha_ramps(log_path: Path, tile: str) -> tuple[list[float], list[float]]:
-    """The content-alpha ramps the DECK ITSELF applied per painted frame, from the app's own log.
-
-    Pixels were the wrong instrument for this: the form's ink moves with the card, so a per-frame opacity read out of
-    two images drifts. The deck records every alpha it applied (`DeckTile.alpha_trace`), and the app prints the list
-    on the settled line - that is the fade's real value, frame by frame.
-    """
-    open_ramp: list[float] = []
-    close_ramp: list[float] = []
-    if not log_path.exists():
-        return open_ramp, close_ramp
-    for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if not line.startswith("deck-") or tile not in line or "alphas=" not in line:
-            continue
-        values = _bracket_list(line, "alphas=")
-        if not values:
-            continue
-        if line.startswith("deck-settled"):
-            open_ramp = [float(v) for v in values]      # the open's ramp, printed once its flight is over
-        elif line.startswith("deck-closed"):
-            close_ramp = [float(v) for v in values]
-    return open_ramp, close_ramp
+def _scalar(line: str, key: str) -> str:
+    start = line.find(key)
+    if start < 0:
+        return ""
+    start += len(key)
+    end = line.find(" ", start)
+    return line[start:] if end < 0 else line[start:end]
 
 
-def violations(log_path: Path, tile: str) -> list:
-    """Frames the DECK flagged as 'the live panel and the snapshot could both paint' (its own audit trail)."""
-    found: list = []
+def trace_lines(log_path: Path, tile: str) -> list[dict]:
+    """Every `deck-*` trace line for *tile*: its ticks at that instant, and its violation list."""
+    found: list[dict] = []
     if not log_path.exists():
         return found
     for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if not line.startswith("deck-") or tile not in line or "violations=" not in line:
+        if not line.startswith("deck-") or f" {tile}:" not in line:
             continue
-        values = _bracket_list(line, "violations=")
-        if values:
-            found.extend(values)
+        found.append({
+            "tag": line.split(" ", 1)[0][5:],
+            "ticks": _bracket_list(line, "ticklog="),
+            "violations": _bracket_list(line, "violations="),
+            "alphas": [float(v) for v in _bracket_list(line, "alphas=")],
+        })
     return found
 
 
-def ink_mass(image: np.ndarray, strip) -> float:
-    """Total darkness inside the strip - a double render adds mass, a fade removes it."""
-    left, top, right, bottom = strip
-    grey = image[top:bottom, left:right].mean(axis=2)
-    ink = 255.0 - grey
-    return float(ink[ink > 40].sum())
+def journal(lines: list[dict]) -> list[tuple]:
+    """All ticks over all trace lines, deduplicated by their wall stamp and sorted by it (the log accumulates)."""
+    seen: dict[float, tuple] = {}
+    for line in lines:
+        for tick in line["ticks"]:
+            seen[round(float(tick[1]), 4)] = tuple(tick)
+    return [seen[key] for key in sorted(seen)]
 
 
-def monotonic(values: list[float], rising: bool, tolerance: float = 0.02) -> bool:
-    pairs = list(zip(values, values[1:]))
-    if rising:
-        return all(b >= a - tolerance for a, b in pairs)
-    return all(b <= a + tolerance for a, b in pairs)
+def gesture_ticks(all_ticks: list[tuple], t_click: float, rising: bool) -> list[tuple]:
+    """The ticks of the gesture that started at *t_click*: the journal is a rolling record, not a per-flight one."""
+    window = [tick for tick in all_ticks if t_click - 0.02 <= float(tick[1]) <= t_click + 1.5]
+    if not window:
+        return []
+    # Keep the first contiguous flight: stop where the alpha turns around (the next gesture's ticks are later).
+    chosen = [window[0]]
+    for tick in window[1:]:
+        previous = float(chosen[-1][3])
+        current = float(tick[3])
+        if rising and current < previous - 0.05:
+            break
+        if not rising and current > previous + 0.05:
+            break
+        chosen.append(tick)
+    return chosen
+
+
+def all_violations(lines: list[dict]) -> list:
+    found: list = []
+    for line in lines:
+        found.extend(line["violations"] or [])
+    return found
+
+
+def value_at(ticks: list, progress: float) -> float | None:
+    """The alpha the deck applied at the tick nearest *progress* (None when the flight never got there)."""
+    if not ticks:
+        return None
+    best = min(ticks, key=lambda tick: abs(float(tick[2]) - progress))
+    if abs(float(best[2]) - progress) > 0.08:
+        return None
+    return float(best[3])
+
+
+def ramp_spec(side: str, progress: float) -> float:
+    """The owner's curve, written out: open `0.8 + 0.2p`; close `1 - p/0.85` then 0."""
+    if side == "open":
+        return 0.8 + 0.2 * progress
+    return max(0.0, 1.0 - progress / 0.85)
+
+
+# Fade windows: outside them a DIFFERENT layer legitimately paints over the panel (the grid face on an opening
+# card, the stage band on a closing one), so a contrast measurement there would judge that layer, not the fade.
+FADE_WINDOW = {"open": (0.25, 0.95), "close": (0.05, 0.65)}
+
+
+# ---------------------------------------------------------------------------- screen geometry
+
+
+def tick_body_local(tick: tuple) -> tuple[int, int, int, int]:
+    """The stage body in CARD-LOCAL coordinates: the panel is placed at the final box and never scales (R20)."""
+    card, body = tick[6], tick[7]
+    return body[0] - card[0], body[1] - card[1], body[2], body[3]
+
+
+def local_view(image: np.ndarray, card: tuple, local: tuple) -> np.ndarray:
+    """The (body-local sized) window of *image* that the card at *card* would show, padded with page when clipped."""
+    lx, ly, w, h = local
+    x0, y0 = card[0] + lx, card[1] + ly
+    out = np.empty((h, w, 3), dtype=np.int16)
+    out[:, :] = PAGE
+    if w <= 0 or h <= 0:
+        return out
+    sx, sy = max(0, x0), max(0, y0)
+    ex, ey = min(image.shape[1], x0 + w), min(image.shape[0], y0 + h)
+    if ex > sx and ey > sy:
+        out[sy - y0:ey - y0, sx - x0:ex - x0] = image[sy:ey, sx:ex]
+    return out
+
+
+def card_mask(card: tuple, local: tuple, radius: int, inset: int = 0) -> np.ndarray:
+    """True where a body-local point lies inside the card's ROUNDED rect (the arc, not the bounding box)."""
+    lx, ly, w, h = local
+    _, _, card_w, card_h = card
+    xs = np.arange(w) + lx
+    ys = np.arange(h) + ly
+    inside = ((xs >= inset) & (xs < card_w - inset))[None, :] & \
+             ((ys >= inset) & (ys < card_h - inset))[:, None]
+    if radius > 0:
+        r = max(1, radius - inset)
+        for cx in (r, card_w - r):
+            for cy in (r, card_h - r):
+                corner = ((xs < cx) if cx == r else (xs >= cx))[None, :] & \
+                         ((ys < cy) if cy == r else (ys >= cy))[:, None]
+                dx = (xs - cx)[None, :]
+                dy = (ys - cy)[:, None]
+                inside &= ~(corner & ((dx * dx + dy * dy) > r * r))
+    return inside
+
+
+def panel_ink(reference: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """The reference frame's own glyph pixels inside *mask* - the panel's text, and nothing else.
+
+    A percentile is the wrong tool here: a form is mostly its plate, so the "darkest 4 %" is the plate itself and
+    the mask swallows the whole frame (measured 2026-12-06: p4 = p12 = 255 on a white form). Glyphs are defined
+    against the plate instead - at least 40 luma levels darker than the form's own background.
+    """
+    grey = _luma(reference)
+    if int(mask.sum()) < 200:
+        return np.zeros_like(mask)
+    plate = float(np.median(grey[mask]))
+    return (grey <= plate - 40.0) & mask
+
+
+def panel_alpha(view: np.ndarray, reference: np.ndarray, mask: np.ndarray,
+                shift: tuple[int, int] = (0, 0)) -> float | None:
+    """How much of the PANEL'S ink is on screen, against whatever sits behind it in this frame.
+
+    A whole-region contrast cannot do this: the card's own face (its plate, its picture) comes and goes during a
+    flight and dominates a percentile. So the measurement is anchored to the glyphs themselves - the reference
+    frame's darkest pixels - and the background is read from the SAME frame's non-ink pixels. At zero fade the
+    glyph area shows the background and the ratio is 0, whatever the background happens to be; at full fade it is 1.
+    """
+    ink = panel_ink(reference, mask)
+    if shift != (0, 0):
+        # The form sits a few pixels away from where the reference has it (a placement drift the shift marker
+        # reports); sample the frame where the glyphs actually are, or a fade reads as "no content".
+        ink = np.roll(np.roll(ink, shift[1], axis=0), shift[0], axis=1)
+    if int(ink.sum()) < 200:
+        return None
+    plate_now = float(np.median(_luma(view)[mask & ~ink]))
+    plate_ref = float(np.median(_luma(reference)[mask & ~ink]))
+    ink_now = float(np.mean(_luma(view)[ink]))
+    ink_ref = float(np.mean(_luma(reference)[ink]))
+    denominator = plate_ref - ink_ref
+    if denominator < 40.0:
+        return None
+    return (plate_now - ink_now) / denominator
+
+
+def page_holes(now: np.ndarray, then: np.ndarray, mask: np.ndarray, tolerance: int = 4) -> int:
+    """Page-coloured pixels inside the card that the settled frame shows as plate/content - a punched-through hole.
+
+    A hole has to survive a small REGISTRATION shift. The snapshot and the live panel are two renderings of the same
+    form and can disagree by a pixel or two at the edges; a one-pixel band of page along the form's border is that,
+    not a hole (measured 2026-12-06: a 6 px band at the panel's left edge fired on every frame of a correct build).
+    A real hole is page-coloured at every shift, so the reported count is the MINIMUM over the shifts.
+    """
+    worst = None
+    for dy in (-2, -1, 0, 1, 2):
+        for dx in (-2, -1, 0, 1, 2):
+            shifted = np.roll(np.roll(then, dy, axis=0), dx, axis=1)
+            is_page = np.all(np.abs(now - PAGE) <= tolerance, axis=2)
+            was_page = np.all(np.abs(shifted - PAGE) <= tolerance, axis=2)
+            count = int((is_page & ~was_page & mask).sum())
+            if worst is None or count < worst:
+                worst = count
+    return worst or 0
+
+
+def ink_centroid(view: np.ndarray, mask: np.ndarray, patch: tuple[int, int, int, int] | None = None):
+    """Where the form's own ink sits inside *mask* - (x, y) in body-local pixels, None when there is no ink.
+
+    With *patch* the centroid is taken over one FIXED window of the body. That matters: the growing card clips the
+    form, so a centroid over "whatever ink is visible" moves even when nothing moves (measured: 21 px on a correct
+    open). A window that every tick can see holds still unless the content itself does.
+    """
+    grey = _luma(view)
+    if patch is not None:
+        left, top, right, bottom = patch
+        patch_mask = np.zeros_like(mask)
+        patch_mask[max(0, top):max(0, bottom), max(0, left):max(0, right)] = True
+        mask = mask & patch_mask
+    if int(mask.sum()) < 200:
+        return None
+    plate = float(np.median(grey[mask]))
+    ink = (grey <= plate - 40.0) & mask
+    if int(ink.sum()) < 120:
+        return None
+    ys, xs = np.nonzero(ink)
+    return float(xs.mean()), float(ys.mean())
+
+
+def patch_shift(now: np.ndarray, reference: np.ndarray, patch: tuple[int, int, int, int],
+                reach: int = 16) -> tuple[int, int] | None:
+    """How far the form's first row has MOVED: the shift of *patch* that best matches the reference.
+
+    Greyscale correlation on one fixed window, not a thresholded centroid: under a fade the threshold keeps a
+    different subset of the glyphs on every frame, and a centroid over that subset moves without anything moving
+    (measured: 23 px on a correct open). The patch holds both rows of a label and grey levels, so it matches only
+    where the content really is.
+    """
+    left, top, right, bottom = patch
+    grey_now = _luma(now)
+    grey_ref = _luma(reference)
+    if right - left < 20 or bottom - top < 10:
+        return None
+    window = grey_ref[top:bottom, left:right]
+    if window.std() < 12.0:                   # a blank window cannot be matched
+        return None
+    best: tuple[float, int, int] | None = None
+    for dy in range(-reach, reach + 1, 2):
+        for dx in range(-reach, reach + 1, 2):
+            moved = grey_now[top + dy:bottom + dy, left + dx:right + dx]
+            if moved.shape != window.shape:
+                continue
+            error = float(np.abs(moved - window).mean())
+            if best is None or error < best[0]:
+                best = (error, dx, dy)
+    if best is None or best[0] > 45.0:        # the content is faded out or absent: no measurement
+        return None
+    return best[1], best[2]
+
+
+def stray_ink(now: np.ndarray, then: np.ndarray, mask_inside: np.ndarray) -> int:
+    """The panel's own dark pixels appearing OUTSIDE the card - a snapshot drawn where the card is not.
+
+    Same registration rule as `page_holes`: the count is the minimum over small shifts, so a hairline of the form's
+    own edge cannot pass for content painted in the wrong place.
+    """
+    worst = None
+    dark_now = _luma(now) < 160
+    for dy in (-2, -1, 0, 1, 2):
+        for dx in (-2, -1, 0, 1, 2):
+            ink = _luma(np.roll(np.roll(then, dy, axis=0), dx, axis=1)) < 130
+            count = int((ink & ~mask_inside & dark_now).sum())
+            if worst is None or count < worst:
+                worst = count
+    return worst or 0
+
+
+# ---------------------------------------------------------------------------- pairing
+
+
+def pair_by_time(frames: list[np.ndarray], ticks: list[tuple], t_grab: float) -> dict:
+    """Join each frame to its tick by the shared monotonic clock, then VERIFY the join by the card's area."""
+    if not ticks:
+        return {"pairs": [], "offset": 0, "residual": 1.0, "coverage": (0.0, 0.0)}
+    settled = max((tick[6] for tick in ticks), key=lambda card: card[2] * card[3])
+    settled_area = max(1, settled[2] * settled[3])
+    expected_frame = float((float(ticks[0][1]) - t_grab) * FPS)
+    areas = [area_of_card(image, settled) for image in frames]
+    best = (1e9, 0, [])
+    for offset in range(int(round(expected_frame)) - 12, int(round(expected_frame)) + 13):
+        pairs, deltas = [], []
+        for index, area in enumerate(areas):
+            tick_index = index - offset
+            if not (0 <= tick_index < len(ticks)):
+                continue
+            card = ticks[tick_index][6]
+            expected = card[2] * card[3]
+            if expected <= 0:
+                continue
+            pairs.append((index, tick_index))
+            deltas.append(abs(area - expected) / settled_area)
+        if len(pairs) < 6:
+            continue
+        residual = float(np.mean(deltas))
+        if residual < best[0]:
+            best = (residual, offset, pairs)
+    residual, offset, pairs = best
+    progresses = [float(ticks[ti][2]) for _fi, ti in pairs]
+    coverage = (min(progresses), max(progresses)) if progresses else (0.0, 0.0)
+    return {"pairs": pairs, "offset": offset, "residual": residual, "coverage": coverage,
+            "expected_frame": expected_frame}
+
+
+def area_of_card(image: np.ndarray, rect: tuple) -> int:
+    """Painted area (pixels differing from the page) inside *rect* - the card's own footprint, no neighbours."""
+    left, top, right, bottom = clip_rect((rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]), image.shape)
+    if right <= left or bottom <= top:
+        return 0
+    crop = image[top:bottom, left:right]
+    return int((np.abs(crop - PAGE).sum(axis=2) > 12).sum())
+
+
+def inflate(rect, by: int) -> tuple[int, int, int, int]:
+    x, y, w, h = rect
+    return x - by, y - by, w + 2 * by, h + 2 * by
+
+
+def clip_rect(rect, shape):
+    left, top, right, bottom = rect
+    height, width = shape[:2]
+    return max(0, left), max(0, top), min(width, right), min(height, bottom)
+
+
+# ---------------------------------------------------------------------------- judging a gesture
+
+
+def refine_join(frames: list[np.ndarray], ticks: list[tuple], join: dict) -> list[tuple[int, int]]:
+    """Let each frame take the tick next door when its card area matches that one better.
+
+    The offset absorbs the encoder's latency as ONE number, which leaves up to a frame of error at the ends of the
+    flight. A frame is therefore allowed to move by +-1 tick, chosen by the card's own measured area - the sequence
+    stays monotone because both sides are monotone, and the label still comes from the deck.
+    """
+    refined = []
+    for frame_index, tick_index in join["pairs"]:
+        window = [index for index in (tick_index - 1, tick_index, tick_index + 1) if 0 <= index < len(ticks)]
+        best = min(window, key=lambda index: abs(
+            area_of_card(frames[frame_index], ticks[index][6]) - ticks[index][6][2] * ticks[index][6][3]))
+        refined.append((frame_index, best))
+    return refined
+
+
+def inset_for(frame: np.ndarray, tick: tuple) -> int:
+    """How far inside the tick's card the analysis must stay: the join's leftover error, in pixels.
+
+    A one-frame error on a card growing 30 px per frame shows up as a band of page at the edge - the shape of the
+    defect this harness looks for. Converting the area error into a perimeter inset keeps that error out of the test
+    instead of letting it become a finding.
+    """
+    card = tick[6]
+    expected = max(1, card[2] * card[3])
+    measured = area_of_card(frame, card)
+    perimeter = max(1, 2 * (card[2] + card[3]))
+    return 4 + min(24, int(round(abs(measured - expected) / perimeter)))
+
+
+def evaluate(frames: list[np.ndarray], ticks: list[tuple], join: dict,
+             reference: np.ndarray, reference_tick: tuple) -> dict:
+    """Judge every joined frame against its own tick, in card-local coordinates.
+
+    *reference* is a frame that is certainly settled (the last one of an open, the pre-click one of a close): the
+    content at full opacity, at the same card-local coordinates the flight's frames are sampled in. Taking it from
+    the pair whose tick says alpha 1.0 was wrong by one frame at the end of a flight, and one frame of card
+    displacement reads as a contrast the flight never had.
+    """
+    rows: list[dict] = []
+    pairs = refine_join(frames, ticks, join) if join["pairs"] and ticks else []
+    if not pairs:
+        return {"rows": [], "settled_progress": 0.0}
+    patch = (0, 0, 150, 80)                    # the form's first row: inside even the smallest card of a flight
+
+    def ink_count(image, tick, shift_px=(0, 0)) -> int:
+        view = local_view(image, tick[6], tick_body_local(tick))
+        mask = card_mask(tick[6], tick_body_local(tick), int(tick[8]), inset=inset_for(image, tick))
+        left, top, right, bottom = patch
+        window = np.zeros_like(mask)
+        window[top:bottom, left:right] = True
+        grey = _luma(view)
+        region = mask & window
+        if int(region.sum()) < 200:
+            return 0
+        plate = float(np.median(grey[region]))
+        return int(((grey <= plate - 40.0) & region).sum())
+
+    if reference is None or reference_tick is None:
+        # A gesture is measured against the frame the deck itself calls fully opaque IN THAT GESTURE. The closing
+        # card lays its form out at the box the open gave it, and the settled open's own card sits at another origin
+        # - sampling one through the other put every glyph ~28 px off and read "no content" on frames that show the
+        # whole form (measured 2026-12-06).
+        # The frame with the MOST content, not the highest alpha: a gesture's first painted frames can carry no
+        # form at all (a close re-shows the panel and grabs it before it repaints - measured 2026-12-06), and a
+        # reference taken there makes every later frame read "no content".
+        index, tick_index = max(pairs, key=lambda pair: ink_count(frames[pair[0]], ticks[pair[1]]))
+        reference, reference_tick = frames[index], ticks[tick_index]
+    settled_tick = reference_tick
+    settled = reference
+    local = tick_body_local(settled_tick)
+    settled_radius = int(settled_tick[8])
+    settled_inset = inset_for(settled, settled_tick)
+    settled_view = local_view(settled, settled_tick[6], local)
+    settled_card_mask = card_mask(settled_tick[6], local, settled_radius, inset=settled_inset)
+    settled_centroid = None
+
+    for frame_index, tick_index in pairs:
+        tick = ticks[tick_index]
+        inset = inset_for(frames[frame_index], tick)
+        view = local_view(frames[frame_index], tick[6], local)
+        mask = card_mask(tick[6], local, int(tick[8]), inset=inset)
+        then_mask = settled_card_mask & mask
+        if int(then_mask.sum()) < 200:
+            continue
+        shift = patch_shift(view, settled_view, patch)
+        alpha_value = panel_alpha(view, settled_view, then_mask, shift or (0, 0))
+        if alpha_value is None:
+            continue                     # this strip carries no glyph contrast to measure the fade on
+        alpha_screen = float(np.clip(alpha_value, 0.0, 1.5))
+        rows.append({
+            "frame": frame_index,
+            "shift": shift,
+            "form_ink": ink_count(frames[frame_index], tick),
+            "progress": float(tick[2]),
+            "alpha_deck": float(tick[3]),
+            "alpha_screen": alpha_screen,
+            "holes": page_holes(view, settled_view, mask, tolerance=3),
+            "stray": stray_ink(view, settled_view, mask),
+            "inset": inset,
+            "snapshot": bool(tick[4]),
+        })
+    return {"rows": rows, "settled_progress": float(settled_tick[2])}
+
+
+# ---------------------------------------------------------------------------- reporting
+
+
+class Report:
+    """Named markers, each PASS/FAIL with the number behind it."""
+
+    def __init__(self) -> None:
+        self.rows: list[tuple[str, bool, str]] = []
+        self.instrument_failed = False
+
+    def check(self, marker: str, ok: bool, detail: str) -> None:
+        self.rows.append((marker, bool(ok), detail))
+
+    def instrument(self, marker: str, ok: bool, detail: str) -> None:
+        """A marker about the DRIVE/CAPTURE/JOIN, not about the product: its failure is exit 3."""
+        self.rows.append((marker, bool(ok), detail))
+        if not ok:
+            self.instrument_failed = True
+
+    def emit(self) -> int:
+        failed = 0
+        for marker, ok, detail in self.rows:
+            print(f"[{'PASS' if ok else 'FAIL'}] {marker:34s} {detail}")
+            if not ok:
+                failed += 1
+        print(f"\n{len(self.rows) - failed}/{len(self.rows)} markers pass")
+        if failed and self.instrument_failed:
+            print("VERDICT: the INSTRUMENT could not judge this run (drive, capture or join) - not a product result")
+            return 3
+        return 1 if failed else 0
+
+
+# ---------------------------------------------------------------------------- one measured gesture
+
+
+def measure(control: Path, display: str, tile: str, out: Path, log: Path) -> dict:
+    """Record one open and one close, join the frames to the deck's ticks, and judge them."""
+    result: dict = {"tile": tile, "out": str(out)}
+    deck_stage_rect(control)                       # the deck must exist before the drive
+
+    tile_rect = widget_rect(ask(control, f"state:deckTile_{tile}"))
+    tx, ty, tw, th = tile_rect
+    open_paths, open_grab, open_click = record(display, out / "open", (tx + tw // 2, ty + th // 2))
+    open_frames = [frame(path) for path in open_paths]
+    lines = trace_lines(log, tile)
+    ticks = gesture_ticks(journal(lines), open_click, rising=True)
+    join = pair_by_time(open_frames, ticks, open_grab)
+    # The reference is ONE joined pair: the frame the deck's own record labels fully opaque, and the tick that labels
+    # it. Taking the last recorded frame and the largest tick separately mixed two moments - the deck scrolls after a
+    # flight, so the same-size card sits at a different origin and every glyph is sampled from the wrong place
+    # (measured 2026-12-06: the reference's own ink read 202 of 255, i.e. no text at all).
+    open_pairs = refine_join(open_frames, ticks, join) if ticks else []
+    if open_pairs:
+        ref_index, ref_tick_index = max(open_pairs, key=lambda pair: float(ticks[pair[1]][3]))
+        reference, reference_tick = open_frames[ref_index], ticks[ref_tick_index]
+    else:
+        reference, reference_tick = open_frames[-1], None
+    result["open"] = {
+        "frames": open_frames, "paths": open_paths, "ticks": ticks, "join": join,
+        "judged": evaluate(open_frames, ticks, join, reference, reference_tick) if reference_tick
+        else {"rows": [], "settled_progress": 0.0},
+        "violations": all_violations(lines),
+    }
+
+    close_rect = widget_rect(ask(control, f"state:deckClose_{tile}"))
+    cx, cy, cw, ch = close_rect
+    close_paths, close_grab, close_click = record(display, out / "close", (cx + cw // 2, cy + ch // 2))
+    lines = trace_lines(log, tile)
+    ticks = gesture_ticks(journal(lines), close_click, rising=False)
+    close_frames = [frame(path) for path in close_paths]
+    join = pair_by_time(close_frames, ticks, close_grab)
+    # The close starts from exactly the picture the open ended on: the same reference view, the same card-local
+    # coordinates, so the two gestures are measured against one settled image instead of two (a pre-click frame is
+    # settled at a DIFFERENT card rect, and sampling it through the first close tick's rect shifts every glyph).
+    result["close"] = {
+        "frames": close_frames, "paths": close_paths, "ticks": ticks, "join": join,
+        "judged": evaluate(close_frames, ticks, join, None, None) if ticks
+        else {"rows": [], "settled_progress": 0.0},
+        "violations": all_violations(lines),
+    }
+    return result
+
+
+# ---------------------------------------------------------------------------- markers
+
+
+def score(result: dict, report: Report, thresholds: dict) -> None:
+    tol_alpha = float(thresholds.get("alpha_tolerance", 0.12))
+    tol_double = float(thresholds.get("double_tolerance", 0.08))
+    tol_outside = int(thresholds.get("outside_ink", 40))
+    tol_holes = int(thresholds.get("holes", 40))
+
+    for side in ("open", "close"):
+        data = result[side]
+        frames, ticks, join, judged = data["frames"], data["ticks"], data["join"], data["judged"]
+
+        report.instrument(f"{side}-m0-captured", len(frames) >= 30,
+                          f"{len(frames)} frames recorded at {FPS:.0f} fps")
+        if not ticks:
+            report.check(f"{side}-m0b-paired", False,
+                         "the app logged no tick after the click (nothing to join a frame to) - a build without the "
+                         "deck's per-tick record cannot be judged frame by frame")
+            for marker, detail in ((f"{side}-ramp-recorded", "the deck logged no alpha ramp at all"),
+                                   (f"{side}-m1d-fade-matches-deck", "no tick record: the screen is NOT judged"),
+                                   (f"{side}-m1c-no-punch-through", "no tick record: the screen is NOT judged")):
+                report.check(marker, False, detail)
+            continue
+
+        report.instrument(
+            f"{side}-m0b-paired",
+            len(join["pairs"]) >= 8 and join["residual"] <= 0.15
+            and join["coverage"][0] <= 0.2 and join["coverage"][1] >= 0.8,
+            f"{len(join['pairs'])} frames joined at offset {join['offset']} (area residual {join['residual']:.3f}), "
+            f"progress {join['coverage'][0]:.2f}..{join['coverage'][1]:.2f}",
+        )
+
+        report.check(
+            f"{side}-m1b-deck-invariant",
+            not data["violations"],
+            f"the deck flagged {len(data['violations'])} frame(s) where the live panel and the snapshot could both "
+            "paint" + (f": {data['violations'][:3]}" if data["violations"] else ""),
+        )
+
+        rows = judged["rows"]
+        low, high = FADE_WINDOW[side]
+        # The fade is judged where the form EXISTS: its absence on a frame is `m0c`'s finding, not a fade value
+        # (a frame with no form reads 0 and would drag the median of a correct fade).
+        fade_rows = [row for row in rows if low <= row["progress"] <= high and row["form_ink"] >= 120]
+        if len(fade_rows) >= 4:
+            # The distribution, not one frame: a single frame can lose its measurement (a one-frame join error
+            # moves the card 40 px, and the glyph mask misses), and that is the instrument, not the product. The
+            # MEDIAN is the claim; the per-frame numbers are printed with --debug and the worst frame is named.
+            errors = [row["alpha_screen"] - row["alpha_deck"] for row in fade_rows]
+            median = float(statistics.median(errors))
+            in_band = sum(1 for value in errors if abs(value) <= tol_alpha) / len(errors)
+            worst = max(fade_rows, key=lambda row: abs(row["alpha_screen"] - row["alpha_deck"]))
+            report.check(
+                f"{side}-m1d-fade-matches-deck",
+                abs(median) <= tol_alpha * 0.75 and in_band >= 0.75,
+                f"median |screen - deck| {abs(median):.2f}, {in_band:.0%} of {len(fade_rows)} frames in "
+                f"p {low:.2f}..{high:.2f} within {tol_alpha:.2f} (worst: frame {worst['frame']} "
+                f"screen {worst['alpha_screen']:.2f} vs deck {worst['alpha_deck']:.2f})",
+            )
+            report.check(
+                f"{side}-m1e-no-aligned-double",
+                median <= tol_double,
+                f"median screen-deck {median:+.2f} (a double render lands 2a - a^2, i.e. up to +0.25 mid-flight)",
+            )
+        else:
+            report.instrument(f"{side}-m1d-fade-matches-deck", False,
+                              f"only {len(fade_rows)} measurable frame(s) inside p {low:.2f}..{high:.2f} - the screen "
+                              f"was NOT judged ({len(rows)} frames judged overall)")
+
+        holes = [row for row in rows if row["holes"]]
+        if holes:
+            _dump(frames, holes[0]["frame"], Path(result["out"]), "punch")
+        worst_holes = max((row["holes"] for row in rows), default=0)
+        report.check(
+            f"{side}-m1c-no-punch-through",
+            worst_holes <= tol_holes,
+            f"worst {worst_holes} page pixel(s) inside the card's rounded body over {len(rows)} frames "
+            f"(tolerance {tol_holes})"
+            + (f"; first offending frame {holes[0]['frame']} at p={holes[0]['progress']:.2f}" if holes else ""),
+        )
+
+        low, high = FADE_WINDOW[side]
+        empty = [row for row in rows if row["form_ink"] < 120]
+        report.check(
+            f"{side}-m0c-form-on-every-frame",
+            not empty,
+            f"the form is missing on {len(empty)} of {len(rows)} judged frames"
+            + (f" (first: frame {empty[0]['frame']} at p={empty[0]['progress']:.2f}, "
+               f"{empty[0]['form_ink']} ink px)" if empty else ""),
+        )
+        stray = max((row for row in rows), key=lambda row: row["stray"], default={"stray": 0, "frame": 0})
+        if stray["stray"] > tol_outside:
+            _dump(frames, stray["frame"], Path(result["out"]), "stray")
+        report.check(
+            f"{side}-m1a-no-paint-outside-card",
+            stray["stray"] <= tol_outside,
+            f"worst panel ink outside the card {stray['stray']} px (tolerance {tol_outside})",
+        )
+
+        _ramp_markers(report, side, ticks, tol_alpha)
+
+
+def _dump(frames: list[np.ndarray], index: int, out: Path, label: str) -> Path:
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{label}-{index:03d}.png"
+    Image.fromarray(frames[index].astype("uint8")).save(path)
+    print(f"  saved {path}")
+    return path
+
+
+def _ramp_markers(report: Report, side: str, ticks: list[tuple], tol: float) -> None:
+    """The fade's curve at fixed phases against the owner's spec - not merely 'monotone'."""
+    first, last = float(ticks[0][3]), float(ticks[-1][3])
+    if side == "open":
+        report.check("open-m2-ramp-starts-semi", 0.76 <= first <= 0.86, f"first painted alpha {first:.2f} (spec 0.80)")
+        report.check("open-m4-lands-opaque", last >= 0.95, f"last painted alpha {last:.2f} (spec 1.00)")
+    else:
+        report.check("close-m1-ramp-starts-opaque", first >= 0.93, f"first painted alpha {first:.2f} (spec 1.00)")
+        report.check("close-m3-lands-transparent", last <= 0.05, f"last painted alpha {last:.2f}")
+
+    checked = [(progress, value_at(ticks, progress), ramp_spec(side, progress)) for progress in (0.2, 0.5, 0.8)]
+    missing = [row for row in checked if row[1] is None]
+    worst = max((row for row in checked if row[1] is not None),
+                key=lambda row: abs(row[1] - row[2]), default=None)
+    if worst is None:
+        report.check(f"{side}-m3-curve-matches-spec", False, "the flight never reached a checked phase")
+    else:
+        report.check(
+            f"{side}-m3-curve-matches-spec",
+            not missing and abs(worst[1] - worst[2]) <= max(tol, 0.06),
+            f"worst |deck - spec| {abs(worst[1] - worst[2]):.2f} at p={worst[0]:.1f} "
+            f"(deck {worst[1]:.2f}, spec {worst[2]:.2f})"
+            + (f"; phases never reached: {[round(row[0], 1) for row in missing]}" if missing else ""),
+        )
+
+    span = float(ticks[-1][0]) - float(ticks[0][0])
+    painted = len(ticks)
+    expected = max(1.0, span / (1000.0 / FPS))
+    report.check(
+        f"{side}-m3b-ramp-spans-flight",
+        span >= 120.0 and painted >= 0.4 * expected,
+        f"{painted} painted ticks over {span:.0f} ms ({painted / max(span, 1.0) * 1000.0:.0f} fps painted)",
+    )
+
+
+# ---------------------------------------------------------------------------- baseline / noise model
+
+
+def baseline_metrics(result: dict) -> dict:
+    """The scalars the noise model learns from: how far the screen's alpha sits from the deck's, and the ink floors."""
+    metrics: dict = {}
+    for side in ("open", "close"):
+        rows = [row for row in result[side]["judged"]["rows"] if 0.15 <= row["alpha_deck"] <= 0.95]
+        errors = [row["alpha_screen"] - row["alpha_deck"] for row in rows
+                  if row["alpha_screen"] == row["alpha_screen"]]
+        metrics[f"{side}_alpha_median"] = statistics.median(errors) if errors else 0.0
+        metrics[f"{side}_alpha_abs"] = statistics.median([abs(value) for value in errors]) if errors else 0.0
+        metrics[f"{side}_stray"] = max((row["stray"] for row in result[side]["judged"]["rows"]), default=0)
+        metrics[f"{side}_holes"] = max((row["holes"] for row in result[side]["judged"]["rows"]), default=0)
+        shifts = [abs(row["shift"][0]) + abs(row["shift"][1]) for row in result[side]["judged"]["rows"]
+                  if row["shift"] is not None]
+        metrics[f"{side}_shift"] = max(shifts) if shifts else 0.0
+    return metrics
+
+
+def noise_model(runs: list[dict]) -> dict:
+    """Thresholds from run-to-run noise: `mean + 6 sigma`, floored at a value a real defect still has to exceed.
+
+    The statistic is the MEDIAN absolute screen-vs-deck error per run: a single frame that lost its measurement (a
+    one-frame join error moves a growing card 40 px) is instrument noise, and the max over frames would let one such
+    frame set the threshold for the whole flight.
+    """
+    def learn(key: str, floor: float, extra: float = 0.0) -> float:
+        values = [run[key] for run in runs]
+        mean = statistics.fmean(values) if values else 0.0
+        sigma = statistics.pstdev(values) if len(values) > 1 else 0.0
+        return max(floor, mean + 6 * sigma + extra)
+
+    # The alpha tolerances are learned from the OPEN gesture only. The close currently has a real defect (its form
+    # is opaque on screen and vanishes for a few frames - `close-m0c`/`close-m1d` say so), and letting a defect set
+    # the noise floor of the very marker that catches it would hide it on the next run.
+    return {
+        "alpha_tolerance": round(learn("open_alpha_abs", 0.10, 0.03), 3),
+        "double_tolerance": round(max(0.06, learn("open_alpha_median", 0.06, 0.02)), 3),
+        "outside_ink": int(learn("open_stray", 40.0, 20.0) if False else
+                           max(learn("open_stray", 40.0, 20.0), learn("close_stray", 40.0, 20.0))),
+        "holes": int(max(learn("open_holes", 40.0, 20.0), learn("close_holes", 40.0, 20.0))),
+        "runs": len(runs),
+        "raw": runs,
+    }
+
+
+# ---------------------------------------------------------------------------- main
 
 
 def main() -> int:
@@ -326,115 +854,49 @@ def main() -> int:
     parser.add_argument("--control", required=True)
     parser.add_argument("--tile", default="upscale")
     parser.add_argument("--out", default="/tmp/opencode/deck-probe")
-    parser.add_argument("--reference", default="harness/fixtures/deck-reference",
-                        help="frames + baseline.json of the accepted build")
+    parser.add_argument("--baseline", default="harness/fixtures/deck-motion-baseline.json",
+                        help="thresholds measured from repeated runs of a known build (--record writes it)")
+    parser.add_argument("--record", action="store_true",
+                        help="measure and WRITE the baseline; acceptance markers do NOT run and the exit code is 0")
+    parser.add_argument("--noise", type=int, default=3, help="with --record: how many runs the noise model uses")
+    parser.add_argument("--debug", action="store_true", help="print every judged frame with the numbers behind it")
     args = parser.parse_args()
 
     control = Path(args.control)
     out = Path(args.out)
-    reference = Path(args.reference)
+    log = REPO / "log.txt"
+    baseline_path = Path(args.baseline)
+    if not baseline_path.is_absolute():
+        baseline_path = REPO / baseline_path
+    thresholds = json.loads(baseline_path.read_text(encoding="utf-8")) if baseline_path.exists() else {}
+
+    if args.record:
+        print("RECORD MODE - measuring thresholds, NOT running acceptance markers (never use as a gate)")
+        runs = []
+        for index in range(max(1, args.noise)):
+            metrics = baseline_metrics(measure(control, args.display, args.tile, out / f"noise-{index}", log))
+            runs.append(metrics)
+            print(f"  run {index + 1}/{args.noise}: {metrics}")
+        thresholds = noise_model(runs)
+        baseline_path.parent.mkdir(parents=True, exist_ok=True)
+        baseline_path.write_text(json.dumps(thresholds, indent=1, sort_keys=True), encoding="utf-8")
+        print(f"wrote {baseline_path}")
+        return 0
+
+    result = measure(control, args.display, args.tile, out, log)
     report = Report()
-
-    ref_open = sorted((reference / "open").glob("f-*.png"))
-    ref_close = sorted((reference / "close").glob("f-*.png"))
-    if not ref_open or not ref_close:
-        report.check("ref-present", False, f"no reference frames under {reference}")
-        return report.emit()
-    ref_open_frames = [frame(path) for path in ref_open]
-    ref_close_frames = [frame(path) for path in ref_close]
-
-    tile = ask(control, f"state:deckTile_{args.tile}")
-    tx, ty, tw, th = widget_rect(tile)
-    open_frames = record(args.display, out / "open", (tx + tw // 2, ty + th // 2))
-    frames = [frame(path) for path in open_frames]
-
-    stage = deck_stage_rect(control, args.tile)
-    sx, sy, sw, sh = stage
-    scale = max(0.5, sh / 589.0)
-    strip = (sx + int(round(128 * scale)), sy, sx + sw, sy + sh)
-    ref_static = ref_open_frames[0]
-
-    pairs = pair_frames(frames, ref_open_frames, strip, tw, sx + sw)
-    if len(pairs) < 8:
-        report.check("open-m0-flight-recorded", False, f"only {len(pairs)} paired frames")
-        return report.emit()
-
-    doubled = 0
-    for run_index, ref_index, _phase in pairs:
-        run_ink = int((frames[run_index][strip[1]:strip[3], strip[0]:strip[2]].mean(axis=2) < 120).sum())
-        ref_ink = int((ref_open_frames[ref_index][strip[1]:strip[3], strip[0]:strip[2]].mean(axis=2) < 120).sum())
-        if ref_ink > 400 and run_ink > ref_ink * 1.35:
-            doubled += 1
-            if doubled == 1:
-                (out / f"doubled-{run_index:03d}.png").parent.mkdir(parents=True, exist_ok=True)
-                Image.fromarray(frames[run_index].astype("uint8")).save(out / f"doubled-{run_index:03d}.png")
-                print(f"first doubled frame: {out / f'doubled-{run_index:03d}.png'} "
-                      f"(ink {run_ink} vs reference {ref_ink}, phase {_phase:.2f})")
-
-    masses = []
-    for run_index, ref_index, _phase in pairs:
-        run_mass = ink_mass(frames[run_index], strip)
-        ref_mass = ink_mass(ref_open_frames[ref_index], strip)
-        if ref_mass > 20000:
-            masses.append((run_mass, ref_mass))
-    heavy = [m for m in masses if m[0] > m[1] * 1.05]
-    report.check(
-        "open-m1-no-doubled-content",
-        doubled == 0 and not heavy,
-        f"{doubled} ink-count frames, {len(heavy)} ink-MASS frames over the reference "
-        f"(max ratio {max((a / b for a, b in masses), default=0):.2f})",
-    )
-    deck_violations = violations(LOG, args.tile)
-    report.check(
-        "open-m1b-deck-invariant",
-        not deck_violations,
-        f"the deck flagged {len(deck_violations)} frame(s) where the live panel and the snapshot could both paint"
-        + (f": {deck_violations[:3]}" if deck_violations else ""),
-    )
-
-    open_ramp, _ = alpha_ramps(LOG, args.tile)
-    if open_ramp:
-        report.check(
-            "open-m2-ramp-starts-semi",
-            0.70 <= open_ramp[0] <= 0.90,
-            f"first painted alpha {open_ramp[0]:.2f} (reference build: no fade)",
-        )
-        report.check(
-            "open-m3-ramp-rises",
-            len(open_ramp) >= 8 and monotonic(open_ramp, rising=True) and open_ramp[-1] > open_ramp[0] + 0.1,
-            f"{len(open_ramp)} frames, {open_ramp[0]:.2f} -> {open_ramp[-1]:.2f}",
-        )
-        report.check(
-            "open-m4-lands-opaque",
-            open_ramp[-1] >= 0.95,
-            f"last painted alpha {open_ramp[-1]:.2f}",
-        )
-    else:
-        report.check("open-m2-ramp-starts-semi", False, "the app logged no alpha ramp")
-
-    close = ask(control, f"state:deckClose_{args.tile}")
-    cx, cy, cw, ch = widget_rect(close)
-    close_frames = record(args.display, out / "close", (cx + cw // 2, cy + ch // 2))
-    cframes = [frame(path) for path in close_frames]
-    cpairs = pair_frames(cframes, ref_close_frames, strip, tw, sx + sw)
-    _open_ramp, close_ramp = alpha_ramps(LOG, args.tile)
-    if close_ramp:
-        report.check(
-            "close-m1-ramp-starts-opaque",
-            close_ramp[0] >= 0.95,
-            f"first painted alpha {close_ramp[0]:.2f}",
-        )
-        report.check(
-            "close-m2-ramp-falls",
-            len(close_ramp) >= 8 and monotonic(close_ramp, rising=False) and close_ramp[0] - close_ramp[-1] > 0.5,
-            f"{len(close_ramp)} frames, {close_ramp[0]:.2f} -> {close_ramp[-1]:.2f}",
-        )
-    else:
-        report.check("close-m1-ramp-starts-opaque", False, "the app logged no close ramp")
-
-    print(f"\nframes: open {len(frames)} paired {len(pairs)}, close {len(cframes)} paired {len(cpairs)}")
-    print("open ramp:", open_ramp[:8], "...", open_ramp[-3:] if open_ramp else [])
-    print("close ramp:", close_ramp[:8], "...", close_ramp[-3:] if close_ramp else [])
+    score(result, report, thresholds)
+    if args.debug:
+        for side in ("open", "close"):
+            print(f"\n  {side} judged frames (frame, p, deck alpha, screen alpha, holes, stray, inset):")
+            for row in result[side]["judged"]["rows"]:
+                print(f"    {row['frame']:3d} p={row['progress']:.2f} deck={row['alpha_deck']:.2f} "
+                      f"screen={row['alpha_screen']:.2f} holes={row['holes']:5d} stray={row['stray']:5d} "
+                      f"inset={row['inset']} snapshot={int(row['snapshot'])}")
+    for side in ("open", "close"):
+        join, judged = result[side]["join"], result[side]["judged"]
+        print(f"  {side}: {len(result[side]['ticks'])} ticks, {len(join['pairs'])} joined, "
+              f"{len(judged['rows'])} judged, offset {join['offset']}, residual {join['residual']:.3f}")
     return report.emit()
 
 

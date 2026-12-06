@@ -9,6 +9,8 @@ counts that gate records.
 
 from __future__ import annotations
 
+import json
+
 from dataclasses import dataclass
 
 from PySide6.QtCore import (QCoreApplication, QElapsedTimer, QEvent, QObject, QRect, QRectF, QSettings,
@@ -3040,7 +3042,9 @@ class GeneralSettingsPage:
             f"effect={getattr(live, '_panel_effect', None) is not None} "
             f"ticks={ticks} flight_ms={elapsed:.0f} "
             f"alphas={live.alpha_trace() if hasattr(live, 'alpha_trace') else []} "
-            f"violations={live.paint_violations() if hasattr(live, 'paint_violations') else []}"
+            f"violations={live.paint_violations() if hasattr(live, 'paint_violations') else []} "
+            f"t0={live.flight_start_wall() if hasattr(live, 'flight_start_wall') else None} "
+            f"ticklog={json.dumps([list(tick) for tick in live.flight_ticks()[-120:]]) if hasattr(live, 'flight_ticks') else []}"
         )
         print(line, flush=True)
         try:
