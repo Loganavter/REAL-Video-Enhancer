@@ -2436,7 +2436,12 @@ class GeneralSettingsPage:
             if tile_id is not None and tile_id != self.pipelineDeck.current():
                 deck_tile = self.pipelineDeck.tile(tile_id)
                 if deck_tile is not None:
-                    deck_tile.setToolTip(tooltip)
+                    # A rail card paints the `mini` form, which has NO name block, so its hover starts with the name;
+                    # the facts follow when the stage has any. `_stage_tooltip` returns "" for a stage whose only
+                    # parameter is its model - correct for the ribbon CELL (the name and the model are on it), empty
+                    # and useless on a card (owner, 2026-12-07: "наводишь и пишется «интерполяция/денойз»").
+                    deck_tile.setToolTip(
+                        self._rail_tooltip(i18n.translate(stage.key, language), tooltip))
 
         # A language switch only repaints text: the stage names can change width, so the count is recomputed through
         # the one reflow path - and rebuilt only if the column could hold a different number of stages now.
@@ -2665,6 +2670,19 @@ class GeneralSettingsPage:
         if stage.factor is not None:
             return (f"×{stage.factor}", "")
         return (i18n.translate("on", language), "")
+
+    @staticmethod
+    def _rail_tooltip(name: str, facts: str) -> str:
+        """A rail card's hover: its NAME first, the stage facts under it when there are any.
+
+        The mini form a rail card paints has no name block, so the name is the one thing the card cannot show; the
+        facts stay second, unchanged, and an empty facts string leaves the name alone.
+        """
+        name = (name or "").strip()
+        facts = (facts or "").strip()
+        if not facts:
+            return name
+        return f"{name}\n{facts}"
 
     @staticmethod
     def _stage_tooltip(facts: PipelineFacts, stage: PipelineStage, language: str | None) -> str:
@@ -3068,8 +3086,9 @@ class GeneralSettingsPage:
         key = INFO_TILE_STAGE_KEYS.get(tile_id)
         widgets = self.infoStages.get(key) if key is not None else None
         deck_tile = self.pipelineDeck.tile(tile_id)
-        if widgets is not None and deck_tile is not None:
-            deck_tile.setToolTip(widgets["button"].toolTip())
+        if deck_tile is not None:
+            facts = widgets["button"].toolTip() if widgets is not None else ""
+            deck_tile.setToolTip(self._rail_tooltip(deck_tile.title(), facts))
         if opener is not None:
             opener.setFocus(Qt.FocusReason.OtherFocusReason)
 
