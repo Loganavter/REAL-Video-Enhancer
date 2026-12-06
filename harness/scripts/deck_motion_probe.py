@@ -814,9 +814,17 @@ def score(result: dict, report: Report, thresholds: dict, env: dict | None = Non
                 f"median screen-deck {median:+.2f} (a double render lands 2a - a^2, i.e. up to +0.25 mid-flight)",
             )
         else:
-            report.instrument(f"{side}-m1d-fade-matches-deck", False,
-                              f"only {len(fade_rows)} measurable frame(s) inside p {low:.2f}..{high:.2f} - the screen "
-                              f"was NOT judged ({len(rows)} frames judged overall)")
+            # Few measurable frames is an INSTRUMENT failure only when the form was there and the measurement lost
+            # it. When the form is not on the frames at all, the fade is missing and that is the PRODUCT's answer -
+            # `m0c` names the same frames, and a broken build must not exit 3 ("could not judge") for it.
+            blank = [row for row in rows if low <= row["progress"] <= high and row["form_ink"] < 120]
+            detail = (f"only {len(fade_rows)} measurable frame(s) inside p {low:.2f}..{high:.2f}")
+            if blank:
+                report.check(f"{side}-m1d-fade-matches-deck", False,
+                             detail + f": the form is not on {len(blank)} of them, so there is no fade to measure")
+            else:
+                report.instrument(f"{side}-m1d-fade-matches-deck", False,
+                                  detail + f" - the screen was NOT judged ({len(rows)} frames judged overall)")
 
         holes = [row for row in rows if row["holes"]]
         if holes:
