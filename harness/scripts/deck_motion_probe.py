@@ -332,6 +332,11 @@ def main() -> int:
         ref_ink = int((ref_open_frames[ref_index][strip[1]:strip[3], strip[0]:strip[2]].mean(axis=2) < 120).sum())
         if ref_ink > 400 and run_ink > ref_ink * 1.35:
             doubled += 1
+            if doubled == 1:
+                (out / f"doubled-{run_index:03d}.png").parent.mkdir(parents=True, exist_ok=True)
+                Image.fromarray(frames[run_index].astype("uint8")).save(out / f"doubled-{run_index:03d}.png")
+                print(f"first doubled frame: {out / f'doubled-{run_index:03d}.png'} "
+                      f"(ink {run_ink} vs reference {ref_ink}, phase {_phase:.2f})")
 
     report.check(
         "open-m1-no-doubled-content",
