@@ -3039,7 +3039,8 @@ class GeneralSettingsPage:
             f"panel={live.panel().geometry().getRect() if live.panel() else None} "
             f"effect={getattr(live, '_panel_effect', None) is not None} "
             f"ticks={ticks} flight_ms={elapsed:.0f} "
-            f"alphas={live.alpha_trace() if hasattr(live, 'alpha_trace') else []}"
+            f"alphas={live.alpha_trace() if hasattr(live, 'alpha_trace') else []} "
+            f"violations={live.paint_violations() if hasattr(live, 'paint_violations') else []}"
         )
         print(line, flush=True)
         try:

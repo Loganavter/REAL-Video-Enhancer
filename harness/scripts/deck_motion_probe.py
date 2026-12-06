@@ -246,6 +246,27 @@ def content_alpha(run: np.ndarray, ref: np.ndarray, strip, body_colour: float = 
 LOG = REPO / "log.txt"
 
 
+def _bracket_list(line: str, key: str):
+    """The JSON list that follows *key* in a trace line (the line may carry other fields after it)."""
+    start = line.find(key)
+    if start < 0:
+        return []
+    start += len(key)
+    depth = 0
+    for index in range(start, len(line)):
+        char = line[index]
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if depth == 0:
+                try:
+                    return json.loads(line[start:index + 1])
+                except ValueError:
+                    return []
+    return []
+
+
 def alpha_ramps(log_path: Path, tile: str) -> tuple[list[float], list[float]]:
     """The content-alpha ramps the DECK ITSELF applied per painted frame, from the app's own log.
 
@@ -260,11 +281,7 @@ def alpha_ramps(log_path: Path, tile: str) -> tuple[list[float], list[float]]:
     for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.startswith("deck-") or tile not in line or "alphas=" not in line:
             continue
-        raw = line.split("alphas=", 1)[1].strip()
-        try:
-            values = json.loads(raw)
-        except ValueError:
-            continue
+        values = _bracket_list(line, "alphas=")
         if not values:
             continue
         if line.startswith("deck-settled"):
@@ -272,6 +289,28 @@ def alpha_ramps(log_path: Path, tile: str) -> tuple[list[float], list[float]]:
         elif line.startswith("deck-closed"):
             close_ramp = [float(v) for v in values]
     return open_ramp, close_ramp
+
+
+def violations(log_path: Path, tile: str) -> list:
+    """Frames the DECK flagged as 'the live panel and the snapshot could both paint' (its own audit trail)."""
+    found: list = []
+    if not log_path.exists():
+        return found
+    for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.startswith("deck-") or tile not in line or "violations=" not in line:
+            continue
+        values = _bracket_list(line, "violations=")
+        if values:
+            found.extend(values)
+    return found
+
+
+def ink_mass(image: np.ndarray, strip) -> float:
+    """Total darkness inside the strip - a double render adds mass, a fade removes it."""
+    left, top, right, bottom = strip
+    grey = image[top:bottom, left:right].mean(axis=2)
+    ink = 255.0 - grey
+    return float(ink[ink > 40].sum())
 
 
 def monotonic(values: list[float], rising: bool, tolerance: float = 0.02) -> bool:
@@ -338,10 +377,25 @@ def main() -> int:
                 print(f"first doubled frame: {out / f'doubled-{run_index:03d}.png'} "
                       f"(ink {run_ink} vs reference {ref_ink}, phase {_phase:.2f})")
 
+    masses = []
+    for run_index, ref_index, _phase in pairs:
+        run_mass = ink_mass(frames[run_index], strip)
+        ref_mass = ink_mass(ref_open_frames[ref_index], strip)
+        if ref_mass > 20000:
+            masses.append((run_mass, ref_mass))
+    heavy = [m for m in masses if m[0] > m[1] * 1.05]
     report.check(
         "open-m1-no-doubled-content",
-        doubled == 0,
-        f"{doubled} frames carry far more ink than the reference (a doubled snapshot)",
+        doubled == 0 and not heavy,
+        f"{doubled} ink-count frames, {len(heavy)} ink-MASS frames over the reference "
+        f"(max ratio {max((a / b for a, b in masses), default=0):.2f})",
+    )
+    deck_violations = violations(LOG, args.tile)
+    report.check(
+        "open-m1b-deck-invariant",
+        not deck_violations,
+        f"the deck flagged {len(deck_violations)} frame(s) where the live panel and the snapshot could both paint"
+        + (f": {deck_violations[:3]}" if deck_violations else ""),
     )
 
     open_ramp, _ = alpha_ramps(LOG, args.tile)
