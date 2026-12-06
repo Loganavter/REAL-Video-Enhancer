@@ -1981,6 +1981,32 @@ def install(window) -> None:
             # said nothing on a path nobody had wrapped).
             _finish(grab_answer(window, wanted[len("grab:"):].strip(), root))
             return
+        if wanted.startswith("tooltip:"):
+            # Hover a widget the way Qt does, without an X pointer: the same `QHelpEvent(QEvent.ToolTip)` the toolkit's
+            # application-wide filter answers. A private Xvfb has no window manager and delivers no hover events at
+            # all, so this is the only way to prove a tooltip on the live stand (measured 2026-12-07: a hover over the
+            # rail produced zero ToolTip events, for the deck's cards AND for controls that had tooltips for weeks).
+            from PySide6.QtCore import QEvent, QPoint
+            from PySide6.QtGui import QHelpEvent
+            from PySide6.QtWidgets import QApplication, QWidget
+
+            name = wanted[len("tooltip:"):].strip()
+            target = window.findChild(QWidget, name) if name else None
+            if target is None:
+                _finish({"stamp": _stamp(), "kind": "tooltip", "error": f"no widget named {name!r}"})
+                return
+            point = target.rect().center()
+            event = QHelpEvent(QEvent.Type.ToolTip, point, target.mapToGlobal(point))
+            QApplication.sendEvent(target, event)
+            parent = target.parent()
+            _finish({"stamp": _stamp(), "kind": "tooltip", "target": name, "text": target.toolTip(),
+                     "class": type(target).__name__, "visible": target.isVisible(),
+                     "title": getattr(target, "_title", None),
+                     "parent": type(parent).__name__ if parent is not None else None,
+                     "parent_name": parent.objectName() if parent is not None else None,
+                     "point": [target.mapToGlobal(point).x(), target.mapToGlobal(point).y()]})
+            print(f"capture-server: tooltip on {name} (text={target.toolTip()!r})", flush=True)
+            return
         if wanted.startswith("probe_at:"):
             from PySide6.QtCore import QPoint
 

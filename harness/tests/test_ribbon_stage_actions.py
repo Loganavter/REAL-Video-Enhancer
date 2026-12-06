@@ -422,12 +422,14 @@ def test_the_ribbons_bottom_rule_is_gone_with_its_height(language, qapp):
 # --- 4. the deck's rail states the same facts -------------------------------------------
 
 
-def test_the_rail_card_carries_the_same_tooltip_as_its_cell(language, qapp):
-    """The closed mini card on the rail explains itself with the cell's own text - never a second copy.
+def test_the_rail_card_states_its_name_and_its_cells_facts(language, qapp):
+    """The closed mini card on the rail explains itself: its NAME first, then the cell's own facts.
 
-    Owner, 2026-12-04: *"нужно добавить у карточек слева тултипы при наведении"*. `_render_pipeline` is the one writer
-    of the stage facts, so it writes the rail too; a stage with nothing beyond its painted model states nothing, exactly
-    like the cell (`_stage_tooltip`), and the plan change moves both together.
+    Owner, 2026-12-04: *"нужно добавить у карточек слева тултипы при наведении"*. Owner, 2026-12-07: *"наводишь и
+    пишется «интерполяция/денойз»"* - the rail card paints the `mini` form, which has NO name block, so the name is the
+    one thing the card cannot show. The facts stay the cell's, written by the one writer (`_render_pipeline`), never a
+    second copy; a stage whose only parameter is its painted model still states nothing BEYOND the name, which is why
+    the cell's hover is empty for it while the card's is not.
     """
     page = _page(qapp, language)
     page.set_pipeline(PLAN)
@@ -438,9 +440,13 @@ def test_the_rail_card_carries_the_same_tooltip_as_its_cell(language, qapp):
     for key in KEYS:
         tile = deck.tile(INFO_STAGE_TILE_IDS[key])
         assert tile is not None
-        assert tile.toolTip() == _button(page, key).toolTip(), (
-            f"{key}'s rail card and its ribbon cell state different hover facts")
-        if tile.toolTip():
+        facts = _button(page, key).toolTip()
+        expected = f"{tile.title()}\n{facts}" if facts else tile.title()
+        assert tile.toolTip() == expected, (
+            f"{key}'s rail card must state its name and then the cell's facts: {tile.toolTip()!r} != {expected!r}")
+        assert tile.toolTip().startswith(tile.title()) and tile.title(), (
+            f"{key}'s rail card states no name at all: {tile.toolTip()!r}")
+        if facts:
             stated.add(key)
     assert stated == {"Interpolate", "Upscale"}, (
         f"the stages with a fact beyond their painted model are Interpolate and Upscale, not {sorted(stated)}")
