@@ -1275,11 +1275,51 @@ def install(window) -> None:
         point, not a second hover implementation: the answer carries the region the pointer would light, so a probe can
         prove the point LANDED where it meant to before reading the pixels.
         """
-        from PySide6.QtCore import QPointF
+        from PySide6.QtCore import QEvent, QPointF
         from PySide6.QtWidgets import QApplication, QWidget
 
         target, _, coords = spec.partition("@")
         target = target.strip()
+        if not coords.strip() or coords.strip().lower() in ("out", "leave"):
+            # A plain WIDGET's hover, the way Qt delivers it: `hover:<objectName>` sends Enter, `hover:<objectName>@out`
+            # sends Leave. `xdotool mousemove` moves nothing on this display (measured 2026-12-02: not one pixel over
+            # the queue row's "..." or a ribbon cell, while `xdotool click 1` DOES arrive), so a hover rule on a widget
+            # that is not a toolkit Button - the deck card's rail control, which appears on hover - has no other live
+            # proof. The Button branch below stays what it was: it answers the REGION a pointer would light.
+            matches = window.findChildren(QWidget, target)
+            widget = next((candidate for candidate in matches if candidate.isVisible()),
+                          matches[0] if matches else None)
+            report = {"stamp": _stamp(), "kind": "hover", "target": target,
+                      "entered": coords.strip().lower() not in ("out", "leave"), "error": None}
+            if widget is None:
+                report["error"] = "widget not found"
+                _finish(report)
+                print(f"capture-server: hover {target!r} -> widget not found", flush=True)
+                return
+            from PySide6.QtCore import QPoint
+            from PySide6.QtGui import QEnterEvent, QCursor
+            centre = QPoint(widget.width() // 2, widget.height() // 2)
+            if report["entered"]:
+                # A real `QEnterEvent` (Qt refuses a bare QEvent here: `enterEvent` is typed for it), and the pointer
+                # is WARPED to the widget - a widget that asks the cursor where the pointer is (a hover rule that must
+                # survive its own child control) would otherwise see the old position and un-hover itself.
+                QCursor.setPos(widget.mapToGlobal(centre))
+                event = QEnterEvent(centre.toPointF(), centre.toPointF(),
+                                    QPointF(widget.mapToGlobal(centre)))
+                QApplication.sendEvent(widget, event)
+            else:
+                # `@out` means the POINTER LEFT: move it outside the widget's box first, or a widget that asks the cursor
+                # (the deck card keeps its hover while the pointer is inside it, see its `leaveEvent`) would answer
+                # "still here" to a request that says the opposite.
+                QCursor.setPos(widget.mapToGlobal(QPoint(widget.width() + 24, widget.height() + 24)))
+                QApplication.sendEvent(widget, QEvent(QEvent.Type.Leave))
+            for _ in range(3):
+                QApplication.processEvents()
+            report.update({"class": type(widget).__name__, "visible": bool(widget.isVisible()),
+                           "target_size": [widget.width(), widget.height()]})
+            _finish(report)
+            print(f"capture-server: hover {target!r} -> {'enter' if report['entered'] else 'leave'}", flush=True)
+            return
         # A name can legitimately exist twice in a stacked page: the queue's `queueRow0` is built by the TAB's table
         # and by the pane card's table from the same class. Prefer the VISIBLE one - hovering the hidden copy would
         # answer a region and paint nothing, the exact false negative this verb exists to remove.
@@ -1330,7 +1370,8 @@ def install(window) -> None:
         offscreen tests deliver their own events - this routes the click the way the platform does, through the widget
         the hit-test finds.
         """
-        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtCore import QPoint, QPointF, Qt
+        from PySide6.QtGui import QCursor
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QWidget
 
@@ -1405,6 +1446,11 @@ def install(window) -> None:
                 return False
 
         tap = _Tap()
+        # Move the POINTER to the point before pressing. Qt's own hit-test then agrees with the press, and any widget
+        # that reads `QCursor.pos()` (a hover rule that must survive its own child control, the deck card's rail
+        # button) sees where the click is instead of the stale position - a synthetic press otherwise hid the very
+        # control it was aiming at (measured 2026-12-07).
+        QCursor.setPos(widget.mapToGlobal(point))
         QApplication.instance().installEventFilter(tap)
         try:
             # Through the WINDOW, not the widget: `QTest.mouseClick(some_widget, ...)` posts straight to that widget,
