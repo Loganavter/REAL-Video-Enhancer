@@ -373,8 +373,12 @@ def test_the_keyboard_activation_the_cell_also_states_opens_its_card(language, q
         "a focused cell did not open its card on Space")
 
 
-def test_a_click_on_another_cell_switches_the_card(language, qapp):
-    """Opening a stage while one is already open switches to the new one - never a second open card."""
+def test_a_click_on_another_cell_stacks_it_under_the_open_one(language, qapp):
+    """Owner, 2026-12-07: "можно ... открыть сразу несколько карточек? Типа они там друг над другом открывались".
+
+    A click on a second cell ADDS its stage under the open one instead of replacing it; a click on a cell whose card
+    is open closes only that card and the other one stays.
+    """
     page = _page(qapp, language)
     page.set_pipeline(PLAN)
     _settle(qapp)
@@ -384,8 +388,22 @@ def test_a_click_on_another_cell_switches_the_card(language, qapp):
     assert deck.current() == "interpolate"
     _click(page, "Deblur", qapp)
     assert deck.current() == "deblur"
-    assert deck.tile("interpolate").state() != "open"
+    assert deck.open_stages() == ["interpolate", "deblur"], (
+        f"a second cell replaced the open card instead of stacking: {deck.open_stages()}")
+    assert deck.tile("interpolate").state() == "open", "the first stage closed when the second opened"
     assert deck.tile("deblur").state() == "open"
+
+    rects = deck.target_rects()
+    assert rects["deblur"].top() > rects["interpolate"].bottom(), (
+        f"the second stage must sit under the first, got {rects['interpolate'].getRect()} then "
+        f"{rects['deblur'].getRect()}")
+
+    # Clicking the FIRST cell again closes only its card; the second stays open and takes the top slot.
+    _click(page, "Interpolate", qapp)
+    _settle(qapp)
+    assert deck.open_stages() == ["deblur"], f"closing one stage took the other with it: {deck.open_stages()}"
+    assert deck.tile("deblur").state() == "open"
+    assert deck.target_rects()["deblur"].top() == 0
 
 
 # --- 3. no bottom rule under the ribbon ---------------------------------------------------------------
@@ -458,26 +476,35 @@ def test_the_rail_card_states_its_name_and_its_cells_facts(language, qapp):
     assert "rife-v4.6" in _button(page, "Interpolate").toolTip()
 
 
-def test_an_open_card_keeps_the_tooltip_it_had(language, qapp):
-    """The rail rule is for CLOSED cards: the open stage is a panel, and the page does not rewrite it."""
+def test_an_open_card_states_nothing_and_a_closed_one_states_the_new_facts(language, qapp):
+    """The hover is for the RAIL: an open stage paints its name in the band, and its chrome states nothing.
+
+    Owner, 2026-12-07: the name surfaced over the close button of an open card ("с кнопки закрытия можно убрать
+    тултип"). So the open card's tile states nothing at all - and the page never writes one for it either - while a
+    card that folds back to the rail picks up the facts the plan moved to while it was open.
+    """
     page = _page(qapp, language)
     page.set_pipeline(PLAN)
     _settle(qapp)
     deck = page.pipelineDeck
 
+    before = deck.tile("interpolate").toolTip()
+    assert before and "rife-v4.26" in before, f"the rail card carried no facts before it opened: {before!r}"
+
     page._toggle_stage_card("interpolate")
     _settle(qapp)
     assert deck.current() == "interpolate"
-    kept = deck.tile("interpolate").toolTip()
-    assert kept and "rife-v4.26" in kept, f"the rail card carried no facts before it opened: {kept!r}"
+    assert deck.tile("interpolate").toolTip() == "", (
+        "the open card paints its name in the band; its hover (and the one that hung over the close button) must be "
+        f"gone, got {deck.tile('interpolate').toolTip()!r}")
 
     page.set_pipeline(PLAN_MOVED)
     _settle(qapp)
     # The closed rail cards moved with the plan...
     assert "rife-v4.6" in _button(page, "Interpolate").toolTip()
-    # ...and the open card was left exactly as it was.
-    assert deck.tile("interpolate").toolTip() == kept, (
-        f"the open card's tooltip was rewritten under it: {kept!r} -> {deck.tile('interpolate').toolTip()!r}")
+    # ...and the open card still states nothing.
+    assert deck.tile("interpolate").toolTip() == "", (
+        f"the open card's tooltip came back: {deck.tile('interpolate').toolTip()!r}")
 
     # Closing it makes it a rail card again, and it picks up the facts the plan moved to while it was open.
     page._toggle_stage_card("interpolate")
