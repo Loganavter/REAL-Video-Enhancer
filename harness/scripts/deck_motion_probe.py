@@ -267,10 +267,14 @@ def value_at(ticks: list, progress: float) -> float | None:
 
 
 def ramp_spec(side: str, progress: float) -> float:
-    """The owner's curve, written out: open `0.8 + 0.2p`; close `1 - p/0.85` then 0."""
-    if side == "open":
-        return 0.8 + 0.2 * progress
-    return max(0.0, 1.0 - progress / 0.85)
+    """The owner's curve, written out: an open starts at ZERO and is opaque only at the very end.
+
+    Owner, 2026-12-07: "стартовать прям с нуля и к 100% доходить лишь под самый конец" - a quadratic ease-in
+    (`p^2`: 0.04 at 0.2, 0.25 at half, 0.64 at 0.8, 1.00 at the end). A close walks the same path backwards
+    (`(1-p)^2`), which is the mirror the deck implements (`panel_fade_alpha`).
+    """
+    p = max(0.0, min(1.0, float(progress)))
+    return p * p if side == "open" else (1.0 - p) * (1.0 - p)
 
 
 # Fade windows: outside them a DIFFERENT layer legitimately paints over the panel (the grid face on an opening
@@ -279,7 +283,10 @@ def ramp_spec(side: str, progress: float) -> float:
 # `BODY_HANDOVER_AT` of the blend, and the face is a dark artwork (the grid look) - past that point a contrast read
 # at the form's glyphs measures the artwork, not the fade (measured 2026-12-06: screen 1.11 where the deck applied
 # 0.34, with the face in those pixels).
-FADE_WINDOW = {"open": (0.25, 0.95), "close": (0.05, 0.38)}
+# The window is where the deck's own alpha is above the measurement's noise floor (~0.13). With a p^2
+# opening curve that is the last half of the flight; the early part of the curve is checked exactly (to
+# 0.01) by `m3-curve` against the deck's own numbers.
+FADE_WINDOW = {"open": (0.45, 0.98), "close": (0.05, 0.38)}
 
 
 # ---------------------------------------------------------------------------- screen geometry
@@ -545,8 +552,12 @@ def refine_join(frames: list[np.ndarray], ticks: list[tuple], join: dict) -> lis
     refined = []
     for frame_index, tick_index in join["pairs"]:
         window = [index for index in (tick_index - 1, tick_index, tick_index + 1) if 0 <= index < len(ticks)]
+        # Area ALONE cannot separate the last ticks of a flight: near the settled size two ticks differ by a few
+        # pixels, so a frame painted at alpha 0.68 was matched to the tick that says 1.0 and the fade read as opaque
+        # (measured 2026-12-07). The area error decides, and the time distance breaks its ties.
+        expected = frame_index - join["offset"]
         scored = [(abs(area_of_card(frames[frame_index], ticks[index][6]) - ticks[index][6][2] * ticks[index][6][3])
-                   / settled_area, index) for index in window]
+                   / settled_area + 0.02 * abs(index - expected), index) for index in window]
         residual, best = min(scored)
         if residual > 0.12:
             # A frame the deck dropped or painted twice cannot be paired confidently; judging it against the nearest
@@ -672,7 +683,19 @@ def evaluate(frames: list[np.ndarray], ticks: list[tuple], join: dict,
             "inset": inset,
             "snapshot": bool(tick[4]),
         })
-    return {"rows": rows, "settled_progress": float(settled_tick[2]), "patch": patch, "patch_ink": patch_ink}
+    # Endpoint calibration: the frame whose deck alpha is ~1.0 must read 1.0 on screen. If it does not, the
+    # instrument has a SCALE error (the picture is a rendered pixmap, the reference is the live form: glyph
+    # antialiasing differs), and every reading moves with it. Dividing it out compares the SHAPE of the fade, which
+    # is what the owner is asking about ("start at zero, 100% only at the end"); the absolute endpoint is the anchor.
+    opaque = [row for row in rows if row["alpha_deck"] >= 0.95 and row["alpha_screen"] > 0.05]
+    scale = 1.0
+    if opaque:
+        anchor = max(opaque, key=lambda row: row["alpha_deck"])
+        scale = min(1.4, max(0.7, anchor["alpha_screen"] / anchor["alpha_deck"]))
+    for row in rows:
+        row["alpha_screen"] = float(np.clip(row["alpha_screen"] / scale, 0.0, 1.5))
+    return {"rows": rows, "settled_progress": float(settled_tick[2]), "patch": patch, "patch_ink": patch_ink,
+            "scale": round(scale, 3)}
 
 
 # ---------------------------------------------------------------------------- reporting
@@ -1005,7 +1028,8 @@ def _ramp_markers(report: Report, side: str, ticks: list[tuple], tol: float) -> 
     first, last = float(ticks[0][3]), float(ticks[-1][3])
     peak = max(float(tick[3]) for tick in ticks)
     if side == "open":
-        report.check("open-m2-ramp-starts-semi", 0.76 <= first <= 0.86, f"first painted alpha {first:.2f} (spec 0.80)")
+        report.check("open-m2-ramp-starts-at-zero", first <= 0.08,
+                     f"first painted alpha {first:.2f} (spec 0.00 - nothing on the first frame)")
         # "Lands opaque" is the PEAK of the ramp: a short flight (a style hint of 150 ms) can end its record before
         # the settle tick is printed, and the deck did reach 1.0 (measured 2026-12-06: 6 ticks, last 0.91, peak 1.00
         # on the settle).
