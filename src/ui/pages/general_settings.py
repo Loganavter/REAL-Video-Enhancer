@@ -3038,7 +3038,8 @@ class GeneralSettingsPage:
             f"scroll={live._scroll.geometry().getRect() if live._scroll else None} "
             f"panel={live.panel().geometry().getRect() if live.panel() else None} "
             f"effect={getattr(live, '_panel_effect', None) is not None} "
-            f"ticks={ticks} flight_ms={elapsed:.0f}"
+            f"ticks={ticks} flight_ms={elapsed:.0f} "
+            f"alphas={live.alpha_trace() if hasattr(live, 'alpha_trace') else []}"
         )
         print(line, flush=True)
         try:
@@ -3048,16 +3049,20 @@ class GeneralSettingsPage:
             # Deliberate: a harness without the app's logger still shows the terminal line printed above.
             pass
 
-    def _deck_closed(self, _tile_id: str) -> None:
+    def _deck_closed(self, tile_id: str) -> None:
         """Focus goes back to the tile that opened the panel, not wherever it landed in between."""
+        # The trace is taken once the close's FLIGHT is over: `closed` fires when it starts, and the fade's ramp is
+        # only complete at the settle (the thin line is a diagnostic, not a UI event).
+        QTimer.singleShot(900, self.generalSettings,
+                          lambda tile_id=tile_id: self._safe_log_deck_placement("closed", tile_id))
         opener = self._deck_opener
         self._deck_opener = None
         # The card is a RAIL card again, so it states the ribbon's hover facts as of now: a plan that changed while the
         # stage was open was skipped by `_render_pipeline` (an open card is left alone) and would otherwise come back
         # with the older text. One widget's tooltip, taken from the cell - still no second copy of the facts.
-        key = INFO_TILE_STAGE_KEYS.get(_tile_id)
+        key = INFO_TILE_STAGE_KEYS.get(tile_id)
         widgets = self.infoStages.get(key) if key is not None else None
-        deck_tile = self.pipelineDeck.tile(_tile_id)
+        deck_tile = self.pipelineDeck.tile(tile_id)
         if widgets is not None and deck_tile is not None:
             deck_tile.setToolTip(widgets["button"].toolTip())
         if opener is not None:

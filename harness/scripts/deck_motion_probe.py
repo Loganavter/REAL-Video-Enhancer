@@ -178,6 +178,27 @@ class Report:
         return 1 if failed else 0
 
 
+def band_width(image: np.ndarray, strip: tuple[int, int, int, int]) -> int:
+    """The card header band's width - the one measurement that tracks the flight's phase in every frame.
+
+    The band is the pale pink strip at the top of the card; it exists from the first frame of the flight and grows
+    with the box, so `(band - tile) / (stage - tile)` is the flight's linear phase without any pairing guesswork.
+    """
+    left, top, right, bottom = strip
+    crop = image[top:bottom, left:right]
+    red = crop[:, :, 0].astype(np.int16)
+    green = crop[:, :, 1].astype(np.int16)
+    blue = crop[:, :, 2].astype(np.int16)
+    tint = (red > 238) & (blue > 228) & (red - green > 4) & (green > 210)
+    return int(tint.sum(axis=1).max())
+
+
+def phase_of(image: np.ndarray, strip, tile_width: float, stage_width: float) -> float:
+    width = band_width(image, strip)
+    span = max(1.0, stage_width - tile_width)
+    return max(0.0, min(1.0, (width - tile_width) / span))
+
+
 def card_size(image: np.ndarray, strip: tuple[int, int, int, int], reference: np.ndarray) -> int:
     """How many pixels changed inside the stage strip - monotonic through a flight, so frames can be paired."""
     left, top, right, bottom = strip
@@ -185,16 +206,17 @@ def card_size(image: np.ndarray, strip: tuple[int, int, int, int], reference: np
     return int((diff > 40).sum())
 
 
-def pair_frames(run: list[np.ndarray], ref: list[np.ndarray], strip, ref_static: np.ndarray) -> list[tuple[int, int]]:
-    """Pair each run frame with the reference frame of the same flight phase (closest changed area)."""
-    ref_sizes = [card_size(image, strip, ref_static) for image in ref]
+def pair_frames(run: list[np.ndarray], ref: list[np.ndarray], strip,
+                tile_width: float, stage_width: float) -> list[tuple[int, int]]:
+    """Pair each run frame with the reference frame of the same PHASE (the band's width, both sides measured)."""
+    ref_phases = [phase_of(image, strip, tile_width, stage_width) for image in ref]
     pairs = []
     for index, image in enumerate(run):
-        size = card_size(image, strip, ref_static)
-        if size < 400:
+        phase = phase_of(image, strip, tile_width, stage_width)
+        if phase <= 0.02:
             continue
-        best = min(range(len(ref)), key=lambda j: abs(ref_sizes[j] - size))
-        pairs.append((index, best))
+        best = min(range(len(ref)), key=lambda j: abs(ref_phases[j] - phase))
+        pairs.append((index, best, phase))
     return pairs
 
 
@@ -219,6 +241,44 @@ def content_alpha(run: np.ndarray, ref: np.ndarray, strip, body_colour: float = 
         return -1.0, int(ink.sum())
     values = (body_colour - run_values[usable]) / denominators[usable]
     return float(np.median(values)), int(ink.sum())
+
+
+LOG = REPO / "log.txt"
+
+
+def alpha_ramps(log_path: Path, tile: str) -> tuple[list[float], list[float]]:
+    """The content-alpha ramps the DECK ITSELF applied per painted frame, from the app's own log.
+
+    Pixels were the wrong instrument for this: the form's ink moves with the card, so a per-frame opacity read out of
+    two images drifts. The deck records every alpha it applied (`DeckTile.alpha_trace`), and the app prints the list
+    on the settled line - that is the fade's real value, frame by frame.
+    """
+    open_ramp: list[float] = []
+    close_ramp: list[float] = []
+    if not log_path.exists():
+        return open_ramp, close_ramp
+    for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.startswith("deck-") or tile not in line or "alphas=" not in line:
+            continue
+        raw = line.split("alphas=", 1)[1].strip()
+        try:
+            values = json.loads(raw)
+        except ValueError:
+            continue
+        if not values:
+            continue
+        if line.startswith("deck-settled"):
+            open_ramp = [float(v) for v in values]      # the open's ramp, printed once its flight is over
+        elif line.startswith("deck-closed"):
+            close_ramp = [float(v) for v in values]
+    return open_ramp, close_ramp
+
+
+def monotonic(values: list[float], rising: bool, tolerance: float = 0.02) -> bool:
+    pairs = list(zip(values, values[1:]))
+    if rising:
+        return all(b >= a - tolerance for a, b in pairs)
+    return all(b <= a + tolerance for a, b in pairs)
 
 
 def main() -> int:
@@ -255,17 +315,19 @@ def main() -> int:
     strip = (sx + int(round(128 * scale)), sy, sx + sw, sy + sh)
     ref_static = ref_open_frames[0]
 
-    pairs = pair_frames(frames, ref_open_frames, strip, ref_static)
+    tile_width = tw
+    stage_width = stage_card[2] if 'stage_card' in dir() else sw
+    pairs = pair_frames(frames, ref_open_frames, strip, tile_width, sx + sw)
     if len(pairs) < 8:
         report.check("open-m0-flight-recorded", False, f"only {len(pairs)} paired frames")
         return report.emit()
 
     alphas = []
     doubled = 0
-    for run_index, ref_index in pairs:
+    for run_index, ref_index, _phase in pairs:
         alpha, ink = content_alpha(frames[run_index], ref_open_frames[ref_index], strip)
         if alpha > 0:
-            alphas.append((run_index, alpha))
+            alphas.append((run_index, alpha, _phase))
         run_ink = int((frames[run_index][strip[1]:strip[3], strip[0]:strip[2]].mean(axis=2) < 120).sum())
         ref_ink = int((ref_open_frames[ref_index][strip[1]:strip[3], strip[0]:strip[2]].mean(axis=2) < 120).sum())
         if ref_ink > 400 and run_ink > ref_ink * 1.35:
@@ -276,51 +338,50 @@ def main() -> int:
         doubled == 0,
         f"{doubled} frames carry far more ink than the reference (a doubled snapshot)",
     )
-    early = [a for i, a in alphas if i <= pairs[0][0] + max(2, len(pairs) // 8)]
-    if early:
+
+    open_ramp, _ = alpha_ramps(LOG, args.tile)
+    if open_ramp:
         report.check(
-            "open-m2-alpha-at-start",
-            0.55 <= float(np.mean(early)) <= 0.92,
-            f"content alpha {np.mean(early):.2f} over the first frames (reference build: 1.00)",
+            "open-m2-ramp-starts-semi",
+            0.70 <= open_ramp[0] <= 0.90,
+            f"first painted alpha {open_ramp[0]:.2f} (reference build: no fade)",
         )
-    late = [a for i, a in alphas if i >= pairs[-1][0] - max(2, len(pairs) // 8)]
-    if late and early:
         report.check(
-            "open-m3-alpha-climbs",
-            float(np.mean(late)) > float(np.mean(early)) + 0.05,
-            f"alpha {np.mean(early):.2f} -> {np.mean(late):.2f}",
+            "open-m3-ramp-rises",
+            len(open_ramp) >= 8 and monotonic(open_ramp, rising=True) and open_ramp[-1] > open_ramp[0] + 0.1,
+            f"{len(open_ramp)} frames, {open_ramp[0]:.2f} -> {open_ramp[-1]:.2f}",
         )
-    if alphas:
         report.check(
             "open-m4-lands-opaque",
-            alphas[-1][1] >= 0.93,
-            f"alpha {alphas[-1][1]:.2f} on the last paired frame",
+            open_ramp[-1] >= 0.95,
+            f"last painted alpha {open_ramp[-1]:.2f}",
         )
+    else:
+        report.check("open-m2-ramp-starts-semi", False, "the app logged no alpha ramp")
 
     close = ask(control, f"state:deckClose_{args.tile}")
     cx, cy, cw, ch = widget_rect(close)
     close_frames = record(args.display, out / "close", (cx + cw // 2, cy + ch // 2))
     cframes = [frame(path) for path in close_frames]
-    cpairs = pair_frames(cframes, ref_close_frames, strip, ref_close_frames[0])
-    calphas = []
-    for run_index, ref_index in cpairs:
-        alpha, _ink = content_alpha(cframes[run_index], ref_close_frames[ref_index], strip)
-        if alpha > 0:
-            calphas.append((run_index, alpha))
-    if len(calphas) >= 6:
-        first = float(np.mean([a for i, a in calphas[: max(2, len(calphas) // 6)]]))
-        last = float(np.mean([a for i, a in calphas[-max(2, len(calphas) // 6):]]))
+    cpairs = pair_frames(cframes, ref_close_frames, strip, tile_width, sx + sw)
+    _open_ramp, close_ramp = alpha_ramps(LOG, args.tile)
+    if close_ramp:
         report.check(
-            "close-m1-alph-paths-down",
-            first - last > 0.15,
-            f"content alpha {first:.2f} -> {last:.2f} through the close",
+            "close-m1-ramp-starts-opaque",
+            close_ramp[0] >= 0.95,
+            f"first painted alpha {close_ramp[0]:.2f}",
+        )
+        report.check(
+            "close-m2-ramp-falls",
+            len(close_ramp) >= 8 and monotonic(close_ramp, rising=False) and close_ramp[0] - close_ramp[-1] > 0.5,
+            f"{len(close_ramp)} frames, {close_ramp[0]:.2f} -> {close_ramp[-1]:.2f}",
         )
     else:
-        report.check("close-m1-alph-paths-down", False, "too few paired close frames")
+        report.check("close-m1-ramp-starts-opaque", False, "the app logged no close ramp")
 
     print(f"\nframes: open {len(frames)} paired {len(pairs)}, close {len(cframes)} paired {len(cpairs)}")
-    print(f"open alpha by phase: " + " ".join(f"{a:.2f}" for _i, a in alphas[::max(1, len(alphas)//6)]))
-    print(f"close alpha by phase: " + " ".join(f"{a:.2f}" for _i, a in calphas[::max(1, len(calphas)//6)]))
+    print("open ramp:", open_ramp[:8], "...", open_ramp[-3:] if open_ramp else [])
+    print("close ramp:", close_ramp[:8], "...", close_ramp[-3:] if close_ramp else [])
     return report.emit()
 
 
