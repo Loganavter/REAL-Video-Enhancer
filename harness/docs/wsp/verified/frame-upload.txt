@@ -1,0 +1,59 @@
+# The input upload is 1.9 ms: 1.0 of transfer at its floor, 0.75 of six elementwise passes, 0.09 of a clone
+
+Measured 2026-12-08 (local), RTX 4060 Ti, one session, `logs/upload/probe.json`; records `UP01-UP04`.
+
+The per-frame `upload` span in `UpscaleTorch`'s host timeline read 1.9-2.3 ms across the 2026-12-07 runs. It covers
+`Frame.get_frame_tensor()`, which is:
+
+```python
+torch.frombuffer(frame, uint8).to(device=device, non_blocking=True)          # 6.22 MB, pageable source
+.div(255.0).clamp(0.0, 1.0).reshape(h, w, 3).permute(2, 0, 1).unsqueeze(0).contiguous().to(fp16)
+sync_stream(stream)
+```
+
+Split, on the same card, rather than guessed:
+
+| ingredient | ms, median of rounds 2+ |
+|---|---|
+| pageable H2D, 6.22 MB (what ships) | **1.018** |
+| the same transfer from pinned memory | 0.971 |
+| `div`+`clamp`+`reshape`+`permute`+`contiguous`+`to(fp16)` | **0.750** |
+| `get_frame_tensor`'s `.clone()` | 0.086 |
+| *arithmetic floor at the recorded 6.55 GB/s link* | *0.95* |
+
+1.018 + 0.750 + 0.086 = **1.854 ms**, which is the measured span. So the upload is fully accounted for, and two of its
+three parts are removable:
+
+1. **The transfer is at its floor and pageable costs nothing here.** 1.018 ms against a 0.95 ms floor, and pinned is
+   only 0.045 ms better - so the pageable-vs-pinned trap that mattered on the *output* side does not matter at 6 MB.
+   The transfer can only be **hidden**, not made faster: it already runs on its own stream (`f2tstream`), but
+   `sync_stream` immediately after puts it back on the critical path.
+2. **The 0.75 ms of ops is pure overhead.** Six elementwise/transpose kernels reading 6.22 MB and writing 12.44 MB -
+   normalisation, clamp, an NCHW permutation, a `contiguous`, a dtype cast. One fused kernel does all of it, and the
+   normalisation itself could move into the head convolution's load, where it costs nothing extra.
+3. **The 0.086 ms clone is a smell with a comment.** `get_frame_tensor` ends with
+   `return self._tensor.clone()  # this helps so the frame wont be overwritten? have to test later` - a per-call copy of
+   the whole tensor, kept because nobody tested whether it is needed.
+
+What that is worth: 0.75 + 0.09 = **0.84 ms** of the 35.52 ms frame (2.4%) from a fused normalise+layout+dtype kernel,
+and up to **+1.0 ms** more (2.8%) if the transfer is overlapped instead of awaited - together about 5%, which is
+half of what the pack ring bought, and none of it is in a convolution.
+
+## Not covered
+
+- One card, one clip, one session; the ops chain was measured with torch's own kernels, so the 0.75 ms is *this*
+  PyTorch version's decomposition, not a lower bound - a fused kernel's figure is not measured yet.
+- The overlap claim is arithmetic (the transfer is 1.0 ms of a 35.5 ms frame with the GPU busy throughout), not a
+  measurement: no double-buffered upload was built.
+
+## Reproduce
+
+```bash
+flock -n /var/tmp/opencode/gpu.lock <app-python> harness/scripts/upload_cost_probe.py --rounds 3 --iters 20 \
+    --out-file harness/docs/wsp/verified/logs/upload/probe.json
+```
+
+@claim UP01 1.0177 ms "frames [aab0dbacdb8ea20c] n=1" measured
+@claim UP02 0.9708 ms "frames [aab0dbacdb8ea20c] n=1" measured
+@claim UP03 0.7502 ms "frames [aab0dbacdb8ea20c] n=1" measured
+@claim UP04 0.086 ms "frames [aab0dbacdb8ea20c] n=1" measured

@@ -171,6 +171,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/fp16-engine.jsonl` | 17 | `fp16-engine-layers.txt` | — |
 | `records/frame-pack-queue.jsonl` | 26 | — | — |
 | `records/frame-pipeline.jsonl` | 16 | `frame-pipeline.txt` | — |
+| `records/frame-upload.jsonl` | 4 | — | — |
 | `records/gate-action-scenes.jsonl` | 6 | `gate-action-scenes.txt` | — |
 | `records/gate-bd.jsonl` | 76 | `gate-bd.txt` | — |
 | `records/gate-channel-max-calm.jsonl` | 6 | `gate-channel-max-calm.txt` | — |

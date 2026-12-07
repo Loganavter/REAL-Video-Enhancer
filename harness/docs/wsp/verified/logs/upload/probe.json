@@ -1,0 +1,35 @@
+{
+ "payload_bytes": 6220800,
+ "tensor_bytes": 12441600,
+ "rounds": 3,
+ "iters": 20,
+ "median_ms": {
+  "pageable_h2d": 1.0177,
+  "pinned_h2d": 0.9708,
+  "ops_chain": 0.7502,
+  "clone": 0.086
+ },
+ "all_rounds_ms": {
+  "pageable_h2d": [
+   1.0551,
+   1.018,
+   1.0174
+  ],
+  "pinned_h2d": [
+   0.9714,
+   0.9695,
+   0.9721
+  ],
+  "ops_chain": [
+   0.7483,
+   0.7488,
+   0.7515
+  ],
+  "clone": [
+   0.0879,
+   0.0861,
+   0.0858
+  ]
+ },
+ "link_floor_ms_at_6_55GBs": 0.95
+}
