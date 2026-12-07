@@ -15,7 +15,8 @@ This script drives headless Chromium through chromedriver and:
    (``t = i / 15``, 66 frames), on canvases resized to the requested pixel size;
 3. applies the patch set the committed wide loops were rendered with, recovered from those loops and
    measurable against them (see ``_patch_source``): the wipe is one-way and runs once per loop, the
-   per-effect phase offsets are gone, upscale never shrinks back, and interpolation is a before/after
+   per-effect phase offsets are gone, upscale never shrinks back, the wipe cards carry no `до`/`после`
+   captions (the sweep and its handle already name the sides), and interpolation is a before/after
    sweep between a low-rate lane and the 60 fps one instead of two stacked lanes. That low lane HOLDS the
    ball on each of its samples - the only honest way to show a low rate in a 15 fps clip - and draws no
    ghost trail; its pill names 30 fps (the RIFE x2 input rate) while the motion is coarser, 6 fps, which
@@ -155,6 +156,16 @@ def _patch_source(html: str) -> str:
     if start < 0 or end < 0 or end < start:
         raise SystemExit("could not locate the interpolation block in the mockup")
     html = html[:start] + INTERP + html[end:]
+    # The wipe cards carry no caption (owner, 2026-12-07: "убери плашки 'до' и 'после'"). The mockup's two
+    # corner tags were the only text on those three clips; the sweep and its handle already say which side is
+    # the damaged one and which is the result.
+    wipe_tags = (
+        "      if (x > 42) tag(g, 'после', 5, 5);\n"
+        "      if (w - x > 30) tag(g, 'до', w - 5, 5, true);\n"
+    )
+    if wipe_tags not in html:
+        raise SystemExit("the mockup's wipe captions changed; expected:\n" + wipe_tags)
+    html = html.replace(wipe_tags, "")
     # Pause the page's own clock before the animation script runs: the capture drives the frames.
     hook = (
         "<script>window.__raf=[];window.requestAnimationFrame=function(cb){"
