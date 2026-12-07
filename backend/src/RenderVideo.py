@@ -1639,7 +1639,7 @@ class Render:
 
         yield_share = yield_percent()
         if yield_share > 0:
-            log(f"pacing: yielding {yield_share:g}% of each frame's time to the desktop")
+            log(f"pacing: yielding {yield_share:g}% of each frame's processing time to the desktop")
         """
         from viztracer import VizTracer
         tracer = VizTracer()

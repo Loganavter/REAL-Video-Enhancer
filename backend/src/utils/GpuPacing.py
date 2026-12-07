@@ -2,8 +2,11 @@
 
 Owner, 2026-12-07: "Проверяй всё" after the VRAM budget proved the card was never tight (peak 1.9 GiB of 16, ~13 GiB
 free). There is no per-process GPU quota on Windows or Linux, so the only portable way to cap a CONTINUOUS inference
-load is to leave a gap between frames: after a frame, sleep a percentage of the time that frame took. The desktop's
-compositor then gets scheduled between kernels instead of starving for the whole render.
+load is to leave a gap between frames: after a frame, sleep a percentage of the time that frame's own PROCESSING
+took (after the read, the part that keeps the GPU busy). The desktop's compositor then gets scheduled between
+kernels instead of starving for the whole render. A read-bound render (the reader is the slow half) already idles
+the GPU and is therefore slowed less than the nominal share - measured 2026-12-07 on a 160x120 clip: 7.74 -> 8.30
+ms/frame at 20 % (+7.2 %), because the read wait dominated the frame.
 
 What this does and does not do:
 
@@ -42,7 +45,7 @@ def yield_percent() -> float:
 
 
 def yield_seconds(elapsed_seconds: float, percent: float) -> float:
-    """How long to sleep after a frame that took *elapsed_seconds*: ``elapsed * percent / 100``."""
+    """Sleep after a frame whose PROCESSING took *elapsed_seconds*: ``elapsed * percent / 100``."""
     try:
         elapsed = float(elapsed_seconds)
         share = float(percent)
