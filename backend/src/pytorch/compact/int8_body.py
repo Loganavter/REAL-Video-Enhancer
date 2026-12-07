@@ -787,7 +787,7 @@ class Int8Body:
                     hop_padded_kernel[grid](src_h, launch["w"], launch["mn"], SHIFT, launch["vec"],
                                             launch["bias"], launch["slope"], launch["os"], dst_h, h, w,
                                             BLOCK_M=self.block_m, C=self.cpad, READ_PADDED=rp,
-                                            WRITE_PADDED=wp, num_warps=self.warps)
+                                            WRITE_PADDED=wp, FOLD=self.fold, num_warps=self.warps)
                     _host_launch += _time.perf_counter() - _h0
                     src = dst_h
             else:
