@@ -226,6 +226,33 @@ def test_a_press_delivered_twice_still_closes_the_menu(qapp, menu_tab):
     assert getattr(tab, "_queue_menu", None) is first, "the duplicate press must not build a replacement menu"
 
 
+def test_a_press_on_the_cards_kebab_closes_the_menu_it_opened(qapp, menu_tab):
+    """Owner, 2026-12-07: the COMPACT CARD's "..." could not close its menu (the tab's already could).
+
+    The context-menu signal is emitted on the MODEL's list for both hosts (`QueueRowSource.list_widget()`), so "the row
+    that opened it" resolved by index named the TAB's row while the press was on the CARD's - the press guard looked
+    for the press inside a rect the user never touched and never armed the toggle. The row that ASKED now travels with
+    the request (BlinkTable keys its context menu by source widget for the same reason).
+    """
+    tab, _, _ = menu_tab
+    card = tab._general_settings_page().infoQueueList
+    card.resize(420, 200)                     # the fixture shows the card but never sizes it: its rows need a box
+    card.move(500, 260)                       # and it must NOT overlap the tab's rows: the failure this test pins is
+                                              # "the opener was resolved to the OTHER table's row at the same index"
+
+    card.set_rows(["/videos/menu.mkv"])
+    _settle(qapp)
+
+    row, point = _kebab(card)
+    _click(qapp, row, point)
+    first = getattr(tab, "_queue_menu", None)
+    assert first is not None and first.isVisible(), "the card's kebab opens its menu"
+
+    _click_with_toolkit_dismiss(qapp, row, point, first)
+    assert not first.isVisible(), "the second press on the CARD's kebab closes the menu it opened"
+    assert getattr(tab, "_queue_menu", None) is first, "and it is not rebuilt by the same gesture"
+
+
 def test_the_kebab_opens_again_once_the_menu_is_closed(qapp, menu_tab):
     """A gesture that closed the menu may not swallow the NEXT, deliberate open."""
     tab, _, table = menu_tab

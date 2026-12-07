@@ -833,6 +833,12 @@ class QueueRowSource:
             # The HOST needs to know WHICH row's "..." asked: a second press on the same one must close the menu it
             # opened, not open a second one (owner, 2026-12-04).
             widget._last_queue_menu_row = int(row)
+            # AND WHICH WIDGET asked. The emit happens on the MODEL's list even when the press landed on the compact
+            # card's row (`self.list_widget()` is the model's list for both hosts), so the row index alone names the
+            # TAB's row - and the press guard then looked for the press inside a rect the user never touched: a second
+            # click on the CARD's "..." could not close its menu (owner, 2026-12-07). The anchor is the row that
+            # asked; BlinkTable keys its context menu by source widget for the same reason.
+            widget._last_queue_menu_anchor = anchor
         except Exception:  # pragma: no cover - a list double without attribute writes
             pass
         try:
