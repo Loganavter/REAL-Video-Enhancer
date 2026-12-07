@@ -296,6 +296,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_int8_body_flags.py": "inference",
     "test_int8_body_shape.py": "inference",
     "test_int8_probe_modes.py": "inference",
+    "test_int8_smoothing.py": "inference",
     "test_interp_factor.py": "inference",
     "test_layout_policy.py": "layout",
     "test_layout_scale.py": "layout",

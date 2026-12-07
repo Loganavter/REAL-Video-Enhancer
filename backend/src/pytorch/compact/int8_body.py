@@ -34,7 +34,7 @@ from .int8_kernels import (body_prologue_kernel, dequantise_nhwc, dequantise_nhw
                           tail_int8_shuffle_kernel, tail_int8_yuv_kernel)
 from ...utils.LogPolicy import debug_enabled
 
-__all__ = ["Int8Body"]
+__all__ = ["Int8Body", "smooth_scales", "is_smooth_noop"]
 
 
 class _NoEvent:
@@ -159,7 +159,7 @@ class Int8Body:
         # and `b = bias/out_scale` computed once per channel. Kept behind a knob until it has been timed and
         # its picture measured (row rve-epilogue-divide-2026-11-19) - the rewrite is exact in real arithmetic
         # but not bit-identical in fp32, so it is a different-arithmetic change, not a layout.
-        self.fold = int(os.environ.get("RVE_INT8_EPILOGUE_FOLD", "0"))
+        self.fold = int(os.environ.get("RVE_INT8_EPILOGUE_FOLD", "0")); _init_smooth(self)  # opt-in s fold
         # Zero-haloed hop buffers: no bounds mask in the kernel, and every hop writes into the NEXT hop's
         # padded interior, so the halo costs one border zeroing per frame (0.08 ms) instead of a copy per hop.
         # Measured on the 16-hop chain: +0.61 ms/frame net (+2.3%) with identical codes
@@ -371,7 +371,7 @@ class Int8Body:
             fp_pre = self.head_conv(x).float()
             fp = F.prelu(fp_pre, self.head_prelu.weight.float())
             # quantised chain, the kernel's own recipe
-            s_t1 = self._s_t1.view(1, -1, 1, 1)
+            s_t1 = (self._smooth_base_t1 if self._smooth_s is not None else self._s_t1).view(1, -1, 1, 1)
             codes = torch.round(fp / s_t1).clamp(-127, 127)
             for idx, conv in enumerate(self.inner):
                 weight = conv.weight.detach().float()
@@ -481,7 +481,7 @@ class Int8Body:
         self._hop_grids = s_grids   # the per-hop grids this build baked into the weights
         _g0 = torch.full((self.cpad,), 1.0, device=s_grids[0].device, dtype=s_grids[0].dtype)
         _g0[: s_grids[0].numel()] = s_grids[0].reshape(-1)
-        self._s_t1 = _g0.contiguous()
+        self._s_t1 = _g0.contiguous(); _fold_head_grid(self, s_act)  # opt-in: codes carry 1/s
         import logging as _lgg
         _lgg.getLogger("RVE").warning(
             "int8 grid: %s (RVE_INT8_GRID_K=%s, auto=%s) - s[c] = max(s_in[c], s_t/K)",
@@ -502,7 +502,7 @@ class Int8Body:
             weight = conv.weight.detach().float()
             if not self.per_tensor:
                 weight = weight * s_grid.view(1, -1, 1, 1)
-            w_sc = weight.abs().amax(dim=(1, 2, 3)) / 127.0
+            weight = _fold_smooth_weight(self, weight); w_sc = weight.abs().amax(dim=(1, 2, 3)) / 127.0
             w_q = torch.round(weight / w_sc.view(-1, 1, 1, 1)).clamp(-127, 127).to(torch.int8)
             tap = torch.zeros((9, self.cpad, self.cpad), device=w_q.device, dtype=torch.int8)
             tap[:, : self.feat, : self.feat] = torch.stack(
@@ -516,7 +516,7 @@ class Int8Body:
 
             # the scale the epilogue divides by: the next layer's grid in the folding modes, s_out in
             # per-tensor (where `m` does the conversion)
-            os_next = s_grids[idx] if (not self.per_tensor and idx < len(self.inner)) else s_out
+            os_next = s_grids[idx] if (not self.per_tensor and idx < len(self.inner)) else s_out; os_next = _fold_smooth_os(self, os_next)
             launches.append(dict(
                 w=tap.contiguous(), m=_pc(m_int, 1 << SHIFT),
                 vec=_pc(w_sc if not self.per_tensor else w_sc * s_t, 1.0),
@@ -1089,3 +1089,85 @@ class Int8Body:
             return len(rest) >= 3 and width >= 8      # padded to the next power of two inside the body
         except Exception:  # noqa: BLE001
             return False
+
+
+# ---- opt-in SmoothQuant-style outlier migration ------------------------------------------------------
+# These helpers sit AFTER the class on purpose: REPORT.md and the WSP reading guide cite executable lines
+# of this module by NUMBER, so an insertion above line 851 makes those locators stale. The three call sites
+# in __init__/_build are one-line appends to existing statements; all the new logic hangs off them here.
+#
+# y = (X diag(s)^-1) (diag(s) W) is an IDENTITY before quantisation. Dividing the codes by s and folding s
+# into the layer's weights BEFORE the existing quantiser re-derives w_sc means the integer dot computes the
+# original convolution, so neither the bias, the PReLU nor the epilogue needs a second scale table. The same
+# vector is reused at every hop: it comes from the calibration maxima of the FIRST hop's input and that
+# first hop's weights, so it depends on the clip and the model but never on a render frame.
+
+
+def smooth_scales(act_max, weight_max, alpha: float = 0.5, floor: float = 1e-8):
+    """s[c] = max|X[c]|^alpha / max|W[c]|^(1-alpha), one value per INPUT channel.
+
+    Both inputs are RAW maxima (not the /127 grids). Everything is fp32: the model runs in half, where a
+    power of a large activation overflows; the floor keeps dead activations and zero weights finite.
+    """
+    a = act_max.detach().float().reshape(-1).clamp_min(floor)
+    w = weight_max.detach().float().reshape(-1).clamp_min(floor)
+    return (torch.pow(a, alpha) / torch.pow(w, 1.0 - alpha)).clamp_min(floor)
+
+
+def is_smooth_noop(s) -> bool:
+    """True when every channel's scale is exactly one, i.e. the transform is the identity."""
+    return bool(torch.all(s.detach().float() == 1.0).item())
+
+
+def _pad_smooth(s, width: int):
+    """A per-channel vector padded to the kernel width with neutral (one) values."""
+    out = torch.ones(width, device=s.device, dtype=s.dtype)
+    out[: s.numel()] = s.reshape(-1)
+    return out.contiguous()
+
+
+def _init_smooth(body):
+    """Read the opt-ins. With the default \"0\" no scale is computed and no path changes."""
+    body.smooth = str(os.environ.get("RVE_INT8_SMOOTH", "0")).lower() in ("1", "true", "yes")
+    try:
+        body.smooth_alpha = float(os.environ.get("RVE_INT8_SMOOTH_ALPHA", "0.5"))
+    except ValueError:
+        body.smooth_alpha = 0.5
+    body._smooth_s = None
+
+
+def _fold_head_grid(body, s_act):
+    """Compute s from the calibration grids, then carry 1/s in every grid that produces codes.
+
+    `_s_t1` is the head quantise's divisor; each launch's `os` is the divisor in the hop's epilogue. Scaling
+    both by s makes the codes describe the smoothed input. The layers' weights get the matching s below.
+    """
+    body._smooth_s = None
+    if not body.smooth:
+        return
+    wmax = body.inner[0].weight.detach().float().abs().amax(dim=(0, 2, 3))
+    s = smooth_scales(s_act * 127.0, wmax, body.smooth_alpha)
+    if is_smooth_noop(s):
+        return
+    body._smooth_s = s
+    # the bias-correction simulation quantises UNFOLDED weights, so it must divide by the raw grid
+    body._smooth_base_t1 = body._s_t1.clone()
+    body._s_t1 = (body._s_t1 * _pad_smooth(s, body.cpad)).contiguous()
+    import logging as _lgs
+    _lgs.getLogger("RVE").warning(
+        "int8 smooth: alpha=%.3g, s range [%.4g, %.4g], layers folded %d",
+        body.smooth_alpha, float(s.min()), float(s.max()), len(body.inner))
+
+
+def _fold_smooth_weight(body, weight):
+    """diag(s) into this hop's INPUT channels, before the existing per-output-channel quantiser."""
+    if body._smooth_s is None:
+        return weight
+    return weight * body._smooth_s.view(1, -1, 1, 1)
+
+
+def _fold_smooth_os(body, os_next):
+    """diag(s)^-1 into the codes this hop writes for the following layer (and the tail's dequant)."""
+    if body._smooth_s is None:
+        return os_next
+    return os_next * body._smooth_s
