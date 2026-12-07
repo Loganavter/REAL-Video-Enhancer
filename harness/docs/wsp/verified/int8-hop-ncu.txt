@@ -75,6 +75,33 @@ That is a stronger argument against arithmetic-level wins than the old reading w
 from a saturated memory pipe to a saturated compute pipe, and the pipe that would absorb it (tensor, 55%) is fed by the
 same LSU that is already at 76.9%.
 
+
+## 2026-12-07 (later still): the occupancy lever the literature suggests - measured, and it is not ours
+
+The published remedy for a shared-memory-bound tensor-core kernel is to **shrink the shared-memory footprint per
+block** so more blocks are resident (Ootomo & Yokota, ICS 2023; Choi et al., SiPS 2022 - see the convergence document).
+Before believing it applies here, the shipped kernel's own occupancy was measured (`logs/hop-occ/`):
+
+| arm | block | registers/thread | smem/block | block limit | occupancy |
+|---|---|---|---|---|---|
+| BM 64 / 4 warps | 128 | 72 | 8.19 KB | **7 registers, 7 smem** | 58.3% theoretical, 57.8% achieved |
+| **BM 128 / 4 warps (shipped)** | 128 | **126** | **12.29 KB** | **4 registers, 4 smem** | **33.3% theoretical, 33.0% achieved** |
+
+Two things this settles:
+
+1. **The footprint lever is co-bound and would buy nothing on its own.** In both arms the block limit from registers
+   equals the block limit from shared memory exactly (7 = 7, 4 = 4). Halving the smem changes no limit while 126
+   registers per thread cap the SM at 4 blocks. A footprint-only change is a no-op here by arithmetic.
+2. **And occupancy is not what limits this kernel - we already measured that from the other side.** The arm with
+   **58% occupancy is the SLOWER one** (BM 64 reads 2.696 ms against the shipped 1.639 ms in `int8-hop-occupancy.txt`):
+   nearly double the resident warps, 1.64x worse. The hop saturates L1/TEX and the SM pipes at ~77% each with only
+   15.8 active warps per SM, so there is nothing for more warps to do - the pipes are full.
+
+So the literature's lever is real, and it is aimed at kernels whose *smem* is the sole binding limit with idle pipes.
+Ours is not that kernel: it is co-bound on registers and smem, and its faster configuration is the lower-occupancy one.
+The idea applies to the **shelved mma band** (74-101 KB per CTA, 1 block per SM by construction), and that design was
+closed for a different reason - the traffic re-enters the same pipe (verdict `int8-hop-l1-bound`).
+
 ## What is left that a profiler can still buy
 
 - **Compute Workload Analysis** (which pipe actually saturates: the int8 tensor pipe, the LSU, or the ALU) was
@@ -162,3 +189,8 @@ Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/int8-ho
 @claim HP03 54.85 % "frames [4c24159b27556cbb] n=1" measured
 @claim HP04 18662400.0 count "frames [4c24159b27556cbb] n=1" measured
 @claim HP05 61.25 % "frames [4c24159b27556cbb] n=1" measured
+
+@claim OC01 33.0 % "frames [4c24159b27556cbb] n=1" measured
+@claim OC02 57.8 % "frames [4c24159b27556cbb] n=1" measured
+@claim OC03 126.0 regs "frames [4c24159b27556cbb] n=1" measured
+@claim OC04 12.29 KB "frames [4c24159b27556cbb] n=1" measured

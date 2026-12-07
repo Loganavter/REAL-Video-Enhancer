@@ -1,0 +1,106 @@
+==PROF== Connected to process 2256317 (/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/python/python/bin/python3.12)
+int8 calibration: CACHE HIT 15b4ac0c010e7f21-1985460fdff65370-1-c4.pt (8 frames not measured)
+int8 grid: clamp K=2 (RVE_INT8_GRID_K=default, auto=False) - s[c] = max(s_in[c], s_t/K)
+==PROF== Profiling "hop_padded_kernel": 0%....50%....100% - 1 pass
+codes differing from the first arm: {'bm64_w4': 0, 'bm128_w4': 0, 'bm256_w4': 0, 'bm128_w8': 0, 'bm256_w8': 0, 'bm128_w2': 0}
+{
+ "frame": 169,
+ "rounds": 1,
+ "iters": 1,
+ "arms": [
+  "bm64_w4",
+  "bm128_w4",
+  "bm256_w4",
+  "bm128_w8",
+  "bm256_w8",
+  "bm128_w2"
+ ],
+ "codes_vs_first": {
+  "bm64_w4": 0,
+  "bm128_w4": 0,
+  "bm256_w4": 0,
+  "bm128_w8": 0,
+  "bm256_w8": 0,
+  "bm128_w2": 0
+ },
+ "samples_ms": {
+  "bm64_w4": [
+   2.292128086090088
+  ],
+  "bm128_w4": [
+   1.5836479663848877
+  ],
+  "bm256_w4": [
+   1.8226879835128784
+  ],
+  "bm128_w8": [
+   2.688447952270508
+  ],
+  "bm256_w8": [
+   1.9914560317993164
+  ],
+  "bm128_w2": [
+   1.6854079961776733
+  ]
+ },
+ "median_ms": {
+  "bm64_w4": 2.292128086090088,
+  "bm128_w4": 1.5836479663848877,
+  "bm256_w4": 1.8226879835128784,
+  "bm128_w8": 2.688447952270508,
+  "bm256_w8": 1.9914560317993164,
+  "bm128_w2": 1.6854079961776733
+ },
+ "vs_bm64_w4": {
+  "bm64_w4": 1.0,
+  "bm128_w4": 1.4473722283889272,
+  "bm256_w4": 1.2575537375697483,
+  "bm128_w8": 0.8525841402859553,
+  "bm256_w8": 1.150981015643669,
+  "bm128_w2": 1.3599841055034694
+ }
+}
+==PROF== Disconnected from process 2256317
+[2256317] python3.12@127.0.0.1
+  hop_padded_kernel (16200, 1, 1)x(128, 1, 1), Context 1, Stream 7, Device 0, CC 8.9
+    Section: Launch Statistics
+    -------------------------------- --------------- ---------------
+    Metric Name                          Metric Unit    Metric Value
+    -------------------------------- --------------- ---------------
+    Block Size                                                   128
+    # Launches                                                     1
+    Function Cache Configuration                     CachePreferNone
+    Grid Size                                                 16 200
+    Registers Per Thread             register/thread             126
+    Shared Memory Configuration Size           Kbyte           65,54
+    Driver Shared Memory Per Block       Kbyte/block            1,02
+    Dynamic Shared Memory Per Block      Kbyte/block           12,29
+    Static Shared Memory Per Block        byte/block               0
+    # SMs                                         SM              34
+    Stack Size                                                 1 024
+    Threads                                   thread       2 073 600
+    # TPCs                                                        17
+    Enabled TPC IDs                                              all
+    Uses Green Context                                             0
+    Waves Per SM                                              119,12
+    -------------------------------- --------------- ---------------
+
+    Section: Occupancy
+    ------------------------------- ----------- ------------
+    Metric Name                     Metric Unit Metric Value
+    ------------------------------- ----------- ------------
+    Block Limit SM                        block           24
+    Block Limit Registers                 block            4
+    Block Limit Shared Mem                block            4
+    Block Limit Warps                     block           12
+    Theoretical Active Warps per SM        warp           16
+    Theoretical Occupancy                     %        33,33
+    Achieved Occupancy                        %        32,96
+    Achieved Active Warps Per SM           warp        15,82
+    ------------------------------- ----------- ------------
+
+    OPT   Est. Local Speedup: 66.67%                                                                                    
+          The 4.00 theoretical warps per scheduler this kernel can issue according to its occupancy are below the       
+          hardware maximum of 12. This kernel's theoretical occupancy (33.3%) is limited by the number of required      
+          registers, and the required amount of shared memory.                                                          
+
