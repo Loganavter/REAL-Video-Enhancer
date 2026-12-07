@@ -85,6 +85,35 @@ returns a numpy array (`Frame.py:362`) and the ring returns a memoryview over th
 `bytes` silently dropped the pad in the off arm (100 frames instead of 102). The identity check caught that too; no
 timing and no suite would have.
 
+## The fix that shipped: a gate, in both directions measured
+
+`RVE_PACK_RING` was unsafe for two independent reasons and only the env flag was documented. The flag is now ANDed
+with two checks - **no temporal reuse** (a pooled payload is single-use; `Frame` raises on a second emit) and **no PTS
+gaps in the source** (the pad holds the previous picture and reads it on the host, which the pool fills
+asynchronously) - and the decision is logged, because a silent mode change is how the original 12.6 dB attempt stayed
+invisible:
+
+```
+pack ring: OFF (RVE_PACK_RING=True, temporal reuse False, source PTS gaps True)
+```
+
+It fails closed: if the probe cannot answer, the ring stays off. Both directions measured with the same lossless
+pair-and-compare:
+
+| fixture | packets | sorted PTS gaps | gate says | decoded frames differing |
+|---|---|---|---|---|
+| the 4 s trim used to find the defect | 100 | **1** (a 0.125 s step) | **OFF** | **0 of 102** |
+| a 4 s re-encode forced to CFR | 96 | 0 | **ON** | **0 of 96** |
+
+And the measured clip is on the safe side of that gate: `bd_violet20s.mkv` has 495 packets whose **sorted** steps are
+a uniform 0.042 s and **zero** gaps, so the 1.14-1.22x above was measured with the ring legitimately on - the
+corruption I found was introduced by my own `-t 4 -c copy` trim cutting at a non-keyframe, not by the owner's footage.
+
+**One measurement of mine was wrong on the way there, and the sorting is why.** The packet list is in **decode** order,
+so differencing consecutive lines reported **219 "gaps"** on that gapless file; `MediaCount.gaps_from_pts_text` sorts
+first and the test pins both the trap and the answer. A gate built on the unsorted list would have disabled the ring on
+every B-frame source and looked like a hardware limit.
+
 ## What shipping would take, and why it is not a five-line change
 
 The pad needs a **synchronous** copy of the previous picture, and the ring exists to remove exactly that copy. So a
@@ -137,3 +166,5 @@ CLIP=<clip> harness/scripts/pack_ring_identity.sh
 @claim PQ014 0.1 ms "frames [cf201fc209e8a5da] n=1" measured
 @claim PQ015 33.57 ms "frames [cf201fc209e8a5da] n=1" measured
 @claim PQ016 33.145 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim PQ017 0.0 count "frames [68cd4d09f96f7d0f] n=1" measured
+@claim PQ018 0.0 count "frames [5635a614cbf48c96] n=1" measured

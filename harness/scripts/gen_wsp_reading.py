@@ -309,7 +309,7 @@ ROWS = [
     ("int8-graph-launcher", "int8-graph-launcher", "int8-block.txt", "int8-block.jsonl",
      "lab-only", "harness/scripts/int8_graph.py", 132, "g = torch.cuda.CUDAGraph()"),
     ("int8-certification-withdrawn", "int8-certification-withdrawn", "int8-probe-cost-2026-11-19.txt",
-     "int8-probe-cost.jsonl", "withdrawn", "backend/src/RenderVideo.py", 2194,
+     "int8-probe-cost.jsonl", "withdrawn", "backend/src/RenderVideo.py", 2230,
      "_certify = _forced not in"),
     ("int8-body-built-before-calibration", "int8-body-built-before-calibration", "int8-calibration-ordering.txt",
      "int8-calibration-ordering.jsonl", "shipped-opt-in-default-off",
@@ -354,8 +354,23 @@ ROWS = [
      "lab-only", "harness/scripts/probe_prelu_forms.py", 289, "store.emit(Record("),
 ]
 
+def _resolve_line(lines: list[str], line: int, token: str) -> int:
+    """The line the token is on: the declared one when it still holds, else the token's single occurrence.
+
+    A hand-copied line number rots on every edit above it, and this map has now rotted twice in one session
+    (RenderVideo.py:2185 -> 2194 -> 2230 for one token). The map is GENERATED, so it should be generated from the
+    code: resolve the token when it is unambiguous, and keep the assertion loud when it is not - a token that
+    disappeared or moved to two places is a citation nobody can check, not a number to guess.
+    """
+    if 1 <= line <= len(lines) and token in lines[line - 1]:
+        return line
+    hits = [i + 1 for i, text in enumerate(lines) if token in text]
+    return hits[0] if len(hits) == 1 else line
+
+
 for name, v, page, rf, status, path, line, token in ROWS:
     lines = open(path).read().splitlines()
+    line = _resolve_line(lines, line, token)
     actual = lines[line - 1]
     assert token in actual, f"BAD CODE CITATION {path}:{line}\n token={token!r}\n line={actual!r}"
     assert not actual.strip().startswith("#"), f"comment line cited: {path}:{line}"
