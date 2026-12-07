@@ -19,6 +19,7 @@ import resources_rc
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from sli_ui_toolkit.widgets import CheckBox, ComboBox, SurfacePanel, SurfaceScrollArea, Text
 from src.ui.scale_follower import ScaleFollower
+from src.ui.widgets.combo_height import apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.typography import apply, BODY_PT, GROUP_TITLE_PT
 from src.ui.pages.handles import AdvancedSettingsHandles
@@ -173,6 +174,7 @@ class AdvancedSettingsPage:
         self.horizontalLayout_gpuYield.addStretch()
         self.gpuYieldComboBox = ComboBox(self.gpuYieldContainer)
         self.gpuYieldComboBox.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        apply_combo_height(self.gpuYieldComboBox)
         cap_combo_to_row(self.gpuYieldComboBox)
         for _gpu_yield_value in ("0", "5", "10", "20"):
             self.gpuYieldComboBox.addItem("", _gpu_yield_value)
