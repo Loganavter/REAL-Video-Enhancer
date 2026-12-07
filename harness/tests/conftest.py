@@ -285,6 +285,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_harness_redteam.py": "harness",
     "test_harness_source.py": "harness",
     "test_harness_verdicts.py": "harness",
+    "test_hop_fuse2_contract.py": "inference",
     "test_head_pad.py": "inference",
     "test_hide_int8_lookup.py": "settings",
     "test_home_text_face.py": "ui",
