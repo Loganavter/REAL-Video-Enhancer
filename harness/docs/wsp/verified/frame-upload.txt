@@ -57,3 +57,33 @@ flock -n /var/tmp/opencode/gpu.lock <app-python> harness/scripts/upload_cost_pro
 @claim UP02 0.9708 ms "frames [aab0dbacdb8ea20c] n=1" measured
 @claim UP03 0.7502 ms "frames [aab0dbacdb8ea20c] n=1" measured
 @claim UP04 0.086 ms "frames [aab0dbacdb8ea20c] n=1" measured
+
+## The overlap, built and measured: the upload leaves the render thread
+
+The transfer cannot be made faster (1.018 ms against a 0.95 ms floor), and it cannot be started earlier **on the
+render thread** because `torch.frombuffer(...).to(device)` blocks the host. So the frame *after* the current one is
+taken from the reader queue ahead of time and converted on a **prefetch thread**; by the next iteration that `Frame`
+holds its tensor and the render thread pays only the clone. `RVE_UPLOAD_OVERLAP` selects it; ordering is preserved
+because the held frame is the queue's next item, not a guess, and the reader's END sentinel is remembered rather than
+consumed and lost (a prefetch that swallowed it would hang the loop at the end).
+
+| arm | render loop | upload span (host timeline) |
+|---|---|---|
+| overlap OFF | **35.83 ms/frame** | 2.34 ms median over 64 frames (p90 3.81) |
+| overlap ON | **33.84 ms/frame** | **0.13 ms** median over 65 frames (p90 0.15) |
+
+**1.99 ms per frame, 1.059x**, and the arithmetic closes: the span falls by 2.21 ms and the loop by 1.99 ms, the small
+difference being the clone and the prefetch thread's own contention with the body. Records `UP05-UP08`.
+
+What it costs: one extra thread and one frame of lookahead. What it does **not** change is the picture - and that is
+checked the way every risky change in this lane is checked, on decoded frames, not on a timing line: two lossless HEVC
+renders of the same clip with the flag off and on, `framemd5` compared frame by frame (`logs/upload/identity/`).
+
+That check: **102 of 102 decoded frames identical** (`ov0.frames.md5` vs `ov1.frames.md5`, a 4 s cut whose source has
+a PTS gap, so the CFR pad and the prefetch run in the same render). So the flag now defaults to **1**; `RVE_UPLOAD_OVERLAP=0`
+reverts.
+
+@claim UP05 35.83 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim UP06 33.84 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim UP07 2.34 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim UP08 0.13 ms "frames [cf201fc209e8a5da] n=1" measured

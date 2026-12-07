@@ -1,0 +1,24 @@
+{
+ "arms": {
+  "overlap_0": {
+   "loop_ms": 35.83,
+   "loop_wall_s": 17.735,
+   "upload_span_median_ms": 2.34,
+   "upload_n": 64,
+   "upload_p90_ms": 3.81
+  },
+  "overlap_1": {
+   "loop_ms": 33.84,
+   "loop_wall_s": 16.753,
+   "upload_span_median_ms": 0.13,
+   "upload_n": 65,
+   "upload_p90_ms": 0.15
+  }
+ },
+ "delta_ms": 1.99,
+ "ratio": 1.059,
+ "clip": "bd_violet20s.mkv",
+ "frames": 495,
+ "instrument": "the app's render-loop line (monotonic) and the host timeline's 'upload' span",
+ "note": "RVE_UPLOAD_OVERLAP prefetches the NEXT reader frame on a dedicated thread"
+}

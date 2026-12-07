@@ -1,0 +1,153 @@
+BACKEND: Getting Input Video Properties
+==============
+RVE Backend Version: 2.4.1-dev16
+==============
+CLI Arguments: 
+['rve-backend.py', '--ffmpeg_path', '/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '--backend', 'tensorrt', '--upscale_model', '/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth', '--overwrite', '--no_temporal_reuse', '--input', '/tmp/opencode/id_short.mkv', '--int8_fit', 'int8', '--output', '/tmp/opencode/up_ov0.mkv', '--video_encoder_preset', 'x265_nvenc']
+==============
+BACKEND: No Working Directory specified, using current directory: /home/jorj/Загрузки/projects/REAL-Video-Enhancer/backend
+BACKEND: Getting Input Video Properties
+BACKEND: phase: video probe 183 ms (1920x1080, 100 frames, 23.976 fps)
+BACKEND: 8-bit pipe: packing yuv420p on the GPU - 1.5 bytes/px instead of rgb24's 3, and no ffmpeg scale filter (RVE_YUV8=0 reverts)
+BORDERS w=1920 h=1080 x=0 y=0
+BACKEND: Using backend: tensorrt
+BACKEND: Setting up Upscale
+BACKEND: vram: total=15.62G free=13.74G reserve=1.50G (vram before engine)
+BACKEND: Handling device: auto, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Handling precision: auto
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: head convolution body.0: 3 input channels -> 8 (zeros, padded inside the head so the model's own residual keeps its 3 channels), so the engine can fuse it with its PReLU
+BACKEND: model scale: 2x (descriptor and the model's own forward pass agree)
+BACKEND: Loading TensorRT engine from /home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0.36_torch_tensorrt-2.9.0+cu130_opt-5_tiling-full_headpad5_1920x1080.engine_2.4.1-dev16.engine.
+WARNING: [Torch-TensorRT] - Using an engine plan file across different models of devices is not supported and is likely to affect performance or even cause errors or deadlock.
+BACKEND: TensorRT engine loaded in 0.15 seconds (2x-Futsuu-Anime(1).pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0.36_torch_tensorrt-2.9.0+cu130_opt-5_tiling-full_headpad5_1920x1080.engine_2.4.1-dev16.engine).
+[vost#0:0/rawvideo @ 0x55fd96f5b700] Error submitting a packet to the muxer: Broken pipe
+    Last message repeated 1 times
+[out#0/rawvideo @ 0x55fd96eb28c0] Error muxing a packet
+[out#0/rawvideo @ 0x55fd96eb28c0] Task finished with error: Broken pipe
+[out#0/rawvideo @ 0x55fd96eb28c0] Terminating thread with error: Broken pipe
+[out#0/rawvideo @ 0x55fd96eb28c0] Error writing trailer: Broken pipe
+[out#0/rawvideo @ 0x55fd96eb28c0] Error closing file: Broken pipe
+BACKEND: int8 probe: calibration only, 16 frames (certification withdrawn 2026-11-19: its pair set moved with the configuration, so its percentages are not comparable across runs)
+BACKEND: int8 calibration frames handed to the body: 24 (forced verdict: int8)
+BACKEND: int8 fit FORCED to int8; the probe calibrated only
+BACKEND: phase: model load upscale '2x-Futsuu-Anime(1).pth' 4926 ms
+BACKEND: Using Upscaling Model: /home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth
+BACKEND: head convolution body.0: 3 input channels -> 8 (zeros, padded inside the head so the model's own residual keeps its 3 channels), so the engine can fuse it with its PReLU
+BACKEND: model scale: 2x (descriptor and the model's own forward pass agree)
+BACKEND: TensorRT engine already loaded in this process: 2x-Futsuu-Anime(1).pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0.36_torch_tensorrt-2.9.0+cu130_opt-5_tiling-full_headpad5_1920x1080.engine_2.4.1-dev16.engine
+BACKEND: Upscale Times: 2
+BACKEND: Interpolate Factor: 1
+BACKEND: Total Output Frames: 100
+BACKEND: Model Scale: 2
+BACKEND: HDR Mode: False
+BACKEND: FFMPEG READ COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-t', '4.254250', '-i', '/tmp/opencode/id_short.mkv', '-vf', 'crop=1920:1080:0:0,scale=w=iw*sar:h=ih:in_range=tv:out_range=tv,showinfo', '-f', 'image2pipe', '-pix_fmt', 'yuv420p', '-vcodec', 'rawvideo', '-s', '1920x1080', '-fps_mode', 'passthrough', '-']
+BACKEND: FFMPEG READ COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-t', '4.254250', '-i', '/tmp/opencode/id_short.mkv', '-vf', 'crop=1920:1080:0:0,scale=w=iw*sar:h=ih:in_range=tv:out_range=tv,showinfo', '-f', 'image2pipe', '-pix_fmt', 'yuv420p', '-vcodec', 'rawvideo', '-s', '1920x1080', '-fps_mode', 'passthrough', '-']
+BACKEND: FFMPEG READ COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-t', '4.254250', '-i', '/tmp/opencode/id_short.mkv', '-vf', 'crop=1920:1080:0:0,scale=w=iw*sar:h=ih:in_range=tv:out_range=tv,showinfo', '-f', 'image2pipe', '-pix_fmt', 'yuv420p', '-vcodec', 'rawvideo', '-s', '1920x1080', '-fps_mode', 'passthrough', '-']
+BACKEND: phase: reader open 1 ms
+BACKEND: 
+FFMPEG WRITE COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-loglevel', 'error', '-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda', '-framerate', '23.976023976023978', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_range', 'tv', '-vcodec', 'rawvideo', '-s', '3840x2160', '-i', '-', '-r', '23.976023976023978', '-fflags', '+genpts', '-t', '4.254250', '-i', '/tmp/opencode/id_short.mkv', '-map', '0:v', '-map', '1:a?', '-map', '1:s?', '-avoid_negative_ts', 'make_zero', '-max_interleave_delta', '0', '-muxpreload', '0', '-muxdelay', '0', '-c:v', 'hevc_nvenc', '-preset', 'p1', '-cq:v', '18', '-c:a', 'copy', '-c:s', 'copy', '-pix_fmt', 'yuv420p', '-cluster_time_limit', '250', '/tmp/opencode/up_ov0.mkv', '-y']
+
+BACKEND: phase: writer/encoder init 1 ms
+BACKEND: pack ring: OFF (RVE_PACK_RING=True, temporal reuse False, source PTS gaps True)
+
+
+Duration: 4.25425 seconds
+Total Frames: 100
+Resolution: 1920x1080
+FPS: 23.976023976023978
+Color Space: None
+Color Transfer: None
+Color Primaries: None
+Pixel Format: yuv420p
+Video Codec: h264
+Video Bitrate: 36683 kbps
+Is HDR: False
+Bit Depth: 8
+FPS: 11 Current Frame: 1 ETA: 0:00:09
+BACKEND: Rendering
+BACKEND: phase: backend init 5235 ms (backend tensorrt, device auto, precision auto); 6.47 s since process start (Util import)
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Handling device: auto, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Handling precision: auto
+int8: start (tilesize=0, tile_upscaler=False, int8Fit=int8)
+int8: wrapper=UpscaleModelWrapper model=SRVGGNetCompact
+int8 tail output: yuv420p payload (RVE_TAIL_YUV=1 -> tail_yuv=True, yuv8_output=True, pipe=yuv420p)
+int8: built (supports=True)
+int8 calibration frames: 24 x shape (1, 3, 1080, 1920) dtype torch.float16 device cuda:0 | render frame shape (1, 3, 1080, 1920) dtype torch.float16 device cuda:0
+int8 calibration: CACHE HIT 9b9c5ccb98643c73-ff5c6e0f6b7be88a-1-c4.pt (24 frames not measured)
+int8 grid: clamp K=2 (RVE_INT8_GRID_K=default, auto=False) - s[c] = max(s_in[c], s_t/K)
+Initialized Frame PyTorch utils
+                                     FPS: 2 Current Frame: 1 ETA: 0:00:58
+int8 head FUSED: one kernel writes the codes (K=32 from a 8-channel head, no separate quantise pass)
+int8 hops: ZERO-HALO buffers in use - 16 launches unmasked, one border zeroing/frame
+int8 tail FUSED with shuffle+residual: one kernel, scale 2
+int8 body first-frame sanity: 0.00000% of pixels >8 levels against the fp16 model (n=1, gross gate 1.0%; NOT an acceptance number - the picture is judged on renders)
+int8 tail writes the payload: yuv420p 11.87 MB directly from the epilogue (no fp16 RGB intermediate, pack copies instead of converting)
+host timeline: upload 3.04  upload_sync 0.01  model-call 604.06  frame-ctor 0.02  final-sync 0.97  | total 608.09 ms | last_inference_ms 605.05 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+BACKEND: startup: first frame enqueued 7.10 s after process start (Util import; interpreter, engine, ffmpeg/NVENC init)
+host timeline: upload 2.60  upload_sync 0.01  model-call 1.17  frame-ctor 0.02  final-sync 33.43  | total 37.22 ms | last_inference_ms 34.61 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+host timeline: upload 2.05  upload_sync 0.01  model-call 0.81  frame-ctor 0.01  final-sync 29.64  | total 32.52 ms | last_inference_ms 30.46 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+int8 host: 16 launches cost 0.39 ms of HOST (0.024 ms each); whole hop loop 0.51 ms
+host timeline: upload 2.92  upload_sync 0.92  model-call 1.46  frame-ctor 0.01  final-sync 28.12  | total 33.43 ms | last_inference_ms 29.59 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.68 ms/frame (last 8); alloc_retries 0
+                                    FPS: 8 Current Frame: 9 ETA: 0:00:11
+int8 host: 16 launches cost 0.56 ms of HOST (0.035 ms each); whole hop loop 0.74 ms
+host timeline: upload 3.10  upload_sync 0.03  model-call 1.67  frame-ctor 0.01  final-sync 29.15  | total 33.97 ms | last_inference_ms 30.84 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 31.51 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.56 ms of HOST (0.035 ms each); whole hop loop 0.73 ms
+                                    FPS: 14 Current Frame: 22 ETA: 0:00:05
+host timeline: upload 2.37  upload_sync 0.01  model-call 1.31  frame-ctor 0.01  final-sync 26.96  | total 30.67 ms | last_inference_ms 28.29 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.38 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.48 ms of HOST (0.030 ms each); whole hop loop 0.70 ms
+host timeline: upload 2.58  upload_sync 0.02  model-call 1.52  frame-ctor 0.01  final-sync 29.57  | total 33.70 ms | last_inference_ms 31.10 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.78 ms/frame (last 8); alloc_retries 0
+                                      FPS: 17 Current Frame: 36 ETA: 0:00:03
+int8 host: 16 launches cost 0.37 ms of HOST (0.023 ms each); whole hop loop 0.47 ms
+host timeline: upload 2.23  upload_sync 0.01  model-call 1.59  frame-ctor 0.01  final-sync 25.62  | total 29.47 ms | last_inference_ms 27.22 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.98 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 1.31 ms of HOST (0.082 ms each); whole hop loop 1.50 ms
+host timeline: upload 2.04  upload_sync 0.01  model-call 1.20  frame-ctor 0.01  final-sync 27.18  | total 30.44 ms | last_inference_ms 28.39 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.94 ms/frame (last 8); alloc_retries 0
+                                      FPS: 19 Current Frame: 50 ETA: 0:00:02
+int8 host: 16 launches cost 0.38 ms of HOST (0.024 ms each); whole hop loop 0.51 ms
+host timeline: upload 2.71  upload_sync 0.01  model-call 1.03  frame-ctor 0.01  final-sync 29.69  | total 33.47 ms | last_inference_ms 30.74 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.12 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.57 ms of HOST (0.035 ms each); whole hop loop 0.73 ms
+host timeline: upload 2.30  upload_sync 0.01  model-call 0.91  frame-ctor 0.01  final-sync 30.33  | total 33.55 ms | last_inference_ms 31.24 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.62 ms/frame (last 8); alloc_retries 0
+                                      FPS: 20 Current Frame: 63 ETA: 0:00:01
+int8 host: 16 launches cost 0.57 ms of HOST (0.035 ms each); whole hop loop 0.75 ms
+host timeline: upload 2.34  upload_sync 0.01  model-call 1.07  frame-ctor 0.01  final-sync 29.77  | total 33.19 ms | last_inference_ms 30.84 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 31.28 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.41 ms of HOST (0.025 ms each); whole hop loop 0.53 ms
+                                      FPS: 21 Current Frame: 77 ETA: 0:00:01
+host timeline: upload 1.98  upload_sync 0.01  model-call 0.98  frame-ctor 0.01  final-sync 29.82  | total 32.79 ms | last_inference_ms 30.81 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.43 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.39 ms of HOST (0.024 ms each); whole hop loop 0.50 ms
+host timeline: upload 2.02  upload_sync 0.01  model-call 1.22  frame-ctor 0.02  final-sync 30.20  | total 33.47 ms | last_inference_ms 31.43 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.52 ms/frame (last 8); alloc_retries 0
+                                      FPS: 22 Current Frame: 90 ETA: 0:00:00
+int8 host: 16 launches cost 0.39 ms of HOST (0.025 ms each); whole hop loop 0.51 ms
+host timeline: upload 1.88  upload_sync 0.01  model-call 0.84  frame-ctor 0.01  final-sync 30.30  | total 33.04 ms | last_inference_ms 31.15 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 31.22 ms/frame (last 8); alloc_retries 0
+BACKEND: render loop: 4.30 s for 102 frames (42.18 ms/frame), total 10.77 s since process start (Util import)
+BACKEND: frame names: 102 pictures named by their source time -> /tmp/opencode/up_ov0.mkv.srcpts
+BACKEND: 
+Time to complete render: 4.41
+BACKEND: writer: 102 frames, write 8.38 ms/frame (max 159.8), wait for frames 33.92 ms/frame, 1269 MB total, busy 0.85 s of 4.41 s, queue max 4
