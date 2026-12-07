@@ -249,6 +249,7 @@ class AdvancedSettingsHandles:
     advancedSettings: "QWidget"
     tileSizeComboBox: "ComboBox"
     benchmarkModeCheckBox: "CheckBox"
+    gpuYieldComboBox: "ComboBox"
     dynamicScaledOpticalFlowCheckBox: "CheckBox"
     ensembleCheckBox: "CheckBox"
     upscaleContainer: "QWidget"

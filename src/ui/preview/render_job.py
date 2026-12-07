@@ -319,6 +319,16 @@ class RenderJobController(QObject):
                 kwargs["startupinfo"].dwFlags |= subprocess.STARTF_USESHOWWINDOW
 
 
+            # The GPU yield (advanced settings, 0 = off): the child reads `RVE_GPU_YIELD_PERCENT` itself, so the
+            # switch reaches it through the environment the same way the thread caps do.
+            try:
+                yield_share = str(
+                    getattr(getattr(host, "settings", None), "settings", {}).get("gpu_yield_percent", "0") or "0")
+                if yield_share not in ("", "0"):
+                    kwargs["env"]["RVE_GPU_YIELD_PERCENT"] = yield_share
+            except Exception:
+                pass
+
             self.renderProcess = subprocess.Popen(
                 command,
                 **kwargs,
