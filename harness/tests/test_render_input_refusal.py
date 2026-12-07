@@ -15,6 +15,36 @@ import pytest
 from src.ui.render_jobs import missing_input
 
 
+def test_pts_gaps_are_found_after_sorting_never_in_decode_order():
+    """The packet list is in DECODE order, so differencing it raw invents gaps on every B-frame stream.
+
+    Measured 2026-12-07: bd_violet20s.mkv gave 219 "gaps" that way against a perfectly uniform 0.042 s sorted step, and
+    a gate that trusted it would disable the pack ring for no reason. This pins both directions plus the trap.
+    """
+    import importlib.util
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("rve_mediacount", root / "backend/src/utils/MediaCount.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    uniform = [i * 0.042 for i in range(10)]
+    shuffled = [uniform[i] for i in (0, 5, 2, 8, 1, 7, 3, 9, 4, 6)]
+    text = "\n".join(f"{t:.3f}" for t in shuffled)
+    packets, median, maximum, above = module.gaps_from_pts_text(text)
+    assert packets == 10 and above == 0, (packets, median, maximum, above)
+    naive = sum(1 for a, b in zip(shuffled, shuffled[1:]) if b - a > 1.5 * median)
+    assert naive > 0, "the fixture must be reordered enough that a raw consecutive diff reports gaps"
+
+    gapped = [t for i, t in enumerate(uniform) if i != 3]        # one dropped picture
+    packets, median, maximum, above = module.gaps_from_pts_text("\n".join(f"{t:.3f}" for t in gapped))
+    assert above == 1 and abs(maximum - 0.084) < 1e-6, (packets, median, maximum, above)
+
+    assert module.gaps_from_pts_text("")[0] == 0
+    assert module.gaps_from_pts_text("not a number\n")[0] == 0
+
+
 def test_a_job_with_no_input_is_refused_before_the_backend_is_spawned(tmp_path):
     assert missing_input([SimpleNamespace(inputFile="")]) == "a job has no input file"
     assert missing_input([SimpleNamespace(inputFile="   ")]) == "a job has no input file"
