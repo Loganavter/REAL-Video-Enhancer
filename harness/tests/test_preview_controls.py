@@ -45,7 +45,7 @@ if "resources_rc" not in sys.modules:
     # A test tree has no compiled resource blob; the icons resolve to null QIcons and the widgets still build.
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, QRect, QSize, Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
@@ -896,6 +896,47 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
         # differ from that fill (an accent plate that matched the page ground would have stopped being a plate).
         from src.ui.preview.actions import PLAY_PLATE_VARIANT
         assert controls.button("play").property("variant") == PLAY_PLATE_VARIANT
+
+
+def test_the_bar_shows_hover_and_the_active_control_as_a_darkening(controls, rve_look):
+    """Owner, 2026-12-07: "Сделай чтобы ховер был виден на этих кнопках. И активированная кнопка тоже отображалась
+    нормально - то есть затемнение как и предполагалось".
+
+    Measured on the bar's own pixels: the idle member is the page ground, the HOVERED one is visibly darker, and the
+    CHECKED one is darker still (a checked member under the pointer doubles the darkening). The old pair used a 6 % wash,
+    which is invisible on beige, and the active mode had no fill difference at all - only the accent outline that the
+    owner told us to remove.
+    """
+    app = QApplication.instance() or QApplication([])
+    theme = rve_look
+    theme.set_theme("light", app, await_ripples=False)
+    _app().processEvents()
+
+    bar = controls.top_bar
+    idle, hovered, checked = (controls.button("mode_split"), controls.button("mode_sbs"),
+                              controls.button("mode_single"))
+    assert checked.isChecked(), "the fixture opens on `single`, so its mode is the checked one"
+    for button in (idle, hovered, checked):
+        button.setHoverActive(False)
+    # `setHoverActive(True)` with no cursor derives the position from the LIVE pointer, which is nowhere near an
+    # offscreen widget - the region picker is the call the capture channel's `hover:` verb makes for the same reason.
+    hovered.setHoverActive(True)
+    hovered._update_hover_region(QPointF(hovered.rect().center()))   # noqa: SLF001 - the toolkit's own entry
+    _app().processEvents()
+
+    image = bar.grab().toImage()
+
+    def fill(button) -> QColor:
+        origin = button.mapTo(bar, QPoint(0, 0))
+        # Inside the rounded fill, clear of the centred glyph.
+        return image.pixelColor(origin.x() + 3, origin.y() + button.height() // 2)
+
+    idle_fill, hover_fill, checked_fill = fill(idle), fill(hovered), fill(checked)
+    assert _contrast(hover_fill, idle_fill) >= 1.05, (
+        f"the hover wash is invisible: {hover_fill.name()} vs idle {idle_fill.name()}")
+    assert _contrast(checked_fill, idle_fill) >= 1.05, (
+        f"the active control must read DARKER than its neighbours: {checked_fill.name()} vs {idle_fill.name()}")
+    assert checked_fill.lightness() < idle_fill.lightness(), "the active control darkens, never lightens"
 
 
 def test_no_transport_control_is_a_ghost(controls):

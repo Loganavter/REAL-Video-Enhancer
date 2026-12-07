@@ -173,11 +173,30 @@ def bar_member_palette(theme_manager=None):
             round(base.blue() + (ink.blue() - base.blue()) * amount),
         )
 
-    return SimpleNamespace(normal=QColor(base), hover=blend(0.06), pressed=blend(0.12), disabled=QColor(base))
+    # The three states a bar member must show on a light ground: hover is a visible wash (6 % was invisible on beige),
+    # the ACTIVE control is DARKER than the rest (owner, 2026-12-07: "активированная кнопка тоже отображалась нормально -
+    # то есть затемнение как и предполагалось"), and press is the deepest, sitting between them.
+    # The CHECKED base is deeper than the visual target on purpose: the toolkit's checked layer stacks its own light
+    # overlay over a member's custom plate (measured: a 0.16 base painted #efebe1, LIGHTER than the idle #ece7db), so
+    # the base is chosen until the PAINTED result darkens. `test_the_bar_shows_hover_and_the_active_control_as_a_darkening`
+    # measures the pixels, not these numbers.
+    return SimpleNamespace(
+        normal=QColor(base),
+        hover=blend(0.12),
+        checked=blend(0.34),
+        checked_hover=blend(0.42),
+        pressed=blend(0.40),
+        disabled=QColor(base),
+    )
 
 
 def _bar_member_plate(states, theme_manager) -> QColor:
-    """The painter hook: the toolkit calls it with the states it is about to draw."""
+    """The painter hook: the toolkit calls it with the states it is about to draw.
+
+    CHECKED is a state like the others, and it is the one the owner reads as "the active control": darker than its
+    neighbours, not marked by an outline (the ring was removed with the ghost look). A checked member under the pointer
+    doubles the darkening so a hover on the active mode still answers.
+    """
     from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
 
     palette = bar_member_palette(theme_manager)
@@ -185,6 +204,8 @@ def _bar_member_plate(states, theme_manager) -> QColor:
         return palette.disabled
     if ButtonState.PRESSED in states:
         return palette.pressed
+    if ButtonState.CHECKED in states:
+        return palette.checked_hover if ButtonState.HOVERED in states else palette.checked
     if ButtonState.HOVERED in states:
         return palette.hover
     return palette.normal
