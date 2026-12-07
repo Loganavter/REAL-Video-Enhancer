@@ -241,6 +241,16 @@ def _restate_shell_surfaces(window, gutter) -> bool:
 
     Returns `False` when the palette has no `surface.page` token; the build path treats that as a broken startup order.
     """
+    # A shell surface can be a PySide wrapper whose C++ object is already gone: `build()` is re-entered by tests that
+    # create and drop windows in one process, and `setPalette` on a dead wrapper is a segfault inside Qt
+    # (`QWidgetPrivate::setPalette_helper`), not an exception (measured 2026-12-07: the full suite died in
+    # test_splitter_live_preview at this line). A dead surface has nothing to restate.
+    try:
+        import shiboken6
+    except Exception:                      # pragma: no cover - a host without shiboken
+        shiboken6 = None
+    if shiboken6 is not None and not shiboken6.isValid(window):
+        return False
     colour = toolkit_theme.token_color("surface.page")
     if colour is None:
         return False
@@ -250,6 +260,8 @@ def _restate_shell_surfaces(window, gutter) -> bool:
     # After the Window role, never before: `setColor(role, colour)` writes every colour group, the Disabled one too.
     toolkit_theme.apply_disabled_roles(window_palette)
     window.setPalette(window_palette)
+    if gutter is not None and shiboken6 is not None and not shiboken6.isValid(gutter):
+        gutter = None                      # same rule: a deleted gutter has no palette to write
     if gutter is not None:
         # The gutter is a palette fill (`setAutoFillBackground`), because a plain `QStackedWidget` has no toolkit
         # counterpart to paint a token; its palette is a second copy that goes stale exactly like the window's.
