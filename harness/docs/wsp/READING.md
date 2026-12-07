@@ -169,7 +169,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/fast-preset.jsonl` | 4 | `fast-preset-second-family.txt` | — |
 | `records/flip-condition.jsonl` | 4 | `flip-condition.txt` | — |
 | `records/fp16-engine.jsonl` | 17 | `fp16-engine-layers.txt` | — |
-| `records/frame-pack-queue.jsonl` | 22 | — | — |
+| `records/frame-pack-queue.jsonl` | 26 | — | — |
 | `records/frame-pipeline.jsonl` | 16 | `frame-pipeline.txt` | — |
 | `records/gate-action-scenes.jsonl` | 6 | `gate-action-scenes.txt` | — |
 | `records/gate-bd.jsonl` | 76 | `gate-bd.txt` | — |
@@ -224,6 +224,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-hop-prefetch.jsonl` | 6 | `int8-hop-prefetch.txt` | — |
 | `records/int8-hop-roof.jsonl` | 10 | `int8-hop-roof.txt` | — |
 | `records/int8-hop-row-reuse.jsonl` | 4 | `int8-hop-row-reuse.txt` | — |
+| `records/int8-hop-separability.jsonl` | 4 | — | — |
 | `records/int8-hop-tapreuse.jsonl` | 3 | `int8-hop-tapreuse.txt` | — |
 | `records/int8-hop-tile-sweep.jsonl` | 6 | — | — |
 | `records/int8-hop-tiles.jsonl` | 7 | `int8-hop-tiles.txt` | — |

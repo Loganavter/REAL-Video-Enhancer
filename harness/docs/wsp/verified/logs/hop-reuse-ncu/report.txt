@@ -1,0 +1,70 @@
+==PROF== Connected to process 1963752 (/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/python/python/bin/python3.12)
+int8 calibration: CACHE HIT 15b4ac0c010e7f21-1985460fdff65370-1-c4.pt (8 frames not measured)
+int8 grid: clamp K=2 (RVE_INT8_GRID_K=default, auto=False) - s[c] = max(s_in[c], s_t/K)
+==PROF== Profiling "hop_masked": 0%....50%....100% - 10 passes
+# compiled hop_rowreuse_sass.cu -> /tmp/opencode/sass/rowreuse.cubin
+# seeded frame 169, 1080x1920x64; reference = shipped hop_padded_kernel
+codes differ: 4 vs shipped Triton, 0 vs hop_masked  (hop_masked)
+codes differ: 4 vs shipped Triton, 0 vs hop_masked  (hop_rows_f2)
+codes differ: 4 vs shipped Triton, 0 vs hop_masked  (hop_rows_f4)
+codes differ: 4 vs shipped Triton, 0 vs hop_masked  (hop_rows_f8)
+# hop_masked: 7.1035 ms  rounds=[7.1035] (median of rounds 2+)
+# hop_rows_f2: 14.6668 ms  rounds=[14.6668] (median of rounds 2+)
+# ratio hop_masked/hop_rows_f2 = 0.484x   (L1-byte lever predicted 1.50x / 2.00x / 2.40x for F=2/4/8)
+# hop_rows_f4: 15.0908 ms  rounds=[15.0908] (median of rounds 2+)
+# ratio hop_masked/hop_rows_f4 = 0.471x   (L1-byte lever predicted 1.50x / 2.00x / 2.40x for F=2/4/8)
+# hop_rows_f8: 15.5044 ms  rounds=[15.5044] (median of rounds 2+)
+# ratio hop_masked/hop_rows_f8 = 0.458x   (L1-byte lever predicted 1.50x / 2.00x / 2.40x for F=2/4/8)
+==PROF== Disconnected from process 1963752
+[1963752] python3.12@127.0.0.1
+  hop_masked (16200, 1, 1)x(128, 1, 1), Context 1, Stream 7, Device 0, CC 8.9
+    Section: Command line profiler metrics
+    ------------------------------------------------------------- ----------- -------------
+    Metric Name                                                   Metric Unit  Metric Value
+    ------------------------------------------------------------- ----------- -------------
+    smsp__inst_executed.sum                                              inst 1 020 405 600
+    smsp__inst_executed_op_ldg.sum                                                  (!) n/a
+    smsp__sass_average_data_bytes_per_sector_mem_global_op_ld.pct           %         52,06
+    ------------------------------------------------------------- ----------- -------------
+
+    Section: GPU Speed Of Light Throughput
+    ----------------------- ----------- -------------
+    Metric Name             Metric Unit  Metric Value
+    ----------------------- ----------- -------------
+    DRAM Frequency                  Ghz          8,74
+    SM Frequency                    Ghz          2,61
+    Elapsed Cycles                cycle    19 923 736
+    Memory Throughput                 %         85,93
+    DRAM Throughput                   %         12,69
+    Duration                         ms          7,64
+    L1/TEX Cache Throughput           %         71,89
+    L2 Cache Throughput               %         85,93
+    SM Active Cycles              cycle 19 969 848,74
+    Compute (SM) Throughput           %         59,07
+    ----------------------- ----------- -------------
+
+    INF   This workload is utilizing greater than 80.0% of the available compute or memory performance of this device.  
+          To further improve performance, work will likely need to be shifted from the most utilized to another unit.   
+          Start by analyzing L2 (85.9% of peak) in the Memory Workload Analysis section.                                
+
+    Section: Memory Workload Analysis
+    --------------------------------------- ----------- ------------
+    Metric Name                             Metric Unit Metric Value
+    --------------------------------------- ----------- ------------
+    Local Memory Spilling Requests                                 0
+    Local Memory Spilling Request Overhead            %            0
+    L2 Sector Promotion Misses                        %            0
+    Shared Memory Spilling Requests                                0
+    Shared Memory Spilling Request Overhead           %            0
+    Memory Throughput                           Gbyte/s        35,50
+    Mem Busy                                          %        72,12
+    Max Bandwidth                                     %        85,93
+    L1/TEX Hit Rate                                   %        83,82
+    L2 Persisting Size                            Mbyte         6,29
+    L2 Compression Success Rate                       %            0
+    L2 Compression Ratio                                           0
+    L2 Compression Input Sectors                 sector            0
+    L2 Hit Rate                                       %        97,27
+    Mem Pipes Busy                                    %        59,07
+    --------------------------------------- ----------- ------------
+

@@ -1,0 +1,20 @@
+{
+ "arm": {
+  "ring_0": {
+   "wall_s": 27.617,
+   "loop_ms_per_frame": 35.88,
+   "loop_s": 17.76,
+   "bytes": 52567615
+  },
+  "ring_1": {
+   "wall_s": 25.018,
+   "loop_ms_per_frame": 34.72,
+   "loop_s": 17.18,
+   "bytes": 52567615
+  }
+ },
+ "frames": 495,
+ "frames_compared": "decoded frames identical 495/495",
+ "codec": "x265_nvenc (hardware HEVC), video_pixel_format default",
+ "clip": "bd_violet20s.mkv"
+}

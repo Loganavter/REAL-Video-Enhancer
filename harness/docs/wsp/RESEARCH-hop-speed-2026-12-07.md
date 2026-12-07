@@ -391,3 +391,36 @@ arXiv:2404.19331 (conv fusion), arXiv:2505.07829 / arXiv:2510.08726 / arXiv:2506
 (operator fusion), arXiv:2510.14719 (warp specialisation), arXiv:2608.10103 (hand-written PTX int8 on Ada
 L4: 1.4-1.8x over WMMA at N=512..8192 GEMM — **not** our shape), arXiv:2609.01864 (CREDIT/DSMEM),
 arXiv:2608.11693 (INT8 availability audit on Blackwell Ultra).
+
+## F21 — "factor the filters so each input is read three times, not nine" — CLOSED BY MEASUREMENT
+
+Every candidate above changes *how* the nine reads per output are scheduled. This one changes **how many** there are:
+a 3x3 kernel is separable if its 3x3 matrix has rank 1, `M = u v^T`, and the convolution then costs two 1-D passes -
+**3 reads per output instead of 9**, a 3x the cut in the L1 bytes that this whole page is about. It was not in the
+table and I had not posed it, which is the point: the question "can the operator need fewer reads" is different from
+"can the reads be arranged better".
+
+Measured on the checkpoint itself (no kernel, no GPU): every one of the 18 3x3 conv layers, every (out, in) kernel,
+SVD of the 3x3 matrix.
+
+| statistic over 66,496 kernels | value |
+|---|---|
+| median sigma2/sigma1 | 0.478 |
+| median energy lost by the best rank-1 approximation | **20.5%** |
+| kernels whose rank-1 approximation loses < 1% energy | **0.8%** |
+| kernels with sigma2/sigma1 > 0.5 (clearly full rank) | 45.9% |
+
+**The framing is dead, and it died in one command.** The filters are essentially full rank: nine of ten kernels lose
+20% or more of their energy when forced to rank 1, and fewer than one in a hundred survives the test. Twenty percent
+of a kernel's weight energy is not a rounding-error change - this repo's accuracy bar is 0.000229% of pixels off by
+more than eight levels (`int8-smoothing`'s control), and a 20% perturbation is six orders of magnitude past it. Any
+version of the idea that survives would have to be *low-rank per layer with fine-tuning* (a training change on a fixed
+checkpoint, which is out of scope) rather than an exact or near-exact rewrite.
+
+So: the one reframing that attacks the read count instead of its order is closed, with numbers, and the file it lives
+in is now complete on that axis too.
+
+@claim SP01 0.478 count "kernels [f196ad9a27aaba27] n=1" measured
+@claim SP02 20.5 % "kernels [f196ad9a27aaba27] n=1" measured
+@claim SP03 0.8 % "kernels [f196ad9a27aaba27] n=1" measured
+@claim SP04 45.9 % "kernels [f196ad9a27aaba27] n=1" measured

@@ -195,3 +195,27 @@ CLIP=<clip> harness/scripts/pack_ring_identity.sh
 @claim PQ020 0.0 count "frames [280ce396d1c629d4] n=1" measured
 @claim PQ021 0.0 count "frames [e0219802c4a7f31c] n=1" measured
 @claim PQ022 0.0 count "frames [6f7c61ce20d25701] n=1" measured
+
+## What a user actually gets: the same job, encoded, end to end
+
+Everything above is a null sink - the render loop without a writer. The number a person waits for is the file, so the
+same 495-frame job was run twice into **hardware HEVC** (`--video_encoder_preset x265_nvenc`), wall clock around the
+whole process (`E201-E204`):
+
+| | wall, s | render loop, ms/frame |
+|---|---|---|
+| ring OFF | **27.62** | 35.88 |
+| ring ON (the default) | **25.02** | 34.72 |
+
+**1.10x end to end** - and the loop's own share is only **1.03x**. The null-sink A/B said 1.14-1.22x on the loop, so it
+**overstated the user-visible gain by roughly a factor of two on the loop and by a third on the job**: with a real
+encoder the copy is partly hidden behind the writer, which the null sink never had. The two files are the same size and
+**all 495 decoded frames are identical** (`logs/pack-split/e2e/`), so the win is not bought from the picture on the real
+path either.
+
+Read the shipping claim from this table, not from the null-sink one.
+
+@claim E201 27.617 s "frames [cf201fc209e8a5da] n=1" measured
+@claim E202 25.018 s "frames [cf201fc209e8a5da] n=1" measured
+@claim E203 35.88 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim E204 34.72 ms "frames [cf201fc209e8a5da] n=1" measured

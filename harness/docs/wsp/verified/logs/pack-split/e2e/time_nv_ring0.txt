@@ -1,0 +1,1 @@
+ring=0 exit=0 wall=27.617 s bytes=52567615

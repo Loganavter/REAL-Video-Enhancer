@@ -1,0 +1,22 @@
+{
+ "checkpoint": "2x-Futsuu-Anime(1).pth",
+ "layers": 18,
+ "kernels": 66496,
+ "sigma2_over_sigma1": {
+  "p05": 0.181,
+  "p25": 0.339,
+  "p50": 0.478,
+  "p75": 0.627,
+  "p95": 0.822
+ },
+ "rank1_energy_loss": {
+  "p05": 0.036,
+  "p25": 0.115,
+  "p50": 0.205,
+  "p75": 0.307,
+  "p95": 0.431
+ },
+ "share_loss_under_1pct": 0.008,
+ "share_sigma2_gt_half": 0.459,
+ "method": "SVD of each 3x3 kernel matrix (w.reshape(-1,3,3)) over all 18 conv layers"
+}
