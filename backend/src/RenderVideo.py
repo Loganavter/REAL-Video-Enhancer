@@ -1686,6 +1686,9 @@ class Render:
         profiler.start()
         """
 
+        # The loop's OWN wall clock, taken here instead of inferred from the first frame's timestamp: the two
+        # disagreed by ~1.2 ms/frame on 2026-12-07 and the accounting line's "unaccounted" inherited it.
+        _t_loop0 = _perf_counter()
         while True:
             if not self.informationHandler.get_is_paused():
                 # A seek is acted on between frames, before the next read blocks: the request is a single
@@ -1971,14 +1974,19 @@ class Render:
                     pace_gpu(_perf_counter() - _t_frame)
             else:
                 sleep(1)
+        self._loop_wall_s = _perf_counter() - _t_loop0
+        self._loop_iters = int(getattr(self, "_profile", {}).get("frames", 0))
         return frames_rendered
 
     def _finish_render(self, frames_rendered: int) -> None:
         """After the reader drained: log the summary, write the report, close the encoder, release the blocks."""
-        first = getattr(self, "_t_first_frame", None)
-        if first is not None and self._phases.first("render-loop"):
-            log(f"render loop: {_time.time() - first:.2f} s for {frames_rendered} frames "
-                f"({1000.0 * (_time.time() - first) / max(1, frames_rendered):.2f} ms/frame), "
+        # MONOTONIC, not `_time.time()`: on 2026-12-07 the wall-clock form read 16.82 s for a loop that took
+        # 17.436 s by `_perf_counter()` - 0.62 s, 1.24 ms/frame - and that difference is exactly what the profile's
+        # "unaccounted" remainder had been carrying. A clock that can step is not a duration.
+        loop_wall = getattr(self, "_loop_wall_s", 0.0)
+        if self._phases.first("render-loop") and loop_wall > 0.0:
+            log(f"render loop: {loop_wall:.2f} s for {frames_rendered} frames "
+                f"({1000.0 * loop_wall / max(1, frames_rendered):.2f} ms/frame), "
                 f"total {process_uptime():.2f} s since process start (Util import)")
         if self.temporalReuse is not None:
             log(self.temporalReuse.stats())
@@ -1999,6 +2007,9 @@ class Render:
                 f"pack copy {prof.get('copy', 0.0)/n:.2f} ms, queue wait {prof.get('queue', 0.0)/n:.2f} ms, "
                 f"read wait {prof.get('read', 0.0)/n:.2f} ms, "
                 f"named {(named/n):.2f} of frame total {prof['frame']/n:.2f} ms, "
+                f"loop wall {getattr(self, '_loop_wall_s', 0.0):.3f} s over "
+                f"{getattr(self, '_loop_iters', 0)} iterations = "
+                f"{1000.0 * getattr(self, '_loop_wall_s', 0.0) / max(1, getattr(self, '_loop_iters', 0)):.2f} ms/iteration, "
                 f"unaccounted {(prof['frame'] - named)/n:.2f} ms, "
                 f"status write {prof.get('status', 0.0)/n:.2f} ms", level=LEVEL_DEBUG)
         if self.upscaleModel and getattr(self, "tileReuse", False):

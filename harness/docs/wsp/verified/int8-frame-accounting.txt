@@ -12,36 +12,38 @@ preview payload, and the pinned-slot fill + `writeQueue.put`. They are now timed
 `pack`) and the line prints them next to `named` and `unaccounted`. Nothing was optimised; the 6.2 ms did
 not shrink, it acquired a name.
 
-## 2026-12-07: the "unaccounted" remainder is a WINDOW MISMATCH, not a stage
+## 2026-12-07: the remainder was TWO things - a clock bug in the line, and a real gap
 
-Two stages were added to the profile (`status`, `copy`, `queue`) chasing the leftover, and the answer is that the
-leftover is not a cost. The decisive arithmetic is three numbers per run that nobody had put side by side:
+I first concluded "the unaccounted remainder is a window mismatch, the ledger closes at 99.3%" and **that was wrong**:
+it compared the named stages against the loop line's period, and the loop line's period was itself mis-measured. Two
+numbers for the same interval in one run settled it (`logs/pack-split/bd_violet20s_int8_loopwall_r1_null.log`):
 
-| run | render loop | sum of NAMED stages | profile "frame total" | "unaccounted" |
-|---|---|---|---|---|
-| ring default, statusstage | **33.97** | 33.74 | 35.11 | 1.36 |
-| ring on, gated | 36.59 | 36.22 | 37.83 | 1.58 |
-| ring off | 38.57 | 35.53 | 39.76 | 2.23 |
-| null, earlier | 33.15 | 33.43 | 34.76 | 1.33 |
+```
+render loop: 16.82 s for 495 frames (33.97 ms/frame)        <- _time.time()      (wall clock, can step)
+loop wall 17.436 s over 495 iterations = 35.22 ms/iteration <- _perf_counter()   (monotonic)
+```
 
-**The named stages already account for the frame period** - 33.74 against 33.97 ms is 99.3%, and across the runs the
-two agree within +-0.3 ms. What does not agree is the profile's own `frame total`, which reads **1.1-1.6 ms larger than
-the loop's wall clock** in every run. So `unaccounted = frame total - named` inherits that inflation: the line is
-subtracting a sum of stages from a window that is longer than the interval those stages live in.
+**0.616 s, 1.24 ms/frame, and it is the clock.** The line's period was 0.62 s short of what the same interval measures
+monotonically, so every `ms/frame` this line ever printed is optimistic by ~1.2 ms, and `unaccounted = frame total -
+named` had been carrying the difference. Fixed: the line now reports `_loop_wall_s`, captured with `_perf_counter()`
+around the whole `while` loop. After the fix the two agree to 0.00 s (`17.583 s` vs `35.52 ms/iteration`, same run
+family), and the line is a duration again.
 
-Two consequences, both of which close questions rather than open them:
+**What that leaves is a real, separate gap.** With a trustworthy period:
 
-* **`FRAME-BUDGET.md`'s "everything else" row is the same artefact.** It is `loop - BODY-TOTAL - pack`, i.e. a third
-  subtraction over a third pair of windows. The ~3.3 ms it showed before the ring is not an unexplored stage; the
-  stages close to within a few tenths of a millisecond.
-* **A stage hunt on this number cannot succeed.** Two stages were named and both measured zero or near it
-  (`status write 0.00 ms`; `copy`/`queue` split 0.27/0.09). What remains is the difference between two definitions of
-  "a frame": per-iteration spans versus loop wall clock.
+| run (after the fix) | loop wall | named stages | difference |
+|---|---|---|---|
+| monotonic | 35.52 | 34.08 (named) | **1.38** |
 
-What is left open, honestly: **why** the per-iteration window runs ~1.2 ms longer than the period. The candidates are
-the loop tail outside the window (`_sample_fps`, `pace_gpu`) and any span that overlaps the next iteration's start. That
-is one more instrument - timestamps at both ends of the loop body - and it is an instrumentation question, not a
-performance one: no stage of the render is missing.
+So ~1.4 ms per iteration is inside the frame window and named by no stage. The earlier "99.3%" was 96.0% seen through a
+broken clock; the two numbers - the clock error (1.24) and the uncovered remainder (1.33-1.38) - are *coincidentally*
+almost equal, which is exactly what hid one behind the other. Neither `_write_status` (0.00 ms, no status channel in a
+CLI render) nor the copy/queue split (0.27/0.09) accounts for it.
+
+What is still open, and now correctly posed: **which statements inside the window are untimed**. The window runs from
+`_t_frame` to the profile increment and contains the gate block, the upscale call, the pack block, the CFR pad, the
+status write and the loop's bookkeeping; three of those are timed. The next instrument is a boundary timestamp between
+the pack block and the profile increment, and one between the gate block and the upscale call.
 
 | run | render loop | body phases | pack+queue | named | profile total | unaccounted |
 |---|---|---|---|---|---|---|
@@ -110,3 +112,8 @@ Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/int8-fr
 @claim A016 67.55 ms "clips [0787a8250207fe7f] n=1" measured
 @claim A017 44.9 ms "clips [0787a8250207fe7f] n=1" measured
 @claim A018 3.87 ms "clips [0787a8250207fe7f] n=1" measured
+
+@claim LW01 16.82 s "frames [cf201fc209e8a5da] n=1" measured
+@claim LW02 17.436 s "frames [cf201fc209e8a5da] n=1" measured
+@claim LW03 35.52 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim LW04 34.08 ms "frames [cf201fc209e8a5da] n=1" measured

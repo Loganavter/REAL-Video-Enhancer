@@ -200,7 +200,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-encoder-delta.jsonl` | 16 | — | — |
 | `records/int8-epilogue-fold-pair.jsonl` | 4 | — | — |
 | `records/int8-epilogue-fold.jsonl` | 20 | `int8-epilogue-fold.txt` | — |
-| `records/int8-frame-accounting.jsonl` | 18 | `int8-frame-accounting.txt` | — |
+| `records/int8-frame-accounting.jsonl` | 22 | `int8-frame-accounting.txt` | — |
 | `records/int8-grid-k-ladder.jsonl` | 132 | — | — |
 | `records/int8-grid-k-perlayer.jsonl` | 4 | `int8-grid-k-perlayer.txt` | — |
 | `records/int8-grid-k.jsonl` | 12 | — | — |
@@ -317,7 +317,7 @@ The corpus describes measurements; production is what the program executes. This
 | `int8-hop-csplit` | `int8-hop-csplit` | `int8-hop-csplit.txt` | 4 | not-in-code | `backend/src/pytorch/compact/int8_body.py:789` :: BLOCK_M=self.block_m, C=self.cpad, READ_PADDED=rp, |
 | `body_kernel_g3` | `int8-hop-g3` | `int8-window.txt` | 5 | lab-only | `harness/scripts/int8_pipeline.py:79` :: def body_kernel_g3( |
 | `int8-graph-launcher` | `int8-graph-launcher` | `int8-block.txt` | 2 | lab-only | `harness/scripts/int8_graph.py:132` :: g = torch.cuda.CUDAGraph() |
-| `int8-certification-withdrawn` | `int8-certification-withdrawn` | `int8-probe-cost-2026-11-19.txt` | 3 | withdrawn | `backend/src/RenderVideo.py:2236` :: _certify = _forced not in |
+| `int8-certification-withdrawn` | `int8-certification-withdrawn` | `int8-probe-cost-2026-11-19.txt` | 3 | withdrawn | `backend/src/RenderVideo.py:2247` :: _certify = _forced not in |
 | `int8-body-built-before-calibration` | `int8-body-built-before-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/UpscaleTorch.py:721` :: if getattr(self, "int8Frames", None) is None: |
 | `int8-split-calibration` | `int8-split-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/UpscaleTorch.py:743` :: body.calibrate(_frames) |
 | `int8-asymmetric` | `int8-asymmetric` | `int8-block.txt` | 2 | lab-only | `harness/scripts/int8_accuracy_sim.py:136` :: if asym: |
