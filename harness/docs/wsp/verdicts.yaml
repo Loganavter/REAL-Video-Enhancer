@@ -1034,6 +1034,14 @@
     (20 ld.global.v2.b32 + 6 ld.global.v4.b32, 4 st.global.v4.b32 in Triton's own PTX for this kernel).
   evidence: harness/docs/wsp/verified/int8-hop-ncu.txt
   note: >-
+    CORRECTION 2026-12-07 (later): ComputeWorkloadAnalysis was collected on the same shipped arm and the hop is
+    CO-limited, not memory-bound-with-an-idle-tensor-pipe: SM throughput 76.94% against L1/TEX 77.07% (0.13 points
+    apart), the tensor sub-pipe at 54.85% of elapsed cycles with 18,662,400 MMA instructions executed, DRAM 61.25%,
+    and ncu's own text names LSU as the highest-utilized pipe by executed instructions (76.9%). The ordering in the
+    statement still holds - L1/TEX is the busiest row - but the mechanism is a kernel sitting at ~77% on TWO pipes at
+    once, which is a stronger reason arithmetic-level changes cannot pay than an idle tensor pipe was. The "tensor 2%"
+    figure that circulated in the session's summaries belongs to the single-CTA mma TILE (one CTA = 0.03 device
+    waves), not to this kernel: a denominator error of the kind arXiv 2609.12923 names.
     This replaces the page's earlier "launch ramp / memory system" inference with counters: nine gathers of
     64 B per output put 1.19 GB through L1 per hop, and that is the 1.55 ms. It also corrects the page's claim
     that no stall counters exist on this card - the SECTIONS run, only the PC sampler is missing

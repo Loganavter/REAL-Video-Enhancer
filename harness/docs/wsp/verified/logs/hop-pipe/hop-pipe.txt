@@ -1,0 +1,170 @@
+==PROF== Connected to process 2233532 (/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/python/python/bin/python3.12)
+int8 calibration: CACHE HIT 15b4ac0c010e7f21-1985460fdff65370-1-c4.pt (8 frames not measured)
+int8 grid: clamp K=2 (RVE_INT8_GRID_K=default, auto=False) - s[c] = max(s_in[c], s_t/K)
+==PROF== Profiling "hop_padded_kernel": 0%....50%....100% - 9 passes
+==PROF== Profiling "hop_padded_kernel": 0%....50%....100% - 9 passes
+codes differing from the first arm: {'bm64_w4': 0, 'bm128_w4': 0, 'bm256_w4': 0, 'bm128_w8': 0, 'bm256_w8': 0, 'bm128_w2': 0}
+{
+ "frame": 169,
+ "rounds": 1,
+ "iters": 1,
+ "arms": [
+  "bm64_w4",
+  "bm128_w4",
+  "bm256_w4",
+  "bm128_w8",
+  "bm256_w8",
+  "bm128_w2"
+ ],
+ "codes_vs_first": {
+  "bm64_w4": 0,
+  "bm128_w4": 0,
+  "bm256_w4": 0,
+  "bm128_w8": 0,
+  "bm256_w8": 0,
+  "bm128_w2": 0
+ },
+ "samples_ms": {
+  "bm64_w4": [
+   2.2507519721984863
+  ],
+  "bm128_w4": [
+   1.575935959815979
+  ],
+  "bm256_w4": [
+   1.7182719707489014
+  ],
+  "bm128_w8": [
+   2.4391679763793945
+  ],
+  "bm256_w8": [
+   1.8472959995269775
+  ],
+  "bm128_w2": [
+   1.563647985458374
+  ]
+ },
+ "median_ms": {
+  "bm64_w4": 2.2507519721984863,
+  "bm128_w4": 1.575935959815979,
+  "bm256_w4": 1.7182719707489014,
+  "bm128_w8": 2.4391679763793945,
+  "bm256_w8": 1.8472959995269775,
+  "bm128_w2": 1.563647985458374
+ },
+ "vs_bm64_w4": {
+  "bm64_w4": 1.0,
+  "bm128_w4": 1.428200148730222,
+  "bm256_w4": 1.309892735558915,
+  "bm128_w8": 0.9227539857830597,
+  "bm256_w8": 1.2184035329339848,
+  "bm128_w2": 1.4394237022207348
+ }
+}
+==PROF== Disconnected from process 2233532
+[2233532] python3.12@127.0.0.1
+  hop_padded_kernel (32400, 1, 1)x(128, 1, 1), Context 1, Stream 7, Device 0, CC 8.9
+    Section: Command line profiler metrics
+    --------------------------------------------------------------- ----------- ------------
+    Metric Name                                                     Metric Unit Metric Value
+    --------------------------------------------------------------- ----------- ------------
+    sm__inst_executed_pipe_tensor.sum                                      inst   18 662 400
+    sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_elapsed           %        36,77
+    --------------------------------------------------------------- ----------- ------------
+
+    Section: GPU Speed Of Light Throughput
+    ----------------------- ----------- ------------
+    Metric Name             Metric Unit Metric Value
+    ----------------------- ----------- ------------
+    DRAM Frequency                  Ghz         8,74
+    SM Frequency                    Ghz         2,61
+    Elapsed Cycles                cycle    5 973 676
+    Memory Throughput                 %        93,21
+    DRAM Throughput                   %        41,11
+    Duration                         ms         2,29
+    L1/TEX Cache Throughput           %        93,34
+    L2 Cache Throughput               %        36,15
+    SM Active Cycles              cycle 5 962 544,21
+    Compute (SM) Throughput           %        93,21
+    ----------------------- ----------- ------------
+
+    INF   This workload is utilizing greater than 80.0% of the available compute or memory performance of this device.  
+          To further improve performance, work will likely need to be shifted from the most utilized to another unit.   
+          Start by analyzing workloads in the Compute Workload Analysis section.                                        
+
+    Section: Compute Workload Analysis
+    -------------------- ----------- ------------
+    Metric Name          Metric Unit Metric Value
+    -------------------- ----------- ------------
+    Executed Ipc Active   inst/cycle         1,60
+    Executed Ipc Elapsed  inst/cycle         1,60
+    Issue Slots Busy               %        39,90
+    Issued Ipc Active     inst/cycle         1,60
+    SM Busy                        %        39,90
+    -------------------- ----------- ------------
+
+    WRN   The optional metric inst_executed could not be found. Collecting it as an additional metric could enable the  
+          rule to provide more guidance.                                                                                
+    ----- --------------------------------------------------------------------------------------------------------------
+    INF   Tensor is the highest-utilized pipeline (36.8%) based on elapsed cycles in the workload, taking into account  
+          the rates of its different instructions. It is the logical aggregation of individual tensor pipelines. It's   
+          dominated by its Tensor (INT) sub-pipeline. It is well-utilized, but should not be a bottleneck. Based on     
+          the number of executed instructions, the highest utilized pipeline (93.2%) is LSU. It executes load/store     
+          memory operations. Comparing the two, the overall pipeline utilization appears to be caused by frequent,      
+          low-latency instructions. See the Profiling Guide                                                             
+          (https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#metrics-decoder) or hover over the          
+          pipeline name to understand the workloads handled by each pipeline. The Instruction Statistics section shows  
+          the mix of executed instructions for this workload.                                                           
+
+  hop_padded_kernel (16200, 1, 1)x(128, 1, 1), Context 1, Stream 7, Device 0, CC 8.9
+    Section: Command line profiler metrics
+    --------------------------------------------------------------- ----------- ------------
+    Metric Name                                                     Metric Unit Metric Value
+    --------------------------------------------------------------- ----------- ------------
+    sm__inst_executed_pipe_tensor.sum                                      inst   18 662 400
+    sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_elapsed           %        54,85
+    --------------------------------------------------------------- ----------- ------------
+
+    Section: GPU Speed Of Light Throughput
+    ----------------------- ----------- ------------
+    Metric Name             Metric Unit Metric Value
+    ----------------------- ----------- ------------
+    DRAM Frequency                  Ghz         8,74
+    SM Frequency                    Ghz         2,60
+    Elapsed Cycles                cycle    4 008 946
+    Memory Throughput                 %        76,94
+    DRAM Throughput                   %        61,25
+    Duration                         ms         1,54
+    L1/TEX Cache Throughput           %        77,07
+    L2 Cache Throughput               %        46,78
+    SM Active Cycles              cycle 3 996 246,53
+    Compute (SM) Throughput           %        76,94
+    ----------------------- ----------- ------------
+
+    INF   Compute and Memory are well-balanced: To reduce runtime, both computation and memory traffic must be reduced. 
+          Check both the Compute Workload Analysis and Memory Workload Analysis sections.                               
+
+    Section: Compute Workload Analysis
+    -------------------- ----------- ------------
+    Metric Name          Metric Unit Metric Value
+    -------------------- ----------- ------------
+    Executed Ipc Active   inst/cycle         1,70
+    Executed Ipc Elapsed  inst/cycle         1,70
+    Issue Slots Busy               %        42,43
+    Issued Ipc Active     inst/cycle         1,70
+    SM Busy                        %        54,85
+    -------------------- ----------- ------------
+
+    WRN   The optional metric inst_executed could not be found. Collecting it as an additional metric could enable the  
+          rule to provide more guidance.                                                                                
+    ----- --------------------------------------------------------------------------------------------------------------
+    INF   Tensor is the highest-utilized pipeline (54.8%) based on elapsed cycles in the workload, taking into account  
+          the rates of its different instructions. It is the logical aggregation of individual tensor pipelines. It's   
+          dominated by its Tensor (INT) sub-pipeline. It is well-utilized, but should not be a bottleneck. Based on     
+          the number of executed instructions, the highest utilized pipeline (76.9%) is LSU. It executes load/store     
+          memory operations. Comparing the two, the overall pipeline utilization appears to be caused by frequent,      
+          low-latency instructions. See the Profiling Guide                                                             
+          (https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#metrics-decoder) or hover over the          
+          pipeline name to understand the workloads handled by each pipeline. The Instruction Statistics section shows  
+          the mix of executed instructions for this workload.                                                           
+

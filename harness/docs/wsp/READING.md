@@ -218,7 +218,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-hop-halo.jsonl` | 11 | `int8-hop-halo-chain.txt` | — |
 | `records/int8-hop-loads.jsonl` | 5 | `int8-hop-loads.txt` | — |
 | `records/int8-hop-mma.jsonl` | 15 | — | — |
-| `records/int8-hop-ncu.jsonl` | 8 | `int8-hop-ncu.txt` | — |
+| `records/int8-hop-ncu.jsonl` | 13 | `int8-hop-ncu.txt` | — |
 | `records/int8-hop-occupancy.jsonl` | 12 | `int8-hop-occupancy.txt` | — |
 | `records/int8-hop-persistent.jsonl` | 5 | `int8-hop-persistent.txt` | — |
 | `records/int8-hop-prefetch.jsonl` | 6 | `int8-hop-prefetch.txt` | — |

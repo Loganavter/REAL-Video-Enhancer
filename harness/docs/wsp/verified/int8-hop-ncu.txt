@@ -44,6 +44,37 @@ memory traffic must be reduced."*
    sampling, so "which stall dominates" cannot be answered on this card by any profiler - the ledger's note
    ("stall breakdown did not return counters") was a real limitation of the hardware, not of the install.
 
+
+## 2026-12-07 (later): ComputeWorkloadAnalysis, the section this page said was missing - the hop is CO-limited
+
+The page has listed "Compute Workload Analysis ... was not collected" since 2026-11-19, calling it the one section that
+"decides whether the remaining 26% is arithmetic or memory". It is collected now, on the shipped arm of
+`hop_tile_sweep_probe.py` (16200 CTAs x 128 threads = BLOCK_M 128, 4 warps), `logs/hop-pipe/hop-pipe.txt`:
+
+| pipe | value | what it says |
+|---|---|---|
+| L1/TEX cache throughput | **77.07%** | matches the 77.06% this page has carried since 2026-12-07 |
+| Compute (SM) throughput | **76.94%** | the busiest SM sub-pipeline - within 0.13 points of L1 |
+| **Tensor pipe** (`sm__pipe_tensor_cycles_active`) | **54.85%** | the tensor cores are BUSY, not idle |
+| `sm__inst_executed_pipe_tensor.sum` | **18,662,400** | 9 MMA per output pixel x 2.07 Mpx: the kernel is on tensor cores |
+| DRAM throughput | 61.25% | |
+| Executed IPC active | 1.70 inst/cycle | |
+| LSU, by executed instructions | **76.9%** | ncu's own text: "the highest utilized pipeline (76.9%) is LSU" |
+
+**So the hop is co-limited, and the sentence "the tensor pipe sits at 2%" was never about this kernel.** That 2.18% is
+the **single-CTA mma tile** of `int8-hop-mma-tile.txt` - one CTA is 0.03 device waves, so its SM pipe is idle by
+construction, and the percentage is normalized over the resources that launch reached. Carrying it over to the
+full-grid hop was a denominator error of exactly the kind *Dissecting GPU Utilization for LLM Inference on Nvidia
+Hopper* (arXiv 2609.12923) opens with: "compute SOL is reported both per active SM and device-wide ... the two
+coinciding only when a launch reaches all 132 SMs".
+
+What the correction does to the verdict: **`int8-hop-l1-bound` survives as an ordering** (L1/TEX 77.07 is the busiest
+row, by 0.13 points) but not as a picture of an idle tensor pipe. The hop sits at ~77% on **two** pipes at once - the
+memory pipe and the SM pipe - with the tensor sub-pipe at 54.85% and the LSU carrying 76.9% of executed instructions.
+That is a stronger argument against arithmetic-level wins than the old reading was: you cannot buy time by moving work
+from a saturated memory pipe to a saturated compute pipe, and the pipe that would absorb it (tensor, 55%) is fed by the
+same LSU that is already at 76.9%.
+
 ## What is left that a profiler can still buy
 
 - **Compute Workload Analysis** (which pipe actually saturates: the int8 tensor pipe, the LSU, or the ALU) was
@@ -125,3 +156,9 @@ Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/int8-ho
 @claim N006 22.3 % "frames [10cff28ea287d300] n=1" measured
 @claim N007 9.04 count "frames [10cff28ea287d300] n=1" measured
 @claim N008 0.0 count "frames [10cff28ea287d300] n=1" measured
+
+@claim HP01 77.07 % "frames [4c24159b27556cbb] n=1" measured
+@claim HP02 76.94 % "frames [4c24159b27556cbb] n=1" measured
+@claim HP03 54.85 % "frames [4c24159b27556cbb] n=1" measured
+@claim HP04 18662400.0 count "frames [4c24159b27556cbb] n=1" measured
+@claim HP05 61.25 % "frames [4c24159b27556cbb] n=1" measured
