@@ -435,6 +435,10 @@
     The peak is 55 levels against the proposed bar of 20, and every configuration measured landed
     between 29 and 55; the share bar passes, the peak bar does not. The sample is four frames (the bar's
     minimum is two) - the 13-19 frame spread the protocol asks for is not measured here.
+    POPULATION NOTE 2026-12-07: both numbers (0.09169% and peak 55) are the LAB pipeline's - per-channel
+    grids, nine calibration frames, the pre-head-fusion build. The shipped app path reads 0.000229% share
+    and peak 9.87 on the same four held-out frames (the control in verdict int8-smoothing, page
+    int8-smoothing.txt). Quote this verdict's numbers as the lab's, never as the product's.
 
 - id: int8-body-hop
   lane: int8
