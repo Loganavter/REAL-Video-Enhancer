@@ -33,7 +33,7 @@ polling at the pause - so the picture landed where the pane last stood, or behin
 (g) over a run of held presses the playhead never decreases and is never re-published onto a stale edge, while the
     deepest frame the file holds stays reachable.
 
-Files live under the clone's `scratch/` - this cell may not write outside its workdir.
+Fixtures live in a temp scratch outside the checkout: the repository used to grow a tracked `scratch/`.
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 sys.path[:] = _ORIGINAL_SYS_PATH
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SCRATCH = os.path.join(ROOT, "scratch")
+SCRATCH = os.path.join(tempfile.gettempdir(), "rve-seek-scratch")
 
 FRAME_BYTES = 12      # a 2x2 rgb24 "frame" in the fake container
 FPS = 10.0

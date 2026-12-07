@@ -142,7 +142,8 @@ test, watch it fail, restore, watch it pass. Six fixes on 2026-11-27 carry that 
   leased display (`harness/scripts/live.sh`), and write `LIVE-PROOF WANTED:` lines for what a cell could not observe.
 - `state:` on a hidden widget reports its last geometry — a click on a hidden control silently does nothing. Assert the
   effect (`checked`, a log line), never the absence of an error.
-- The seek-reader tests rewrite tracked `scratch/seek-reader-*.txt`; restore them before committing.
+- The seek-reader tests generate their clips and summaries in a TEMP scratch (`/tmp/rve-seek-scratch`); nothing
+  they produce belongs in the repository (the tracked `scratch/` folder was deleted 2026-12-07).
 - **A state pass must not reshape the overlay a gesture is using.** The preview bars rewrote their geometry and their mask
   on every state push - 10 Hz, plus once per seek - which is a window-system change under the pointer during a drag. Write
   the mask/geometry only when the answer changes (`PreviewControls._place`); a drag is the one moment a window must not be

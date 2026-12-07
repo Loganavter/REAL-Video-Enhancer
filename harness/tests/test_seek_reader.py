@@ -14,8 +14,9 @@ generated clip, not argued:
   numbers the module's `forward_limit_seconds` rests on: a spawn costs about as much as walking a
   fraction of a second of frames, so beyond that a re-open is the cheaper answer.
 
-The clip is generated here, inside the clone's `scratch/`, with the ffmpeg on PATH: this interpreter has
-no torch and no GPU, and none of the above needs either.
+The clip is generated with the ffmpeg on PATH into a TEMP scratch (owner, 2026-12-07: "удали папку
+scratch"): this interpreter has no torch and no GPU, none of the above needs either, and nothing the suite
+produces belongs in the repository.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import os
 import shutil
 import statistics
 import subprocess
+import tempfile
 import time
 
 import pytest
@@ -32,8 +34,9 @@ import pytest
 from src.FFmpegBuffers import FFmpegRead
 from src.utils.SeekReader import SeekReader, probe_frame_grid
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SCRATCH = os.path.join(ROOT, "scratch")
+#: Scratch lives OUTSIDE the checkout. It used to be `./scratch`, a tracked folder with 21 MB of generated clips
+#: and two summary files the suite rewrote - i.e. every test run dirtied the working tree.
+SCRATCH = os.path.join(tempfile.gettempdir(), "rve-seek-scratch")
 CLIP = os.path.join(SCRATCH, "seek-clip.mp4")
 EVIDENCE = os.path.join(SCRATCH, "seek-reader-comparison.txt")
 
@@ -53,7 +56,7 @@ def _ffmpeg() -> str:
 
 def _make_clip(name: str, width: int, height: int, fps: float, duration: float,
                preset: str = "medium", gop: int = 12) -> str:
-    """Generate `scratch/<name>` once: a real encoded clip, so `-ss` and the decoder are the real ones."""
+    """Generate `<scratch>/<name>` once: a real encoded clip, so `-ss` and the decoder are the real ones."""
     ffmpeg = _ffmpeg()
     os.makedirs(SCRATCH, exist_ok=True)
     path = os.path.join(SCRATCH, name)
