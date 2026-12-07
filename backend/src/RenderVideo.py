@@ -1632,6 +1632,14 @@ class Render:
         frames_rendered = 0
         # The engines are built and the reader/writer are up: this thread only moves frames now.
         self._write_status(0, phase=PHASE_RENDERING)
+        # GPU air (owner, 2026-12-07): no per-process GPU quota exists, so a continuous render starves the desktop.
+        # Off unless RVE_GPU_YIELD_PERCENT is set; the share of each frame's own time is slept AFTER the frame is
+        # written, so no picture or timestamp can move. See `utils/GpuPacing.py`.
+        from .utils.GpuPacing import pace as pace_gpu, yield_percent
+
+        yield_share = yield_percent()
+        if yield_share > 0:
+            log(f"pacing: yielding {yield_share:g}% of each frame's time to the desktop")
         """
         from viztracer import VizTracer
         tracer = VizTracer()
@@ -1910,6 +1918,8 @@ class Render:
                 # AFTER the increment on purpose: the sampler reads that counter, so the curve's x axis and
                 # `run.frames` are the same number by construction, not by two counters agreeing.
                 self._sample_fps()
+                if yield_share > 0:
+                    pace_gpu(_perf_counter() - _t_frame)
             else:
                 sleep(1)
         return frames_rendered
