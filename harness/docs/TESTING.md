@@ -47,7 +47,7 @@ in this change* (the gate test below re-counts from the tree on every run).
 | window | window shell geometry, policies and typography | `pytest harness/tests -m window -q` | 4 |
 | layout | page and pane geometry pins across scale factors | `pytest harness/tests -m layout -q` | 15 |
 | splitter | splitter geometry, gestures and profiling | `pytest harness/tests -m splitter -q` | 6 |
-| harness | harness records, evidence, ingest and verdicts | `pytest harness/tests -m harness -q` | 8 |
+| harness | harness records, evidence, ingest and verdicts | `pytest harness/tests -m harness -q` | 9 |
 | gate | gate scripts, audits and their self-test | `pytest harness/tests -m gate -q` | 10 |
 | contracts | static source invariants and structural pins | `pytest harness/tests -m contracts -q` | 5 |
 | inference | torch/ncnn models, int8, reuse and frame math | `pytest harness/tests -m inference -q` | 17 |

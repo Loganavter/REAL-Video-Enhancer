@@ -1,0 +1,261 @@
+"""Keep harness/docs/wsp/READING.md true to the files it describes.
+
+Stdlib only, no torch, no Qt, no subprocess: the guide is parsed as text and compared with
+`verdicts.yaml`, the records tree, the verified pages and the executable code lines it cites.
+Every table is generated from those files, so a stale row fails here instead of in a reader's head.
+"""
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+DOC = ROOT / "harness/docs/wsp/READING.md"
+VERDICTS_YAML = ROOT / "harness/docs/wsp/verdicts.yaml"
+VERIFY = ROOT / "harness/docs/wsp/verified"
+RECORDS = VERIFY / "records"
+CLI = ROOT / "harness/cli.py"
+STATUSES = {"shipped-on", "shipped-opt-in-default-off", "lab-only", "withdrawn", "not-in-code"}
+SHIPPED = {"shipped-on", "shipped-opt-in-default-off"}
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+@pytest.fixture(scope="module")
+def guide() -> str:
+    return _text(DOC)
+
+
+@pytest.fixture(scope="module")
+def verdicts() -> dict[str, dict]:
+    """Parse the flat `- id:` / `  key:` YAML shape without importing PyYAML."""
+    text = _text(VERDICTS_YAML)
+    out: dict[str, dict] = {}
+    for block in re.split(r"(?m)^- id:\s*", text)[1:]:
+        vid = block.splitlines()[0].strip()
+        fields: dict[str, str] = {}
+        for line in block.splitlines():
+            m = re.match(r"^  ([a-z_]+):\s*(.*)$", line)
+            if m:
+                fields[m.group(1)] = m.group(2).strip().strip("\"'")
+        out[vid] = fields
+    return out
+
+
+def _section(text: str, heading: str) -> str:
+    start = text.index(heading)
+    end = text.find("\n## ", start + len(heading))
+    return text[start:] if end < 0 else text[start:end]
+
+
+def _rows(text: str, ncols: int) -> list[list[str]]:
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip("|"))]
+        if len(cells) == ncols and not all(set(c) <= set("-: ") for c in cells):
+            out.append(cells)
+    return out
+
+
+def _codes(cell: str) -> list[str]:
+    return re.findall(r"`([^`]+)`", cell)
+
+
+def _uncode(cell: str) -> str:
+    c = _codes(cell)
+    return c[0] if c else cell.strip()
+
+
+def _pages() -> dict[str, str]:
+    return {p.stem: _text(p) for p in sorted(VERIFY.glob("*.txt"))}
+
+
+def _readers(pages: dict[str, str], stem: str) -> set[str]:
+    return {name for name, body in pages.items() if f"{stem}.jsonl" in body}
+
+
+def _expected_verdicts(verdicts: dict[str, dict], pages: dict[str, str], stem: str) -> set[str]:
+    rd = _readers(pages, stem)
+    return {vid for vid, v in verdicts.items()
+            if Path(v.get("evidence", "")).name in rd
+            or Path(v.get("evidence", "")).name == f"{stem}.jsonl"}
+
+
+def _table_a(guide: str) -> dict[str, list[str]]:
+    sec = _section(guide, "### Table A")
+    rows = _rows(sec, 6)
+    return {_uncode(r[0]): r for r in rows if r and r[0] != "id"}
+
+
+def _table_b(guide: str) -> dict[str, list[str]]:
+    sec = _section(guide, "### Table B")
+    out = {}
+    for r in _rows(sec, 4):
+        if r[0] == "file":
+            continue
+        name = _uncode(r[0])
+        out[Path(name).stem] = r
+    return out
+
+
+def _production(guide: str) -> list[list[str]]:
+    return [r for r in _rows(_section(guide, "## 7. Production map"), 6)
+            if r[0] != "technique / claim"]
+
+
+# ---------------------------------------------------------------- table A / verdicts
+def test_table_a_closes_the_registry(guide, verdicts):
+    rows = _table_a(guide)
+    assert set(rows) == set(verdicts), (set(verdicts) - set(rows), set(rows) - set(verdicts))
+    for vid, row in rows.items():
+        assert row[1] == verdicts[vid].get("status", ""), vid
+        assert row[2] == verdicts[vid].get("lane", ""), vid
+        evidence = _uncode(row[4])
+        assert evidence == verdicts[vid].get("evidence", ""), vid
+        sup = _codes(row[5])
+        expected = verdicts[vid].get("superseded_by", "")
+        assert (sup[0] if sup else "") == expected, vid
+
+
+# ---------------------------------------------------------------- table B / records
+def test_table_b_closes_the_record_tree(guide, verdicts):
+    rows = _table_b(guide)
+    files = {p.stem: p for p in RECORDS.glob("*.jsonl")}
+    assert set(rows) == set(files), (set(files) - set(rows), set(rows) - set(files))
+    pages = _pages()
+    for stem, row in rows.items():
+        n = sum(1 for line in _text(files[stem]).splitlines() if line.strip())
+        assert row[1] == str(n), (stem, row[1], n)
+        expected_pages = _readers(pages, stem)
+        assert {Path(p).stem for p in _codes(row[2])} == expected_pages, stem
+        expected = _expected_verdicts(verdicts, pages, stem)
+        assert set(_codes(row[3])) == expected, (stem, row[3], expected)
+
+
+def test_verdict_less_files_are_marked(guide, verdicts):
+    pages = _pages()
+    files = [p.stem for p in RECORDS.glob("*.jsonl")]
+    marked = {stem for stem, row in _table_b(guide).items() if row[3] == "—"}
+    assert marked == {stem for stem in files if not _expected_verdicts(verdicts, pages, stem)}
+    # the five technique sets the guide calls out must stay visible as unowned-by-verdict
+    for stem in ("int8-tail-shuffle", "int8-head-fusion", "int8-hop-halo",
+                 "int8-epilogue-fold", "int8-hop-csplit"):
+        assert stem in marked, stem
+        assert not _expected_verdicts(verdicts, pages, stem), stem
+
+
+def test_worked_example_claims_match_the_registry(guide, verdicts):
+    pages = _pages()
+    seen = 0
+    for line in guide.splitlines():
+        if not line.startswith("- **Verdict:**"):
+            continue
+        seen += 1
+        cited = _codes(line)
+        none_case = line.startswith("- **Verdict:** none")
+        no_own = line.startswith("- **Verdict:** no verdict of its own")
+        assert len(cited) >= (2 if (none_case or no_own) else 3), line
+        if none_case or no_own:
+            page, rec = cited[:2]
+            vid = ""
+        else:
+            vid, page, rec = cited[:3]
+        assert (VERIFY / page).exists(), page
+        assert (RECORDS / Path(rec).name).exists(), rec
+        if none_case:
+            assert not _expected_verdicts(verdicts, pages, Path(RECORDS / Path(rec).name).stem), line
+        elif no_own:
+            assert not any("g3" in vid for vid in verdicts), line
+        elif vid in verdicts:
+            assert Path(verdicts[vid].get("evidence", "")).name == page, line
+        else:
+            pytest.fail(f"worked example cites an unknown verdict {vid}")
+    assert seen >= 5, seen
+
+
+def test_no_line_citations_into_the_history(guide):
+    assert not re.search(r"RESEARCH-LEDGER\.md:\d+", guide)
+
+
+# ---------------------------------------------------------------- commands
+def test_quoted_cli_invocations_name_real_subcommands(guide):
+    tree = ast.parse(_text(CLI))
+    subs: set[str] = set()
+    db_queries: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        if node.func.attr == "add_parser" and node.args and isinstance(node.args[0], ast.Constant):
+            subs.add(node.args[0].value)
+        if node.func.attr == "add_argument" and node.args and isinstance(node.args[0], ast.Constant) \
+                and node.args[0].value == "query":
+            for kw in node.keywords:
+                if kw.arg == "choices" and isinstance(kw.value, ast.Tuple):
+                    db_queries |= {e.value for e in kw.value.elts if isinstance(e, ast.Constant)}
+    assert subs and db_queries
+    found = 0
+    for m in re.finditer(r"(?:python(?:3)?\s+-m\s+)?harness\.cli\s+([a-z][\w-]*)", guide):
+        cmd = m.group(1)
+        assert cmd in subs, cmd
+        found += 1
+        if cmd == "db":
+            tail = re.match(r"\s+([a-z][\w-]*)", guide[m.end():])
+            if tail:
+                assert tail.group(1) in db_queries, tail.group(1)
+    assert found >= 10, found
+
+
+# ---------------------------------------------------------------- production map
+def test_production_map_cites_executable_code(guide, verdicts):
+    rows = _production(guide)
+    assert rows, "the production map is empty"
+    names = set()
+    for r in rows:
+        name = _uncode(r[0])
+        assert name not in names, name
+        names.add(name)
+        assert r[4] in STATUSES, (name, r[4])
+        if r[1] != "—":
+            vid = _uncode(r[1])
+            assert vid in verdicts, vid
+        page = _uncode(r[2])
+        assert (VERIFY / page).exists(), page
+        if r[3] != "—":
+            stem = Path(_uncode(r[0])).stem
+            files = {p.stem: p for p in RECORDS.glob("*.jsonl")}
+            if Path(page).stem in files:
+                n = sum(1 for line in _text(files[Path(page).stem]).splitlines() if line.strip())
+                assert r[3] == str(n), (name, r[3], n)
+            assert stem or True  # name closure is checked below, not by row shape
+        m = re.match(r"`([^`]+):(\d+)`\s*::\s*(.+)$", r[5])
+        assert m, (name, r[5])
+        path, line, token = ROOT / m.group(1), int(m.group(2)), m.group(3).strip()
+        assert path.exists(), path
+        lines = _text(path).splitlines()
+        assert 1 <= line <= len(lines), (path, line)
+        actual = lines[line - 1]
+        assert not actual.lstrip().startswith("#"), (path, line, actual)
+        assert token in actual, (name, path, line, token, actual)
+        if r[4] in SHIPPED:
+            assert any(s in token for s in ("(", "default", "os.environ.get", "return")), (name, token)
+    # closure: no row names a technique the corpus does not have
+    corpus = set(verdicts) | {p.stem for p in VERIFY.glob("*.txt")} | {p.stem for p in RECORDS.glob("*.jsonl")}
+    page_bodies = " ".join(_pages().values())
+    for name in names:
+        assert name in corpus or name in page_bodies, name
+    # every page named in a verdict-less production row is either verdict-less or explicitly not its verdict
+    for r in rows:
+        if r[1] != "—":
+            continue
+        page = _uncode(r[2])
+        if page == "int8-window.txt":
+            continue  # g3 shares the hybrid page; the guide says the verdicts are not about g3
+        assert not any(Path(v.get("evidence", "")).name == page for v in verdicts.values()), page

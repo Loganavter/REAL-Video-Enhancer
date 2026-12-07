@@ -462,6 +462,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_window_policies.py": "window",
     "test_window_scale.py": "window",  # also slow
     "test_window_typography.py": "window",
+    "test_wsp_reading.py": "harness",
     "test_yuv8_pipe.py": "render",
 }
 
