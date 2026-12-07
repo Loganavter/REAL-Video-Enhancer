@@ -50,7 +50,7 @@ in this change* (the gate test below re-counts from the tree on every run).
 | harness | harness records, evidence, ingest and verdicts | `pytest harness/tests -m harness -q` | 10 |
 | gate | gate scripts, audits and their self-test | `pytest harness/tests -m gate -q` | 10 |
 | contracts | static source invariants and structural pins | `pytest harness/tests -m contracts -q` | 5 |
-| inference | torch/ncnn models, int8, reuse and frame math | `pytest harness/tests -m inference -q` | 18 |
+| inference | torch/ncnn models, int8, reuse and frame math | `pytest harness/tests -m inference -q` | 19 |
 | deck | pipeline deck, stage cards and tiles | `pytest harness/tests -m deck -q` | 6 |
 | assets | shipped binary assets and their licenses | `pytest harness/tests -m assets -q` | 2 |
 | telemetry | log streams, telemetry record meanings and status | `pytest harness/tests -m telemetry -q` | 7 |
