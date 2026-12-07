@@ -1757,7 +1757,7 @@ class Render:
                                      # the three stages the old line did NOT name, which is why the
                                      # frame total sat above its own parts by 6.2 ms on 2026-11-18
                                      # (rve-frame-accounting-2026-11-19)
-                                     "up_wall": 0.0, "pack": 0.0,
+                                     "up_wall": 0.0, "pack": 0.0, "status": 0.0,
                                      # the run's speed curve (`utils.FpsSeries`): sparse samples and the
                                      # clock they are measured from - the profile's start, so the first
                                      # window has a real span instead of a zero-length one. The sample's
@@ -1921,8 +1921,12 @@ class Render:
                         self._last_payload = None
                 frames_rendered += int(self.ceilInterpolateFactor)
                 # Once per rendered frame: the counters, ETA and FPS the pane shows, beside the log line
-                # the information thread keeps printing (the slot never replaces it).
+                # the information thread keeps printing (the slot never replaces it). TIMED since 2026-12-07:
+                # it ran on every frame and no stage in the profile named it, so it sat inside the line's
+                # "unaccounted" remainder - the one number the frame budget could not explain.
+                _t_status = _perf_counter()
                 self._write_status(frames_rendered)
+                self._profile["status"] += (_perf_counter() - _t_status) * 1000.0
                 if not hasattr(self, "_t_first_frame"):
                     self._t_first_frame = _time.time()
                     if self._phases.first("first-frame"):
@@ -1984,7 +1988,7 @@ class Render:
         if prof and prof["frames"]:
             n = prof["frames"]
             named = (prof["gate"] + prof.get("up_wall", 0.0) + prof.get("read", 0.0)
-                     + prof.get("pack", 0.0))
+                     + prof.get("pack", 0.0) + prof.get("status", 0.0))
             log(f"profile over {n} frames: gate {prof['gate']/n:.2f} ms "
                 f"(input to tensor {prof.get('to_tensor', 0.0)/n:.2f}), "
                 f"model wall {prof.get('up_wall', 0.0)/n:.2f} ms "
@@ -1995,7 +1999,8 @@ class Render:
                 f"pack copy {prof.get('copy', 0.0)/n:.2f} ms, queue wait {prof.get('queue', 0.0)/n:.2f} ms, "
                 f"read wait {prof.get('read', 0.0)/n:.2f} ms, "
                 f"named {(named/n):.2f} of frame total {prof['frame']/n:.2f} ms, "
-                f"unaccounted {(prof['frame'] - named)/n:.2f} ms", level=LEVEL_DEBUG)
+                f"unaccounted {(prof['frame'] - named)/n:.2f} ms, "
+                f"status write {prof.get('status', 0.0)/n:.2f} ms", level=LEVEL_DEBUG)
         if self.upscaleModel and getattr(self, "tileReuse", False):
             up = getattr(self, "upscaleOption", None)
             tu = getattr(up, "tile_upscaler", None)
