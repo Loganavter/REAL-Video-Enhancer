@@ -84,6 +84,27 @@ So `RVE_INT8_EPILOGUE_FOLD` defaults to 0 and the shipped path is bit-identical 
 as a separate module and compares codes hop by hop: `FOLD=0` gives **0 differing codes** on hop 1 and **0 over
 all sixteen hops, worst per-hop max 0**. A compile-time branch that is supposed to vanish must be shown to.
 
+## Scope after the halo port (2026-12-07)
+
+`RVE_INT8_EPILOGUE_FOLD` now reaches the kernel the DEFAULT configuration launches: with `RVE_HOP_HALO=1`
+the fold is passed to `hop_padded_kernel` as well as to `body_prologue_kernel`, using the same
+per-channel algebra. The env default stays `0`; enabling the fold on either path remains an opt-in
+because it reassociates fp32 arithmetic.
+
+**The numbers above do not automatically transfer to the halo path.** The control experiment that
+backed them calls `body_prologue_kernel` explicitly (`harness/scripts/epilogue_control.py:78`), and
+the 8-round chain session measured that kernel on the unhaloed buffer layout. Neither instrument
+compiled or launched `hop_padded_kernel`, which has different loads and a padded store; its fold
+has not been timed or certified here. A cheap AST test (`harness/tests/test_int8_body_flags.py`)
+pins the wiring only.
+
+LIVE-PROOF WANTED: run one interleaved, same-session A/B with `RVE_HOP_HALO=1` (at least 3 rounds,
+`RVE_INT8_EPILOGUE_FOLD=0` vs `1`, both arms cached, null sink) - e.g.
+`ARMS="nofold fold" ARM_ENV_NOFOLD="RVE_INT8_EPILOGUE_FOLD=0" ARM_ENV_FOLD="RVE_INT8_EPILOGUE_FOLD=1" RVE_HOP_HALO=1 CLIPS="bd_violet20s.mkv" ROUNDS=3 SINK=null harness/scripts/wall_ab.sh`
+under the GPU lock - and render a lossless pair with `RVE_INT8_EPILOGUE_FOLD=0` against today's
+shipped output to confirm the fold-off arm is byte-identical after the signature change. The
+supervisor records the round medians and the pair's differing-frame count; this cell has no GPU.
+
 ## Not covered
 
 - One card, one clip, one frame for the isolated arms; the in-app pair is 494 frames of one title.

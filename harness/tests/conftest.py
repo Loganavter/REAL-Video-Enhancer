@@ -293,6 +293,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_inference_limit.py": "inference",
     "test_ingest.py": "harness",
     "test_int8_availability.py": "inference",
+    "test_int8_body_flags.py": "inference",
     "test_int8_body_shape.py": "inference",
     "test_int8_probe_modes.py": "inference",
     "test_interp_factor.py": "inference",
