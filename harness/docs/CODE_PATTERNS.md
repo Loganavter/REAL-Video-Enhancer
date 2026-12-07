@@ -11,6 +11,8 @@ tabs and a persisted session model, and a single-window upscaler does not need a
 
 Rule of thumb: **one fact, one owner, one writer.** Everything below is a consequence.
 
+Test tiers and marker tables: see [TESTING.md](TESTING.md).
+
 ## 1. Thin owner + `use_cases/` as plain functions
 
 **Symptom.** A class past ~500 lines or ~40 methods, mixing orthogonal concerns: a `git blame` or a method-name scan shows

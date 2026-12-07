@@ -204,38 +204,297 @@ def _hang_guard(request):
         faulthandler.cancel_dump_traceback_later()
 
 
-# --- tier markers, assigned from the file path ---------------------------------------------------------------
+# --- markers, assigned from the file path -------------------------------------------------------------------
 #
 # The technique measured in BlinkTable's suite: the everyday gate runs a TIER, not the whole world, and the tier is a
-# property of the FILE, so a new test inherits it instead of relying on a decorator somebody has to remember. The list
-# below is built from measured wall time (the junit of the full run: 2681 tests / 350 s), not from taste - every entry
-# costs >= 3 s a case, and most of them build the real shell + render it.
+# property of the FILE, so a new test inherits it instead of relying on a decorator somebody has to remember.
+# There are two independent axes now:
 #
-# Every entry carries the ONE marker the fast gate deselects, `slow` - a second name (`tier-slow`) would sit outside
-# `-m "not slow"` and silently never be excluded (measured while writing this: 11 marked files, 7 tests deselected).
-TIER_MARKERS: dict[str, str] = {
-    "test_theme_contrast.py": "slow",          # 62 s before the per-variant cache, 34 s after - still the top file
-    "test_proc_page_layout_modes.py": "slow",  # 17.9 s: every measured layout cell
-    "test_preview_splitter.py": "slow",        # 16.8 s
-    "test_splitter_live_preview.py": "slow",   # 15.3 s, one case at 9.6 s
-    "test_gate_selftest.py": "slow",           # 12.4 s
-    "test_control_verbs_invariants.py": "slow",  # 11.5 s, one case at 6.4 s
-    "test_preview_seek_held.py": "slow",       # 10.2 s
-    "test_splitter_drag_cost.py": "slow",      # 10.2 s
-    "test_proc_page_scale.py": "slow",         # 9.7 s
-    "test_window_scale.py": "slow",            # 8.3 s
-    "test_check_report_locators.py": "slow",   # 4.6 s: shells out to the gate's CLI
+# * `TYPE_MARKERS` - exactly ONE subject per file (`-m preview`, `-m render`, `-m queue`, ...), derived from what the
+#   first test in each file actually imports and asserts, not from the basename alone;
+# * `SLOW_FILES` - the orthogonal wall-time shelf from the junit of the full run (2681 tests / 350 s), opt out with
+#   `-m "not slow"`. A slow file keeps its subject marker as well. The marker is spelled exactly `slow`: a second name
+#   (`tier-slow`) would sit outside `-m "not slow"` and silently never be excluded (measured while writing this:
+#   11 marked files, 7 tests deselected).
+#
+# Both tables are keyed by BASENAME because harness/tests is flat. A test file inherits its type ONLY by being listed
+# here; `test_tier_markers.py` pins the table against the tree.
+TYPE_MARKERS: dict[str, str] = {
+    "test_app_nav_canvases.py": "nav",
+    "test_app_nav_islands_rows.py": "nav",
+    "test_app_nav_pages.py": "nav",
+    "test_app_nav_walk.py": "nav",
+    "test_app_navigation_rail.py": "nav",
+    "test_app_navigation_switch.py": "nav",
+    "test_auto_gate.py": "inference",
+    "test_backend_undefined_names.py": "contracts",
+    "test_bare_variant.py": "ui",
+    "test_bench_tool.py": "harness",
+    "test_border_detect.py": "video",
+    "test_borders_line.py": "video",
+    "test_bundled_fonts.py": "assets",
+    "test_capture_walk_restore.py": "control",
+    "test_check_report_locators.py": "gate",  # also slow
+    "test_check_translations.py": "gate",
+    "test_color_pipe.py": "render",
+    "test_combo_heights.py": "ui",
+    "test_compare_controller.py": "preview",
+    "test_compare_presentation.py": "preview",
+    "test_compare_source_lag.py": "preview",
+    "test_control_channel_encoding.py": "control",
+    "test_control_channel_optin.py": "control",
+    "test_control_focus_verb.py": "control",
+    "test_control_input_verb.py": "control",
+    "test_control_job_verb.py": "control",
+    "test_control_preview_verb.py": "control",
+    "test_control_scale_verb.py": "control",
+    "test_control_start_refusal.py": "control",
+    "test_control_verbs_invariants.py": "control",  # also slow
+    "test_control_walk_contract.py": "control",
+    "test_control_wheel_verb.py": "control",
+    "test_custom_model_import_row.py": "settings",
+    "test_custom_model_nav_rows.py": "settings",
+    "test_debug_keys.py": "ui",
+    "test_deck_wiring.py": "deck",
+    "test_dialog_text_contract.py": "ui",
+    "test_disabled_underline.py": "ui",
+    "test_display_box.py": "video",
+    "test_display_bridge.py": "preview",
+    "test_display_channel.py": "video",
+    "test_display_wiring.py": "video",
+    "test_download_scale.py": "layout",
+    "test_draw_half_truth.py": "preview",
+    "test_encoder_command_row.py": "layout",
+    "test_evidence_artifacts.py": "gate",
+    "test_evidence_records.py": "harness",
+    "test_fade_effect_cleanup.py": "ui",
+    "test_fast_seek.py": "video",
+    "test_file_bridge.py": "preview",
+    "test_font_family_switch.py": "settings",
+    "test_fps_series_counter.py": "render",
+    "test_frame_names.py": "video",
+    "test_frame_pts_identity.py": "video",
+    "test_fused_tail.py": "inference",
+    "test_gate_selftest.py": "gate",  # also slow
+    "test_general_settings_info.py": "settings",
+    "test_general_tab_fit.py": "layout",
+    "test_gpu_pacing.py": "inference",
+    "test_harness_evidence.py": "harness",
+    "test_harness_paths.py": "harness",
+    "test_harness_redteam.py": "harness",
+    "test_harness_source.py": "harness",
+    "test_harness_verdicts.py": "harness",
+    "test_head_pad.py": "inference",
+    "test_hide_int8_lookup.py": "settings",
+    "test_home_text_face.py": "ui",
+    "test_i18n_settings_tooltips.py": "settings",
+    "test_i18n_switch.py": "settings",
+    "test_inference_limit.py": "inference",
+    "test_ingest.py": "harness",
+    "test_int8_availability.py": "inference",
+    "test_int8_body_shape.py": "inference",
+    "test_int8_probe_modes.py": "inference",
+    "test_interp_factor.py": "inference",
+    "test_layout_policy.py": "layout",
+    "test_layout_scale.py": "layout",
+    "test_log_live_status.py": "telemetry",
+    "test_log_policy.py": "telemetry",
+    "test_log_rotation.py": "telemetry",
+    "test_mcp_server.py": "tools",
+    "test_model_import_live.py": "app",
+    "test_nav_debug_hud.py": "nav",
+    "test_nav_probe.py": "tools",
+    "test_nav_suppressions.py": "gate",
+    "test_navigation_audit.py": "gate",
+    "test_output_name_tags.py": "render",
+    "test_output_path_owner.py": "render",
+    "test_overwrite_asked_first.py": "contracts",
+    "test_page_fit_box.py": "layout",
+    "test_page_geometry_pins.py": "layout",
+    "test_page_handles.py": "contracts",
+    "test_page_overflow.py": "layout",
+    "test_pair_commit_counter.py": "preview",
+    "test_pair_distance_cadence.py": "preview",
+    "test_pair_writer.py": "preview",
+    "test_paused_shared_memory.py": "video",
+    "test_pinned_payload.py": "inference",
+    "test_pipeline_pane_fit.py": "layout",
+    "test_playback_strip.py": "preview",
+    "test_press_ticket.py": "seek",
+    "test_preview_after_start.py": "preview",
+    "test_preview_band.py": "preview",
+    "test_preview_capsule_geometry.py": "preview",
+    "test_preview_column_rows.py": "nav",
+    "test_preview_container.py": "render",
+    "test_preview_contracts.py": "preview",
+    "test_preview_controls.py": "preview",
+    "test_preview_empty_gestures.py": "preview",
+    "test_preview_engine.py": "preview",
+    "test_preview_facts.py": "preview",
+    "test_preview_feed.py": "preview",
+    "test_preview_frame_on_demand.py": "preview",
+    "test_preview_host.py": "preview",
+    "test_preview_inputs.py": "preview",
+    "test_preview_keyboard.py": "preview",
+    "test_preview_minify_rhi.py": "preview",
+    "test_preview_owner.py": "preview",
+    "test_preview_picture_ownership.py": "preview",
+    "test_preview_seek_held.py": "seek",  # also slow
+    "test_preview_session.py": "preview",
+    "test_preview_shadow.py": "preview",
+    "test_preview_sink.py": "preview",
+    "test_preview_splitter.py": "splitter",  # also slow
+    "test_preview_state_matrix.py": "preview",
+    "test_preview_state_tick.py": "preview",
+    "test_preview_telemetry.py": "telemetry",
+    "test_preview_timeline_drag.py": "seek",
+    "test_preview_ui_image.py": "preview",
+    "test_preview_yuv.py": "preview",
+    "test_proc_page_layout_modes.py": "layout",  # also slow
+    "test_proc_page_scale.py": "layout",  # also slow
+    "test_process_readouts_language.py": "settings",
+    "test_process_tab_queue_start.py": "queue",
+    "test_psnr_report.py": "render",
+    "test_quality_preset.py": "inference",
+    "test_queue_header_strip.py": "queue",
+    "test_queue_menu.py": "queue",
+    "test_queue_menu_toggle.py": "queue",
+    "test_queue_pane.py": "queue",
+    "test_queue_pane_compare.py": "queue",
+    "test_queue_pane_controller.py": "queue",
+    "test_queue_preview_card.py": "queue",
+    "test_queue_properties.py": "queue",
+    "test_queue_properties_chart.py": "queue",
+    "test_queue_properties_finished.py": "queue",
+    "test_queue_row_properties.py": "queue",
+    "test_queue_rows_content_height.py": "queue",
+    "test_queue_rows_selection.py": "queue",
+    "test_reference_declarations.py": "gate",
+    "test_reference_gate.py": "inference",
+    "test_render_command.py": "render",
+    "test_render_failure_text.py": "render",
+    "test_render_input_refusal.py": "render",
+    "test_render_job.py": "render",
+    "test_render_jobs.py": "render",
+    "test_render_log.py": "telemetry",
+    "test_render_queue.py": "queue",
+    "test_render_queue_add_during_run.py": "queue",
+    "test_render_queue_tab_rows.py": "queue",
+    "test_render_row_geometry.py": "layout",
+    "test_render_status_truth.py": "render",
+    "test_renderer_mvp_none_guard.py": "contracts",
+    "test_ribbon_reflow.py": "deck",
+    "test_ribbon_stage_actions.py": "deck",
+    "test_run_card_lifecycle.py": "queue",
+    "test_run_report_chart.py": "queue",
+    "test_seek_ceiling.py": "seek",
+    "test_seek_display_close.py": "seek",
+    "test_seek_e1_report.py": "seek",
+    "test_seek_profile.py": "seek",
+    "test_seek_reader.py": "seek",
+    "test_settings_domain_matches_control.py": "settings",
+    "test_settings_gpu_ids.py": "settings",
+    "test_settings_inline_rows.py": "settings",
+    "test_settings_scale.py": "settings",
+    "test_settings_store.py": "settings",
+    "test_settings_tab_order.py": "settings",
+    "test_settings_three_answers.py": "settings",
+    "test_shutdown_threads.py": "app",
+    "test_splitter_drag_cost.py": "splitter",  # also slow
+    "test_splitter_fixed_buffer.py": "splitter",
+    "test_splitter_live_preview.py": "splitter",  # also slow
+    "test_splitter_profile.py": "splitter",
+    "test_splitter_profile_logging.py": "splitter",
+    "test_stage_cards_always_operable.py": "deck",
+    "test_status_slot.py": "video",
+    "test_step_widget_variants.py": "settings",
+    "test_tab_strip_fit.py": "layout",
+    "test_tail_pacing_thread.py": "video",
+    "test_tail_seek_atomic.py": "video",
+    "test_telemetry_meanings.py": "telemetry",
+    "test_temporal_correction.py": "inference",
+    "test_ten_bit_rgb24.py": "video",
+    "test_terminal_log.py": "telemetry",
+    "test_theme_contrast.py": "ui",  # also slow
+    "test_theme_switch_pages.py": "ui",
+    "test_theme_switch_preview.py": "ui",
+    "test_theme_switch_shell.py": "ui",
+    "test_themed_icons.py": "ui",
+    "test_thread_guard.py": "render",
+    "test_tier_markers.py": "gate",
+    "test_tile_anim_assets.py": "assets",
+    "test_tile_preview.py": "deck",
+    "test_tile_probe.py": "inference",
+    "test_tiled_upscale.py": "inference",
+    "test_toast_placement.py": "ui",
+    "test_toolkit_boot.py": "ui",
+    "test_toolkit_dialogs.py": "ui",
+    "test_toolkit_native.py": "contracts",
+    "test_transport_plate_padding.py": "layout",
+    "test_transport_row_plate.py": "layout",
+    "test_two_surfaces_rhi.py": "preview",
+    "test_typography_scale.py": "ui",
+    "test_ui_diff.py": "gate",
+    "test_ui_dump.py": "tools",
+    "test_ui_gates.py": "gate",
+    "test_ui_inspector.py": "tools",
+    "test_ui_layout_diff.py": "tools",
+    "test_ui_scale_row.py": "settings",
+    "test_ui_theme.py": "ui",
+    "test_unprocessed_preview.py": "preview",
+    "test_use_case_present.py": "preview",
+    "test_use_case_seek.py": "seek",
+    "test_use_cases_startup.py": "app",
+    "test_video_clock.py": "video",
+    "test_video_decoder.py": "video",
+    "test_video_frames.py": "video",
+    "test_video_info_pipeline.py": "deck",
+    "test_video_preview_math.py": "preview",
+    "test_video_preview_two_surfaces.py": "preview",
+    "test_video_probe.py": "video",
+    "test_video_scan.py": "video",
+    "test_video_tail.py": "video",
+    "test_vram_budget.py": "inference",
+    "test_wait_for.py": "tools",
+    "test_widget_tree_children.py": "ui",
+    "test_window_geometry_persist.py": "window",
+    "test_window_policies.py": "window",
+    "test_window_scale.py": "window",  # also slow
+    "test_window_typography.py": "window",
+    "test_yuv8_pipe.py": "render",
 }
+
+# The orthogonal set: files that ALSO carry `slow` (measured wall time, not a subject).
+SLOW_FILES: frozenset[str] = frozenset({
+    "test_theme_contrast.py",  # 62 s before the per-variant cache, 34 s after - still the top file
+    "test_proc_page_layout_modes.py",  # 17.9 s: every measured layout cell
+    "test_preview_splitter.py",  # 16.8 s
+    "test_splitter_live_preview.py",  # 15.3 s, one case at 9.6 s
+    "test_gate_selftest.py",  # 12.4 s
+    "test_control_verbs_invariants.py",  # 11.5 s, one case at 6.4 s
+    "test_preview_seek_held.py",  # 10.2 s
+    "test_splitter_drag_cost.py",  # 10.2 s
+    "test_proc_page_scale.py",  # 9.7 s
+    "test_window_scale.py",  # 8.3 s
+    "test_check_report_locators.py",  # 4.6 s: shells out to the gate's CLI
+})
+
+
+def _has_marker(item, name: str) -> bool:
+    """True when a (real or stand-in) item already carries `name`, so re-running the hook cannot duplicate it."""
+    closest = getattr(item, "get_closest_marker", None)
+    return closest is not None and closest(name) is not None
 
 
 def pytest_collection_modifyitems(config, items) -> None:
-    """Attach the tier marker of each item's file (idempotent, never fails collection)."""
-    import os
-
+    """Attach each item's type marker and, for SLOW_FILES, `slow`. Idempotent, never fails collection."""
     for item in items:
         path = getattr(item, "path", None)
         if path is None:
             continue
-        marker = TIER_MARKERS.get(os.path.basename(str(path)))
-        if marker is not None:
+        basename = os.path.basename(str(path))
+        marker = TYPE_MARKERS.get(basename)
+        if marker is not None and not _has_marker(item, marker):
             item.add_marker(getattr(pytest.mark, marker))
+        if basename in SLOW_FILES and not _has_marker(item, "slow"):
+            item.add_marker(pytest.mark.slow)
