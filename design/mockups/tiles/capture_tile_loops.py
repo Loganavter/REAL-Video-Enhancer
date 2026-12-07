@@ -13,12 +13,17 @@ This script drives headless Chromium through chromedriver and:
 1. loads the mockup unchanged (``tiles(1).html`` is the tracked source);
 2. pauses its ``requestAnimationFrame`` loop and calls the captured frame callback at a fixed clock
    (``t = i / 15``, 66 frames), on canvases resized to the requested pixel size;
-3. applies the ONE-AND-ONLY patch set the committed wide loops were rendered with, recovered from those
-   loops and measurable against them (see ``_patch_source``): the wipe is one-way and runs once per loop,
-   the per-effect phase offsets are gone, upscale never shrinks back, and interpolation is a before/after
-   wipe between the 8 fps and 60 fps lanes instead of two stacked lanes. Rendering at ``--size 240x160``
-   reproduces the committed wide loops to a mean |diff| of ~3/255 per effect (encoding noise), which is the
-   check that the patch set is the one those files came from.
+3. applies the patch set the committed wide loops were rendered with, recovered from those loops and
+   measurable against them (see ``_patch_source``): the wipe is one-way and runs once per loop, the
+   per-effect phase offsets are gone, upscale never shrinks back, and interpolation is a before/after
+   sweep between a low-rate lane and the 60 fps one instead of two stacked lanes. That low lane HOLDS the
+   ball on each of its samples - the only honest way to show a low rate in a 15 fps clip - and draws no
+   ghost trail; its pill names 30 fps (the RIFE x2 input rate) while the motion is coarser, ~4 fps, which
+   is what reads as "choppy" at 15 fps capture. Because identical frames would be merged by the WebP anim
+   encoder (66 -> 62, breaking the widget's fixed 15 fps stepping), the sweep starts on the FIRST frame so
+   every frame differs. Rendering at ``--size 240x160 --prefix ""`` still reproduces the committed wide
+   loops to a mean |diff| of ~3/255 per effect (encoding noise) for the four untouched effects, which is
+   the check that the patch set is the one those files came from.
 4. encodes each effect to an animated WebP (15 fps, 66 frames, loop 0) and writes the 96x96 button render
    by uniform downscale.
 
@@ -73,7 +78,10 @@ INTERP = """  /* Интерполяция: слева 60 fps (плавно), с�
     g.fillStyle = '#161922';
     g.fillRect(0, 0, w, H);
 
-    const p = view.still ? .5 : ease(clamp((t - 7 / 15) / (25 / 15)));
+    // The sweep starts on the FIRST frame. A static stretch would hold the low lane alone, and a 4 fps hold
+    // makes those frames identical - the WebP anim encoder merges identical frames (66 -> 62), which breaks the
+    // 15 fps / 66-frame grid the widget steps by. With the curtain moving from frame 0 every frame differs.
+    const p = view.still ? .5 : ease(clamp(t / 2.2));
     const x = p * w;
 
     const lane = (fps, ticks, color) => {
@@ -87,8 +95,12 @@ INTERP = """  /* Интерполяция: слева 60 fps (плавно), с�
       g.fillStyle = color;
       // ONE ball per lane, no comet: the ghost trail (10 ghosts on the 60 fps lane, 3 on the 8 fps one) read
       // as a smeared tail over the picture (owner, 2026-12-07: "нужно убрать хвосты у анимаций кружков, ну
-      // или же госты").
-      ball(t);
+      // или же госты"). The LOW lane really holds: the ball sits on a 1/fps sample and jumps to the next one,
+      // so its motion is what the eye reads, not a caption. 4 fps, not the label's rate - at a 15 fps capture
+      // an 8 fps hold survives 1-2 frames and reads as smooth (owner, 2026-12-07: "сама гифка 15 фпс ...
+      // вместо 8 фпс давать условно 4 фпс, а в плашке оставить 8 ... а лучше не 8, а 30 фпс").
+      const now = fps > 8 ? t : Math.floor(t * fps) / fps;
+      ball(now);
 
       const current = Math.floor(t * fps) % ticks;
       const step = (w - 12) / ticks;
@@ -99,7 +111,7 @@ INTERP = """  /* Интерполяция: слева 60 fps (плавно), с�
       g.globalAlpha = 1;
     };
 
-    lane(8, 8, '#aeb7cc');
+    lane(4, 8, '#aeb7cc');          // 4 fps of motion; the pill names the source rate the tile illustrates
     if (p > 0) {
       g.save();
       g.beginPath(); g.rect(0, 0, x, H); g.clip();
@@ -115,7 +127,7 @@ INTERP = """  /* Интерполяция: слева 60 fps (плавно), с�
     }
     if (view.large) {
       if (x > 42) tag(g, '60 fps', 5, 4);
-      if (w - x > 30) tag(g, '8 fps', w - 5, 4, true);
+      if (w - x > 30) tag(g, '30 fps', w - 5, 4, true);
     }
   }
 
