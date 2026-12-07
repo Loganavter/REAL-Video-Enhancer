@@ -242,17 +242,18 @@ INFO_STAGE_TILE_IDS = {
 def _deck_trace_enabled() -> bool:
     """Is the deck's diagnostic trace wanted?
 
-    The trace (one `deck-open`/`-settled`/`-closed` line per gesture, carrying the card's box, the alpha ramp and the
-    per-tick record) exists for the LIVE harness: `harness/scripts/deck_motion_probe.py` joins its recorded frames to
-    those ticks by the machine-wide monotonic clock. It is therefore ON when a control server is attached to the
-    instance - `RVE_UI_CAPTURE_SERVER`, which only an agent's private stand sets - and OFF in a normal run, where it
-    would only grow `log.txt` and the terminal. `RVE_DECK_TRACE=1`/`0` overrides either way (the harness sets nothing:
-    the server's presence is the switch).
+    The trace (one `deck-open`/`-settled`/`-closed` line per gesture, carrying the card's box, the alpha ramp, the
+    per-tick record and the whole tick journal) exists for the LIVE harness: `harness/scripts/deck_motion_probe.py`
+    joins its recorded frames to those ticks by the machine-wide monotonic clock. It is therefore OFF unless the host
+    says so explicitly with `RVE_DECK_TRACE=1` - the control channel does NOT switch it on by itself any more: the
+    owner runs the app with that channel available and kept finding `deck-open ... ticklog=[...]` wall-sized lines in
+    `log.txt` (owner, 2026-12-07, twice: "нужно заглушить отладочные логи"). `boot_live.sh` and the harness runbook set
+    the variable; nothing else does.
     """
     flag = os.environ.get("RVE_DECK_TRACE")
-    if flag is not None:
-        return flag.strip().lower() not in ("", "0", "false", "no", "off")
-    return bool(os.environ.get("RVE_UI_CAPTURE_SERVER"))
+    if flag is None:
+        return False
+    return flag.strip().lower() not in ("", "0", "false", "no", "off")
 
 
 #: The map read backwards: deck tile id -> ribbon stage key (the deck's signals name tiles, the page's stages are keyed
