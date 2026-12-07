@@ -77,21 +77,18 @@ INTERP = """  /* Интерполяция: слева 60 fps (плавно), с�
     const x = p * w;
 
     const lane = (fps, ticks, color) => {
-      const smooth = fps > 8;
-      const now = t;                       // both lanes move smoothly; the ghost density is what differs
-      const ball = (time, alpha) => {
+      const ball = (time) => {
         const u = (time * .42) % 2;
         const bx = 12 + (w - 24) * (u < 1 ? u : 2 - u);
         const by = 30 + 42 - Math.abs(Math.sin(time * 3.4)) * 31;
-        g.globalAlpha = alpha;
+        g.globalAlpha = 1;
         circle(g, bx, by, view.large ? 9 : 12);
       };
       g.fillStyle = color;
-      const ghosts = smooth ? 10 : 3;
-      for (let i = ghosts; i > 0; i--) {
-        ball(now - i / (smooth ? 40 : fps), (1 - i / (ghosts + 1)) * (smooth ? .3 : .42));
-      }
-      ball(now, 1);
+      // ONE ball per lane, no comet: the ghost trail (10 ghosts on the 60 fps lane, 3 on the 8 fps one) read
+      // as a smeared tail over the picture (owner, 2026-12-07: "нужно убрать хвосты у анимаций кружков, ну
+      // или же госты").
+      ball(t);
 
       const current = Math.floor(t * fps) % ticks;
       const step = (w - 12) / ticks;
