@@ -173,12 +173,16 @@ def _qt_session_shutdown():
     yield
     QtWidgets = _qt_widgets()
     app = QtWidgets.QApplication.instance() if QtWidgets is not None else None
-    if os.environ.get("RVE_TEST_QT_SHUTDOWN_LOG"):
+    log_path = os.environ.get("RVE_TEST_QT_SHUTDOWN_LOG")
+    if log_path:
+        # A FILE, not stdout: pytest captures stdout/stderr, so a print here is swallowed exactly when the
+        # observation matters (a green run shows nothing, a crashing run shows nothing either). The file survives
+        # the segfault, which is what makes it evidence.
         import threading
         alive = [f"{t.name}{'(daemon)' if t.daemon else ''}" for t in threading.enumerate()
                  if t is not threading.main_thread()]
-        print(f"\n[qt-shutdown] app={'present' if app is not None else 'absent'} "
-              f"threads_still_alive={alive}", flush=True)
+        with open(log_path, "a", encoding="utf-8") as handle:
+            handle.write(f"app={'present' if app is not None else 'absent'} threads_still_alive={alive}\n")
     if app is None:
         return
     try:

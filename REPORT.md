@@ -54,23 +54,23 @@ frame/body call; **250f** = every 250 rendered frames.
 | 581 | **new** `phase: writer/encoder init N ms` | job | info |
 | 519-545 | display / seek channel setup | job | info |
 | 573-635 | reuse gate, auto-gate and correction config | job | info |
-| 792 | **new** `phase: backend init N ms (backend, device, precision); N s since process start` | job | info |
+| 805 | **new** `phase: backend init N ms (backend, device, precision); N s since process start` | job | info |
 | 725-730 | tile probe stats / reason / failure | job | info |
 | 764-779 | int8 probe stats / verdict / failure | job | info |
 | 839/976/987/1001/1010/1021 | auto-gate calibration and tuner summaries | job | info |
 | 1042/1046/1374/1382 | reuse/correction/calibration failures | job (on failure) | info |
 | 1115/1117 | run report written / failed | job | info |
 | 1165/1226/1232/1252/1254 | seek request/preview lines | req | info |
-| 1884 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
-| 1892 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
-| 1931 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
+| 1929 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
+| 1937 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
+| 1976 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
 | 1465/1467/1487/1503 | temporal-reuse, tuner, tile and seek-reader summaries | job | info |
-| 1943 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
+| 1988 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
 | 1512 | pyinstrument dump (inside a `"""` block, dead) | never | - |
-| 2125/2133/2256 | `Setting up ...` | job | info |
+| 2171/2179/2302 | `Setting up ...` | job | info |
 | 1611/1617 | int8 calibration frames / forced fit | job | info |
 | 1637/1648/1651 | determinism diagnostics (`RVE_DIAG_*`) | job, env-gated | info |
-| 2229 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
+| 2275 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
 | 1692/1695 | scene detection on/off | job | info |
 
 ### `backend/src/utils/Util.py`
