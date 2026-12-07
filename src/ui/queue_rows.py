@@ -793,22 +793,58 @@ class QueueRowSource:
     def list_widget(self):
         return getattr(self.queue, "qlistwidget", None)
 
-    def select(self, row: int) -> None:
+    def select(self, row: int, *, toggle: bool = False) -> None:
         """Select `row` in the MODEL's own list, which is what every context-menu action reads.
 
         The list is a `RenderQueueTable`, whose `select()` takes the modifiers of the press that caused it (Ctrl
         toggles, Shift extends). A bare `QListWidget`-shaped double only has `setCurrentRow`, which is the same thing
         for a single click - so the fallback stays.
+
+        `toggle` is a plain press on the row's OWN area in the compact card (owner, 2026-12-07: *"нужно сделать чтобы
+        клик по выделенной карточке queue - убирал выделение"*): the row that is ALREADY the only selected one is
+        cleared instead of re-selected. It is off by default on purpose - `open_menu` selects the row its menu acts on
+        through this same call, and clearing there would remove the menu's own subject; the Render Queue tab never
+        passes it either, because its extended selection keeps plain/Ctrl/Shift.
         """
+        try:
+            index = int(row)
+        except (TypeError, ValueError):
+            return
+        if toggle and self.selected() == {index}:
+            self.clear_selection()
+            return
         widget = self.list_widget()
         if widget is None:
             return
         selector = getattr(widget, "select", None)
         try:
             if callable(selector):
-                selector(int(row))
+                selector(index)
             else:
-                widget.setCurrentRow(int(row))
+                widget.setCurrentRow(index)
+        except Exception:  # pragma: no cover - a list double without selection
+            pass
+
+    def clear_selection(self) -> None:
+        """Clear the MODEL's selection AND its cursor: nothing stays "current" for the pane to follow.
+
+        `setCurrentRow(-1)` is the list's own "nothing is current": it empties the selection and announces
+        `currentRowChanged(-1)`, which `QueuePane.on_row_changed` reads as "no row" (it keeps the picture instead of
+        seeking a row that is no longer selected). `clearSelection()` alone would leave the model's `_current` on the
+        row that was just cleared - the stale cursor this call exists to avoid. A list double without `setCurrentRow`
+        falls back to `clearSelection()`, the most such a double can answer.
+        """
+        widget = self.list_widget()
+        if widget is None:
+            return
+        mover = getattr(widget, "setCurrentRow", None)
+        try:
+            if callable(mover):
+                mover(-1)
+                return
+            clearer = getattr(widget, "clearSelection", None)
+            if callable(clearer):
+                clearer()
         except Exception:  # pragma: no cover - a list double without selection
             pass
 
@@ -1624,6 +1660,20 @@ class QueueRowButton(Button):
         # the row was built) re-states it - a no-op unless the percent or the palette moved.
         self._restate_badge()
 
+    def _toggles_selection(self) -> bool:
+        """Whether a press on this row's own area TOGGLES: in the single-selection card the second click clears.
+
+        The row asks the table that owns it (`_key_owner`, set by `RenderQueueTable._on_rows_rebuilt`) rather than the
+        model, because the MODEL's list is always the Render Queue tab's `"extended"` table even when this row belongs
+        to the card: reading the model's mode would put the toggle on the tab as well, where a plain click must keep
+        collapsing the selection to one row.
+        """
+        owner = getattr(self, "_key_owner", None)
+        try:
+            return owner is not None and owner.selectionMode() == "single"
+        except Exception:  # pragma: no cover - an owner double without the selection mode
+            return False
+
     def _on_region(self, region_id: str) -> None:
         """A press on a region: the row's job is selection, except the two sub-controls it carries.
 
@@ -1632,6 +1682,11 @@ class QueueRowButton(Button):
         one control: the sub-control's job is decided here, by its region, not by a second widget. `QUEUE_REGION_PLATE`
         is the row's own background, so a press in a GAP between the columns lands on it and selects the row too -
         which is what makes a click anywhere in the cell one gesture.
+
+        The row's own regions are also where the card's toggle lives: on a `"single"` table a press on the row that is
+        already the only selected one CLEARS the selection (owner, 2026-12-07). It is deliberately not in `select()` -
+        the "..." asks for the menu through `open_menu`, which selects the row the menu acts on before emitting, so a
+        toggle there would remove the menu's own subject.
         """
         if self._source is None:
             return
@@ -1642,7 +1697,8 @@ class QueueRowButton(Button):
             self._source.open_folder(self._index)
         else:
             # The plate and every content region: the row is one selectable cell.
-            self._source.select(self._index)
+            self._source.select(self._index, toggle=self._toggles_selection())
+
 
 class QueueRowsView(SurfaceScrollArea):
     """The table's BODY: every queued job as a `QueueRowButton`, scrolling inside the table's row box.
@@ -2067,6 +2123,11 @@ class RenderQueueTable(QWidget):
     ``count()`` / ``row_at(i)`` / ``row_height()``.
 
     Signals: ``selection_changed(int)``, ``context_menu_requested(QPoint)``, ``row_activated(int)``.
+
+    Selection is always the MODEL's: a row press in the card asks the model's own list (`QueueRowSource.select`), and
+    in a `"single"` table a plain press on the row that is ALREADY the only selected one clears the selection instead
+    (`QueueRowButton._on_region` passes ``toggle=True``; `QueueRowSource.clear_selection` also clears the model's
+    cursor, so the pane has no stale row to follow). The tab's ``"extended"`` selection keeps plain/Ctrl/Shift.
 
     It also KEEPS the `TextListWidget` call surface the app grew around the old tab list - `count`, `selectedRows`,
     `setSelectedRows`, `setItems`, `addItem`, `insertItem`, `clear`, `currentRow`, `setCurrentRow`, `itemText`,
