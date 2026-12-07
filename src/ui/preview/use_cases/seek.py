@@ -320,6 +320,16 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
         tab._on_preview_pause_toggled(True)
     unanswered = getattr(tab, "_seek_pressed_at", None) is not None
     previous_generation = getattr(tab, "_seek_generation", None)
+    # ARM BEFORE THE WRITE. A held pane has `wanted` 0, and the renderer only PUBLISHES an on-demand frame while that
+    # byte is set (`RenderVideo` gates the forced publish on it), while the generation is consumed when the channel
+    # takes it. Writing the generation first therefore hands the ask to a channel whose publish gate is still shut:
+    # the generation is spent, the picture never comes, the 1.5 s watch expires and the strip snaps back - and the
+    # NEXT press works, because the lost ask left `_display_seek_pending` set (measured from the owner's log
+    # 2026-12-07: press#1 lost at 1.871 s, press#2 answered in 561 ms; report in the research cell's REPORT.md).
+    held_ask = hold or bool(getattr(tab, "_preview_paused", True))
+    if held_ask:
+        tab._display_seek_pending = True
+        chain.set_wanted(True)
     generation = chain.request_seek(target)
     tab._seek_generation = generation or None
     spot = getattr(tab, "_press", None)
@@ -331,12 +341,8 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
         ahead = target > produced_s + 1e-6
         spot.decide(route="display", answerable=True, ahead=ahead,
                     why="decoded-on-demand" if ahead else None, generation=generation)
-    held_ask = hold or bool(getattr(tab, "_preview_paused", True))
     if held_ask:
-        # A held pane has `wanted` 0, so the renderer would stage the requested frame and never publish it. Ask
-        # for exactly that one frame: `_on_display_frame` paints it and clears this again.
-        tab._display_seek_pending = True
-        chain.set_wanted(True)
+        # The arm above already asked for the frame; this is the single-writer loan the engine must hear about.
         # 3f STEP 3 (the single-writer loan): THIS is where a loan exists - it is the one place the generation the
         # ask went out with is written - so it is the one place the engine hears about it. `bridge.ask` and
         # `_renew_start_loan` used to announce it after each of their own writes, which left a harness path driving

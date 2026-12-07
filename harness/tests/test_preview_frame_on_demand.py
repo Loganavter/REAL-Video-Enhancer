@@ -162,14 +162,20 @@ class _FakeBlockReader:
         self.seeks: list[float] = []
         self.seek_past_edge: list[bool] = []
         self.wants: list[bool] = []
+        #: The CALL ORDER of the two halves of one ask (`set_wanted` / `request_seek`). They are separate writes in the
+        #: real chain and their order is load-bearing: the renderer publishes an on-demand frame only while `wanted` is
+        #: set, so a generation written first is consumed by a channel whose publish gate is still shut.
+        self.order: list[str] = []
         self.display_frame = _Signal()
         self.released = False
         self._next_image = None
 
     def set_wanted(self, wanted: bool) -> None:
         self.wants.append(bool(wanted))
+        self.order.append("wanted" if wanted else "unwanted")
 
     def request_seek(self, seconds: float) -> int:
+        self.order.append("seek")
         self.seeks.append(float(seconds))
         self.generation += 1
         return self.generation
@@ -273,6 +279,29 @@ def test_a_preview_press_past_the_produced_band_asks_for_exactly_one_frame():
     assert reader.wants[-1] is True, "the renderer must publish the frame the pane asked for"
     assert tab._display_seek_pending is True
     assert tail.seeks == [], "the tail only holds the produced band, so it was not asked for a frame it cannot show"
+
+
+def test_a_held_press_arms_the_want_before_it_writes_the_generation():
+    """THE ORDER IS THE FIX for "the first seek does nothing, the second works" (owner, 2026-12-07).
+
+    A held pane has `wanted` 0, and the renderer publishes an on-demand frame only while that byte is set, while the
+    channel consumes the generation when it takes the ask. Writing the generation first therefore spends it on a channel
+    whose publish gate is shut: no picture, the 1.5 s watch expires, the strip snaps back - and the NEXT press works,
+    because the lost ask left `_display_seek_pending` set (the owner's log: press#1 lost at 1.871 s, press#2 answered
+    in 561 ms; the research cell's REPORT.md §2-3).
+    """
+    pane = _FakePane()
+    reader = _FakeBlockReader(generation=4)
+    tail = _FakeTail(produced_seconds=0.6)
+    tab = _tab(pane=pane, preview=True, paused=True, reader=reader)
+    tab._live_tail = tail
+    tab._wire_preview_strip()
+
+    tab._on_preview_seek(0.30)
+
+    assert reader.order[:2] == ["wanted", "seek"], (
+        "the pane must say it wants a picture BEFORE it writes the generation the renderer will answer: "
+        f"{reader.order}")
 
 
 def test_a_real_press_on_a_preview_strip_writes_one_request_into_the_real_block(qapp):
