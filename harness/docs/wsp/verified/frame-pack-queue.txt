@@ -66,9 +66,9 @@ flock -n /var/tmp/opencode/gpu.lock <install-python> harness/scripts/pack_queue_
     --rounds 3 --iters 20 --out-file harness/docs/wsp/verified/logs/pack-queue/probe-runN.json
 ```
 
-@claim Q001 2.0959 ms "copies [5cc15b1b50dea1ff] n=1" measured
-@claim Q002 1.9007 ms "copies [5cc15b1b50dea1ff] n=1" measured
-@claim Q003 2.7708 ms "copies [5cc15b1b50dea1ff] n=1" measured
-@claim Q004 2.8013 ms "copies [5cc15b1b50dea1ff] n=1" measured
-@claim Q005 2.1611 ms "copies [5cc15b1b50dea1ff] n=1" measured
-@claim Q006 1.9066 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim PQ001 2.0959 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim PQ002 1.9007 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim PQ003 2.7708 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim PQ004 2.8013 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim PQ005 2.1611 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim PQ006 1.9066 ms "copies [5cc15b1b50dea1ff] n=1" measured

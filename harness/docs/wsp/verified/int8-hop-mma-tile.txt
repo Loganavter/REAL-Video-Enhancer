@@ -148,22 +148,22 @@ flock -n /var/tmp/opencode/gpu.lock <ncu> --target-processes all -k regex:hop_mm
 The launcher refuses to time a tile whose codes differ; `--allow-code-mismatch N` exists only for a declared
 one-code epilogue delta and refuses anything whose `max |delta|` is not 1.
 
-@claim M002 44.13 us "tiles [f821f1df0de47f39] n=1" measured
-@claim M004 78.72 % "tiles [f821f1df0de47f39] n=1" measured
-@claim M006 1.0 count "tiles [f821f1df0de47f39] n=1" measured
+@claim HT002 44.13 us "tiles [f821f1df0de47f39] n=1" measured
+@claim HT004 78.72 % "tiles [f821f1df0de47f39] n=1" measured
+@claim HT006 1.0 count "tiles [f821f1df0de47f39] n=1" measured
 
-@claim M001 0.0425 ms "tiles [f821f1df0de47f39] n=1" measured
-@claim M002 44.13 us "tiles [f821f1df0de47f39] n=1" measured
-@claim M003 88.91 % "tiles [f821f1df0de47f39] n=1" measured
-@claim M004 78.72 % "tiles [f821f1df0de47f39] n=1" measured
-@claim M005 2.18 % "tiles [f821f1df0de47f39] n=1" measured
-@claim M006 1.0 count "tiles [f821f1df0de47f39] n=1" measured
-@claim M007 0.0378 ms "tiles [f821f1df0de47f39] n=1" measured
-@claim M008 38.21 us "tiles [f821f1df0de47f39] n=1" measured
-@claim M009 84.38 % "tiles [f821f1df0de47f39] n=1" measured
-@claim M010 0.0396 ms "tiles [f821f1df0de47f39] n=1" measured
-@claim M011 40.06 us "tiles [f821f1df0de47f39] n=1" measured
-@claim M012 79.7 % "tiles [f821f1df0de47f39] n=1" measured
-@claim M013 89.33 % "tiles [f821f1df0de47f39] n=1" measured
-@claim M014 42.3 us "tiles [f821f1df0de47f39] n=1" measured
-@claim M015 0.0 count "tiles [a15db478cf1d8742] n=3" measured
+@claim HT001 0.0425 ms "tiles [f821f1df0de47f39] n=1" measured
+@claim HT002 44.13 us "tiles [f821f1df0de47f39] n=1" measured
+@claim HT003 88.91 % "tiles [f821f1df0de47f39] n=1" measured
+@claim HT004 78.72 % "tiles [f821f1df0de47f39] n=1" measured
+@claim HT005 2.18 % "tiles [f821f1df0de47f39] n=1" measured
+@claim HT006 1.0 count "tiles [f821f1df0de47f39] n=1" measured
+@claim HT007 0.0378 ms "tiles [f821f1df0de47f39] n=1" measured
+@claim HT008 38.21 us "tiles [f821f1df0de47f39] n=1" measured
+@claim HT009 84.38 % "tiles [f821f1df0de47f39] n=1" measured
+@claim HT010 0.0396 ms "tiles [f821f1df0de47f39] n=1" measured
+@claim HT011 40.06 us "tiles [f821f1df0de47f39] n=1" measured
+@claim HT012 79.7 % "tiles [f821f1df0de47f39] n=1" measured
+@claim HT013 89.33 % "tiles [f821f1df0de47f39] n=1" measured
+@claim HT014 42.3 us "tiles [f821f1df0de47f39] n=1" measured
+@claim HT015 0.0 count "tiles [a15db478cf1d8742] n=3" measured
