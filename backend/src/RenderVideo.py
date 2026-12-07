@@ -18,6 +18,7 @@ DISPLAY_SEEK_HOLD_S = 0.25
 import torch
 
 import os
+import queue
 import math
 from time import sleep
 from time import perf_counter as _perf_counter, time
@@ -764,6 +765,23 @@ class Render:
             log("pack ring: %s (RVE_PACK_RING=%s, temporal reuse %s, source PTS gaps %s)"
                 % ("ON" if self.pooled_output else "OFF", _wants_ring,
                    getattr(self, "temporalReuse", None) is not None, getattr(self, "_ring_gaps", "not probed")))
+        # INPUT UPLOAD OVERLAP. The per-frame "upload" span is 1.9 ms: 1.0 of pageable H2D at its link floor and
+        # 0.75 of six elementwise/transpose kernels (`frame-upload.txt`, UP01-UP04). None of that can start earlier on
+        # the render thread, because `torch.frombuffer(...).to(device)` blocks the host. So the frame AFTER the current
+        # one is taken from the reader queue here, converted on a prefetch thread, and used on the next iteration -
+        # by then the tensor is cached on the Frame and the render thread only pays the clone. Order is preserved
+        # because the held frame is the queue's next item, not a guess.
+        # ON by default since 2026-12-08: the loop reads 35.83 -> 33.84 ms/frame (1.059x) and the upload span
+        # 2.34 -> 0.13 ms, with 102 of 102 decoded frames bit-identical on a real HEVC encode
+        # (frame-upload.txt, UP05-UP08). RVE_UPLOAD_OVERLAP=0 reverts.
+        self.upload_overlap = str(os.environ.get("RVE_UPLOAD_OVERLAP", "1")).lower() in ("1", "true", "yes")
+        self._held_frame = None
+        self._held_end = False          # the reader's END sentinel was consumed by a prefetch
+        if self.upload_overlap:
+            self._up_in = queue.Queue(maxsize=1)
+            self._up_thread = Thread(target=self._upload_worker, name="upload-prefetch", daemon=True)
+            self._up_thread.start()
+            log("upload overlap: ON (the next frame is converted on a prefetch thread, off the render thread)")
         self._hr_grid_prev = None
         # the gate stores only its LR reference; the HR frame we may re-emit lives here
         self._lastRenderedFrame = None
@@ -843,6 +861,50 @@ class Render:
         verdict = source_has_pts_gaps(self._probe_ffmpeg_path(), getattr(self, "inputFile", None))
         self._ring_gaps = "unknown" if verdict is None else verdict
         return verdict is False
+
+    def _upload_worker(self) -> None:
+        """Convert frames off the render thread. `get_frame_tensor()` blocks the caller on the pageable H2D, so the
+        only way to overlap it is to let a different thread pay it while the render thread runs the previous body."""
+        while True:
+            frame = self._up_in.get()
+            if frame is None:
+                return
+            try:
+                frame.get_frame_tensor()
+            except Exception:
+                pass          # a failed prefetch is not fatal: the render thread will redo it and raise there
+
+    def _start_upload_prefetch(self) -> None:
+        """Hand the reader queue's NEXT frame to the prefetch thread, keeping it for the next iteration."""
+        if not self.upload_overlap or self._held_frame is not None or self._held_end:
+            return
+        try:
+            nxt = self.readBuffer.readQueue.get_nowait()
+        except queue.Empty:
+            return
+        except Exception:
+            return
+        if nxt is None:
+            # the reader's END sentinel: remember it instead of dropping it, or the loop waits for a frame that
+            # will never come (the sentinel is the only "no more frames" signal the queue carries)
+            self._held_end = True
+            return
+        self._held_frame = nxt
+        try:
+            self._up_in.put_nowait(nxt)
+        except queue.Full:
+            pass
+
+    def _take_frame(self):
+        """The next frame in reading order, with the previous iteration's prefetch already applied."""
+        if self._held_end:
+            self._held_end = False
+            return None                    # deliver the END once, in its proper place in the order
+        held, self._held_frame = self._held_frame, None
+        frame = held if held is not None else self.readBuffer.get()
+        if frame is not None:
+            self._start_upload_prefetch()
+        return frame
 
     def _probe_ffmpeg_path(self) -> str:
         """ffmpeg for the probe: the app's bundled one when it is there, else PATH."""
@@ -1696,10 +1758,11 @@ class Render:
                 self._apply_announced_box()
                 requested = self._take_seek_request()
                 if requested is not None:
+                    self._held_frame = None      # a seek restarts the reader; the held frame is from the old stream
                     self._seek_preview(requested, getattr(self.seekState, "last_generation", None))
                     continue
                 _t_read = _perf_counter()
-                frame = self.readBuffer.get()
+                frame = self._take_frame()
                 #: The SOURCE of this output frame, captured before any model touches `frame`: the pair's original
                 #: half travels with the display publication (`_publish_display`), so the compare needs no second block.
                 source_frame = frame
