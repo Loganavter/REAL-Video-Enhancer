@@ -12,17 +12,34 @@ Page contract (the wiring lane owns this, this module never creates a timer):
   moment (``STILL_PHASE`` seconds) and holds it forever, byte-identically.
 
 The picture is no longer drawn here: it is the mockup's own canvas animation, rendered to
-``assets/tiles/<file>.webp`` (240x160, 15 fps). Each effect also ships a genuinely authored square render
+``assets/tiles/<file>.webp`` (15 fps). Each effect also ships a genuinely authored square render
 (``<file>_square.webp``, 240x240) and a button-sized one (``<file>_square_small.webp``, 96x96); the tile
 picks the shape its own geometry asks for, so a near-square deck face is not a letterboxed wide loop (owner,
 2026-12-05). A ``QMovie`` decodes those frames with ``CacheNone`` and
 is paused immediately after ``start()``, so it keeps no timer of its own; ``advance`` steps it with
 ``jumpToNextFrame()`` (sequential stepping wraps by itself - ``jumpToFrame()`` is unsupported by the
 WebP plugin on this machine). A missing asset paints only the neutral plate, never an exception.
+
+Fit rule (owner, 2026-12-07: the picture's size was never the size of its slot). The SLOT picks the family:
+a slot at or below ``SQUARE_RATIO`` (1.30) gets the square render, anything wider the wide loop, and a square
+slot under 96 px the button render. Whichever frame is loaded then FILLS the slot with one uniform scale
+(:func:`_covered_rect`): full width kept, at most a sliver of sky/ground given up vertically, never a plate
+band. The only shape that crops sideways is a slot narrower than the frame it asked for (the deck's face,
+174x153, is not one), and that is the residue of one family per slot, stated here rather than papered over
+with a letterbox. The plate is still painted under the rounded clip and shows only through the corners.
+
+Language (owner, 2026-12-07: only a Russian set of clips existed). The artwork is localized too: every shape
+resolves ``<stem>.<lang>.<ext>`` first (``interp.ru.webp``, ``interp_square.ru.webp``,
+``interp_square_small.ru.webp``) and falls back to the bare ``<stem>.<ext>`` when that file is absent, so a
+half-translated pack is a supported state, not a blank tile. The page calls :meth:`TilePreview.set_language`
+with ``i18n``'s language at build and on every retranslate; the switch reloads the layer and seeks to the
+frame the old one was showing, so a playing clip keeps its phase (no restart, no jump) and a still stays byte
+identical on the one fixed moment.
 """
 from __future__ import annotations
 
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -48,6 +65,11 @@ _ASSET_FILES = {
 _SQUARE_ASSET_FILES = {effect: f"{name[:-5]}_square.webp" for effect, name in _ASSET_FILES.items()}
 _SMALL_ASSET_FILES = {effect: f"{name[:-5]}_square_small.webp" for effect, name in _ASSET_FILES.items()}
 FRAME_RATE = 15
+#: The slot ratio at or below which the slot asks for the square composition (see `_family_for_slot`).
+SQUARE_RATIO = 1.30
+#: A language code that may name an asset: two to eight letters, optionally a region (`pt-BR`). Anything else
+#: (a path, a blank, a full locale with dots) is not a code and must never reach a filename.
+_LANGUAGE_RE = re.compile(r"[a-z]{2,8}(?:[-_][a-z0-9]{2,8})?")
 #: Seconds per still moment, and the frame it lands on (t = 1.3 s -> frame 20).
 STILL_PHASE = 1.3
 STILL_FRAME = round(STILL_PHASE * FRAME_RATE)
@@ -69,32 +91,32 @@ def _assets_dir() -> Path:
     return Path(__file__).resolve().parents[3] / "assets" / "tiles"
 
 
-def _contained_rect(frame_w: int, frame_h: int, rect: QRectF) -> QRectF:
-    """Where to draw the WHOLE frame so it fits inside ``rect`` with one uniform scale.
+def _language_code(language) -> str:
+    """A language code safe to put in a filename, or ``""`` (the bare asset) for anything else."""
+    code = str(language or "").strip().lower()
+    return code if _LANGUAGE_RE.fullmatch(code) else ""
 
-    The old cover crop expanded the 240x160 loop to fill the slot's height and cut ~31 px off each side, so the
-    mockup's right-hand "original" plate never reached the painted face (owner, 2026-12-05). Contain keeps the full
-    width: whatever band is left by the fit is the plate the caller already painted under the rounded clip, so the
-    letterbox reads as the card itself, not as a black bar. Callers must fill ``rect`` with the plate before drawing.
+
+def _localised_name(bare: str, language: str) -> str:
+    """``<stem>.<lang>.<ext>`` when that file exists, else today's bare ``<stem>.<ext>``.
+
+    A missing translation is a supported state, not a bug: the artwork (like the catalogue) is filled in
+    slices, and the bare file is the render the app shipped before the language layers existed.
     """
-    if frame_w <= 0 or frame_h <= 0 or rect.width() <= 0 or rect.height() <= 0:
-        return QRectF(rect)
-    scale = min(rect.width() / frame_w, rect.height() / frame_h)
-    w, h = frame_w * scale, frame_h * scale
-    return QRectF(
-        rect.x() + (rect.width() - w) / 2.0,
-        rect.y() + (rect.height() - h) / 2.0,
-        w, h,
-    )
+    stem, dot, ext = bare.rpartition(".")
+    if not dot or not language:
+        return bare
+    candidate = f"{stem}.{language}.{ext}"
+    return candidate if (_assets_dir() / candidate).is_file() else bare
 
 
 def _covered_rect(frame_w: int, frame_h: int, rect: QRectF) -> QRectF:
-    """Where to draw a square frame so it FILLS ``rect`` with one uniform scale (no plate bars).
+    """Where to draw a loaded frame so it FILLS ``rect`` with one uniform scale (no plate bands).
 
-    A square asset in the deck's near-square face (174x153) must reach every edge: containing it would leave
-    two 9 px plate bands on the sides, which is the letterbox the owner rejected. Cover keeps the full width
-    (no side crop) and gives up at most the top/bottom sliver - the square render is authored with its scene
-    reaching all four edges, so the sliver is more sky/ground, never a bar.
+    The one fit rule for every family (owner, 2026-12-07). The square renders are authored with their scene
+    reaching all four edges, and the wide loop at the app's own ratio, so filling the slot keeps the full
+    width and gives up at most a top/bottom sliver - more sky or ground, never a bar. Containing instead is
+    what left the deck's 150x82 face with 13 px of plate on each side and banded the 128x80 header.
     """
     if frame_w <= 0 or frame_h <= 0 or rect.width() <= 0 or rect.height() <= 0:
         return QRectF(rect)
@@ -107,16 +129,18 @@ def _covered_rect(frame_w: int, frame_h: int, rect: QRectF) -> QRectF:
     )
 
 
-def _family_for_size(width: int, height: int) -> str:
-    """The shape family a slot asks for: ``square`` or ``wide``.
+def _family_for_slot(width: int, height: int) -> str:
+    """The shape family a slot asks for: ``square`` (near-square) or ``wide``.
 
-    The deck's face is 174x153 (ratio 1.14) and the open stage's header is 128x80 (ratio 1.6). A near-square
-    slot wants the square composition; a wide slot the original 240x160 loop. The 96 px button render is the
-    square family at a small size. The threshold sits at 1.30, clear of both real slots.
+    The deck's face is 174x153 (ratio 1.14) and the open stage's header 128x80 (1.6); ``SQUARE_RATIO`` sits
+    between them, so the face asks for the square composition and the header for the wide loop. The 96 px
+    button render is the square family at a small size (`TilePreview._apply_shape`). The threshold is the
+    SLOT's ratio, never the asset's: the wide render is re-authored at the app's real 1.83 shape, and reading
+    the asset's own ratio would move the 1.6 header onto the square render.
     """
     if width <= 0 or height <= 0:
         return "wide"
-    return "square" if width / height <= 1.30 else "wide"
+    return "square" if width / height <= SQUARE_RATIO else "wide"
 
 
 class TilePreview(QWidget):
@@ -148,6 +172,8 @@ class TilePreview(QWidget):
         self._shape = "wide"
         self._family: str | None = None
         self._asset_name = _ASSET_FILES[effect]
+        #: The artwork's language (see `set_language`); ``""`` is today's bare file, the first-authored render.
+        self._language = ""
         self._ever_visible = False
         self._load_asset(_ASSET_FILES[effect])
         # NOT opaque: the picture is a ROUNDED plate, and an opaque widget paints its whole RECT first - the
@@ -206,31 +232,80 @@ class TilePreview(QWidget):
         if width <= 0 or height <= 0:
             return
         if self._family is None:
-            self._family = _family_for_size(width, height)
+            self._family = _family_for_slot(width, height)
         if self._family == "square" and max(width, height) <= 96:
             shape = "small"
         else:
             shape = self._family
         if shape == self._shape and self._movie is not None:
             return
-        table = {"wide": _ASSET_FILES, "square": _SQUARE_ASSET_FILES, "small": _SMALL_ASSET_FILES}[shape]
         self._shape = shape
-        self._load_asset(table[self._effect])
+        self._load_asset(self._asset_name_for(shape))
         if self._still and self._movie is not None:
             self._phase = STILL_PHASE
             self._accum = 0.0
-            for _ in range(STILL_FRAME):
-                if not self._movie.jumpToNextFrame():
-                    break
-            frame = self._movie.currentPixmap()
-            if not frame.isNull():
-                self._frame_pixmap = frame
+            self._seek_to_frame(STILL_FRAME)
+
+    def _asset_name_for(self, shape: str) -> str:
+        """The file this effect's ``shape`` has in the active language (bare name when untranslated)."""
+        table = {"wide": _ASSET_FILES, "square": _SQUARE_ASSET_FILES, "small": _SMALL_ASSET_FILES}[shape]
+        return _localised_name(table[self._effect], self._language)
 
     # ---- page-facing interface ---------------------------------------------------------------
 
     @property
     def effect(self) -> str:
         return self._effect
+
+    @property
+    def language(self) -> str:
+        """The artwork's language (``""`` = the bare file)."""
+        return self._language
+
+    def set_language(self, language: str | None) -> None:
+        """Act on the page's language: play ``<stem>.<lang>.<ext>``, or the bare file when it is absent.
+
+        Called from the page's ``retranslate(language)``, so both pictures of every stage follow ``i18n`` at
+        build and on every switch. Only the layer changes: ``_phase``, the accumulated remainder and the still
+        moment are carried over and the new layer is seeked to the frame the old one was showing, so a playing
+        clip neither restarts nor jumps (the language files are the same loop at the same 15 fps) and a still
+        stays byte-identical on its fixed frame. A dead channel (unknown code, no file) leaves the bare
+        render up - the same fallback rule as a missing catalogue key.
+        """
+        code = _language_code(language)
+        if code == self._language:
+            return
+        self._language = code
+        self._reload_asset_for_language()
+
+    def _reload_asset_for_language(self) -> None:
+        """Swap the loaded file for the active language, keeping the frame the old one was on."""
+        name = self._asset_name_for(self._shape)
+        if name == self._asset_name and self._movie is not None:
+            return
+        frame = int(self._movie.currentFrameNumber()) if self._movie is not None else 0
+        self._load_asset(name)
+        self._seek_to_frame(STILL_FRAME if self._still else max(0, frame))
+
+    def _seek_to_frame(self, frame: int) -> None:
+        """Rewind the loaded movie and step to ``frame``.
+
+        ``jumpToFrame()`` returns False on the WebP plugin of this machine, so a seek is restart-and-step;
+        a step past the last frame stops at it (the caller's phase is not reset here).
+        """
+        movie = self._movie
+        if movie is None:
+            return
+        movie.stop()
+        movie.start()
+        movie.setPaused(True)
+        for _ in range(max(0, int(frame))):
+            if not movie.jumpToNextFrame():
+                break
+        pixmap = movie.currentPixmap()
+        if not pixmap.isNull():
+            self._frame_pixmap = pixmap
+        self.update()
 
     def set_running(self, running: bool) -> None:
         """Mark the need to repaint; the page's clock decides when ``advance`` is actually called."""
@@ -281,14 +356,9 @@ class TilePreview(QWidget):
         """Frame 0, decoded: `jumpToFrame()` is unsupported by the WebP plugin, so restart the movie and pause it."""
         if self._movie is None:
             return
-        self._movie.stop()
-        self._movie.start()
-        self._movie.setPaused(True)
         self._phase = 0.0
         self._accum = 0.0
-        frame = self._movie.currentPixmap()
-        if not frame.isNull():
-            self._frame_pixmap = frame
+        self._seek_to_frame(0)
 
     def set_still(self, still: bool) -> None:
         """Pin to the mockup's still moment (reduced motion) or resume from that frame."""
@@ -297,13 +367,7 @@ class TilePreview(QWidget):
             self._phase = STILL_PHASE
             self._accum = 0.0
             # jumpToFrame() returns False on this plugin; rewind by restarting the movie, then step.
-            self._movie.stop()
-            self._movie.start()
-            self._movie.setPaused(True)
-            for _ in range(STILL_FRAME):
-                if not self._movie.jumpToNextFrame():
-                    break
-            self._frame_pixmap = self._movie.currentPixmap()
+            self._seek_to_frame(STILL_FRAME)
         self._still = still
         if not still and not self._hovered:
             self._rewind_to_first_frame()
@@ -343,6 +407,7 @@ class TilePreview(QWidget):
             "effect": self._effect,
             "alpha": round(self._paint_alpha, 3),
             "asset": self._asset_name,
+            "language": self._language,
             "shape": self._shape,
             "movie": movie is not None,
             "valid": bool(movie is not None and movie.isValid()),
@@ -385,13 +450,11 @@ class TilePreview(QWidget):
         painter.setClipPath(path)
         painter.fillRect(rect, self._plate)
         if not frame.isNull() and rect.width() > 0 and rect.height() > 0:
-            # The authored square renders FILL the slot (cover): no plate bands, and the full width is kept,
-            # so a 174x153 face gives up only a top/bottom sliver of sky/ground. The wide loop is contained:
-            # its right-hand "original" plate must stay visible (owner, 2026-12-05). One scaled draw either way.
-            if self._shape in ("square", "small"):
-                target = _covered_rect(frame.width(), frame.height(), rect)
-            else:
-                target = _contained_rect(frame.width(), frame.height(), rect)
+            # One fit rule for every family: FILL the slot (cover). The square renders reach all four edges and
+            # the wide loop is authored at the app's own ratio, so the slot's width is kept whole and only a
+            # top/bottom sliver is given up - containing the wide loop is what banded the deck's 150x82 face
+            # with 13 px of plate per side (owner, 2026-12-07). One scaled draw.
+            target = _covered_rect(frame.width(), frame.height(), rect)
             painter.drawPixmap(
                 target,
                 frame,
