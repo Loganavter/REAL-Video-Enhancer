@@ -13,7 +13,7 @@ diffable), and this module builds a queryable index over them:
     python -m harness.cli db current          # what is true now, grouped by lane
     python -m harness.cli db lane int8        # one lane: verdict, evidence, records
     python -m harness.cli db lineage <vid>    # what replaced what, in order
-    python -m harness.cli db orphans          # records no verdict rests on
+    python -m harness.cli db orphans          # record files no verdict's evidence page mentions
     python -m harness.cli db stale            # verdicts whose evidence file is gone
 
 Why not MLflow/Weights&Biases: those are the right shape (runs, params, metrics, artifacts, a queryable
@@ -178,16 +178,39 @@ def records_for(con, evidence: str) -> list[sqlite3.Row]:
     return list(con.execute("SELECT * FROM record WHERE source = ? ORDER BY rid", (evidence,)))
 
 
-def orphans(con) -> list[sqlite3.Row]:
-    """Record files no verdict names as its evidence - the notebook's unread tail.
+def evidence_pages(con) -> tuple[str, list[str]]:
+    """Concatenated text of the pages verdicts cite, and the locators that could not be read.
 
-    This is the number that motivated the index: a lane can have hundreds of records and three
-    verdicts, and nothing in a markdown file says which of the rest are still load-bearing.
+    Locators go through :func:`paths.resolve`: `docs/...` still means `harness/docs/...` and
+    `projects/...` may live in the framework checkout. A missing page is reported, never fatal -
+    the records it might name simply stay orphaned.
     """
-    cited = {r["evidence"] for r in con.execute("SELECT DISTINCT evidence FROM verdict")
-             if r["evidence"]}
+    chunks, missing = [], []
+    for row in con.execute("SELECT DISTINCT evidence FROM verdict "
+                           "WHERE evidence IS NOT NULL AND evidence != ''"):
+        locator = row["evidence"]
+        try:
+            with open(paths.resolve(locator), errors="replace") as fh:
+                chunks.append(fh.read())
+        except OSError:
+            missing.append(locator)
+    return "\n".join(chunks), missing
+
+
+def orphans(con) -> list[sqlite3.Row]:
+    """Record files whose `<stem>.jsonl` no verdict's evidence page mentions.
+
+    A verdict points at a page, not at a record file; the page names the files it reads. Matching the
+    basename as a whole token keeps `int8-window.jsonl` distinct from `int8-window-measured.jsonl`.
+    """
+    prose, _ = evidence_pages(con)
+    names = {os.path.basename(r["source"])
+             for r in con.execute("SELECT DISTINCT source FROM record")}
+    covered = {name for name in names
+               if re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w.-])", prose)}
     return [r for r in con.execute(
-        "SELECT source, COUNT(*) n FROM record GROUP BY source ORDER BY n DESC") if r["source"] not in cited]
+        "SELECT source, COUNT(*) n FROM record GROUP BY source ORDER BY n DESC")
+        if os.path.basename(r["source"]) not in covered]
 
 
 def stale(con) -> list[sqlite3.Row]:
@@ -450,8 +473,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"      {rec['rid']:5s} {rec['value']:>12} {rec['unit']:5s} "
                       f"{rec['statistic']:9s} {rec['pop_kind']}")
     elif args.query == "orphans":
-        for r in orphans(con):
+        rows = orphans(con)
+        _, missing = evidence_pages(con)
+        if missing:
+            print(f"warning: {len(missing)} evidence page(s) missing ({', '.join(missing)}); "
+                  "records they name stay orphaned")
+        for r in rows:
             print(f"{r['n']:5d}  {r['source']}")
+        total = con.execute("SELECT COUNT(DISTINCT source) FROM record").fetchone()[0]
+        print(f"{len(rows)} of {total} record file(s) mentioned by no verdict's evidence page")
     elif args.query == "stale":
         rows = stale(con)
         for r in rows:
