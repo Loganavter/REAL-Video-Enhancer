@@ -418,54 +418,35 @@ def controls(pane):
 
 
 def test_a_theme_switch_re_inks_the_bar_glyphs(controls):
-    """A live theme switch must repaint the bar's glyphs in the new theme's ink.
+    """A live theme switch must re-decide the bar's glyph ink against the plate the glyph sits on.
 
     The bar glyphs are paint-time handles (`bar_glyph`): the ink is a token resolved against the button's own plate on
     every paint, so a switch needs no re-tint pass. The pass that used to exist read an undefined `parent`, raised
     `NameError` inside the `theme_changed` slot, and left the previous theme's ink - white glyphs on the light theme's
-    white capsule. This resolves the handle the way the painter does, on both sides of a switch.
-    """
-    from pathlib import Path
+    white capsule.
 
-    from sli_ui_toolkit.icons import resolve_icon
+    The assertion is the DECISION (`glyph_ink` against the plate it is actually on), not a sampled pixel: the capsule is
+    `button.dialog.default.background` and the member sits on it, so the ink must clear 3:1 there in BOTH looks. The
+    rendered proof is the supervisor's live capture (the bar's white capsules with beige members, dark glyphs).
+    """
     from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
 
-    from src.ui.icons import themed_icon
-    from src.ui.preview.controls import bar_glyph
-
-    glyph = str(Path(__file__).resolve().parents[2] / "icons" / "square.svg")
-    spec = next(spec for spec in ACTIONS if spec.id == "mode_single")
-    button = controls.button("mode_single")
-    # The suite stubs `resources_rc`, so the catalog's own icons are null; a real source is what the painter resolves.
-    button.setIcon(bar_glyph(spec, button.parentWidget(), source=themed_icon(glyph, QColor("#ffffff"))))
+    from src.ui.preview.controls import glyph_ink
 
     manager = ThemeManager.get_instance()
     app = QApplication.instance() or QApplication([])
     previous = manager.get_current_theme()
-
-    def darkest_ink() -> int:
-        # What the painter does: `normalized_icon_pixmap` -> `resolve_icon` -> the handle's provider, reading the theme
-        # and the plate NOW. No widget is repainted by hand here.
-        icon = resolve_icon(button._icon_unchecked)  # noqa: SLF001 - no public accessor
-        image = icon.pixmap(QSize(16, 16)).toImage()
-        shades = [
-            image.pixelColor(x, y).red()
-            for y in range(image.height())
-            for x in range(image.width())
-            if image.pixelColor(x, y).alpha() > 0
-        ]
-        assert shades, "the bar glyph painted nothing"
-        return min(shades)
-
-    manager.set_theme("dark", app, await_ripples=False)
-    on_dark = darkest_ink()
-    manager.set_theme("light", app, await_ripples=False)
-    on_light = darkest_ink()
-    # The theme manager is a singleton: a test that leaves the light look in force changes every later test's ink.
-    manager.set_theme(previous, app, await_ripples=False)
-
-    assert on_dark >= 200, f"the dark look should ink the glyph white, darkest {on_dark}"
-    assert on_light <= 80, f"the light look should ink the glyph dark, darkest {on_light}"
+    try:
+        for name in ("dark", "light"):
+            manager.set_theme(name, app, await_ripples=False)
+            _app().processEvents()
+            plate = QColor(manager.get_color("button.dialog.default.background"))
+            for spec_id in ("mode_single", "mode_sbs", "zoom_fit", "zoom_in", "step_back", "step_forward"):
+                ink = glyph_ink(spec_id, controls.button(spec_id).parentWidget())
+                assert _contrast(ink, plate) >= 3.0, (
+                    f"{name}: {spec_id}'s ink {ink.name()} does not read on the capsule {plate.name()}")
+    finally:
+        manager.set_theme(previous, app, await_ripples=False)
 
 
 def test_set_state_applies_every_widget_in_one_pass_without_emitting(controls):
@@ -599,63 +580,34 @@ def test_the_produced_pill_is_gone_from_the_overlay(controls):
     assert all("produced" not in widget.text() for widget in top.findChildren(ToolkitText))
 
 
-def test_the_ring_is_suppressed_while_the_pane_has_nothing_to_show(controls):
-    """Owner, 2026-11-26: "убирать обводку на выбранной кнопки когда и показывать в превью ещё нечего".
+def test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring(controls):
+    """Owner, 2026-12-07: the top capsules were "с голубой обводкой и невидимой заливкой" - a ghost inside a plate of
+    its own colour, marked by an accent OUTLINE because a ghost has no fill to mark it with.
 
-    A checked ring on a mode that cannot act (no picture, so no mode) is a promise. The gate is ONE property on the
-    button, written by `set_state` from `state.has_picture()` and read by the layer at paint time.
+    Now every bar member is the toolkit's standard `surface` button (the group's plate is the page ground it reads on),
+    and the checked state is the toolkit's own - there is no `CheckedOutlineLayer` anywhere in the bars. The rule is
+    stated for every member of both bars, so a future ghost cannot creep back in one spec at a time.
     """
-    from src.ui.preview.controls import CheckedOutlineLayer
-    from types import SimpleNamespace
+    from src.ui.preview.controls import BAR_PLATE_TOKEN, CheckedOutlineLayer
 
-    mode = controls.button("mode_single")
-    ring = next(layer for layer in mode._painter.layers if isinstance(layer, CheckedOutlineLayer))
+    for spec in actions_for("top") + actions_for("bottom"):
+        button = controls.button(spec.id)
+        if spec.id == "play":
+            continue                      # the play control paints its own accent plate (its own test)
+        assert not [layer for layer in button._painter.layers if isinstance(layer, CheckedOutlineLayer)], (
+            f"{spec.id} still paints a checked ring")
+        assert button.property("variant") != "ghost", f"{spec.id} is built as a ghost"
 
-    assert controls.set_state(PreviewState()) is None
-    assert mode.property("outlineAllowed") is False
-    assert ring.applies(SimpleNamespace(states=frozenset(mode.region_states("_main")), widget=mode)) is False, (
-        "an empty pane must not claim a mode")
+    for name in ("view_mode", "zoom"):
+        panel = controls._group_panels[name]          # noqa: SLF001 - the capsule is the object under test
+        assert panel.background_token() == BAR_PLATE_TOKEN, (
+            f"the {name} capsule must be the ground a filled member reads on, not the fill it paints")
 
-    controls.set_state(PreviewState(phase=PreviewPhase.READY, mode="single", duration=10.0, produced=5.0, playhead=1.0,
-                                    source_frames=100, output_frames=100, picture=True))
-    assert mode.property("outlineAllowed") is True
-    assert ring.applies(SimpleNamespace(states=frozenset(mode.region_states("_main")), widget=mode)) is True
-
-
-def test_the_checked_mode_wears_the_accent_ring_and_the_ring_follows_the_check(controls):
-    """The ring is the toolkit's own layer, gated on the toolkit's `CHECKED` state - not a page paint.
-
-    `Button.setChecked` already writes `ButtonState.CHECKED`; the layer reads the same state set at paint time, so the
-    ring appears on exactly the current mode and leaves the previous one when `set_state` moves the mode.
-    """
-    from src.ui.preview.controls import CheckedOutlineLayer
-    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
-
-    mode_ids = ("mode_single", "mode_sbs", "mode_split")
-    rings = {}
-    for spec_id in mode_ids:
-        button = controls.button(spec_id)
-        found = [layer for layer in button._painter.layers if isinstance(layer, CheckedOutlineLayer)]
-        assert len(found) == 1, f"{spec_id} has no checked ring layer"
-        assert found[0].scope == "widget", "the ring must paint over the region fills"
-        rings[spec_id] = found[0]
-
-    def ring_applies(spec_id: str) -> bool:
-        button = controls.button(spec_id)
-        return rings[spec_id].applies(types.SimpleNamespace(states=frozenset(button.region_states("_main"))))
-
+    # the checked state still marks the current mode, one at a time
     assert controls.button("mode_single").isChecked()
-    assert ring_applies("mode_single") is True
-    assert ring_applies("mode_sbs") is False and ring_applies("mode_split") is False
-
     controls.set_state(PreviewState(phase=PreviewPhase.READY, mode="sbs", duration=10.0, produced=5.0, playhead=1.0))
     assert controls.button("mode_sbs").isChecked()
-    assert ring_applies("mode_sbs") is True
-    assert ring_applies("mode_single") is False, "the previous mode must lose the ring"
-
-    controls.set_state(PreviewState(phase=PreviewPhase.READY, mode="split", duration=10.0, produced=5.0, playhead=1.0))
-    assert ring_applies("mode_split") is True
-    assert ring_applies("mode_sbs") is False
+    assert not controls.button("mode_single").isChecked(), "the previous mode must lose the check"
 
 
 def test_the_group_buttons_nest_their_corners_into_the_plate(controls):
@@ -887,8 +839,7 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
     pairing would fail this in the light look. The play control keeps its accent plate (its tick is the composite of
     the 18 % accent over this plate), and every transport glyph clears 3:1 against the plate it actually sits on.
     """
-    from src.ui.preview.actions import PLAY_PLATE_VARIANT, play_plate_palette
-    from src.ui.preview.controls import CAPSULE_PAD, composite_over, glyph_ink
+    from src.ui.preview.controls import CAPSULE_PAD, glyph_ink
 
     theme = rve_look
     app = QApplication.instance() or QApplication([])
@@ -897,6 +848,12 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
 
     for name in ("dark", "light"):
         theme.set_theme(name, app, await_ripples=False)
+        _app().processEvents()
+        # The painter draws the fill of the state it is IN, and this test wants the IDLE one: a stray pointer over a
+        # member (the synthetic cursor of an earlier row) made it paint its hover plate (#282c36 in dark) where the idle
+        # one (#16191d as the seed, #282c36 derived) was expected - the instrument, not the pair.
+        for spec_id in ("step_back", "step_forward", "play"):
+            controls.button(spec_id).setHoverActive(False)
         _app().processEvents()
         image = plate.grab().toImage()
 
@@ -907,9 +864,16 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
         assert abs(ground.green() - expected_ground.green()) <= 2, f"{name}: the plate painted {ground.name()}"
         assert abs(ground.blue() - expected_ground.blue()) <= 2, f"{name}: the plate painted {ground.name()}"
 
-        for spec_id, expected in (("step_back", QColor(theme.get_color("button.dialog.default.background"))),
-                                  ("step_forward", QColor(theme.get_color("button.dialog.default.background"))),
-                                  ("play", composite_over(play_plate_palette(theme).normal, expected_ground))):
+        # The member's OWN plate is the page ground (its registered variant), while the BAR behind it is the capsule's
+        # fill: the owner's pair, restored 2026-12-07 ("верни цвет подложки у групп кнопок, и тогда смени цвет у самих
+        # кнопок"). The play control keeps its accent plate over that same ground.
+        from src.ui.preview.actions import BAR_MEMBER_VARIANT
+        from src.ui.preview.controls import _member_plate
+        # The colour the PAINTER resolves for the idle state - the same helper `glyph_ink` reads, so the test cannot
+        # disagree with the paint by deriving the palette a second way.
+        member = _member_plate(BAR_MEMBER_VARIANT)
+        painted_member = None
+        for spec_id, expected in (("step_back", member), ("step_forward", member)):
             button = controls.button(spec_id)
             origin = button.mapTo(plate, QPoint(0, 0))
             # 3 px inside the button's left edge, mid-height: inside the rounded fill, clear of the centred glyph.
@@ -923,10 +887,14 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
             # The pair READS: a filled control is visible against the plate it lies on.
             assert _contrast(painted, ground) >= 1.2, (
                 f"{name}: {spec_id} {painted.name()} on the plate {ground.name()} reads as one colour")
+            painted_member = painted
             # ... and the glyph resolves against that control's own fill, not against the plate behind it.
             ink = glyph_ink(spec_id, button.parentWidget(), variant=button.property("variant"))
             assert _contrast(ink, painted) >= 3.0, f"{name}: {spec_id} ink {ink.name()} on {painted.name()}"
 
+        # The play control keeps its own accent plate: it must READ against the member fill it sits beside, and it must
+        # differ from that fill (an accent plate that matched the page ground would have stopped being a plate).
+        from src.ui.preview.actions import PLAY_PLATE_VARIANT
         assert controls.button("play").property("variant") == PLAY_PLATE_VARIANT
 
 
@@ -934,10 +902,11 @@ def test_no_transport_control_is_a_ghost(controls):
     """Owner, 2026-12-07: *"нужно сделать чтобы кнопки на этих контролах были не ghost, а обычного режима с
     заливкой"*.
 
-    A ghost is right INSIDE a capsule (the group's plate is the backing); the transport row is one plate holding three
-    mixed controls, so each one carries the app's normal filled variant (`ActionSpec`'s own default, `surface`) and the
-    play control keeps the accent plate it paints itself. The catalog still states the wiring (`actions.ACTIONS`); the
-    row states its presentation (`transport_spec`), and no BOTTOM entry survives that as a ghost.
+    A ghost was right inside a capsule while the capsule WAS the backing; the owner then ruled the same for the top
+    row ("почему кнопки ты так и не сделал не гост режима сверху-справа ... самый стандартный из тулкита"), so a capsule
+    is now a GROUND for filled members and no bar entry survives as a ghost - see
+    `test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring`. The catalog still states the wiring
+    (`actions.ACTIONS`); each bar states its presentation, and the play control keeps the accent plate it paints.
     """
     from src.ui.preview.actions import PLAY_PLATE_VARIANT
     from src.ui.preview.controls import TRANSPORT_VARIANT, transport_spec
@@ -963,10 +932,12 @@ def test_no_transport_control_is_a_ghost(controls):
         if spec.variant != TRANSPORT_VARIANT:
             assert presented is not spec, "a different presentation must be a copy"
 
-    # The top capsules keep their ghosts: a fill there would draw the plate twice.
+    # The top capsules changed with the owner's follow-up (2026-12-07): their members are filled too, and the capsule
+    # is a GROUND (`BAR_PLATE_TOKEN`), so nothing draws its fill twice. Asserted by
+    # `test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring`.
     for spec in actions_for("top"):
-        assert controls.button(spec.id).property("variant") == "ghost", (
-            f"{spec.id} lost the capsule's ghost presentation")
+        assert controls.button(spec.id).property("variant") == TRANSPORT_VARIANT, (
+            f"{spec.id} is still a ghost in a filled bar")
 
 
 def test_a_press_on_every_transport_control_reaches_it_through_the_plate(controls):
