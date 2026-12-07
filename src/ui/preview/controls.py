@@ -8,8 +8,12 @@ Layout E (owner-approved mockup, 2026-11-25; produced pill removed 2026-11-26):
   first/last buttons round their outer corners by the plate's radius minus its inset, so the capsule's corners share
   one shape. The checked view mode also wears an accent ring, so the current mode reads as a ring, not only as a fill.
   The compare is NOT a button: holding LMB on the picture is the gesture.
-* **bottom** - video transport only: play/pause, step, content time `m:ss.mmm / m:ss.mmm`, and the scrubber. The
-  run's own numbers (frame, percent, ETA, fps, status, elapsed) are the video-info pane's run card, not a repeat here.
+* **bottom** - video transport only: play/pause, step, content time `m:ss.mmm / m:ss.mmm`, and the scrubber - all on
+  ONE plate (`SurfacePanel`), so nothing in the row paints on the picture (owner, 2026-12-07: *"нужно у контролов снизу
+  превью сделать подложку"*). The members are the app's normal FILLED buttons, not ghosts (owner, same day, with a
+  screenshot of the two top capsules: *"нужно сделать чтобы кнопки на этих контролах были не ghost, а обычного режима
+  с заливкой"*), and the plate is the ground those fills read on (`BOTTOM_PLATE_TOKEN`). The run's own numbers (frame,
+  percent, ETA, fps, status, elapsed) are the video-info pane's run card, not a repeat here.
 
 Both bars are normal child widgets of the pane (the toolkit's time readout precedent: children of a `QRhiWidget`
 composite above it). They sit in the pane's top/bottom inset and never in the middle. The overlay spans the pane but is
@@ -20,6 +24,8 @@ blocked (a state write must never look like a click), updates the time readout a
 """
 
 from __future__ import annotations
+
+from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QIconEngine, QKeySequence, QPainter, QPen, QPixmap, QRegion, QShortcut
@@ -32,7 +38,17 @@ from sli_ui_toolkit.ui.widgets.buttons.layers.background import rounded_rect_pat
 from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
 from sli_ui_toolkit.widgets import Button, ButtonFamily, Layer, Text
 
-from .actions import ACTIONS, ActionSpec, actions_for, build_button, checked_for, enabled_for, visible_for
+from .actions import (
+    ACTIONS,
+    BOTTOM,
+    ActionSpec,
+    actions_for,
+    build_button,
+    checked_for,
+    enabled_for,
+    play_plate_palette,
+    visible_for,
+)
 from .state import PreviewCommand, PreviewState
 from .timeline import PreviewTimeline, format_content_time, output_missing, position_unprocessed
 from src.ui.layout_metrics import scale_layout
@@ -44,7 +60,10 @@ BAR_GAP = 8
 #: design point taller than the 32 it was, on each side, so both backings grow by that point (owner, 2026-11-28:
 #: "сделать обе подложки ... на 1 пункт больше по размеру").
 TOP_HEIGHT = 40
-BOTTOM_HEIGHT = 42
+#: The transport row is one design point taller than the top bar: its tallest member is the 36 px play control, and the
+#: plate keeps `CAPSULE_PAD` above and below it (36 + 2 * 5 = 46). A plate that is shorter than its content clips the
+#: controls it is the backing of, so this number follows the play button, not the other way round.
+BOTTOM_HEIGHT = 46
 #: Design px: a group capsule's plate radius, the gutter between its buttons, and the pad it keeps around them.
 #: `GROUP_INSET` is the gutter *and* the base of the radius nesting: a nested button's outer corner is the difference
 #: `GROUP_RADIUS - GROUP_INSET`, so its arc shares the plate's centre and the corner stays even. `CAPSULE_PAD` is the
@@ -58,6 +77,25 @@ GROUP_INSET = 2
 #: fitting" (a 30 px button left 1 px inside a 34 px bar), so the reserve is 5 and `TOP_HEIGHT` grew with it.
 CAPSULE_PAD = 5
 NESTED_RADIUS = GROUP_RADIUS - GROUP_INSET
+
+#: The transport row's plate: the app's own page ground, not a capsule.
+#:
+#: The pair (plate, member fill) has to READ, and the capsules' `button.dialog.default.background` cannot be the plate
+#: here: a `surface` button paints that very token, so in the light look the row would be white plates on a white
+#: backing. `surface.page` is the app's ground (#ece7db paper in light, #16191d in dark) and the control plate
+#: `button.dialog.default.background` is what sits ON it (#ffffff in light, #2c313c in dark) - the same relationship the
+#: rest of the app already uses for a button on a page (see `toolkit_theme.LOOK_LIGHT`). The plate therefore reads as
+#: the app's own surface carried over the picture, and the row's filled controls read as controls on it.
+BOTTOM_PLATE_TOKEN = "surface.page"
+#: The plate's stroke: the capsule's own hairline token, so the bottom plate shares the top capsules' edge language
+#: (#cfc7b7 on paper, #26FFFFFF in dark) instead of inventing a second line colour.
+BOTTOM_PLATE_BORDER_TOKEN = "button.dialog.default.border"
+
+#: The transport members' paint variant: `ActionSpec`'s own default, the app's NORMAL filled button (`surface`).
+#: A ghost is right INSIDE a capsule, where the group's plate is the backing and a per-button fill would draw the plate
+#: twice; the transport row is ONE plate holding three controls plus the scrubber, so each control carries its own fill
+#: to read as a button (owner, 2026-12-07). The play control is unaffected: `build_button` gives it its accent plate.
+TRANSPORT_VARIANT = "surface"
 
 #: How a capsule's buttons are rounded inside their plate. The recipe belongs to the GROUP and is chosen once when the
 #: capsule is built - never per index in the loop that adds the buttons.
@@ -91,25 +129,100 @@ def group_corner_radii(count: int, recipe: str = CORNER_NESTED) -> list[tuple[in
 #: The time readout keeps a stable width, so a changing number cannot reflow the row.
 TIME_MIN_WIDTH = 148
 
+
+def transport_spec(spec: ActionSpec) -> ActionSpec:
+    """The transport row's presentation of a catalog entry: its wiring, on a normal FILLED button.
+
+    `actions.ACTIONS` stays the one registry of what a control IS (verb, value, predicates, shortcut); this says how
+    the BOTTOM row PAINTS it, and nothing else about it changes. The row states the variant itself because the same
+    presentation rule is the row's own: a filled member is what a plate holding three mixed controls plus the scrubber
+    needs (see `TRANSPORT_VARIANT`).
+    """
+    if spec.variant == TRANSPORT_VARIANT:
+        return spec
+    return replace(spec, variant=TRANSPORT_VARIANT)
+
+
 #: What the pane states at a moment the upscaler has not produced yet (owner, 2026-12-04: *"на любой позиции должно
 #: писаться что мол 'видео ещё не обработано'"*). A plain literal, not a catalogue key: this string is not part of the
 #: i18n slice this change touches, and an uncatalogued key would fail `check_translations` as a NEW missing key.
 UNPROCESSED_NOTE = "Video is not processed yet"
 
 
-def glyph_ink(spec_id: str, parent: QWidget | None = None) -> QColor:
+#: The two inks a bar glyph may take. Two literals, ONE decision: `glyph_ink` picks between them from the lightness of
+#: the plate the glyph actually sits on, which is why no caller states a colour.
+INK_ON_LIGHT = "#1b1d21"
+INK_ON_DARK = "#ffffff"
+
+
+def _plate_behind(parent: QWidget | None) -> QColor:
+    """The plate a glyph sits on when its member paints no fill of its own.
+
+    A member of a `SurfacePanel` sits on THAT panel's own token - the capsule's `button.dialog.default.background`, the
+    transport row's `BOTTOM_PLATE_TOKEN` - read from the panel rather than assumed, so a plate that changes its token
+    changes its ink with it. A standalone control (no panel around it) sits on the PANE'S PICTURE SURFACE
+    (`toolkit_theme.picture_surface_colour`), which a theme switch restates.
+    """
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.ui.widgets.atomic.surface_panel import SurfacePanel
+
+    from src.ui.toolkit_theme import picture_surface_colour
+
+    if isinstance(parent, SurfacePanel):
+        token = parent.background_token()
+        colour = ThemeManager.get_instance().try_get_color(token) if token else None
+        if colour is not None:
+            return QColor(colour)
+    return QColor(picture_surface_colour())
+
+
+def _member_plate(variant: str | None) -> QColor | None:
+    """The idle fill a member's OWN variant paints, or `None` when it paints no plate at all.
+
+    Read from the toolkit's variant registry, not from a table here: a ghost answers nothing (transparent at rest), a
+    `surface` member answers `button.dialog.default.background`, and a variant the app registers later is answered
+    without this module learning its tokens. `resolve_background_layers` is the call the painter itself makes, with the
+    IDLE state set, so the colour is the one the button will paint.
+
+    `variant=None` means "the caller did not state one" and answers `None` on purpose: an unstated presentation is the
+    plate-behind rule (a ghost member of a capsule, a standalone control over the picture), never the toolkit's
+    `default` fallback, which would silently claim a `surface.list` fill the button may not paint.
+    """
+    if not variant:
+        return None
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.ui.widgets.buttons.variants import get_variant, resolve_background_layers
+
+    layers = resolve_background_layers(get_variant(variant), frozenset(), ThemeManager.get_instance())
+    return QColor(layers[-1]) if layers else None
+
+
+def composite_over(tint: QColor, ground: QColor) -> QColor:
+    """What a translucent plate paints over `ground` - the toolkit's own tint model, alpha in 0..1."""
+    alpha = tint.alphaF()
+    return QColor(
+        round(alpha * tint.red() + (1.0 - alpha) * ground.red()),
+        round(alpha * tint.green() + (1.0 - alpha) * ground.green()),
+        round(alpha * tint.blue() + (1.0 - alpha) * ground.blue()),
+    )
+
+
+def glyph_ink(spec_id: str, parent: QWidget | None = None, *, variant: str | None = None) -> QColor:
     """The ink a bar glyph is painted in, chosen against the plate it actually sits on.
 
     Three plates live in these bars, and the glyph colour is one decision per plate:
 
-    * a **capsule** (`SurfacePanel`, the mode and zoom groups) paints
-      `button.dialog.default.background` - white in the light theme, #3c3c3c in the dark one;
-    * a **standalone transport button** (step back/forward) is a ghost over the PANE'S PICTURE SURFACE, so its glyph
-      must read on that surface: the dark matte in the dark look, the page's paper in the light one
-      (`toolkit_theme.picture_surface_colour` - the pane's clear colour, which a theme switch restates);
-    * **play** is `set_background_color(accent)`, which the toolkit paints as an 18 % TINT over that same surface
-      (measured #3d3f42 in dark; over the light theme's paper it lands near #c5cbcd) - the ink is chosen against the
-      COMPOSITE, not against the accent itself.
+    * a **filled member** (the transport row's `surface` buttons) paints its OWN plate -
+      `button.dialog.default.background`, white in the light theme and #2c313c in the dark one - so the glyph is read
+      against the button's fill, not against the plate the button lies on. `variant` is the presentation the button
+      actually carries (`ActionSpec.variant`), never a copy of the rule;
+    * a **ghost member** (the mode and zoom capsules) paints nothing at rest, so its glyph sits on the panel's own
+      token (read from the `SurfacePanel`, see `_plate_behind`);
+    * a **standalone control** over the pane (no panel) sits on the PICTURE SURFACE: the dark matte in the dark look,
+      the page's paper in the light one (`toolkit_theme.picture_surface_colour`, restated on a theme switch);
+    * **play** paints `play_plate_palette`'s 18 % accent tint OVER whatever is behind it - the transport plate now,
+      the picture surface for a play control built outside a bar - so the ink is chosen against that COMPOSITE, and
+      `play_plate_palette` stays the one place that decides the plate's colour.
 
     The old copy used one colour for every bar glyph (`dialog.text`), which is white in dark and dark in light: the
     light theme's step arrows became dark-on-matte (1.0:1) - the owner's "white glyphs on a white plate" read from the
@@ -117,25 +230,16 @@ def glyph_ink(spec_id: str, parent: QWidget | None = None) -> QColor:
     white glyphs on paper, which is why the surface is read from the theme rather than from `PICTURE_MATTE`.
     """
     from sli_ui_toolkit.theme import ThemeManager
-    from sli_ui_toolkit.ui.widgets.atomic.surface_panel import SurfacePanel
-
-    from src.ui.toolkit_theme import picture_surface_colour
 
     manager = ThemeManager.get_instance()
-    surface = QColor(picture_surface_colour())
+    behind = _plate_behind(parent)
     if spec_id == "play":
-        accent = QColor(manager.get_color("accent"))
-        # The toolkit's `_derive_tint` normal alpha; the plate the glyph sits on is this composite.
-        plate = QColor(
-            round(0.18 * accent.red() + 0.82 * surface.red()),
-            round(0.18 * accent.green() + 0.82 * surface.green()),
-            round(0.18 * accent.blue() + 0.82 * surface.blue()),
-        )
-    elif isinstance(parent, SurfacePanel):
-        plate = QColor(manager.get_color("button.dialog.default.background"))
+        # The tint's ground is the plate the control lies on, not the picture: the play button is a member of the
+        # transport row now, and its 18 % accent paints over that row's plate.
+        plate = composite_over(play_plate_palette(manager).normal, behind)
     else:
-        plate = surface
-    return QColor("#1b1d21") if plate.lightness() > 140 else QColor("#ffffff")
+        plate = _member_plate(variant) or behind
+    return QColor(INK_ON_LIGHT) if plate.lightness() > 140 else QColor(INK_ON_DARK)
 
 
 def themed_glyph(source: QIcon, ink: QColor) -> QIcon:
@@ -150,14 +254,16 @@ def bar_glyph(spec: ActionSpec, plate: QWidget, source: QIcon | None = None):
 
     A lazy handle instead of an eager icon is what makes a live theme switch work with no re-tint pass: the toolkit's
     `Button` repaints on `theme_changed`, the content layer calls `resolve_icon`, and the provider below re-reads
-    `glyph_ink` (a token) against the PLATE the glyph sits on - the group's `SurfacePanel`, or the picture surface for a
-    standalone control over the pane. The plate is captured, not the button, so no handle outlives a child and
-    asks a destroyed widget for its parent. `source` overrides `spec.icon` for the state glyph (play/pause).
+    `glyph_ink` (a token) against the PLATE the glyph sits on - the member's own fill (a filled transport button), the
+    panel behind it (a ghost member of a capsule), or the picture surface for a standalone control over the pane. The
+    spec carries the presentation the button is built with, so the ink follows the variant actually painted. The plate
+    is captured, not the button, so no handle outlives a child and asks a destroyed widget for its parent. `source`
+    overrides `spec.icon` for the state glyph (play/pause).
     """
     from src.ui.icons import IconHandle
 
     glyph_source = spec.icon if source is None else source
-    return IconHandle(lambda: themed_glyph(glyph_source, glyph_ink(spec.id, plate)))
+    return IconHandle(lambda: themed_glyph(glyph_source, glyph_ink(spec.id, plate, variant=spec.variant)))
 
 
 class CheckedOutlineLayer(Layer):
@@ -230,7 +336,7 @@ class PreviewControls(QWidget):
         self._mask = QRegion()
 
         self.top_bar = self._make_bar()
-        self.bottom_bar = self._make_bar()
+        self.bottom_bar = self._make_bar(plate=True)
         self.top_bar.setObjectName("preview_top_bar")
         self.bottom_bar.setObjectName("preview_bottom_bar")
         self._build_top()
@@ -257,18 +363,42 @@ class PreviewControls(QWidget):
 
     # -- construction -----------------------------------------------------------------------------
 
-    def _make_bar(self) -> QWidget:
-        bar = QWidget(self)
+    def _make_bar(self, *, plate: bool = False) -> QWidget:
+        """One bar, with a layout named `_row` that the builders fill.
+
+        `plate=True` makes the bar the toolkit's own `SurfacePanel` - the backing the transport row sits on - painted
+        from `BOTTOM_PLATE_TOKEN` with the capsule's radius and hairline, and padded by `CAPSULE_PAD` so its row lives
+        in the plate's CONTENT and nothing in it paints on the picture. The top bar stays a transparent widget: its
+        backing is per GROUP (each capsule is its own plate), which is why the two bars do not share one.
+        """
+        if plate:
+            bar = SurfacePanel(self,
+                               background_token=BOTTOM_PLATE_TOKEN,
+                               border_token=BOTTOM_PLATE_BORDER_TOKEN,
+                               radius=scaled_px(GROUP_RADIUS))
+        else:
+            bar = QWidget(self)
         bar.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         layout = QHBoxLayout(bar)
-        scale_layout(layout, margins=(0, 0, 0, 0))
+        # The pad is the plate's reserve (`CAPSULE_PAD`, the capsules' own number), stated in DESIGN px so the layout
+        # metrics layer re-applies it on a scale change; a plain bar states zero.
+        pad = CAPSULE_PAD if plate else 0
+        scale_layout(layout, margins=(pad, pad, pad, pad))
         layout.setSpacing(scaled_px(BAR_GAP))
         bar._row = layout                     # noqa: SLF001 - the row is this module's private detail
         return bar
 
-    def _add_button(self, layout: QHBoxLayout, spec: ActionSpec) -> Button:
+    def _presented(self, spec: ActionSpec) -> ActionSpec:
+        """The spec as the bar that holds it presents it: the transport row's members are filled, not ghosts."""
+        return transport_spec(spec) if spec.bar == BOTTOM else spec
+
+    def _add_button(self, layout: QHBoxLayout, spec: ActionSpec, *,
+                    alignment: Qt.AlignmentFlag | None = None) -> Button:
         button = self._prepare_button(spec, layout.parentWidget())
-        layout.addWidget(button)
+        if alignment is None:
+            layout.addWidget(button)
+        else:
+            layout.addWidget(button, 0, alignment)
         return button
 
     def _prepare_button(self, spec: ActionSpec, parent: QWidget, *,
@@ -403,9 +533,12 @@ class PreviewControls(QWidget):
 
     def _build_bottom(self) -> None:
         layout = self.bottom_bar._row                # noqa: SLF001
-        self._add_button(layout, self._specs["step_back"])
-        self._add_button(layout, self._specs["play"])
-        self._add_button(layout, self._specs["step_forward"])
+        # The row lives in the plate's CONTENT box (`CAPSULE_PAD` on every side), and each member is a normal FILLED
+        # button centred in that box: the plate is the ground, the buttons are controls on it, and nothing paints on the
+        # picture. The play control keeps its accent plate (`build_button` gives it the paint-time variant).
+        for spec_id in ("step_back", "play", "step_forward"):
+            self._add_button(layout, self._presented(self._specs[spec_id]),
+                             alignment=Qt.AlignmentFlag.AlignVCenter)
 
         self.time_text = Text(format_content_time(0.0), variant="caption", minimum_width=scaled_px(TIME_MIN_WIDTH))
         self.time_text.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -523,6 +656,8 @@ class PreviewControls(QWidget):
         span = max(0, width - 2 * margin)
         self._apply_overflow(span)
         top_rect = QRect(margin, margin, span, scaled_px(TOP_HEIGHT))
+        # The bottom bar is the transport PLATE, so this rect is the plate's own: the mask below is the plate's hit area
+        # and the row lives in its content margins, inside this rect on every side.
         bottom = max(scaled_px(BOTTOM_HEIGHT), height - margin - scaled_px(BOTTOM_HEIGHT))
         bottom_rect = QRect(margin, bottom, span, scaled_px(BOTTOM_HEIGHT))
         # Only what actually changed is written (see `_mask`): the state pass runs ten times a second and once per
@@ -635,7 +770,9 @@ class PreviewControls(QWidget):
             if spec.icon_when is not None:
                 glyph = spec.icon_when(state)
                 if glyph is not None:
-                    button.setIcon(bar_glyph(spec, button.parentWidget(), source=glyph))
+                    # The state glyph is re-inked against the plate the button is actually built on, so the row's
+                    # presentation (a filled transport member) is the spec passed here - not the catalog's ghost.
+                    button.setIcon(bar_glyph(self._presented(spec), button.parentWidget(), source=glyph))
 
         self.time_text.setText(
             f"{format_content_time(state.playhead)} / {format_content_time(state.duration)}")

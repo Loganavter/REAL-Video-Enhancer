@@ -802,6 +802,210 @@ def test_the_play_glyph_follows_the_state(controls):
     controls.set_state(paused)
 
 
+# --- the owner's 2026-12-07 pass: the transport gets a plate, and its members get a fill ---------------------------
+
+@pytest.fixture()
+def rve_look():
+    """The app's OWN look for the colour claims below: `surface.page` and `button.dialog.default.*` are RVE's tokens.
+
+    The autouse palette fixture registers the toolkit's FLUENT palettes, whose page ground (#f5f5f5) and control plate
+    (#ffffff) are nearly one colour - a pair measured under them would say nothing about the app the owner runs.
+    """
+    from src.ui import toolkit_theme
+
+    theme = ThemeManager.get_instance()
+    app = QApplication.instance() or QApplication([])
+    previous_theme = theme.get_current_theme()
+    previous = (dict(theme._light_palette), dict(theme._dark_palette))
+    theme.register_palettes(toolkit_theme.palette("light"), toolkit_theme.palette("dark"))
+    yield theme
+    theme._light_palette, theme._dark_palette = previous
+    if previous_theme:
+        theme.set_theme(previous_theme, app, await_ripples=False)
+
+
+def _contrast(first: QColor, second: QColor) -> float:
+    """WCAG contrast ratio - the same measure the theme-switch suite uses for the bar's ink."""
+
+    def linear(channel: int) -> float:
+        value = channel / 255.0
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+    def luminance(colour: QColor) -> float:
+        return (0.2126 * linear(colour.red()) + 0.7152 * linear(colour.green())
+                + 0.0722 * linear(colour.blue()))
+
+    lighter, darker = sorted((luminance(first), luminance(second)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def test_the_transport_row_sits_on_a_plate_of_its_own(controls):
+    """Owner, 2026-12-07: *"нужно у контролов снизу превью сделать подложку"*.
+
+    The bottom bar IS the toolkit's `SurfacePanel` (not a plain translucent widget), painted from the app's page
+    ground with the capsules' radius and hairline, and its row lives in the plate's CONTENT box: every member - the
+    three controls, the content time and the scrubber - is inside that box, so nothing in the row paints on the
+    picture. The top bar keeps what it had (its backing is per group, one capsule each).
+    """
+    from sli_ui_toolkit.ui.widgets.atomic.surface_panel import SurfacePanel
+
+    from src.ui.preview.controls import (BOTTOM_HEIGHT, BOTTOM_PLATE_BORDER_TOKEN, BOTTOM_PLATE_TOKEN,
+                                         CAPSULE_PAD, GROUP_RADIUS)
+
+    plate = controls.bottom_bar
+    assert isinstance(plate, SurfacePanel), "the transport must sit on a plate, not directly on the picture"
+    assert plate.objectName() == "preview_bottom_bar", "the control surface addresses the bar by this name"
+    assert plate.background_token() == BOTTOM_PLATE_TOKEN
+    assert plate.border_token() == BOTTOM_PLATE_BORDER_TOKEN
+    assert plate.radius() == scaled_px(GROUP_RADIUS) and plate.radius() > 0, "the plate shares the capsules' radius"
+
+    # The plate is tall enough for its tallest member plus the pad on both sides - a plate shorter than its content
+    # clips the controls it backs.
+    tallest = max(controls.button("play").height(), controls.button("step_back").height())
+    assert plate.height() == scaled_px(BOTTOM_HEIGHT)
+    assert plate.height() >= tallest + 2 * scaled_px(CAPSULE_PAD)
+
+    row = plate.layout()
+    pad = scaled_px(CAPSULE_PAD)
+    margins = row.contentsMargins()
+    assert (margins.left(), margins.top(), margins.right(), margins.bottom()) == (pad, pad, pad, pad), (
+        "the row must live in the plate's padded content")
+    content = plate.rect().adjusted(pad, pad, -pad, -pad)
+    members = [row.itemAt(index).widget() for index in range(row.count())]
+    assert members == [controls.button("step_back"), controls.button("play"), controls.button("step_forward"),
+                       controls.time_text, controls.timeline]
+    for member in members:
+        assert member is not None and member.parent() is plate, "a member outside the plate paints on the picture"
+        assert content.contains(member.geometry()), f"{member.objectName() or member} spills out of the plate"
+
+
+def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(controls, rve_look):
+    """The plate is a ground, the members are FILLED controls on it, and the pair reads in BOTH themes.
+
+    Measured on the bar's own pixels, not on tokens: the pad is the plate's colour, a point inside each control (clear
+    of its glyph) is that control's OWN plate, and the two differ by enough to read - the capsules' white-on-white
+    pairing would fail this in the light look. The play control keeps its accent plate (its tick is the composite of
+    the 18 % accent over this plate), and every transport glyph clears 3:1 against the plate it actually sits on.
+    """
+    from src.ui.preview.actions import PLAY_PLATE_VARIANT, play_plate_palette
+    from src.ui.preview.controls import CAPSULE_PAD, composite_over, glyph_ink
+
+    theme = rve_look
+    app = QApplication.instance() or QApplication([])
+    plate = controls.bottom_bar
+    pad = scaled_px(CAPSULE_PAD)
+
+    for name in ("dark", "light"):
+        theme.set_theme(name, app, await_ripples=False)
+        _app().processEvents()
+        image = plate.grab().toImage()
+
+        # The pad on the right end is the plate alone: the scrubber stops at the content edge.
+        ground = image.pixelColor(plate.width() - 2, plate.height() // 2)
+        expected_ground = QColor(theme.get_color(plate.background_token()))
+        assert abs(ground.red() - expected_ground.red()) <= 2, f"{name}: the plate painted {ground.name()}"
+        assert abs(ground.green() - expected_ground.green()) <= 2, f"{name}: the plate painted {ground.name()}"
+        assert abs(ground.blue() - expected_ground.blue()) <= 2, f"{name}: the plate painted {ground.name()}"
+
+        for spec_id, expected in (("step_back", QColor(theme.get_color("button.dialog.default.background"))),
+                                  ("step_forward", QColor(theme.get_color("button.dialog.default.background"))),
+                                  ("play", composite_over(play_plate_palette(theme).normal, expected_ground))):
+            button = controls.button(spec_id)
+            origin = button.mapTo(plate, QPoint(0, 0))
+            # 3 px inside the button's left edge, mid-height: inside the rounded fill, clear of the centred glyph.
+            painted = image.pixelColor(origin.x() + 3, origin.y() + button.height() // 2)
+            assert abs(painted.red() - expected.red()) <= 2, (
+                f"{name}: {spec_id} painted {painted.name()} where its own plate {expected.name()} was expected")
+            assert abs(painted.green() - expected.green()) <= 2, (
+                f"{name}: {spec_id} painted {painted.name()} where its own plate {expected.name()} was expected")
+            assert abs(painted.blue() - expected.blue()) <= 2, (
+                f"{name}: {spec_id} painted {painted.name()} where its own plate {expected.name()} was expected")
+            # The pair READS: a filled control is visible against the plate it lies on.
+            assert _contrast(painted, ground) >= 1.2, (
+                f"{name}: {spec_id} {painted.name()} on the plate {ground.name()} reads as one colour")
+            # ... and the glyph resolves against that control's own fill, not against the plate behind it.
+            ink = glyph_ink(spec_id, button.parentWidget(), variant=button.property("variant"))
+            assert _contrast(ink, painted) >= 3.0, f"{name}: {spec_id} ink {ink.name()} on {painted.name()}"
+
+        assert controls.button("play").property("variant") == PLAY_PLATE_VARIANT
+
+
+def test_no_transport_control_is_a_ghost(controls):
+    """Owner, 2026-12-07: *"нужно сделать чтобы кнопки на этих контролах были не ghost, а обычного режима с
+    заливкой"*.
+
+    A ghost is right INSIDE a capsule (the group's plate is the backing); the transport row is one plate holding three
+    mixed controls, so each one carries the app's normal filled variant (`ActionSpec`'s own default, `surface`) and the
+    play control keeps the accent plate it paints itself. The catalog still states the wiring (`actions.ACTIONS`); the
+    row states its presentation (`transport_spec`), and no BOTTOM entry survives that as a ghost.
+    """
+    from src.ui.preview.actions import PLAY_PLATE_VARIANT
+    from src.ui.preview.controls import TRANSPORT_VARIANT, transport_spec
+
+    for spec in actions_for("bottom"):
+        presented = transport_spec(spec)
+        assert presented.variant != "ghost", f"{spec.id} is still a ghost on the transport"
+        assert presented.variant == TRANSPORT_VARIANT
+        button = controls.button(spec.id)
+        painted_variant = button.property("variant")
+        assert painted_variant != "ghost", f"{spec.id} is built as a ghost"
+        if spec.id == "play":
+            assert painted_variant == PLAY_PLATE_VARIANT, "the play control keeps its accent plate"
+            assert button.getBackgroundColor() is None, "the accent plate must be paint-time, not a stored colour"
+        else:
+            assert painted_variant == TRANSPORT_VARIANT, f"{spec.id} paints {painted_variant}, not a filled button"
+        # ... and the presentation is a COPY where it differs, never an edit of the registry entry.
+        catalog = next(entry for entry in ACTIONS if entry.id == spec.id)
+        assert catalog is spec, "the catalog must not be edited in place"
+        expected_catalog = "surface" if spec.id == "play" else "ghost"
+        assert spec.variant == expected_catalog, (
+            f"the catalog now states {spec.variant!r} for {spec.id}; the row's override should then be dropped")
+        if spec.variant != TRANSPORT_VARIANT:
+            assert presented is not spec, "a different presentation must be a copy"
+
+    # The top capsules keep their ghosts: a fill there would draw the plate twice.
+    for spec in actions_for("top"):
+        assert controls.button(spec.id).property("variant") == "ghost", (
+            f"{spec.id} lost the capsule's ghost presentation")
+
+
+def test_a_press_on_every_transport_control_reaches_it_through_the_plate(controls):
+    """The plate is a BACKDROP: it must not swallow a gesture made on a control it backs.
+
+    Three layers of the same claim: Qt's own hit test (`childAt`) answers the control at its centre for each member,
+    a real click on a step button emits that button's command, and a real press at the scrubber's content edge - the
+    last pixel the plate's pad leaves to the strip - still asks the host for a seek near the end of the clip.
+    """
+    from src.ui.preview.state import PreviewCommand
+
+    plate = controls.bottom_bar
+    assert plate.width() > 0 and plate.height() > 0
+    for spec_id in ("step_back", "play", "step_forward"):
+        button = controls.button(spec_id)
+        assert button.isVisible()
+        assert plate.childAt(button.geometry().center()) is button, f"a press at the centre of {spec_id} misses it"
+    timeline = controls.timeline
+    assert plate.childAt(timeline.geometry().center()) is timeline, "a press on the scrubber misses the scrubber"
+
+    emitted: list[tuple[object, object]] = []
+    controls.commandRequested.connect(lambda command, value: emitted.append((command, value)))
+    step = controls.button("step_forward")
+    QTest.mouseClick(step, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, step.rect().center())
+    assert emitted and emitted[-1] == (PreviewCommand.STEP_FORWARD, None), (
+        f"a click on the transport button emitted {emitted}")
+
+    # The scrubber's content edge: the strip stops at the plate's pad, and a press on its last pixel is still its own.
+    duration = float(timeline.scrub_report()["duration"])
+    seen: list[float] = []
+    timeline.seekRequested.connect(seen.append)
+    edge = QPoint(timeline.width() - 1, timeline.height() // 2)
+    QTest.mousePress(timeline, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, edge)
+    QTest.mouseRelease(timeline, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, edge)
+    assert seen, "a press at the scrubber's content edge asked for nothing"
+    assert seen[-1] == pytest.approx(duration, abs=0.5), (
+        f"the right edge of the strip must ask for the end of the clip, got {seen[-1]} of {duration}")
+
+
 # --- the scrubber ------------------------------------------------------------------------------------
 
 def test_the_scrubber_carries_three_numbers_and_emits_seconds(controls):
