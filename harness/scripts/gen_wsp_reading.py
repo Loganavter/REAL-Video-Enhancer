@@ -138,7 +138,8 @@ A("6. Read the verdict's `scope` sentence last and quote it with the number. It 
   "a 4 Mbps re-encode travels to BD material.")
 A("7. If there is no verdict, stop calling the result a conclusion. The five verdict-less technique sets in "
   "table B and the worked example below are measurements whose prose has no `scope` and no lifetime. "
-  "`db orphans` cannot find them for you (see §5).")
+  "`db orphans` lists files no verdict's evidence page names; it cannot tell you whether a named file is "
+  "load-bearing (see §5).")
 A("")
 A("Each step has a ceiling. The checker's own refusal list is printed by "
   "`PYTHONPATH=. python3 -m harness.cli scope` and is reproduced verbatim here:")
@@ -212,8 +213,8 @@ A("| `PYTHONPATH=. python3 -m harness.cli db lane <text>` | current verdicts mat
   "on their evidence pages | verdict-less record files — they have no row here |")
 A("| `PYTHONPATH=. python3 -m harness.cli db lineage <id>` | the `superseded_by` chain, oldest replacement first | "
   "why the replacement was made; read the page for that |")
-A("| `PYTHONPATH=. python3 -m harness.cli db orphans` | which *record files* no verdict's `evidence` string names | "
-  "**nothing about ownership**: see the defect below |")
+A("| `PYTHONPATH=. python3 -m harness.cli db orphans` | which *record files* no verdict's `evidence` page names ("
+  "`paths.resolve` resolves the page, and the page names the file) | **nothing about ownership**: see below |")
 A("| `PYTHONPATH=. python3 -m harness.cli db stale` | verdicts whose `evidence` path no longer exists | that the "
   "verdict is wrong; it only finds missing files |")
 A("| `PYTHONPATH=. python3 -m harness.cli source-check harness/docs/wsp/sources.yaml --records \"harness/docs/wsp/verified/records/*.jsonl\"` | "
@@ -226,11 +227,14 @@ A("| `PYTHONPATH=. python3 -m harness.migrate \"harness/docs/claims-*.txt\"` | r
 A("| `PYTHONPATH=. python3 -m harness.cli scope` | prints the eight gate classes and the `NOT checked` list | "
   "any measurement; it is a declaration, not a run |")
 A("")
-A("**The `db orphans` defect, measured at this base.** `orphans()` compares verdict `evidence` strings to "
-  "`record.source` paths. Every verdict's `evidence` names a `.txt`/`.md` page, never a `.jsonl` record file, so "
-  "the view prints **132 rows for the 132 files under `verified/records/`** — 100%, structurally, whatever the "
-  "corpus contains. Read it as \"no verdict names a record file as evidence\", **not** as \"these records are "
-  "unowned\". Table B below is the ownership map you actually want.")
+A("**What `db orphans` means now.** A verdict's `evidence` names a `.txt`/`.md` page, and the page names the "
+  "`.jsonl` files it reads. The view resolves each evidence locator through `harness.paths.resolve` (so old "
+  "`docs/...` locators and plane `projects/...` locators still work), then lists the record files whose basename "
+  "no cited page names. Basenames match as whole names: `int8-window.jsonl` is not covered by a mention of "
+  "`int8-window-measured.jsonl`. At this base the view reports **109 of the 132 files under "
+  "`verified/records/`**; a missing evidence page is warned about and cannot cover anything. It still says "
+  "**nothing about ownership**: a named file may be unused, and an unnamed one may be load-bearing. "
+  "Table B below is the ownership map you actually want.")
 A("")
 A("## 6. Lane map (generated from the files)")
 A("")

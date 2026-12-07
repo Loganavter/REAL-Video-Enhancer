@@ -279,6 +279,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_general_settings_info.py": "settings",
     "test_general_tab_fit.py": "layout",
     "test_gpu_pacing.py": "inference",
+    "test_harness_db.py": "harness",
     "test_harness_evidence.py": "harness",
     "test_harness_paths.py": "harness",
     "test_harness_redteam.py": "harness",
