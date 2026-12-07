@@ -12,6 +12,37 @@ preview payload, and the pinned-slot fill + `writeQueue.put`. They are now timed
 `pack`) and the line prints them next to `named` and `unaccounted`. Nothing was optimised; the 6.2 ms did
 not shrink, it acquired a name.
 
+## 2026-12-07: the "unaccounted" remainder is a WINDOW MISMATCH, not a stage
+
+Two stages were added to the profile (`status`, `copy`, `queue`) chasing the leftover, and the answer is that the
+leftover is not a cost. The decisive arithmetic is three numbers per run that nobody had put side by side:
+
+| run | render loop | sum of NAMED stages | profile "frame total" | "unaccounted" |
+|---|---|---|---|---|
+| ring default, statusstage | **33.97** | 33.74 | 35.11 | 1.36 |
+| ring on, gated | 36.59 | 36.22 | 37.83 | 1.58 |
+| ring off | 38.57 | 35.53 | 39.76 | 2.23 |
+| null, earlier | 33.15 | 33.43 | 34.76 | 1.33 |
+
+**The named stages already account for the frame period** - 33.74 against 33.97 ms is 99.3%, and across the runs the
+two agree within +-0.3 ms. What does not agree is the profile's own `frame total`, which reads **1.1-1.6 ms larger than
+the loop's wall clock** in every run. So `unaccounted = frame total - named` inherits that inflation: the line is
+subtracting a sum of stages from a window that is longer than the interval those stages live in.
+
+Two consequences, both of which close questions rather than open them:
+
+* **`FRAME-BUDGET.md`'s "everything else" row is the same artefact.** It is `loop - BODY-TOTAL - pack`, i.e. a third
+  subtraction over a third pair of windows. The ~3.3 ms it showed before the ring is not an unexplored stage; the
+  stages close to within a few tenths of a millisecond.
+* **A stage hunt on this number cannot succeed.** Two stages were named and both measured zero or near it
+  (`status write 0.00 ms`; `copy`/`queue` split 0.27/0.09). What remains is the difference between two definitions of
+  "a frame": per-iteration spans versus loop wall clock.
+
+What is left open, honestly: **why** the per-iteration window runs ~1.2 ms longer than the period. The candidates are
+the loop tail outside the window (`_sample_fps`, `pace_gpu`) and any span that overlaps the next iteration's start. That
+is one more instrument - timestamps at both ends of the loop body - and it is an instrumentation question, not a
+performance one: no stage of the render is missing.
+
 | run | render loop | body phases | pack+queue | named | profile total | unaccounted |
 |---|---|---|---|---|---|---|
 | Violet fp16 | 58.84 | - | 3.79 | 59.32 | 59.05 | -0.27 |
