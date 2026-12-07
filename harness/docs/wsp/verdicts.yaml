@@ -1015,3 +1015,25 @@
     peak 55 belong to the lab pipeline (per-channel grids, nine calibration frames, older build), not to the
     app - the lane had been quoting the lab as the product. The knob stays off; a per-hop `s` is untested and
     would have to beat 0.000229% to matter.
+
+- id: int8-hop-l1-bound
+  lane: int8
+  status: current
+  scope: >-
+    one launch of the shipped hop_padded_kernel on frame 169's codes, 1920x1080, BLOCK_M 128, 4 warps, halo
+    buffers, ncu 2026.4.0 sections SchedulerStats / WarpStateStats / MemoryWorkloadAnalysis
+  date: 2026-12-07
+  statement: >-
+    The hop is L1/TEX-throughput bound: L1/TEX 77.06% is the busiest pipe against DRAM 59.15% and L2 46.81%,
+    with an L1 hit rate of 22.07% and an L2 hit rate of 91.41%; 57.47% of cycles have no eligible warp and 0.75
+    of 3.96 active warps are eligible, at 9.30 cycles per issued instruction. The loads are already vectorised
+    (20 ld.global.v2.b32 + 6 ld.global.v4.b32, 4 st.global.v4.b32 in Triton's own PTX for this kernel).
+  evidence: harness/docs/wsp/verified/int8-hop-ncu.txt
+  note: >-
+    This replaces the page's earlier "launch ramp / memory system" inference with counters: nine gathers of
+    64 B per output put 1.19 GB through L1 per hop, and that is the 1.55 ms. It also corrects the page's claim
+    that no stall counters exist on this card - the SECTIONS run, only the PC sampler is missing
+    (smsp__pcsamp_sample_count not found), so stall reasons stay unavailable while every ratio above is a
+    counter. What remains is fewer L1 bytes per output: register-level row reuse across taps (a CUDA kernel; the
+    Triton tl.gather attempt cost 13x) or an algorithm with fewer reads per output (Winograd, do-not-build on its
+    staging budget). No scheduling change reaches it: the pipeliner reads 1.03x and the wave arithmetic 0.015 ms.

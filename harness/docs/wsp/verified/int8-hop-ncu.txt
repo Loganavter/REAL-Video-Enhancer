@@ -53,6 +53,46 @@ memory traffic must be reduced."*
   `int8-hop-roof.txt`: an arm with the epilogue reduced to a store of the accumulated integer. That separates
   "the epilogue is the constant" from "the constant is the launch".
 
+## 2026-12-07: the section works, the sampler does not, and the pipe that is saturated is L1
+
+The 2026-11-19 note above concludes "no PC sampling, no stall attribution" from a run whose metric family does
+not exist in NVIDIA's 2026.4.0 guide. Two things were wrong there, and one of them is good news: the metric
+family named in the corpus (`smsp__warps_issue_stalled_*`) is not documented; NVIDIA documents
+`smsp__pcsamp_warps_issue_stalled_*` and `smsp__warpidsamp_warps_issue_stalled_*`. The **sections** that consume
+them (`SchedulerStats`, `WarpStateStats`, `MemoryWorkloadAnalysis`) run fine on this card; only the *sampler*
+is missing — ncu 2026.4.0 says `smsp__pcsamp_sample_count could not be found`, so stall REASONS stay
+unavailable, but every ratio below is a counter.
+
+Same kernel, one launch of `hop_padded_kernel` on frame 169's codes (BM 128, 4 warps, halo buffers):
+
+| counter | value |
+|---|---|
+| Compute (SM) / Memory throughput | **76.96%** |
+| **L1/TEX cache throughput** | **77.06%** — the busiest pipe |
+| DRAM throughput | 59.15% |
+| L2 cache throughput | 46.81% |
+| L1/TEX hit rate | **22.07%** |
+| L2 hit rate | 91.41% |
+| one or more eligible / no eligible | 42.53% / **57.47%** |
+| issued warp per scheduler | 0.43 |
+| eligible warps per scheduler | 0.75 of 3.96 active |
+| warp cycles per issued instruction | 9.30 |
+
+And the load widths, from Triton's own PTX for this kernel (`logs/hop-stalls/hop_padded_kernel.ptx`):
+**20 `ld.global.v2.b32` (8 B/lane), 6 `ld.global.v4.b32` (16 B/lane), 4 `st.global.v4.b32`.** The accesses are
+already vectorised; there is no byte-wise gather to widen.
+
+**What that means.** The hop is **L1/TEX-throughput bound**, not launch-ramped and not DRAM bound: nine gathers of
+64 B per output pixel put 1.19 GB through L1 per hop (2.07 Mpx x 9 x 64 B), and at 77% of the pipe's roof that
+*is* the 1.55 ms. The 57% "no eligible warp" is warps waiting on that saturated pipe, not a fill/drain artifact —
+which is why the wave arithmetic (0.015 ms for one wave) and the pipeliner (1.03x, `hop_pipeline_probe.py`) both
+came out flat.
+
+**What it leaves.** Fewer L1 bytes per output. Two ways: reuse the three-row window across taps (register-level
+row reuse — the `tl.gather` attempt at this cost 13x, so it would have to be a CUDA kernel with per-thread row
+registers, not a Triton index trick), or an algorithm that needs fewer reads per output (Winograd, scoped
+do-not-build on its staging budget). Both are new kernels; no scheduling change reaches this.
+
 ## Not covered
 
 - **One launch, one frame, one card.** Counters are per-launch, not per-run; nothing here is a timing claim -

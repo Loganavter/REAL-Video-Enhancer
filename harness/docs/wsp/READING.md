@@ -150,6 +150,7 @@ The item-set hash proves *which* items were used, not that they were the right o
 | `int8-wall-product` | current | int8 | int8 buys 1.4-1.7x of wall clock per frame in the product, session-dependent: 1.40x and 1.48x (11-19, Violet and Chainsaw), 1.55x (11-19, Violet, int8-wall-final), 1.68x (2026-12-07, Violet: 60.89 -> 36.28 ms, pairs... | `harness/docs/wsp/verified/int8-wall-defaults.txt` | — |
 | `int8-hop-index-arith` | current | int8 | The hop's ~0.59 ms/launch constant is NOT the index arithmetic: making W a tl.constexpr reads 1.6591 ms against 1.6865 (1.017x) and a 2-D tile with no division 1.6681 (1.011x), both flipping sign across rounds while... | `harness/docs/wsp/verified/int8-hop-roof.txt` | — |
 | `int8-smoothing` | current | int8 | SmoothQuant-style activation smoothing HURTS this body: worst-frame share 1.424154% and peak 29.07 at alpha 0.5, 0.129762% and 19.3 at alpha 0.3, against 0.000229% and peak 9.87 with the knob off (bars 0.1% and 20). | `harness/docs/wsp/verified/int8-smoothing.txt` | — |
+| `int8-hop-l1-bound` | current | int8 | The hop is L1/TEX-throughput bound: L1/TEX 77.06% is the busiest pipe against DRAM 59.15% and L2 46.81%, with an L1 hit rate of 22.07% and an L2 hit rate of 91.41%; 57.47% of cycles have no eligible warp and 0.75 of... | `harness/docs/wsp/verified/int8-hop-ncu.txt` | — |
 
 ### Table B — every record file
 
