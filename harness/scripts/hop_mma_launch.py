@@ -40,7 +40,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(os.path.dirname(_HERE))
 SRC = os.path.join(_HERE, "hop_mma_sass.cu")
 PY_KERNELS = os.path.join(_REPO, "backend", "src", "pytorch", "compact", "int8_kernels.py")
-CUBIN = "/tmp/opencode/sass/hop_mma.cubin"
+CUBIN = "/tmp/opencode/sass/hop_mma.cubin"      # re-pointed per --cw-stride
+FAST_DIV = False      # -prec-div=false makes __fdiv_rn lower to div.full-ish arithmetic, as Triton emits
 NVCC = "/opt/cuda/bin/nvcc"
 
 ROWS = 16             # one mma M tile
@@ -48,8 +49,8 @@ COLS = 64             # spatial columns per tile; 64 output channels = 8 mma N t
 BAND_COLS = COLS + 2
 BAND_ROWS = ROWS + 2
 CW = 16
-CW_STRIDE = 18
-SMEM_BYTES = BAND_COLS * CW * CW_STRIDE * 4   # 66 * 16 * 18 * 4 = 76,032
+CW_STRIDE = 18                                # overridden by --cw-stride (bank pattern / smem trade)
+SMEM_BYTES = BAND_COLS * CW * CW_STRIDE * 4   # 66 * 16 * 18 * 4 = 76,032; stride 24 -> 101,376
 CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES = 8
 
 APP = "/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2"
@@ -186,6 +187,12 @@ def main(argv=None) -> int:
     ap.add_argument("--iters", type=int, default=10)
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--frame", type=int, default=169)
+    ap.add_argument("--fast-div", action="store_true",
+                    help="divide with __fdividef instead of __fdiv_rn: Triton emits div.full.f32 (approximate), "
+                         "and -prec-div=false does NOT affect __fdiv_rn - the intrinsic is precision-pinned")
+    ap.add_argument("--cw-stride", type=int, default=18,
+                    help="u32 words between channel-words in the band: 18 = the shipped layout with a "
+                         "2-way bank conflict on the A loads, 24 = conflict-free A but 99 KiB of smem")
     ap.add_argument("--allow-code-mismatch", type=int, default=0,
                     help="permit timing when at most N codes differ, each by one level (a declared delta)")
     ap.add_argument("--h", type=int, default=1080)
@@ -193,12 +200,20 @@ def main(argv=None) -> int:
     ap.add_argument("--row0", type=int, default=100, help="first output image row of the tile (interior)")
     ap.add_argument("--col0", type=int, default=100, help="first output image column of the tile")
     args = ap.parse_args(argv)
+    global CW_STRIDE, SMEM_BYTES, CUBIN, FAST_DIV
+    CW_STRIDE = args.cw_stride
+    FAST_DIV = bool(args.fast_div)
+    SMEM_BYTES = BAND_COLS * CW * CW_STRIDE * 4
+    CUBIN = (f"/tmp/opencode/sass/hop_mma_stride{CW_STRIDE}"
+             f"{'_fastdiv' if FAST_DIV else ''}.cubin")
     if args.selfcheck:
         return selfcheck()
 
     os.makedirs(os.path.dirname(CUBIN), exist_ok=True)
     # NO -use_fast_math: the shipped PTX uses fma.rn / div.full / cvt.rmi for the epilogue.
-    subprocess.run([NVCC, "-arch=sm_89", "-O3", "-fmad=true", "-cubin", "-o", CUBIN, SRC], check=True)
+    extra = ["-DUSE_FAST_DIV"] if FAST_DIV else []
+    subprocess.run([NVCC, "-arch=sm_89", "-O3", "-fmad=true", f"-DCW_STRIDE={CW_STRIDE}", *extra,
+                    "-cubin", "-o", CUBIN, SRC], check=True)
     print(f"# compiled {os.path.basename(SRC)} -> {CUBIN}")
     if args.compile_only:
         return 0

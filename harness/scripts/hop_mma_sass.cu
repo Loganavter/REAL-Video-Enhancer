@@ -83,7 +83,18 @@
 #define BAND_COLS (COLS + 2)        // 66
 #define BAND_ROWS 18                // 16 + 2 halo
 #define CW 16                       // channel-words (4 int8) per 64-B vector
+// The epilogue's division. `__fdiv_rn` is the IEEE-correct intrinsic - precision-pinned by its own name, so
+// -prec-div=false does NOT touch it (measured 2026-12-07: the flag moved no code). Triton emits div.full.f32,
+// which is nvcc's *approximate* division, i.e. __fdividef. USE_FAST_DIV selects the arm that compares the two.
+#ifdef USE_FAST_DIV
+#define DIVF(a, b) __fdividef((a), (b))
+#else
+#define DIVF(a, b) __fdiv_rn((a), (b))
+#endif
+
+#ifndef CW_STRIDE
 #define CW_STRIDE 18                // u32 words between channel-words; >= BAND_ROWS
+#endif                              // override with -DCW_STRIDE=<n> to move the bank pattern
 #define COL_WORDS (CW * CW_STRIDE)  // 288
 #define SMEM_WORDS (BAND_COLS * COL_WORDS)  // 19008 u32 = 76032 B
 
@@ -189,22 +200,22 @@ extern "C" __global__ void hop_mma_tile(
         // c0 -> (h0, n0)
         v = (float)(int32_t)c0 * v0 + b0;
         v = (v >= 0.0f) ? v : v * s0;
-        q = (int)fminf(fmaxf(floorf(__fdiv_rn(v, o0) + 0.5f), -127.0f), 127.0f);
+        q = (int)fminf(fmaxf(floorf(DIVF(v, o0) + 0.5f), -127.0f), 127.0f);
         q = (q * m0 + rnd) >> shift; out[d0 + n0] = (int8_t)min(max(q, -127), 127);
         // c1 -> (h0, n1)
         v = (float)(int32_t)c1 * v1 + b1;
         v = (v >= 0.0f) ? v : v * s1;
-        q = (int)fminf(fmaxf(floorf(__fdiv_rn(v, o1) + 0.5f), -127.0f), 127.0f);
+        q = (int)fminf(fmaxf(floorf(DIVF(v, o1) + 0.5f), -127.0f), 127.0f);
         q = (q * m1 + rnd) >> shift; out[d0 + n1] = (int8_t)min(max(q, -127), 127);
         // c2 -> (h1, n0)
         v = (float)(int32_t)c2 * v0 + b0;
         v = (v >= 0.0f) ? v : v * s0;
-        q = (int)fminf(fmaxf(floorf(__fdiv_rn(v, o0) + 0.5f), -127.0f), 127.0f);
+        q = (int)fminf(fmaxf(floorf(DIVF(v, o0) + 0.5f), -127.0f), 127.0f);
         q = (q * m0 + rnd) >> shift; out[d1 + n0] = (int8_t)min(max(q, -127), 127);
         // c3 -> (h1, n1)
         v = (float)(int32_t)c3 * v1 + b1;
         v = (v >= 0.0f) ? v : v * s1;
-        q = (int)fminf(fmaxf(floorf(__fdiv_rn(v, o1) + 0.5f), -127.0f), 127.0f);
+        q = (int)fminf(fmaxf(floorf(DIVF(v, o1) + 0.5f), -127.0f), 127.0f);
         q = (q * m1 + rnd) >> shift; out[d1 + n1] = (int8_t)min(max(q, -127), 127);
     }
 }

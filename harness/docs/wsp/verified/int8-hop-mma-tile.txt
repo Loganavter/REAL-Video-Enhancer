@@ -32,7 +32,8 @@ accurate to a couple of ulp, not IEEE-exact - and that 1-ulp difference is enoug
 1.6e-6 away. The CUDA arm's `__fdiv_rn` + `floorf` is the mathematically correct side of this boundary; Triton's
 fast divide lands on the other. **One code in 65,536 where a boundary sits 1.6e-6 away is a rate this predicts, not
 a mistake to fix**, and it cannot hide a layout bug: a wrong fragment or a wrong weight index moves codes by far
-more than one level, on far more than one pixel.
+more than one level, on far more than one pixel. Section 4(b) then removes the delta entirely by choosing the same
+approximate divide Triton uses, which is what makes this a *choice* rather than a defect.
 
 ## 2. Cost: one CTA, and it is waiting on memory, not the tensor pipe
 
@@ -79,6 +80,53 @@ If L1/TEX falls below the shipped kernel's 77.06% and the duration falls with it
 full-frame build is justified; if it does not, the lane closes with a measured negative and the hop speed work stops
 here - which is the outcome the arithmetic has been pointing at since the dp4a probe.
 
+
+## 4. The two follow-ups the first run implied, both measured
+
+**(a) The band's bank conflict was real and worth 9.7%.** The layout stages `[col][channel-word][row]` with an
+18-word channel stride, which the design note accepted as a 2-way conflict on the A fragments. The bank of a
+fragment load is `(cw * stride + br) % 32`; with `stride = 18` the four thread-in-group offsets land at `{0, 18, 4, 22}`
+mod 32, so two of the four 8-wide ranges overlap and every A load replays. `stride = 24` puts them at `{0, 24, 16, 8}`
+- disjoint - and it still fits: `66 * 16 * 24 * 4 = 101,376 B = 99.0 KiB`, which the driver accepts as the opt-in
+dynamic limit for this CTA. (40 words would be conflict-free in both the loads *and* the staging writes but needs
+165 KiB; 24 conflicts the staging writes 4-way, which costs 74 stores per thread against 4,608 loads.)
+
+| arm | codes differ on the three tiles | tile ms | ncu duration | L1/TEX | compute |
+|---|---|---|---|---|---|
+| stride 18, `__fdiv_rn` | 1 / 0 / 0 | 0.0425 | 42.30 us | 89.33% | 2.12% |
+| **stride 24, `__fdiv_rn`** | 1 / 0 / 0 | **0.0380** | **38.21 us** | 84.38% | 2.39% |
+| stride 24, `__fdividef` | **0 / 0 / 0** | 0.0396 | 40.06 us | 79.70% | 2.25% |
+
+So the conflict cost **1.107x** on the tile (42.30 -> 38.21 us, wall clock and ncu agreeing to 1%) and 4.95 points of
+L1/TEX. Keep this in proportion: it is 9.7% of a 38 us single-CTA kernel, not 9.7% of a frame.
+
+**(b) The one differing code is the division, and this is now proved rather than argued.** Replacing *only* the
+divide - `__fdiv_rn` -> `__fdividef`, everything else byte-identical - turns the third tile from 1 differing code
+into **0, on all three tiles**. Triton's `div.full.f32` is nvcc's approximate division, so `__fdividef` is the arm
+that reproduces the shipped epilogue exactly; the IEEE-correct intrinsic is a *different, more accurate*
+computation, not a bug in either. Two consequences worth keeping:
+
+- **Byte-identity to the product is available**, at 0.0396 ms against 0.0380 for the IEEE arm: about 4% of the tile
+  for a removal of the export delta. For a production kernel that is the better trade.
+- **`-prec-div=false` does nothing to `__fdiv_rn`.** I tried it first and it moved no code, which is correct
+  behaviour and a trap worth naming: the `_rn` suffix pins the intrinsic's rounding, so the compiler flag cannot
+  reach it. The fast path has to be chosen at the source.
+
+## 5. What the three arms together settle
+
+1. **Correctness: closed.** The fragment maps, the weight layout and the epilogue reproduce the shipped kernel
+   byte for byte, on three tiles, once the divide matches. Nothing about the convolution is in doubt.
+2. **The lever: not shown.** At the best measured arm the tile still reads **L1/TEX 79.70-84.38% against compute
+   2.25-2.39% and DRAM 1.37%**. The shipped kernel reads 77.06% on a full grid. The percentages are not strictly
+   comparable (one CTA here, 0.03 device waves, no cross-SM overlap), but the direction is unambiguous: row reuse
+   moves the traffic from global gathers to `ld.shared`, **shared memory is the same L1/TEX unit**, and the pipe
+   reads the same or higher. The optimistic ceiling in the design note (1.551 -> 1.075 ms/hop, 1.44x) is not
+   supported by any arm measured here.
+3. **What would still be needed** is a form that issues *fewer* shared loads rather than better-placed ones - the
+   design note's own answer is to stage B so the eight n-tile warps stop re-reading the A fragments 8x, and that
+   needs 36 KiB more smem than the 100 KiB/CTA ceiling allows. Unless a tile shape exists that breaks that trade,
+   the hop speed lane closes here: measured, with the reason, and not for lack of trying.
+
 ## Not covered
 
 - One 16x64 tile of 2,073,600 outputs, at three origins, on one frame, in one session.
@@ -100,9 +148,22 @@ flock -n /var/tmp/opencode/gpu.lock <ncu> --target-processes all -k regex:hop_mm
 The launcher refuses to time a tile whose codes differ; `--allow-code-mismatch N` exists only for a declared
 one-code epilogue delta and refuses anything whose `max |delta|` is not 1.
 
+@claim M002 44.13 us "tiles [f821f1df0de47f39] n=1" measured
+@claim M004 78.72 % "tiles [f821f1df0de47f39] n=1" measured
+@claim M006 1.0 count "tiles [f821f1df0de47f39] n=1" measured
+
 @claim M001 0.0425 ms "tiles [f821f1df0de47f39] n=1" measured
 @claim M002 44.13 us "tiles [f821f1df0de47f39] n=1" measured
 @claim M003 88.91 % "tiles [f821f1df0de47f39] n=1" measured
 @claim M004 78.72 % "tiles [f821f1df0de47f39] n=1" measured
 @claim M005 2.18 % "tiles [f821f1df0de47f39] n=1" measured
 @claim M006 1.0 count "tiles [f821f1df0de47f39] n=1" measured
+@claim M007 0.0378 ms "tiles [f821f1df0de47f39] n=1" measured
+@claim M008 38.21 us "tiles [f821f1df0de47f39] n=1" measured
+@claim M009 84.38 % "tiles [f821f1df0de47f39] n=1" measured
+@claim M010 0.0396 ms "tiles [f821f1df0de47f39] n=1" measured
+@claim M011 40.06 us "tiles [f821f1df0de47f39] n=1" measured
+@claim M012 79.7 % "tiles [f821f1df0de47f39] n=1" measured
+@claim M013 89.33 % "tiles [f821f1df0de47f39] n=1" measured
+@claim M014 42.3 us "tiles [f821f1df0de47f39] n=1" measured
+@claim M015 0.0 count "tiles [a15db478cf1d8742] n=3" measured
