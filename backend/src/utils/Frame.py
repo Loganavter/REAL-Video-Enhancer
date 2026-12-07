@@ -321,6 +321,7 @@ class Frame:
         """
         
         if self._tensor is None:
+            Frame.conversions = getattr(Frame, "conversions", 0) + 1
             if self._bytes is not None:
                 if getattr(self, "yuv10_input", False):
                     self._tensor = _torch_utils.yuv420p10_to_tensor(
@@ -336,7 +337,35 @@ class Frame:
                 )
         if clear_cache:
             self._invalidate_cache("tensor")
-            
+
+        pref = getattr(self, "_prefetch_ready", None)
+        _stats = getattr(self, "_conv_stats", None)
+        if pref is not None:
+            # A tensor the prefetch thread built AND cloned on its own stream, handed over with an event. The render
+            # thread orders itself behind that event on the GPU and takes the clone as-is: no second clone, no read of
+            # storage another thread filled, no allocator guesswork (frame-upload.txt).
+            tensor, event = pref
+            self._prefetch_ready = None
+            Frame.prefetch_hits = getattr(Frame, "prefetch_hits", 0) + 1
+            try:
+                current = _torch.cuda.current_stream()
+                current.wait_event(event)
+                tensor.record_stream(current)
+            except Exception:
+                pass
+            return tensor
+
+        if _torch is not None and getattr(self._tensor, "is_cuda", False):
+            # CROSS-STREAM USE, declared. With the upload prefetch this tensor is produced on one stream (the prefetch
+            # thread) and cloned on another (the render thread's). Without this line the caching allocator is free to
+            # hand this storage to the next allocation while the clone on the other stream is still reading it - which
+            # is exactly the shape of the defect it fixes: one wrong frame in 96 on the 10-bit path, neighbours
+            # identical, the bad frame's hash present nowhere (frame-upload.txt).
+            try:
+                self._tensor.record_stream(_torch.cuda.current_stream())
+            except Exception:
+                pass
+
         return self._tensor.clone() # this helps so the frame wont be overwritten? have to test later.
 
     def _is_raw_payload(self) -> bool:

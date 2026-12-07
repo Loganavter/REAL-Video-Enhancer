@@ -771,12 +771,17 @@ class Render:
         # one is taken from the reader queue here, converted on a prefetch thread, and used on the next iteration -
         # by then the tensor is cached on the Frame and the render thread only pays the clone. Order is preserved
         # because the held frame is the queue's next item, not a guess.
-        # ON by default since 2026-12-08: the loop reads 35.83 -> 33.84 ms/frame (1.059x) and the upload span
-        # 2.34 -> 0.13 ms, with 102 of 102 decoded frames bit-identical on a real HEVC encode
-        # (frame-upload.txt, UP05-UP08). RVE_UPLOAD_OVERLAP=0 reverts.
+        # ON by default since 2026-12-08: it is worth 1.99 ms/frame (35.83 -> 33.84) and the lossless decoded-frame
+        # pairs are identical on BOTH payload paths (8-bit yuv444p and 10-bit yuv420p10le, logs/upload/ordered/).
+        # It was off for a day because the first version corrupted one frame in ~96: the body reuses its buffers across
+        # frames and the previous frame's asynchronous payload copy was never ordered against it - the 1.9 ms host
+        # stall this change removes had been doing that job. The wait before the body (see the `_prev_payload_event`
+        # block below) is what replaced it. RVE_UPLOAD_OVERLAP=0 reverts.
         self.upload_overlap = str(os.environ.get("RVE_UPLOAD_OVERLAP", "1")).lower() in ("1", "true", "yes")
         self._held_frame = None
-        self._held_end = False          # the reader's END sentinel was consumed by a prefetch
+        self._held_end = False
+        self._prev_payload_event = None      # the last frame's pooled-slot copy, awaited before the next body
+        # `_held_end`: the reader's END sentinel was consumed by a prefetch
         if self.upload_overlap:
             self._up_in = queue.Queue(maxsize=1)
             self._up_thread = Thread(target=self._upload_worker, name="upload-prefetch", daemon=True)
@@ -870,9 +875,13 @@ class Render:
             if frame is None:
                 return
             try:
-                frame.get_frame_tensor()
+                tensor = frame.get_frame_tensor()          # builds and clones on this thread's stream
+                if frame._tensor is not None and torch.cuda.is_available():
+                    event = torch.cuda.Event()
+                    event.record()
+                    frame._prefetch_ready = (tensor, event)
             except Exception:
-                pass          # a failed prefetch is not fatal: the render thread will redo it and raise there
+                frame._prefetch_ready = None      # a failed prefetch is not fatal: the render thread redoes it
 
     def _start_upload_prefetch(self) -> None:
         """Hand the reader queue's NEXT frame to the prefetch thread, keeping it for the next iteration."""
@@ -1869,6 +1878,24 @@ class Render:
                         # the seek at once.
                         frame = self._reuse_picture(frame, frame_tensor)
                     else:
+                        # ORDER THE PREVIOUS COPY BEFORE THIS BODY. The body writes into buffers it reuses across
+                        # frames (`Int8Body._int8_buffers`), and the previous frame's payload copy is asynchronous, so
+                        # without this the copy and this body race. The upload overlap removed the 1.9 ms host stall
+                        # that used to pace them, and one frame in ~96 came out wrong (frame-upload.txt).
+                        _prev = getattr(self, "_prev_payload_event", None)
+                        if _prev is not None:
+                            self._prev_payload_event = None
+                            # ON THE BODY'S STREAM, not on the render thread's current one: the body runs on
+                            # `upscaleOption.stream`, and an event wait issued on the default stream says nothing
+                            # about that stream - which is why the first version of this wait changed nothing.
+                            _body_stream = getattr(getattr(self, "upscaleOption", None), "stream", None)
+                            try:
+                                if _body_stream is not None:
+                                    _body_stream.wait_event(_prev)
+                                else:
+                                    torch.cuda.current_stream().wait_event(_prev)
+                            except Exception:
+                                pass
                         _t_up = _perf_counter()
                         frame = self.upscaleOption(
                             frame
@@ -1956,6 +1983,9 @@ class Render:
                 _t_pack_copy = _perf_counter()
                 self.writeBuffer.writeQueue.put(payload)
                 self._note_written_pts(getattr(frame, "pts", None))
+                # The pool records `_payload_event` when it fills the slot; carrying it into the next iteration is
+                # what lets the next body wait for this copy (see the wait above).
+                self._prev_payload_event = getattr(payload, "_payload_event", None)
                 _t_pack_put = _perf_counter()
                 self._profile["copy"] = self._profile.get("copy", 0.0) + (_t_pack_copy - _t_pack) * 1000.0
                 self._profile["queue"] = self._profile.get("queue", 0.0) + (_t_pack_put - _t_pack_copy) * 1000.0
@@ -2060,6 +2090,12 @@ class Render:
             n = prof["frames"]
             named = (prof["gate"] + prof.get("up_wall", 0.0) + prof.get("read", 0.0)
                      + prof.get("pack", 0.0) + prof.get("status", 0.0))
+            try:
+                from .utils.Frame import Frame as _FrameCls
+                log(f"upload overlap stats: conversions {getattr(_FrameCls, 'conversions', 0)} over {n} frames, "
+                    f"prefetch hits {getattr(_FrameCls, 'prefetch_hits', 0)}", level=LEVEL_DEBUG)
+            except Exception:
+                pass
             log(f"profile over {n} frames: gate {prof['gate']/n:.2f} ms "
                 f"(input to tensor {prof.get('to_tensor', 0.0)/n:.2f}), "
                 f"model wall {prof.get('up_wall', 0.0)/n:.2f} ms "

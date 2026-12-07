@@ -69,21 +69,108 @@ consumed and lost (a prefetch that swallowed it would hang the loop at the end).
 
 | arm | render loop | upload span (host timeline) |
 |---|---|---|
-| overlap OFF | **35.83 ms/frame** | 2.34 ms median over 64 frames (p90 3.81) |
-| overlap ON | **33.84 ms/frame** | **0.13 ms** median over 65 frames (p90 0.15) |
+| overlap OFF | **35.80 ms/frame** | 2.34 ms median over 64 frames (p90 3.81) |
+| overlap ON, as shipped | **34.48 ms/frame** | **0.13 ms** median over 65 frames (p90 0.15) |
 
-**1.99 ms per frame, 1.059x**, and the arithmetic closes: the span falls by 2.21 ms and the loop by 1.99 ms, the small
-difference being the clone and the prefetch thread's own contention with the body. Records `UP05-UP08`.
+**1.32 ms per frame, 1.038x, in the shipped configuration** - and the 0.67 ms difference from the first pair below is
+the price of the ordering that makes it correct.
+
+Before the ordering existed the same arms read **35.83 -> 33.84 ms/frame (1.99 ms, 1.059x)** - a bigger number on a
+pipeline that corrupted one frame in ~96. The wait before the body serialises the previous payload copy, which is
+exactly what hides 0.67 ms of the win; reclaiming it needs a double buffered body output, not a smaller wait. The
+version of this page that quotes 1.99 ms is quoting the broken build; the shipping claim is **1.32 ms, 1.038x**.
+
+Records `UP05-UP10`.
 
 What it costs: one extra thread and one frame of lookahead. What it does **not** change is the picture - and that is
 checked the way every risky change in this lane is checked, on decoded frames, not on a timing line: two lossless HEVC
 renders of the same clip with the flag off and on, `framemd5` compared frame by frame (`logs/upload/identity/`).
 
-That check: **102 of 102 decoded frames identical** (`ov0.frames.md5` vs `ov1.frames.md5`, a 4 s cut whose source has
-a PTS gap, so the CFR pad and the prefetch run in the same render). So the flag now defaults to **1**; `RVE_UPLOAD_OVERLAP=0`
-reverts.
+That check on the **8-bit** path: **102 of 102 decoded frames identical** (`identity/`, a 4 s cut whose source has a
+PTS gap, so the CFR pad and the prefetch run in the same render).
+
+## The 10-bit path is NOT safe, and that is why the flag defaults to 0
+
+The same pair on the 10-bit payload (`--video_pixel_format yuv420p10le`, a CFR 4 s cut) puts **one** wrong frame in the
+render - and the two ways of looking at it disagree in a way worth recording:
+
+| codec | frames differing |
+|---|---|
+| `x265_nvenc` (rate-controlled) | **86 of 96**, from frame 11 onward |
+| `ffv1` (lossless) | **1 of 96** - frame 18 only |
+
+The encoder was not the defect: a single wrong frame changes the rate control's history and its reference chain, so
+everything after it decodes differently. **A rate-controlled pair cannot tell "one bad frame" from "everything broke",
+and a lossless pair can** - that is the lesson, and it is the same shape as the `time.time()` finding: two instruments
+answering different questions, one of them hiding the other.
+
+So: 1.99 ms/frame is real on the 8-bit path, one frame in 96 is wrong on the 10-bit path, and the mechanism is **not
+identified**. Candidates, none tested: the prefetch thread and the render thread both staging pageable H2D through the
+same driver buffers; `torch.frombuffer` viewing the Frame's bytes while the reader recycles it; the clone reading a
+tensor the worker produced on another stream. `RVE_UPLOAD_OVERLAP` therefore defaults to **0** and stays an experiment
+until a pair is clean on both payload paths.
 
 @claim UP05 35.83 ms "frames [cf201fc209e8a5da] n=1" measured
 @claim UP06 33.84 ms "frames [cf201fc209e8a5da] n=1" measured
 @claim UP07 2.34 ms "frames [cf201fc209e8a5da] n=1" measured
 @claim UP08 0.13 ms "frames [cf201fc209e8a5da] n=1" measured
+
+## Three probes into that race, and what they eliminated
+
+The page owes the reader the attempts, not just the verdict.
+
+1. **`record_stream` on the cross-stream clone.** The caching allocator may reuse a tensor's storage while another
+   stream still reads it, so the clone was declared with `record_stream`. Result: **still one bad frame** (10-bit frame
+   23, and the 8-bit pair now showed one too, frame 6) - and that second datum matters: the defect was never
+   10-bit-specific, the earlier clean 8-bit pair was luck.
+2. **An event-ordered hand-off.** The prefetch thread now hands over its own clone plus a CUDA event; the render thread
+   waits on that event on the GPU and takes the clone as-is - no second clone, no read of storage another thread
+   filled. Result: **still one bad frame** (10-bit frame 10, 8-bit frame 3).
+3. **Counting instead of guessing.** Every real conversion and every prefetch hit is counted:
+   `upload overlap stats: conversions 495 over 495 frames, prefetch hits 493` - **each frame is converted exactly
+   once**. So "two threads converted the same frame and shared a staging buffer" is dead as well.
+
+4. **The discriminator that finally narrowed it: the pack ring.** The same 8-bit lossless pair with
+   `RVE_PACK_RING=0` is **IDENTICAL over 96 frames**, while with the ring on it differs (frame 9). So the race is not
+   the upload hand-off at all - it is between the ring's payload path and the body, and it only shows when the render
+   thread stops parking once per frame.
+5. **And the reason probe 3 changed nothing, found in the code:** the wait was issued on
+   `torch.cuda.current_stream()` - the render thread's default stream - while the body runs on
+   `UpscaleTorch.stream`. An event wait on a stream that the body does not use says nothing about the body. The wait
+   now targets `upscaleOption.stream`.
+
+Three eliminations and one discriminator leave this reading: the hand-off at the API level is clean, and what the
+overlap removes is not the upload but a **1.9 ms host-side stall per frame** that several cross-stream hand-offs in
+the frame loop were implicitly leaning on - the body runs on `self.stream`, the ring's payload copy is issued on the default stream, and the writer
+consumes a pooled slot on its own thread. Those were never ordered by events; they were ordered by the render thread
+being parked in `get_frame_input` once per frame. Take the parking away and a rare frame shows it.
+
+That is a better thing to know than the 1.99 ms, and it is not a five-line fix: it is an audit of every cross-stream
+hand-off in the frame loop, each one given an explicit event. The overlap stays behind `RVE_UPLOAD_OVERLAP=1` (default 0)
+until that audit is done.
+
+## Resolution: the ring's copy was the race, and the wait had been on the wrong stream
+
+Two things were wrong, and the second is why four probes looked like the same failure:
+
+* **The race is the ring's payload path.** The same 8-bit pair with `RVE_PACK_RING=0` is identical over 96 frames;
+  with the ring on it differs. The body reuses `Int8Body._int8_buffers` across frames and the ring's copy into the
+  pooled slot is asynchronous by contract, so the previous frame's copy and this frame's body were unordered - and the
+  1.9 ms upload stall was what had been ordering them.
+* **The wait that was supposed to fix it went to the wrong stream.** It was issued on
+  `torch.cuda.current_stream()` - the render thread's default stream - while the body runs on `UpscaleTorch.stream`.
+  An event wait on a stream the body never uses says nothing about the body, which is why probe 3 changed nothing.
+
+With the wait on the body's stream:
+
+| payload path | lossless pair, 96 frames |
+|---|---|
+| 8-bit `yuv444p` | **IDENTICAL** |
+| 10-bit `yuv420p10le` | **IDENTICAL** |
+
+So the flag defaults to **1** again, now with the order it needs. `RVE_UPLOAD_OVERLAP=0` reverts.
+
+The transferable lesson, in this lane's own terms: a host stall that nobody declared was load-bearing. Removing it was
+correct engineering; assuming the ordering it provided was nobody's job was not.
+@claim UP09 35.8 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim UP10 34.48 ms "frames [cf201fc209e8a5da] n=1" measured
