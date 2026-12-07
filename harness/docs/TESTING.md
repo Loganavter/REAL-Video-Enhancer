@@ -1,0 +1,105 @@
+# Running and classifying the test suite
+
+The suite lives in `harness/tests` (flat), and `pytest.ini` points `testpaths` there. Two axes are assigned from the
+file basename by `harness/tests/conftest.py::pytest_collection_modifyitems`:
+
+- **type** — one subject per file, from `TYPE_MARKERS`; opt in with `-m <type>`;
+- **slow** — the orthogonal wall-time shelf, from `SLOW_FILES`; opt out with `-m "not slow"`.
+
+Both are set by the file path, not by decorators sprinkled through test bodies, so a file cannot drift from its tier
+without the classification table saying so.
+
+## The gates
+
+Fast gate (everyday; deselects the eleven measured slow files):
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest harness/tests -q -o addopts="" -p no:cacheprovider -m "not slow"
+```
+
+Full gate (the one that counts; runs everything once):
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest harness/tests -q -o addopts="" -p no:cacheprovider
+```
+
+Shorthand forms used in conversation: `pytest harness/tests -m "not slow" -q` (fast) and `pytest harness/tests -q`
+(full). The `-o addopts="" -p no:cacheprovider` flags are the cell form: this interpreter has no plugin that consumes
+`addopts`, and the cache provider is disabled to keep a cell's tree clean.
+
+## Type taxonomy
+
+Each row is one registered marker, the subject it owns, the command that selects it, and the file count *as classified
+in this change* (the gate test below re-counts from the tree on every run).
+
+| type | what it owns | command | files |
+| --- | --- | --- | --- |
+| preview | preview pane, transport, compare, pair and session state | `pytest harness/tests -m preview -q` | 38 |
+| queue | render queue model, rows, menu, properties dialog and run cards | `pytest harness/tests -m queue -q` | 19 |
+| render | render command, job lifecycle, output naming and failure reporting | `pytest harness/tests -m render -q` | 14 |
+| control | capture-server control verbs and channel wiring | `pytest harness/tests -m control -q` | 12 |
+| video | frame transport, decoder, tail, shared memory and pixel formats | `pytest harness/tests -m video -q` | 19 |
+| seek | seek routes, press tickets, profiles and frame readers | `pytest harness/tests -m seek -q` | 9 |
+| nav | keyboard focus walk, navigation rail and page order | `pytest harness/tests -m nav -q` | 8 |
+| app | app-wide startup, shutdown and model rescan wiring | `pytest harness/tests -m app -q` | 3 |
+| settings | settings store, settings pages, language and scale rows | `pytest harness/tests -m settings -q` | 17 |
+| ui | toolkit widgets, dialogs, themes, typography and icons | `pytest harness/tests -m ui -q` | 18 |
+| window | window shell geometry, policies and typography | `pytest harness/tests -m window -q` | 4 |
+| layout | page and pane geometry pins across scale factors | `pytest harness/tests -m layout -q` | 15 |
+| splitter | splitter geometry, gestures and profiling | `pytest harness/tests -m splitter -q` | 6 |
+| harness | harness records, evidence, ingest and verdicts | `pytest harness/tests -m harness -q` | 8 |
+| gate | gate scripts, audits and their self-test | `pytest harness/tests -m gate -q` | 10 |
+| contracts | static source invariants and structural pins | `pytest harness/tests -m contracts -q` | 5 |
+| inference | torch/ncnn models, int8, reuse and frame math | `pytest harness/tests -m inference -q` | 16 |
+| deck | pipeline deck, stage cards and tiles | `pytest harness/tests -m deck -q` | 6 |
+| assets | shipped binary assets and their licenses | `pytest harness/tests -m assets -q` | 2 |
+| telemetry | log streams, telemetry record meanings and status | `pytest harness/tests -m telemetry -q` | 7 |
+| tools | standalone CLI/dev tools checked without importing the app | `pytest harness/tests -m tools -q` | 6 |
+
+Boundaries are decided by what a file's first test imports and asserts, not by the basename. `test_window_scale.py` is
+a `window` test (shell geometry across factors), `test_preview_band.py` is a `preview` test (the stacked preview band),
+and the `test_proc_page_*.py` family is `layout` (measured layout cells). Where a file spans two subjects, the type
+follows its assertions: `test_preview_seek_held.py` is `seek` (it pins a published target frame), and
+`test_preview_timeline_drag.py` is `seek` (it pins one ask at the pressed fraction), while both stay `preview`-adjacent
+in subject matter. A file is never split across types.
+
+## The orthogonal `slow` shelf
+
+`slow` is **not** a type. It is the set of files whose measured wall time earns exclusion from the everyday gate —
+the junit of a full run measured 2681 tests / 350 s, and every file below costs seconds per case and most build the
+real shell and render it. A slow preview file keeps `preview` *and* carries `slow`, so `-m preview` still sees it and
+`-m "not slow"` still drops it.
+
+The name is exactly `slow`, not `tier-slow` or `wallclock`: the fast gate is the literal expression `-m "not slow"`.
+A second name would sit outside that expression and never be deselected (measured while writing this table: 11 marked
+files, 7 tests deselected with the right name).
+
+| file | type | measured reason |
+| --- | --- | --- |
+| `test_theme_contrast.py` | ui | 62 s before the per-variant cache, 34 s after — still the top file |
+| `test_proc_page_layout_modes.py` | layout | 17.9 s: every measured layout cell |
+| `test_preview_splitter.py` | splitter | 16.8 s |
+| `test_splitter_live_preview.py` | splitter | 15.3 s, one case at 9.6 s |
+| `test_gate_selftest.py` | gate | 12.4 s |
+| `test_control_verbs_invariants.py` | control | 11.5 s, one case at 6.4 s |
+| `test_preview_seek_held.py` | seek | 10.2 s |
+| `test_splitter_drag_cost.py` | splitter | 10.2 s |
+| `test_proc_page_scale.py` | layout | 9.7 s |
+| `test_window_scale.py` | window | 8.3 s |
+| `test_check_report_locators.py` | gate | 4.6 s: shells out to the gate's CLI |
+
+## Adding a test file
+
+A new `harness/tests/test_*.py` inherits **no** type automatically. It gets one only by being listed in `TYPE_MARKERS`
+in the same change that adds the file; if it is expensive, also list it in `SLOW_FILES`. The hook never fails
+collection for an unlisted file — instead `harness/tests/test_tier_markers.py` fails, naming the file without a type,
+the dead table entry, the unregistered marker, or a missing documentation row. Do not introduce an `unclassified`
+bucket: the taxonomy has no such type, and every file on disk has a real subject.
+
+## Why no pytest plugins here
+
+This repo deliberately has no `pytest-randomly`, `pytest-timeout` or `pytest-xdist`: the interpreter carries `pytest`
+and nothing else, so a copied `--randomly-seed=...` / `--timeout=...` would kill every run before collection.
+`pytest.ini` documents this. In place of `pytest-timeout`, `harness/tests/conftest.py` arms a stdlib
+`faulthandler.dump_traceback_later()` per test (`RVE_TEST_HANG_S`, default 300 s) which prints every thread's stack on
+overrun and never fails the test. Collection order is already deterministic, so nothing has to be pinned.
