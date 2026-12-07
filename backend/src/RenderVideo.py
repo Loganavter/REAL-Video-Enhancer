@@ -742,15 +742,16 @@ class Render:
         # Pooled pinned output payload: the writer gets a view on a pinned host buffer instead
         # of a fresh per-frame .tobytes() copy. A pooled payload is single-use, so it cannot
         # coexist with temporal reuse (which re-emits the remembered Frame).
-        # Pooled pinned output. DISABLED by default. The earlier attempt was wired as the worker
-        # specified and came out 12.6 dB against the reference, because slots were rewritten before
-        # ffmpeg had the bytes; the pool now carries a semaphore permit per slot and the writer
-        # releases after `stdin.write()` returns, so the protocol the old attempt lacked is in place
-        # (utils.Frame.PinnedSlotPool, FFmpegBuffers.release_payload). RVE_PACK_RING=1 opts in for the
-        # A/B that decides whether it stays: the pack line and the loop are measured beside the
-        # byte-identity of the render, because a payload ring that moves the picture is worse than
-        # the copy it removes.
-        _wants_ring = str(os.environ.get("RVE_PACK_RING", "0")).lower() in ("1", "true", "yes")
+        # Pooled pinned output: ON by default since 2026-12-07, gated. The earlier attempt was wired as the
+        # worker specified and came out 12.6 dB against the reference, because slots were rewritten before
+        # ffmpeg had the bytes; the pool now carries a semaphore permit per slot and the writer releases after
+        # `stdin.write()` returns (utils.Frame.PinnedSlotPool, FFmpegBuffers.release_payload).
+        # The A/B that decided it: the pack line falls 3.76 -> 0.38 ms and the loop 38.57 -> 33.78 ms/frame
+        # (three interleaved rounds, `harness/docs/wsp/verified/frame-pack-queue.txt`, PQ007-PQ016), and the
+        # PICTURE was checked the way it has to be - a lossless render pair with DECODED frames compared - on
+        # every payload producer the ring can serve: the int8 yuv tail, the 10-bit packer, the RGB conversion
+        # under HDR, and tile reuse; 0 differing frames of 96 on each (PQ017-PQ022). `RVE_PACK_RING=0` reverts.
+        _wants_ring = str(os.environ.get("RVE_PACK_RING", "1")).lower() in ("1", "true", "yes")
         # THREE things must hold, and the two that are not the env flag are the ones that cost a picture:
         #   * no temporal reuse - it re-emits the remembered Frame, and a pooled payload is single-use (Frame.get_frame_bytes
         #     raises on a second emit rather than handing back whatever the slot holds now);

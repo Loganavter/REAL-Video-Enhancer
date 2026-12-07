@@ -124,18 +124,31 @@ so differencing consecutive lines reported **219 "gaps"** on that gapless file; 
 first and the test pins both the trap and the answer. A gate built on the unsorted list would have disabled the ring on
 every B-frame source and looked like a hardware limit.
 
-## What shipping would take, and why it is not a five-line change
+## What shipped, and what the first version of this row got wrong
 
-The pad needs a **synchronous** copy of the previous picture, and the ring exists to remove exactly that copy. So a
-correct ring needs the CFR insertion moved out of the render loop - into the muxer (`-vf fps=` or an explicit
-duplicate in the writer) - where it can be expressed as a frame repeat instead of a host copy. Until then the honest
-state is:
+Two wrong plans preceded the fix, and both are worth keeping because both were reasonable:
 
-* `RVE_PACK_RING` stays **0** by default (it is), and the 1.14-1.22x on the frame is **not shippable**;
-* the **1.22x is on the table** for any render whose source has no PTS gaps, so the design question is worth a
-  decision rather than a shrug: 7.5 ms/frame is larger than every kernel result this lane found;
-* the temporal-reuse interaction is a second, separate gate (`Frame` raises on a second emit of a pooled frame):
-  pooling and temporal reuse are mutually exclusive by construction.
+1. **"Move CFR insertion into the muxer."** Wrong: stamping PTS switches the pipe to `-fps_mode passthrough`
+   *because* the muxer's CFR inserts frames that exist in no source frame - "495 pipe frames against a 493-frame
+   container, measured" (`FFmpegBuffers.py:82-85`). The loop-side pad exists to keep one pipe frame per source frame.
+2. **"Capture the held picture earlier, before the writer can recycle the slot."** Also wrong, in two ways: the pool
+   fills slots with `copy_(non_blocking=True)`, so an earlier host read is just as unguarded; and it changed *which*
+   picture the pad holds (the current frame instead of the previous). Reverted; it also silently dropped the pad in the
+   non-pooled arm, because the payload there is a numpy array, not `bytes`.
+
+What shipped is narrower and holds: **the ring runs only where the pad cannot fire.**
+
+```python
+pooled_output = RVE_PACK_RING and not temporal_reuse and source_has_no_pts_gaps()
+```
+
+`RVE_PACK_RING` now defaults to **1**. The gate fails closed (no ffprobe, no ring), and the decision is logged -
+`pack ring: ON/OFF (RVE_PACK_RING=..., temporal reuse ..., source PTS gaps ...)` - because a silent mode change is how
+the first attempt stayed invisible. Measured on the default path, without the environment variable set at all:
+`pack ring: ON`, **33.15 ms/frame** against 38.57 with the ring off, `pack 0.35 / copy 0.26 / queue 0.09`.
+
+`RVE_PACK_RING=0` reverts. The temporal-reuse interaction is a second, separate gate: a pooled payload is single-use
+and `Frame` raises on a second emit rather than handing back whatever the slot holds now.
 
 ## Not covered
 
