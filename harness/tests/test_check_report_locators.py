@@ -197,15 +197,27 @@ def test_the_old_record_count_is_caught(checker):
     assert not records.ok and records.claimed == "1525" and records.actual == actual
 
 
-def test_counts_are_rewritten_from_the_files(checker, tmp_path):
-    readme = tmp_path / "README.md"
-    ledger = tmp_path / "LEDGER.md"
-    readme.write_text("tests/ the suite: 22 files\n", encoding="utf-8")
-    ledger.write_text("Index: 1525 records, 213 claims, 39 verdicts (23 current, 15 superseded, 1 refuted)\n",
-                      encoding="utf-8")
-    real_readme, real_ledger, changes = checker.fix_counts(
-        _ROOT, readme.read_text(encoding="utf-8"), ledger.read_text(encoding="utf-8"))
+def test_counts_are_rewritten_from_the_files(checker):
+    """Only the STALE counts change, and a rewrite restores the live ledger exactly.
+
+    The ledger is derived from the live file and broken on purpose, so the arity assertion is a property of
+    the checker, not of today's corpus size: the earlier version hardcoded "1525 records, 213 claims, 39
+    verdicts (23 current...)" and its `len(changes) == 2` became 4 the moment five verdicts were registered
+    on 2026-12-07 - a red gate with nothing wrong in the checker.
+    """
+    readme = "tests/ the suite: 22 files\n"
+    live_ledger = (_ROOT / checker.DEFAULT_LEDGER).read_text(encoding="utf-8")
     files_now, _ = checker.count_test_files(_ROOT)
+    records_now = checker.count_records(_ROOT)
+
+    stale_ledger = live_ledger.replace(f"Index: {records_now} records", "Index: 1525 records")
+    claims = checker.check_counts(_ROOT, "", stale_ledger)
+    current = next((c for c in claims if c.what == "ledger current"), None)
+    assert current is not None, "the ledger carries no `N current` claim - nothing to break"
+    stale_ledger = stale_ledger.replace(f"{current.actual} current", "1 current")
+
+    real_readme, real_ledger, changes = checker.fix_counts(_ROOT, readme, stale_ledger)
     assert f"the suite: {files_now} files" in real_readme
-    assert f"Index: {checker.count_records(_ROOT)} records" in real_ledger
-    assert len(changes) == 2
+    assert real_ledger == live_ledger, "the ledger rewrite did not restore the live text"
+    assert sorted(c[1] for c in changes) == ["README test files", "ledger current", "ledger records"]
+
