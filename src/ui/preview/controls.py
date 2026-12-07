@@ -52,6 +52,7 @@ from .actions import (
 from .state import PreviewCommand, PreviewState
 from .timeline import PreviewTimeline, format_content_time, output_missing, position_unprocessed
 from src.ui.layout_metrics import scale_layout
+from src.ui.preview.actions import BAR_MEMBER_VARIANT
 
 #: Design px: the bars' inset from the pane edge, their gap, and their heights.
 BAR_MARGIN = 12
@@ -86,16 +87,22 @@ NESTED_RADIUS = GROUP_RADIUS - GROUP_INSET
 #: `button.dialog.default.background` is what sits ON it (#ffffff in light, #2c313c in dark) - the same relationship the
 #: rest of the app already uses for a button on a page (see `toolkit_theme.LOOK_LIGHT`). The plate therefore reads as
 #: the app's own surface carried over the picture, and the row's filled controls read as controls on it.
-BOTTOM_PLATE_TOKEN = "surface.page"
+#: A BAR's plate: the standalone button's own fill, the colour the group capsules always had (the owner restored it on
+#: 2026-12-07: "верни цвет подложки у групп кнопок, и тогда смени цвет у самих кнопок"). The members are the OTHER half
+#: of that pair - the page ground they are painted with (`BAR_MEMBER_VARIANT`), so a filled member never paints the fill
+#: of the plate it sits on.
+BAR_PLATE_TOKEN = "button.dialog.default.background"
+BAR_PLATE_BORDER_TOKEN = "button.dialog.default.border"
+BOTTOM_PLATE_TOKEN = BAR_PLATE_TOKEN
 #: The plate's stroke: the capsule's own hairline token, so the bottom plate shares the top capsules' edge language
 #: (#cfc7b7 on paper, #26FFFFFF in dark) instead of inventing a second line colour.
-BOTTOM_PLATE_BORDER_TOKEN = "button.dialog.default.border"
+BOTTOM_PLATE_BORDER_TOKEN = BAR_PLATE_BORDER_TOKEN
 
 #: The transport members' paint variant: `ActionSpec`'s own default, the app's NORMAL filled button (`surface`).
 #: A ghost is right INSIDE a capsule, where the group's plate is the backing and a per-button fill would draw the plate
 #: twice; the transport row is ONE plate holding three controls plus the scrubber, so each control carries its own fill
 #: to read as a button (owner, 2026-12-07). The play control is unaffected: `build_button` gives it its accent plate.
-TRANSPORT_VARIANT = "surface"
+TRANSPORT_VARIANT = BAR_MEMBER_VARIANT
 
 #: How a capsule's buttons are rounded inside their plate. The recipe belongs to the GROUP and is chosen once when the
 #: capsule is built - never per index in the loop that adds the buttons.
@@ -193,7 +200,19 @@ def _member_plate(variant: str | None) -> QColor | None:
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.ui.widgets.buttons.variants import get_variant, resolve_background_layers
 
-    layers = resolve_background_layers(get_variant(variant), frozenset(), ThemeManager.get_instance())
+    manager = ThemeManager.get_instance()
+    spec = get_variant(variant)
+    # A variant that PAINTS its fill (`resolve_bg`, the app's own accent plate and page-ground member) answers through
+    # that hook first: `resolve_background_layers` resolves the BASE variant's layers and reported the member's plate as
+    # the raw page seed while the painter drew the derived tint (measured: #16191d vs #282c36), which made the ink
+    # decision read a colour that is not on screen.
+    resolver = getattr(spec, "resolve_bg", None)
+    if callable(resolver):
+        try:
+            return QColor(resolver(frozenset(), manager))
+        except Exception:
+            pass
+    layers = resolve_background_layers(spec, frozenset(), manager)
     return QColor(layers[-1]) if layers else None
 
 
@@ -389,8 +408,16 @@ class PreviewControls(QWidget):
         return bar
 
     def _presented(self, spec: ActionSpec) -> ActionSpec:
-        """The spec as the bar that holds it presents it: the transport row's members are filled, not ghosts."""
-        return transport_spec(spec) if spec.bar == BOTTOM else spec
+        """The spec as a BAR presentations it: every member is a normal FILLED button, never a ghost.
+
+        Owner, 2026-12-07: the transport row first ("нужно сделать чтобы кнопки на этих контролах были не ghost, а
+        обычного режима с заливкой"), then the top capsules ("почему кнопки ты так и не сделал не гост режима
+        сверху-справа у превьювера? Они всё ещё с голубой обводкой и невидимой заливкой. Нам нужно использовать режим
+        отображения кнопки самый стандартный из тулкита"). One rule for both bars: a member is the toolkit's standard
+        `surface` button, and the plate it sits on is a ground (`BAR_PLATE_TOKEN`) - never the same token the member
+        itself paints.
+        """
+        return transport_spec(spec)
 
     def _add_button(self, layout: QHBoxLayout, spec: ActionSpec, *,
                     alignment: Qt.AlignmentFlag | None = None) -> Button:
@@ -472,16 +499,20 @@ class PreviewControls(QWidget):
         # flyout colour: the modes and the zoom row are the same kind of control as the button beside them, and the owner
         # read the difference as two visual languages in one bar (2026-11-26: "2 группы контролов сверху нужно перекрасить
         # подложку в стиль кнопки fullscreen"). The tokens are the toolkit's, so a theme change moves both together.
+        # A capsule whose MEMBERS ARE FILLED cannot wear the fill they paint: a `surface` button is
+        # `button.dialog.default.background` itself, so the group plate becomes the page ground the bottom bar uses
+        # (`BAR_PLATE_TOKEN`) and the members read as controls on it (owner, 2026-12-07: they were "с голубой обводкой и
+        # невидимой заливкой" - a ghost inside a plate of its own colour).
         panel = SurfacePanel(self.top_bar,
-                             background_token="button.dialog.default.background",
-                             border_token="button.dialog.default.border",
+                             background_token=BAR_PLATE_TOKEN,
+                             border_token=BAR_PLATE_BORDER_TOKEN,
                              radius=scaled_px(GROUP_RADIUS))
         row = QHBoxLayout(panel)
         pad = scaled_px(CAPSULE_PAD)
         row.setContentsMargins(pad, pad, pad, pad)
         row.setSpacing(scaled_px(GROUP_INSET))
         for spec_id, radii in zip(spec_ids, group_corner_radii(len(spec_ids), corner_recipe)):
-            row.addWidget(self._prepare_button(self._specs[spec_id], panel, corner_radii=radii,
+            row.addWidget(self._prepare_button(self._presented(self._specs[spec_id]), panel, corner_radii=radii,
                                                outline_when_checked=outline_checked))
         self._group_panels[name] = panel
         self._group_specs[name] = tuple(spec_ids)
@@ -514,8 +545,10 @@ class PreviewControls(QWidget):
     def _build_top(self) -> None:
         layout = self.top_bar._row                   # noqa: SLF001
         layout.addStretch(1)
+        # No accent OUTLINE on the checked mode: with filled members the toolkit's own checked state is the mark, and
+        # the outline was what the owner read as "голубая обводка" around a button that had no fill at all.
         self._add_group(layout, "view_mode", ("mode_single", "mode_sbs", "mode_split"),
-                        corner_recipe=CORNER_UNIFORM, outline_checked=True)
+                        corner_recipe=CORNER_UNIFORM)
         self._add_group(layout, "zoom", ("zoom_out", "zoom_fit", "zoom_one", "zoom_in"))
 
         # The overflow affordance for a narrow pane: the lowest-priority tools collapse here instead of shrinking.

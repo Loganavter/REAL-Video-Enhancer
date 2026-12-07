@@ -13,6 +13,7 @@ specs once; `PreviewControls.set_state` walks the same list to apply the predica
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Callable
 
 from PySide6.QtGui import QColor, QIcon
@@ -144,6 +145,57 @@ def actions_for(bar: str) -> tuple[ActionSpec, ...]:
 #: painter on every paint, with the state it is about to draw, so it reads the accent token the theme has NOW.
 PLAY_PLATE_VARIANT = "rve_play_plate"
 
+#: A bar MEMBER's plate: the page ground. The capsule behind it is the standalone button's fill
+#: (`button.dialog.default.background`), so the member must be the OTHER colour of the pair - the owner's rule
+#: (2026-12-07: "верни цвет подложки у групп кнопок, и тогда смени цвет у самих кнопок").
+BAR_MEMBER_VARIANT = "rve_bar_member"
+
+
+def bar_member_palette(theme_manager=None):
+    """The member's plate per state: the PAGE GROUND, with the app's own wash for hover and press.
+
+    Not `derive_custom_palette`: that derivation is written for an ACCENT seed (it tints a surface from a saturated
+    colour), and fed the light page it inverted - the light look's members came out dark and the glyph ink flipped to
+    white on beige. The idle plate is the token itself, and hover/press are the token blended a little toward the text
+    colour, which is the relationship the rest of the app already uses (`list_item.background.hover`).
+    """
+    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+
+    manager = theme_manager or ThemeManager.get_instance()
+    base = QColor(manager.get_color("surface.page"))
+    ink = QColor(manager.get_color("text.primary") if manager.try_get_color("text.primary")
+                 else manager.get_color("text"))
+
+    def blend(amount: float) -> QColor:
+        return QColor(
+            round(base.red() + (ink.red() - base.red()) * amount),
+            round(base.green() + (ink.green() - base.green()) * amount),
+            round(base.blue() + (ink.blue() - base.blue()) * amount),
+        )
+
+    return SimpleNamespace(normal=QColor(base), hover=blend(0.06), pressed=blend(0.12), disabled=QColor(base))
+
+
+def _bar_member_plate(states, theme_manager) -> QColor:
+    """The painter hook: the toolkit calls it with the states it is about to draw."""
+    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+
+    palette = bar_member_palette(theme_manager)
+    if ButtonState.DISABLED in states:
+        return palette.disabled
+    if ButtonState.PRESSED in states:
+        return palette.pressed
+    if ButtonState.HOVERED in states:
+        return palette.hover
+    return palette.normal
+
+
+def _register_bar_member_variant() -> None:
+    """Register the member plate (idempotent: the registry is a dict keyed by name)."""
+    from sli_ui_toolkit.ui.widgets.buttons.variants import VariantSpec, register_variant
+
+    register_variant(VariantSpec(BAR_MEMBER_VARIANT, "button.dialog.default", resolve_bg=_bar_member_plate))
+
 
 def play_plate_palette(theme_manager=None):
     """The play control's plate per state, derived from the live accent token.
@@ -200,6 +252,10 @@ def build_button(spec: ActionSpec, parent=None, *,
     """
     width, height = spec.size
     variant = spec.variant
+    if variant == BAR_MEMBER_VARIANT:
+        # The member plate is PAINT-TIME (derived from `surface.page` per state), so it must be registered before the
+        # first button is built - otherwise the toolkit falls back to `default` and the member paints the plate's fill.
+        _register_bar_member_variant()
     if spec.id == "play":
         # The transport's one accent control. Its plate must follow a live theme switch like its glyph does, so it is a
         # variant the PAINTER resolves from the accent token (idle/hover/pressed/disabled from the same tint the toolkit
