@@ -63,6 +63,26 @@ three-row window through shared memory so the first gather is not a round trip -
 pipelining attempt tried and made worse (2.497 / 2.635 ms, recorded in `Int8Kernels.py`). Unless someone finds a
 staging scheme Triton can express, 25.7 ms of hops is what this shape costs on this card.
 
+## 2026-12-07: the launch-shape family re-run on the SHIPPED halo kernel - the shipped arm wins
+
+The audit (`RESEARCH-hop-speed-2026-12-07.md`) flagged that every knob family above was closed on the
+2026-11-19 kernel with plain masked buffers. This is the cheapest family re-run on the kernel the product
+launches (`hop_padded_kernel`, zero-haloed buffers, frame 169 codes), six arms, one session, codes compared
+before any timing and identical everywhere:
+
+| arm | ms, median of rounds 2+ | vs BM 64/4 |
+|---|---|---|
+| BM 64 / 4 warps | 2.696 | 1.00x |
+| **BM 128 / 4 warps (shipped)** | **1.639** | **1.64x** |
+| BM 256 / 4 warps | 2.085 | 1.29x |
+| BM 128 / 8 warps | 2.710 | 0.99x |
+| BM 256 / 8 warps | 2.063 | 1.31x |
+| BM 128 / 2 warps | 1.892 | 1.43x |
+
+**The shipped configuration is the best of the six**, so this family's closure survives the move to the halo
+kernel: there is no launch-shape win left. The earlier page's "BM 256 is best" was the old kernel's optimum, and
+the halo layout moved it to 128 - which is what ships.
+
 ## Not covered
 
 - One card, one hop, one frame's codes; the sweep varies launch parameters only.
