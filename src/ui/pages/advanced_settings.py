@@ -334,7 +334,7 @@ class AdvancedSettingsPage:
         self.gpuYieldComboBox.setItemText(3, QCoreApplication.translate("MainWindow", u"20 %", None))
         self.gpuYieldComboBox.setToolTip(i18n.tooltip(
             "Pause after each frame for this share of its processing time, so the desktop keeps the GPU for a "
-            "moment between kernels. The render is slower by about the same share. Off by default."))
+            "moment between kernels. The render is slower by about the same share. 5 % by default."))
         self.benchmarkModeCheckBox.setText("")
         self.label_40.setText(QCoreApplication.translate("MainWindow", u"Upscale/Restoration Tile Settings", None))
         self.label_33.setText(QCoreApplication.translate("MainWindow", u"Tiling", None))
