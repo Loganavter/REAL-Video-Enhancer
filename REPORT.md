@@ -37,40 +37,40 @@ frame/body call; **250f** = every 250 rendered frames.
 
 | line | what it prints | frequency | level now |
 |---|---|---|---|
-| 116/128 | `borders: ...` / machine `BORDERS ...` record | job | info |
+| 117/129 | `borders: ...` / machine `BORDERS ...` record | job | info |
 | 278/281/285 | working directory, invalid input | job | info |
-| 351 | **new** `phase: video probe N ms (WxH, frames, fps)` | job | info |
+| 352 | **new** `phase: video probe N ms (WxH, frames, fps)` | job | info |
 | 326/348/351 | 10-bit / 8-bit pipe decisions | job | info |
-| 422 | `Detecting borders` | job | info |
-| 434 | `Detected borders: ...` | job | info |
-| 444 | `Using backend: ...` | job | info |
-| 453 | **new** `phase: model load upscale '<name>' N ms` | job | info |
-| 455 | `Using Upscaling Model: ...` | job | info |
-| 467/470 | `Using Extra Restoration Model` + **new** `phase: model load restoration '<name>' N ms` | job, per model | info |
-| 477/479 | **new** `phase: model load interpolation '<name>' N ms` + `Using Interpolation Model` | job | info |
-| 483 | `debug: after hotReload ...` (was `DEBUG after hotReload`) | job | **debug** |
+| 423 | `Detecting borders` | job | info |
+| 435 | `Detected borders: ...` | job | info |
+| 445 | `Using backend: ...` | job | info |
+| 454 | **new** `phase: model load upscale '<name>' N ms` | job | info |
+| 456 | `Using Upscaling Model: ...` | job | info |
+| 468/471 | `Using Extra Restoration Model` + **new** `phase: model load restoration '<name>' N ms` | job, per model | info |
+| 478/480 | **new** `phase: model load interpolation '<name>' N ms` + `Using Interpolation Model` | job | info |
+| 484 | `debug: after hotReload ...` (was `DEBUG after hotReload`) | job | **debug** |
 | 423-430 | override/model scale/config lines | job | info |
-| 541 | **new** `phase: reader open N ms` | job | info |
-| 581 | **new** `phase: writer/encoder init N ms` | job | info |
+| 542 | **new** `phase: reader open N ms` | job | info |
+| 582 | **new** `phase: writer/encoder init N ms` | job | info |
 | 519-545 | display / seek channel setup | job | info |
 | 573-635 | reuse gate, auto-gate and correction config | job | info |
-| 805 | **new** `phase: backend init N ms (backend, device, precision); N s since process start` | job | info |
+| 823 | **new** `phase: backend init N ms (backend, device, precision); N s since process start` | job | info |
 | 725-730 | tile probe stats / reason / failure | job | info |
 | 764-779 | int8 probe stats / verdict / failure | job | info |
 | 839/976/987/1001/1010/1021 | auto-gate calibration and tuner summaries | job | info |
 | 1042/1046/1374/1382 | reuse/correction/calibration failures | job (on failure) | info |
 | 1115/1117 | run report written / failed | job | info |
 | 1165/1226/1232/1252/1254 | seek request/preview lines | req | info |
-| 1929 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
-| 1937 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
-| 1976 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
+| 1999 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
+| 2007 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
+| 2051 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
 | 1465/1467/1487/1503 | temporal-reuse, tuner, tile and seek-reader summaries | job | info |
-| 1988 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
+| 2063 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
 | 1512 | pyinstrument dump (inside a `"""` block, dead) | never | - |
-| 2171/2179/2302 | `Setting up ...` | job | info |
+| 2250/2258/2381 | `Setting up ...` | job | info |
 | 1611/1617 | int8 calibration frames / forced fit | job | info |
 | 1637/1648/1651 | determinism diagnostics (`RVE_DIAG_*`) | job, env-gated | info |
-| 2275 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
+| 2354 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
 | 1692/1695 | scene detection on/off | job | info |
 
 ### `backend/src/utils/Util.py`
