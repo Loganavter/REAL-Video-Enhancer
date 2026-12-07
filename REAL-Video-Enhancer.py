@@ -294,7 +294,11 @@ class MainWindow(QMainWindow):
             _theme_owns_look = False
         if not _theme_owns_look:
             self.setPalette(QApplication.style().standardPalette())
-        self.setMinimumSize(950, 600)
+        # NO `setMinimumSize` HERE. The shell's own `window_minimum_size()` (design px, `src/ui/shell/window.py:100`) is
+        # the ONE writer of the floor and it runs at the end of `build()`; this call used to run AFTER it and silently
+        # overrode the shell's 1050x700 with a 950x600 that nothing else knew about - the second writer the BlinkTable
+        # recon (2026-12-07) names as the gap. The window's floor is design-space on purpose (a scaled floor can exceed
+        # a laptop screen and lock the window), so the shell must be the only one stating it.
 
         self.aspect_ratio = self.width() / self.height()
 
