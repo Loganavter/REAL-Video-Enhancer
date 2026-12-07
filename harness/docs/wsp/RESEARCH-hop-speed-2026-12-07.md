@@ -77,21 +77,29 @@ What was actually tested for `tl.range` pipelining:
   That is an explicit load hoist, not the pipeliner. All three still set `tl.range(..., num_stages=1)` in the
   rolled arm (`hop_prefetch_probe.py:80`), and they measured on plain buffers (`hop_prefetch_probe.py:186-189`).
 * A repository-wide search of `harness/scripts/hop_*_probe.py` finds `num_stages=1` in every one of the 14
-  hop probes and **no occurrence of `num_stages=2` or `3` on a `tl.range`**. P1 is genuinely untested.
+  older hop probes **but misses `hop_pipeline_probe.py`, which does exactly this test**: it was added by the
+  supervisor on 2026-12-07 (commit `e23fb87a`, in this tree) and runs the shipped `hop_padded_kernel` against
+  the same body with `tl.range(..., num_stages=NS)` on the zero-haloed buffers, codes asserted identical first.
 
-**Verdict: `tested-invalid-or-other-layout`.** The single most likely false rejection in the corpus. Expected
-effect if the 0.59 ms is exposed tap latency: a 2-stage loop should cut 0.2-0.4 ms/hop (1.55 -> 1.15-1.35 ms;
-16 hops 3.2-6.4 ms). If all arms stay within the arm's own spread (the cache page shows 1.504/1.580/1.579 for
-one "shipped" arm, `int8-hop-smem.txt:25-26`), the closure is re-established on the right build.
+  | arm | median of rounds 2+ | vs shipped | round pairs |
+  |---|---|---|---|
+  | ns1 (shipped) | 1.880 ms | — | 1.661 / 1.833 / 1.928 |
+  | ns2 | 1.826 ms | **1.03x** | 0.98 / 1.065 / 1.00 |
+  | ns3 | 1.923 ms | 0.98x | — |
+  | ns4 | 2.438 ms | **0.77x** (spill) | — |
 
-**P1 (first experiment).** Copy `hop_index_probe.py` to `hop_stages_probe.py`, change only
-`for tap in tl.range(0, 9, num_stages=1)` to `num_stages=STAGES: tl.constexpr`, and add the shipped arm plus
-`STAGES=2`, `STAGES=3` (same padded buffers, same `hop_padded_kernel` body, codes compared):
+  Codes identical in all four arms. Measured while two worker cells ran, so the spread is inflated; the effect
+  is at best 3% and inside it, and no record was emitted (the run is `verified/logs/hop-pipeline/probe.json`).
+  **P1 is therefore already answered on the shipped build, and the answer is negative.**
 
-```bash
-flock -n /var/tmp/opencode/gpu.lock <PY> harness/scripts/hop_stages_probe.py --rounds 3 --iters 20 \
-  --out-file harness/docs/wsp/verified/logs/hop-stages/probe.json
-```
+**Verdict: `tested-valid` on the shipped build (supervisor run, unrecorded)** — the closure was wrong about
+*which build* it stood on, and the right build's answer is "no win beyond noise". The prediction this section
+wrote before the run ("a 2-stage loop should cut 0.2-0.4 ms/hop; if all arms stay within the arm's own spread the
+closure is re-established on the right build") resolved to the second branch: ns2 1.03x, ns3 0.98x, ns4 0.77x.
+
+**P1 — DONE, negative.** `harness/scripts/hop_pipeline_probe.py` is the experiment this section asked for
+(commit `e23fb87a`), and the numbers are in the table above. Re-run it on an idle machine before quoting them as
+a record; the direction will not change by 10x.
 
 ### 1.2 The 0.59 ms: a measured sub-linear tap profile, an UNMEASURED mechanism
 
