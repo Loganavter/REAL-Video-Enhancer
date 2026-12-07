@@ -167,18 +167,28 @@ def test_up_down_walk_the_four_rail_buttons_in_visual_order(qapp, qtbot, clean_n
         assert _label() == expected
 
 
-def test_right_enters_the_current_page_and_left_returns_to_the_rail(qapp, qtbot, clean_nav):
+def test_right_enters_near_the_rail_button_and_left_returns_to_that_button(qapp, qtbot, clean_nav):
+    """Owner, 2026-12-07: Right always went to the page's TOP row and Left always to Home.
+
+    "он почему-то при клике вправо всегда перемещает на самую верхнюю строку содержания справа, и аналогично в
+    обратную сторону". The rail is a column and the page is a column: Right lands on the page row nearest the button
+    the user is standing on, and Left returns to the button that page belongs to.
+    """
     built = _build(qtbot)
     nav = built["nav"]
-    nav.register_page(built["proc"], built["proc_rows"], tag="proc")
+    built["proc"].nav_rows = lambda: built["proc_rows"]
+    nav.switch_page("proc")                       # the graph learns which button this page belongs to
+    assert nav._page_button is built["buttons"]["processBtn"]
 
     built["buttons"]["settingsBtn"].setFocus(Qt.FocusReason.OtherFocusReason)
     QApplication.processEvents()
     _press(Qt.Key.Key_Right)
-    assert _label() == "p1r0c0", "Right off the rail must land on the current page's first row"
+    assert _label() == "p1r1c0", (
+        f"Right off the rail's BOTTOM button must land on the nearest page row, not the first one; got {_label()}")
 
     _press(Qt.Key.Key_Left)
-    assert _label() == "homeBtn", "Left off the page's first row must return to the rail's first button"
+    assert _label() == "processBtn", (
+        f"Left off the page must return to the button this page belongs to, not to Home; got {_label()}")
 
 
 def test_an_unregistered_page_is_not_a_down_target_from_the_rail(qapp, qtbot, clean_nav):

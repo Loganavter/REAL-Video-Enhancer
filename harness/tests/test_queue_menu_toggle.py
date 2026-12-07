@@ -196,6 +196,36 @@ def test_the_kebab_closes_its_own_menu_and_leaves_it_closed(qapp, menu_tab):
         "the one-gesture marker must be consumed by the request it belonged to")
 
 
+def test_a_press_delivered_twice_still_closes_the_menu(qapp, menu_tab):
+    """ONE physical press can arrive at this filter TWICE - the row view forwards the press it received to the row.
+
+    Measured live 2026-12-07 with the open menu on screen: both deliveries carried the same event timestamp, and the
+    second one arrived with the menu already hidden, so it looked like a fresh gesture - it cleared the one-gesture
+    marker and the release rebuilt the menu the press had just closed. Same timestamp means same gesture.
+    """
+    tab, _, table = menu_tab
+    row, point = _kebab(table)
+    _click(qapp, row, point)                       # open
+    first = getattr(tab, "_queue_menu", None)
+    assert first is not None and first.isVisible(), "the first click opens the menu"
+
+    press = _mouse(row, point, QEvent.Type.MouseButtonPress)
+    press.setTimestamp(500)
+    QApplication.sendEvent(row, press)
+    QApplication.sendEvent(row, press)             # the forwarded copy: the same physical press
+    _settle(qapp)
+    if first.isVisible():
+        first.hide()
+    _settle(qapp)
+    release = _mouse(row, point, QEvent.Type.MouseButtonRelease)
+    release.setTimestamp(500)
+    QApplication.sendEvent(row, release)
+    _settle(qapp)
+
+    assert not first.isVisible(), "the release of the closing gesture must not reopen the menu"
+    assert getattr(tab, "_queue_menu", None) is first, "the duplicate press must not build a replacement menu"
+
+
 def test_the_kebab_opens_again_once_the_menu_is_closed(qapp, menu_tab):
     """A gesture that closed the menu may not swallow the NEXT, deliberate open."""
     tab, _, table = menu_tab

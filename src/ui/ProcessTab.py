@@ -947,15 +947,24 @@ def queue_menu_press_event(tab, event) -> bool:
     """
     if event.type() != QEvent.Type.MouseButtonPress:
         return False
-    # A NEW GESTURE: whatever a previous press left behind cannot answer for this one.
-    tab._queue_menu_toggle_press = False
     try:
         if event.button() != Qt.MouseButton.LeftButton:
             return False
         point = event.globalPosition().toPoint()
     except Exception:                 # pragma: no cover - a non-mouse event with a press type
         return False
+    # ONE PHYSICAL PRESS CAN BE DELIVERED MORE THAN ONCE: the row view forwards the press it received to the row that
+    # hit-tests it, so this filter sees the same event twice (measured 2026-12-07: both deliveries carried timestamp 502
+    # while every real click of the user carries a new one). The second copy arrives with the menu already closed -
+    # treating it as a new gesture cleared the marker, and the release rebuilt the menu the press had just closed, which
+    # is the kebab that "cannot close its own menu" again. Same stamp means same gesture.
+    stamp = int(getattr(event, "timestamp", lambda: 0)())
+    same_gesture = stamp and stamp == getattr(tab, "_queue_menu_press_stamp", None)
+    tab._queue_menu_press_stamp = stamp
     if not queue_menu_owns_press(tab, point):
+        if not same_gesture:
+            # A press ANYWHERE ELSE is a new gesture: whatever a previous one left behind cannot answer for it.
+            tab._queue_menu_toggle_press = False
         return False
     tab._queue_menu_toggle_press = True
     opened = getattr(tab, "_queue_menu", None)
