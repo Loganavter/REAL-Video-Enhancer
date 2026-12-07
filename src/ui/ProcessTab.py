@@ -2635,7 +2635,11 @@ class ProcessTab:
             self._queue_menu_row = requested_row
             # WHICH WIDGET OPENED IT: the press guard has to tell "this menu's own \"...\"" from a press anywhere
             # else, and the region rect lives on the ROW (the card and the tab hand the same row class to the menu).
-            self._queue_menu_row_widget = queue_menu_row_widget(widget, requested_row)
+            # The ROW THAT ASKED is the truth, not `row_widget(widget, row)`: the signal is emitted on the MODEL's list
+            # for both hosts, so resolving by index names the TAB's row while the press was on the CARD's (owner,
+            # 2026-12-07 - the card's "..." could not close its menu; BlinkTable keys its menu by source widget).
+            self._queue_menu_row_widget = (getattr(widget, "_last_queue_menu_anchor", None)
+                                           or queue_menu_row_widget(widget, requested_row))
             # A NAME for the probe: the menu sets WA_TransparentForMouseEvents on its surface (its rows take the
             # clicks), so `probe_at` cannot see it and every live check of its geometry would be a guess from a
             # screenshot. `state:queueMenu` answers its class, size and parent live instead.
