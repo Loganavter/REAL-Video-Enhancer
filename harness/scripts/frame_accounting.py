@@ -28,11 +28,20 @@ from emit_render_records import read  # noqa: E402
 from harness.core import Population, Record, Store  # noqa: E402
 
 LOOP = re.compile(r"render loop: [\d.]+ s for (\d+) frames \(([\d.]+) ms/frame\)")
-PROFILE = re.compile(r"profile over (\d+) frames: gate ([\d.]+) ms .*?model wall ([\d.]+) ms "
-                     r"\(self-reported ([\d.]+), engine ([\d.]+), frame handover ([\d.]+)\).*?"
-                     r"input convert ([\d.]+) ms, preview ([\d.]+) ms, pack\+queue ([\d.]+) ms, "
-                     r"read wait ([\d.]+) ms, named ([\d.]+) of frame total ([\d.]+) ms, "
-                     r"unaccounted (-?[\d.]+) ms")
+# Named groups, because the line has changed shape twice and positional indices silently survived one of those
+# changes as a wrong number. Two shapes are accepted on purpose: `preview` was printed by the 2026-11-18 build and is
+# NOT in the shipped line (`RenderVideo._finish_render`), so the old positional regex could not match the code at all
+# - a stale tool that reports nothing is worse than one that says which token is missing. `pack copy` and
+# `queue wait` are the split added while the pack was being attributed (row rve-frame-pack-queue-2026-12-07).
+PROFILE = re.compile(r"profile over (?P<frames>\d+) frames: gate (?P<gate>[\d.]+) ms .*?"
+                     r"model wall (?P<model_wall>[\d.]+) ms "
+                     r"\(self-reported (?P<self_reported>[\d.]+), engine (?P<engine>[\d.]+), "
+                     r"frame handover [\d.]+\).*?"
+                     r"input convert (?P<convert>[\d.]+) ms, (?:preview (?P<preview>[\d.]+) ms, )?"
+                     r"pack\+queue (?P<pack>[\d.]+) ms, "
+                     r"(?:pack copy (?P<pack_copy>[\d.]+) ms, queue wait (?P<queue_wait>[\d.]+) ms, )?"
+                     r"read wait (?P<read>[\d.]+) ms, named (?P<named>[\d.]+) of frame total "
+                     r"(?P<profile_total>[\d.]+) ms, unaccounted (?P<unaccounted>-?[\d.]+) ms")
 BODY = re.compile(r"int8 phases: .*?BODY-TOTAL ([\d.]+) ms")
 NAME = re.compile(r"^bd_(?P<clip>\w+?)_(?P<arm>fp16|int8)_r\d+_null\.log$")
 
@@ -42,13 +51,14 @@ def parse(text: str) -> dict:
     if m := LOOP.search(text):
         out.update(frames=int(m.group(1)), loop=float(m.group(2)))
     if m := PROFILE.search(text):
-        # groups: 11 = the NAMED sum, 12 = the frame total, 13 = the leftover - do not swap them, the
-        # first version of this script did and emitted the named sum as if it were the frame
-        out.update(named=float(m.group(11)), profile_total=float(m.group(12)),
-                   unaccounted=float(m.group(13)),
-                   model_wall=float(m.group(3)), self_reported=float(m.group(4)),
-                   engine=float(m.group(5)), pack=float(m.group(9)), preview=float(m.group(8)),
-                   read=float(m.group(10)), gate=float(m.group(2)), convert=float(m.group(7)))
+        # named groups, not indices: `named` is the NAMED SUM and must never be read as the frame total - the
+        # first version of this script did exactly that and emitted one as the other
+        for key in ("named", "profile_total", "unaccounted", "model_wall", "self_reported", "engine",
+                    "pack", "read", "gate", "convert"):
+            out[key] = float(m.group(key))
+        for key in ("preview", "pack_copy", "queue_wait"):     # optional in the line, absent in older logs
+            if m.group(key) is not None:
+                out[key] = float(m.group(key))
     # the LAST phase line, not the first: the first is the body's cold frame, and `wall_ab_records.py`
     # already takes the last for the same reason (steady state)
     if found := BODY.findall(text):
@@ -108,7 +118,15 @@ def main(argv=None) -> int:
             add(Record(value=d["body"], statistic="mean",
                        instrument="the body's own phase counter (last 8 frames of the run)", **common))
         add(Record(value=d["pack"], statistic="mean",
-                   instrument="perf_counter around the pinned-slot fill + writeQueue.put", **common))
+                   instrument="perf_counter around the payload production + writeQueue.put (the whole line)", **common))
+        # The two causes inside that one number, when the log carries the split: the copy cannot be faster than the
+        # link and the queue wait is back-pressure, and telling them apart is the row's whole question.
+        if "pack_copy" in d and "queue_wait" in d:
+            add(Record(value=d["pack_copy"], statistic="mean",
+                       instrument="perf_counter around the payload production alone (get_frame_bytes)", **common))
+            add(Record(value=d["queue_wait"], statistic="mean",
+                       instrument="perf_counter around writeQueue.put + the pts note - this is the back-pressure",
+                       **common))
         # No delta record for "profile total - loop": the harness refuses it, and it is right - the two are
         # different measurement points (per-iteration spans vs wall clock), and their difference is an
         # OBSERVATION about the instrument, not a derived quantity. The doc cites both ids and says so.

@@ -358,6 +358,28 @@ def test_migrate_excludes_the_withdrawn_corpus(tmp_path):
     assert "withdrawn by the source file" in found[0].missing
 
 
+def test_frame_accounting_reads_the_shipped_profile_line():
+    """The tool that produced the frame-accounting records must parse the line the app actually prints.
+
+    It did not: the regex demanded a `preview` token that `RenderVideo._finish_render` stopped printing, so the
+    parser matched nothing and the tool reported an empty corpus instead of a defect. Both shapes are accepted
+    now, and the pack split (copy / queue wait) is read when the line carries it.
+    """
+    from frame_accounting import parse
+
+    shipped = ("profile over 90 frames: gate 0.10 ms (input to tensor 0.05), model wall 31.10 ms "
+               "(self-reported 30.00, engine 29.00, frame handover 1.00), input convert 0.50 ms, "
+               "pack+queue 3.77 ms, pack copy 2.10 ms, queue wait 1.67 ms, read wait 0.20 ms, "
+               "named 35.67 of frame total 38.21 ms, unaccounted 2.54 ms")
+    d = parse(shipped)
+    assert d["named"] == 35.67 and d["profile_total"] == 38.21 and d["unaccounted"] == 2.54, d
+    assert d["pack"] == 3.77 and d["pack_copy"] == 2.10 and d["queue_wait"] == 1.67, d
+    assert "preview" not in d, "the shipped line has no preview token; inventing one would be a silent zero"
+
+    older = shipped.replace("input convert 0.50 ms, ", "input convert 0.50 ms, preview 0.30 ms, ")
+    assert parse(older)["preview"] == 0.30, "the 2026-11-18 shape must still parse"
+
+
 def test_migrate_fails_closed_when_no_claims_file_matches(tmp_path, capsys):
     """An empty corpus exits 2 and says so - it must not raise a traceback out of open().
 

@@ -309,7 +309,7 @@ ROWS = [
     ("int8-graph-launcher", "int8-graph-launcher", "int8-block.txt", "int8-block.jsonl",
      "lab-only", "harness/scripts/int8_graph.py", 132, "g = torch.cuda.CUDAGraph()"),
     ("int8-certification-withdrawn", "int8-certification-withdrawn", "int8-probe-cost-2026-11-19.txt",
-     "int8-probe-cost.jsonl", "withdrawn", "backend/src/RenderVideo.py", 2185,
+     "int8-probe-cost.jsonl", "withdrawn", "backend/src/RenderVideo.py", 2194,
      "_certify = _forced not in"),
     ("int8-body-built-before-calibration", "int8-body-built-before-calibration", "int8-calibration-ordering.txt",
      "int8-calibration-ordering.jsonl", "shipped-opt-in-default-off",

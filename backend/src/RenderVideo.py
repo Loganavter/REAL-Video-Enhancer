@@ -1843,12 +1843,20 @@ class Render:
                     # acquire the pinned slot and fill it (blocks if the writer is a whole
                     # pool behind - it never overwrites a payload still being written)
                     frame.get_frame_bytes()
-                    self.writeBuffer.writeQueue.put(frame)
-                    self._note_written_pts(getattr(frame, "pts", None))
+                    payload = frame
                 else:
-                    self.writeBuffer.writeQueue.put(frame.get_frame_bytes() if type(frame) != bytes else frame)
-                    self._note_written_pts(getattr(frame, "pts", None))
-                self._profile["pack"] += (_perf_counter() - _t_pack) * 1000.0
+                    payload = frame.get_frame_bytes() if type(frame) != bytes else frame
+                # The line used to be one number, and it has two different causes inside it: producing the payload
+                # (the host copy) and handing it to the writer, which BLOCKS when the queue is full. Splitting the
+                # clock here is what tells back-pressure apart from a slow copy instead of guessing from a total
+                # (row rve-frame-pack-queue-2026-12-07; the copy alone is 2.10-2.16 ms, page frame-pack-queue.txt).
+                _t_pack_copy = _perf_counter()
+                self.writeBuffer.writeQueue.put(payload)
+                self._note_written_pts(getattr(frame, "pts", None))
+                _t_pack_put = _perf_counter()
+                self._profile["copy"] = self._profile.get("copy", 0.0) + (_t_pack_copy - _t_pack) * 1000.0
+                self._profile["queue"] = self._profile.get("queue", 0.0) + (_t_pack_put - _t_pack_copy) * 1000.0
+                self._profile["pack"] += (_t_pack_put - _t_pack) * 1000.0
                 if self.stamped_frames:
                     # The pipe is VFR in this mode (a real frame per container frame), so a PTS gap would shorten the
                     # export. The muxer's CFR insertion is rebuilt here, where the gap is KNOWN: hold the previous
@@ -1947,6 +1955,7 @@ class Render:
                 f"frame handover {prof.get('handover', 0.0)/n:.2f}), "
                 f"input convert {prof['conv']/n:.2f} ms, "
                 f"pack+queue {prof.get('pack', 0.0)/n:.2f} ms, "
+                f"pack copy {prof.get('copy', 0.0)/n:.2f} ms, queue wait {prof.get('queue', 0.0)/n:.2f} ms, "
                 f"read wait {prof.get('read', 0.0)/n:.2f} ms, "
                 f"named {(named/n):.2f} of frame total {prof['frame']/n:.2f} ms, "
                 f"unaccounted {(prof['frame'] - named)/n:.2f} ms", level=LEVEL_DEBUG)
