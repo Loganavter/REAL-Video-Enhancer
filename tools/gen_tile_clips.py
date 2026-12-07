@@ -638,9 +638,9 @@ def _labels(f: Frame, effect: str, lang: str, i: int) -> None:
 
     Every tag is a small, low-contrast chip pinned where the picture carries no subject (owner,
     2026-12-07: the captions covered a third of the illustration): the wipe tags sit in the two
-    top corners of the sky, and the upscale card carries no title caption at all - only the ×N
-    stage badge in the top corner (owner: the word "апскейл" on the upscale card said nothing the
-    card did not). The interpolation card carries no caption anywhere.
+    top corners of the sky. The upscale card carries NO caption at all - neither the title nor the
+    ×N stage badge in the corner (owner: the word said nothing the card did not, then "убери ... надписи
+    справа-сверху"). The interpolation card carries no caption anywhere.
     """
     size = TEXT_PX[f.shape]
     pad = max(3.0, round(0.022 * f.w_px))
@@ -654,16 +654,9 @@ def _labels(f: Frame, effect: str, lang: str, i: int) -> None:
         return
 
     if effect == "upscale":
-        if f.shape == "small":
-            # at 96 px the badge is three unreadable pixels of grey on a moving picture; the
-            # centre-out reveal is the whole message at thumbnail size
-            return
-        p = _wipe_progress(i / FPS)
-        key = "x1" if p < 0.35 else ("x2" if p < 0.70 else "x4")
-        _chip(
-            f, TEXT[lang][key], f.w_px - pad, pad, size,
-            align="right", valign="top", opacity=CHIP_ALPHA,
-        )
+        # NO caption at all (owner, 2026-12-07: "Убери в upscale видео надписи справа-сверху"). The centre-out reveal IS
+        # the message; a stage badge in the corner only sat on the picture, and at 96 px it was three grey pixels.
+        return
         return
 
 
