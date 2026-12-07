@@ -1,5 +1,7 @@
 # Evidence harness (`harness/`)
 
+For how to read the corpus — records, pages, verdicts, the generated view, and the production map — see `harness/docs/wsp/READING.md`.
+
 The rule this exists for: **a number is not a scalar.** It is `(value, unit, population, instrument,
 config, session, n, statistic)`, and the ten retractions in `RESEARCH-LEDGER.md` all came from filling
 the missing fields from memory.
