@@ -171,7 +171,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/fp16-engine.jsonl` | 17 | `fp16-engine-layers.txt` | — |
 | `records/frame-pack-queue.jsonl` | 26 | — | — |
 | `records/frame-pipeline.jsonl` | 16 | `frame-pipeline.txt` | — |
-| `records/frame-upload.jsonl` | 10 | — | — |
+| `records/frame-upload.jsonl` | 12 | — | — |
 | `records/gate-action-scenes.jsonl` | 6 | `gate-action-scenes.txt` | — |
 | `records/gate-bd.jsonl` | 76 | `gate-bd.txt` | — |
 | `records/gate-channel-max-calm.jsonl` | 6 | `gate-channel-max-calm.txt` | — |
@@ -318,7 +318,7 @@ The corpus describes measurements; production is what the program executes. This
 | `int8-hop-csplit` | `int8-hop-csplit` | `int8-hop-csplit.txt` | 4 | not-in-code | `backend/src/pytorch/compact/int8_body.py:789` :: BLOCK_M=self.block_m, C=self.cpad, READ_PADDED=rp, |
 | `body_kernel_g3` | `int8-hop-g3` | `int8-window.txt` | 5 | lab-only | `harness/scripts/int8_pipeline.py:79` :: def body_kernel_g3( |
 | `int8-graph-launcher` | `int8-graph-launcher` | `int8-block.txt` | 2 | lab-only | `harness/scripts/int8_graph.py:132` :: g = torch.cuda.CUDAGraph() |
-| `int8-certification-withdrawn` | `int8-certification-withdrawn` | `int8-probe-cost-2026-11-19.txt` | 3 | withdrawn | `backend/src/RenderVideo.py:2346` :: _certify = _forced not in |
+| `int8-certification-withdrawn` | `int8-certification-withdrawn` | `int8-probe-cost-2026-11-19.txt` | 3 | withdrawn | `backend/src/RenderVideo.py:2393` :: _certify = _forced not in |
 | `int8-body-built-before-calibration` | `int8-body-built-before-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/UpscaleTorch.py:721` :: if getattr(self, "int8Frames", None) is None: |
 | `int8-split-calibration` | `int8-split-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/UpscaleTorch.py:743` :: body.calibrate(_frames) |
 | `int8-asymmetric` | `int8-asymmetric` | `int8-block.txt` | 2 | lab-only | `harness/scripts/int8_accuracy_sim.py:136` :: if asym: |
@@ -329,7 +329,7 @@ The corpus describes measurements; production is what the program executes. This
 | `reuse-correction-limit` | `reuse-correction-limit` | `reuse-mv-reference.txt` | 8 | shipped-on | `backend/src/RenderVideo.py:677` :: self.temporalCorrection = ReferenceFrameCorrector() |
 | `reuse-residual-imperceptible` | `reuse-residual-imperceptible` | `reuse-motion-content.txt` | 5 | shipped-on | `backend/src/RenderVideo.py:656` :: self.temporalReuseCorrection = bool(temporal_reuse_correction) |
 | `gate-exceeds-bar-on-bd` | `gate-exceeds-bar-on-bd` | `gate-bd.txt` | 76 | shipped-on | `backend/src/RenderVideo.py:728` :: noise_floor_refuse=(None if str(temporal_reuse_statistic) == "coarse" else 1.5), |
-| `noise-floor-rises-on-bd` | `noise-floor-rises-on-bd` | `gate-bd.txt` | 76 | shipped-on | `backend/src/RenderVideo.py:1234` :: self.temporalReuse.max_chain = int(self.autoTuner.chosen_chain) |
+| `noise-floor-rises-on-bd` | `noise-floor-rises-on-bd` | `gate-bd.txt` | 76 | shipped-on | `backend/src/RenderVideo.py:1253` :: self.temporalReuse.max_chain = int(self.autoTuner.chosen_chain) |
 | `trt-int8-rate-79` | `trt-int8-rate-79` | `int8-tactics.txt` | 2 | lab-only | `harness/scripts/probe_int8_tactics.py:97` :: stream = torch.cuda.Stream() |
 | `streams-no-overlap` | `streams-no-overlap` | `streams.txt` | 2 | lab-only | `harness/scripts/probe_strips.py:185` :: store.emit(Record( |
 | `pyramid-budget` | `pyramid-budget` | `pyramid-budget.txt` | 8 | lab-only | `harness/scripts/pyramid_budget.py:168` :: store.emit(Record( |

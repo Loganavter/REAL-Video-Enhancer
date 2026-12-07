@@ -760,11 +760,13 @@ class Render:
         #     asynchronously; a ring that runs where the pad fires writes a picture that exists in no source frame
         #     (2 of 102 frames, 2 of them CFR-padded, measured 2026-12-07);
         #   * the env flag itself.
-        self.pooled_output = _wants_ring and not getattr(self, "temporalReuse", None) and self._ring_source_is_safe()
+        self._source_has_gaps = self._source_gap_verdict()      # True / False / None (unknown), probed once
+        self.pooled_output = (_wants_ring and not getattr(self, "temporalReuse", None)
+                              and self._source_has_gaps is False)
         if _wants_ring:
             log("pack ring: %s (RVE_PACK_RING=%s, temporal reuse %s, source PTS gaps %s)"
                 % ("ON" if self.pooled_output else "OFF", _wants_ring,
-                   getattr(self, "temporalReuse", None) is not None, getattr(self, "_ring_gaps", "not probed")))
+                   getattr(self, "temporalReuse", None) is not None, self._source_has_gaps))
         # INPUT UPLOAD OVERLAP. The per-frame "upload" span is 1.9 ms: 1.0 of pageable H2D at its link floor and
         # 0.75 of six elementwise/transpose kernels (`frame-upload.txt`, UP01-UP04). None of that can start earlier on
         # the render thread, because `torch.frombuffer(...).to(device)` blocks the host. So the frame AFTER the current
@@ -842,6 +844,23 @@ class Render:
         # Convert the BGR image to RGB
         frame_array = cv2.cvtColor(frame_array, cv2.COLOR_BGR2RGB)
         cv2.imwrite("frame.jpg", frame_array)
+
+    def _source_gap_verdict(self):
+        """True when the source's packet timestamps jump, False when they do not, None when it cannot be told.
+
+        Two consumers: the pack ring (which cannot run where the CFR pad fires) and the pad itself, whose held-picture
+        copy is a 12.44 MB host copy PER FRAME - 1.42 ms of the frame - and is pure waste on a source that never gaps.
+        """
+        try:
+            import sys as _sys, os as _os
+            _root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+            for _p in (_root, _os.path.join(_root, "src"), _os.path.join(_root, "src", "utils")):
+                if _p not in _sys.path:
+                    _sys.path.insert(0, _p)
+            from MediaCount import source_has_pts_gaps
+        except Exception:
+            return None
+        return source_has_pts_gaps(self._probe_ffmpeg_path(), getattr(self, "inputFile", None))
 
     def _ring_source_is_safe(self) -> bool:
         """Whether this source can carry a pooled payload: it must have no PTS gaps for the CFR pad to fire.
@@ -1826,13 +1845,14 @@ class Render:
                 
 
                 _t_frame = _perf_counter()
+                _t_up_end = None
                 if not hasattr(self, "_profile"):
                     self._profile = {"frames": 0, "gate": 0.0, "infer": 0.0, "conv": 0.0,
                                      "frame": 0.0, "to_tensor": 0.0,
                                      # the three stages the old line did NOT name, which is why the
                                      # frame total sat above its own parts by 6.2 ms on 2026-11-18
                                      # (rve-frame-accounting-2026-11-19)
-                                     "up_wall": 0.0, "pack": 0.0, "status": 0.0,
+                                     "up_wall": 0.0, "pack": 0.0, "status": 0.0, "between": 0.0, "wait_copy": 0.0, "corr": 0.0, "tuner": 0.0, "pre_gate": 0.0, "tail": 0.0,
                                      # the run's speed curve (`utils.FpsSeries`): sparse samples and the
                                      # clock they are measured from - the profile's start, so the first
                                      # window has a real span instead of a zero-length one. The sample's
@@ -1841,6 +1861,7 @@ class Render:
                                      "fps_samples": [], "fps_origin": _t_frame,
                                      "fps_stride": sample_stride(getattr(self, "totalOutputFrames", 0))}
                 _t_gate = _perf_counter()
+                self._profile["pre_gate"] = self._profile.get("pre_gate", 0.0) + (_t_gate - _t_frame) * 1000.0
                 if self.upscaleModel:
                     # during auto calibration every frame is rendered: otherwise the tuner only
                     # ever sees frames that were already "changed", which biases it towards high
@@ -1882,6 +1903,7 @@ class Render:
                         # frames (`Int8Body._int8_buffers`), and the previous frame's payload copy is asynchronous, so
                         # without this the copy and this body race. The upload overlap removed the 1.9 ms host stall
                         # that used to pace them, and one frame in ~96 came out wrong (frame-upload.txt).
+                        _t_wait = _perf_counter()
                         _prev = getattr(self, "_prev_payload_event", None)
                         if _prev is not None:
                             self._prev_payload_event = None
@@ -1896,6 +1918,8 @@ class Render:
                                     torch.cuda.current_stream().wait_event(_prev)
                             except Exception:
                                 pass
+                        self._profile["wait_copy"] = self._profile.get("wait_copy", 0.0) + \
+                            (_perf_counter() - _t_wait) * 1000.0
                         _t_up = _perf_counter()
                         frame = self.upscaleOption(
                             frame
@@ -1904,7 +1928,9 @@ class Render:
                             # pipelined inference: this frame will come out a call later
                             continue
                         self._profile["up_wall"] += (_perf_counter() - _t_up) * 1000.0
+                        _t_up_end = _perf_counter()
                         self._lastRenderedFrame = frame
+                        _t_opt = _perf_counter()
                         if self.temporalCorrection is not None and frame_tensor is not None:
                             try:
                                 # the model output is the pair a later reuse starts from; the
@@ -1916,6 +1942,8 @@ class Render:
                             except Exception as _corr_exc:      # never let the correction break a render
                                 log(f"reuse correction: seeding failed ({_corr_exc}); reuses emit verbatim")
                                 self.temporalCorrection = None
+                        self._profile["corr"] = self._profile.get("corr", 0.0) + (_perf_counter() - _t_opt) * 1000.0
+                        _t_opt = _perf_counter()
                         if self.autoTuner is not None and not self.autoTuner.ready:
                             try:
                                 self._calibrate_gate(frame, frame_tensor)
@@ -1925,6 +1953,7 @@ class Render:
                                 log(f"auto gate: calibration failed ({_calib_exc}); keeping the configured "
                                     f"threshold for the rest of this render")
                                 self.autoTuner = None
+                        self._profile["tuner"] = self._profile.get("tuner", 0.0) + (_perf_counter() - _t_opt) * 1000.0
                 
                 
                 
@@ -1969,6 +1998,10 @@ class Render:
                     frame.pooled_output = True
                 self.informationHandler.setFramesRendered(frames_rendered)
                 _t_pack = _perf_counter()
+                if _t_up_end is not None:
+                    # The span between the model returning and the pack starting: display publication, the override
+                    # resize, the tuner, the reuse correction. It was inside the profile's "unaccounted" remainder.
+                    self._profile["between"] = self._profile.get("between", 0.0) + (_t_pack - _t_up_end) * 1000.0
                 if type(frame) is not bytes and getattr(frame, "pooled_output", False):
                     # acquire the pinned slot and fill it (blocks if the writer is a whole
                     # pool behind - it never overwrites a payload still being written)
@@ -2010,11 +2043,17 @@ class Render:
                                 self._write_status(frames_rendered)
                     if pts_now is not None:
                         self._last_source_pts = float(pts_now)
-                    try:
-                        now_payload = frame.get_frame_bytes() if type(frame) is not bytes else frame
-                        self._last_payload = now_payload if isinstance(now_payload, bytes) else bytes(now_payload)
-                    except Exception:
+                    if self._source_has_gaps is False:
+                        # A source whose timestamps never jump can never need a held picture: the `missing` above is
+                        # always 0. Skipping the capture is what removes 1.42 ms/frame from a gap-free render, and it
+                        # cannot change the output - the pad block never runs (frame-upload.txt).
                         self._last_payload = None
+                    else:
+                        try:
+                            now_payload = frame.get_frame_bytes() if type(frame) is not bytes else frame
+                            self._last_payload = now_payload if isinstance(now_payload, bytes) else bytes(now_payload)
+                        except Exception:
+                            self._last_payload = None
                 frames_rendered += int(self.ceilInterpolateFactor)
                 # Once per rendered frame: the counters, ETA and FPS the pane shows, beside the log line
                 # the information thread keeps printing (the slot never replaces it). TIMED since 2026-12-07:
@@ -2035,6 +2074,7 @@ class Render:
                     # ~4 lines/s on a fast clip and nothing for a minute on a slow one.
                     if self._progress.allow():
                         log("reuse: " + self.temporalReuse.progress())
+                self._profile["tail"] = self._profile.get("tail", 0.0) + (_perf_counter() - _t_pack_put) * 1000.0
                 if hasattr(self, "_profile"):
                     # THE frame counter of the whole report: one per output frame this loop delivered, the number
                     # `run.frames` publishes, the divisor of every `phases_ms_per_frame` entry, and the x axis of
@@ -2089,7 +2129,9 @@ class Render:
         if prof and prof["frames"]:
             n = prof["frames"]
             named = (prof["gate"] + prof.get("up_wall", 0.0) + prof.get("read", 0.0)
-                     + prof.get("pack", 0.0) + prof.get("status", 0.0))
+                     + prof.get("pack", 0.0) + prof.get("status", 0.0) + prof.get("between", 0.0)
+                     + prof.get("wait_copy", 0.0) + prof.get("corr", 0.0) + prof.get("tuner", 0.0)
+                     + prof.get("pre_gate", 0.0) + prof.get("tail", 0.0))
             try:
                 from .utils.Frame import Frame as _FrameCls
                 log(f"upload overlap stats: conversions {getattr(_FrameCls, 'conversions', 0)} over {n} frames, "
@@ -2110,7 +2152,12 @@ class Render:
                 f"{getattr(self, '_loop_iters', 0)} iterations = "
                 f"{1000.0 * getattr(self, '_loop_wall_s', 0.0) / max(1, getattr(self, '_loop_iters', 0)):.2f} ms/iteration, "
                 f"unaccounted {(prof['frame'] - named)/n:.2f} ms, "
-                f"status write {prof.get('status', 0.0)/n:.2f} ms", level=LEVEL_DEBUG)
+                f"status write {prof.get('status', 0.0)/n:.2f} ms, "
+                f"between model and pack {prof.get('between', 0.0)/n:.2f} ms, "
+                f"wait for the previous payload copy {prof.get('wait_copy', 0.0)/n:.2f} ms, "
+                f"reuse correction {prof.get('corr', 0.0)/n:.2f} ms, tuner {prof.get('tuner', 0.0)/n:.2f} ms, "
+                f"pre-gate {prof.get('pre_gate', 0.0)/n:.2f} ms, tail after pack {prof.get('tail', 0.0)/n:.2f} ms",
+                level=LEVEL_DEBUG)
         if self.upscaleModel and getattr(self, "tileReuse", False):
             up = getattr(self, "upscaleOption", None)
             tu = getattr(up, "tile_upscaler", None)
