@@ -162,6 +162,23 @@ class AdvancedSettingsPage:
         # rather than kept as dead text.
         self.horizontalLayout_42.addWidget(self.benchmarkModeCheckBox)
         self.verticalLayout_31.addWidget(self.benchmarkModeContainer)
+        self.gpuYieldContainer = QWidget(self.generalContainer)
+        self.gpuYieldContainer.setObjectName(u"gpuYieldContainer")
+        self.horizontalLayout_gpuYield = QHBoxLayout(self.gpuYieldContainer)
+        self.horizontalLayout_gpuYield.setObjectName(u"horizontalLayout_gpuYield")
+        self.label_gpuYield = Text(parent=self.gpuYieldContainer)
+        self.label_gpuYield.setObjectName(u"label_gpuYield")
+        apply(self.label_gpuYield, BODY_PT)
+        self.horizontalLayout_gpuYield.addWidget(self.label_gpuYield)
+        self.horizontalLayout_gpuYield.addStretch()
+        self.gpuYieldComboBox = ComboBox(self.gpuYieldContainer)
+        self.gpuYieldComboBox.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        cap_combo_to_row(self.gpuYieldComboBox)
+        for _gpu_yield_value in ("0", "5", "10", "20"):
+            self.gpuYieldComboBox.addItem("", _gpu_yield_value)
+        self.gpuYieldComboBox.setObjectName(u"gpuYieldComboBox")
+        self.horizontalLayout_gpuYield.addWidget(self.gpuYieldComboBox)
+        self.verticalLayout_31.addWidget(self.gpuYieldContainer)
         self.verticalLayout_33.addWidget(self.generalContainer, 0, Qt.AlignmentFlag.AlignTop)
         self.upscaleContainer = QWidget(self.scrollAreaWidgetContents_5)
         self.upscaleContainer.setObjectName(u"upscaleContainer")
@@ -285,6 +302,7 @@ class AdvancedSettingsPage:
             advancedSettings=self.advancedSettings,
             tileSizeComboBox=self.tileSizeComboBox,
             benchmarkModeCheckBox=self.benchmarkModeCheckBox,
+            gpuYieldComboBox=self.gpuYieldComboBox,
             dynamicScaledOpticalFlowCheckBox=self.dynamicScaledOpticalFlowCheckBox,
             ensembleCheckBox=self.ensembleCheckBox,
             upscaleContainer=self.upscaleContainer,
@@ -307,6 +325,14 @@ class AdvancedSettingsPage:
         self.label_18.setToolTip("")
         self.label_18.setStatusTip("")
         self.label_18.setText(QCoreApplication.translate("MainWindow", u"Benchmark Mode", None))
+        self.label_gpuYield.setText(QCoreApplication.translate("MainWindow", u"GPU yield (desktop air)", None))
+        self.gpuYieldComboBox.setItemText(0, QCoreApplication.translate("MainWindow", u"Off", None))
+        self.gpuYieldComboBox.setItemText(1, QCoreApplication.translate("MainWindow", u"5 %", None))
+        self.gpuYieldComboBox.setItemText(2, QCoreApplication.translate("MainWindow", u"10 %", None))
+        self.gpuYieldComboBox.setItemText(3, QCoreApplication.translate("MainWindow", u"20 %", None))
+        self.gpuYieldComboBox.setToolTip(i18n.tooltip(
+            "Pause after each frame for this share of its processing time, so the desktop keeps the GPU for a "
+            "moment between kernels. The render is slower by about the same share. Off by default."))
         self.benchmarkModeCheckBox.setText("")
         self.label_40.setText(QCoreApplication.translate("MainWindow", u"Upscale/Restoration Tile Settings", None))
         self.label_33.setText(QCoreApplication.translate("MainWindow", u"Tiling", None))

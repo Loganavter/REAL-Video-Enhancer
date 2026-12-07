@@ -68,6 +68,16 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # turns the detail line back on.
         "On": "Вкл",
         "Off": "Выкл",
+        # The Advanced tab's GPU yield (owner, 2026-12-07): a share of each frame's processing time spent
+        # letting the desktop keep the GPU.
+        "GPU yield (desktop air)": "Нагрузка GPU (воздух для десктопа)",
+        "5 %": "5 %",
+        "10 %": "10 %",
+        "20 %": "20 %",
+        "Pause after each frame for this share of its processing time, so the desktop keeps the GPU for a "
+        "moment between kernels. The render is slower by about the same share. Off by default.": 
+        "Пауза после каждого кадра на эту долю времени его обработки, чтобы десктоп успевал воспользоваться "
+        "GPU между ядрами. Рендер замедляется примерно на ту же долю. По умолчанию выключено.",
         # The rail card's ADD control (its hover, `general_settings.py::_render_pipeline`): a 24 px glyph, so the bubble
         # is its only label.
         "Add": "Добавить",

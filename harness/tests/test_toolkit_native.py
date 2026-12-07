@@ -63,7 +63,8 @@ KNOWN_GENERATED_NAMES: dict[str, int] = {
 #: ``QWidget``/``QFrame`` containers whose only call is ``setObjectName`` (a layout inside, nothing else): the wrapper
 #: level that makes the tree read as ``page -> container -> rows``. The page's own root and a real widget are not one.
 KNOWN_BARE_WRAPPERS: dict[str, int] = {
-    "advanced_settings.py": 6,
+    "advanced_settings.py": 7,   # 6 -> 7 (2026-12-07): the Advanced tab's GPU-yield row (`gpuYieldContainer`),
+                                 # the same container shape as the benchmark row above it.
     "download_page.py": 7,
     "general_settings.py": 24,
     "home_page.py": 2,

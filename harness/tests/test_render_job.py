@@ -109,8 +109,9 @@ class _Queue:
 class _Popen:
     """`subprocess.Popen` for one job that prints nothing and exits 0."""
 
-    def __init__(self, command, **_kwargs) -> None:
+    def __init__(self, command, **kwargs) -> None:
         self.command = list(command)
+        self.kwargs = kwargs
         self.stdout = SimpleNamespace(readline=lambda: "")
 
     def wait(self) -> int:
@@ -467,6 +468,24 @@ def test_a_failed_pass_names_the_cause_in_one_popup(monkeypatch):
 
 
 # --- row 3: the generation rises at landing sites only -----------------------------------------------
+
+
+def test_the_gpu_yield_setting_reaches_the_backend_environment(monkeypatch):
+    """The Advanced tab's `gpu_yield_percent` becomes the child's `RVE_GPU_YIELD_PERCENT`; 0 adds nothing.
+
+    The backend reads the env itself (`utils/GpuPacing.py`), so the switch only has to travel with the spawn. `0` is
+    the shipped default and must leave the environment untouched, or every render would carry a dead variable.
+    """
+    monkeypatch.setattr(render_job.subprocess, "Popen", _Popen)
+    controller, host = _job()
+    host.settings.settings = {"gpu_yield_percent": "10"}
+    controller.worker(_Queue([_row()]))
+    assert controller.renderProcess.kwargs["env"]["RVE_GPU_YIELD_PERCENT"] == "10"
+
+    controller, host = _job()
+    host.settings.settings = {"gpu_yield_percent": "0"}
+    controller.worker(_Queue([_row()]))
+    assert "RVE_GPU_YIELD_PERCENT" not in controller.renderProcess.kwargs["env"]
 
 
 def test_the_generation_rises_on_a_job_start_and_a_served_seek_and_never_on_a_refusal(monkeypatch):

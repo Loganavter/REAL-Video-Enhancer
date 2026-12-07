@@ -505,6 +505,12 @@ class SettingsTab:
                 or qualityPresetLabelToValue(self.page_handles.general.qualityPresetComboBox.currentText()),
             )
         )
+        self.page_handles.advanced.gpuYieldComboBox.currentIndexChanged.connect(
+            lambda: self.settings.writeSetting(
+                "gpu_yield_percent",
+                self.page_handles.advanced.gpuYieldComboBox.currentData() or "0",
+            )
+        )
         self.page_handles.general.inputFileText.textChanged.connect(
             self.updateFFMpegCommand
         )
@@ -727,6 +733,10 @@ class SettingsTab:
         self.page_handles.general.qualityPresetComboBox.setCurrentIndex(
             max(0, self.page_handles.general.qualityPresetComboBox.findData(
                 self.settings.settings["quality_preset"]))
+        )
+        self.page_handles.advanced.gpuYieldComboBox.setCurrentIndex(
+            max(0, self.page_handles.advanced.gpuYieldComboBox.findData(
+                self.settings.settings.get("gpu_yield_percent", "0")))
         )
         # The two reuse switches are settings rows too, restored here (they used to be set in `connectWriteSettings`,
         # which a Reset does not re-run - so a reset left them showing the previous session's values).
