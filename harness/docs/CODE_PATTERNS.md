@@ -142,6 +142,10 @@ test, watch it fail, restore, watch it pass. Six fixes on 2026-11-27 carry that 
   leased display (`harness/scripts/live.sh`), and write `LIVE-PROOF WANTED:` lines for what a cell could not observe.
 - `state:` on a hidden widget reports its last geometry — a click on a hidden control silently does nothing. Assert the
   effect (`checked`, a log line), never the absence of an error.
+- **The render backend runs on a leash** (`src/ui/inference_limit.py`): `preview/render_job.py` launches it with
+  `OMP_NUM_THREADS`/`MKL_NUM_THREADS`/... capped to one core short, below-normal priority and a CPU mask that
+  keeps the last core for the UI (ffmpeg children inherit both). A speed measurement must take the leash off
+  (`RVE_INFERENCE_CPU_PERCENT=100`), or it measures the throttle, not the engine.
 - The seek-reader tests generate their clips and summaries in a TEMP scratch (`/tmp/rve-seek-scratch`); nothing
   they produce belongs in the repository (the tracked `scratch/` folder was deleted 2026-12-07).
 - **A state pass must not reshape the overlay a gesture is using.** The preview bars rewrote their geometry and their mask

@@ -28,6 +28,7 @@ from PySide6.QtCore import QObject
 from ...Util import log
 from ...constants import PLATFORM
 from .. import output_path as output_path_io
+from ..inference_limit import backend_environment, limit_process
 from ..render_failure import describe_exit, describe_failure
 from ..render_log import LiveStatus, RenderLogFilter
 from ..video.channel import format_eta
@@ -307,6 +308,10 @@ class RenderJobController(QObject):
                 "text": True,                 # return str instead of bytes
                 "encoding": "utf-8",          # decode using utf-8
                 "errors": "replace",
+                # The backend may infer on every thread the math libraries can open, which starves the UI. The
+                # environment caps the pools (torch reads OMP_NUM_THREADS at import) and `limit_process` puts the
+                # child below normal on all but one CPU; ffmpeg inherits both. See `ui/inference_limit`.
+                "env": backend_environment(),
             }
 
             if PLATFORM == "win32":
@@ -318,6 +323,7 @@ class RenderJobController(QObject):
                 command,
                 **kwargs,
             )
+            limit_process(self.renderProcess)
             owner = owner_of(inputs_of(host))
             # A job STARTS HELD once its process exists: the pane is a still picture at 0 s and nothing plays by
             # itself (owner, 2026-12-02: "не включать автоматическое воспроизведение. Просто сик на 0 секунде"). An
