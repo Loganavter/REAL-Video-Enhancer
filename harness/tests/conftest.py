@@ -387,6 +387,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_ribbon_stage_actions.py": "deck",
     "test_run_card_lifecycle.py": "queue",
     "test_run_report_chart.py": "queue",
+    "test_scunet_window_attention.py": "inference",
     "test_seek_ceiling.py": "seek",
     "test_seek_display_close.py": "seek",
     "test_seek_e1_report.py": "seek",
