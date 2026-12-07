@@ -60,7 +60,7 @@ __device__ __forceinline__ int8_t fuse2_epilogue(int32_t acc, int lane,
     float v = __fadd_rn(__fmul_rn((float)acc, w_scale[lane]), bias[lane]);
     float sl = slope[lane];
     v = (v >= 0.0f) ? v : __fmul_rn(v, sl);
-    float qf = __floorf(__fadd_rn(__fdiv_rn(v, out_scale[lane]), 0.5f));
+    float qf = floorf(__fadd_rn(__fdiv_rn(v, out_scale[lane]), 0.5f));
     qf = fminf(fmaxf(qf, -127.0f), 127.0f);
     int32_t q = (int32_t)qf;
     q = ((q * m_next[lane]) + (1 << (shift - 1))) >> shift;
