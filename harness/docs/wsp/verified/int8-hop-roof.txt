@@ -52,6 +52,28 @@ a scalar from one element past the end of the weight buffer as a stand-in for W,
 loads and made that arm do less work (0.485 ms). A wrong-stand-in arm is the same class of error as the
 `no-store` arm above, and both are named here rather than quietly dropped.
 
+## The named lever, measured (2026-12-07): the constant is NOT the index arithmetic
+
+The conclusion above names one untried lever: pass `W` as a `tl.constexpr` so `rows // W` and `rows % W`
+become compile-time, and/or tile 2-D so `h` is constant per CTA. This is that test. Three arms over the SAME
+zero-haloed buffers (no bounds mask anywhere), one process, 3 interleaved rounds, 20 launches per sample,
+medians of rounds 2+; every arm's codes are asserted identical to the shipped arm before its time is used.
+
+| arm | ms | vs shipped | round pairs |
+|---|---|---|---|
+| shipped (`hop_padded_kernel`, W runtime) | **1.6865** | — | — |
+| `W: tl.constexpr` | 1.6591 | 1.017x | 0.897 / 1.039 / 0.993 |
+| 2-D tile (`h` scalar per CTA, no division) | 1.6681 | 1.011x | 0.997 / 1.034 / 0.987 |
+
+Codes: **0 differing of 132.7 M in both arms**, so both are the same computation with a different address.
+
+**The answer is no.** Const-W is 1.7% and the 2-D tile 1.1%, and both flip sign across the rounds while the
+same arm moves 13% between them: the effect is inside the instrument's own spread. So the 0.59 ms/launch
+constant is not the two integer divisions; it is the launch ramp and the memory system, which is the other
+half of the fork the conclusion above named. The hop's addressing is now closed as a tuning surface, alongside
+the six knob families - what remains is structural (fewer launches, fewer channels, a different algorithm),
+not a better address.
+
 ## Not covered
 
 - No `ncu` counters: no stall breakdown, no DRAM bytes. The 132.7 MB figure is the compulsory traffic by
@@ -76,3 +98,8 @@ Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/int8-ho
 @claim R003 1.072 ms "frames [10cff28ea287d300] n=1" measured
 @claim R004 0.485 ms "frames [10cff28ea287d300] n=1" measured
 @claim R005 0.018 ms "frames [10cff28ea287d300] n=1" measured
+@claim I001 1.6865 ms "frames [6a6cc57e5ce2cf78] n=1" measured
+@claim I002 1.6591 ms "frames [6a6cc57e5ce2cf78] n=1" measured
+@claim I003 1.6681 ms "frames [6a6cc57e5ce2cf78] n=1" measured
+@claim I901 1.016515 x "frames [6a6cc57e5ce2cf78] n=1" derived
+@claim I902 1.011031 x "frames [6a6cc57e5ce2cf78] n=1" derived

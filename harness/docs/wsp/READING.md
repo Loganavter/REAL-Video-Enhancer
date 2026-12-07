@@ -148,6 +148,8 @@ The item-set hash proves *which* items were used, not that they were the right o
 | `int8-hop-g3` | current | int8 | Per-row weight scales are affordable if the accumulation stays in int32: three accumulators (one per kernel row), converted only after the loop, take the worst held-out frame from 0.114% to 0.0917% for 2.63 ms on... | `harness/docs/wsp/verified/int8-window.txt` | — |
 | `int8-hop-csplit` | current | int8 | Splitting the 64 output channels across CTAs - the last occupancy lever Triton can express on this kernel - loses in every arm: 2 x 32 ch reads 2.632 ms against 1.591 ms for the shipped 64 ch per CTA (-65.4%) at 4... | `harness/docs/wsp/verified/int8-hop-csplit.txt` | — |
 | `int8-wall-product` | current | int8 | int8 buys 1.4-1.7x of wall clock per frame in the product, session-dependent: 1.40x and 1.48x (11-19, Violet and Chainsaw), 1.55x (11-19, Violet, int8-wall-final), 1.68x (2026-12-07, Violet: 60.89 -> 36.28 ms, pairs... | `harness/docs/wsp/verified/int8-wall-defaults.txt` | — |
+| `int8-hop-index-arith` | current | int8 | The hop's ~0.59 ms/launch constant is NOT the index arithmetic: making W a tl.constexpr reads 1.6591 ms against 1.6865 (1.017x) and a 2-D tile with no division 1.6681 (1.011x), both flipping sign across rounds while... | `harness/docs/wsp/verified/int8-hop-roof.txt` | — |
+| `int8-smoothing` | current | int8 | SmoothQuant-style activation smoothing HURTS this body: worst-frame share 1.424154% and peak 29.07 at alpha 0.5, 0.129762% and 19.3 at alpha 0.3, against 0.000229% and peak 9.87 with the knob off (bars 0.1% and 20). | `harness/docs/wsp/verified/int8-smoothing.txt` | — |
 
 ### Table B — every record file
 
@@ -215,7 +217,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-hop-occupancy.jsonl` | 12 | `int8-hop-occupancy.txt` | — |
 | `records/int8-hop-persistent.jsonl` | 5 | `int8-hop-persistent.txt` | — |
 | `records/int8-hop-prefetch.jsonl` | 6 | `int8-hop-prefetch.txt` | — |
-| `records/int8-hop-roof.jsonl` | 5 | `int8-hop-roof.txt` | — |
+| `records/int8-hop-roof.jsonl` | 10 | `int8-hop-roof.txt` | — |
 | `records/int8-hop-tapreuse.jsonl` | 3 | `int8-hop-tapreuse.txt` | — |
 | `records/int8-hop-tiles.jsonl` | 7 | `int8-hop-tiles.txt` | — |
 | `records/int8-hop-traverse.jsonl` | 3 | — | — |
@@ -227,6 +229,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-price-predictor.jsonl` | 10 | `int8-price-predictor.txt` | — |
 | `records/int8-probe-cost.jsonl` | 3 | `int8-probe-cost-2026-11-19.txt` | — |
 | `records/int8-scales-bd.jsonl` | 9 | `int8-scales-bd.txt` | — |
+| `records/int8-smoothing.jsonl` | 6 | `int8-smoothing.txt` | — |
 | `records/int8-startup-split2.jsonl` | 7 | `int8-startup-split2.txt` | — |
 | `records/int8-sub8-codes.jsonl` | 8 | `int8-sub8-codes.txt` | — |
 | `records/int8-tactics.jsonl` | 2 | `int8-tactics.txt` | — |

@@ -103,8 +103,11 @@ def test_transform_is_an_identity_in_fp32(torch_mod):
     x = torch_mod.randn(9, 8, generator=g)
     w = torch_mod.randn(8, 8, generator=g)
     s = torch_mod.rand(8, generator=g) * 2.0 + 0.5
+    # y = (X diag(s)^-1) (diag(s) W): x's columns are the reduction axis, so s divides x's columns and
+    # multiplies W's ROWS - `w * s` would multiply W's columns and the identity would not hold (it read
+    # 100% mismatch, 7.8 absolute, when this line was written as `w * s`).
     lhs = x @ w
-    rhs = (x / s) @ (w * s)
+    rhs = (x / s) @ (w * s[:, None])
     torch_mod.testing.assert_close(rhs, lhs, rtol=0.0, atol=1e-5)
 
 

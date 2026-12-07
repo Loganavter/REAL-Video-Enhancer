@@ -976,3 +976,42 @@
     This is the product number, not the offline window (int8-window-measured reads 1.35x with CUDA events around
     the chain, no encoder and a different model) and not the body ratio. Sink changes it up to ~5% in one session;
     one card; int8 remains opt-in (the CLI default `best` resolves to fp16, the Fast preset forces int8).
+
+- id: int8-hop-index-arith
+  lane: int8
+  status: current
+  scope: >-
+    one hop of the int8 body, 64 channels, BLOCK_M 128, 4 warps, 1920x1080 padded buffers, frame 169 of BD
+    Violet, three addressing arms in one process
+  date: 2026-12-07
+  statement: >-
+    The hop's ~0.59 ms/launch constant is NOT the index arithmetic: making W a tl.constexpr reads 1.6591 ms
+    against 1.6865 (1.017x) and a 2-D tile with no division 1.6681 (1.011x), both flipping sign across rounds
+    while the same arm moves 13%; codes are identical (0 of 132.7 M). The constant is the launch ramp and the
+    memory system, not `rows // W`.
+  evidence: harness/docs/wsp/verified/int8-hop-roof.txt
+  note: >-
+    Closes the last lever the roof page named. With six knob families already measured flat or negative
+    (launch shape, tap staging, cache policy, 2-D tile shape, buffer layout, channel split), the hop's schedule
+    is closed as a tuning surface; remaining gains are structural (fewer launches/hops, fewer channels, a
+    different algorithm such as int8 Winograd with tap-wise scales), not a better address.
+
+- id: int8-smoothing
+  lane: int8
+  status: current
+  scope: >-
+    the shipped int8 body (fused head, 16 zero-halo hops, int8 tail with shuffle+residual), BD Violet, four
+    held-out frames 29/44/274/400, calibration on the clip's 24 frames, body against the torch fp16 model
+  date: 2026-12-07
+  statement: >-
+    SmoothQuant-style activation smoothing HURTS this body: worst-frame share 1.424154% and peak 29.07 at
+    alpha 0.5, 0.129762% and 19.3 at alpha 0.3, against 0.000229% and peak 9.87 with the knob off (bars 0.1%
+    and 20). One `s` vector derived from the first hop and reused at every hop is algebraically exact but
+    mis-scaled for the later hops.
+  evidence: harness/docs/wsp/verified/int8-smoothing.txt
+  note: >-
+    The more important number is the control: the SHIPPED app path reads 0.000229% share and peak 9.87 on the
+    same held-out frames, i.e. 437x under the share bar and half the peak bar. The corpus's 0.114% share and
+    peak 55 belong to the lab pipeline (per-channel grids, nine calibration frames, older build), not to the
+    app - the lane had been quoting the lab as the product. The knob stays off; a per-hop `s` is untested and
+    would have to beat 0.000229% to matter.
