@@ -392,6 +392,10 @@ class PreviewControls(QWidget):
         self.bottom_bar.setObjectName("preview_bottom_bar")
         self._build_top()
         self._build_bottom()
+        # The top-right groups start HIDDEN: a pane is built before any state exists, and a bar that waits for its first
+        # `set_state` sat on the empty pane until then (owner, 2026-12-07: "пока не работает твое скрытие"). `set_state`
+        # shows it as soon as a member can be clicked.
+        self.top_bar.setVisible(False)
         #: The pane's empty state for an unproduced moment (`position_unprocessed`): a plate over the picture that says
         #: so at any position, and leaves when the frames arrive. Parented to this overlay (the pane itself belongs to
         #: another lane); its rect joins the widget mask only while it is shown, so the picture's middle stays the
