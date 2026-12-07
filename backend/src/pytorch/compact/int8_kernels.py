@@ -33,7 +33,7 @@ __all__ = ["body_prologue_kernel", "hop_padded_kernel", "head_int8_kernel", "tai
 @triton.jit
 def hop_padded_kernel(x_ptr, w_ptr, m_next_ptr, shift, w_scale_ptr, bias_ptr, slope_ptr, out_scale_ptr,
                       y_ptr, H, W, BLOCK_M: tl.constexpr, C: tl.constexpr, READ_PADDED: tl.constexpr,
-                      WRITE_PADDED: tl.constexpr = 1):
+                      WRITE_PADDED: tl.constexpr = 1, FOLD: tl.constexpr = 0):
     """The hop against a zero-haloed buffer: no bounds mask, and the store lands in the next interior.
 
     Measured (harness/docs/wsp/verified/int8-hop-tiles.txt, int8-hop-halo-chain.txt): the mask-free form is 2.3% faster
@@ -65,9 +65,21 @@ def hop_padded_kernel(x_ptr, w_ptr, m_next_ptr, shift, w_scale_ptr, bias_ptr, sl
         acc += tl.dot(a, b, out_dtype=tl.int32)
     v = acc.to(tl.float32) * tl.load(w_scale_ptr + lanes)[None, :] + tl.load(bias_ptr + lanes)[None, :]
     slope = tl.load(slope_ptr + lanes)[None, :]
-    v = tl.where(v >= 0, v, v * slope)
-    osc = tl.load(out_scale_ptr + lanes)[None, :]
-    q = tl.floor(v / osc + 0.5)
+    out_scale = tl.load(out_scale_ptr + lanes)[None, :]
+    if FOLD:
+        # The SAME fold as body_prologue_kernel: per channel, the rescale to the output grid is taken once
+        # instead of once per element. PReLU is homogeneous of degree one, so a positive rescale commutes
+        # with it; the 0.5 stays outside because moving it would move the PReLU sign test. Different fp32
+        # arithmetic, hence off by default (harness/docs/wsp/verified/int8-epilogue-fold.txt).
+        inv = 1.0 / out_scale
+        u = acc.to(tl.float32) * (tl.load(w_scale_ptr + lanes)[None, :] * inv) \
+            + tl.load(bias_ptr + lanes)[None, :] * inv
+        u = tl.where(u >= 0, u, u * slope)
+        q = tl.floor(u + 0.5)
+    else:
+        # Byte-identical to the original halo epilogue: same multiplies, same add, same where, same divide.
+        v = tl.where(v >= 0, v, v * slope)
+        q = tl.floor(v / out_scale + 0.5)
     q = tl.minimum(tl.maximum(q, -127.0), 127.0).to(tl.int32)
     q = ((q * tl.load(m_next_ptr + lanes)[None, :]) + (1 << (shift - 1))) >> shift
     q = tl.minimum(tl.maximum(q, -127.0), 127.0)
