@@ -516,19 +516,20 @@ def test_the_deck_trace_speaks_only_where_a_harness_is_attached(monkeypatch):
     agent's private stand sets `RVE_UI_CAPTURE_SERVER`, the owner's window sets nothing, and `RVE_DECK_TRACE` overrides
     both ways.
     """
-    monkeypatch.delenv("RVE_UI_CAPTURE_SERVER", raising=False)
     monkeypatch.delenv("RVE_DECK_TRACE", raising=False)
+    monkeypatch.delenv("RVE_UI_CAPTURE_SERVER", raising=False)
     assert gs._deck_trace_enabled() is False, "a normal run is silent"
 
+    # The control channel does NOT switch it on: the owner runs the app with that channel available and still had
+    # wall-sized `ticklog=[...]` lines in his log (owner, 2026-12-07, twice: "нужно заглушить отладочные логи").
     monkeypatch.setenv("RVE_UI_CAPTURE_SERVER", "/tmp/ctl")
-    assert gs._deck_trace_enabled() is True, "a control server means a recording stand"
-
-    monkeypatch.setenv("RVE_DECK_TRACE", "0")
-    assert gs._deck_trace_enabled() is False, "the host can silence it on a stand too"
+    assert gs._deck_trace_enabled() is False, "an attached channel alone is not a request for the trace"
 
     monkeypatch.setenv("RVE_DECK_TRACE", "1")
-    monkeypatch.delenv("RVE_UI_CAPTURE_SERVER")
-    assert gs._deck_trace_enabled() is True, "and ask for it without a control server"
+    assert gs._deck_trace_enabled() is True, "the stand asks for it with RVE_DECK_TRACE=1"
+
+    monkeypatch.setenv("RVE_DECK_TRACE", "0")
+    assert gs._deck_trace_enabled() is False, "and can silence it on the same stand"
 
 
 def test_a_normal_run_prints_no_deck_trace(qapp, monkeypatch, capsys):
