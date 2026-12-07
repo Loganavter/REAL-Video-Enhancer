@@ -1,0 +1,24 @@
+# grid=64 threads=256 it=16 | 49152 bytes read per pass, 16 passes each arm
+ldg: 0.012 ms  4150.0 GB/s (L1-side bytes)
+lds: 0.011 ms  4751.9 GB/s (smem bytes, staging excluded)
+# ratio lds/ldg throughput = 1.15x - if the two share one pipe this stays near 1
+  ldg_kernel(const int *, int *, int, int) (64, 1, 1)x(256, 1, 1), Context 1, Stream 7, Device 0, CC 8.9
+    DRAM Throughput                   %        58,50
+    Duration                         us        19,26
+    L1/TEX Cache Throughput           %        25,20
+    Compute (SM) Throughput           %        12,73
+  lds_kernel(const int *, int *, int, int) (64, 1, 1)x(256, 1, 1), Context 1, Stream 7, Device 0, CC 8.9
+    DRAM Throughput                   %        62,12
+    Duration                         us        18,18
+    L1/TEX Cache Throughput           %        30,47
+    Compute (SM) Throughput           %        14,05
+  ldg_kernel(const int *, int *, int, int) (64, 1, 1)x(256, 1, 1), Context 1, Stream 7, Device 0, CC 8.9
+    DRAM Throughput                   %        57,24
+    Duration                         us        20,06
+    L1/TEX Cache Throughput           %        25,06
+    Compute (SM) Throughput           %        12,78
+  lds_kernel(const int *, int *, int, int) (64, 1, 1)x(256, 1, 1), Context 1, Stream 7, Device 0, CC 8.9
+    DRAM Throughput                   %        62,32
+    Duration                         us        18,11
+    L1/TEX Cache Throughput           %        30,12
+    Compute (SM) Throughput           %        14,03
