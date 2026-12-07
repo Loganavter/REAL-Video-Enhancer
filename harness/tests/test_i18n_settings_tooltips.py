@@ -34,7 +34,8 @@ _HERE = Path(__file__).resolve()
 
 #: The catalogue-document tooltip on each settings page, by the widget's object name, with the English title it
 #: carries. 4 (Output Settings) + 7 (Render Settings) + 1 (RVE Settings) + 4 (Advanced) on the settings page, 4
-#: (Encoder Options) on the process page = 20 documents; plus the two plain-text tooltips asserted below = 22 tooltips.
+#: (Encoder Options) on the process page = 20 documents, plus the GPU-yield combo added 2026-12-07 = 21; plus the two
+#: plain-text tooltips asserted below = 23 tooltips.
 CATALOGUE_TOOLTIPS = {
     "tab_2": {
         "scene_change_detection_enabled": "Scene Change Detection Enabled:",
@@ -65,11 +66,12 @@ CATALOGUE_TOOLTIPS = {
         "tilingCheckBox": "Split up processing upscaled frames into chunks.",
         "dynamicScaledOpticalFlowCheckBox": "Scales optical flow based on the difference between frames.",
         "ensembleCheckBox": "Ensembles flow, can produce better results.",
+        "gpuYieldComboBox": "Pause after each frame for this share of its processing time",
     },
 }
 
 #: Every tooltip this file expects on the five pages, including the two plain-text ones.
-EXPECTED_TOTAL = 22
+EXPECTED_TOTAL = 23
 
 
 @pytest.fixture()
@@ -149,8 +151,8 @@ def test_every_catalogue_tooltip_on_the_settings_tabs_follows_the_switch(languag
         assert {page: sorted(documents) for page, documents in before.items()} == {
             page: sorted(expected) for page, expected in CATALOGUE_TOOLTIPS.items()
         }
-        assert sum(len(documents) for documents in before.values()) == 20, (
-            "expected 20 catalogue-document tooltips on the five settings pages")
+        assert sum(len(documents) for documents in before.values()) == 21, (
+            "expected 21 catalogue-document tooltips on the five settings pages")
         for page, expected in CATALOGUE_TOOLTIPS.items():
             for name, english in expected.items():
                 assert english in before[page][name], (

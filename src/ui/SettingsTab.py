@@ -613,6 +613,7 @@ class SettingsTab:
             ControlFact("auto_hdr_mode", ph.render_settings.auto_hdr_mode, _checked),
             ControlFact("video_encoder_speed", ph.encoder.video_encoder_speed, _data),
             ControlFact("quality_preset", ph.general.qualityPresetComboBox, _quality_preset),
+            ControlFact("gpu_yield_percent", ph.advanced.gpuYieldComboBox, _data),
             ControlFact("temporal_reuse", ph.general.frameReuse, _checked),
             ControlFact("temporal_reuse_statistic", ph.general.celReuse, _coarse),
         ]

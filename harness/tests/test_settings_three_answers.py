@@ -156,6 +156,7 @@ def _glue(qapp, tmp_path, monkeypatch, *, half_precision=True, stored_values=Non
         output=settings_page.tab_2_page._handles,
         render_settings=settings_page.tab_3_page._handles,
         app_settings=settings_page.tab_4_page._handles,
+        advanced=settings_page.advancedSettings_page._handles,
         encoder=tab6._handles,
         download=download._handles,
     )

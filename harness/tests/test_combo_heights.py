@@ -78,6 +78,7 @@ EXPECTED_COMBOS = frozenset(PREVIOUSLY_COMPRESSED) | frozenset({
     "pytorch_version",
     "tileSizeComboBox",
     "qualityPresetComboBox",
+    "gpuYieldComboBox",
 })
 
 
