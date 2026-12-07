@@ -11,6 +11,14 @@ This file holds the cheap contract checks - existence, size, frame count, and th
 switch - plus the EN guarantee. It does not judge whether the interpolation clip *reads* as
 interpolation: that is an eye on a live card, and it is the supervisor's ``LIVE-PROOF``.
 
+The 2026-12-07 art pass (same day, after the owner saw the first set) changed four things this
+file has to follow: the upscale clip is a centre-out reveal, the interpolation clip went back to
+the old mockup's one-scene composition (two bare markers, no captions, no trail, 3 fps) and has
+no language-bearing string at all, the upscale card lost its "апскейл" title too, and every
+remaining caption is a 10 px corner tag instead of a 15 px banner. The language bars move with
+that (a smaller caption is a smaller ru/en delta); the two caption-less effects are asserted to
+render identically in both languages instead of being excluded silently.
+
 How "the EN render carries no Cyrillic" is asserted, and why it is not an OCR pass. The renderer
 has no free-form text path: every caption is a key into ``TEXT[lang]`` in the generator, and the
 generator calls ``assert_catalogue()`` before it writes a single byte. That function rejects any
@@ -40,6 +48,8 @@ ASSETS = ROOT / "assets" / "tiles"
 GENERATOR = ROOT / "tools" / "gen_tile_clips.py"
 
 EFFECTS = ("interp", "decomp", "denoise", "deblur", "upscale")
+#: Effects whose clips carry no caption at all: their two language renders must be identical.
+CAPTIONLESS = ("interp", "upscale")
 LANGS = ("ru", "en")
 #: suffix -> (width, height): the same three shapes ``tile_preview._family_for_size`` asks for.
 SHAPES = {"": (240, 131), "_square": (240, 240), "_square_small": (96, 96)}
@@ -82,13 +92,23 @@ def test_every_clip_exists_and_opens_at_its_declared_shape(effect: str, suffix: 
         assert image.info.get("loop") == 0, f"{path.name} does not loop forever"
 
 
-@pytest.mark.parametrize(("effect", "suffix"), [(e, s) for e in EFFECTS for s in SHAPES])
+@pytest.mark.parametrize(
+    ("effect", "suffix"),
+    [(e, s) for e in EFFECTS if e not in CAPTIONLESS for s in SHAPES],
+)
 def test_the_language_switch_is_visible(effect: str, suffix: str):
     """Swapping ``ru`` for ``en`` must change pixels, not just the file name.
 
-    The captions are the language carrier (``до``/``после`` -> ``before``/``after``,
-    ``5 к/с``/``60 к/с`` -> ``5 fps``/``60 fps``), so every sampled frame must differ both on
-    average and in a few strongly-changed pixels (the glyph strokes).
+    The captions are the language carrier (``до``/``после`` -> ``before``/``after``), so every
+    sampled frame must differ both on average and in a few strongly-changed pixels (the glyph
+    strokes).
+
+    The bars are calibrated to the SMALLEST caption the owner's 2026-12-07 pass left on a card: a
+    10 px corner tag (8 px in the 96 px render) instead of the old 15 px banner that covered a
+    third of the deck face. The language carrier is therefore a ~40x14 px patch of a 240x240
+    frame (measured: every ru/en pair lands at mean >= 0.52/255 with >= 100 strongly-changed
+    pixels; a frame with no caption would sit at 0/0), so the gate still separates "switched"
+    from "not". The two caption-less effects are pinned byte-for-byte instead, below.
     """
     with Image.open(_path(effect, suffix, "ru")) as ru, Image.open(_path(effect, suffix, "en")) as en:
         for index in SAMPLE_FRAMES:
@@ -97,13 +117,30 @@ def test_the_language_switch_is_visible(effect: str, suffix: str):
             diff = np.asarray(ImageChops.difference(ru.convert("RGB"), en.convert("RGB")), dtype=np.int16)
             mean = float(diff.mean())
             strong = int((diff.max(axis=2) > 40).sum())
-            assert mean > 0.8, (
+            assert mean > 0.35, (
                 f"{effect}{suffix} frame {index}: ru and en differ by only {mean:.2f}/255 - the language "
                 "switch is invisible"
             )
-            assert strong > 50, (
+            assert strong > 60, (
                 f"{effect}{suffix} frame {index}: only {strong} pixels change between ru and en"
             )
+
+
+@pytest.mark.parametrize("effect", CAPTIONLESS)
+@pytest.mark.parametrize("suffix", SHAPES)
+def test_the_captionless_clips_render_identically_in_both_languages(effect: str, suffix: str):
+    """The interpolation and upscale cards carry no language-bearing string, so ru == en bytes.
+
+    The interpolation card lost its captions entirely (owner, 2026-12-07: "лучше убрать эти
+    подписи... а также вернуться к старому макету"), and the upscale card lost its "апскейл"
+    title ("неизвестно зачем добавлена") - what is left there is the ``x1``/``x2``/``x4`` stage
+    badge, a numeral, and the 96 px render keeps no badge at all. If a later edit gives either
+    card a language-bearing string, this test fails and the language gate above has to grow the
+    effect back.
+    """
+    ru = _path(effect, suffix, "ru").read_bytes()
+    en = _path(effect, suffix, "en").read_bytes()
+    assert ru == en, f"{effect}{suffix} differs between ru and en but carries no language-bearing caption"
 
 
 @pytest.mark.parametrize(("effect", "suffix", "lang"), CASES)
