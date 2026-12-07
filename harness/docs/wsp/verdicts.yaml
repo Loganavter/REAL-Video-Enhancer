@@ -958,3 +958,21 @@
     reads land on the same L2. With this, six knob families (launch shape, tap staging, cache policy,
     2-D tile shape, buffer layout, channel split) have been measured with identical codes and the
     shipped schedule is the best of them - so the hop is closed as a tuning surface, not reopened.
+
+- id: int8-wall-product
+  lane: int8
+  status: current
+  scope: >-
+    the app's own render loop, 2x-Futsuu-Anime, LR 1920x1080 -> 4K, null sink, reuse off, arms alternating
+    inside each round, one session per quote, RTX 4060 Ti
+  date: 2026-12-07
+  statement: >-
+    int8 buys 1.4-1.7x of wall clock per frame in the product, session-dependent: 1.40x and 1.48x (11-19,
+    Violet and Chainsaw), 1.55x (11-19, Violet, int8-wall-final), 1.68x (2026-12-07, Violet: 60.89 -> 36.28 ms,
+    pairs 1.606 and 1.761). The saved time is 15-25 ms per frame on this clip; the fp16 and int8 arms both move
+    10-15% between sessions, so the quotient is quoted per session and never pooled.
+  evidence: harness/docs/wsp/verified/int8-wall-defaults.txt
+  note: >-
+    This is the product number, not the offline window (int8-window-measured reads 1.35x with CUDA events around
+    the chain, no encoder and a different model) and not the body ratio. Sink changes it up to ~5% in one session;
+    one card; int8 remains opt-in (the CLI default `best` resolves to fp16, the Fast preset forces int8).

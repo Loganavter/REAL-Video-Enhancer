@@ -10,6 +10,25 @@ frame the int8 path had **before** 2026-11-20, i.e. 47.96 ms and ~1.2x. Two chan
 head as one kernel, -5.27 ms; the tail as a 17th int8 hop, -3.16 ms), so the number that gets quoted described
 a build that no longer exists. Nothing here edits the bar: the bar is a threshold, this is the measurement.
 
+## Retake 2026-12-07: the same population reads 1.68x, and the band is the finding
+
+One session, the same packet-exact `bd_violet20s.mkv`, null sink, reuse off, arms alternating inside each round,
+three rounds, round 1 dropped. This is the retake the earlier paragraph cannot do for itself: the 11-19 session
+above read 1.40x on this clip and 1.48x on Chainsaw, and a 1.55x reading exists on the same clip in
+`int8-wall-final` - three sessions, one population, three numbers.
+
+| round | fp16 engine | int8 default | pair |
+|---|---|---|---|
+| 2 | 62.68 | 39.02 | 1.606 |
+| 3 | 59.09 | 33.55 | 1.761 |
+| **median r2-3** | **60.89** | **36.28** | **1.678** |
+
+**The product ratio on this clip is 1.61-1.76x across sessions, not a single number**: the fp16 arm moved
+52.13 -> 55.99 -> 60.89 ms and the int8 arm 33.59 -> 40.01 -> 36.28 ms across the three sessions, and the
+quotient moves with them. What is stable is the *direction and the magnitude class*: int8 saves 15-25 ms per
+frame on this clip, i.e. 1.4x at worst, 1.7x in a good session. A quote without its session is not quotable;
+the four session values are records `W024`/`W009` and `AB003` here.
+
 ## The numbers
 
 | clip | arm | r1 | r2 | r3 | median r2+ |

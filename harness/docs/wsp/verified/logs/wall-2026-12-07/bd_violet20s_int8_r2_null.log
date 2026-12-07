@@ -1,0 +1,337 @@
+# wall_ab 2026-12-07T14:19:13+03:00 clip=bd_violet20s.mkv arm=int8 round=2 sink=null
+# load_avg 5.64 4.34 3.71
+# clocks 2790 MHz, 8751 MHz, 46.50, 65.38 W
+# model /home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth
+# cmd rve-backend.py --ffmpeg_path /home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg --backend tensorrt --upscale_model /home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth --overwrite --no_temporal_reuse --input /tmp/opencode/bd_violet20s.mkv --int8_fit int8 --output null --video_encoder_preset ffv1 --video_pixel_format yuv444p
+BACKEND: Getting Input Video Properties
+==============
+RVE Backend Version: 2.4.1-dev16
+==============
+CLI Arguments: 
+['rve-backend.py', '--ffmpeg_path', '/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '--backend', 'tensorrt', '--upscale_model', '/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth', '--overwrite', '--no_temporal_reuse', '--input', '/tmp/opencode/bd_violet20s.mkv', '--int8_fit', 'int8', '--output', 'null', '--video_encoder_preset', 'ffv1', '--video_pixel_format', 'yuv444p']
+==============
+BACKEND: No Working Directory specified, using current directory: /home/jorj/Загрузки/projects/REAL-Video-Enhancer/backend
+BACKEND: Getting Input Video Properties
+BACKEND: phase: video probe 199 ms (1920x1080, 495 frames, 23.976 fps)
+BACKEND: 8-bit pipe: packing yuv420p on the GPU - 1.5 bytes/px instead of rgb24's 3, and no ffmpeg scale filter (RVE_YUV8=0 reverts)
+BORDERS w=1920 h=1080 x=0 y=0
+BACKEND: Using backend: tensorrt
+BACKEND: Setting up Upscale
+BACKEND: vram: total=15.62G free=14.29G reserve=1.50G (vram before engine)
+BACKEND: Handling device: auto, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Handling precision: auto
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: head convolution body.0: 3 input channels -> 8 (zeros, padded inside the head so the model's own residual keeps its 3 channels), so the engine can fuse it with its PReLU
+BACKEND: model scale: 2x (descriptor and the model's own forward pass agree)
+BACKEND: Loading TensorRT engine from /home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0.36_torch_tensorrt-2.9.0+cu130_opt-5_tiling-full_headpad5_1920x1080.engine_2.4.1-dev16.engine.
+WARNING: [Torch-TensorRT] - Using an engine plan file across different models of devices is not supported and is likely to affect performance or even cause errors or deadlock.
+BACKEND: TensorRT engine loaded in 0.14 seconds (2x-Futsuu-Anime(1).pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0.36_torch_tensorrt-2.9.0+cu130_opt-5_tiling-full_headpad5_1920x1080.engine_2.4.1-dev16.engine).
+[vost#0:0/rawvideo @ 0x555f47fa5bc0] Error submitting a packet to the muxer: Broken pipe
+    Last message repeated 1 times
+[out#0/rawvideo @ 0x555f47efaa00] Error muxing a packet
+[out#0/rawvideo @ 0x555f47efaa00] Task finished with error: Broken pipe
+[out#0/rawvideo @ 0x555f47efaa00] Terminating thread with error: Broken pipe
+[out#0/rawvideo @ 0x555f47efaa00] Error writing trailer: Broken pipe
+[out#0/rawvideo @ 0x555f47efaa00] Error closing file: Broken pipe
+BACKEND: int8 probe: calibration only, 16 frames (certification withdrawn 2026-11-19: its pair set moved with the configuration, so its percentages are not comparable across runs)
+BACKEND: int8 calibration frames handed to the body: 24 (forced verdict: int8)
+BACKEND: int8 fit FORCED to int8; the probe calibrated only
+BACKEND: phase: model load upscale '2x-Futsuu-Anime(1).pth' 4861 ms
+BACKEND: Using Upscaling Model: /home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth
+BACKEND: head convolution body.0: 3 input channels -> 8 (zeros, padded inside the head so the model's own residual keeps its 3 channels), so the engine can fuse it with its PReLU
+BACKEND: model scale: 2x (descriptor and the model's own forward pass agree)
+BACKEND: TensorRT engine already loaded in this process: 2x-Futsuu-Anime(1).pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0.36_torch_tensorrt-2.9.0+cu130_opt-5_tiling-full_headpad5_1920x1080.engine_2.4.1-dev16.engine
+BACKEND: Upscale Times: 2
+BACKEND: Interpolate Factor: 1
+BACKEND: Total Output Frames: 495
+BACKEND: Model Scale: 2
+BACKEND: HDR Mode: False
+BACKEND: FFMPEG READ COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-t', '20.645625', '-i', '/tmp/opencode/bd_violet20s.mkv', '-vf', 'crop=1920:1080:0:0,scale=w=iw*sar:h=ih:in_range=tv:out_range=tv,showinfo', '-f', 'image2pipe', '-pix_fmt', 'yuv420p', '-vcodec', 'rawvideo', '-s', '1920x1080', '-fps_mode', 'passthrough', '-']
+BACKEND: FFMPEG READ COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-t', '20.645625', '-i', '/tmp/opencode/bd_violet20s.mkv', '-vf', 'crop=1920:1080:0:0,scale=w=iw*sar:h=ih:in_range=tv:out_range=tv,showinfo', '-f', 'image2pipe', '-pix_fmt', 'yuv420p', '-vcodec', 'rawvideo', '-s', '1920x1080', '-fps_mode', 'passthrough', '-']
+BACKEND: FFMPEG READ COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-t', '20.645625', '-i', '/tmp/opencode/bd_violet20s.mkv', '-vf', 'crop=1920:1080:0:0,scale=w=iw*sar:h=ih:in_range=tv:out_range=tv,showinfo', '-f', 'image2pipe', '-pix_fmt', 'yuv420p', '-vcodec', 'rawvideo', '-s', '1920x1080', '-fps_mode', 'passthrough', '-']
+BACKEND: phase: reader open 1 ms
+BACKEND: 
+FFMPEG WRITE COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-loglevel', 'error', '-framerate', '23.976023976023978', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_range', 'tv', '-vcodec', 'rawvideo', '-s', '3840x2160', '-i', '-', '-r', '23.976023976023978', '-fflags', '+genpts', '-t', '20.645625', '-i', '/tmp/opencode/bd_violet20s.mkv', '-map', '0:v', '-map', '1:a?', '-map', '1:s?', '-avoid_negative_ts', 'make_zero', '-max_interleave_delta', '0', '-muxpreload', '0', '-muxdelay', '0', '-c:v', 'ffv1', '-crf', '18', '-c:a', 'copy', '-c:s', 'copy', '-pix_fmt', 'yuv444p', '-c:v', 'rawvideo', '-f', 'null', '-', '-y']
+
+BACKEND: phase: writer/encoder init 0 ms
+
+
+Duration: 20.645625 seconds
+Total Frames: 495
+Resolution: 1920x1080
+FPS: 23.976023976023978
+Color Space: None
+Color Transfer: None
+Color Primaries: None
+Pixel Format: yuv420p
+Video Codec: h264
+Video Bitrate: 36735 kbps
+Is HDR: False
+Bit Depth: 8
+FPS: 8257 Current Frame: 1 ETA: 0:00:00
+BACKEND: Rendering
+BACKEND: phase: backend init 5098 ms (backend tensorrt, device auto, precision auto); 6.27 s since process start (Util import)
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Handling device: auto, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Handling precision: auto
+int8: start (tilesize=0, tile_upscaler=False, int8Fit=int8)
+int8: wrapper=UpscaleModelWrapper model=SRVGGNetCompact
+int8 tail output: yuv420p payload (RVE_TAIL_YUV=1 -> tail_yuv=True, yuv8_output=True, pipe=yuv420p)
+int8: built (supports=True)
+int8 calibration frames: 24 x shape (1, 3, 1080, 1920) dtype torch.float16 device cuda:0 | render frame shape (1, 3, 1080, 1920) dtype torch.float16 device cuda:0
+int8 calibration: CACHE HIT 9b9c5ccb98643c73-201bbf8d957e62cc-1-c4.pt (24 frames not measured)
+int8 grid: clamp K=2 (RVE_INT8_GRID_K=default, auto=False) - s[c] = max(s_in[c], s_t/K)
+Initialized Frame PyTorch utils
+                                       FPS: 2 Current Frame: 1 ETA: 0:04:07
+int8 head FUSED: one kernel writes the codes (K=32 from a 8-channel head, no separate quantise pass)
+int8 hops: ZERO-HALO buffers in use - 16 launches unmasked, one border zeroing/frame
+int8 tail FUSED with shuffle+residual: one kernel, scale 2
+int8 body first-frame sanity: 0.00000% of pixels >8 levels against the fp16 model (n=1, gross gate 1.0%; NOT an acceptance number - the picture is judged on renders)
+int8 tail writes the payload: yuv420p 11.87 MB directly from the epilogue (no fp16 RGB intermediate, pack copies instead of converting)
+host timeline: upload 3.30  upload_sync 0.01  model-call 597.74  frame-ctor 0.02  final-sync 1.97  | total 603.05 ms | last_inference_ms 599.73 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+BACKEND: startup: first frame enqueued 6.99 s after process start (Util import; interpreter, engine, ffmpeg/NVENC init)
+host timeline: upload 2.51  upload_sync 0.01  model-call 0.90  frame-ctor 0.01  final-sync 25.00  | total 28.44 ms | last_inference_ms 25.91 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+host timeline: upload 2.34  upload_sync 0.01  model-call 4.10  frame-ctor 0.01  final-sync 25.94  | total 32.40 ms | last_inference_ms 30.05 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+int8 host: 16 launches cost 0.36 ms of HOST (0.022 ms each); whole hop loop 0.47 ms
+host timeline: upload 3.31  upload_sync 0.02  model-call 1.31  frame-ctor 0.03  final-sync 33.13  | total 37.80 ms | last_inference_ms 34.47 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.58 ms/frame (last 8); alloc_retries 0
+                                    FPS: 7 Current Frame: 7 ETA: 0:01:09
+int8 host: 16 launches cost 0.79 ms of HOST (0.049 ms each); whole hop loop 1.04 ms
+host timeline: upload 3.33  upload_sync 0.01  model-call 1.52  frame-ctor 0.02  final-sync 24.50  | total 29.38 ms | last_inference_ms 26.04 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.34 ms/frame (last 8); alloc_retries 0
+                                    FPS: 14 Current Frame: 21 ETA: 0:00:33
+int8 host: 16 launches cost 0.47 ms of HOST (0.030 ms each); whole hop loop 0.67 ms
+host timeline: upload 2.09  upload_sync 0.02  model-call 1.91  frame-ctor 0.01  final-sync 27.72  | total 31.76 ms | last_inference_ms 29.64 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.99 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 1.70 ms of HOST (0.106 ms each); whole hop loop 2.15 ms
+host timeline: upload 2.80  upload_sync 0.01  model-call 0.84  frame-ctor 0.01  final-sync 25.22  | total 28.88 ms | last_inference_ms 26.07 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.44 ms/frame (last 8); alloc_retries 0
+                                      FPS: 17 Current Frame: 34 ETA: 0:00:27
+int8 host: 16 launches cost 0.59 ms of HOST (0.037 ms each); whole hop loop 0.77 ms
+host timeline: upload 2.06  upload_sync 0.01  model-call 1.04  frame-ctor 0.01  final-sync 25.29  | total 28.40 ms | last_inference_ms 26.33 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.44 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.50 ms of HOST (0.031 ms each); whole hop loop 0.64 ms
+                                      FPS: 18 Current Frame: 46 ETA: 0:00:24
+host timeline: upload 2.03  upload_sync 0.01  model-call 1.02  frame-ctor 0.01  final-sync 25.06  | total 28.12 ms | last_inference_ms 26.08 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.56 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.57 ms of HOST (0.036 ms each); whole hop loop 0.74 ms
+host timeline: upload 2.11  upload_sync 0.01  model-call 2.06  frame-ctor 0.01  final-sync 30.82  | total 35.00 ms | last_inference_ms 32.88 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.31 ms/frame (last 8); alloc_retries 0
+                                      FPS: 20 Current Frame: 59 ETA: 0:00:22
+int8 host: 16 launches cost 0.54 ms of HOST (0.034 ms each); whole hop loop 0.69 ms
+host timeline: upload 4.46  upload_sync 1.05  model-call 1.49  frame-ctor 0.02  final-sync 28.62  | total 35.63 ms | last_inference_ms 30.12 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 27.90 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.37 ms of HOST (0.023 ms each); whole hop loop 0.52 ms
+host timeline: upload 3.49  upload_sync 0.01  model-call 2.38  frame-ctor 0.04  final-sync 34.12  | total 40.04 ms | last_inference_ms 36.54 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.63 ms/frame (last 8); alloc_retries 0
+                                      FPS: 21 Current Frame: 72 ETA: 0:00:20
+int8 host: 16 launches cost 0.87 ms of HOST (0.054 ms each); whole hop loop 1.31 ms
+host timeline: upload 2.18  upload_sync 0.02  model-call 2.47  frame-ctor 0.01  final-sync 33.11  | total 37.80 ms | last_inference_ms 35.59 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.71 ms/frame (last 8); alloc_retries 0
+                                      FPS: 21 Current Frame: 85 ETA: 0:00:19
+int8 host: 16 launches cost 0.98 ms of HOST (0.061 ms each); whole hop loop 1.16 ms
+host timeline: upload 3.02  upload_sync 0.01  model-call 0.97  frame-ctor 0.01  final-sync 33.38  | total 37.40 ms | last_inference_ms 34.36 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.48 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.76 ms of HOST (0.048 ms each); whole hop loop 1.21 ms
+host timeline: upload 2.44  upload_sync 0.03  model-call 3.09  frame-ctor 0.04  final-sync 31.22  | total 36.82 ms | last_inference_ms 34.35 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.93 ms/frame (last 8); alloc_retries 0
+                                      FPS: 22 Current Frame: 97 ETA: 0:00:18
+int8 host: 16 launches cost 0.50 ms of HOST (0.031 ms each); whole hop loop 0.65 ms
+host timeline: upload 2.15  upload_sync 0.01  model-call 3.31  frame-ctor 0.04  final-sync 28.35  | total 33.87 ms | last_inference_ms 31.70 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.31 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.56 ms of HOST (0.035 ms each); whole hop loop 0.71 ms
+host timeline: upload 1.96  upload_sync 0.01  model-call 1.51  frame-ctor 0.03  final-sync 24.62  | total 28.13 ms | last_inference_ms 26.16 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+                                      FPS: 22 Current Frame: 111 ETA: 0:00:17
+fp16 engine GPU: 27.59 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.38 ms of HOST (0.024 ms each); whole hop loop 0.52 ms
+host timeline: upload 2.09  upload_sync 0.01  model-call 1.32  frame-ctor 0.01  final-sync 24.75  | total 28.19 ms | last_inference_ms 26.08 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.49 ms/frame (last 8); alloc_retries 0
+                                       FPS: 22 Current Frame: 123 ETA: 0:00:16
+int8 host: 16 launches cost 0.43 ms of HOST (0.027 ms each); whole hop loop 0.56 ms
+host timeline: upload 2.68  upload_sync 0.02  model-call 1.14  frame-ctor 0.01  final-sync 24.94  | total 28.79 ms | last_inference_ms 26.09 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.33 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.41 ms of HOST (0.026 ms each); whole hop loop 0.60 ms
+host timeline: upload 3.75  upload_sync 0.52  model-call 1.94  frame-ctor 0.02  final-sync 25.00  | total 31.23 ms | last_inference_ms 26.95 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.58 ms/frame (last 8); alloc_retries 0
+                                       FPS: 23 Current Frame: 136 ETA: 0:00:15
+int8 host: 16 launches cost 1.46 ms of HOST (0.091 ms each); whole hop loop 1.69 ms
+host timeline: upload 2.59  upload_sync 0.01  model-call 2.36  frame-ctor 0.01  final-sync 33.81  | total 38.78 ms | last_inference_ms 36.18 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.14 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.53 ms of HOST (0.033 ms each); whole hop loop 0.68 ms
+                                       FPS: 23 Current Frame: 149 ETA: 0:00:15
+host timeline: upload 2.43  upload_sync 0.04  model-call 2.08  frame-ctor 0.01  final-sync 34.12  | total 38.67 ms | last_inference_ms 36.20 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.64 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 2.15 ms of HOST (0.134 ms each); whole hop loop 2.28 ms
+host timeline: upload 2.32  upload_sync 0.02  model-call 2.20  frame-ctor 0.01  final-sync 33.63  | total 38.18 ms | last_inference_ms 35.84 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.20 ms/frame (last 8); alloc_retries 0
+                                       FPS: 23 Current Frame: 162 ETA: 0:00:14
+int8 host: 16 launches cost 0.38 ms of HOST (0.024 ms each); whole hop loop 0.51 ms
+host timeline: upload 2.36  upload_sync 0.01  model-call 1.20  frame-ctor 0.01  final-sync 25.92  | total 29.50 ms | last_inference_ms 27.13 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 27.25 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.43 ms of HOST (0.027 ms each); whole hop loop 0.57 ms
+host timeline: upload 3.54  upload_sync 0.01  model-call 2.21  frame-ctor 0.02  final-sync 24.28  | total 30.07 ms | last_inference_ms 26.51 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.02 ms/frame (last 8); alloc_retries 0
+                                       FPS: 23 Current Frame: 176 ETA: 0:00:13
+int8 host: 16 launches cost 0.35 ms of HOST (0.022 ms each); whole hop loop 0.45 ms
+host timeline: upload 2.87  upload_sync 0.01  model-call 1.04  frame-ctor 0.01  final-sync 33.67  | total 37.60 ms | last_inference_ms 34.72 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.87 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 189 ETA: 0:00:12
+int8 host: 16 launches cost 0.72 ms of HOST (0.045 ms each); whole hop loop 0.89 ms
+host timeline: upload 2.26  upload_sync 0.78  model-call 2.25  frame-ctor 0.02  final-sync 33.03  | total 38.35 ms | last_inference_ms 35.30 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.36 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.34 ms of HOST (0.021 ms each); whole hop loop 0.44 ms
+host timeline: upload 3.47  upload_sync 0.03  model-call 1.45  frame-ctor 0.02  final-sync 33.50  | total 38.47 ms | last_inference_ms 34.97 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.69 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 201 ETA: 0:00:12
+int8 host: 16 launches cost 0.56 ms of HOST (0.035 ms each); whole hop loop 0.75 ms
+host timeline: upload 3.20  upload_sync 0.03  model-call 1.20  frame-ctor 0.01  final-sync 32.70  | total 37.14 ms | last_inference_ms 33.91 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.65 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.37 ms of HOST (0.023 ms each); whole hop loop 0.48 ms
+host timeline: upload 2.39  upload_sync 0.01  model-call 1.13  frame-ctor 0.01  final-sync 26.56  | total 30.10 ms | last_inference_ms 27.70 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+                                       FPS: 24 Current Frame: 215 ETA: 0:00:11
+fp16 engine GPU: 27.20 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 1.07 ms of HOST (0.067 ms each); whole hop loop 1.23 ms
+host timeline: upload 4.35  upload_sync 0.01  model-call 1.42  frame-ctor 0.02  final-sync 25.02  | total 30.83 ms | last_inference_ms 26.46 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.44 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 227 ETA: 0:00:11
+int8 host: 16 launches cost 0.50 ms of HOST (0.031 ms each); whole hop loop 0.68 ms
+host timeline: upload 2.21  upload_sync 0.01  model-call 1.61  frame-ctor 0.05  final-sync 24.55  | total 28.44 ms | last_inference_ms 26.21 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.50 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.73 ms of HOST (0.046 ms each); whole hop loop 0.90 ms
+host timeline: upload 2.21  upload_sync 0.01  model-call 1.18  frame-ctor 0.01  final-sync 24.94  | total 28.35 ms | last_inference_ms 26.13 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.42 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 240 ETA: 0:00:10
+int8 host: 16 launches cost 0.72 ms of HOST (0.045 ms each); whole hop loop 0.86 ms
+host timeline: upload 2.28  upload_sync 0.01  model-call 1.25  frame-ctor 0.01  final-sync 24.81  | total 28.35 ms | last_inference_ms 26.06 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.47 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 253 ETA: 0:00:10
+int8 host: 16 launches cost 0.35 ms of HOST (0.022 ms each); whole hop loop 0.49 ms
+host timeline: upload 2.48  upload_sync 0.01  model-call 3.93  frame-ctor 0.03  final-sync 31.55  | total 38.00 ms | last_inference_ms 35.50 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.69 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 1.75 ms of HOST (0.109 ms each); whole hop loop 1.89 ms
+host timeline: upload 4.81  upload_sync 1.11  model-call 1.97  frame-ctor 0.02  final-sync 27.56  | total 35.47 ms | last_inference_ms 29.54 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 27.20 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 266 ETA: 0:00:09
+int8 host: 16 launches cost 0.90 ms of HOST (0.056 ms each); whole hop loop 1.12 ms
+host timeline: upload 3.79  upload_sync 0.02  model-call 1.18  frame-ctor 0.02  final-sync 25.81  | total 30.81 ms | last_inference_ms 27.00 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 31.16 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.37 ms of HOST (0.023 ms each); whole hop loop 0.60 ms
+                                       FPS: 24 Current Frame: 278 ETA: 0:00:08
+host timeline: upload 2.20  upload_sync 0.01  model-call 2.04  frame-ctor 0.01  final-sync 33.20  | total 37.47 ms | last_inference_ms 35.25 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.57 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.54 ms of HOST (0.033 ms each); whole hop loop 0.70 ms
+host timeline: upload 2.38  upload_sync 0.03  model-call 2.66  frame-ctor 0.01  final-sync 24.81  | total 29.88 ms | last_inference_ms 27.47 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.73 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 291 ETA: 0:00:08
+int8 host: 16 launches cost 0.69 ms of HOST (0.043 ms each); whole hop loop 0.95 ms
+host timeline: upload 3.96  upload_sync 0.57  model-call 3.36  frame-ctor 0.01  final-sync 24.17  | total 32.07 ms | last_inference_ms 27.54 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.97 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.42 ms of HOST (0.026 ms each); whole hop loop 0.58 ms
+host timeline: upload 3.20  upload_sync 0.03  model-call 2.55  frame-ctor 0.01  final-sync 32.01  | total 37.80 ms | last_inference_ms 34.56 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.86 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 303 ETA: 0:00:07
+int8 host: 16 launches cost 0.46 ms of HOST (0.028 ms each); whole hop loop 0.59 ms
+host timeline: upload 3.00  upload_sync 0.01  model-call 1.51  frame-ctor 0.02  final-sync 24.67  | total 29.21 ms | last_inference_ms 26.20 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.65 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 316 ETA: 0:00:07
+int8 host: 16 launches cost 0.37 ms of HOST (0.023 ms each); whole hop loop 0.49 ms
+host timeline: upload 3.92  upload_sync 1.14  model-call 2.22  frame-ctor 0.02  final-sync 28.50  | total 35.80 ms | last_inference_ms 30.73 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.08 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.66 ms of HOST (0.041 ms each); whole hop loop 0.87 ms
+host timeline: upload 3.99  upload_sync 0.88  model-call 1.33  frame-ctor 0.02  final-sync 26.03  | total 32.26 ms | last_inference_ms 27.38 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.01 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 329 ETA: 0:00:06
+int8 host: 16 launches cost 0.53 ms of HOST (0.033 ms each); whole hop loop 0.74 ms
+host timeline: upload 2.14  upload_sync 0.98  model-call 2.82  frame-ctor 0.02  final-sync 30.04  | total 36.00 ms | last_inference_ms 32.87 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.14 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.62 ms of HOST (0.039 ms each); whole hop loop 0.80 ms
+                                       FPS: 24 Current Frame: 342 ETA: 0:00:06
+host timeline: upload 5.00  upload_sync 0.01  model-call 0.92  frame-ctor 0.01  final-sync 33.40  | total 39.35 ms | last_inference_ms 34.34 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.48 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.39 ms of HOST (0.024 ms each); whole hop loop 0.55 ms
+host timeline: upload 4.19  upload_sync 0.63  model-call 1.92  frame-ctor 0.03  final-sync 24.76  | total 31.54 ms | last_inference_ms 26.71 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.13 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 354 ETA: 0:00:05
+int8 host: 16 launches cost 0.63 ms of HOST (0.039 ms each); whole hop loop 0.85 ms
+host timeline: upload 3.57  upload_sync 1.14  model-call 1.29  frame-ctor 0.02  final-sync 27.13  | total 33.15 ms | last_inference_ms 28.43 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 27.53 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.38 ms of HOST (0.024 ms each); whole hop loop 0.55 ms
+host timeline: upload 4.37  upload_sync 1.03  model-call 1.64  frame-ctor 0.01  final-sync 26.23  | total 33.28 ms | last_inference_ms 27.88 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.59 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 367 ETA: 0:00:05
+int8 host: 16 launches cost 0.78 ms of HOST (0.049 ms each); whole hop loop 1.02 ms
+host timeline: upload 2.34  upload_sync 0.04  model-call 2.43  frame-ctor 0.01  final-sync 32.26  | total 37.08 ms | last_inference_ms 34.71 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.66 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 379 ETA: 0:00:04
+int8 host: 16 launches cost 0.56 ms of HOST (0.035 ms each); whole hop loop 0.68 ms
+host timeline: upload 2.85  upload_sync 0.01  model-call 2.34  frame-ctor 0.01  final-sync 24.71  | total 29.93 ms | last_inference_ms 27.07 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.22 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.43 ms of HOST (0.027 ms each); whole hop loop 0.59 ms
+host timeline: upload 2.27  upload_sync 0.06  model-call 2.46  frame-ctor 0.01  final-sync 33.75  | total 38.56 ms | last_inference_ms 36.22 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.72 ms/frame (last 8); alloc_retries 0
+                                       FPS: 24 Current Frame: 392 ETA: 0:00:04
+int8 host: 16 launches cost 0.50 ms of HOST (0.031 ms each); whole hop loop 0.64 ms
+host timeline: upload 2.26  upload_sync 0.01  model-call 1.56  frame-ctor 0.02  final-sync 24.76  | total 28.60 ms | last_inference_ms 26.34 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.60 ms/frame (last 8); alloc_retries 0
+                                       FPS: 25 Current Frame: 405 ETA: 0:00:03
+int8 host: 16 launches cost 0.59 ms of HOST (0.037 ms each); whole hop loop 0.74 ms
+host timeline: upload 4.83  upload_sync 1.00  model-call 1.25  frame-ctor 0.02  final-sync 28.30  | total 35.40 ms | last_inference_ms 29.57 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.14 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.88 ms of HOST (0.055 ms each); whole hop loop 1.20 ms
+host timeline: upload 2.97  upload_sync 3.71  model-call 2.28  frame-ctor 0.02  final-sync 26.08  | total 35.06 ms | last_inference_ms 28.37 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.35 ms/frame (last 8); alloc_retries 0
+                                       FPS: 25 Current Frame: 417 ETA: 0:00:03
+int8 host: 16 launches cost 0.70 ms of HOST (0.044 ms each); whole hop loop 0.90 ms
+host timeline: upload 2.30  upload_sync 0.01  model-call 0.86  frame-ctor 0.01  final-sync 33.62  | total 36.80 ms | last_inference_ms 34.48 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.64 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.71 ms of HOST (0.044 ms each); whole hop loop 2.63 ms
+                                       FPS: 24 Current Frame: 429 ETA: 0:00:02
+host timeline: upload 3.83  upload_sync 0.35  model-call 2.85  frame-ctor 0.02  final-sync 24.36  | total 31.41 ms | last_inference_ms 27.22 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.23 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.74 ms of HOST (0.046 ms each); whole hop loop 1.08 ms
+host timeline: upload 2.96  upload_sync 0.02  model-call 0.93  frame-ctor 0.01  final-sync 26.45  | total 30.38 ms | last_inference_ms 27.39 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.97 ms/frame (last 8); alloc_retries 0
+                                       FPS: 25 Current Frame: 442 ETA: 0:00:02
+int8 host: 16 launches cost 0.91 ms of HOST (0.057 ms each); whole hop loop 1.21 ms
+host timeline: upload 3.66  upload_sync 1.03  model-call 2.43  frame-ctor 0.01  final-sync 25.25  | total 32.38 ms | last_inference_ms 27.69 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.51 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.52 ms of HOST (0.032 ms each); whole hop loop 0.75 ms
+host timeline: upload 3.33  upload_sync 0.01  model-call 1.71  frame-ctor 0.03  final-sync 24.60  | total 29.68 ms | last_inference_ms 26.34 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.95 ms/frame (last 8); alloc_retries 0
+                                       FPS: 25 Current Frame: 455 ETA: 0:00:01
+int8 host: 16 launches cost 0.41 ms of HOST (0.026 ms each); whole hop loop 0.55 ms
+host timeline: upload 2.75  upload_sync 0.02  model-call 1.64  frame-ctor 0.01  final-sync 33.02  | total 37.45 ms | last_inference_ms 34.67 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.09 ms/frame (last 8); alloc_retries 0
+                                       FPS: 25 Current Frame: 467 ETA: 0:00:01
+int8 host: 16 launches cost 0.47 ms of HOST (0.029 ms each); whole hop loop 0.61 ms
+host timeline: upload 2.83  upload_sync 0.07  model-call 1.03  frame-ctor 0.02  final-sync 25.34  | total 29.27 ms | last_inference_ms 26.38 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 30.18 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.66 ms of HOST (0.041 ms each); whole hop loop 0.84 ms
+host timeline: upload 2.10  upload_sync 0.01  model-call 1.36  frame-ctor 0.03  final-sync 25.24  | total 28.74 ms | last_inference_ms 26.63 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 29.73 ms/frame (last 8); alloc_retries 0
+                                       FPS: 25 Current Frame: 480 ETA: 0:00:00
+int8 host: 16 launches cost 0.71 ms of HOST (0.045 ms each); whole hop loop 0.83 ms
+host timeline: upload 3.48  upload_sync 1.16  model-call 1.09  frame-ctor 0.01  final-sync 26.72  | total 32.46 ms | last_inference_ms 27.81 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+fp16 engine GPU: 28.81 ms/frame (last 8); alloc_retries 0
+int8 host: 16 launches cost 0.38 ms of HOST (0.024 ms each); whole hop loop 0.51 ms
+                                       FPS: 25 Current Frame: 493 ETA: 0:00:00
+BACKEND: render loop: 19.32 s for 495 frames (39.02 ms/frame), total 26.30 s since process start (Util import)
+BACKEND: frame names: 495 pictures named by their source time -> null.srcpts
+BACKEND: 
+Time to complete render: 20.05
+BACKEND: writer: 495 frames, write 7.29 ms/frame (max 13.6), wait for frames 33.17 ms/frame, 6159 MB total, busy 3.61 s of 20.05 s, queue max 1

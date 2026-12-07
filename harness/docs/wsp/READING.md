@@ -147,6 +147,7 @@ The item-set hash proves *which* items were used, not that they were the right o
 | `int8-epilogue-fold` | current | int8 | Folding the epilogue's per-element divide into the incoming rescale (k = w_scale/out_scale and c = bias/out_scale, valid because PReLU is homogeneous of degree one) is faster in 8 of 8 rounds: 1.832 to 1.772 ms per... | `harness/docs/wsp/verified/int8-epilogue-fold.txt` | — |
 | `int8-hop-g3` | current | int8 | Per-row weight scales are affordable if the accumulation stays in int32: three accumulators (one per kernel row), converted only after the loop, take the worst held-out frame from 0.114% to 0.0917% for 2.63 ms on... | `harness/docs/wsp/verified/int8-window.txt` | — |
 | `int8-hop-csplit` | current | int8 | Splitting the 64 output channels across CTAs - the last occupancy lever Triton can express on this kernel - loses in every arm: 2 x 32 ch reads 2.632 ms against 1.591 ms for the shipped 64 ch per CTA (-65.4%) at 4... | `harness/docs/wsp/verified/int8-hop-csplit.txt` | — |
+| `int8-wall-product` | current | int8 | int8 buys 1.4-1.7x of wall clock per frame in the product, session-dependent: 1.40x and 1.48x (11-19, Violet and Chainsaw), 1.55x (11-19, Violet, int8-wall-final), 1.68x (2026-12-07, Violet: 60.89 -> 36.28 ms, pairs... | `harness/docs/wsp/verified/int8-wall-defaults.txt` | — |
 
 ### Table B — every record file
 
@@ -239,6 +240,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-tail-split.jsonl` | 12 | `int8-tail-split.txt` | — |
 | `records/int8-triton-warm.jsonl` | 2 | `int8-triton-warm.txt` | — |
 | `records/int8-ultra.jsonl` | 7 | — | — |
+| `records/int8-wall-2026-12-07.jsonl` | 3 | — | — |
 | `records/int8-wall-ab.jsonl` | 72 | `int8-wall-ab.txt` | — |
 | `records/int8-wall-defaults.jsonl` | 63 | `int8-wall-defaults.txt` | — |
 | `records/int8-wall-final.jsonl` | 16 | — | — |
