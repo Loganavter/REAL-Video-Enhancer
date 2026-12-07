@@ -66,7 +66,11 @@ def probe() -> tuple[int, int] | None:
 
         if not torch.cuda.is_available():
             return None
-        total, free = torch.cuda.mem_get_info()
+        # ``mem_get_info`` returns ``(free, total)`` - PyTorch's own docstring says "free and total"
+        # (``torch/cuda/memory.py``), and the measured tuple on the owner's card is (14536 MiB free,
+        # 15992 MiB total) matching ``get_device_properties().total_memory``. The tuple is re-ordered
+        # here so this module's contract stays ``(total, free)``.
+        free, total = torch.cuda.mem_get_info()
         return int(total), int(free)
     except Exception:
         return None

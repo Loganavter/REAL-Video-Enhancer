@@ -36,9 +36,11 @@ class FakeCuda:
         return self.available
 
     def mem_get_info(self):
+        # PyTorch's real order: (free, total). The module's contract is (total, free), so a row that
+        # passes proves the re-order, not the fake.
         if self.error is not None:
             raise self.error
-        return self.total, self.free
+        return self.free, self.total
 
     def set_per_process_memory_fraction(self, fraction):
         if self.cap_error is not None:
@@ -144,6 +146,24 @@ def test_probe_swallows_a_cuda_failure(monkeypatch, failure):
         cuda.is_available = unavailable
     monkeypatch.setitem(sys.modules, "torch", fake_torch(cuda))
     assert vb.probe() is None
+
+
+def test_mem_get_info_is_free_then_total(monkeypatch):
+    """The real API returns ``(free, total)``; a swapped unpack prints free > total.
+
+    PyTorch's docstring (``torch/cuda/memory.py``: "Return the global free and total GPU memory") and the measured
+    tuple on the owner's card agree: first = free, second = total. This row pins the re-order with numbers that cannot
+    be confused for each other (3 GiB free on an 8 GiB card), so the log line and the fraction both use the total.
+    """
+    cuda = FakeCuda(total=8 * GIB, free=3 * GIB)
+    monkeypatch.setitem(sys.modules, "torch", fake_torch(cuda))
+    lines = []
+    monkeypatch.setattr(vb, "log", lines_recorder(lines))
+
+    assert vb.probe() == (8 * GIB, 3 * GIB)
+    vb.log_budget("order")
+    assert lines == ["vram: total=8.00G free=3.00G reserve=1.50G (order)"], lines
+    assert vb.torch_fraction(8 * GIB) == pytest.approx((8 * GIB - int(1.5 * GIB)) / (8 * GIB))
 
 
 def test_probe_reads_total_and_free(monkeypatch):
