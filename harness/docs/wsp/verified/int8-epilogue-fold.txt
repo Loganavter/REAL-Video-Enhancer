@@ -105,6 +105,30 @@ under the GPU lock - and render a lossless pair with `RVE_INT8_EPILOGUE_FOLD=0` 
 shipped output to confirm the fold-off arm is byte-identical after the signature change. The
 supervisor records the round medians and the pair's differing-frame count; this cell has no GPU.
 
+## The halo kernel, measured (2026-12-07): 1.0030x, no gain worth a default
+
+The port above made the knob reach `hop_padded_kernel`; this is the A/B it asked for. One session,
+arms alternating inside each round, `RVE_HOP_HALO=1`, null sink, reuse off, 495 frames of
+`bd_violet20s.mkv` (the packet-exact cut), one process per arm, round 1 dropped as warm-up
+(36.49 / 32.80 ms — the first draw is the engine build, not the fold).
+
+| round | fold=0 | fold=1 | pair |
+|---|---|---|---|
+| 2 | 33.32 | 33.26 | 1.0018 |
+| 3 | 33.42 | 33.27 | 1.0045 |
+| **median r2-3** | **33.37** | **33.27** | **1.0030** |
+
+**0.3%, and it is inside this session's own spread**: the fold wins both rounds, but by 0.06 and
+0.15 ms, while the same arms move 0.10 ms between their own rounds. The prologue-kernel session read
+-0.060 ms per hop (-3.3%) because every hop there pays the per-element divide in a kernel with
+different loads; the halo kernel, whose stores go to a padded interior, does not show a fold effect
+that survives the noise.
+
+**Decision: the default stays 0.** The fold is a different-arithmetic change (fp32 reassociation), so
+it needs a measured win to justify itself, and 0.3% inside the round spread is not one. The knob stays,
+the wiring is pinned by `harness/tests/test_int8_body_flags.py`, and a future session that sees a
+larger effect on another card can flip it with this table as the baseline to beat.
+
 ## Not covered
 
 - One card, one clip, one frame for the isolated arms; the in-app pair is 494 frames of one title.
@@ -147,3 +171,6 @@ Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/int8-ep
 @claim EF002 0.0 count "frames [13137e4e7dd10e98] n=494" measured
 @claim EF003 0.732421875 levels "frames [13137e4e7dd10e98] n=494" measured
 @claim EF004 6.0 levels "frames [13137e4e7dd10e98] n=494" measured
+@claim AB001 33.37 ms "rounds [f6f0b2fae971ea4a] n=2" measured
+@claim AB002 33.27 ms "rounds [f6f0b2fae971ea4a] n=2" measured
+@claim AB003 1.003006 x "rounds [f6f0b2fae971ea4a] n=2" derived

@@ -917,7 +917,7 @@
     signature has no FOLD parameter (int8_kernels.py:34). With the shipped defaults the knob cannot
     change behaviour, and the page's isolated arms were measured on the prologue kernel
     (harness/scripts/epilogue_control.py:78). Queue row rve-epilogue-fold-inert-on-halo-2026-12-07
-    decides whether to port it or retire it.
+    decides whether to port it or retire it. Ported 2026-12-07 and MEASURED on the halo kernel: 1.0030x (33.37 -> 33.27 ms, medians of rounds 2-3, arms interleaved, RVE_HOP_HALO=1, 495 frames of bd_violet20s) - 0.3% inside the session's own round spread, so the default stays 0 (records AB001-AB003, page section 'The halo kernel, measured').
 
 - id: int8-hop-g3
   lane: int8

@@ -193,7 +193,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-defaults-material.jsonl` | 15 | `int8-defaults-material.txt` | — |
 | `records/int8-encoder-delta.jsonl` | 16 | — | — |
 | `records/int8-epilogue-fold-pair.jsonl` | 4 | — | — |
-| `records/int8-epilogue-fold.jsonl` | 17 | `int8-epilogue-fold.txt` | — |
+| `records/int8-epilogue-fold.jsonl` | 20 | `int8-epilogue-fold.txt` | — |
 | `records/int8-frame-accounting.jsonl` | 18 | `int8-frame-accounting.txt` | — |
 | `records/int8-grid-k-ladder.jsonl` | 132 | — | — |
 | `records/int8-grid-k-perlayer.jsonl` | 4 | `int8-grid-k-perlayer.txt` | — |
@@ -300,7 +300,7 @@ The corpus describes measurements; production is what the program executes. This
 | `int8-tail-shuffle` | `int8-tail-epilogue` | `int8-tail-epilogue.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:864` :: tail_int8_shuffle_kernel[grid]( |
 | `int8-head-fusion` | `int8-head-fusion` | `int8-head-fusion.txt` | 16 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:188` :: self.head_fused = ( |
 | `int8-hop-halo` | `int8-hop-halo-chain` | `int8-hop-halo-chain.txt` | 11 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:170` :: self.hop_halo = str(os.environ.get("RVE_HOP_HALO", "1")) |
-| `int8-epilogue-fold` | `int8-epilogue-fold` | `int8-epilogue-fold.txt` | 17 | lab-only | `backend/src/pytorch/compact/int8_body.py:162` :: self.fold = int(os.environ.get("RVE_INT8_EPILOGUE_FOLD", "0")) |
+| `int8-epilogue-fold` | `int8-epilogue-fold` | `int8-epilogue-fold.txt` | 20 | lab-only | `backend/src/pytorch/compact/int8_body.py:162` :: self.fold = int(os.environ.get("RVE_INT8_EPILOGUE_FOLD", "0")) |
 | `int8-hop-csplit` | `int8-hop-csplit` | `int8-hop-csplit.txt` | 4 | not-in-code | `backend/src/pytorch/compact/int8_body.py:789` :: BLOCK_M=self.block_m, C=self.cpad, READ_PADDED=rp, |
 | `body_kernel_g3` | `int8-hop-g3` | `int8-window.txt` | 5 | lab-only | `harness/scripts/int8_pipeline.py:79` :: def body_kernel_g3( |
 | `int8-graph-launcher` | `int8-graph-launcher` | `int8-block.txt` | 2 | lab-only | `harness/scripts/int8_graph.py:132` :: g = torch.cuda.CUDAGraph() |
