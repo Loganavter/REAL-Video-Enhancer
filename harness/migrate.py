@@ -364,9 +364,26 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--strict", action="store_true", help="fail on ANY unverifiable claim")
     args = ap.parse_args(argv)
 
+    # A glob that matches nothing is an EMPTY CORPUS, not a filename: expanding it to the literal pattern and
+    # letting `open()` raise turned "nothing was checked" into a traceback, which is neither a pass nor the
+    # fail-closed exit 2 the gate contract asks for (measured 2026-12-07 on `docs/claims-*.txt`, the invocation
+    # the skill documents).
     paths: list[str] = []
+    missing: list[str] = []
     for p in args.paths:
-        paths += sorted(glob.glob(p)) or [p]
+        hits = sorted(glob.glob(p))
+        if hits:
+            paths += hits
+        elif any(ch in p for ch in "*?["):
+            missing.append(p)
+        elif pathlib.Path(p).exists():
+            paths.append(p)
+        else:
+            missing.append(p)
+    if missing or not paths:
+        print("no claims file matches: " + (", ".join(missing) or "(none given)"), file=sys.stderr)
+        print("GATE: ERROR (fail closed - nothing was checked)", file=sys.stderr)
+        return 2
     store = Store.load(args.records) if args.records else Store()
     findings, bars, meta = migrate(paths, store)
     if args.emit_records:

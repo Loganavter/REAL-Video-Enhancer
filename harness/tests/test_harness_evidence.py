@@ -358,6 +358,27 @@ def test_migrate_excludes_the_withdrawn_corpus(tmp_path):
     assert "withdrawn by the source file" in found[0].missing
 
 
+def test_migrate_fails_closed_when_no_claims_file_matches(tmp_path, capsys):
+    """An empty corpus exits 2 and says so - it must not raise a traceback out of open().
+
+    The documented invocation is a quoted glob (`harness.migrate "docs/claims-*.txt"`); before this guard the
+    expansion fell back to the literal pattern, `open()` raised FileNotFoundError, and "nothing was checked"
+    arrived as a crash instead of the fail-closed verdict the gates section asks for.
+    """
+    from harness.migrate import main
+    rc = main([str(tmp_path / "nothing-*.txt")])
+    err = capsys.readouterr().err
+    assert rc == 2, "an empty corpus must fail closed, not pass"
+    assert "no claims file matches" in err and "fail closed" in err
+
+
+def test_migrate_still_reads_a_plain_existing_path(tmp_path):
+    from harness.migrate import main
+    path = tmp_path / "claims-plain.txt"
+    path.write_text('@claim a 1.0 % "x"\n')
+    assert main([str(path)]) == 0, "a real file must still be migrated (and this one has no relation)"
+
+
 def test_migrate_gate_fails_while_a_relation_cites_an_unprotected_claim(tmp_path):
     from harness.migrate import migrate, report
     path = _claims(tmp_path, '@claim a 1.0 % "x"\n@claim b 2.0 % "x"\n@below a bar_share\n')
