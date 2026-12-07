@@ -2121,6 +2121,24 @@ class Render:
 
     def setupUpscale(self):
         log("Setting up Upscale")
+        # Imported here, not at module scope: the locator table in REPORT.md pins
+        # earlier line numbers, and a top-level import would move every one of them.
+        from .utils.VramBudget import log_budget, probe as probe_vram, torch_fraction
+        # One reading per render, BEFORE any engine takes VRAM. This is the measurement:
+        # if free stays high while the desktop freezes, VRAM was not the cause.
+        log_budget("vram before engine")
+        # Bound OUR allocator's ceiling only, and only for pytorch on CUDA (including
+        # --device auto, where probe_vram() proves CUDA really is in use). Do NOT apply
+        # this for tensorrt/ncnn: their engine memory lives in the TensorRT heap and the
+        # Vulkan allocator, not in torch's caching allocator, so a torch cap would bound
+        # nothing there. Any failure is one log line, never a failed render.
+        if self.backend == "pytorch" and str(getattr(self, "device", "")).split(":")[0] in ("cuda", "auto"):
+            try:
+                info = probe_vram()
+                if info is not None:
+                    torch.cuda.set_per_process_memory_fraction(torch_fraction(info[0]))
+            except Exception as error:  # noqa: BLE001 - a budget must not cost the render
+                log(f"vram: could not cap the torch allocator ({error})")
         if self.backend == "pytorch" or self.backend == "tensorrt":
             # the tile engine is built for the tile window, so the verdict has to be in
             # before upscalePytorchObject() builds anything
