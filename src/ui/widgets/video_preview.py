@@ -256,6 +256,10 @@ class VideoPreviewSurface(QRhiWidget):
         self._original_ask_time: float | None = None
         self._original_ask_wall: str | None = None
         self._original_ask_target: float | None = None
+        #: WHY the last `originalRequested` went out: "mode" when a compare mode was OPENED (a user gesture for a pair),
+        #: "playhead" when the transport moved. The host reads it through `original_ask_reason()` so a mode entry asks
+        #: for its own moment instead of inheriting the standing fill's bounded retry.
+        self._original_ask_reason = "playhead"
         self._original_changed = False
         #: Opaque clear colour for the pane. QRhiWidgets composite by OVERWRITING their rect, so a clear with alpha
         #: below 255 punches a hole (black on Wayland, white on xcb) instead of letting the page show through - the
@@ -885,7 +889,7 @@ class VideoPreviewSurface(QRhiWidget):
         self._renderer.set_view_mode(mode)
         self._pair.set_view_mode(mode)
         if mode != "single":
-            self._request_standing_original()
+            self._request_standing_original(reason="mode")
         # RE-FEED the renderer, do not just ask for a repaint: a mode change made while the job that owned the pictures
         # had already released its RHI resources left the result half BLACK - the pane still held the picture (and its
         # size, which is why the rects were right) but the renderer's texture was gone and a repaint re-drew nothing
@@ -1004,13 +1008,19 @@ class VideoPreviewSurface(QRhiWidget):
         """Which surfaces the pane shows: "single", "sbs" or "split"."""
         return self._view_mode
 
-    def _request_standing_original(self) -> None:
+    def _request_standing_original(self, *, reason: str = "playhead") -> None:
         """Ask the host for the source frame at the playhead (compare modes only).
 
         The original is a standing pane outside `single`, so nothing else would ever request it: the pane asks once
         when a compare mode opens and again whenever the playhead moves (`set_progress`). The host decodes ONE frame on
         its own decoder and coalesces repeated requests (last one wins), which is what keeps the two pictures on one
         playhead during playback without the pane knowing anything about decoding.
+
+        `reason` is what the host cannot see from the number: `"mode"` is the OPEN (a gesture that must ask for its own
+        moment now), `"playhead"` is the transport moving (the standing fill's own retry). It travels beside the signal
+        because the signal carries only seconds, and it is set FOR THE DURATION OF THE EMISSION only: the slot runs
+        inside `emit`, so a direct `_on_original_requested` call from anywhere else (a harness, the LMB route) can never
+        inherit a switch's reason, and a suppressed request leaves nothing behind.
         """
         # A picture, not an image: on the YUV playback path `_frame` is ALWAYS None (the pixels are the three planes),
         # so keying this guard on `_frame` meant the compare modes never asked for the source there - the standing
@@ -1033,8 +1043,25 @@ class VideoPreviewSurface(QRhiWidget):
         if (self._original is not None and pane_time is not None
                 and abs(float(pane_time) - playhead) <= self.source_half_frame_s()):
             return
-        self._note_original_ask(playhead)
-        self.originalRequested.emit(playhead)
+        self._original_ask_reason = str(reason)
+        try:
+            self._note_original_ask(playhead)
+            self.originalRequested.emit(playhead)
+        finally:
+            # The reason belongs to THIS emission: a slot queued past the emit, or a direct call to the host from
+            # anywhere else, must read "playhead" rather than inherit a switch it was not part of.
+            self._original_ask_reason = "playhead"
+
+    def original_ask_reason(self) -> str:
+        """Why the `originalRequested` being delivered right now went out: `"mode"` (a compare mode was opened) or
+        `"playhead"` (the transport moved, the LMB flash).
+
+        The host reads this inside the signal's slot (`ProcessTab._on_original_requested`): the signal names a moment,
+        and only the pane knows whether that moment is a transport move (delegate to the fill, which owns the lead and
+        the one-ask rule) or a mode switch (a gesture for a pair - ask for the shown moment now and give the fill a
+        fresh budget). Outside an emission the answer is "playhead".
+        """
+        return str(getattr(self, "_original_ask_reason", "playhead"))
 
     def set_progress(self, rendered: float, total: float, playhead: float = 0.0,
                      duration: float = 0.0) -> None:
