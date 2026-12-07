@@ -23,10 +23,11 @@ WebP plugin on this machine). A missing asset paints only the neutral plate, nev
 Fit rule (owner, 2026-12-07: the picture's size was never the size of its slot). The SLOT picks the family:
 a slot at or below ``SQUARE_RATIO`` (1.30) gets the square render, anything wider the wide loop, and a square
 slot under 96 px the button render. Whichever frame is loaded then FILLS the slot with one uniform scale
-(:func:`_covered_rect`): full width kept, at most a sliver of sky/ground given up vertically, never a plate
-band. The only shape that crops sideways is a slot narrower than the frame it asked for (the deck's face,
-174x153, is not one), and that is the residue of one family per slot, stated here rather than papered over
-with a letterbox. The plate is still painted under the rounded clip and shows only through the corners.
+(:func:`_covered_rect`): the picture covers the slot, never a plate band. The deck's two host slots are at
+the RENDERS' own ratios - the face is 174x174 (1:1, the 240x240 square render) and the open stage's header
+126x84 (3:2, the 240x160 wide loop) - so in both the covering fit is the identity and nothing is cropped
+(owner, 2026-12-07: "в шапке высоты не хватает ... в столбце место для ассета почему-то не квадратное").
+The plate is still painted under the rounded clip and shows only through the corners.
 
 Language (owner, 2026-12-07: only a Russian set of clips existed). The artwork is localized too: every shape
 resolves ``<stem>.<lang>.<ext>`` first (``interp.ru.webp``, ``interp_square.ru.webp``,
@@ -114,9 +115,10 @@ def _covered_rect(frame_w: int, frame_h: int, rect: QRectF) -> QRectF:
     """Where to draw a loaded frame so it FILLS ``rect`` with one uniform scale (no plate bands).
 
     The one fit rule for every family (owner, 2026-12-07). The square renders are authored with their scene
-    reaching all four edges, and the wide loop at the app's own ratio, so filling the slot keeps the full
-    width and gives up at most a top/bottom sliver - more sky or ground, never a bar. Containing instead is
-    what left the deck's 150x82 face with 13 px of plate on each side and banded the 128x80 header.
+    reaching all four edges, and the wide loop at 3:2, so filling a slot at the render's own ratio is the
+    identity - the picture is shown whole. A slot at another ratio keeps the full width and gives up a
+    top/bottom sliver, never a bar; containing instead is what left the deck's earlier face with 13 px of
+    plate on each side.
     """
     if frame_w <= 0 or frame_h <= 0 or rect.width() <= 0 or rect.height() <= 0:
         return QRectF(rect)
@@ -132,11 +134,11 @@ def _covered_rect(frame_w: int, frame_h: int, rect: QRectF) -> QRectF:
 def _family_for_slot(width: int, height: int) -> str:
     """The shape family a slot asks for: ``square`` (near-square) or ``wide``.
 
-    The deck's face is 174x153 (ratio 1.14) and the open stage's header 128x80 (1.6); ``SQUARE_RATIO`` sits
+    The deck's face is 174x174 (ratio 1.0) and the open stage's header 126x84 (1.5); ``SQUARE_RATIO`` sits
     between them, so the face asks for the square composition and the header for the wide loop. The 96 px
     button render is the square family at a small size (`TilePreview._apply_shape`). The threshold is the
-    SLOT's ratio, never the asset's: the wide render is re-authored at the app's real 1.83 shape, and reading
-    the asset's own ratio would move the 1.6 header onto the square render.
+    SLOT's ratio, never the asset's: the wide loop is 240x160 (1.5), and reading the asset's own ratio would
+    move the 1.5 header onto the square render.
     """
     if width <= 0 or height <= 0:
         return "wide"
@@ -222,8 +224,8 @@ class TilePreview(QWidget):
 
         The wide-vs-square choice is LATCHED at the first visible size. The deck morphs the face through wide
         intermediate rectangles when a tile opens or closes (open: hidden at 530x226, close: 441x207 on the way
-        back to 174x153); re-reading the aspect on every one of those would reload the wrong loop in the middle
-        of the animation. The face is square for its resting slot, the header is wide for its 128x80 slot, and
+        back to 174x174); re-reading the aspect on every one of those would reload the wrong loop in the middle
+        of the animation. The face is square for its resting slot, the header is wide for its 126x84 slot, and
         the square family may still drop to the 96 px render when the slot shrinks below 96 px (the mini).
         """
         if self._ever_visible and not self.isVisible():
@@ -450,10 +452,10 @@ class TilePreview(QWidget):
         painter.setClipPath(path)
         painter.fillRect(rect, self._plate)
         if not frame.isNull() and rect.width() > 0 and rect.height() > 0:
-            # One fit rule for every family: FILL the slot (cover). The square renders reach all four edges and
-            # the wide loop is authored at the app's own ratio, so the slot's width is kept whole and only a
-            # top/bottom sliver is given up - containing the wide loop is what banded the deck's 150x82 face
-            # with 13 px of plate per side (owner, 2026-12-07). One scaled draw.
+            # One fit rule for every family: FILL the slot (cover). At the deck's own picture slots the ratio is the
+            # render's, so this is the identity and the picture is shown whole; a slot at another ratio keeps the
+            # full width and gives up a top/bottom sliver. Containing is what banded the earlier face with 13 px
+            # of plate per side (owner, 2026-12-07). One scaled draw.
             target = _covered_rect(frame.width(), frame.height(), rect)
             painter.drawPixmap(
                 target,

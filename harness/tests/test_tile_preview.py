@@ -8,8 +8,9 @@ contract. Two of the guards are deliberate tripwires rather than behaviour check
   though the page's clock never ticked.
 * ``cost`` catches a return to per-frame re-encoding of the artwork or a paint path that scales the
   full-size frame without the one contained draw; the plan bar is 0.4-1.0 ms/frame for all five.
-* the wide-slot gates assert the FILL from the paint rect (owner, 2026-12-07: 13 px of plate on each side of
-  the deck's 150x82 face), and the language gates pin ``<stem>.<lang>.webp`` first / bare fallback, phase
+* the slot gates assert the FILL from the paint rect (owner, 2026-12-07: 13 px of plate on each side of
+  the deck's face) and that the two host slots at the shipped renders' own ratios crop nothing, and the
+  language gates pin ``<stem>.<lang>.webp`` first / bare fallback, phase
   continuity across a switch and a byte-identical still.
 
 Pixels on a real display remain a supervisor job: see ``LIVE-PROOF WANTED`` in the cell's ``DONE.md``.
@@ -29,6 +30,9 @@ pytest.importorskip("sli_ui_toolkit")
 from PySide6.QtCore import QRectF  # noqa: E402
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
+from sli_ui_toolkit.ui.widgets.composite.deck import (FACE_PAD_X, HEADER_PICTURE_H,  # noqa: E402
+                                                      HEADER_PICTURE_W, MINI_HEIGHT, MINI_SIZE)
+
 from src.ui.widgets import tile_preview as tp  # noqa: E402
 from src.ui.widgets.tile_preview import (  # noqa: E402
     FRAME_RATE,
@@ -39,11 +43,12 @@ from src.ui.widgets.tile_preview import (  # noqa: E402
 )
 
 TILE_SIZE = (260, 160)
-#: The deck's face slot (TILE 190x200 minus face padding/gap) - the size in the owner's 2026-12-05 report.
-FACE_SIZE = (174, 156)
-#: The stage face (150x82, ratio 1.83) and the open stage's header (128x80, 1.60): the two wide slots the
-#: owner's 2026-12-07 report found banded with plate (13 px per side on the face). Both must be FILLED.
-WIDE_SLOTS = ((150, 82), (128, 80))
+#: The deck's face slot: the card is 190 wide with 8 px of face padding each side, and the slot is SQUARE
+#: (`deck.FACE_SLOT`), so 174x174 - the size the owner's 2026-12-05 and 2026-12-07 reports both describe.
+FACE_SIZE = (174, 174)
+#: The open stage's header slot, read from the deck itself so the two sides cannot drift: it is 3:2, the wide
+#: loop's OWN ratio, so a 240x160 render lands whole (owner, 2026-12-07: "в шапке высоты не хватает").
+WIDE_SLOTS = ((HEADER_PICTURE_W, HEADER_PICTURE_H),)
 FRAMES = 100
 #: The real artwork directory, captured before a language test replaces `_assets_dir` with a fixture dir.
 REAL_TILES = Path(tp.__file__).resolve().parents[3] / "assets" / "tiles"
@@ -319,7 +324,7 @@ def test_a_resting_card_shows_the_first_frame_and_plays_only_on_hover(qapp):
 def test_face_paints_the_authored_square_with_no_bars_and_no_side_crop(qapp, effect):
     """Owner, 2026-12-05: the near-square face must be a REAL square render, not the wide loop letterboxed.
 
-    The face (174x156) asks for ``<effect>_square.webp`` (240x240), which is authored at its own width - the
+    The face (174x174) asks for ``<effect>_square.webp`` (240x240), which is authored at its own width - the
     scene reaches all four edges. It is drawn to COVER: full width in the slot (no side crop, the old wide
     cover lost 30.8 px per side) and at most a top/bottom sliver given up, so there is no plate band anywhere.
     Each painted edge band is compared to the source band it maps from: left/right must be the source's
@@ -396,9 +401,9 @@ def test_the_mini_slot_stays_square_with_the_96px_render(qapp, effect):
 
 
 def test_the_wide_header_keeps_the_wide_loop(qapp):
-    """The open stage's 128x80 header is a wide slot: it must not be forced onto the square render."""
+    """The open stage's 3:2 header is a wide slot: it must not be forced onto the square render."""
     tile = TilePreview("interpolation")
-    tile.resize(128, 80)
+    tile.resize(HEADER_PICTURE_W, HEADER_PICTURE_H)
     tile.show()
     report = tile.scrub_report()
     assert report["shape"] == "wide", report
@@ -438,11 +443,11 @@ def test_hover_leave_cycle_changes_no_face_geometry(qapp):
 def test_a_wide_slot_is_filled_edge_to_edge(qapp, effect, slot):
     """Owner, 2026-12-07: the box under the clip was never the clip's size.
 
-    With today's 240x160 loop in the deck's 150x82 face, CONTAIN turned the 123x82 picture into a letterbox
-    with 13 px of plate on each side; the 128x80 header banded the same way. The slot asks for the wide family
-    and the family FILLS it: the paint rect covers the slot, is tight in the slot's own width while the loop is
-    no wider than the slot, and the frame's edge columns reach the painted edges (a plate band would answer
-    with the plate's flat colour).
+    CONTAIN turned the 240x160 loop into a letterbox with plate on each side of the deck's earlier face; the
+    slot asks for the wide family and the family FILLS it: the paint rect covers the slot, is tight in the
+    slot's own width while the loop is no wider than the slot, and the frame's edge columns reach the painted
+    edges (a plate band would answer with the plate's flat colour). At the header's 3:2 the fit is the identity
+    rect - the clip is shown whole (owner, 2026-12-07: "в шапке высоты не хватает").
     """
     tile = TilePreview(effect)
     tile.resize(*slot)
@@ -488,6 +493,42 @@ def test_a_wide_slot_is_filled_edge_to_edge(qapp, effect, slot):
             f"{effect} in {slot}: the {'left' if painted_x == 0 else 'right'} edge is not the source edge: "
             f"{source_band} vs {painted_band}"
         )
+
+
+def test_the_header_slot_shows_the_whole_wide_clip(qapp):
+    """The header is 3:2, the 240x160 loop's own ratio: the covering fit must be the identity rect.
+
+    Owner, 2026-12-07: "в шапке высоты не хватает" - at the old 128x80 (1.6) a cover scaled to the width and
+    threw 5 px of the clip's height away. The slot is read from the deck (`HEADER_PICTURE_W/H`), so a drift on
+    either side fails here instead of showing up as a cropped header.
+    """
+    tile = TilePreview("interpolation")
+    tile.resize(HEADER_PICTURE_W, HEADER_PICTURE_H)
+    tile.show()
+    src = _source_frame(tile)
+    assert (src.width(), src.height()) == (240, 160), "the header plays the wide loop"
+    target = tp._covered_rect(src.width(), src.height(), QRectF(tile.rect()))
+    assert target == QRectF(tile.rect()), (
+        f"a 240x160 clip is cropped in the {HEADER_PICTURE_W}x{HEADER_PICTURE_H} header: {target}")
+    assert HEADER_PICTURE_W * 160 == HEADER_PICTURE_H * 240, "the header slot is not 3:2"
+
+
+def test_the_rail_mini_slot_is_square_and_shows_the_whole_square_clip(qapp):
+    """The rail tile is square, its plate pads 8 px, so the slot is 80x80 and the 96x96 render lands whole.
+
+    Red-before (owner, 2026-12-07: "в столбце место для ассета почему-то не квадратное"): the old 96x88 tile
+    gave an 80x72 slot and an 80x80 cover cut 8 px off the clip's height.
+    """
+    width = MINI_SIZE - 2 * FACE_PAD_X
+    height = MINI_HEIGHT - 2 * FACE_PAD_X
+    assert width == height, f"the rail mini's picture slot is {width}x{height}, not square"
+    tile = TilePreview("interpolation")
+    tile.resize(width, height)
+    tile.show()
+    src = _source_frame(tile)
+    assert (src.width(), src.height()) == (96, 96), f"the mini asks the 96x96 render, got {src.size()}"
+    target = tp._covered_rect(src.width(), src.height(), QRectF(tile.rect()))
+    assert target == QRectF(tile.rect()), f"a 96x96 clip is cropped in the {width}x{height} mini: {target}"
 
 
 # --- two languages ---------------------------------------------------------------------------------------
@@ -545,7 +586,7 @@ def test_the_square_shape_also_resolves_its_language_file(qapp, monkeypatch, tmp
     """The face's authored square render is localized by the same rule: ``interp_square.<lang>.webp``."""
     _language_dir(monkeypatch, tmp_path, translated=True, name="interp_square.webp")
     tile = TilePreview("interpolation")
-    tile.resize(*FACE_SIZE)                   # 174x156 -> the square family
+    tile.resize(*FACE_SIZE)                   # 174x174 -> the square family
     tile.show()
     assert tile.scrub_report()["shape"] == "square"
     assert tile.scrub_report()["asset"] == "interp_square.webp"
