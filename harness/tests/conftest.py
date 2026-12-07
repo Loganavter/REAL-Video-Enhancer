@@ -158,6 +158,41 @@ def qapp():
     yield app
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _qt_session_shutdown():
+    """Report (and, when asked, close) what Qt still owns when the session ends.
+
+    A ``QApplication`` that outlives the last test leaves Qt's own helper threads alive across interpreter
+    finalization, which is the shape of the teardown crash seen on 2026-12-07: SIGSEGV inside ``Py_RunMain``
+    with a Qt DBus thread still in ``QEventDispatcherGlib::processEvents`` -> ``QThread::exec``. The suite prints
+    ``2806 passed`` and then exits 139, so the verdict a supervisor reads is the exit code, not the summary.
+
+    With ``RVE_TEST_QT_SHUTDOWN_LOG=1`` it prints what is still alive at session end; that is the observation,
+    and it costs nothing when the variable is unset.
+    """
+    yield
+    QtWidgets = _qt_widgets()
+    app = QtWidgets.QApplication.instance() if QtWidgets is not None else None
+    if os.environ.get("RVE_TEST_QT_SHUTDOWN_LOG"):
+        import threading
+        alive = [f"{t.name}{'(daemon)' if t.daemon else ''}" for t in threading.enumerate()
+                 if t is not threading.main_thread()]
+        print(f"\n[qt-shutdown] app={'present' if app is not None else 'absent'} "
+              f"threads_still_alive={alive}", flush=True)
+    if app is None:
+        return
+    try:
+        from PySide6.QtCore import QEvent
+        for widget in app.topLevelWidgets():
+            widget.deleteLater()
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+        app.quit()
+        app.processEvents()
+    except Exception:
+        pass
+
+
 @pytest.fixture(autouse=True)
 def _qt_toplevel_sweep():
     """Delete the top-level widgets a test leaves behind and flush their deferred deletes.

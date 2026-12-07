@@ -100,10 +100,20 @@ pack ring: OFF (RVE_PACK_RING=True, temporal reuse False, source PTS gaps True)
 It fails closed: if the probe cannot answer, the ring stays off. Both directions measured with the same lossless
 pair-and-compare:
 
-| fixture | packets | sorted PTS gaps | gate says | decoded frames differing |
-|---|---|---|---|---|
-| the 4 s trim used to find the defect | 100 | **1** (a 0.125 s step) | **OFF** | **0 of 102** |
-| a 4 s re-encode forced to CFR | 96 | 0 | **ON** | **0 of 96** |
+| fixture / path | gate | decoded frames differing |
+|---|---|---|
+| the 4 s trim used to find the defect (1 PTS gap) | **OFF** - `source PTS gaps True` | **0 of 102** |
+| a 4 s re-encode forced to CFR | **ON** | **0 of 96** |
+| **10-bit output** (`yuv420p10le`: the payload comes from the 10-bit packer, not the tail) | **ON** | **0 of 96** |
+| **temporal reuse ON** | **OFF** - `temporal reuse True` | **0 of 96** |
+| **tile reuse** (`--tile_reuse`, 8 LR tiles per frame) | **ON** | **0 of 96** |
+| **HDR** (10-bit source, `--hdr_mode`, payload from the RGB->yuv conversion) | **ON** | **0 of 96** |
+
+That is every producer of the payload the ring can serve - the int8 yuv tail, the 10-bit packer, the RGB conversion -
+plus the two gates, each measured in the direction where it has to fire. What is **not** covered: the preview and
+seek readers, which own a separate ffmpeg and never touch the writer's pool, and any encoder other than ffv1 (the
+write is size-dominated - 12.44 MB through a 64 KB pipe - so a slow encoder blocks rather than corrupts, which is
+argued from `FFmpegBuffers.py:750-755` rather than measured).
 
 And the measured clip is on the safe side of that gate: `bd_violet20s.mkv` has 495 packets whose **sorted** steps are
 a uniform 0.042 s and **zero** gaps, so the 1.14-1.22x above was measured with the ring legitimately on - the
@@ -168,3 +178,7 @@ CLIP=<clip> harness/scripts/pack_ring_identity.sh
 @claim PQ016 33.145 ms "frames [cf201fc209e8a5da] n=1" measured
 @claim PQ017 0.0 count "frames [68cd4d09f96f7d0f] n=1" measured
 @claim PQ018 0.0 count "frames [5635a614cbf48c96] n=1" measured
+@claim PQ019 0.0 count "frames [9d7a934b2765698a] n=1" measured
+@claim PQ020 0.0 count "frames [280ce396d1c629d4] n=1" measured
+@claim PQ021 0.0 count "frames [e0219802c4a7f31c] n=1" measured
+@claim PQ022 0.0 count "frames [6f7c61ce20d25701] n=1" measured

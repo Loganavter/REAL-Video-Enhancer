@@ -14,16 +14,21 @@ APP=/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2
 PY="$APP/python/python/bin/python3"
 CLIP=${CLIP:-/tmp/opencode/bd_violet20s.mkv}
 OUT=${OUT:-/tmp/opencode/idpair}
+PIXFMT=${PIXFMT:-yuv444p}          # yuv420p10le covers the 10-bit payload path, which the ring must also survive
+TR=${TR:-no}                       # "on" drops --no_temporal_reuse: the gate must then refuse the ring by itself
+EXTRA=${EXTRA:-}                   # e.g. "--tile_reuse on"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 mkdir -p "$OUT"
 
 render() {                                  # $1 = ring value, $2 = destination
+    local tr_args=(--no_temporal_reuse)
+    [ "$TR" = "on" ] && tr_args=()          # let the app decide, so the gate is what refuses (or allows) the ring
     ( cd "$REPO/backend" && flock -n /var/tmp/opencode/gpu.lock timeout 1800 \
         env RVE_PACK_RING="$1" "$PY" rve-backend.py \
             --ffmpeg_path "$APP/bin/ffmpeg" --backend tensorrt \
             --upscale_model "$APP/custom_models/2x-Futsuu-Anime(1).pth" \
-            --overwrite --no_temporal_reuse --input "$CLIP" --int8_fit int8 \
-            --output "$2" --video_encoder_preset ffv1 --video_pixel_format yuv444p ) \
+            --overwrite "${tr_args[@]}" --input "$CLIP" --int8_fit int8 \
+            --output "$2" --video_encoder_preset ffv1 --video_pixel_format "$PIXFMT" $EXTRA ) \
         > "$OUT/ring$1.log" 2>&1
 }
 
@@ -40,6 +45,7 @@ done
 if diff -q "$OUT/off.frames.md5" "$OUT/on.frames.md5" >/dev/null; then
     echo "IDENTITY: every decoded frame is bit-identical ($(wc -l < "$OUT/off.frames.md5") frames)"
     echo "frames-md5 $(sha256sum "$OUT/off.frames.md5" | cut -d' ' -f1)  container-bytes $(stat -c%s "$OUT/off.mkv")"
+    grep -h "pack ring:" "$OUT"/ring*.log 2>/dev/null | sed 's/^BACKEND: /  gate: /'
     exit 0
 fi
 echo "DIFFERENT: the ring changed the picture - do not ship it"
