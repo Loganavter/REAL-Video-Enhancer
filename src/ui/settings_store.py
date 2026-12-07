@@ -247,8 +247,9 @@ class Settings:
             "auto_hdr_mode": "True",
             "quality_preset": "best",
             # GPU air: pause after each frame for this share of its processing time (0 = off). Backend-side
-            # `RVE_GPU_YIELD_PERCENT`; the render_job hands it to the child (owner, 2026-12-07).
-            "gpu_yield_percent": "0",
+            # `RVE_GPU_YIELD_PERCENT`; the render_job hands it to the child. ON at 5 % by default (owner,
+            # 2026-12-07: "Ну поставь по умолчанию"): a ~5 % slower render for a desktop that stays usable.
+            "gpu_yield_percent": "5",
             # The generated ffmpeg command line, persisted so a hand-edited one survives a restart. Empty = "generate
             # from the settings above", which is the state the app starts in.
             "encoder_command": "",

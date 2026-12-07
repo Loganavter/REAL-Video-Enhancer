@@ -16,8 +16,9 @@ What this does and does not do:
 * the picture is untouched: the yield happens after a frame has been written, never inside the model;
 * `--benchmark` runs are never paced, so a speed measurement cannot be paced by accident.
 
-The percentage comes from ``RVE_GPU_YIELD_PERCENT`` (0-50, default 0 = off): the mechanism ships off, and a host that
-needs it turns it on without a new CLI flag (the command golden stays untouched).
+The percentage comes from ``RVE_GPU_YIELD_PERCENT`` (0-50; 0 = off). The APP ships it at 5 % (the Advanced tab's
+default); a standalone `rve-backend.py` run stays unpaced unless the env is set, so a CLI benchmark is never paced
+by accident.
 """
 from __future__ import annotations
 

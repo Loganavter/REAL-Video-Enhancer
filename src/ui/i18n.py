@@ -75,9 +75,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "10 %": "10 %",
         "20 %": "20 %",
         "Pause after each frame for this share of its processing time, so the desktop keeps the GPU for a "
-        "moment between kernels. The render is slower by about the same share. Off by default.": 
+        "moment between kernels. The render is slower by about the same share. 5 % by default.": 
         "Пауза после каждого кадра на эту долю времени его обработки, чтобы десктоп успевал воспользоваться "
-        "GPU между ядрами. Рендер замедляется примерно на ту же долю. По умолчанию выключено.",
+        "GPU между ядрами. Рендер замедляется примерно на ту же долю. По умолчанию 5 %.",
         # The rail card's ADD control (its hover, `general_settings.py::_render_pipeline`): a 24 px glyph, so the bubble
         # is its only label.
         "Add": "Добавить",
