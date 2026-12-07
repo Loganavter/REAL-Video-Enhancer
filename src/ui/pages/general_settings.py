@@ -3160,6 +3160,13 @@ class GeneralSettingsPage:
             on_label = self._deck_on_labels.get(tile_id)
             if on_label is not None:
                 on_label.setText(QCoreApplication.translate("MainWindow", u"On", None))
+        # The artwork is localized too (owner, 2026-12-07: only the Russian clips existed). Both pictures of
+        # every stage follow the page's language; the switch happens IN PLACE - `TilePreview.set_language`
+        # carries the phase over and seeks the new layer to the same frame, so a playing clip neither restarts
+        # nor jumps and a still stays the one fixed moment. Nothing here touches the page's clock.
+        artwork_language = language or i18n.current_language()
+        for preview in (*self._tile_previews.values(), *self._header_previews.values()):
+            preview.set_language(artwork_language)
         self.label_72.setText(QCoreApplication.translate("MainWindow", u"Upscale Scale", None))
         self.upscaleScaleSpinBox.setToolTip(i18n.tooltip(
             'Upscale Scale:',
