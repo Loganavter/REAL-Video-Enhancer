@@ -8,6 +8,9 @@ contract. Two of the guards are deliberate tripwires rather than behaviour check
   though the page's clock never ticked.
 * ``cost`` catches a return to per-frame re-encoding of the artwork or a paint path that scales the
   full-size frame without the one contained draw; the plan bar is 0.4-1.0 ms/frame for all five.
+* the wide-slot gates assert the FILL from the paint rect (owner, 2026-12-07: 13 px of plate on each side of
+  the deck's 150x82 face), and the language gates pin ``<stem>.<lang>.webp`` first / bare fallback, phase
+  continuity across a switch and a byte-identical still.
 
 Pixels on a real display remain a supervisor job: see ``LIVE-PROOF WANTED`` in the cell's ``DONE.md``.
 """
@@ -38,7 +41,12 @@ from src.ui.widgets.tile_preview import (  # noqa: E402
 TILE_SIZE = (260, 160)
 #: The deck's face slot (TILE 190x200 minus face padding/gap) - the size in the owner's 2026-12-05 report.
 FACE_SIZE = (174, 156)
+#: The stage face (150x82, ratio 1.83) and the open stage's header (128x80, 1.60): the two wide slots the
+#: owner's 2026-12-07 report found banded with plate (13 px per side on the face). Both must be FILLED.
+WIDE_SLOTS = ((150, 82), (128, 80))
 FRAMES = 100
+#: The real artwork directory, captured before a language test replaces `_assets_dir` with a fixture dir.
+REAL_TILES = Path(tp.__file__).resolve().parents[3] / "assets" / "tiles"
 #: The plan's bar is 0.4-1.0 ms/frame for all five. 2.0 is the regression tripwire: a per-frame
 #: re-encode or a naive fillRect grid lands well above this line.
 COST_CEILING_MS = 2.0
@@ -408,7 +416,7 @@ def test_hover_leave_cycle_changes_no_face_geometry(qapp):
         frame = tile._frame_pixmap
         return (
             tile.width(), tile.height(),
-            tp._contained_rect(frame.width(), frame.height(), QRectF(tile.rect())),
+            tp._covered_rect(frame.width(), frame.height(), QRectF(tile.rect())),
         )
 
     before = geometry()
@@ -420,3 +428,232 @@ def test_hover_leave_cycle_changes_no_face_geometry(qapp):
     after = geometry()
     assert before == during == after
     assert tile.scrub_report()["frame"] == 0, "leaving must rewind to the same first frame"
+
+
+# --- the slot is filled, whatever family it asks for ----------------------------------------------------
+
+
+@pytest.mark.parametrize("effect", TILE_EFFECTS)
+@pytest.mark.parametrize("slot", WIDE_SLOTS)
+def test_a_wide_slot_is_filled_edge_to_edge(qapp, effect, slot):
+    """Owner, 2026-12-07: the box under the clip was never the clip's size.
+
+    With today's 240x160 loop in the deck's 150x82 face, CONTAIN turned the 123x82 picture into a letterbox
+    with 13 px of plate on each side; the 128x80 header banded the same way. The slot asks for the wide family
+    and the family FILLS it: the paint rect covers the slot, is tight in the slot's own width while the loop is
+    no wider than the slot, and the frame's edge columns reach the painted edges (a plate band would answer
+    with the plate's flat colour).
+    """
+    tile = TilePreview(effect)
+    tile.resize(*slot)
+    tile.show()                       # a hidden widget defers its resize event until shown
+    report = tile.scrub_report()
+    assert report["shape"] == "wide", f"a {slot} slot asks for the wide loop, got {report}"
+    src = _source_frame(tile)
+    assert src.width() / src.height() > 1.4, "the wide loop is the 240x160 asset (or the re-authored 240x131)"
+
+    img = _render(tile)
+    target = tp._covered_rect(src.width(), src.height(), QRectF(tile.rect()))
+    # The paint rect COVERS the slot: no plate band anywhere, one uniform scale. The fit is tight in at least
+    # one dimension, and while the slot is at least as wide as the loop it is the WIDTH (today's 240x160 loop
+    # in both slots), so the clip keeps its full width and gives up only sky/ground.
+    assert target.width() >= tile.width() - 0.5 and target.height() >= tile.height() - 0.5, (
+        f"{slot}: the clip ({target.width():.1f}x{target.height():.1f}) leaves plate bands"
+    )
+    assert min(target.width() - tile.width(), target.height() - tile.height()) < 0.5, (
+        f"{slot}: the fit is loose in both axes - a bar is showing"
+    )
+    assert target.width() / src.width() == pytest.approx(target.height() / src.height()), (
+        "the fill must use ONE uniform scale"
+    )
+    if tile.width() / tile.height() >= src.width() / src.height():
+        assert abs(target.x()) < 0.5, f"{slot}: {target.x():.1f} px of plate on the left"
+        assert abs(target.width() - tile.width()) < 0.5, (
+            f"{slot}: the clip is {target.width():.1f} px wide in a {tile.width()} px slot"
+        )
+
+    # And the frame reaches the painted edge: compare each painted side band with the source columns it maps
+    # from (away from the rounded corners, which legitimately show the parent through).
+    scale = target.width() / src.width()
+    k_dst = max(2, int(img.width() * 0.04))
+    k_src = max(2, int(k_dst / scale))
+    y0, y1 = int(img.height() * 0.3), int(img.height() * 0.7)
+    sy0 = max(0, int((y0 - target.y()) / scale))
+    sy1 = min(src.height(), int((y1 - target.y()) / scale))
+    for painted_x in (0, img.width() - k_dst):
+        source_x = max(0, min(src.width() - k_src, int(round((painted_x - target.x()) / scale))))
+        source_band = _band_mean(src, source_x, source_x + k_src, sy0, sy1)
+        painted_band = _band_mean(img, painted_x, painted_x + k_dst, y0, y1)
+        assert max(abs(a - b) for a, b in zip(source_band, painted_band)) < 10, (
+            f"{effect} in {slot}: the {'left' if painted_x == 0 else 'right'} edge is not the source edge: "
+            f"{source_band} vs {painted_band}"
+        )
+
+
+# --- two languages ---------------------------------------------------------------------------------------
+
+
+def _copy_asset(directory: Path, name: str, alias: str | None = None) -> None:
+    """Put a real asset into ``directory`` under ``alias`` - the language layer is the same loop, localised."""
+    source = REAL_TILES / name
+    assert source.is_file(), f"asset missing: {source}"
+    (directory / (alias or name)).write_bytes(source.read_bytes())
+
+
+def _language_dir(monkeypatch, tmp_path, *, translated: bool, name: str = "interp.webp") -> Path:
+    """A one-effect asset dir, with or without the English layer, wired through `_assets_dir`."""
+    _copy_asset(tmp_path, name)
+    if translated:
+        _copy_asset(tmp_path, name, name.replace(".webp", ".en.webp"))
+    monkeypatch.setattr(tp, "_assets_dir", lambda: tmp_path)
+    return tmp_path
+
+
+def test_set_language_prefers_the_translated_file_and_falls_back_to_the_bare_name(
+        qapp, monkeypatch, tmp_path):
+    """Owner, 2026-12-07: only a Russian set of clips existed.
+
+    ``<stem>.<lang>.webp`` wins the moment it exists; a language without a file keeps today's bare render up
+    (a half-translated pack is supported, and a missing file must never blank the tile).
+    """
+    _language_dir(monkeypatch, tmp_path, translated=True)
+    tile = _tile("interpolation")             # 260x160 -> the wide family, so the fixture needs one file
+    assert tile.scrub_report()["asset"] == "interp.webp"
+    assert tile.scrub_report()["language"] == ""
+
+    tile.set_language("en")
+    report = tile.scrub_report()
+    assert report["language"] == "en", report
+    assert report["asset"] == "interp.en.webp", f"the translated layer must win, got {report}"
+    assert report["movie"] is True, "a translated file must be decoded, not just named"
+
+    # No `ru` file in the fixture: the bare render is the fallback, still decoded.
+    tile.set_language("ru")
+    report = tile.scrub_report()
+    assert report["language"] == "ru", report
+    assert report["asset"] == "interp.webp", report
+    assert report["movie"] is True
+
+    # A code that could be a path never becomes a filename.
+    tile.set_language("../en")
+    assert tile.scrub_report()["language"] == ""
+    assert tile.scrub_report()["asset"] == "interp.webp"
+    assert tile.scrub_report()["movie"] is True
+
+
+def test_the_square_shape_also_resolves_its_language_file(qapp, monkeypatch, tmp_path):
+    """The face's authored square render is localized by the same rule: ``interp_square.<lang>.webp``."""
+    _language_dir(monkeypatch, tmp_path, translated=True, name="interp_square.webp")
+    tile = TilePreview("interpolation")
+    tile.resize(*FACE_SIZE)                   # 174x156 -> the square family
+    tile.show()
+    assert tile.scrub_report()["shape"] == "square"
+    assert tile.scrub_report()["asset"] == "interp_square.webp"
+    tile.set_language("en")
+    report = tile.scrub_report()
+    assert report["asset"] == "interp_square.en.webp", report
+    assert report["movie"] is True
+
+
+def test_a_language_switch_while_playing_keeps_the_phase(qapp, monkeypatch, tmp_path):
+    """The switch must act on the picture, not on the clip: no restart to frame 0, no jump, same phase."""
+    _language_dir(monkeypatch, tmp_path, translated=True)
+    tile = _tile("interpolation")
+    tile.set_hovered(True)
+    for _ in range(3):
+        tile.advance(0.2)
+    frame_before, phase_before = _frame(tile), tile._phase
+    assert frame_before > 0, "the test needs a clip that has already been playing"
+
+    tile.set_language("en")
+    assert tile.scrub_report()["asset"] == "interp.en.webp"
+    assert _frame(tile) == frame_before, (
+        f"the switch moved the clip from frame {frame_before} to {_frame(tile)}"
+    )
+    assert tile._phase == phase_before, "the page clock's phase must survive the switch"
+
+    tile.advance(0.2)
+    assert _frame(tile) > frame_before, "the clip must keep playing after the switch"
+    assert tile._phase > phase_before
+
+
+def test_a_still_stays_byte_identical_across_a_language_switch(qapp, monkeypatch, tmp_path):
+    """Reduced motion outranks the language: the one fixed frame is the same picture before and after a switch."""
+    _language_dir(monkeypatch, tmp_path, translated=True)
+    tile = _tile("interpolation")
+    tile.set_still(True)
+    assert _frame(tile) == STILL_FRAME
+    before = _bytes(_render(tile))
+
+    tile.set_language("en")
+    assert tile.scrub_report()["asset"] == "interp.en.webp"
+    assert _frame(tile) == STILL_FRAME, "a still must be seeked back to its own frame, not to frame 0"
+    assert tile._phase == STILL_PHASE
+    assert _bytes(_render(tile)) == before, "a translated still must be the same picture, byte for byte"
+
+    # And a language with no file at all keeps the very same still up.
+    tile.set_language("ru")
+    assert tile.scrub_report()["asset"] == "interp.webp"
+    assert _bytes(_render(tile)) == before
+
+
+# --- the page is the switch -------------------------------------------------------------------------------
+
+
+def _general_page(qapp):
+    """A real General page at factor 1.0, built the way `test_deck_wiring._build` builds it (offscreen)."""
+    import sys as _sys
+    import types as _types
+
+    if "resources_rc" not in _sys.modules:
+        _sys.modules["resources_rc"] = _types.ModuleType("resources_rc")
+    for name, attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
+                        ("pypresence", {"Presence": object})):
+        try:
+            __import__(name)
+        except ModuleNotFoundError:
+            module = _types.ModuleType(name)
+            for attr, value in attrs.items():
+                setattr(module, attr, value)
+            _sys.modules[name] = module
+
+    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+
+    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.pages import general_settings as gs
+
+    UiScale.get_instance().set_factor(1.0)
+    toolkit_boot.ensure()
+    toolkit_theme.install(qapp)
+    i18n.configure_i18n("en")
+    page = gs.GeneralSettingsPage()
+    root = page.build()
+    i18n.install(root)
+    return page
+
+
+def test_the_page_hands_its_language_to_both_preview_lists(qapp):
+    """`retranslate(language)` is the page's one switch - both pictures of every stage follow it, same clock."""
+    from src.ui import i18n
+
+    before = i18n.current_language()
+    try:
+        page = _general_page(qapp)
+        faces = tuple(page._tile_previews.values())
+        headers = tuple(page._header_previews.values())
+        assert len(faces) == len(headers) == 5
+
+        page.retranslate("en")
+        assert {preview.language for preview in (*faces, *headers)} == {"en"}
+
+        clock = page._preview_clock
+        active, interval = clock.isActive(), clock.interval()
+        page.retranslate("ru")
+        assert {preview.language for preview in (*faces, *headers)} == {"ru"}
+        # A language change never creates or restarts a clock: it is the page's one timer (and `faces` are the
+        # same widgets, only their layer changed).
+        assert page._preview_clock is clock
+        assert (clock.isActive(), clock.interval()) == (active, interval)
+    finally:
+        i18n.configure_i18n(before)
+
