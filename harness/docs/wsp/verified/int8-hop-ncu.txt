@@ -102,6 +102,35 @@ Ours is not that kernel: it is co-bound on registers and smem, and its faster co
 The idea applies to the **shelved mma band** (74-101 KB per CTA, 1 block per SM by construction), and that design was
 closed for a different reason - the traffic re-enters the same pipe (verdict `int8-hop-l1-bound`).
 
+
+## 2026-12-07 (last): where the 126 registers go - all of them are the tile, none are waste
+
+The occupancy section above leaves one question: 126 registers per thread is the binding limit, so is any of it
+recoverable? The answer is arithmetic, not opinion, because the accumulator is `(BLOCK_M, C)` int32 distributed over the
+CTA's threads - and Triton's own cubins are in `~/.triton/cache`, so the prediction can be checked against the
+allocator's actual count.
+
+| arm | accumulator | `a` tile (one tap) | `b` tile | fixed (addresses, epilogue) | **predicted** | **cuobjdump** |
+|---|---|---|---|---|---|---|
+| BLOCK_M 64 | 64x64/128 = **32** | 32 int8/thread = 8 | 8 | ~24 | ~72 | **72** |
+| **BLOCK_M 128 (shipped)** | 128x64/128 = **64** | 16 | 8 | ~38 | ~126 | **126** |
+| BLOCK_M 256 | 256x64/128 = **128** | 32 | 8 | ~38 | ~206 | **206** |
+
+Every count is accounted for, `STACK:0` - the allocator spilled nothing - and the dominant term is the **accumulator
+itself**: it is the output tile, so its size *is* the work per gather. Cutting it means a smaller BLOCK_M, which halves
+the outputs served by each of the nine gathers - i.e. it pays registers out of the L1 traffic, and that is the trade the
+launch sweep already measured (`int8-hop-occupancy.txt`): 32 accumulator registers at BLOCK_M 64 cost **1.64x**.
+
+The two other ways to lower the accumulator are both worse by arithmetic:
+
+* **split C** (accumulate 32 channels at a time, two passes over the taps): halves the accumulator and **doubles the
+  gathers**, i.e. doubles the exact traffic that is at 77% of its pipe;
+* **move the epilogue to a second kernel**: its per-channel vectors and temporaries sit *after* the tap loop and reuse
+  the accumulator's registers, so it buys a handful of registers and costs a 2.07 Mpx x 64 B = **134 MB** round trip.
+
+So the register ceiling is the tile's own arithmetic. The sweep's optimum at BLOCK_M 128 is not a local minimum found by
+luck; it is where "outputs per gather" stops paying for the registers it costs.
+
 ## What is left that a profiler can still buy
 
 - **Compute Workload Analysis** (which pipe actually saturates: the int8 tensor pipe, the LSU, or the ALU) was
