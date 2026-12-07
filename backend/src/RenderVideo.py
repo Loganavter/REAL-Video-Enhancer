@@ -750,7 +750,19 @@ class Render:
         # A/B that decides whether it stays: the pack line and the loop are measured beside the
         # byte-identity of the render, because a payload ring that moves the picture is worse than
         # the copy it removes.
-        self.pooled_output = str(os.environ.get("RVE_PACK_RING", "0")).lower() in ("1", "true", "yes")
+        _wants_ring = str(os.environ.get("RVE_PACK_RING", "0")).lower() in ("1", "true", "yes")
+        # THREE things must hold, and the two that are not the env flag are the ones that cost a picture:
+        #   * no temporal reuse - it re-emits the remembered Frame, and a pooled payload is single-use (Frame.get_frame_bytes
+        #     raises on a second emit rather than handing back whatever the slot holds now);
+        #   * no PTS gaps - the CFR pad below holds the PREVIOUS picture and reads it on the host, which the pool fills
+        #     asynchronously; a ring that runs where the pad fires writes a picture that exists in no source frame
+        #     (2 of 102 frames, 2 of them CFR-padded, measured 2026-12-07);
+        #   * the env flag itself.
+        self.pooled_output = _wants_ring and not getattr(self, "temporalReuse", None) and self._ring_source_is_safe()
+        if _wants_ring:
+            log("pack ring: %s (RVE_PACK_RING=%s, temporal reuse %s, source PTS gaps %s)"
+                % ("ON" if self.pooled_output else "OFF", _wants_ring,
+                   getattr(self, "temporalReuse", None) is not None, getattr(self, "_ring_gaps", "not probed")))
         self._hr_grid_prev = None
         # the gate stores only its LR reference; the HR frame we may re-emit lives here
         self._lastRenderedFrame = None
@@ -806,6 +818,30 @@ class Render:
         # Convert the BGR image to RGB
         frame_array = cv2.cvtColor(frame_array, cv2.COLOR_BGR2RGB)
         cv2.imwrite("frame.jpg", frame_array)
+
+    def _ring_source_is_safe(self) -> bool:
+        """Whether this source can carry a pooled payload: it must have no PTS gaps for the CFR pad to fire.
+
+        The probe is only paid when the ring is asked for (the default is off), and it fails CLOSED: no answer means
+        no ring. MediaCount sorts the packet timestamps first - the packet list is in decode order, so differencing it
+        directly reports 219 "gaps" on a file whose sorted steps are a uniform 0.042 s.
+        """
+        if not getattr(self, "stamped_frames", False):
+            self._ring_gaps = False                      # no pad path at all, so nothing to protect
+            return True
+        try:
+            import sys as _sys, os as _os
+            _root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+            for _p in (_root, _os.path.join(_root, "src"), _os.path.join(_root, "src", "utils")):
+                if _p not in _sys.path:
+                    _sys.path.insert(0, _p)
+            from MediaCount import source_has_pts_gaps
+        except Exception:
+            self._ring_gaps = "unavailable"
+            return False
+        verdict = source_has_pts_gaps(self._probe_ffmpeg_path(), getattr(self, "inputFile", None))
+        self._ring_gaps = "unknown" if verdict is None else verdict
+        return verdict is False
 
     def _probe_ffmpeg_path(self) -> str:
         """ffmpeg for the probe: the app's bundled one when it is there, else PATH."""
