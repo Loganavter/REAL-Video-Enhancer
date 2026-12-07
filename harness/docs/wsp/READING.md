@@ -141,6 +141,12 @@ The item-set hash proves *which* items were used, not that they were the right o
 | `reuse-correction-limit` | current | reuse | The correction this lane now has is measured, and so is its limit. | `harness/docs/wsp/verified/reuse-mv-reference.txt` | — |
 | `reuse-residual-imperceptible` | current | reuse | The residual of the shipped correction is imperceptible. | `projects/rve/docs/notes/PRIOR-ART-reuse-detail-2026-11-20.md` | — |
 | `reuse-ships-on-with-correction` | current | reuse | The temporal reuse gate is ON by default and a reused frame is emitted with the frequency-split recursive correction. | `harness/docs/wsp/verified/reuse-decision-statistic.txt` | — |
+| `int8-tail-epilogue` | current | int8 | The tail convolution, the pixel shuffle and the residual run in ONE kernel and the render is byte-identical: 0 of 24,883,200 values differ, and all 494 delivered frames are identical between the two arms. | `harness/docs/wsp/verified/int8-tail-epilogue.txt` | — |
+| `int8-head-fusion` | current | int8 | The head convolution, its bias, the PReLU and the int8 requant run in one kernel that writes the int8 codes: 5.658 ms as shipped (cuDNN conv plus a separate PReLU plus the quantise pass) against 0.662 ms, and... | `harness/docs/wsp/verified/int8-head-fusion.txt` | — |
+| `int8-hop-halo-chain` | current | int8 | The halo is a property of the store address, not a copy: every hop writes into the next hop's padded buffer at a (+1, +1) offset, so no hop carries a bounds mask and only the border is zeroed, once per frame (0.080 ms). | `harness/docs/wsp/verified/int8-hop-halo-chain.txt` | — |
+| `int8-epilogue-fold` | current | int8 | Folding the epilogue's per-element divide into the incoming rescale (k = w_scale/out_scale and c = bias/out_scale, valid because PReLU is homogeneous of degree one) is faster in 8 of 8 rounds: 1.832 to 1.772 ms per... | `harness/docs/wsp/verified/int8-epilogue-fold.txt` | — |
+| `int8-hop-g3` | current | int8 | Per-row weight scales are affordable if the accumulation stays in int32: three accumulators (one per kernel row), converted only after the loop, take the worst held-out frame from 0.114% to 0.0917% for 2.63 ms on... | `harness/docs/wsp/verified/int8-window.txt` | — |
+| `int8-hop-csplit` | current | int8 | Splitting the 64 output channels across CTAs - the last occupancy lever Triton can express on this kernel - loses in every arm: 2 x 32 ch reads 2.632 ms against 1.591 ms for the shipped 64 ch per CTA (-65.4%) at 4... | `harness/docs/wsp/verified/int8-hop-csplit.txt` | — |
 
 ### Table B — every record file
 
@@ -281,7 +287,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/violet-int8-forced.jsonl` | 4 | `violet-int8-forced.txt` | — |
 | `records/wall-fixed-cost.jsonl` | 6 | `wall-fixed-cost.txt` | — |
 
-The verdict-less technique sets that matter most are `records/int8-tail-shuffle.jsonl` (read by `int8-tail-epilogue.txt`), `records/int8-head-fusion.jsonl`, `records/int8-hop-halo.jsonl` (read by `int8-hop-halo-chain.txt`), `records/int8-epilogue-fold.jsonl` and `records/int8-hop-csplit.jsonl`: their conclusions live in prose with no `scope` and no lifetime. The table is generated, so adding a verdict for one of those pages without updating this sentence fails the gate.
+The five technique sets that used to be measured with no conclusion - tail shuffle, head fusion, halo chain, epilogue fold and the g3 three-accumulator variant - were registered as verdicts on 2026-12-07 (`int8-tail-epilogue`, `int8-head-fusion`, `int8-hop-halo-chain`, `int8-epilogue-fold`, `int8-hop-g3`), each with its `scope` and the page as evidence. The channel-split experiment got one too (`int8-hop-csplit`, a negative result), so as of that date no record file is conclusion-less. A new page with records and no verdict shows up here as a `-` in the last column; the gate fails when that changes without this paragraph.
 
 ## 7. Production map (executable code, not comments)
 
@@ -291,12 +297,12 @@ The corpus describes measurements; production is what the program executes. This
 |---|---|---|---|---|---|
 | `int8-window` | `int8-window-measured` | `int8-window.txt` | 5 | shipped-opt-in-default-off | `backend/rve-backend.py:603` :: default="best", |
 | `int8-triton-block` | `int8-triton-block` | `int8-block.txt` | 2 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:787` :: hop_padded_kernel[grid](src_h, |
-| `int8-tail-shuffle` | — | `int8-tail-epilogue.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:864` :: tail_int8_shuffle_kernel[grid]( |
-| `int8-head-fusion` | — | `int8-head-fusion.txt` | 16 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:188` :: self.head_fused = ( |
-| `int8-hop-halo` | — | `int8-hop-halo-chain.txt` | 11 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:170` :: self.hop_halo = str(os.environ.get("RVE_HOP_HALO", "1")) |
-| `int8-epilogue-fold` | — | `int8-epilogue-fold.txt` | 17 | lab-only | `backend/src/pytorch/compact/int8_body.py:162` :: self.fold = int(os.environ.get("RVE_INT8_EPILOGUE_FOLD", "0")) |
-| `int8-hop-csplit` | — | `int8-hop-csplit.txt` | 4 | not-in-code | `backend/src/pytorch/compact/int8_body.py:789` :: BLOCK_M=self.block_m, C=self.cpad, READ_PADDED=rp, |
-| `body_kernel_g3` | — | `int8-window.txt` | 5 | lab-only | `harness/scripts/int8_pipeline.py:79` :: def body_kernel_g3( |
+| `int8-tail-shuffle` | `int8-tail-epilogue` | `int8-tail-epilogue.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:864` :: tail_int8_shuffle_kernel[grid]( |
+| `int8-head-fusion` | `int8-head-fusion` | `int8-head-fusion.txt` | 16 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:188` :: self.head_fused = ( |
+| `int8-hop-halo` | `int8-hop-halo-chain` | `int8-hop-halo-chain.txt` | 11 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:170` :: self.hop_halo = str(os.environ.get("RVE_HOP_HALO", "1")) |
+| `int8-epilogue-fold` | `int8-epilogue-fold` | `int8-epilogue-fold.txt` | 17 | lab-only | `backend/src/pytorch/compact/int8_body.py:162` :: self.fold = int(os.environ.get("RVE_INT8_EPILOGUE_FOLD", "0")) |
+| `int8-hop-csplit` | `int8-hop-csplit` | `int8-hop-csplit.txt` | 4 | not-in-code | `backend/src/pytorch/compact/int8_body.py:789` :: BLOCK_M=self.block_m, C=self.cpad, READ_PADDED=rp, |
+| `body_kernel_g3` | `int8-hop-g3` | `int8-window.txt` | 5 | lab-only | `harness/scripts/int8_pipeline.py:79` :: def body_kernel_g3( |
 | `int8-graph-launcher` | `int8-graph-launcher` | `int8-block.txt` | 2 | lab-only | `harness/scripts/int8_graph.py:132` :: g = torch.cuda.CUDAGraph() |
 | `int8-certification-withdrawn` | `int8-certification-withdrawn` | `int8-probe-cost-2026-11-19.txt` | 3 | withdrawn | `backend/src/RenderVideo.py:2185` :: _certify = _forced not in |
 | `int8-body-built-before-calibration` | `int8-body-built-before-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/UpscaleTorch.py:721` :: if getattr(self, "int8Frames", None) is None: |
@@ -330,7 +336,7 @@ These cannot be settled from a static read; they are not claimed here:
 
 **Corpus says adopted, production does not do it (or only behind a default-off knob)**
 
-- `int8-window-measured`, `int8-triton-block`, `int8-tail-shuffle`, `int8-head-fusion`, `int8-hop-halo`: the pages call the chain "the shipped int8 default", but `backend/rve-backend.py:603` sets `default="best"` and `backend/src/RenderVideo.py:100` resolves that to `fp16`. The body ships; it is opt-in.
+- `int8-window-measured`, `int8-triton-block`, `int8-tail-epilogue`, `int8-head-fusion`, `int8-hop-halo-chain`: the pages call the chain "the shipped int8 default", but `backend/rve-backend.py:603` sets `default="best"` and `backend/src/RenderVideo.py:100` resolves that to `fp16`. The body ships; it is opt-in.
 - `int8-epilogue-fold.txt` says `fold=1` is "one environment variable away"; on the default halo path `hop_padded_kernel` (`int8_kernels.py:34`) has no `FOLD` parameter, so `RVE_INT8_EPILOGUE_FOLD=1` does not reach a kernel call while `RVE_HOP_HALO` stays at its default 1.
 - `reuse-correction-limit`'s scope says "the gate ships off by default"; `backend/rve-backend.py:565` sets `--temporal_reuse` `default=True`, and `reuse-ships-on-with-correction` is the newer product verdict.
 
@@ -358,22 +364,22 @@ For every X: verdict → page → records → app file. `none` on the verdict li
 
 ### The tail epilogue: shuffle + residual
 
-- **Verdict:** none — page `int8-tail-epilogue.txt` → records `records/int8-tail-shuffle.jsonl`.
+- **Verdict:** `int8-tail-epilogue` — page `int8-tail-epilogue.txt` → records `records/int8-tail-shuffle.jsonl`.
 - **Code:** `backend/src/pytorch/compact/int8_kernels.py::tail_int8_shuffle_kernel`, called from `backend/src/pytorch/compact/int8_body.py:864`; the env default `RVE_TAIL_SHUFFLE=1` is at line 203. The page's byte-identity claim is about the fold; with no verdict it has no `scope` field.
 
 ### The head fusion
 
-- **Verdict:** none — page `int8-head-fusion.txt` → records `records/int8-head-fusion.jsonl`.
+- **Verdict:** `int8-head-fusion` — page `int8-head-fusion.txt` → records `records/int8-head-fusion.jsonl`.
 - **Code:** `backend/src/pytorch/compact/int8_kernels.py::head_int8_kernel`, selected by `RVE_HEAD_FUSED` (default 1) in `backend/src/pytorch/compact/int8_body.py:188` and called at line 701.
 
 ### The halo chain
 
-- **Verdict:** none — page `int8-hop-halo-chain.txt` → records `records/int8-hop-halo.jsonl`.
+- **Verdict:** `int8-hop-halo-chain` — page `int8-hop-halo-chain.txt` → records `records/int8-hop-halo.jsonl`.
 - **Code:** `backend/src/pytorch/compact/int8_body.py::_halo_buffers` (line 588), `RVE_HOP_HALO` default at line 170, `hop_padded_kernel` call at line 787 in `backend/src/pytorch/compact/int8_kernels.py`.
 
 ### The g3 three-accumulator variant
 
-- **Verdict:** no verdict of its own — page `int8-window.txt` → records `records/int8-window.jsonl`; the hybrid is described in that page's three-accumulator table, and `int8-body-hop`'s note records the 2.63 ms/hop and the spill at BLOCK_M 256. The page's verdicts describe the shipped hybrid, not g3: the variant has no registered `scope` of its own.
+- **Verdict:** `int8-hop-g3` — page `int8-window.txt` → records `records/int8-window.jsonl`; registered 2026-12-07 so the lab variant has a scope of its own instead of living inside another row's table.
 - **Code:** `harness/scripts/int8_pipeline.py::body_kernel_g3` (line 79), selected with `--kernel g3` / `--g3-layers`. There is no g3 kernel in `backend/src/pytorch/compact/`; it is a lab variant, not the shipped body.
 
 Read this the same way for any other X: find the id in table A, follow the page and its `@claim` ids into table B, then open §7 for whether the code actually runs it by default.
