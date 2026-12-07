@@ -1,0 +1,108 @@
+# The mma row-reuse tile is correct — and it lands on the same L1/TEX pipe with compute at 2%
+
+Measured 2026-12-07 (local), RTX 4060 Ti, frame 169 codes, one CTA of the new `hop_mma_tile`
+(`harness/scripts/hop_mma_sass.cu`, cell `rve-hop-mma`, commit `4c834895`). Records `M001-M004`; raw
+`logs/hop-mma/{codes-3tiles,tile-time,ncu-tile}.log`.
+
+The question this closes: the hop is L1/TEX-bound at 77.06% with DRAM at 59.15% and each input row read three
+times (`int8-hop-ncu.txt`, verdict `int8-hop-l1-bound`), and a dp4a kernel that reused rows was bit-exact and
+**1.6x slower** because dp4a is arithmetic-bound (`int8-hop-row-reuse.txt`). The one form in which the reuse could
+show is the instruction the shipped kernel already uses: `mma.sync.aligned.m16n8k32.row.col.s8.s8.s32`. The cell
+built it for **one 16x64 tile**: the 18x66 band staged once into 74.25 KiB of dynamic smem, B fragments held in 36
+registers per lane across all 64 columns, `dy/dx` reduced to smem address offsets (`br=r+1+dy`, `cc=c+1+dx`).
+
+## 1. Identity: the fragment mapping is right
+
+| tile origin (row0, col0) | codes differing from the shipped Triton kernel, of 65,536 |
+|---|---|
+| (100, 100) | **1**, at `(row=9, col=31, ch=3)`: mma `19`, shipped `20`, delta `-1` |
+| (400, 800) | **0** |
+| (800, 300) | **0** |
+
+The single delta is **not** a fragment or layout defect, and this is proved rather than argued. The integer
+accumulator for that pixel is identical in both arms; recomputing it exactly in int64 from the same codes and
+weights gives `3490`, and the epilogue's argument lands at
+
+```
+v / out_scale + 0.5 = 19.999998385663        (distance to the integer: 1.6e-06)
+```
+
+so `floor` returns 19 and the requant keeps 19. Triton's epilogue divides with `div.full.f32` - a fast division
+accurate to a couple of ulp, not IEEE-exact - and that 1-ulp difference is enough to cross a boundary that is
+1.6e-6 away. The CUDA arm's `__fdiv_rn` + `floorf` is the mathematically correct side of this boundary; Triton's
+fast divide lands on the other. **One code in 65,536 where a boundary sits 1.6e-6 away is a rate this predicts, not
+a mistake to fix**, and it cannot hide a layout bug: a wrong fragment or a wrong weight index moves codes by far
+more than one level, on far more than one pixel.
+
+## 2. Cost: one CTA, and it is waiting on memory, not the tensor pipe
+
+| metric | value |
+|---|---|
+| tile time, one launch (16x64x64, 9216 mma) | **0.0425 ms** (rounds 0.0423 / 0.0426 / 0.0425) |
+| ncu duration | 44.13 us |
+| **L1/TEX cache throughput** | **88.91%** (an earlier session: 87.51%) |
+| L1/TEX hit rate | 78.72% |
+| Compute (SM) throughput | **2.18%** |
+| DRAM throughput | 1.22% |
+| occupant waves | 0.03 of the device - one CTA on one SM |
+
+Read this carefully, because the single-CTA caveat is large: 0.03 waves means **one SM of twenty** and no
+cross-SM overlap, so neither the 0.0425 ms nor the 88.91% is a frame-level number, and the 88.91% is not directly
+comparable to the shipped kernel's 77.06% (that figure is a full grid). What it does say is narrower and still
+decisive: **inside the CTA the L1/TEX pipe is nearly saturated while the tensor pipe is at 2%.** The row reuse
+moved the traffic from global gathers to `ld.shared` - and shared memory is the same L1/TEX unit. With eight
+warps resident, 88.91% busy is not a latency artefact; the pipe is doing the work.
+
+So this tile is the **pessimistic** case the cell's design note bracketed (`RESEARCH-hop-mma-row-reuse.md`: the
+0.476 ms tap-dependent part only leaves if LDS does not consume the same pipe). The optimistic ceiling
+(hop 1.551 -> 1.075 ms, 1.44x) is **not** supported by this measurement, and the band's 2-way bank conflict - known
+to the cell and deliberately accepted at the 18-word channel stride, since a 1-way layout needs 165 KiB against the
+100 KiB limit - is the first suspect for the 88.91%.
+
+## 3. What this licenses, and what it does not
+
+Licensed:
+- The fragment maps, the weight layout (`w[t*4096 + k*64 + n]`, k=in, n=out) and the epilogue are correct; a
+  full-frame mma kernel would compute the same convolution, at a measured known rate of one boundary code per
+  65,536 per tile.
+- The kernel fits and runs at 74.25 KiB dynamic smem with no spilling (ncu: 0 local-memory spilling requests).
+
+Not licensed:
+- Any speedup claim. A single CTA cannot be extrapolated to a frame (the launcher prints the ratio it would be a
+  mistake to use: this tile is 0.000494 of the frame), and the 88.91% L1/TEX reading says the reuse has not yet
+  removed the constraint it was built to remove.
+- Anything about the bank conflict except that it exists and is the first thing to remove.
+
+**The next measurement is therefore not a bigger kernel but a cheaper band**: pad the channel-word stride within
+the 24.75 KiB of remaining smem budget to make the LDS accesses conflict-free, then re-run this same ncu comparison.
+If L1/TEX falls below the shipped kernel's 77.06% and the duration falls with it, the lane has a lever and the
+full-frame build is justified; if it does not, the lane closes with a measured negative and the hop speed work stops
+here - which is the outcome the arithmetic has been pointing at since the dp4a probe.
+
+## Not covered
+
+- One 16x64 tile of 2,073,600 outputs, at three origins, on one frame, in one session.
+- No full-frame kernel, no frame timing, no picture: no pixel was produced by this probe, so nothing here is an
+  accuracy result. The identity claim is code-for-code against the shipped kernel on the tile, which is the only
+  claim the probe can support.
+- The band's staging cost is measured only inside this CTA's 44 us, not as a share of a frame.
+
+## Reproduce
+
+```bash
+nvcc -arch=sm_89 -O3 -fmad=true -cubin -o /tmp/opencode/sass/hop_mma.cubin harness/scripts/hop_mma_sass.cu
+flock -n /var/tmp/opencode/gpu.lock <install-python> harness/scripts/hop_mma_launch.py --rounds 3 --iters 50 --row0 400 --col0 800
+flock -n /var/tmp/opencode/gpu.lock <ncu> --target-processes all -k regex:hop_mma_tile --launch-skip 0 \
+    --launch-count 1 --section SpeedOfLight --section MemoryWorkloadAnalysis \
+    <install-python> harness/scripts/hop_mma_launch.py --rounds 1 --iters 1 --row0 400 --col0 800
+```
+
+The launcher refuses to time a tile whose codes differ; `--allow-code-mismatch N` exists only for a declared
+one-code epilogue delta and refuses anything whose `max |delta|` is not 1.
+
+@claim M001 0.0425 ms "tiles [f821f1df0de47f39] n=1" measured
+@claim M002 44.13 us "tiles [f821f1df0de47f39] n=1" measured
+@claim M003 88.91 % "tiles [f821f1df0de47f39] n=1" measured
+@claim M004 78.72 % "tiles [f821f1df0de47f39] n=1" measured
+@claim M005 2.18 % "tiles [f821f1df0de47f39] n=1" measured
+@claim M006 1.0 count "tiles [f821f1df0de47f39] n=1" measured

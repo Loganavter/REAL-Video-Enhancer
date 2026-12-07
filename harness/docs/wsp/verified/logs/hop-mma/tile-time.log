@@ -1,0 +1,7 @@
+int8 calibration: CACHE HIT 15b4ac0c010e7f21-1985460fdff65370-1-c4.pt (8 frames not measured)
+int8 grid: clamp K=2 (RVE_INT8_GRID_K=default, auto=False) - s[c] = max(s_in[c], s_t/K)
+# compiled hop_mma_sass.cu -> /tmp/opencode/sass/hop_mma.cubin
+# seeded frame 169, 1080x1920x64; reference = shipped hop_padded_kernel
+# tile 16x64x64 at (row0=400, col0=800): codes differ = 0 / 65536
+# TILE ONLY (not a frame): 0.0425 ms/launch  rounds=[0.0423, 0.0426, 0.0425] (median of rounds 2+)
+# reference: shipped full-frame hop is 1.551 ms; this tile is 1024 / 2073600 = 0.000494 of the frame - do not extrapolate linearly

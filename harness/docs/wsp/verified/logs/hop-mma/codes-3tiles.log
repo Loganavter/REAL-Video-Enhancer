@@ -1,0 +1,5 @@
+# tile 16x64x64 at (row0=100, col0=100): codes differ = 1 / 65536
+#   diff at (row=9, col=31, ch=3): mma=19 shipped=20 delta=-1
+# deltas: n=1 / 65536, max |delta| = 1
+# tile 16x64x64 at (row0=400, col0=800): codes differ = 0 / 65536
+# tile 16x64x64 at (row0=800, col0=300): codes differ = 0 / 65536

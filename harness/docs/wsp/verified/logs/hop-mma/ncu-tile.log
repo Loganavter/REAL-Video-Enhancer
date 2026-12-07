@@ -1,0 +1,52 @@
+==PROF== Connected to process 2039674 (/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/python/python/bin/python3.12)
+int8 calibration: CACHE HIT 15b4ac0c010e7f21-1985460fdff65370-1-c4.pt (8 frames not measured)
+int8 grid: clamp K=2 (RVE_INT8_GRID_K=default, auto=False) - s[c] = max(s_in[c], s_t/K)
+==PROF== Profiling "hop_mma_tile": 0%....50%....100% - 9 passes
+# compiled hop_mma_sass.cu -> /tmp/opencode/sass/hop_mma.cubin
+# seeded frame 169, 1080x1920x64; reference = shipped hop_padded_kernel
+# tile 16x64x64 at (row0=400, col0=800): codes differ = 0 / 65536
+# TILE ONLY (not a frame): 0.1044 ms/launch  rounds=[0.1044] (median of rounds 2+)
+# reference: shipped full-frame hop is 1.551 ms; this tile is 1024 / 2073600 = 0.000494 of the frame - do not extrapolate linearly
+==PROF== Disconnected from process 2039674
+[2039674] python3.12@127.0.0.1
+  hop_mma_tile (1, 1, 1)x(256, 1, 1), Context 1, Stream 7, Device 0, CC 8.9
+    Section: GPU Speed Of Light Throughput
+    ----------------------- ----------- ------------
+    Metric Name             Metric Unit Metric Value
+    ----------------------- ----------- ------------
+    DRAM Frequency                  Ghz         8,73
+    SM Frequency                    Ghz         2,60
+    Elapsed Cycles                cycle      115 051
+    Memory Throughput                 %         2,63
+    DRAM Throughput                   %         1,22
+    Duration                         us        44,13
+    L1/TEX Cache Throughput           %        88,91
+    L2 Cache Throughput               %         2,46
+    SM Active Cycles              cycle     3 257,97
+    Compute (SM) Throughput           %         2,18
+    ----------------------- ----------- ------------
+
+    OPT   This kernel grid is too small to fill the available resources on this device, resulting in only 0.03 full     
+          waves across all SMs. Look at Launch Statistics for more details.                                             
+
+    Section: Memory Workload Analysis
+    --------------------------------------- ----------- ------------
+    Metric Name                             Metric Unit Metric Value
+    --------------------------------------- ----------- ------------
+    Local Memory Spilling Requests                                 0
+    Local Memory Spilling Request Overhead            %            0
+    L2 Sector Promotion Misses                        %            0
+    Shared Memory Spilling Requests                                0
+    Shared Memory Spilling Request Overhead           %            0
+    Memory Throughput                           Gbyte/s         3,41
+    Mem Busy                                          %         2,63
+    Max Bandwidth                                     %         2,46
+    L1/TEX Hit Rate                                   %        78,72
+    L2 Persisting Size                            Mbyte         6,29
+    L2 Compression Success Rate                       %            0
+    L2 Compression Ratio                                           0
+    L2 Compression Input Sectors                 sector            0
+    L2 Hit Rate                                       %        81,51
+    Mem Pipes Busy                                    %         2,18
+    --------------------------------------- ----------- ------------
+
