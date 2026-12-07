@@ -4811,8 +4811,20 @@ class ProcessTab:
         This name is the signal's connection target (`_wire_preview_strip`) and what the harness calls on tabs it
         builds by hand, so it stays the page's entry point - one line, and the ask's body (its record, the decoder
         request and the point/span distinction) lives in the controller.
+
+        A compare mode's OPEN is told apart from a transport move here, because the signal carries only seconds: the
+        pane keeps the reason beside it (`original_ask_reason()`), and a mode entry is the gesture for a pair - it asks
+        for the shown moment now instead of inheriting the standing fill's bounded retry (`compare.ask(mode_entry=…)`).
         """
-        self._ensure_compare().ask(seconds, span=span)
+        mode_entry = False
+        pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
+        reason_of = getattr(pane, "original_ask_reason", None)
+        if callable(reason_of):
+            try:
+                mode_entry = str(reason_of()) == "mode"
+            except Exception:
+                mode_entry = False
+        self._ensure_compare().ask(seconds, span=span, mode_entry=mode_entry)
 
     # -- the compare's source half: decoded AHEAD of the playhead, shown in step --------------------
 

@@ -109,6 +109,14 @@ class CompareController(QObject):
         self._seek_pressed_at = None
         self._seek_target_s = None
         self._seek_target_frame = None
+        #: Why the last source open FAILED, as ``(reason, path)``; None when it succeeded. The preview log's
+        #: `compare source ask failed` line reads it, because the open verdict and the source path used to live only in
+        #: `log.txt` - which is why the owner's failing session could not say whether the ask ever reached the decoder.
+        self._source_open_failure = None
+        #: The moments already reported as an ask that could not go out (the log's dedupe, not a decision: the fill
+        #: retries a failing target up to `COMPARE_FILL_MAX_TRIES` times, and three identical lines measure the retry
+        #: rate instead of the failure).
+        self._ask_failure_seen = set()
 
     # -- the declared host surface --------------------------------------------------------------------
 
@@ -175,14 +183,25 @@ class CompareController(QObject):
         """One entry point for "the result was just painted; give it its other half". Logic: `present.paint_pair`."""
         present.paint_pair(self._host, playhead)
 
-    def ask(self, seconds: float, *, span: bool = False) -> None:
+    def ask(self, seconds: float, *, span: bool = False, mode_entry: bool = False) -> None:
         """Decode ONE source frame at the playhead for the LMB compare (the input file, never the renderer).
 
         The image is what the platform's decoder produces from the input, which is the honest comparison: the
         renderer's own source buffer would need a second channel and would make the render pay for a preview-only
         action. It is then cropped to the box the render reported (`BORDERS`, parsed out of this job's output) - see
         `on_frame`.
+
+        `mode_entry` says the pane's `originalRequested` came from ENTERING a compare mode (the toolbar or the `2`
+        shortcut - both the same `SET_MODE`), not from its playhead moving. That distinction is the whole of a defect
+        the owner named as "то работает, то не работает": a compare-mode ask used to be discarded and delegated to the
+        fill, which spends its three-ask budget in ~240 ms and stands down - so a switch onto a cold or failed source
+        painted the retained result alone until a scrub minted a new generation, while the same switch onto a warm
+        register paired instantly (owner's log, 2026-12-02: `view mode=sbs`, one `compare fill asks=1 ... held=0`, then
+        `asks=0` for 3 000 records). The delegation stays for PLAYBACK asks (it keeps one ask in flight and the fill's
+        lead - a direct ask there overwrote the span and left the source permanently a frame behind); the gesture asks
+        once, now, for the source of the pane's OWN moment.
         """
+        gesture_ask = False
         if not self._compare_from_tick:
             pane_now = self.pane()
             mode_now = getattr(pane_now, "view_mode", None)
@@ -192,9 +211,33 @@ class CompareController(QObject):
                     comparing = mode_now() != "single"
                 except Exception:
                     comparing = False
-            if comparing:
-                # The pane's clock moved (a compare mode): the register is the one that decides WHAT to show, and the
-                # fill decides what still needs decoding. A direct ask here overwrote the fill's span (the decoder keeps
+            if comparing and mode_entry:
+                # A MODE ENTRY IS A GESTURE FOR A PAIR: give the fill its own budget (the one a cold open spent is a
+                # statement about the previous mode's attempt) and ask at the moment the pane is showing, here.
+                supply.rearm_source_fill(self._host)
+                self._host._sync_compare_source()
+                moment = self.pane_moment(seconds)
+                held = None
+                register = self._source_register
+                if register is not None:
+                    try:
+                        held = register.picture_for(moment, self.tolerance(), generation=self.generation())
+                    except Exception:
+                        held = None
+                if held is not None:
+                    # The register already answers this moment (the warm switch that always worked): `sync()` above
+                    # presented it, and a second decode of the same picture would be waste, not insurance.
+                    return
+                seconds = moment
+                # NOT the press's exactness: a press names a frame's own timestamp, while a mode entry names the
+                # MOMENT THE PANE SHOWS - and on a live tail that grid is derived from the render's content times, a
+                # fraction of a frame off the source's stored PTS. Exact there picks the next frame and the pane's
+                # half-frame identity refuses it; the half-frame slack the fill's point asks use accepts the same
+                # picture (the derivation of this rule is in `decode._seek_and_publish`).
+                gesture_ask = True
+            elif comparing:
+                # PLAYBACK: the pane's clock moved (a compare mode). The register decides WHAT to show, and the fill
+                # decides what still needs decoding. A direct ask here overwrote the fill's span (the decoder keeps
                 # only the last request), which left the source permanently a frame behind - measured 2026-11-26: the
                 # pane asked 14.139 / 14.181 / 14.223 while the lead's newest stayed at 0.292.
                 self._host._sync_compare_source()
@@ -237,6 +280,8 @@ class CompareController(QObject):
                 f"{float(getattr(self._host, '_preview_playhead', 0.0)):.3f}s, showing {showing}s, "
                 f"mode {getattr(pane, '_view_mode', '?')})")
         if self._source_decoder is None and not self.open_source_decoder():
+            failure = self._source_open_failure or ("no-decoder", "")
+            self._note_ask_failure(seconds, str(failure[0]), path=str(failure[1] or ""))
             return
         decoder = self._source_decoder
         try:
@@ -258,7 +303,9 @@ class CompareController(QObject):
             # not the source's stored PTS), and a target a fraction of a frame off the grid made the walk miss, run to the
             # end of the source and disable the decoder for the rest of the session - measured 2026-11-26: `arrivals=57`
             # for two seconds, then `arrivals=0` while the asks kept coming. Half a frame of slack picks the same frame.
-            exact = not bool(self._compare_from_tick)
+            # A mode ENTRY is the register's case, not the press's (`gesture_ask` above): it names the moment the pane
+            # shows, which is a derived grid on a live tail.
+            exact = not bool(self._compare_from_tick) and not gesture_ask
             # `tail_s` is the compare's LEAD, and it is the same for a point ask and a span ask: a rewind to the lead
             # edge still hands the frame on screen over (`decode._seek_and_publish` publishes every walked frame at or
             # after `target - tail_s`), which is pinned by `test_the_compare_decoder_is_really_opened_and_then_asked`.
@@ -277,6 +324,71 @@ class CompareController(QObject):
                                   tail_s=(self.lead() if span else 0.0))
         except Exception as exc:
             log(f"original frame failed: {exc}")
+            self._note_ask_failure(seconds, "request-failed",
+                                   path=str(self._source_decoder_path or ""), detail=str(exc))
+
+    def pane_moment(self, fallback: float | None = None) -> float:
+        """The moment a pair must answer: the RESULT picture's own, then the page's one clock.
+
+        The same answer `present.sync_compare_source` looks the register up with (`pane.shown_moment()`), so an ask
+        made on a mode entry and the lookup that will present its answer name ONE moment. The pane names nothing before
+        its first picture (a queue item, a compare opened on an empty pane), which is why the page's clock is the
+        fallback - never the other order: a tab clock read first is how the supply was sent to 0.0 while the pane
+        showed 0.167 (`PREVIEWER_RULES.md` §1, measured 2026-11-27).
+        """
+        shown = self.shown_time()
+        if shown is not None:
+            return float(shown)
+        reader = getattr(self._host, "_compare_playhead", None)
+        if callable(reader):
+            try:
+                return float(reader())
+            except Exception:
+                pass
+        if fallback is not None:
+            return float(fallback)
+        return float(getattr(self._host, "_preview_playhead", 0.0) or 0.0)
+
+    def _note_ask_failure(self, seconds: float, reason: str, *, path: str = "", detail: str = "") -> None:
+        """Say in the PREVIEW log WHY an ask has no answer - one line, for the owner's attached file.
+
+        `present._note_ask` already names the register's side (`compare source ask ... answer=<moment>/decoder` or
+        `answer=none`), but it cannot say whether the decoder was ever ASKED: the open verdict, its path and a request
+        that raised live only in `log.txt`. The owner's failing session (2026-12-02) could therefore not be decided
+        between "the decoder never opened" and "it opened and answered late" - the recon's own kill condition. This
+        line closes that hole at the exits themselves: `no-source-file` (the pane names no input), `cannot-open` (the
+        container refused the file), `request-failed` (the decoder's slot raised after the open), `no-decoder` (the
+        open answered False without naming a reason).
+
+        Deduped by (reason, path, moment): the fill retries one target, and three identical lines would measure the
+        retry rate rather than the failure. Failure to write telemetry is not worth masking the caller's own line.
+        """
+        key = (str(reason), str(path), round(float(seconds), 3))
+        seen = self._ask_failure_seen
+        if key in seen:
+            return
+        seen.add(key)
+        if len(seen) > 256:
+            seen.clear()
+            seen.add(key)
+        mode = None
+        pane = self.pane()
+        mode_of = getattr(pane, "view_mode", None)
+        if callable(mode_of):
+            try:
+                mode = mode_of()
+            except Exception:
+                mode = None
+        try:
+            from ..video import telemetry
+
+            telemetry.event("compare source ask failed",
+                            wanted=f"{float(seconds):.3f}", answer="none", reason=str(reason),
+                            path=str(path or "-"), mode=str(mode or "?"),
+                            generation=int(self.generation()),
+                            detail=(str(detail) or None))
+        except Exception:
+            pass
 
     # -- the compare's source half: decoded AHEAD of the playhead, shown in step ---------------------
 
@@ -382,13 +494,16 @@ class CompareController(QObject):
         decoder.error.connect(lambda message: log(f"source decoder: {message}"))
         path = self.source_path()
         if not path:
+            self._source_open_failure = ("no-source-file", "")
             log("source decoder: this pane names no source file")
             self._close_failed_source_open(thread, decoder)
             return False
         if not decoder.open(str(path)):
+            self._source_open_failure = ("cannot-open", str(path))
             log(f"source decoder: cannot open {path}")
             self._close_failed_source_open(thread, decoder)
             return False
+        self._source_open_failure = None
         log(f"source decoder: opened {path} at box {int(box[0])}x{int(box[1])} (content time)")
         self._source_decoder = decoder
         self._source_decoder_path = str(path)
