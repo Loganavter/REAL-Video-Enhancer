@@ -1302,7 +1302,7 @@ class GeneralSettingsPage:
             tile = self.pipelineDeck.add_tile(tile_id, accent=QColor(STAGE_ACCENTS[tile_id]))
             tile.set_panel(panel)
             # TWO pictures, both host-owned and both advanced by the one page clock: the face slot and
-            # the open stage's 128x80 header slot. The deck parents and positions them - no page geometry.
+            # the open stage's 126x84 header slot. The deck parents and positions them - no page geometry.
             face = TilePreview(TILE_PREVIEW_EFFECTS[tile_id], tile)
             face.setObjectName(f"deckPreview_{tile_id}")
             # A 60 px mini tile is smaller than TilePreview's standalone floor: this is a picture, not a
