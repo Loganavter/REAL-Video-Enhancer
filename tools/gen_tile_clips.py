@@ -30,20 +30,31 @@ height-normalised grid (``H = 120`` logical px, width from the shape's aspect) i
 browser canvas. That is why the wide render is a *re-authored* 1.83 composition rather than a
 taller frame cropped.
 
-The interpolation clip is the one that changed meaning. The old loop read as a gentle zoom
-because both lanes moved at once and only the ghost density differed. Here the SAME fast motion
-sweeps a lane twice per loop: the top lane is sampled at 5 fps, so its marker holds a position
-for ~3 display frames and then jumps - with the previous hold position ringed, the step gap
-visible - while the bottom lane is the interpolated glide: a continuous comet with fifty-odd
-sub-frame samples. Both lanes are labelled, and the tick ruler under them is sparse versus dense,
-so the card says "coarse sampling vs interpolation" in one pass.
+The interpolation clip went through three briefs in one day. The lanes-with-labels version read as
+a smeared streak and a stray ring ("choppy выглядит просто отвратительно"), a two-lane lattice
+fixed the smear, and then the owner settled it: go back to the OLD mockup's composition (the one
+the repo still ships as the un-suffixed ``interp.webp``), one scene with two bare markers, no
+captions, no trail, and 3 fps instead of 5. So: a flat plate, a hairline at the interpolated
+position with a white dot on it, a grey disc held on the last 3 fps sample above it, and a
+timeline of coarse grey bars (the samples) with dense gold ticks between them (the frames the
+interpolation has to invent).
+
+The upscale clip is a radial reveal (owner, 2026-12-07: the old growing picture read as sliding in
+from a corner): the same view, blocky at the edges, gains resolution from the CENTRE outwards, so
+the reduced-motion still is half blocky field, half clean.
+
+Captions. Only the wipe cards and the upscale stage badge carry text, as small low-contrast corner
+tags (owner: the old 15 px banners "перекрывают 30% места необходимого для иллюстрации"). The
+upscale card lost its title caption entirely ("неизвестно зачем добавлена надпись 'апскейл'") and
+the interpolation card carries none at all, so those two effects render the same picture in both
+languages.
 
 Determinism: pure PIL + numpy, no network, no wall clock, no unseeded randomness (the noise uses
 a splitmix64 index hash and the damage uses an xorshift seeded from the frame index), and the
 encoder is given no timestamps. Two runs write byte-identical files - see ``--verify``.
 
-Text and language. The RU set is today's content: ``до`` / ``после``, ``5 к/с`` / ``60 к/с``. The
-EN set replaces every caption with an English one and carries no Cyrillic anywhere. The method
+Text and language. The RU set keeps today's Russian wording (``до`` / ``после``). The EN set
+replaces every caption with an English one and carries no Cyrillic anywhere. The method
 is a catalogue, not a font subset: every string a frame can draw is a ``TEXT[lang][key]`` entry,
 ``TEXT["en"]`` is asserted free of the Cyrillic block (U+0400..U+04FF) before a single file is
 written, and the drawing helper only accepts catalogue keys - there is no free-form string path
@@ -88,9 +99,15 @@ LANGS = ("ru", "en")
 #: and small shapes are authored on the same 120-unit grid at their own aspect.
 SHAPES = {"wide": (240, 131), "square": (240, 240), "small": (96, 96)}
 SUFFIX = {"wide": "", "square": "_square", "small": "_square_small"}
-#: Chip font size in FINAL pixels. The wide asset is drawn into a 150 px slot (x0.625 on screen),
-#: the square into 174 px (x0.725) and the small one at 1:1, so these three land at ~9-10 px.
-TEXT_PX = {"wide": 15, "square": 14, "small": 9}
+#: Chip font size in FINAL pixels. The wide asset is drawn into a 150 px slot (x0.625 on screen)
+#: and the square into 174 px (x0.725), so those two land at ~6-7 px in the deck; the small asset
+#: is shown at 1:1 in the 96 px button render. The captions are deliberately small (owner,
+#: 2026-12-07: they covered a third of the picture) - a 10 px chip is ~7 px in the deck's face,
+#: and the 8 px one is the largest that still reads as a tag rather than a banner at 96 px.
+TEXT_PX = {"wide": 10, "square": 10, "small": 8}
+#: Chip plate alpha: a low-contrast tag, not a banner. The glyphs stay white on purpose - the text
+#: is the only thing that may be a hard edge in the picture.
+CHIP_ALPHA = 120
 
 PLATE = (0x16, 0x19, 0x22)
 #: The mockup's lane colours (``interpolation`` in tiles(1).html).
@@ -114,11 +131,6 @@ TEXT = {
     "ru": {
         "wipe_before": "до",
         "wipe_after": "после",
-        "interp_low": "5 к/с · рывки",
-        "interp_high": "60 к/с · плавно",
-        "interp_low_small": "5 к/с",
-        "interp_high_small": "60 к/с",
-        "upscale": "апскейл",
         "x1": "×1",
         "x2": "×2",
         "x4": "×4",
@@ -126,11 +138,6 @@ TEXT = {
     "en": {
         "wipe_before": "before",
         "wipe_after": "after",
-        "interp_low": "5 fps · choppy",
-        "interp_high": "60 fps · smooth",
-        "interp_low_small": "5 fps",
-        "interp_high_small": "60 fps",
-        "upscale": "upscale",
         "x1": "×1",
         "x2": "×2",
         "x4": "×4",
@@ -169,10 +176,6 @@ def _clamp(v: float) -> float:
 def _ease(v: float) -> float:
     v = _clamp(v)
     return v * v * (3.0 - 2.0 * v)
-
-
-def _mix(a: float, b: float, k: float) -> float:
-    return a + (b - a) * k
 
 
 def _hsl(h: float, s: float, l: float) -> tuple[int, int, int]:
@@ -417,12 +420,24 @@ class Frame:
 
 
 def _chip(
-    f: Frame, text: str, x: float, y: float, size: int, align: str = "left", opacity: int = 145
+    f: Frame,
+    text: str,
+    x: float,
+    y: float,
+    size: int,
+    align: str = "left",
+    valign: str = "top",
+    opacity: int = CHIP_ALPHA,
 ) -> None:
-    """A rounded dark tag with white text. ``x``/``y`` are FINAL pixels (top-left of the tag)."""
+    """A small rounded dark tag with white text.
+
+    ``x``/``y`` are FINAL pixels; ``align``/``valign`` say which point of the tag they name
+    (``left|center|right`` and ``top|center|bottom``), so a caller can pin a tag to a corner or
+    centre it on an element without knowing the measured box.
+    """
     font = ImageFont.truetype(str(FONT_PATH), size)
-    pad_x = max(3, round(size * 0.42))
-    pad_y = max(2, round(size * 0.30))
+    pad_x = max(3, round(size * 0.40))
+    pad_y = max(2, round(size * 0.28))
     tw = float(font.getlength(text))
     box_h = size + 2 * pad_y
     box_w = tw + 2 * pad_x
@@ -430,6 +445,10 @@ def _chip(
         x -= box_w
     elif align == "center":
         x -= box_w / 2.0
+    if valign == "bottom":
+        y -= box_h
+    elif valign == "center":
+        y -= box_h / 2.0
     x, y = float(round(x)), float(round(y))
     layer = Image.new("RGBA", f.img.size, (0, 0, 0, 0))
     ld = ImageDraw.Draw(layer)
@@ -438,12 +457,17 @@ def _chip(
     f.img.alpha_composite(layer)
 
 
-def _dot(f: Frame, cx: float, cy: float, r: float, colour: tuple[int, int, int], alpha: int) -> None:
-    """A translucent disc in logical coordinates (the interpolation ghosts)."""
+def _stroke(f: Frame, xy, colour: tuple[int, int, int], alpha: int, width: int) -> None:
+    """A polyline in FINAL pixels, blended (``ImageDraw`` on an RGBA frame would punch alpha)."""
     layer = Image.new("RGBA", f.img.size, (0, 0, 0, 0))
-    ld = ImageDraw.Draw(layer)
-    x, y, rr = f.L(cx), f.L(cy), f.L(r)
-    ld.ellipse([x - rr, y - rr, x + rr, y + rr], fill=colour + (alpha,))
+    ImageDraw.Draw(layer).line(xy, fill=colour + (alpha,), width=width, joint="curve")
+    f.img.alpha_composite(layer)
+
+
+def _disc(f: Frame, x: float, y: float, r: float, colour: tuple[int, int, int], alpha: int) -> None:
+    """A translucent disc in FINAL pixels (the interpolation markers)."""
+    layer = Image.new("RGBA", f.img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).ellipse([x - r, y - r, x + r, y + r], fill=colour + (alpha,))
     f.img.alpha_composite(layer)
 
 
@@ -476,152 +500,115 @@ def _base_wipe(f: Frame, t: float, damaged) -> float:
     return p
 
 
-def _base_interp(f: Frame, t: float) -> None:
-    """Two lanes, one motion: a 5 fps sample and the interpolated glide.
+#: Sample positions per leg of the sweep. A 1.33 s leg at 3 fps is four samples, so the coarse
+#: marker holds each position for 1/3 s = five display frames - the visible "step".
+COARSE_STEPS = 4
 
-    ``phase`` runs 0..1 and the marker sweeps it as a triangle, so the loop starts and ends at the
-    same place and the still frame (t = 1.3 s) lands mid-sweep. The low lane quantises the sweep
-    into ``STEPS`` holds; the ball keeps no trail and the previous hold position stays ringed, so
-    the eye sees the gap the interpolation fills. The high lane keeps ~50 sub-frame ghosts, i.e. a
-    continuous streak. The rulers under the lanes are the same story in tick spacing.
+
+def _base_interp(f: Frame, t: float) -> None:
+    """The mockup's interpolation picture: one scene, one timeline, two markers.
+
+    The composition is the one the repo still ships as the un-suffixed ``interp.webp`` (owner,
+    2026-12-07: "вернуться к старому макету интерполяции вместо текущего дублирования"): a flat
+    plate, a thin vertical hairline at the interpolated position with a small white dot on it, the
+    coarse marker above it, and a timeline along the bottom that is a coarse grey bar at every
+    source sample and a dense gold tick between them. The two markers make the same sweep: the
+    white dot glides, the grey disc is held on the last 3 fps sample and jumps (that is what the
+    gold ticks between the bars are for). No captions and no trail - the owner called the old
+    ghost/comet tail "смазанный хвост" and the labels noise; the markers stay bare.
+
+    ``sweep`` is a triangle so the loop closes on itself; the 0.20 phase offset keeps the
+    reduced-motion still (t = 1.3 s -> sweep 0.40) off a sample boundary, so the still shows the
+    coarse disc a step behind the dot instead of the two sitting on top of each other.
     """
     u = (t / LOOP_SECONDS) % 1.0
-    phase = (u + 0.25) % 1.0
+    phase = (u + 0.20) % 1.0
+    sweep = 1.0 - abs(2.0 * phase - 1.0)
 
-    base = scene(f.w_px, f.h_px, t, HUE["interp"], balloon=False, sun=False).convert("RGB")
-    dim = Image.blend(base, Image.new("RGB", base.size, (8, 10, 16)), 0.72)
-    f.put(dim)
+    W, H = float(f.w_px), float(f.h_px)
+    f.put(Image.new("RGB", (f.w_px, f.h_px), PLATE))
 
-    bands = ((6.0, 58.0, 30.0, 52.0), (62.0, 114.0, 86.0, 108.0))
-    # The lanes sit on their own dark plates so the marker never competes with the landscape.
+    left, right = 0.055 * W, 0.945 * W
+    dot_y = 0.47 * H
+    ball_y = 0.355 * H
+    track_y = 0.72 * H
+    dot_r = max(2.0, 0.024 * H)
+    ball_r = max(5.0, 0.062 * H)
+    bar_h = max(1.0, 0.022 * H)
+    bar_w = 0.030 * W
+    tick_h = max(1.0, 0.032 * H)
+    # the markers never leave the frame: the axis is inset by the coarse disc's own radius
+    left, right = left + 0.92 * ball_r, right - 0.92 * ball_r
+    span = right - left
+    line_x = left + sweep * span
+
+    def x_at(s: float) -> float:
+        return left + s * span
+
+    # --- the timeline: a grey bar per 3 fps sample, dense gold ticks between --------------
     layer = Image.new("RGBA", f.img.size, (0, 0, 0, 0))
     ld = ImageDraw.Draw(layer)
-    for band in bands:
-        ld.rounded_rectangle(
-            [f.L(3), f.L(band[0] - 2), f.L(f.wl - 3), f.L(band[1] - 5)],
-            radius=f.L(6), fill=(8, 10, 16, 120),
-        )
+    sub = 4
+    for i in range(COARSE_STEPS * sub + 1):
+        x = x_at(i / (COARSE_STEPS * sub))
+        if i % sub == 0:
+            ld.rectangle(
+                [x - bar_w / 2.0, track_y - bar_h / 2.0, x + bar_w / 2.0, track_y + bar_h / 2.0],
+                fill=(96, 104, 122, 235),
+            )
+        else:
+            w = max(1, round(0.005 * W))
+            ld.rectangle([x - w / 2.0, track_y - tick_h / 2.0, x + w / 2.0, track_y + tick_h / 2.0],
+                         fill=LANE_HIGH + (170,))
     f.img.alpha_composite(layer)
-    steps = 7                      # 7 holds per leg over a 1.33 s leg ~ 5 fps of source frames
-    margin = 12.0
-    span = f.wl - 2 * margin
 
-    def sweep_at(p: float) -> float:
-        p = _clamp(p)
-        return 1.0 - abs(2.0 * p - 1.0)
+    # --- the hairline at the interpolated position ---------------------------------------
+    _stroke(f, [(line_x, 0.06 * H), (line_x, track_y + tick_h)], (255, 255, 255), 185,
+            max(1, round(0.010 * W)))
 
-    d = f.draw()
-    d.line([0, f.L(60), f.w_px, f.L(60)], fill=(255, 255, 255, 26), width=1)
+    # --- the coarse marker: held on the last 3 fps sample --------------------------------
+    held = math.floor(sweep * COARSE_STEPS) / COARSE_STEPS
+    _disc(f, x_at(held), ball_y, ball_r, LANE_LOW, 235)
+    # --- the interpolated marker: the continuous position --------------------------------
+    _disc(f, line_x, dot_y, dot_r, (255, 255, 255), 255)
 
-    # --- top lane: 5 fps sampling ------------------------------------------------
-    top, bottom, cy, rail = bands[0]
-    sweep_q = round(sweep_at(phase) * steps) / steps
-    prev_q = round(sweep_at(phase - 1.0 / steps) * steps) / steps
-    bx = margin + sweep_q * span
-    by = cy + math.sin(math.tau * u * 2) * 5
 
-    d = f.draw()
-    d.line([f.L(margin), f.L(rail), f.L(f.wl - margin), f.L(rail)], fill=(255, 255, 255, 26), width=1)
-    tick_w = max(1, round(1.4 * f.px))
-    for i in range(steps + 1):
-        tx = margin + (i / steps) * span
-        lit = abs(i / steps - sweep_q) < 1e-6
-        d.line(
-            [f.L(tx), f.L(rail - 3.5), f.L(tx), f.L(rail)],
-            fill=(255, 255, 255, 255) if lit else (255, 255, 255, 55),
-            width=tick_w,
-        )
-    if prev_q != sweep_q:
-        px = margin + prev_q * span
-        # the jump itself: a dotted connector between the two holds, so the missing interpolation
-        # is a visible gap rather than an implied one
-        dash = max(2, round(2.2 * f.px))
-        gap = max(1, round(2.6 * f.px))
-        step_px = dash + gap
-        x0, x1 = sorted((px, bx))
-        cursor = x0
-        while cursor < x1:
-            d.line([f.L(cursor), f.L(by), f.L(min(cursor + dash, x1)), f.L(by)],
-                   fill=(174, 183, 204, 120), width=max(1, round(1.2 * f.px)))
-            cursor += step_px
-        rr = f.L(7.4)
-        d.ellipse(
-            [f.L(px) - rr, f.L(cy) - rr, f.L(px) + rr, f.L(cy) + rr],
-            outline=(174, 183, 204, 90),
-            width=max(1, round(1.2 * f.px)),
-        )
-    _dot(f, bx, by, 8.0, LANE_LOW, 255)
-
-    # --- bottom lane: the interpolated glide -------------------------------------
-    top, bottom, cy, rail = bands[1]
-    steps_hi = 28
-    sweep = sweep_at(phase)
-    hx = margin + sweep * span
-    hy = cy + math.sin(math.tau * u * 2) * 5
-    d = f.draw()
-    d.line([f.L(margin), f.L(rail), f.L(f.wl - margin), f.L(rail)], fill=(255, 255, 255, 26), width=1)
-    for i in range(steps_hi + 1):
-        tx = margin + (i / steps_hi) * span
-        near = abs(i / steps_hi - sweep) < (0.5 / steps_hi)
-        d.line(
-            [f.L(tx), f.L(rail - 3.5), f.L(tx), f.L(rail)],
-            fill=(255, 255, 255, 255) if near else (255, 255, 255, 55),
-            width=tick_w,
-        )
-    for j in range(24, 0, -1):
-        ph = phase - j * 0.004
-        gx = margin + sweep_at(ph) * span
-        gy = cy + math.sin(math.tau * ((ph - 0.25) % 1.0) * 2) * 5
-        _dot(f, gx, gy, 8.0 - j * 0.05, LANE_HIGH, int(210 * (1.0 - j / 25.0)))
-    _dot(f, hx, hy, 8.0, LANE_HIGH, 255)
+#: The upscale clip's blocky detail level: the scene sampled at this many logical px of height and
+#: nearest-upscaled. 24 gives ~7 px blocks on the 240 px frames - the same picture, visibly a worse
+#: source at the reveal's edge, and still coarse enough to read at 96 px.
+LS_BLOCK_LINES = 24
 
 
 def _base_upscale(f: Frame, i: int) -> None:
-    """A small blocky frame grows and gains resolution: ×1 -> ×2 -> ×4."""
+    """Resolution revealed RADIALLY from the centre: blocky at the edges, crisp inside the circle.
+
+    Owner, 2026-12-07: the old clip read as the picture sliding in from a corner in a left-to-right
+    wipe ("апскейлится из правого нижнего угла"). The demonstration the card needs is the classic
+    one - the same view, blocky, sharpening outwards from the middle - so the reduced-motion still
+    (p = 0.5) is half blocky field and half clean picture, with the reveal edge a visible circle.
+    """
     t = i / FPS
-    if i < 10:
-        size, lines = 0.55, 20
-    elif i < 19:
-        size, lines = _mix(0.55, 0.80, _ease((i - 10) / 9.0)), 20
-    elif i < 25:
-        size, lines = 0.80, 40
-    elif i < 34:
-        size, lines = _mix(0.80, 1.0, _ease((i - 25) / 9.0)), 40
-    else:
-        size, lines = 1.0, 0
+    p = _wipe_progress(t)
+    hue = HUE["upscale"]
+    blocky = np.asarray(_pixel_scene(f, t, hue, LS_BLOCK_LINES), dtype=np.uint8)
+    clean = np.asarray(scene(f.w_px, f.h_px, t, hue), dtype=np.uint8)
+    h, w = clean.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w]
+    cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
+    radius = p * math.hypot(w, h) / 2.0
+    inside = np.hypot(xx - cx, yy - cy) <= radius
+    f.put(Image.fromarray(np.where(inside[..., None], clean, blocky), "RGB"))
 
-    f.put(Image.new("RGB", (f.w_px, f.h_px), PLATE))
-    fw, fh = f.w_px * size, f.h_px * size
-    x0, y0 = (f.w_px - fw) / 2.0, (f.h_px - fh) / 2.0
-    pic = _pixel_scene(f, t, HUE["upscale"], lines)
-    f.img.paste(pic.convert("RGBA"), (int(round(x0)), int(round(y0))))
-
-    d = f.draw()
-    dash = max(2, round(4 * f.px))
-    width = max(1, round(1.0 * f.px))
-    # dashed border, drawn OVER the picture so the frame keeps its outline at full size
-    step = dash * 2
-    x = 3 * f.px
-    while x < f.w_px - 3 * f.px:
-        d.line([x, 3 * f.px, min(x + dash, f.w_px - 3 * f.px), 3 * f.px], fill=(255, 255, 255, 110), width=width)
-        d.line([x, f.h_px - 3 * f.px, min(x + dash, f.w_px - 3 * f.px), f.h_px - 3 * f.px],
-               fill=(255, 255, 255, 110), width=width)
-        x += step
-    y = 3 * f.px
-    while y < f.h_px - 3 * f.px:
-        d.line([3 * f.px, y, 3 * f.px, min(y + dash, f.h_px - 3 * f.px)], fill=(255, 255, 255, 110), width=width)
-        d.line([f.w_px - 3 * f.px, y, f.w_px - 3 * f.px, min(y + dash, f.h_px - 3 * f.px)],
-               fill=(255, 255, 255, 110), width=width)
-        y += step
-
-    # corner brackets around the growing picture
-    d = f.draw()
-    lw = max(2, round(2.4 * f.px))
-    arm = 10 * f.px
-    for cx, dx in ((x0 + 3 * f.px, 1), (x0 + fw - 3 * f.px, -1)):
-        for cy, dy in ((y0 + 3 * f.px, 1), (y0 + fh - 3 * f.px, -1)):
-            d.line([cx + arm * dx, cy, cx, cy, cx, cy + arm * dy], fill=(255, 255, 255), width=lw,
-                   joint="curve")
+    if 0.0 < p < 1.0:
+        # the moving edge: a thin light ring, so the growth reads as a reveal and not a dissolve
+        layer = Image.new("RGBA", f.img.size, (0, 0, 0, 0))
+        r = max(1.0, radius)
+        ImageDraw.Draw(layer).ellipse(
+            [cx - r, cy - r, cx + r, cy + r],
+            outline=(255, 255, 255, 80),
+            width=max(1, round(1.1 * f.px)),
+        )
+        f.img.alpha_composite(layer)
 
 
 def _base(effect: str, shape: str, i: int) -> Frame:
@@ -647,9 +634,16 @@ def _base(effect: str, shape: str, i: int) -> Frame:
 
 
 def _labels(f: Frame, effect: str, lang: str, i: int) -> None:
-    """Draw this frame's captions - only catalogue keys can reach a pixel."""
+    """Draw this frame's captions - only catalogue keys can reach a pixel.
+
+    Every tag is a small, low-contrast chip pinned where the picture carries no subject (owner,
+    2026-12-07: the captions covered a third of the illustration): the wipe tags sit in the two
+    top corners of the sky, and the upscale card carries no title caption at all - only the ×N
+    stage badge in the top corner (owner: the word "апскейл" on the upscale card said nothing the
+    card did not). The interpolation card carries no caption anywhere.
+    """
     size = TEXT_PX[f.shape]
-    pad = f.L(5)
+    pad = max(3.0, round(0.022 * f.w_px))
 
     if effect in ("decomp", "denoise", "deblur"):
         p = _wipe_progress(i / FPS)
@@ -659,19 +653,17 @@ def _labels(f: Frame, effect: str, lang: str, i: int) -> None:
             _chip(f, TEXT[lang]["wipe_before"], f.w_px - pad, pad, size, align="right")
         return
 
-    if effect == "interp":
-        small = f.shape == "small"
-        low = "interp_low_small" if small else "interp_low"
-        high = "interp_high_small" if small else "interp_high"
-        _chip(f, TEXT[lang][low], f.L(8), f.L(9), size)
-        _chip(f, TEXT[lang][high], f.L(8), f.L(65), size)
-        return
-
     if effect == "upscale":
-        _chip(f, TEXT[lang]["upscale"], pad, pad, size)
-        key = "x1" if i < 10 else ("x2" if i < 34 else "x4")
-        _chip(f, TEXT[lang][key], f.w_px / 2.0, f.h_px - pad - round(size * 1.55),
-              size, align="center", opacity=205)
+        if f.shape == "small":
+            # at 96 px the badge is three unreadable pixels of grey on a moving picture; the
+            # centre-out reveal is the whole message at thumbnail size
+            return
+        p = _wipe_progress(i / FPS)
+        key = "x1" if p < 0.35 else ("x2" if p < 0.70 else "x4")
+        _chip(
+            f, TEXT[lang][key], f.w_px - pad, pad, size,
+            align="right", valign="top", opacity=CHIP_ALPHA,
+        )
         return
 
 
