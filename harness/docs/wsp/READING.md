@@ -212,6 +212,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-hop-constant.jsonl` | 6 | `int8-hop-constant.txt` | — |
 | `records/int8-hop-csplit.jsonl` | 4 | `int8-hop-csplit.txt` | — |
 | `records/int8-hop-dram.jsonl` | 6 | `int8-hop-dram.txt` | — |
+| `records/int8-hop-fuse2.jsonl` | 2 | — | — |
 | `records/int8-hop-halo-pair.jsonl` | 4 | — | — |
 | `records/int8-hop-halo.jsonl` | 11 | `int8-hop-halo-chain.txt` | — |
 | `records/int8-hop-loads.jsonl` | 5 | `int8-hop-loads.txt` | — |

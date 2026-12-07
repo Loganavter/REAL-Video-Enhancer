@@ -1,0 +1,8 @@
+# hop_fuse2_launch.py --rounds 3 --iters 20   (2026-12-07, RTX 4060 Ti, app interpreter)
+# compiled hop_fuse2_sass.cu -> hop_fuse2.cubin (83200 B dynamic smem)
+codes differ vs the Triton pair: 119263713 (fused), 119263713 (cuda shipped arm)
+codes differ fused vs cuda shipped arm: 0
+# rounds: {"shipped": [3.806, 3.3987, 3.4154], "fused": [459.7729, 437.0721, 425.9951]}
+two shipped Triton hops: 3.4070 ms
+fused pair (one launch): 431.5336 ms
+ratio shipped/fused: 0.0079 x
