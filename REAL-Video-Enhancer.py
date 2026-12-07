@@ -1455,6 +1455,7 @@ def main(file_to_open=None):
     # 2026-11-23 - draws nothing, so a pane painted in this window is literally transparent afterwards. Creating the
     # window (without showing it) before the warm pass gives the grab a backingstore to paint into.
     window.create()
+    _stamp("window created")
     _warm_widget(window)
     window.grab()
     _stamp("first frame warmed")
@@ -1475,11 +1476,14 @@ def main(file_to_open=None):
     # these turns the first frame the window manager presents is the pre-settle one - measured as a dark page until the
     # first input. The reference host drains four turns for the same reason (its lifecycle paints and flushes frame 1
     # before releasing deferred work).
-    for _ in range(4):
+    _stamp("shown")
+    for _turn in range(4):
         app.processEvents()
+        _stamp(f"drain turn {_turn + 1} done")
     window.repaint()
-    app.processEvents()
     _stamp("first frame drained")
+    app.processEvents()
+    _stamp("post-drain turn done")
     # `aboutToQuit` fires for every way the loop ends; `closeEvent` only for a window close, and the control surface (and
     # any `app.quit()`) bypasses it. Without this the backend render process survived the window and held the GPU.
     app.aboutToQuit.connect(window.shutdown)
