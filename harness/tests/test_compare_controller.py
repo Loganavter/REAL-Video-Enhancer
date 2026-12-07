@@ -18,6 +18,7 @@ Offscreen, no window, no decoder: the host is the shipped `ProcessTab` shell the
 from __future__ import annotations
 
 import sys
+import time
 import types
 from pathlib import Path
 from types import SimpleNamespace
@@ -55,7 +56,9 @@ from src.ui.ProcessTab import ProcessTab  # noqa: E402
 from src.ui.preview import compare as compare_module  # noqa: E402
 from src.ui.preview.compare import COMPARE_LEAD_FRAMES, CompareController  # noqa: E402
 from src.ui.preview.source_register import SourceRegister  # noqa: E402
+from src.ui.preview.use_cases import supply  # noqa: E402
 from src.ui.preview.use_cases import transport  # noqa: E402
+from src.ui.video import telemetry  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 
@@ -70,9 +73,12 @@ LEAD_S = COMPARE_LEAD_FRAMES / FPS
 class _Pane:
     """The pane's side of the compare contract: its own moment, its mode, and the one source API."""
 
-    def __init__(self, moment: float | None = ASK, mode: str = "single") -> None:
+    def __init__(self, moment: float | None = ASK, mode: str = "single",
+                 ask_reason: str = "playhead") -> None:
         self._moment = moment
         self._mode = mode
+        #: Why the last `originalRequested` went out: the pane's own answer (`original_ask_reason`), "mode" on an open.
+        self.ask_reason = ask_reason
         #: Every `set_source` payload, in order. `None` is the gap the pane paints when nothing answers its moment.
         self.sources: list[object] = []
 
@@ -87,6 +93,9 @@ class _Pane:
 
     def view_mode(self) -> str:
         return self._mode
+
+    def original_ask_reason(self) -> str:
+        return str(self.ask_reason)
 
     def set_source(self, snapshot) -> None:
         self.sources.append(snapshot)
@@ -262,7 +271,122 @@ def test_on_frame_offers_the_picture_with_the_asks_generation_and_sync_paints_th
     assert pane.sources and pane.sources[-1] is held, "sync() did not present the held picture through the host"
 
 
-# --- (c) a refused press opens no OPEN ticket and mints nothing -------------------------------------
+# --- (c) a compare mode's OPEN asks for its own moment, with a budget of its own ----------------------
+
+
+def test_entering_a_compare_mode_asks_for_the_source_at_the_panes_own_moment(monkeypatch):
+    """A mode switch is a gesture for a pair: it asks NOW, for the moment the pane shows.
+
+    Red before: `CompareController.ask` discarded a compare-mode ask and delegated to the fill
+    (`compare.py:186-202` of the recon's HEAD), so a switch onto a cold register spent the fill's three asks in
+    ~240 ms and stood down - the owner's `view mode=sbs` / `compare fill asks=1 ... held=0` / then `asks=0` for 3 000
+    records, with the pair appearing only when a scrub 50 minutes later minted a generation. The cold switch is the row
+    below; this one pins the moment and the ask's SHAPE: the transport's clock (0.042 here) is NOT the picture's own
+    moment (6.548), the ask must name the latter or every lookup would miss the pane's half, and it must go out even
+    while the fill's one-in-flight window is still open - a gesture is not a retry.
+    """
+    pane = _Pane(moment=ASK, mode="sbs", ask_reason="mode")
+    tab = _tab(pane, generation=4)
+    decoder = _Decoder()
+    tab._source_decoder = decoder
+    tab._preview_playhead = 0.042
+    # A fill ask sent a moment ago is still inside its 80 ms window: before the fix the switch delegated to the fill,
+    # which saw this pending request and asked nothing at all.
+    tab._source_fill_pending = (ASK, time.monotonic())
+    lines: list[str] = []
+    monkeypatch.setattr(compare_module, "log", lines.append)
+
+    # The page's entry point, as the pane's signal reaches it after `set_view_mode("sbs")`.
+    tab._on_original_requested(0.042)
+
+    assert len(decoder.requests) == 1, f"the switch issued {len(decoder.requests)} asks: {decoder.requests}"
+    seconds, kwargs = decoder.requests[-1]
+    assert seconds == pytest.approx(ASK), (
+        f"the switch asked for the transport's clock, not the picture's own moment: {seconds}")
+    assert kwargs["span"] is False and kwargs["tail_s"] == 0.0, (
+        "a mode entry is one point ask; a span would walk away from the moment on screen")
+    assert kwargs["exact"] is False, (
+        "a mode entry names the pane's moment (a derived grid on a live tail), not a press's frame name")
+    assert tab._compare_watch == pytest.approx(ASK), "the ask's record did not name the moment it asked for"
+    assert tab._compare_ask_generation == 4
+    assert tab._source_fill_pending is None, "the gesture's ask left the previous request's window in place"
+    assert lines and f"asked for the source at {ASK:.3f}s" in lines[-1], lines
+
+
+def test_a_mode_entry_re_arms_the_fill_and_a_late_answer_still_completes_the_pair(monkeypatch):
+    """The three-ask budget is spent per (moment, generation); an OPEN is a new gesture and gets a new one.
+
+    Red before: `_source_fill_tries` was keyed to the moment and the generation only, and a mode switch mints neither.
+    A cold open (a few hundred ms on a 1440p source) or a keyframe rewind (median 176 ms) outlives the three asks'
+    240 ms window, so the entry inherited a spent budget and never asked again - while the SAME grammar a scrub gets
+    (a new generation) always recovered. Here the budget is spent first, the switch re-arms it, and the source that
+    answers on the next tick completes the pair on the pane.
+    """
+    pane = _Pane(moment=ASK, mode="sbs", ask_reason="mode")
+    tab = _tab(pane, generation=4)
+    decoder = _Decoder()
+    tab._source_decoder = decoder
+    monkeypatch.setattr(compare_module, "log", lambda message: None)
+
+    for _ in range(supply.COMPARE_FILL_MAX_TRIES):
+        tab._source_fill(ASK)
+        tab._source_fill_pending = None       # the ask went unanswered: its one-in-flight window is over
+    assert len(decoder.requests) == supply.COMPARE_FILL_MAX_TRIES, f"the budget did not spend: {decoder.requests}"
+    assert tab._source_fill_tries[1] == supply.COMPARE_FILL_MAX_TRIES
+
+    # A fourth ask at the SAME moment and generation is refused: that is the stand-down the owner saw.
+    tab._source_fill(ASK)
+    tab._source_fill_pending = None
+    assert len(decoder.requests) == supply.COMPARE_FILL_MAX_TRIES, "the spent budget did not bound the fill"
+    assert tab._source_fill_gave_up == pytest.approx(round(ASK, 3))
+
+    # The switch: the fill gets its own budget, and the pane's moment is asked for here and now.
+    tab._on_original_requested(ASK)
+
+    assert tab._source_fill_gave_up is None, "the entry kept the previous attempt's give-up marker"
+    assert len(decoder.requests) == supply.COMPARE_FILL_MAX_TRIES + 1, (
+        f"the switch did not ask: {decoder.requests}")
+
+    # The fill's next tick after the entry is the FOURTH ask at this moment - and the source answers it.
+    tab._source_fill(ASK)
+    assert len(decoder.requests) == supply.COMPARE_FILL_MAX_TRIES + 2, (
+        f"the re-armed fill stood down: {decoder.requests}")
+    assert tab._source_fill_tries[1] == 1, "the new budget was not recorded from the entry"
+
+    tab._on_original_frame(_frame(ASK, index=157))
+    held = tab._source_register.picture_for(ASK, 0.5 / FPS, generation=4)
+    assert held is not None and held.origin == "decoder", "the late answer was not offered in the ask's generation"
+    assert pane.sources and pane.sources[-1] is held, "the pair did not complete on the pane"
+
+
+def test_a_source_that_cannot_open_says_why_in_the_preview_log():
+    """`answer=none` with a REASON: the log must decide "never published" from "published late".
+
+    The open verdict and the source path lived only in `log.txt` (`compare.py:382-392` of the recon's HEAD), so the
+    owner's failing session could not say whether the ask ever reached the decoder - the recon's own kill condition.
+    A pane that names no input is the deterministic branch of that exit; the line carries the reason, the moment and
+    the generation, so one grep on the next run's `preview-log.txt` answers it.
+    """
+    pane = _Pane(moment=ASK, mode="sbs", ask_reason="mode")
+    tab = _tab(pane, generation=4)
+    tab.currentRenderOptions = SimpleNamespace(inputFile="", outputPath="")
+    records: list[str] = []
+    telemetry.set_writer(lambda line, _which: records.append(line))
+    try:
+        tab._on_original_requested(ASK)
+    finally:
+        telemetry.set_writer(None)
+
+    failures = [line for line in records if line.startswith("preview: compare source ask failed ")]
+    assert len(failures) == 1, f"the failed ask wrote {failures} (all records: {records})"
+    fields = telemetry.parse(failures[0])
+    assert fields["answer"] == "none"
+    assert fields["reason"] == "no-source-file", fields
+    assert fields["wanted"] == f"{ASK:.3f}"
+    assert fields["path"] == "-" and fields["mode"] == "sbs" and fields["generation"] == "4"
+
+
+# --- (d) a refused press opens no OPEN ticket and mints nothing -------------------------------------
 
 
 def test_a_refused_press_opens_no_ticket_and_mints_nothing():

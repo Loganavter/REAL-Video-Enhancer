@@ -308,6 +308,31 @@ def test_entering_a_compare_mode_keeps_the_picture_and_waits_for_its_pair():
     assert painted.moment == pytest.approx(5.0) and painted.source is not None
 
 
+def test_entering_a_compare_mode_marks_its_ask_as_a_mode_entry():
+    """The pane says WHY it asked: the OPEN is a gesture, a transport move is the standing fill's own retry.
+
+    `originalRequested` carries only seconds, and the two cases need different answers from the host: a transport move
+    is the fill's (one ask in flight, the lead, the per-target budget), while a switch is a user gesture for a pair and
+    must ask for the shown moment now - the defect that made sbs "то работает, то не работает" (`compare.py::ask`,
+    `supply.rearm_source_fill`). The reason lives only for the duration of the emission (see
+    `_request_standing_original`), so a direct call to the host cannot inherit a switch it was not part of.
+    """
+    QApplication.instance() or QApplication([])
+    surface = VideoPreviewSurface()
+    surface.resize(800, 600)
+    surface.set_progress(0.0, 0.0, 3.5, 10.0)
+    asked: list[tuple[float, str]] = []
+    surface.originalRequested.connect(
+        lambda seconds: asked.append((float(seconds), surface.original_ask_reason())))
+
+    surface.set_view_mode("sbs")
+    assert asked == [(pytest.approx(3.5), "mode")], f"the open's ask was not marked: {asked}"
+
+    surface.set_progress(0.0, 0.0, 3.6, 10.0)
+    assert asked[-1] == (pytest.approx(3.6), "playhead"), (
+        f"a transport move was marked as a gesture: {asked[-1]}")
+
+
 def test_entering_a_compare_mode_on_an_empty_pane_paints_nothing_and_waits():
     """A switch with nothing on screen has no picture to keep and none to claim: the first paint is a pair or nothing.
 

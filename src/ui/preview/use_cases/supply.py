@@ -14,7 +14,8 @@ the pane, the form's field otherwise), `_queue_pane_input` (for a bare owner), `
 hold, phase 5b-6), `_compare_fill_stats`, `_compare_from_tick`, and the methods `_compare_playhead()`, `_compare_fps()`,
 `_compare_lead()`, `_on_original_requested()`, `_open_source_decoder()`. It writes exactly what the tab already wrote:
 `_source_fill_pending`, `_source_warm_tried`, `_compare_fill_stats["asks"/"target"/"span"/"newest"]`, `_compare_from_tick`,
-plus the retry budget that bounds the arrival re-ask (`_source_fill_tries`, `_source_fill_gave_up`).
+plus the retry budget that bounds the arrival re-ask (`_source_fill_tries`, `_source_fill_gave_up`) - and
+`rearm_source_fill` resets that budget where a mode entry (a new gesture at the same moment) asks for its own.
 """
 
 from __future__ import annotations
@@ -25,8 +26,8 @@ from ..inputs import inputs_of
 from ..owner import owner_of
 from ..state import PreviewBackendKind
 
-__all__ = ["COMPARE_FILL_WINDOW_S", "COMPARE_FILL_MAX_TRIES", "source_fill", "source_tolerance",
-           "supply_compare_source", "warm_source_decoder"]
+__all__ = ["COMPARE_FILL_WINDOW_S", "COMPARE_FILL_MAX_TRIES", "rearm_source_fill", "source_fill",
+           "source_tolerance", "supply_compare_source", "warm_source_decoder"]
 
 
 def _host_paused(tab) -> bool:
@@ -376,6 +377,28 @@ def warm_source_decoder(tab) -> None:
     from PySide6.QtCore import QTimer
 
     QTimer.singleShot(700, tab._open_source_decoder)
+
+
+def rearm_source_fill(tab) -> None:
+    """Give the fill a FRESH ask budget: a mode entry is a new gesture, not a retry of a spent one.
+
+    The budget (`COMPARE_FILL_MAX_TRIES`) is keyed to `(moment, result generation)` because it is a statement about a
+    PICTURE - and a mode switch mints neither. It lands at the same moment of the same generation, so entering `sbs`
+    after a cold open had already spent the three asks inherited a spent budget, the fill stood down, and the pane kept
+    the retained result alone until a different event (a scrub) minted a generation (owner, 2026-12-02:
+    `compare fill asks=1 ... held=0 playhead=3.504 held_newest=-`, then `asks=0` for 3 000 records). Both waits the
+    entry has to survive are longer than the three asks' 240 ms window: a cold 1440p open (a few hundred ms) and a
+    keyframe rewind (median 176 ms, p95 321 ms). The asks the entry deserves are counted from the entry, so this is
+    called where the gesture lands - once per switch, not per ask.
+
+    `_source_fill_pending` is cleared too: a request sent before the switch answers an ask made for another mode's
+    moment, and its 80 ms one-in-flight window would otherwise swallow the entry's own ask. `_source_fill_gave_up` is
+    dropped with the budget so a second failure can print its own line (it is the log's dedupe, not a decision -
+    see `_budget_for_generation`, which drops it on a new generation for the same reason).
+    """
+    tab._source_fill_pending = None
+    tab._source_fill_tries = (None, 0)
+    tab._source_fill_gave_up = None
 
 
 def _budget_for_generation(tab, generation: int) -> tuple:
