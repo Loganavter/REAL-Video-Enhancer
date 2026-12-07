@@ -810,9 +810,13 @@ def focus_answer(window) -> dict:
             break
         node = node.parentWidget()
         seen += 1
+    origin = target.mapToGlobal(target.rect().topLeft())
     report["focus"] = {
         "class": type(target).__name__,
         "name": target.objectName() or "",
+        # Where the focus IS on the screen: "Right off the rail lands on the row nearest the button" is a claim about a
+        # Y, and the name alone cannot make it (a row's leaf may be anonymous).
+        "global": [origin.x(), origin.y(), target.width(), target.height()],
         "text": getattr(target, "text", None)() if callable(getattr(target, "text", None)) else None,
         "visible": bool(target.isVisible()),
         "enabled": bool(target.isEnabled()),
@@ -1262,7 +1266,12 @@ def install(window) -> None:
         print(f"capture-server: input {resolved} -> loaded={report['loaded']!r} error={report['error']!r}", flush=True)
 
     def hover(spec: str) -> None:
-        """Put a widget's HOVER state at a point: `hover:<objectName>@x,y` (the toolkit's own picker).
+        """Put a widget's HOVER state there, two ways.
+
+        * `hover:<objectName>@x,y` - a toolkit `Button`'s own picker: the answer names the REGION the pointer would light.
+        * `hover:<objectName>` / `hover:<objectName>@out` - a PLAIN widget: a real `QEnterEvent` / `Leave` to it, with the
+          pointer moved along. This is how a hover rule on anything that is not a Button (the deck card's rail control,
+          which only appears while its card is hovered) is observed live at all.
 
         Why this verb exists: the leased Xvfb delivers NO pointer MOTION to the app window. Measured 2026-12-02 on a
         leased instance: `xdotool mousemove` over the queue row's "..." region and over a ribbon cell moved not one
@@ -1902,6 +1911,10 @@ def install(window) -> None:
         origin = target.mapToGlobal(_QPoint(0, 0))
         report.update({
             "class": type(target).__name__,
+            # The widget's IDENTITY. "Is this the same object as before?" is a real question in a class of bugs this
+            # channel keeps meeting (a menu rebuilt on every click looks exactly like a menu that never closed), and
+            # geometry cannot answer it.
+            "id": int(id(target)),
             "enabled": bool(target.isEnabled()),
             "visible": bool(target.isVisible()),
             # `hidden` is the widget's OWN show/hide state: `visible` is False when an ancestor is hidden too, so
@@ -2034,7 +2047,11 @@ def install(window) -> None:
             # rail produced zero ToolTip events, for the deck's cards AND for controls that had tooltips for weeks).
             from PySide6.QtCore import QEvent, QPoint
             from PySide6.QtGui import QHelpEvent
-            from PySide6.QtWidgets import QApplication, QWidget
+            # NOT `QApplication` bare: an import inside this function makes the name LOCAL to all of `handle`, and every
+            # earlier branch that uses it (`page:`, `grab:`, `probe_at:` ...) then dies with UnboundLocalError - a verb
+            # added at the bottom of the chain silently broke the ones above it (measured 2026-12-07: `page:proc` and
+            # every other page switch answered "cannot access local variable 'QApplication'").
+            from PySide6.QtWidgets import QApplication as _QApp, QWidget
 
             name = wanted[len("tooltip:"):].strip()
             target = window.findChild(QWidget, name) if name else None
@@ -2043,7 +2060,7 @@ def install(window) -> None:
                 return
             point = target.rect().center()
             event = QHelpEvent(QEvent.Type.ToolTip, point, target.mapToGlobal(point))
-            QApplication.sendEvent(target, event)
+            _QApp.sendEvent(target, event)
             parent = target.parent()
             _finish({"stamp": _stamp(), "kind": "tooltip", "target": name, "text": target.toolTip(),
                      "class": type(target).__name__, "visible": target.isVisible(),

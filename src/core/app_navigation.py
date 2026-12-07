@@ -30,6 +30,10 @@ if TYPE_CHECKING:  # pragma: no cover - annotations only; importing this module 
 
 _NAV_ATTR = "_app_navigation"
 _RAIL_BUTTON_NAMES = ("homeBtn", "processBtn", "settingsBtn", "downloadBtn")
+#: The page each rail button opens (`MainWindow.switchTo*Page` -> `switch_page(name)`). Left off a page returns to ITS
+#: button; a page with no button ("more") has no entry and falls back to the first one.
+_RAIL_BUTTON_FOR_PAGE = {"home": "homeBtn", "proc": "processBtn", "settings": "settingsBtn",
+                         "download": "downloadBtn"}
 
 
 def _manager():
@@ -94,14 +98,19 @@ class AppNavigation:
         self._current_page = None
         handles = getattr(window, "page_handles", None)
         self._menu = getattr(handles, "menu", None)
-        self._buttons = [
-            button for name in _RAIL_BUTTON_NAMES
+        self._buttons = {
+            name: button for name in _RAIL_BUTTON_NAMES
             if (button := getattr(self._menu, name, None)) is not None
-        ]
+        }
+        self._rail_buttons = list(self._buttons.values())
+        #: The rail button the page in view belongs to - the one Left must come back to. Set from the page's NAME on
+        #: every switch (a click, a dropped file and a control-channel verb all land here) and read once at install.
+        self._page_button = None
         self._rail = self._find_rail()
-        self._rail_section = _rail_section(self._buttons, self._on_exit_right)
-        if self._rail is not None and self._buttons:
+        self._rail_section = _rail_section(self._rail_buttons, self._on_exit_right)
+        if self._rail is not None and self._rail_buttons:
             self._manager.register(self._rail, self._rail_section)
+        self._remember_page_button(self._current_page_name())
         self._current_page = self._current_widget()
         # THE STARTUP PAGE IS REGISTERED TOO. Until now the first page got a section only when the user SWITCHED
         # pages, so on a fresh launch every arrow on the page did nothing while the rail worked - the owner's log shows
@@ -120,13 +129,13 @@ class AppNavigation:
         rail = getattr(shell, "leftMenuSubContainer", None)
         if rail is None:
             rail = getattr(self._window, "leftMenuSubContainer", None)
-        if rail is None and self._buttons:
-            parent = self._buttons[0].parentWidget()
+        if rail is None and self._rail_buttons:
+            parent = self._rail_buttons[0].parentWidget()
             while parent is not None:
                 if parent.objectName() == "leftMenuSubContainer":
                     return parent
                 parent = parent.parentWidget()
-            return self._buttons[0].parentWidget()
+            return self._rail_buttons[0].parentWidget()
         return rail
 
     def _stack(self):
@@ -139,6 +148,25 @@ class AppNavigation:
         stack = self._stack()
         return stack.currentWidget() if stack is not None and hasattr(stack, "currentWidget") else None
 
+    def _current_page_name(self) -> str | None:
+        """The current page's NAME (`PageSelector.name_of`), when the selector answers one."""
+        pages = getattr(self._menu, "pages", None)
+        name_of = getattr(pages, "name_of", None)
+        if not callable(name_of):
+            return None
+        try:
+            return str(name_of())
+        except Exception:
+            return None
+
+    def _remember_page_button(self, page_name: str | None) -> None:
+        """Note which rail button the page in view belongs to; an unknown page keeps the previous one."""
+        if not page_name:
+            return
+        button = self._buttons.get(_RAIL_BUTTON_FOR_PAGE.get(page_name, ""))
+        if button is not None:
+            self._page_button = button
+
     def _show(self, name: str):
         pages = getattr(self._menu, "pages", None)
         if pages is None or not hasattr(pages, "show"):
@@ -150,7 +178,7 @@ class AppNavigation:
     def _is_on_rail(self, widget) -> bool:
         if widget is None:
             return False
-        if widget in self._buttons:
+        if widget in self._rail_buttons:
             return True
         try:
             return self._rail is not None and (self._rail is widget or self._rail.isAncestorOf(widget))
@@ -203,7 +231,7 @@ class AppNavigation:
         else:
             if provider is None:
                 return None
-            section = _page_section(provider, self._focus_rail_first, tag)
+            section = _page_section(provider, self._on_exit_left, tag)
             self._pages[owner] = {"section": section, "rows": rows}
             decorate = getattr(owner, "decorate_navigation", None)
             if callable(decorate):
@@ -254,11 +282,61 @@ class AppNavigation:
         return bool(self._rail_section.focus_first(reason=reason))
 
     def _on_exit_right(self, reason=None) -> bool:
-        """Right off the rail: land on the current page's first row."""
+        """Right off the rail: land on the page row NEAREST the button the user is standing on.
+
+        It used to focus the page's FIRST row, so Right from the settings item at the bottom of the rail dropped the
+        cursor on the topmost control of the page (owner, 2026-12-07: "при клике вправо всегда перемещает на самую
+        верхнюю строку содержания справа"). The rail is a column and the page is a column: the nearest-row rule the
+        toolkit already uses for a cross-section handoff is the one that reads as "go into the page beside me".
+        """
+        if reason is None:
+            reason = self._manager.current_focus_reason()
         page = self._current_page or self._current_widget()
         if page is None:
             return False
+        entry = self._pages.get(page)
+        anchor = self._focused_rail_button() or self._page_button
+        if entry is not None and anchor is not None:
+            from PySide6.QtCore import QPoint
+            origin = page.mapToGlobal(QPoint(0, 0))
+            y = anchor.mapToGlobal(QPoint(0, anchor.height() // 2)).y()
+            try:
+                if entry["section"].focus_nearest(QPoint(origin.x() + 1, y), reason=reason):
+                    return True
+            except TypeError:      # a section without the reason keyword: the position is the whole answer
+                pass
         return self.focus_page(page, reason=reason)
+
+    def _focused_rail_button(self):
+        """The rail button holding focus right now, if the graph is being walked there."""
+        try:
+            from PySide6.QtWidgets import QApplication
+
+            focused = QApplication.focusWidget()
+        except Exception:      # pragma: no cover - no focus system
+            return None
+        return focused if focused in self._rail_buttons else None
+
+    def _on_exit_left(self, reason=None) -> bool:
+        """Left off a page: back to the rail button THIS page belongs to - the one the user came in through.
+
+        It used to focus the rail's first button (Home) whatever page was open (owner, 2026-12-07: "и аналогично в
+        обратную сторону").
+        """
+        if reason is None:
+            reason = self._manager.current_focus_reason()
+        button = self._page_button
+        if button is None:
+            return self._focus_rail_first(reason=reason)
+        try:
+            from PySide6.QtWidgets import QApplication
+
+            if not button.isVisible() or not button.isEnabled():
+                return self._focus_rail_first(reason=reason)
+            button.setFocus(reason)
+            return QApplication.focusWidget() is button
+        except Exception:      # pragma: no cover - a stand without a focus system
+            return self._focus_rail_first(reason=reason)
 
     def switch_page(self, name: str):
         """The shell's page-switch hand-off: unregister the old page, register the new one, move focus.
@@ -285,6 +363,7 @@ class AppNavigation:
         if old_page is not None and old_page is not new_page:
             self.unregister_page(old_page)
         self._current_page = new_page
+        self._remember_page_button(name)
 
         self.register_page(new_page, self._rows_for(new_page), tag=f"page-{name}")
         if not from_rail:
