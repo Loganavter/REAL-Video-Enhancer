@@ -1,69 +1,124 @@
-# The pack's copy is at its floor (1.90 ms pinned, ~2.1 ms pageable) — so most of the 3.77 ms is queue, not transfer
+# pack+queue, attributed: the copy is 3.4 ms in the loop, and the ring removes it — but corrupts the padded tail
 
-Measured 2026-12-07 (local), RTX 4060 Ti, three probe sessions in a row, one 12,441,600 B (4K yuv420p) payload
-copied from a contiguous uint8 CUDA tensor; content verified byte-identical between the two arms **before** any
-timing, so an arm that returned early and copied nothing could not win. Records `Q001-Q006`; raw
-`logs/pack-queue/probe-run{1,2,3}.json`.
+Measured 2026-12-07 (local), RTX 4060 Ti, `bd_violet20s.mkv`, int8 fit, null sink, one session. Records
+`PQ001-PQ016`; raw `logs/pack-split/` (the A/B summary carries a sha256 per log) and
+`logs/pack-queue/probe-run{1,2,3}.json` (the isolated copies).
 
-The question comes from the frame budget (`harness/docs/FRAME-BUDGET.md:64`): **pack + queue 3.77 ms** against a
-1.9-2.4 ms floor for this payload at the measured 6.55 GB/s link. Both earlier nulls for this stage
-(`int8-pack-ring.txt`, `frame-pipeline.txt`: a pinned ring buys nothing, a dedicated copy stream buys nothing) were
-measured 2026-11-19, one day before the int8 tail started writing the payload itself (`RVE_TAIL_YUV=1`,
-`backend/src/pytorch/compact/int8_body.py:219`), so they describe a stage that was still running a GPU YCbCr
-conversion over 8.3 Mpx. This probe re-asks the copy question on the stage that ships.
+## The question, and the two answers it took
 
-## The two mechanisms the product can choose between
+`FRAME-BUDGET.md` reads **pack + queue 3.77 ms** against a 1.9-2.4 ms floor for a 12.44 MB 4K yuv420p payload at the
+measured 6.55 GB/s link. The two November nulls for this stage (`int8-pack-ring.txt`, `frame-pipeline.txt`: a pinned
+ring buys nothing, a dedicated copy stream buys nothing) were measured **before** the int8 tail started writing the
+payload itself, i.e. on a stage that still ran a GPU YCbCr conversion (`RVE_TAIL_YUV=1` since 2026-11-20,
+`int8_body.py:219`). So the question was open again.
 
-- **pageable, blocking** - `Frame._raw_payload_bytes` = `self._tensor.reshape(-1).cpu().numpy()`
-  (`backend/src/utils/Frame.py:362`). This is what ships: `RVE_PACK_RING` defaults to `"0"`
-  (`backend/src/RenderVideo.py:753`), so `_uses_pooled_output()` is false and no pinned slot exists.
-- **pinned, asynchronous** - `pin.copy_(t, non_blocking=True)` into a `pin_memory` slot, which is what the ring
-  does when `RVE_PACK_RING=1` (`Frame._fill_pooled_payload`).
+**First answer, from isolated copies (`PQ001-PQ006`)** — and it was incomplete:
 
-| arm | run 1 | run 2 | run 3 | reading |
-|---|---|---|---|---|
-| pageable `.cpu().numpy()` (shipped) | 2.096 | 2.771 | 2.161 | ~2.10-2.16 ms in the clean runs, 4.3-5.9 GB/s |
-| pinned `copy_` + synchronize (the ring) | **1.901** | 2.801 | **1.907** | **1.90 ms = the recorded floor**, 6.5 GB/s |
-| pinned async launch (host returns) | 0.003 | 0.004 | 0.003 | 3.7 us: the transfer really is asynchronous |
-| `cudaDeviceSynchronize` alone | 0.022-0.059 | | | the instrument's own overhead |
+| arm | run 1 | run 2 | run 3 |
+|---|---|---|---|
+| pageable `.cpu().numpy()` (what ships) | 2.096 | 2.771 | 2.161 |
+| pinned `copy_` + synchronize (the ring) | **1.901** | 2.801 | **1.907** |
 
-Run 2 is **not** a third measurement of the copy: one round in it read 3.43 (pageable) and 3.52 (pinned) - a stall
-that hit both arms in the same round, i.e. something else on the card or the link. Its medians (2.771 / 2.801) are
-consequences of that stall and its ratio (0.99) is meaningless; the two clean sessions agree to 3% and read ratios
-of 1.103 and 1.133. That is the honest form of this record: **pinned is 1.90 ms in every clean round of every run,
-pageable is 2.10-2.16**.
+Pinned sits exactly on the arithmetic floor in every clean round; the shipped pageable call is 0.13-0.26 ms above it.
+Two caveats the probe earned and this page must not drop: the two arms' bytes were compared **before** any timing, so
+an arm that returned early and copied nothing could not win; and **run 2 is not a third measurement** - one round in it
+read 3.43 (pageable) and 3.52 (pinned), a stall that hit both arms in the same round, so its medians (2.771 / 2.801)
+are consequences of that stall and its ratio (0.99) is meaningless. It is kept in the record rather than discarded,
+because discarding it would hide that this link can stall for ~1.5 ms on a shared machine, which bounds how small a
+difference the instrument can resolve.
 
-## What this settles, and what it moves
+Read alone, that table says "the copy is fine, ~0.2 ms to gain". **That reading is wrong**, and the loop shows why.
 
-1. **The copy is at its floor.** Pinned reads 1.90 ms twice out of two clean sessions against a 1.9-2.4 ms
-   arithmetic floor - so the link is doing what the model says, and there is no transfer improvement left to find
-   by copying harder.
-2. **The pinned ring is worth ~0.2 ms, not 1.4-1.9.** The shipped pageable call is 0.13-0.26 ms slower than pinned
-   in the clean sessions. If the row's gap were the copy mechanism, switching to the ring would close it; at this
-   size it would not.
-3. **So the excess is not the copy.** 3.77 ms minus a 1.90-2.16 ms transfer leaves **~1.6-1.9 ms that no copy
-   mechanism touches** - the queue wait and the Python wrapper around the frame call. The row
-   `rve-frame-pack-queue-2026-12-07` should now be read that way, and the next instrument must time the queue
-   (writer back-pressure, slot waits), not the transfer.
-4. **The one thing that would still matter is overlap, and it is untested.** The async arm returns control in
-   3.7 us, so the 1.90 ms could in principle sit behind the next frame's body instead of in series - that is a
-   loop-level A/B on the yuv path (`RVE_PACK_RING=0` vs `1`), and it is the same experiment the 2026-11-19 page ran
-   on a pack that was compute-bound. It has not been run since the tail took the payload over.
+## The second answer, in the loop: the copy is 3.4 ms, the queue is nothing
+
+Two statements live inside the `pack+queue` timer (`RenderVideo.py`, the payload production and `writeQueue.put`,
+which blocks on writer back-pressure). The clock now stops between them, so the app prints
+`pack copy X ms, queue wait Y ms` beside the unchanged `pack+queue Z ms,` token that three scripts parse.
+
+| arm | loop, ms/frame (3 rounds) | pack | copy | queue | model wall (control) |
+|---|---|---|---|---|---|
+| ring **off** (shipped) | 38.34 / 38.53 / 38.60 — **38.57** | 3.76 | **3.70** | 0.06 | 33.57 |
+| ring **on** (`RVE_PACK_RING=1`) | 31.86 / 36.54 / 31.01 — **33.78** | **0.38** | **0.28** | 0.10 | 33.15 |
+
+Pairs: **1.203x / 1.054x / 1.245x**. Median of rounds 2+ gives 1.142x; the two clean rounds give **38.5 -> 31.4 =
+~1.22x**. The second pair is the slow one, and the control column says why: its `model wall` is 35.70 against 31.40 and
+30.59 — **the body was slow in that round, not the ring**. Without that column the 1.054x would have been recorded as
+a property of the ring.
+
+Three things this settles that the isolated probe could not:
+
+1. **The queue is not the cost.** 0.06-0.10 ms in both arms. My earlier claim that "the remainder of the 3.77 ms is
+   queue and wrapper" is **withdrawn**: the queue is two orders of magnitude too small.
+2. **The copy in the loop is 3.70 ms, not 2.1.** The difference from the isolated probe is the per-frame host
+   allocation (`t.reshape(-1).cpu().numpy()` allocates 12.44 MB of pageable memory every frame: malloc, page faults,
+   first touch), which the isolated probe paid only on its first iteration. The budget's 1.4-1.9 ms above the floor
+   is therefore **real and it is the copy**, exactly as the original row suspected - by a different mechanism than
+   the row guessed.
+3. **The ring's saving exceeds the pack line.** Loop -4.79 ms against pack -3.38 ms: the leftover
+   (`loop - model wall - pack`) falls from 1.23 ms to 0.24 ms, i.e. part of the allocation cost was being charged
+   outside the pack timer all along.
+
+## The defect: two CFR-padded frames, and only those
+
+A payload ring that moves the picture is worse than the copy it removes, so the timing was paired with an identity
+check: two lossless ffv1 renders, ring off and on, **decoded frames compared** (`framemd5`), because an mkv carries a
+segment UID and a write date and would differ as a file even with identical pictures
+(`harness/scripts/pack_ring_identity.sh`).
+
+```
+off: 100 real frames + 2 held (a repeat of the previous picture)
+on : 100 real frames + 2 held (a picture that appears nowhere in the render)
+-> frames 101-102 differ; every real frame is byte-identical
+```
+
+**Mechanism.** The pooled slot is filled with `copy_(..., non_blocking=True)` - asynchronous by contract - and the
+held picture for the CFR pad is taken by reading the host buffer *without* the writer's event guard. The real frames
+are unaffected because the writer does wait on the guard; the pad copy does not. Under `--no_temporal_reuse` this is
+the only host-side read of the slot, so the corruption is confined to frames that exist only because the source had a
+PTS gap.
+
+**Two attempted fixes, both recorded because both are instructive.** Capturing the held picture before `put` (so the
+pool cannot recycle it in between) did not fix the ring, and it changed *which* picture the pad holds - the current
+frame instead of the previous one - so it was reverted; `RenderVideo.py` is byte-identical to `93a862ea` after that
+revert. En route it also surfaced an assumption error of mine: the payload is **not** bytes - the pageable path
+returns a numpy array (`Frame.py:362`) and the ring returns a memoryview over the slot, so a capture written for
+`bytes` silently dropped the pad in the off arm (100 frames instead of 102). The identity check caught that too; no
+timing and no suite would have.
+
+## What shipping would take, and why it is not a five-line change
+
+The pad needs a **synchronous** copy of the previous picture, and the ring exists to remove exactly that copy. So a
+correct ring needs the CFR insertion moved out of the render loop - into the muxer (`-vf fps=` or an explicit
+duplicate in the writer) - where it can be expressed as a frame repeat instead of a host copy. Until then the honest
+state is:
+
+* `RVE_PACK_RING` stays **0** by default (it is), and the 1.14-1.22x on the frame is **not shippable**;
+* the **1.22x is on the table** for any render whose source has no PTS gaps, so the design question is worth a
+  decision rather than a shrug: 7.5 ms/frame is larger than every kernel result this lane found;
+* the temporal-reuse interaction is a second, separate gate (`Frame` raises on a second emit of a pooled frame):
+  pooling and temporal reuse are mutually exclusive by construction.
 
 ## Not covered
 
-- The queue, the writer and the wrapper: this probe measures copies only, on an idle device, and no frame is
-  produced.
-- Nothing here is a render result: no pixels were made, no file was written, and the identity gate above compares
-  one arm's bytes against the other's, not the product's output against a reference.
-- Run 2's stall is unexplained. It is recorded rather than discarded because discarding it would hide that this
-  link can stall for 1.5 ms on a shared machine, which bounds how small a difference this instrument can resolve.
+- One clip, one card, one session, one 4-second identity pair; the A/B is three rounds, not thirteen.
+- The null sink measures the render, not the writer: what a real encoder costs **while** the ring is on (the writer
+  is the thread that consumes the slot) is not measured here.
+- The 2-of-102 frames are the only frames that differ on this clip; a clip with different PTS gaps would put the
+  corruption on other frames, and a clip with no gaps would not show it at all.
 
 ## Reproduce
 
 ```bash
-flock -n /var/tmp/opencode/gpu.lock <install-python> harness/scripts/pack_queue_probe.py \
-    --rounds 3 --iters 20 --out-file harness/docs/wsp/verified/logs/pack-queue/probe-runN.json
+# the two arms, interleaved, three rounds (this is PQ007-PQ016)
+for r in 1 2 3; do for ring in 0 1; do
+  flock -n /var/tmp/opencode/gpu.lock env RVE_LOG_DEBUG=1 RVE_PACK_RING=$ring \
+    <app-python> backend/rve-backend.py --ffmpeg_path <app>/bin/ffmpeg --backend tensorrt \
+    --upscale_model <app>/custom_models/2x-Futsuu-Anime(1).pth --overwrite --no_temporal_reuse \
+    --input bd_violet20s.mkv --int8_fit int8 --output null \
+    --video_encoder_preset ffv1 --video_pixel_format yuv444p
+done; done
+# the identity pair
+CLIP=<clip> harness/scripts/pack_ring_identity.sh
 ```
 
 @claim PQ001 2.0959 ms "copies [5cc15b1b50dea1ff] n=1" measured
@@ -72,3 +127,13 @@ flock -n /var/tmp/opencode/gpu.lock <install-python> harness/scripts/pack_queue_
 @claim PQ004 2.8013 ms "copies [5cc15b1b50dea1ff] n=1" measured
 @claim PQ005 2.1611 ms "copies [5cc15b1b50dea1ff] n=1" measured
 @claim PQ006 1.9066 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim PQ007 38.565 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim PQ008 33.775 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim PQ009 3.76 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim PQ010 0.38 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim PQ011 3.7 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim PQ012 0.275 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim PQ013 0.06 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim PQ014 0.1 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim PQ015 33.57 ms "frames [cf201fc209e8a5da] n=1" measured
+@claim PQ016 33.145 ms "frames [cf201fc209e8a5da] n=1" measured
