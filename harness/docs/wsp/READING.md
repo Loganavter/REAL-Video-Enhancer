@@ -151,6 +151,7 @@ The item-set hash proves *which* items were used, not that they were the right o
 | `int8-hop-index-arith` | current | int8 | The hop's ~0.59 ms/launch constant is NOT the index arithmetic: making W a tl.constexpr reads 1.6591 ms against 1.6865 (1.017x) and a 2-D tile with no division 1.6681 (1.011x), both flipping sign across rounds while... | `harness/docs/wsp/verified/int8-hop-roof.txt` | — |
 | `int8-smoothing` | current | int8 | SmoothQuant-style activation smoothing HURTS this body: worst-frame share 1.424154% and peak 29.07 at alpha 0.5, 0.129762% and 19.3 at alpha 0.3, against 0.000229% and peak 9.87 with the knob off (bars 0.1% and 20). | `harness/docs/wsp/verified/int8-smoothing.txt` | — |
 | `int8-hop-l1-bound` | current | int8 | The hop is L1/TEX-throughput bound: L1/TEX 77.06% is the busiest pipe against DRAM 59.15% and L2 46.81%, with an L1 hit rate of 22.07% and an L2 hit rate of 91.41%; 57.47% of cycles have no eligible warp and 0.75 of... | `harness/docs/wsp/verified/int8-hop-ncu.txt` | — |
+| `int8-hop-row-reuse-dp4a` | current | int8 | Row reuse is bit-exact and 1.6x SLOWER in dp4a: 13.840 / 14.231 / 13.959 ms for F=2/4/8 against 8.785 ms for the 9-gather reference, with 0 of 2.07 M codes differing from a same-epilogue reference. | `harness/docs/wsp/verified/int8-hop-row-reuse.txt` | — |
 
 ### Table B — every record file
 
@@ -219,6 +220,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-hop-persistent.jsonl` | 5 | `int8-hop-persistent.txt` | — |
 | `records/int8-hop-prefetch.jsonl` | 6 | `int8-hop-prefetch.txt` | — |
 | `records/int8-hop-roof.jsonl` | 10 | `int8-hop-roof.txt` | — |
+| `records/int8-hop-row-reuse.jsonl` | 4 | `int8-hop-row-reuse.txt` | — |
 | `records/int8-hop-tapreuse.jsonl` | 3 | `int8-hop-tapreuse.txt` | — |
 | `records/int8-hop-tiles.jsonl` | 7 | `int8-hop-tiles.txt` | — |
 | `records/int8-hop-traverse.jsonl` | 3 | — | — |

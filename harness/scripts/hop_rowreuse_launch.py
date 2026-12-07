@@ -254,15 +254,23 @@ def main(argv=None) -> int:
     check(lib.cuCtxSynchronize(), "cuCtxSynchronize (codes)")
 
     diffs = {}
+    masked_cpu = outputs["hop_masked"].cpu()
+    # Two comparisons, and they answer different questions:
+    #   * vs the SHIPPED Triton kernel - the whole instrument's delta, which includes the epilogue's
+    #     instruction choice (Triton emits div.full.f32 + cvt.rmi.ftz.f32.f32; CUDA emits an IEEE divide and
+    #     floorf, so a value sitting on a .5 boundary can flip one code). That delta is REPORTED, not enforced.
+    #   * vs the CUDA reference arm `hop_masked` - the same epilogue on both sides, so this is the only
+    #     difference the reuse logic can introduce. THIS is the gate the timing waits on.
     for name in ARMS:
-        n = int(torch.count_nonzero(outputs[name].cpu() != ref_cpu).item())
-        diffs[name] = n
-        print(f"codes differ: {n}  ({name} vs shipped hop_padded_kernel)")
+        n_triton = int(torch.count_nonzero(outputs[name].cpu() != ref_cpu).item())
+        n_masked = int(torch.count_nonzero(outputs[name].cpu() != masked_cpu).item())
+        diffs[name] = n_masked
+        print(f"codes differ: {n_triton} vs shipped Triton, {n_masked} vs hop_masked  ({name})")
 
     times = {}
     for name in ARMS:
         if diffs[name] != 0:
-            print(f"# {name}: timing REFUSED (codes differ: {diffs[name]})")
+            print(f"# {name}: timing REFUSED (codes differ vs hop_masked: {diffs[name]})")
             continue
         samples = []
         for rnd in range(args.rounds):

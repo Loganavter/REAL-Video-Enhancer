@@ -1,0 +1,15 @@
+int8 calibration: CACHE HIT 15b4ac0c010e7f21-1985460fdff65370-1-c4.pt (8 frames not measured)
+int8 grid: clamp K=2 (RVE_INT8_GRID_K=default, auto=False) - s[c] = max(s_in[c], s_t/K)
+# compiled hop_rowreuse_sass.cu -> /tmp/opencode/sass/rowreuse.cubin
+# seeded frame 169, 1080x1920x64; reference = shipped hop_padded_kernel
+codes differ: 4 vs shipped Triton, 0 vs hop_masked  (hop_masked)
+codes differ: 4 vs shipped Triton, 0 vs hop_masked  (hop_rows_f2)
+codes differ: 4 vs shipped Triton, 0 vs hop_masked  (hop_rows_f4)
+codes differ: 4 vs shipped Triton, 0 vs hop_masked  (hop_rows_f8)
+# hop_masked: 8.7853 ms  rounds=[7.9582, 8.7738, 8.7967] (median of rounds 2+)
+# hop_rows_f2: 13.8400 ms  rounds=[14.0613, 14.0623, 13.6176] (median of rounds 2+)
+# ratio hop_masked/hop_rows_f2 = 0.635x   (L1-byte lever predicted 1.50x / 2.00x / 2.40x for F=2/4/8)
+# hop_rows_f4: 14.2314 ms  rounds=[13.4235, 14.2254, 14.2375] (median of rounds 2+)
+# ratio hop_masked/hop_rows_f4 = 0.617x   (L1-byte lever predicted 1.50x / 2.00x / 2.40x for F=2/4/8)
+# hop_rows_f8: 13.9589 ms  rounds=[13.9894, 14.3702, 13.5476] (median of rounds 2+)
+# ratio hop_masked/hop_rows_f8 = 0.629x   (L1-byte lever predicted 1.50x / 2.00x / 2.40x for F=2/4/8)

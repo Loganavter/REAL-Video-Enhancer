@@ -1037,3 +1037,26 @@
     counter. What remains is fewer L1 bytes per output: register-level row reuse across taps (a CUDA kernel; the
     Triton tl.gather attempt cost 13x) or an algorithm with fewer reads per output (Winograd, do-not-build on its
     staging budget). No scheduling change reaches it: the pipeliner reads 1.03x and the wave arithmetic 0.015 ms.
+
+- id: int8-hop-row-reuse-dp4a
+  lane: int8
+  status: current
+  scope: >-
+    a dp4a CUDA probe of one hop over frame 169's codes (1080p, 36 KiB smem for repacked weights); the
+    reference arm gathers 9x64 B per output, the reuse arms compute F=2/4/8 vertical outputs per thread with
+    each input row loaded once
+  date: 2026-12-07
+  statement: >-
+    Row reuse is bit-exact and 1.6x SLOWER in dp4a: 13.840 / 14.231 / 13.959 ms for F=2/4/8 against 8.785 ms
+    for the 9-gather reference, with 0 of 2.07 M codes differing from a same-epilogue reference. The predicted
+    1.5-2.4x load reduction therefore does not reach the wall clock in this formulation: dp4a is
+    arithmetic-bound (ncu compute 59%, L1/TEX 72%, DRAM 12.7%), unlike the shipped tensor-core kernel (L1/TEX
+    77%, DRAM 59%).
+  evidence: harness/docs/wsp/verified/int8-hop-row-reuse.txt
+  note: >-
+    This is a probe limitation, not a refutation of the lever: the L1-bytes argument was measured on the
+    mma kernel (int8-hop-l1-bound) and to test it the reuse must be expressed in mma.sync fragments, which is a
+    CUTLASS-grade build rather than a dp4a port. What the probe does establish: the reuse index arithmetic and
+    the band-edge halo handling are exact (0 code diff against the same epilogue), and the 4-code delta against
+    Triton is the epilogue's instruction choice (div.full.f32 + cvt.rmi.ftz vs an IEEE divide + floorf), one LSB
+    on four pixels.
