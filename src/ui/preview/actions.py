@@ -163,8 +163,10 @@ def bar_member_palette(theme_manager=None):
 
     manager = theme_manager or ThemeManager.get_instance()
     base = QColor(manager.get_color("surface.page"))
-    ink = QColor(manager.get_color("text.primary") if manager.try_get_color("text.primary")
-                 else manager.get_color("text"))
+    # The INK a wash blends toward, from the theme's own text token. `text.primary` is not in this theme's palette and
+    # asking for it (or for a bare "text") logged `unknown theme token: text` on every paint (owner's log, 2026-12-07) -
+    # the token that exists is `dialog.text`, with the label's muted tone as the fallback.
+    ink = manager.try_get_color("dialog.text") or manager.try_get_color("label.text.muted") or base.darker(200)
 
     def blend(amount: float) -> QColor:
         return QColor(
