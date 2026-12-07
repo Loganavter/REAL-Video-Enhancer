@@ -323,6 +323,36 @@ class CheckedOutlineLayer(Layer):
             painter.restore()
 
 
+class MemberCheckedWash(Layer):
+    """The ACTIVE bar member's darkening, painted through the toolkit's own layer pipeline.
+
+    Owner, 2026-12-07: "активированная кнопка тоже отображалась нормально - то есть затемнение как и предполагалось".
+    The variant's plate answers hover and press, but the toolkit's CHECKED path stacks its own LIGHT overlay over a
+    custom plate (measured: a member's checked fill painted #efebe1 against an idle #ece7db - lighter than its
+    neighbours), so the checked mark is a wash this layer paints itself: a translucent black over the member's fill,
+    deeper under the pointer. No outline - that was the ghost look's mark.
+    """
+
+    scope = "widget"
+
+    def applies(self, ctx) -> bool:
+        return ButtonState.CHECKED in ctx.states and ButtonState.DISABLED not in ctx.states
+
+    def draw(self, ctx, tm) -> None:
+        painter = ctx.painter
+        if not isinstance(painter, QPainter):
+            return
+        hovered = ButtonState.HOVERED in ctx.states
+        painter.save()
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 52 if hovered else 34))
+            painter.drawPath(rounded_rect_path(QRectF(ctx.rect), ctx.corner_radii))
+        finally:
+            painter.restore()
+
+
 class PreviewControls(QWidget):
     """Both bars, built from the catalog and driven by `set_state`."""
 
@@ -437,6 +467,10 @@ class PreviewControls(QWidget):
         state-gated accent ring the group's current member wears.
         """
         extra_layers = [CheckedOutlineLayer()] if outline_when_checked else None
+        if spec.variant == BAR_MEMBER_VARIANT:
+            # The checked mark of a filled member (see `MemberCheckedWash`): the toolkit's checked overlay LIGHTENS a
+            # custom plate (measured: #efebe1 against an idle #ece7db), so the darkening is the member's own layer.
+            extra_layers = list(extra_layers or []) + [MemberCheckedWash()]
         button = build_button(spec, parent=parent, corner_radii=corner_radii, extra_layers=extra_layers)
         # The bundled glyphs are white (the dark theme's look); the plate they sit on is a token, so the ink is one
         # too. A paint-time handle: the plate can be a capsule or the pane's picture surface, and both the plate's token
@@ -444,6 +478,12 @@ class PreviewControls(QWidget):
         source = spec.icon
         if source is not None and not source.isNull():
             button.setIcon(bar_glyph(spec, parent))
+        if spec.variant == BAR_MEMBER_VARIANT:
+            # The toolkit's own hover for this variant is the base token's HOVER tint, which LIGHTENS the page ground
+            # (measured: #eeeadf over #ece7db - a 1.03 step nobody sees). A bar member states its own wash instead: a
+            # translucent black, which is a darkening on the paper ground AND on the dark one (owner, 2026-12-07:
+            # "Сделай чтобы ховер был виден на этих кнопках ... затемнение как и предполагалось").
+            button.set_hover_color(QColor(0, 0, 0, 40))
         if outline_when_checked:
             # The ring follows the STATE, through one property the painter reads: `set_state` is its only writer.
             button.setProperty("outlineAllowed", False)
