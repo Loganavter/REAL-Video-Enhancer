@@ -377,6 +377,8 @@ class PreviewControls(QWidget):
         self._outline_buttons: list[Button] = []
         #: The visual capsules: one SurfacePanel per group, with the specs it holds (hidden together when it empties).
         self._group_panels: dict[str, SurfacePanel] = {}
+        #: The top bar's own buttons (both groups): the bar is on screen only while one of them can be clicked.
+        self._top_members: list[Button] = []
         self._group_specs: dict[str, tuple[str, ...]] = {}
         #: The region the bars were last shaped to. The mask and the bars' geometry are written ONLY when they change:
         #: a state pass happens 10x/second (and once per seek during a drag), and reshaping the overlay under the
@@ -552,8 +554,12 @@ class PreviewControls(QWidget):
         row.setContentsMargins(pad, pad, pad, pad)
         row.setSpacing(scaled_px(GROUP_INSET))
         for spec_id, radii in zip(spec_ids, group_corner_radii(len(spec_ids), corner_recipe)):
-            row.addWidget(self._prepare_button(self._presented(self._specs[spec_id]), panel, corner_radii=radii,
-                                               outline_when_checked=outline_checked))
+            member = self._prepare_button(self._presented(self._specs[spec_id]), panel, corner_radii=radii,
+                                          outline_when_checked=outline_checked)
+            row.addWidget(member)
+            # The top bar's own membership, for `_top_bar_wanted`: the groups leave the pane together when none of
+            # their members can be clicked.
+            self._top_members.append(member)
         self._group_panels[name] = panel
         self._group_specs[name] = tuple(spec_ids)
         layout.addWidget(panel)
@@ -722,6 +728,28 @@ class PreviewControls(QWidget):
         elif note.isVisible() != shown:
             note.setVisible(shown)
 
+    def _top_bar_wanted(self, state: PreviewState) -> bool:
+        """Whether the TOP-RIGHT groups belong on screen: only while one of them can be CLICKED.
+
+        Owner, 2026-12-07: first "скрывай контролы сверху-справа у превью, пока не идет инференс или видео которое
+        просматривается - ещё не обработано", then the rule that covers every such case: "они в целом должны быть всегда
+        скрыты, когда некликабельны". So the bar is not tied to one symptom - it follows the ENABLED state the pass just
+        wrote: with no picture, an unprocessed queue item, or anything else that disables every member (`_picture`/
+        `_timeline` in `actions.py`), the groups are controls for nothing and leave the pane. The overflow counts: it is
+        the bar's own way into the hidden tools.
+        """
+        if output_missing(state):
+            # The queue item has written nothing: the picture on screen is the INPUT and there is no result to compare
+            # or zoom against, even though a frame exists (the owner's "видео ... ещё не обработано").
+            return False
+        members = [button for button in self._top_members if button is not None]
+        if self.overflow_button.isVisible() and self.overflow_button.isEnabled():
+            return True
+        # `isHidden()` is the member's OWN flag: `isVisible()` is False while an ancestor (this bar) is hidden, which
+        # made the bar unable to ever come BACK once a state had hidden it - the bar would ask its children "are you
+        # visible?" while hiding them.
+        return any(button.isEnabled() and not button.isHidden() for button in members)
+
     def _place(self) -> None:
         width = max(0, self.width())
         height = max(0, self.height())
@@ -754,8 +782,11 @@ class PreviewControls(QWidget):
             if note.geometry() != note_rect:
                 note.setGeometry(note_rect)
             note.raise_()
-        # Only the bars take the mouse; the rest of the overlay is a hole the pane's compare/pan sees through.
-        mask = QRegion(top_rect) | QRegion(bottom_rect)
+        # Only the VISIBLE bars take the mouse; the rest of the overlay is a hole the pane's compare/pan sees through.
+        # A hidden top bar leaves no rect in the mask, so a click over where it would have been reaches the picture.
+        mask = QRegion(bottom_rect)
+        if self.top_bar.isVisible():
+            mask = mask | QRegion(top_rect)
         if getattr(self, "_unprocessed_shown", False) and not note_rect.isEmpty():
             mask = mask | QRegion(note_rect)
         if mask == self._mask:
@@ -853,6 +884,11 @@ class PreviewControls(QWidget):
         # THE PANE'S EMPTY STATE AT AN UNPRODUCED MOMENT: nothing has been upscaled at this position, so the plate says
         # so instead of leaving the input's picture to read as the result. The same fact disables the transport: there
         # is no timeline of produced frames to play (the queue item whose job has written nothing).
+        # The top-right groups are a claim about a picture, so they leave with it (see `_top_bar_wanted`). The mask is
+        # rebuilt in `_place`, which `set_state` ends with, so a hidden bar cannot keep taking the mouse.
+        wanted = self._top_bar_wanted(state)
+        if self.top_bar.isVisible() != wanted:
+            self.top_bar.setVisible(wanted)
         self._show_unprocessed(position_unprocessed(state))
         if output_missing(state):
             for spec_id in ("play", "step_back", "step_forward"):

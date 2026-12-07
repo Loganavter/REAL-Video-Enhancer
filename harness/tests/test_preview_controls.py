@@ -417,6 +417,41 @@ def controls(pane):
     return widget
 
 
+def test_the_top_groups_leave_with_the_picture(controls):
+    """Owner, 2026-12-07: "скрывай контролы сверху-справа у превью, пока не идет инференс или видео которое
+    просматривается - ещё не обработано".
+
+    A mode or a zoom is a choice about a picture, so the top-right groups are on screen only while there IS one: an
+    empty pane hides them, a queue item whose job has written nothing (`output_missing`) hides them, a running render and
+    a processed file keep them. The hidden bar also leaves the overlay's MASK, so a click over where it was reaches the
+    picture instead of an invisible control.
+    """
+    from src.ui.preview.state import PreviewBackendKind
+
+    bar = controls.top_bar
+
+    assert controls.set_state(PreviewState()) is None
+    assert bar.isVisible() is False, "an empty pane has no picture to compare or zoom"
+
+    # A queue item with a duration but ZERO produced frames: the owner's "ещё не обработано".
+    controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=10.0, produced=0.0, playhead=0.0,
+                                    backend=PreviewBackendKind.QUEUE_FILE))
+    assert bar.isVisible() is False, "an unprocessed video must not offer mode/zoom controls"
+    centre = bar.geometry().center()
+    assert not controls._mask.contains(centre), (          # noqa: SLF001 - the mask is the hit area under test
+        "the hidden bar must also leave the overlay's mask, or a click lands on nothing")
+
+    # A render in progress: frames exist, the produced part is comparable.
+    controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=10.0, produced=2.0, playhead=1.0,
+                                    backend=PreviewBackendKind.QUEUE_FILE, picture=True))
+    assert bar.isVisible() is True, "a running render keeps the groups"
+
+    # A processed file.
+    controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=10.0, produced=10.0, playhead=1.0,
+                                    backend=PreviewBackendKind.QUEUE_FILE, picture=True))
+    assert bar.isVisible() is True
+
+
 def test_a_theme_switch_re_inks_the_bar_glyphs(controls):
     """A live theme switch must re-decide the bar's glyph ink against the plate the glyph sits on.
 
