@@ -145,39 +145,43 @@ def test_the_zoom_row_keeps_the_nested_recipe_as_an_explicit_parameter(controls)
         assert controls.button(spec_id)._design_corner_radii == (0, 0, 0, 0), spec_id
 
 
-def test_only_the_checked_mode_wears_the_accent_ring(controls):
-    """The ring is gated on the toolkit's CHECKED state through the painter's own layer, as before this pass."""
-    rings = {}
-    for spec_id in MODE_IDS:
-        found = [layer for layer in controls.button(spec_id)._painter.layers
-                 if isinstance(layer, CheckedOutlineLayer)]
-        assert len(found) == 1, f"{spec_id} has no checked ring layer"
-        rings[spec_id] = found[0]
+def test_only_the_checked_mode_is_MARKED_and_nothing_wears_a_ring(controls):
+    """Owner, 2026-12-07: the accent ring was the ghost look's mark and had to go ("голубая обводка"); the active mode is
+    marked by its FILL now (`MemberCheckedWash` over the member's own plate).
 
-    def wearing() -> list[str]:
+    So this gate moved with the decision: no mode member carries a `CheckedOutlineLayer`, exactly one mode is CHECKED at
+    a time, and it carries the app's checked wash layer - the previous mode loses both, and an empty pane still claims
+    no mode (the check itself is what `set_state` drives).
+    """
+    from src.ui.preview.controls import MemberCheckedWash
+
+    for spec_id in MODE_IDS:
+        assert not [layer for layer in controls.button(spec_id)._painter.layers
+                    if isinstance(layer, CheckedOutlineLayer)], f"{spec_id} still paints an accent ring"
+
+    def marked() -> list[str]:
         worn = []
         for spec_id in MODE_IDS:
             button = controls.button(spec_id)
+            found = [layer for layer in button._painter.layers if isinstance(layer, MemberCheckedWash)]
+            assert len(found) == 1, f"{spec_id} has no checked wash layer"
             ctx = types.SimpleNamespace(states=frozenset(button.region_states("_main")), widget=button)
-            if rings[spec_id].applies(ctx):
+            if found[0].applies(ctx):
                 worn.append(spec_id)
         return worn
 
     controls.set_state(PreviewState(phase=PreviewPhase.READY, mode="split", duration=10.0, produced=5.0,
                                     playhead=1.0, picture=True))
     assert controls.button("mode_split").isChecked()
-    assert wearing() == ["mode_split"]
+    assert marked() == ["mode_split"]
 
     controls.set_state(PreviewState(phase=PreviewPhase.READY, mode="sbs", duration=10.0, produced=5.0,
                                     playhead=1.0, picture=True))
-    assert wearing() == ["mode_sbs"], "the previous mode must lose the ring"
+    assert marked() == ["mode_sbs"], "the previous mode must lose the mark"
 
-    # An empty pane claims no mode: the ring disappears even though a mode button is still checked.
     controls.set_state(PreviewState())
-    assert wearing() == [], "an empty pane must not claim a mode"
+    assert controls.button("mode_sbs").isChecked() is False, "an empty pane claims no mode"
 
-
-# --- both plates, one design point bigger -------------------------------------------------------------
 
 def _composed_width(controls: PreviewControls, name: str, pad: int) -> int:
     """The plate's width composed from its own buttons: widths + the gutters between them + the pad on both sides."""
