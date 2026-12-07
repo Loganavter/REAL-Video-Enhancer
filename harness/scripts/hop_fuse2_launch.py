@@ -220,12 +220,15 @@ def main(argv=None) -> int:
     diff_pair = int((c_fused != c_cuda).sum())
     print(f"codes differ vs the Triton pair: {diff} (fused), {diff_shipped} (cuda shipped arm)")
     print(f"codes differ fused vs cuda shipped arm: {diff_pair}")
-    # The gate is fused-vs-shipped: two CUDA arms that agree compute the SAME thing, so their timing
-    # difference isolates the mechanism (one launch, intermediate in smem) instead of the arithmetic.
-    # The delta against the Triton pair is the CUDA arm's indexing/epilogue against Triton's layout and is
-    # reported, not enforced - it is a separate defect to fix before the fused kernel could ship.
-    if diff_pair:
-        raise RuntimeError(f"the two CUDA arms disagree ({diff_pair}) - refusing to report a time")
+    # The gate is against the Triton pair, and it is strict. An earlier revision gated only the two CUDA
+    # arms against EACH OTHER, which let a build whose codes were 90% wrong on both sides time itself: two
+    # arms that agree on the wrong arithmetic isolate nothing. The measured consequence is recorded in
+    # harness/docs/wsp/verified/int8-hop-fuse2.txt (codes differ 119,263,713 of 132.7 M, 126x slower) - the
+    # numbers of a defective build, kept as evidence that the gate is necessary.
+    if diff or diff_shipped:
+        raise RuntimeError(
+            f"codes differ - refusing to report a time: {diff} (fused) / {diff_shipped} (cuda shipped arm) "
+            f"against the Triton pair; {diff_pair} between the two CUDA arms")
 
     samples = {"shipped": [], "fused": []}
     for _ in range(args.rounds):

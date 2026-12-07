@@ -25,6 +25,14 @@ tile sizes sm_89 allows, and the correct way to test it later is a CUTLASS-grade
 pipe (the same build the mma row-reuse lane needs), where the store saving is measured against a real engine
 rather than against a dp4a sketch.
 
+**The gate that should have refused this run did not exist yet.** At the time of the measurement the launcher
+gated only the two CUDA arms against each other (`if diff_pair:`), which is exactly the check that cannot catch a
+shared defect: two arms agreeing on the wrong arithmetic isolate nothing. The strict gate against the Triton pair is
+restored in `harness/scripts/hop_fuse2_launch.py` and its position before any timing is pinned by
+`harness/tests/test_hop_fuse2_contract.py`, so **a re-run of this probe now refuses instead of reporting a time**.
+The numbers above are the artefact of the defective build, kept because they are the evidence for why the gate is
+strict; they are history, not reproducible behaviour.
+
 ## Not covered
 
 - Nothing about the fused kernel's own potential is measured here; its codes are wrong, so its time is a time

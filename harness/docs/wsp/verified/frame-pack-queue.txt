@@ -1,0 +1,74 @@
+# The pack's copy is at its floor (1.90 ms pinned, ~2.1 ms pageable) — so most of the 3.77 ms is queue, not transfer
+
+Measured 2026-12-07 (local), RTX 4060 Ti, three probe sessions in a row, one 12,441,600 B (4K yuv420p) payload
+copied from a contiguous uint8 CUDA tensor; content verified byte-identical between the two arms **before** any
+timing, so an arm that returned early and copied nothing could not win. Records `Q001-Q006`; raw
+`logs/pack-queue/probe-run{1,2,3}.json`.
+
+The question comes from the frame budget (`harness/docs/FRAME-BUDGET.md:64`): **pack + queue 3.77 ms** against a
+1.9-2.4 ms floor for this payload at the measured 6.55 GB/s link. Both earlier nulls for this stage
+(`int8-pack-ring.txt`, `frame-pipeline.txt`: a pinned ring buys nothing, a dedicated copy stream buys nothing) were
+measured 2026-11-19, one day before the int8 tail started writing the payload itself (`RVE_TAIL_YUV=1`,
+`backend/src/pytorch/compact/int8_body.py:219`), so they describe a stage that was still running a GPU YCbCr
+conversion over 8.3 Mpx. This probe re-asks the copy question on the stage that ships.
+
+## The two mechanisms the product can choose between
+
+- **pageable, blocking** - `Frame._raw_payload_bytes` = `self._tensor.reshape(-1).cpu().numpy()`
+  (`backend/src/utils/Frame.py:362`). This is what ships: `RVE_PACK_RING` defaults to `"0"`
+  (`backend/src/RenderVideo.py:753`), so `_uses_pooled_output()` is false and no pinned slot exists.
+- **pinned, asynchronous** - `pin.copy_(t, non_blocking=True)` into a `pin_memory` slot, which is what the ring
+  does when `RVE_PACK_RING=1` (`Frame._fill_pooled_payload`).
+
+| arm | run 1 | run 2 | run 3 | reading |
+|---|---|---|---|---|
+| pageable `.cpu().numpy()` (shipped) | 2.096 | 2.771 | 2.161 | ~2.10-2.16 ms in the clean runs, 4.3-5.9 GB/s |
+| pinned `copy_` + synchronize (the ring) | **1.901** | 2.801 | **1.907** | **1.90 ms = the recorded floor**, 6.5 GB/s |
+| pinned async launch (host returns) | 0.003 | 0.004 | 0.003 | 3.7 us: the transfer really is asynchronous |
+| `cudaDeviceSynchronize` alone | 0.022-0.059 | | | the instrument's own overhead |
+
+Run 2 is **not** a third measurement of the copy: one round in it read 3.43 (pageable) and 3.52 (pinned) - a stall
+that hit both arms in the same round, i.e. something else on the card or the link. Its medians (2.771 / 2.801) are
+consequences of that stall and its ratio (0.99) is meaningless; the two clean sessions agree to 3% and read ratios
+of 1.103 and 1.133. That is the honest form of this record: **pinned is 1.90 ms in every clean round of every run,
+pageable is 2.10-2.16**.
+
+## What this settles, and what it moves
+
+1. **The copy is at its floor.** Pinned reads 1.90 ms twice out of two clean sessions against a 1.9-2.4 ms
+   arithmetic floor - so the link is doing what the model says, and there is no transfer improvement left to find
+   by copying harder.
+2. **The pinned ring is worth ~0.2 ms, not 1.4-1.9.** The shipped pageable call is 0.13-0.26 ms slower than pinned
+   in the clean sessions. If the row's gap were the copy mechanism, switching to the ring would close it; at this
+   size it would not.
+3. **So the excess is not the copy.** 3.77 ms minus a 1.90-2.16 ms transfer leaves **~1.6-1.9 ms that no copy
+   mechanism touches** - the queue wait and the Python wrapper around the frame call. The row
+   `rve-frame-pack-queue-2026-12-07` should now be read that way, and the next instrument must time the queue
+   (writer back-pressure, slot waits), not the transfer.
+4. **The one thing that would still matter is overlap, and it is untested.** The async arm returns control in
+   3.7 us, so the 1.90 ms could in principle sit behind the next frame's body instead of in series - that is a
+   loop-level A/B on the yuv path (`RVE_PACK_RING=0` vs `1`), and it is the same experiment the 2026-11-19 page ran
+   on a pack that was compute-bound. It has not been run since the tail took the payload over.
+
+## Not covered
+
+- The queue, the writer and the wrapper: this probe measures copies only, on an idle device, and no frame is
+  produced.
+- Nothing here is a render result: no pixels were made, no file was written, and the identity gate above compares
+  one arm's bytes against the other's, not the product's output against a reference.
+- Run 2's stall is unexplained. It is recorded rather than discarded because discarding it would hide that this
+  link can stall for 1.5 ms on a shared machine, which bounds how small a difference this instrument can resolve.
+
+## Reproduce
+
+```bash
+flock -n /var/tmp/opencode/gpu.lock <install-python> harness/scripts/pack_queue_probe.py \
+    --rounds 3 --iters 20 --out-file harness/docs/wsp/verified/logs/pack-queue/probe-runN.json
+```
+
+@claim Q001 2.0959 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim Q002 1.9007 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim Q003 2.7708 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim Q004 2.8013 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim Q005 2.1611 ms "copies [5cc15b1b50dea1ff] n=1" measured
+@claim Q006 1.9066 ms "copies [5cc15b1b50dea1ff] n=1" measured

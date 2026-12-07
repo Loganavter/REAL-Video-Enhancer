@@ -1,0 +1,48 @@
+{
+ "payload_bytes": 12441600,
+ "payload_mb": 12.44,
+ "rounds": 3,
+ "iters": 20,
+ "samples_s": {
+  "pageable_cpu": [
+   0.0033353760081809014,
+   0.002056939003523439,
+   0.0021348699810914695
+  ],
+  "pinned_sync": [
+   0.0018936590058729053,
+   0.0018988090159837157,
+   0.0019026299996767193
+  ],
+  "pinned_async_wall": [
+   2.9489994631148876e-06,
+   4.020500637125224e-06,
+   3.1139992643147706e-06
+  ],
+  "sync_only": [
+   2.1760992240160704e-05,
+   4.6909990487620234e-05,
+   3.719000960700214e-05
+  ]
+ },
+ "median_ms": {
+  "pageable_cpu": 2.0959044923074543,
+  "pinned_sync": 1.9007195078302175,
+  "pinned_async_wall": 0.0035672499507199973,
+  "sync_only": 0.04205000004731119
+ },
+ "device_event_pinned_copy_ms": 1.889024019241333,
+ "gb_per_s": {
+  "pageable_cpu": 5.936148352973188,
+  "pinned_sync": 6.545731734085696,
+  "pinned_async_wall": 3487.7286906931895,
+  "sync_only": 295.8763373603268
+ },
+ "ratio_vs_pageable": {
+  "pageable_cpu": 1.0,
+  "pinned_sync": 1.1026900516741958,
+  "pinned_async_wall": 587.5406885588229,
+  "sync_only": 49.84315077168409
+ },
+ "note": "pageable_cpu is the shipped call (Frame.py:362, RVE_PACK_RING=0 by default); pinned_* is what the ring would do if RVE_PACK_RING=1. The 4K yuv420p payload is 12,441,600 B; the recorded link is 6.55 GB/s round-trip, so a copy floor of 1.9-2.4 ms corresponds to 5.2-6.5 GB/s one way."
+}

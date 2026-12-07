@@ -7,6 +7,28 @@ Row `rve-frame-pipeline-overlap-2026-11-20`, filed from an outside reader's list
 sequential on the render thread, so 7.68 ms of a 33.58 ms frame is IO that "could sit behind the next frame's
 body". Both halves of that were tested.
 
+## POPULATION NOTE 2026-12-07: both nulls above describe the RGB-path pack, which no longer ships
+
+Measured 2026-11-19. The int8 tail has written the yuv420p payload itself since the row
+`rve-tail-csc-yuv-2026-11-20` (default `RVE_TAIL_YUV=1`, `backend/src/pytorch/compact/int8_body.py:219`), and the
+generated frame budget confirms the run resolves to it (`harness/docs/FRAME-BUDGET.md:17`, "tail_yuv=True,
+yuv8_output=True, pipe=yuv420p"). So the stage these two pages measured contained the GPU-side YCbCr conversion over
+8.3 Mpx; the stage that ships now does not - `Frame.get_frame_bytes` takes `_is_raw_payload()` and the payload is
+already packed (`backend/src/utils/Frame.py:377-379`).
+
+What that changes: "the pack is arithmetic, not a copy" was true of that population and is not a claim about this
+one. The current budget reads **pack + queue 3.77 ms against a 1.9-2.4 ms copy floor** (`FRAME-BUDGET.md:64`),
+which is the shape of a copy that is slower than its floor - and neither lever above was tested in that shape.
+
+A second code fact that makes the re-run non-trivial: the shipped default is a **pageable, blocking** transfer.
+`RVE_PACK_RING` defaults to `"0"` (`backend/src/RenderVideo.py:753`), so `_uses_pooled_output()` is false and
+`_raw_payload_bytes()` returns `self._tensor.reshape(-1).cpu().numpy()` (`Frame.py:362`) - no pinned slot, no
+`non_blocking`, nothing to overlap. The pinned ring is behind the flag, and the ring's own null result above was
+measured while the stage was compute-bound.
+
+Do not cite the two nulls above as "the copy was tested and does not matter" for the shipped configuration. The
+open row is `rve-frame-pack-queue-2026-12-07`; the arms to re-run there are exactly these two, on the yuv payload.
+
 ## 1. The payload copy on its own CUDA stream - nothing
 
 | arm | loop median | pack+queue median |
