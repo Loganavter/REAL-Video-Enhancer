@@ -5150,9 +5150,11 @@ class ProcessTab:
     #: How many of the once-a-second status rows the log KEEPS: a row per second is written and kept, the way ffmpeg's
     #: own progress lines read, so the run's history of rate / ETA / frame is still there afterwards (measured
     #: 2026-12-08). A window, not the whole run: a 10-hour render (36 000 seconds) must not grow the pane's model
-    #: without limit, and ten rows is what a person reads off the bottom of a moving log - the last ten seconds. Named
-    #: so the bound is one decision, not a literal inside the append.
-    LOG_STATUS_ROWS_KEPT = 10
+    #: without limit, and the ask was ffmpeg's behaviour - a line a second, readable afterwards. Ten minutes of seconds is
+    #: the practical history of a render segment, and the console's price for it is a full `set_lines` rebuild once a
+    #: second past the window (~2.5 ms for 3000 rows, measured; the freeze of 2026-11-22 was that rebuild TEN times a
+    #: second, not once). Past ten minutes the oldest rows leave; nothing above them is ever touched.
+    LOG_STATUS_ROWS_KEPT = 600
 
     def _append_status_line(self) -> None:
         """The curated once-a-second line: `1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493`.
@@ -5162,9 +5164,9 @@ class ProcessTab:
 
         A row per second is WRITTEN AND KEPT (measured 2026-12-08: the pane used to replace the previous status row, so
         only the newest second survived and the history of rate / ETA / frame was gone after the run). What keeps it
-        bounded is `LOG_STATUS_ROWS_KEPT`: once that many status rows live in the pane the OLDEST is dropped as the
-        newest is appended, so a 10-hour render holds ten rows, not 36 000. The events above them are never touched -
-        only rows this method wrote are candidates, tracked in `_log_status_rows`.
+        bounded is `LOG_STATUS_ROWS_KEPT` (ten minutes of seconds): once that many status rows live in the pane the OLDEST
+        is dropped as the newest is appended, so a 10-hour render keeps its last ten minutes, not 36 000 rows. The events above
+        them are never touched - only rows this method wrote are candidates, tracked in `_log_status_rows`.
 
         The console's layout cost is the same as the old replace-one-row version, once a second: `syncRenderConsole`
         appends when the model is a prefix of what it already sent, and dropping the oldest row HERE rewrites the
