@@ -101,57 +101,46 @@ def test_the_pair_leaving_the_screen_re_clamps_the_pan(surface):
 def test_a_fitted_view_stays_fitted_across_single_split_and_sbs(surface):
     """The reported sequence, read through the plate: sbs + Fit, then single, split, sbs - still Fit, still centred.
 
-    Red before the fix only where the state is missing: there was no scale plate at all (`_zoom_badge`), so the
-    assertion that names the readout cannot even be evaluated.
+    The state is the assertion now: there is no scale plate to read, because the owner removed the fit/1:1 notice
+    entirely (measured 2026-12-08) - what the pane must still get right is the fit flag and the derived scale.
     """
     surface.set_original(_picture("#804020"))
     surface.set_view_mode("sbs")
     surface.reset_view()                            # Fit
     assert surface.zoom_is_fit() is True
-    assert surface._zoom_badge.text() == "Fit"
+    assert not hasattr(surface, "_zoom_badge"), "no fit/1:1 notice is painted"
 
     for mode in ("single", "split", "sbs"):
         surface.set_view_mode(mode)
         assert surface.zoom_is_fit() is True, f"{mode} left the fit flag behind"
         assert surface.zoom() == pytest.approx(surface._fit_scale()), f"{mode} did not re-derive the fit"
         assert surface._pan == [0.0, 0.0], f"{mode} kept a pan from the previous view rect: {surface._pan}"
-        assert surface._zoom_badge.text() == "Fit"
 
 
-def test_the_zoom_plate_states_the_scale_the_picture_is_drawn_at(surface):
-    """`Fit` while fitted, `100%` at 1:1, the factor otherwise - and no plate over an empty pane.
+def test_the_pane_paints_no_fit_or_one_to_one_notice() -> None:
+    """The scale plate is gone: the zoom controls are bare and no caption states fit or 1:1 (measured 2026-12-08).
 
-    Red before the fix: there was no zoom plate (`AttributeError`), and the original badge carried QLabel's own point
-    size instead of the app's caption face.
+    Red before: a `previewZoomBadge` QLabel sat over the top-left of the picture and read "Fit"/"100%"/"2.0x" - the
+    owner asked for it to be removed, so its absence is the pinned behaviour, not an oversight.
     """
-    badge = surface._zoom_badge
-    assert badge.isHidden() is False, "a picture is on screen: the scale plate is up"
-    assert badge.text() == "Fit", "the opening view is the fitted one"
+    from src.ui.widgets.video_preview import VideoPreviewSurface
 
-    surface.set_zoom(2.0)
-    assert badge.text() == "2.0x"
-
-    surface.reset_view(actual_size=True)
-    assert surface.zoom_is_fit() is False
-    assert badge.text() == "100%"
-
-    surface.reset_view()
-    assert badge.text() == "Fit"
-
-    surface.set_frame(None)
-    assert badge.isHidden() is True, "an empty pane states no scale"
+    source = __import__("inspect").getsource(VideoPreviewSurface)
+    assert "previewZoomBadge" not in source
+    assert "_zoom_badge" not in source
 
 
-def test_both_plates_wear_the_app_typography_face_and_size(surface):
-    """One family for both plates, from `src/ui/typography.py` - not `QLabel`'s inherited font.
+def test_the_compare_plate_wears_the_app_typography_face_and_size(surface):
+    """The one remaining plate is the compare badge, in the app's caption face - not `QLabel`'s inherited font.
 
-    Red before the fix: the original badge came out at the bare application default (9.0 pt measured) instead of the
-    typography caption's resolved size, and the zoom plate did not exist.
+    Red before the fix: it came out at the bare application default (9.0 pt measured) instead of the typography
+    caption's resolved size. The scale plate this test used to include alongside it is gone (measured 2026-12-08): the
+    owner removed the fit/1:1 notice, and `test_the_pane_paints_no_fit_or_one_to_one_notice` pins its absence.
     """
     face = typography.font(typography.CAPTION_PT, bold=True)
     expected = QFontInfo(face)
-    for label in (surface._original_badge, surface._zoom_badge):
-        info = QFontInfo(label.font())
-        assert info.family() == expected.family(), f"{label.objectName()} face: {info.family()!r}"
-        assert info.pointSizeF() == pytest.approx(expected.pointSizeF(), abs=0.01), (
-            f"{label.objectName()} size: {info.pointSizeF()} vs {expected.pointSizeF()}")
+    label = surface._original_badge
+    info = QFontInfo(label.font())
+    assert info.family() == expected.family(), f"{label.objectName()} face: {info.family()!r}"
+    assert info.pointSizeF() == pytest.approx(expected.pointSizeF(), abs=0.01), (
+        f"{label.objectName()} size: {info.pointSizeF()} vs {expected.pointSizeF()}")

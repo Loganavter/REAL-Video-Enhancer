@@ -223,12 +223,6 @@ class VideoPreviewSurface(QRhiWidget):
         #: The scale plate: the SAME family as the original badge, stating what the picture is drawn at (`Fit`, `100%`,
         #: `2.0x`). It is a readout, never a control: the wheel and the zoom row are the gestures, and a press must pass
         #: through to the picture (see the attribute above).
-        self._zoom_badge = QLabel(self)
-        self._zoom_badge.setObjectName("previewZoomBadge")
-        self._zoom_badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self._zoom_badge.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._zoom_badge.setVisible(False)
-        self._style_zoom_badge()
         #: which surfaces the pane shows: "single" (today), "sbs" or "split" - see `set_view_mode`
         self._view_mode = "single"
         #: where the split divider sits, as a share of the picture's width; the pane's rule, not a per-frame value
@@ -1217,43 +1211,6 @@ class VideoPreviewSurface(QRhiWidget):
         self._original_badge.setStyleSheet(self._plate_sheet("previewOriginalBadge"))
         self._apply_plate_font(self._original_badge)
 
-    def _style_zoom_badge(self) -> None:
-        """The scale plate: the same recipe and the same type as the compare badge - one family, not a third look."""
-        self._zoom_badge.setStyleSheet(self._plate_sheet("previewZoomBadge"))
-        self._apply_plate_font(self._zoom_badge)
-
-    def _zoom_badge_text(self) -> str:
-        """What the scale plate says: the FIT word, ``100%`` at 1:1, else the factor as ``2.0x``/``0.25x``."""
-        if self._zoom_is_fit:
-            return "Fit"
-        scale = float(self._zoom)
-        if abs(scale - 1.0) <= 1e-3:
-            return "100%"
-        number = f"{scale:.2f}".rstrip("0")
-        if number.endswith("."):
-            number += "0"
-        return f"{number}x"
-
-    def _update_zoom_badge(self) -> None:
-        """THE one writer of the scale plate: the picture in hand and the scale it is drawn at decide."""
-        badge = getattr(self, "_zoom_badge", None)
-        if badge is None:
-            return
-        if not self._has_drawn_picture():
-            badge.setVisible(False)
-            return
-        badge.setText(self._zoom_badge_text())
-        badge.adjustSize()
-        margin = scaled_px(10)
-        original = getattr(self, "_original_badge", None)
-        x = margin
-        if original is not None and not original.isHidden():
-            x = original.x() + original.width() + scaled_px(6)
-        x = int(min(max(margin, x), max(margin, self.width() - badge.width() - margin)))
-        badge.move(x, margin)
-        badge.raise_()
-        badge.setVisible(True)
-
     def _update_original_badge(self, moment: float | None = None) -> None:
         """THE one writer of the badge's state - the compare flag, the picture in hand and the moment decide.
 
@@ -1263,7 +1220,6 @@ class VideoPreviewSurface(QRhiWidget):
         showing = bool(self._showing_original and self._original is not None)
         if not showing:
             self._original_badge.setVisible(False)
-            self._update_zoom_badge()
             return
         if moment is None:
             moment = self.shown_moment()
@@ -1277,7 +1233,6 @@ class VideoPreviewSurface(QRhiWidget):
         self._original_badge.move(x, margin)
         self._original_badge.raise_()
         self._original_badge.setVisible(True)
-        self._update_zoom_badge()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt spelling
         position = event.position()
@@ -1497,8 +1452,6 @@ class VideoPreviewSurface(QRhiWidget):
         """
         self.set_background_colour(picture_surface_colour())
         self._style_original_badge()
-        self._style_zoom_badge()
-        self._update_zoom_badge()
         self.update()
 
     # -- view ------------------------------------------------------------
@@ -1561,7 +1514,6 @@ class VideoPreviewSurface(QRhiWidget):
         telemetry.event("zoom", zoom=f"{self._zoom:.3f}", fit=int(self._zoom_is_fit),
                         nearest=int(self.samples_nearest()))
         self._clamp_pan()
-        self._update_zoom_badge()
         self.update()
 
     def reset_view(self, *, actual_size: bool = False) -> None:
@@ -1570,7 +1522,6 @@ class VideoPreviewSurface(QRhiWidget):
         self._zoom_target = self._fit_scale() if not actual_size else 1.0
         self._zoom_is_fit = not actual_size
         self._pan = [0.0, 0.0]
-        self._update_zoom_badge()
         self.update()
 
     def is_panning(self) -> bool:
@@ -1914,7 +1865,6 @@ class VideoPreviewSurface(QRhiWidget):
             self._zoom_target = self._fit_scale()
         else:
             self._clamp_pan()
-        self._update_zoom_badge()
 
     # -- RHI ---------------------------------------------------------------
     #
