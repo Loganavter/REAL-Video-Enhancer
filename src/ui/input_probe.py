@@ -39,12 +39,20 @@ class InputProbeThread(QThread):
             loader = VideoLoader(self._path)
             loader.loadVideo()
             if not loader.isValidVideo():
+                # The other half of the silence: no exception, just an "invalid" verdict - and the window then says
+                # "Not a valid input!" with nothing naming why (measured 2026-12-08).
+                print(f"input probe: {self._path}: loader says invalid "
+                      f"(error={getattr(loader, 'error', None)!r}, "
+                      f"w={getattr(loader, 'width', None)}, h={getattr(loader, 'height', None)})", flush=True)
                 self.probed.emit(None)
                 return
             loader.getData()
-        except Exception:
+        except Exception as exc:
             # A backend that would not start, a file that disappeared, a probe that returned junk: all of them mean
-            # "this is not a usable input", which is what the window says about it.
+            # "this is not a usable input", which is what the window says about it. The REASON used to be swallowed
+            # with the exception, so a live probe could not tell "the file is bad" from "the probe is broken"
+            # (measured 2026-12-08: the window cleared the field and said "Not a valid input!" with nothing in the log).
+            print(f"input probe: {self._path}: {type(exc).__name__}: {exc}", flush=True)
             self.probed.emit(None)
             return
         self.probed.emit(loader)
