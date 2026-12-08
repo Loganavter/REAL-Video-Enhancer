@@ -4,10 +4,26 @@ The guide`s tables are derived (verdicts.yaml + the records/pages tree), the pro
 file. Run it after any verdict, record file or page lands; `harness/tests/test_wsp_reading.py` then
 verifies the result against the files, so a stale guide fails the suite instead of rotting quietly.
 
-    python3 harness/scripts/gen_wsp_reading.py      # from the repository root
+    python3 harness/scripts/gen_wsp_reading.py            # from the repository root
+    python3 harness/scripts/gen_wsp_reading.py --check    # exit 1 if the file on disk differs
+
+The generated file opens with a header that is built here, not typed into the output: it carries the
+regeneration command and a freshness hint taken from the corpus (the newest verdict date), never the
+clock, because `--check` compares bytes and a "created at <now>" line would make every run differ.
 """
-"""Throwaway generator for harness/docs/wsp/READING.md. Not committed."""
-import glob, os, re, yaml
+import argparse
+import difflib
+import glob
+import os
+import re
+import sys
+
+import yaml
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# The corpus paths below are repo-relative and are read at import; chdir so `--check` works from any
+# directory (a gate that only passes from one cwd is a gate nobody runs).
+os.chdir(REPO)
 
 BASE = "harness/docs/wsp/verified"
 REC_DIR = BASE + "/records"
@@ -52,9 +68,28 @@ def cell(items):
     return ", ".join(items) if items else "—"
 
 
+def corpus_date() -> str:
+    """The newest date in the registry - deterministic, and it moves when the data moves."""
+    dates = [str(v.get("date") or "") for v in VERDICTS]
+    return max((d for d in dates if d), default="none")
+
+
 L = []
 A = L.append
 
+# The header is part of the generated text, so regeneration reproduces it byte for byte. No clock:
+# `--check` compares bytes, and a timestamp would make the gate fail on the run after the one that
+# wrote the file.
+A("<!-- GENERATED FILE - do not edit by hand.")
+A("     What: the guide to the evidence corpus. Its tables are derived from")
+A("           harness/docs/wsp/verdicts.yaml and harness/docs/wsp/verified/ (records + pages);")
+A("           the prose is a template in harness/scripts/gen_wsp_reading.py.")
+A("     Regenerate, from the repository root: python3 harness/scripts/gen_wsp_reading.py")
+A("     Verify:                              python3 harness/scripts/gen_wsp_reading.py --check")
+A(f"     Data at generation: {len(VERDICTS)} verdicts, {len(recs)} record files, newest verdict date "
+  f"{corpus_date()}.")
+A("-->")
+A("")
 A("# Reading the evidence corpus (`harness/docs/wsp/`)")
 A("")
 A("This guide is an entry point, not a conclusion. It tells you where a number lives, how to tell whether it is "
@@ -489,6 +524,33 @@ A("The full rule is `harness/docs/wsp/README.md` — including the four-layer ru
   "harness will never check. This guide teaches how to read that corpus; it does not replace it.")
 A("")
 
-open("harness/docs/wsp/READING.md", "w").write("\n".join(L))
-print("wrote READING.md", len(L), "lines;", len(VERDICTS), "verdicts;", len(recs), "record files;",
-      len(ROWS), "production rows")
+TEXT = "\n".join(L)
+OUT = "harness/docs/wsp/READING.md"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--check", action="store_true",
+                    help="compare the rendered page with the one on disk; exit 1 on drift")
+    ap.add_argument("--out", default=OUT)
+    args = ap.parse_args(argv)
+    summary = (f"{len(L)} lines; {len(VERDICTS)} verdicts; {len(recs)} record files; "
+               f"{len(ROWS)} production rows")
+    if args.check:
+        current = open(args.out, errors="replace").read() if os.path.exists(args.out) else ""
+        if current == TEXT:
+            print(f"{args.out}: up to date ({summary})")
+            return 0
+        diff = difflib.unified_diff(current.splitlines(), TEXT.splitlines(),
+                                    fromfile=f"{args.out} (on disk)",
+                                    tofile=f"{args.out} (generated)", lineterm="", n=3)
+        print("\n".join(list(diff)[:80]), file=sys.stderr)
+        print(f"{args.out}: STALE - re-run python3 harness/scripts/gen_wsp_reading.py", file=sys.stderr)
+        return 1
+    open(args.out, "w").write(TEXT)
+    print(f"wrote {args.out} {summary}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

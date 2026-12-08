@@ -1,3 +1,11 @@
+<!-- GENERATED FILE - do not edit by hand.
+     What: the dated journal - one entry per measurement or decision that changes a quoted number.
+           `harness/docs/wsp/journal.jsonl` is append-only and is the source; this page is a view.
+     Regenerate, from the repository root: python3 -m harness.journal render
+     Verify:                                python3 -m harness.journal render --check
+     Data at generation: 3 entries, newest 2026-11-20T13:12:22+03:00; no clock.
+-->
+
 # Journal
 
 Every measurement and every decision that changes a quoted number, newest first. Each entry carries
