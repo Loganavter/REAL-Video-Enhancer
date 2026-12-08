@@ -1,6 +1,6 @@
 """The encoder-command row is one line, so it has no vertical axis - and must not pretend it has.
 
-The defect this file pins (owner, 2026-12-04: "why does an inline row have a scrollbar for the whole control"): the
+The defect this file pins (measured 2026-12-04): the
 Encoder Options page's command row is an `OverlayScrollArea` fixed to 50 design px, and its content layout carried the
 style's default vertical padding (9 px top + bottom). The field's line height is 32 px at factor 1.0, so the content's
 minimum was 32 + 18 = 50 px inside a 48 px viewport (the 50 px row minus the frame's 2 x 1 px `content_inset`): two

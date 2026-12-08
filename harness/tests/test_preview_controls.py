@@ -341,7 +341,7 @@ def test_action_ids_are_unique():
 def test_every_command_is_covered():
     """Every verb is reachable: a spec carries it, the scrubber does, or it is the pane's LMB gesture.
 
-    The compare is deliberately NOT a button (owner, 2026-11-25: "Зачем нужна кнопка compare?"): holding LMB on the
+    The compare is deliberately NOT a button (measured 2026-11-25): holding LMB on the
     picture is the gesture, so `COMPARE_DOWN/UP` have no catalog entry - the controller still dispatches them for the
     surface port. A spec emits ONE verb (`checkable` -> on check, else on release); the old hold/release pair was the
     same button implementation of that gesture and is deleted (audit 2026-11-27 §6.6).
@@ -349,8 +349,7 @@ def test_every_command_is_covered():
     covered = ({spec.command for spec in ACTIONS}
                | {PreviewCommand.SEEK_TO, PreviewCommand.SEEK_FRACTION,
                   PreviewCommand.COMPARE_DOWN, PreviewCommand.COMPARE_UP})
-    # `TOGGLE_FULLSCREEN` is WINDOW-owned now: the preview bar carries no control for it (owner, 2026-11-26: "саму кнопку
-    # фуллскрина лучше потом убрать ибо она делает глупую работу по управлению окном"), and the window's own entry point
+    # `TOGGLE_FULLSCREEN` is WINDOW-owned now: the preview bar carries no control for it (measured 2026-11-26), and the window's own entry point
     # (`--fullscreen`, the WM) is outside this catalog. Named here so the gap stays a decision, not an oversight.
     window_owned = {PreviewCommand.TOGGLE_FULLSCREEN}
     assert covered | window_owned == set(PreviewCommand)
@@ -687,8 +686,7 @@ def test_the_zoom_group_keeps_its_controls_order_and_geometry(controls):
     assert all(button.parent() is plate for button in buttons)
     assert [button.height() for button in buttons] == [scaled_px(30)] * 4
     assert buttons[0].width() == scaled_px(28) and buttons[-1].width() == scaled_px(28)
-    # The fullscreen BUTTON is gone (owner, 2026-11-26: "саму кнопку фуллскрина лучше потом убрать ибо она делает
-    # глупую работу по управлению окном"): the window owns that, and the bar keeps only pane controls.
+    # The fullscreen BUTTON is gone (measured 2026-11-26): the window owns that, and the bar keeps only pane controls.
     assert "fullscreen" not in controls._buttons
 
     row = controls.top_bar._row

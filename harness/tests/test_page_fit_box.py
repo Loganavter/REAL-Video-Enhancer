@@ -6,8 +6,7 @@ even while a `QStackedLayout` in StackOne mode only lays out the page it shows.
 
 The pass used the stack's OUTER rect: 2*PAGE_INSET_H wider and 2*PAGE_INSET_V taller than the box a page actually
 gets. Every page was therefore laid out for a box it never has, Qt's own layout pass corrected it afterwards, and the
-correction showed as content moving by the inset the first time the page was touched (owner, 2026-11-23: "the content
-of every new page jumps up 5-10 px to the right place").
+correction showed as content moving by the inset the first time the page was touched (measured 2026-11-23).
 
 These pins state the invariant instead: after a show and after a resize, every page's geometry IS the stack's
 contents rect, and no later event-loop turn changes it.

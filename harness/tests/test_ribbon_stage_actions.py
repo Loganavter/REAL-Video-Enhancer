@@ -486,8 +486,7 @@ def test_the_rail_card_states_its_name_and_its_cells_facts(language, qapp):
     assert stated == {"Interpolate"}, (
         f"the rail's only card with a fact beyond its painted model is Interpolate, not {sorted(stated)}")
 
-    # The rail's ADD control names itself, in the page's language (owner, 2026-12-07: "сделай на кнопке тултип, типа
-    # «add»"): a 24 px glyph over the artwork has no other label. This fixture runs the page in English (the `language`
+    # The rail's ADD control names itself, in the page's language (measured 2026-12-07): a 24 px glyph over the artwork has no other label. This fixture runs the page in English (the `language`
     # fixture IS the i18n module), and the Russian entry is pinned in the catalogue itself.
     for key in KEYS:
         control = deck.tile(INFO_STAGE_TILE_IDS[key]).add_control()

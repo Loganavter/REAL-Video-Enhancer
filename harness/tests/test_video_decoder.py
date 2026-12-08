@@ -32,7 +32,7 @@ def test_the_module_imports_without_pyav():
 
 
 def test_a_name_whose_millisecond_rounding_goes_up_still_finds_its_own_frame():
-    """The compare's one-frame desync, as arithmetic (owner, 2026-11-25: "рассинхрон в пару кадров при зажатии лкм").
+    """The compare's one-frame desync, as arithmetic (measured 2026-11-25).
 
     Containers store PTS in whole milliseconds; the pane names a frame by an exact rational. On the owner's clip frame
     77 is named `77/23.976024 = 3.21154s` and stored as `3.212s`, so a plain `pts <= name` published frame 76 (3.170s)

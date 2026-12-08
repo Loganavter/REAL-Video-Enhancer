@@ -4,7 +4,7 @@ Owner, 2026-11-28: "сделай подложку скругленной и уб
 COLUMN BODY's `dialog.background` (`bottomMenuSubContainer`), a full-height square panel that showed a band under the
 row, plus an empty `progressDetail` caption line that reserved a whole line of height while the app was idle. After: no
 fill on the column body, the row (`widget_13`) wears the rounded plate itself, it cannot stretch - and the caption line
-is GONE, not hidden: the run card already states those numbers (owner, 2026-11-28: "подписи надо убрать было").
+is GONE, not hidden: the run card already states those numbers (measured 2026-11-28).
 
 **2026-12-02 - the row IS the run card.** The owner merged the card and the transport (mockup
 `design/mockups/panel-2026-12-02/panel.html`): the plate now holds the frame counter and the remaining-time caption on

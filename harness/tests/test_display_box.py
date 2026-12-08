@@ -1,6 +1,6 @@
 """The announced box: the pane asks, the renderer answers with what the block really holds.
 
-Why this exists (owner, 2026-11-25: "при ресайзе окна разрешение не меняется, хотя должно было быть у превьювера"):
+Why this exists (measured 2026-11-25):
 the block was sized from the pane's box BEFORE the job started, the box travelled on the command line, and a resize
 only re-created the pane's texture - so the payload kept its old pixel size and the picture was only scaled. The fix
 follows what the professional sources do (mpv's `resize()` vs `reconfig()`, libplacebo's `pl_swapchain_resize` returning

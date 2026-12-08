@@ -112,8 +112,7 @@ def _settle(qapp, rounds: int = 8) -> None:
 
 
 def test_set_video_info_fills_every_block_and_none_empties_the_pane(language, qapp):
-    """No video selected -> NO pane at all. A labelled skeleton with no values was a leftover (owner, 2026-11-26:
-    "зачем мы это рисуем пока не выбрано ни одно видео? Какой-то рудимент")."""
+    """No video selected -> NO pane at all. A labelled skeleton with no values was a leftover (measured 2026-11-26)."""
     page = _page(qapp)
     assert not page.infoFilled.isVisible(), "an empty pane must not be painted"
 

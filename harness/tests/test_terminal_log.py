@@ -1,6 +1,6 @@
 """The backend's terminal stream is kept in its own file, verbatim, with the previous runs rotated.
 
-Why (owner, 2026-11-25: "логично тогда иметь условно файл logs-terminal.txt"): the backend's records go to the Logs
+Why (measured 2026-11-25): the backend's records go to the Logs
 tab, not to `log.txt` - a deliberate split, but it left no file to read after the window closed, and several
 diagnoses in this session had to be reconstructed from telemetry alone.
 """

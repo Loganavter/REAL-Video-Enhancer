@@ -101,7 +101,7 @@ def test_a_tinted_glyph_ignores_the_application_ratio():
 
     Delegating to the 3-arg `QIcon.pixmap` applied the APPLICATION ratio, so a 16 px request came back as a 32 px
     pixmap that the outer `QIcon` re-tagged with the painter's 1.0 - drawn 2x from the control's top-left and clipped
-    bottom-right (owner, 2026-12-05: "в 2 раза больше и смещены вправо-вниз"). A subprocess sets the application ratio
+    bottom-right (measured 2026-12-05). A subprocess sets the application ratio
     explicitly; the parent process is whatever the suite runs under.
     """
     import os

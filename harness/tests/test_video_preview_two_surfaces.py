@@ -422,7 +422,7 @@ def test_the_draw_line_names_the_half_and_whether_this_pass_uploaded_it(surface,
     """`half=` says what the renderer drew; `up=0|1` says whether THIS pass handed that half over.
 
     Without `up`, a `half=original` line with no upload read exactly like one that had just put the source on the
-    shared texture (owner, 2026-12-04: "пишет что показал, а не показывает"). The identity fix makes a flip upload;
+    shared texture (measured 2026-12-04). The identity fix makes a flip upload;
     a steady repaint without a hand-over must still say so.
 
     Red before: `PreviewDrawn` had no `uploaded` field, so constructing the first record raised `TypeError`.

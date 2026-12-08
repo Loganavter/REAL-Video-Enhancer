@@ -264,7 +264,7 @@ def test_the_compare_puts_the_original_on_the_results_own_pixel_grid(surface):
 
     The channel's payload box rounds each side to an even number independently: a 4:3 source in a 421x512 pane becomes a
     420x314 payload (0.32 % wide of 4:3), and `KeepAspectRatio` into it produced 418x314 that the draw then stretched
-    back to 420 - a further 0.48 % (owner, 2026-11-25: "кадр чуть шире"). The measured case is pinned here.
+    back to 420 - a further 0.48 % (measured 2026-11-25). The measured case is pinned here.
     """
     surface.set_frame(QImage(420, 314, QImage.Format.Format_RGB32))    # the payload the pane receives
     surface.set_original(QImage(1440, 1080, QImage.Format.Format_RGB32))   # a 4:3 source
@@ -301,7 +301,7 @@ def test_sbs_asks_for_the_source_on_the_yuv_path(surface):
 
     On the YUV playback path `_frame` is always None - the pixels are the three planes - and the request guard keyed on
     `_frame is None`, so sbs/split never asked the host for the source: the result half painted and the other half
-    stayed empty (owner, 2026-11-26: "side by side мёртв"). The guard is about a PICTURE, not an image.
+    stayed empty (measured 2026-11-26). The guard is about a PICTURE, not an image.
     """
     width, height = 64, 48
     planes = (bytes(width * 2 * height), bytes((width // 2) * 2 * (height // 2)),

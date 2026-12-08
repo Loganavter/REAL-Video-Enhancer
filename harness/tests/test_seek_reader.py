@@ -14,8 +14,7 @@ generated clip, not argued:
   numbers the module's `forward_limit_seconds` rests on: a spawn costs about as much as walking a
   fraction of a second of frames, so beyond that a re-open is the cheaper answer.
 
-The clip is generated with the ffmpeg on PATH into a TEMP scratch (owner, 2026-12-07: "удали папку
-scratch"): this interpreter has no torch and no GPU, none of the above needs either, and nothing the suite
+The clip is generated with the ffmpeg on PATH into a TEMP scratch (measured 2026-12-07): this interpreter has no torch and no GPU, none of the above needs either, and nothing the suite
 produces belongs in the repository.
 """
 

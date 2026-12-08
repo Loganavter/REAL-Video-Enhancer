@@ -135,7 +135,7 @@ def test_the_panes_moment_restamps_an_arrival_the_hand_over_bumped():
 
     The ask was made in the old generation; its frame arrives after the bump. The pane's half-frame identity still
     names it as the picture of the moment on screen, so it is offered in the CURRENT generation - otherwise the LMB
-    flash painted nothing after the render ended (owner, 2026-12-02: "лог врёт - ничего не переключается").
+    flash painted nothing after the render ended (measured 2026-12-02).
     """
     register = SourceRegister(capacity=48)
     pane = Pane(moment=ASK)

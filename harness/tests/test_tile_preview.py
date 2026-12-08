@@ -47,7 +47,7 @@ TILE_SIZE = (260, 160)
 #: (`deck.FACE_SLOT`), so 174x174 - the size the owner's 2026-12-05 and 2026-12-07 reports both describe.
 FACE_SIZE = (174, 174)
 #: The open stage's header slot, read from the deck itself so the two sides cannot drift: it is 3:2, the wide
-#: loop's OWN ratio, so a 240x160 render lands whole (owner, 2026-12-07: "в шапке высоты не хватает").
+#: loop's OWN ratio, so a 240x160 render lands whole (measured 2026-12-07).
 WIDE_SLOTS = ((HEADER_PICTURE_W, HEADER_PICTURE_H),)
 FRAMES = 100
 #: The real artwork directory, captured before a language test replaces `_assets_dir` with a fixture dir.
@@ -447,7 +447,7 @@ def test_a_wide_slot_is_filled_edge_to_edge(qapp, effect, slot):
     slot asks for the wide family and the family FILLS it: the paint rect covers the slot, is tight in the
     slot's own width while the loop is no wider than the slot, and the frame's edge columns reach the painted
     edges (a plate band would answer with the plate's flat colour). At the header's 3:2 the fit is the identity
-    rect - the clip is shown whole (owner, 2026-12-07: "в шапке высоты не хватает").
+    rect - the clip is shown whole (measured 2026-12-07).
     """
     tile = TilePreview(effect)
     tile.resize(*slot)
@@ -516,7 +516,7 @@ def test_the_header_slot_shows_the_whole_wide_clip(qapp):
 def test_the_rail_mini_slot_is_square_and_shows_the_whole_square_clip(qapp):
     """The rail tile is square, its plate pads 8 px, so the slot is 80x80 and the 96x96 render lands whole.
 
-    Red-before (owner, 2026-12-07: "в столбце место для ассета почему-то не квадратное"): the old 96x88 tile
+    Red-before (measured 2026-12-07): the old 96x88 tile
     gave an 80x72 slot and an 80x80 cover cut 8 px off the clip's height.
     """
     width = MINI_SIZE - 2 * FACE_PAD_X

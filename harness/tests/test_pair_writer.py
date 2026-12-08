@@ -535,8 +535,7 @@ def test_a_half_flip_re_hands_the_shared_texture_without_force():
 
     `single` keeps the source and the result in ONE texture and draws the flash from a flag. A press or a release that
     flips the flag without a hand-over leaves the previous CONTENT uploaded: the pane shows the result while every line
-    says `half=original` (owner, 2026-12-04: "срабатывает только один раз - после сика показывает, повторяешь без сика -
-    не показывает, но пишет что показал"). `force=True` at each call site was a promise to remember, not an invariant.
+    says `half=original` (measured 2026-12-04). `force=True` at each call site was a promise to remember, not an invariant.
 
     Red before: with the identity removed from the hand-over key, `set_shown_half("original")` plus a plain `paint()`
     hands nothing over - the second assertion below fails on `False`, and the sink has no new upload.
