@@ -38,6 +38,9 @@ class RenderOptions:
         isPreview: bool = False,
         overrideUpscaleScale: int | None = None,
         encoderCommand: str | None = None,
+        #: The person has already answered "overwrite?" for THIS row's output file. The question belongs where
+        #: the output path is decided (the queue add); a row that carries this flag is not asked again at start.
+        overwrite_approved: bool = False,
     ):
         self._inputFile = inputFile
         self._outputPath = outputPath
@@ -67,6 +70,7 @@ class RenderOptions:
         self._isPreview = isPreview
         self._overrideUpscaleScale = overrideUpscaleScale
         self._encoderCommand = encoderCommand
+        self.overwrite_approved = bool(overwrite_approved)
 
     @property
     def inputFile(self):

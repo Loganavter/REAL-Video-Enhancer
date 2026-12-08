@@ -757,15 +757,20 @@ def test_a_backlog_still_plays_the_timeline_and_skips_what_it_cannot_show():
     tail._present(frame(1.05))
     assert len(emitted) == 1, "a frame more than a frame and a half behind the media clock is skipped"
 
-    # ...but skipping may not go on for ever: after MAX_LATE_STREAK the clock re-anchors and the picture advances,
-    # because a source that can never keep up is a slow source, not a broken clock.
+    # ...but skipping may not go on for ever: a source that can never keep the media rate is STOPPED, not played in
+    # slow motion. The old rule re-anchored the clock and followed the writer's pace; the decision (owner, 2026-12-08)
+    # is that playback exists only at the original speed, so the pane holds its last picture and the transport pauses.
+    fired: list[int] = []
+    tail.reached_edge.connect(lambda: fired.append(1))
     for step in range(LiveTailThread.MAX_LATE_STREAK - 2):
         clock.now += 0.2
         tail._present(frame(1.05 + step / 24.0))
     assert len(emitted) == 1, "the streak is not over yet"
     clock.now += 0.2
     tail._present(frame(1.05 + LiveTailThread.MAX_LATE_STREAK / 24.0))
-    assert len(emitted) == 2, "a bounded streak keeps a slow source on screen"
+    assert len(emitted) == 1, "a late frame is never shown: no slow motion"
+    assert tail.paused is True, "a source that cannot keep the media rate must stop the pane"
+    assert fired == [1], "the stop is announced once, for the transport to show"
 
 
 def test_a_held_pane_publishes_its_one_frame_without_pacing():
