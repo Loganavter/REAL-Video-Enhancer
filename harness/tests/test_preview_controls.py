@@ -558,6 +558,25 @@ def test_resizing_the_pane_repositions_the_bars(controls, pane):
     assert controls.top_bar.geometry().bottom() < 200
 
 
+def test_the_top_bar_leaves_the_pane_while_nothing_can_be_clicked(controls, pane):
+    """(2026-12-09) at startup there is no picture, so every top member is disabled and the bar must not be shown.
+
+    The bar was still there on a narrow pane: the collapsed zoom row made the "..." affordance visible, and the
+    overflow button - always enabled - was counted as a reason to keep the bar even though every tool behind it was
+    disabled. The rule the owner stated is about the CONTROLS: no picture, nothing to click on, nothing on the pane.
+    """
+    from src.ui.preview.state import PreviewPhase, PreviewState
+
+    pane.resize(400, 400)                       # narrow enough that the zoom row collapses into the overflow
+    controls.set_state(PreviewState())
+    _app().processEvents()
+    assert controls.top_bar.isHidden(), "no picture must leave the bar off the pane"
+
+    controls.set_state(PreviewState(phase=PreviewPhase.READY, mode="sbs", duration=10.0, produced=5.0, playhead=1.0))
+    _app().processEvents()
+    assert not controls.top_bar.isHidden(), "a picture brings the controls back"
+
+
 def test_a_narrow_pane_collapses_the_zoom_row_into_the_overflow(controls, pane):
     """The zoom row leaves as ONE capsule when the width cannot hold it; the modes leave last.
 
@@ -664,6 +683,38 @@ def test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring(controls):
     controls.set_state(PreviewState(phase=PreviewPhase.READY, mode="sbs", duration=10.0, produced=5.0, playhead=1.0))
     assert controls.button("mode_sbs").isChecked()
     assert not controls.button("mode_single").isChecked(), "the previous mode must lose the check"
+
+
+def test_the_mode_capsule_rests_softer_than_it_answers(controls):
+    """(2026-12-09) the modes' REST colour sits between their own plate and the capsule's, and the marks keep the hard
+    palette.
+
+    "Мягче цвета в обычном состоянии" is a claim about the rest state only: hover, press and checked must still read as
+    the answer they are, so the soft variant defers every interactive state to the hard resolver.
+    """
+    from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+
+    from src.ui.preview.actions import (BAR_MEMBER_VARIANT, SOFT_BAR_MEMBER_VARIANT, _bar_member_plate,
+                                        _soft_bar_member_plate, bar_member_palette)
+
+    tm = ThemeManager.get_instance()
+    hard = bar_member_palette(tm).normal
+    soft = _soft_bar_member_plate(frozenset(), tm)
+    assert soft.lightness() > hard.lightness(), "the rest colour is not softer than the member's own plate"
+    for state in (ButtonState.HOVERED, ButtonState.PRESSED, ButtonState.CHECKED):
+        assert _soft_bar_member_plate(frozenset({state}), tm) == _bar_member_plate(frozenset({state}), tm), (
+            f"{state} lost its contrast: an interaction is not a rest state")
+
+    # The capsule actually wears it, and its glyph is softened with it.
+    for spec_id in ("mode_single", "mode_sbs", "mode_split"):
+        assert controls.button(spec_id).property("variant") == SOFT_BAR_MEMBER_VARIANT
+    panel = controls._group_panels["view_mode"]                 # noqa: SLF001
+    from src.ui.preview.controls import glyph_ink
+
+    soft_ink = glyph_ink("mode_single", panel, variant=SOFT_BAR_MEMBER_VARIANT)
+    hard_ink = glyph_ink("mode_single", panel, variant=BAR_MEMBER_VARIANT)
+    assert soft_ink.lightness() > hard_ink.lightness(), "the glyph is as hard as it was"
 
 
 def test_the_group_buttons_nest_their_corners_into_the_plate(controls):
@@ -1114,7 +1165,9 @@ def test_no_transport_control_is_a_ghost(controls):
         if spec.group == "zoom":
             assert variant == "bare", f"{spec.id} must stay bare on the zoom plate"
         else:
-            assert variant == TRANSPORT_VARIANT, f"{spec.id} is still a ghost in a filled bar"
+            from src.ui.preview.actions import MEMBER_VARIANTS
+
+            assert variant in MEMBER_VARIANTS, f"{spec.id} is still a ghost in a filled bar: {variant}"
 
 
 def test_a_press_on_every_transport_control_reaches_it_through_the_plate(controls):

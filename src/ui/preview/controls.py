@@ -52,7 +52,8 @@ from .actions import (
 from .state import PreviewCommand, PreviewState
 from .timeline import PreviewTimeline, format_content_time, not_ready, output_missing
 from src.ui.layout_metrics import scale_layout
-from src.ui.preview.actions import BAR_MEMBER_VARIANT
+from src.ui.preview.actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKEN,
+                                    MEMBER_VARIANTS, SOFT_BAR_MEMBER_VARIANT)
 
 #: Design px: the bars' inset from the pane edge, their gap, and their heights.
 BAR_MARGIN = 12
@@ -90,9 +91,7 @@ NESTED_RADIUS = GROUP_RADIUS - GROUP_INSET
 #: A BAR's plate: the standalone button's own fill, the colour the group capsules always had (the owner restored it on
 #: 2026-12-07: "верни цвет подложки у групп кнопок, и тогда смени цвет у самих кнопок"). The members are the OTHER half
 #: of that pair - the page ground they are painted with (`BAR_MEMBER_VARIANT`), so a filled member never paints the fill
-#: of the plate it sits on.
-BAR_PLATE_TOKEN = "button.dialog.default.background"
-BAR_PLATE_BORDER_TOKEN = "button.dialog.default.border"
+#: of the plate it sits on. The tokens live in `actions` (the soft member's idle colour is derived from them).
 BOTTOM_PLATE_TOKEN = BAR_PLATE_TOKEN
 #: The plate's stroke: the capsule's own hairline token, so the bottom plate shares the top capsules' edge language
 #: (#cfc7b7 on paper, #26FFFFFF in dark) instead of inventing a second line colour.
@@ -278,7 +277,15 @@ def glyph_ink(spec_id: str, parent: QWidget | None = None, *, variant: str | Non
         plate = composite_over(play_plate_palette(manager).normal, behind)
     else:
         plate = _member_plate(variant) or behind
-    return QColor(INK_ON_LIGHT) if plate.lightness() > 140 else QColor(INK_ON_DARK)
+    ink = QColor(INK_ON_LIGHT) if plate.lightness() > 140 else QColor(INK_ON_DARK)
+    if variant == SOFT_BAR_MEMBER_VARIANT:
+        # The soft capsule's glyph is softer too: the same ink pulled a third of the way into its own plate, so the rest
+        # state reads calm instead of printing a black mark on a calm tile (owner asked for softer colours at rest,
+        # measured 2026-12-09). The interaction states darken the plate under this ink, not the ink itself.
+        ink = QColor(round(ink.red() + (plate.red() - ink.red()) * 0.35),
+                     round(ink.green() + (plate.green() - ink.green()) * 0.35),
+                     round(ink.blue() + (plate.blue() - ink.blue()) * 0.35))
+    return ink
 
 
 def themed_glyph(source: QIcon, ink: QColor) -> QIcon:
@@ -534,7 +541,7 @@ class PreviewControls(QWidget):
         state-gated accent ring the group's current member wears.
         """
         extra_layers = [CheckedOutlineLayer()] if outline_when_checked else None
-        if spec.variant == BAR_MEMBER_VARIANT:
+        if spec.variant in MEMBER_VARIANTS:
             # The checked mark of a filled member (see `MemberCheckedWash`): the toolkit's checked overlay LIGHTENS a
             # custom plate (measured: #efebe1 against an idle #ece7db), so the darkening is the member's own layer.
             extra_layers = list(extra_layers or []) + [MemberCheckedWash()]
@@ -548,7 +555,7 @@ class PreviewControls(QWidget):
         source = spec.icon
         if source is not None and not source.isNull():
             button.setIcon(bar_glyph(spec, parent))
-        if spec.variant == BAR_MEMBER_VARIANT:
+        if spec.variant in MEMBER_VARIANTS:
             # The toolkit's own hover for this variant is the base token's HOVER tint, which LIGHTENS the page ground
             # (measured: #eeeadf over #ece7db - a 1.03 step nobody sees). A bar member states its own wash instead: a
             # translucent black, which is a darkening on the paper ground AND on the dark one (owner, 2026-12-07:
@@ -591,7 +598,8 @@ class PreviewControls(QWidget):
 
     def _add_group(self, layout: QHBoxLayout, name: str, spec_ids: tuple[str, ...], *,
                    corner_recipe: str = CORNER_NESTED, outline_checked: bool = False,
-                   plate: bool = True, filled_members: bool = True) -> SurfacePanel:
+                   plate: bool = True, filled_members: bool = True,
+                   member_variant: str | None = None) -> SurfacePanel:
         """A group capsule: one toolkit surface behind ghost buttons - the backing the owner asked for.
 
         `plate=False` builds a BARE group: the same container and spacing, but no fill and no stroke. No row uses it now
@@ -600,6 +608,9 @@ class PreviewControls(QWidget):
         `filled_members=False` keeps the capsule and leaves its members as the catalog's GHOSTS: the plate is the only
         surface, so the glyphs and the Fit/1:1 words sit straight on it instead of reading as four raised buttons
         (measured 2026-12-09: the capsule was right, the filled members were not).
+
+        `member_variant` states which presentation a filled member wears; the view-mode capsule asks for the SOFT one,
+        whose rest colour is mixed half-way to the plate (the owner asked for softer colours in the normal state).
 
         The group is ONE unit for the overflow too: a capsule with half its buttons in a menu and half on the bar is
         not a control a person can read. The corners come from `group_corner_radii`, so the shape of every member is
@@ -634,8 +645,12 @@ class PreviewControls(QWidget):
         radii = (group_corner_radii(len(spec_ids), corner_recipe) if (plate and filled_members)
                  else [None] * len(spec_ids))
         for spec_id, radii_for_member in zip(spec_ids, radii):
-            spec = (self._presented(self._specs[spec_id]) if (plate and filled_members)
-                    else self._specs[spec_id])
+            if plate and filled_members:
+                spec = self._presented(self._specs[spec_id])
+                if member_variant:
+                    spec = replace(spec, variant=member_variant)
+            else:
+                spec = self._specs[spec_id]
             member = self._prepare_button(spec, panel, corner_radii=radii_for_member,
                                           outline_when_checked=outline_checked)
             row.addWidget(member)
@@ -676,7 +691,7 @@ class PreviewControls(QWidget):
         # No accent OUTLINE on the checked mode: with filled members the toolkit's own checked state is the mark, and
         # the outline was what the owner read as "голубая обводка" around a button that had no fill at all.
         self._add_group(layout, "view_mode", ("mode_single", "mode_sbs", "mode_split"),
-                        corner_recipe=CORNER_UNIFORM)
+                        corner_recipe=CORNER_UNIFORM, member_variant=SOFT_BAR_MEMBER_VARIANT)
         # The zoom row is a CAPSULE again: `-` Fit `1:1` `+` on one plate with its own stroke (measured 2026-12-09;
         # the bare row of 2026-12-08 left two glyphs floating over the picture and no way to read which scale is
         # fitted). It keeps its own corner recipe, so the capsule's outer corners share one shape.
@@ -874,12 +889,15 @@ class PreviewControls(QWidget):
             # or zoom against, even though a frame exists (the owner's "видео ... ещё не обработано").
             return False
         members = [button for button in self._top_members if button is not None]
-        if self.overflow_button.isVisible() and self.overflow_button.isEnabled():
-            return True
         # `isHidden()` is the member's OWN flag: `isVisible()` is False while an ancestor (this bar) is hidden, which
         # made the bar unable to ever come BACK once a state had hidden it - the bar would ask its children "are you
         # visible?" while hiding them.
-        return any(button.isEnabled() and not button.isHidden() for button in members)
+        if any(button.isEnabled() and not button.isHidden() for button in members):
+            return True
+        # The overflow is the bar's way into the tools this width pushed into the menu, so it keeps the bar alive only
+        # while one of THOSE can be used. Counting it unconditionally kept the whole bar on the pane at startup, where
+        # every member is disabled and the collapsed zoom row was the only thing holding it (measured 2026-12-09).
+        return any(self._buttons[spec.id].isEnabled() for spec in self._hidden_top)
 
     def _place(self) -> None:
         width = max(0, self.width())
