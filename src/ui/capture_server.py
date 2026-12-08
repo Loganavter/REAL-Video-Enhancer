@@ -2015,6 +2015,17 @@ def install(window) -> None:
             _finish(report)
             return
         report["enabled"] = bool(widget.isEnabled())
+        # The press goes through the SAME modal gate as a coordinate click: `addToRenderQueueButton` can open the
+        # overwrite question, which parks the GUI thread and then every later verb times out while the window looks
+        # alive (measured 2026-12-08: `press:addToRenderQueueButton` answered nothing at all, and `start:` and `rows:`
+        # timed out behind it). A refused press is an answer; a hung channel is not.
+        refusal = start_press_refusal(window, f"click:{name}", kind="press")
+        if refusal is not None:
+            refusal["stamp"] = _stamp()
+            refusal["target"] = name
+            _finish(refusal)
+            print(f"capture-server: press {name!r} refused: {refusal.get('refused')}", flush=True)
+            return
         clicker = getattr(widget, "click", None)
         if callable(clicker):
             clicker()
