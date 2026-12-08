@@ -5156,6 +5156,12 @@ class ProcessTab:
     #: second, not once). Past ten minutes the oldest rows leave; nothing above them is ever touched.
     LOG_STATUS_ROWS_KEPT = 600
 
+    #: How many log lines the pane's model keeps in total (status rows are a slice of these). A log is read, not owned:
+    #: 10 000 lines is hours of a render, and the console's own cap is the same number so the two cannot disagree
+    #: (`pages/tab_5.py` passes it to `ConsoleView.set_max_lines`). Measured 2026-12-08: without a cap the model grew
+    #: for the length of the run, and every `set_lines`/prefix check paid for rows nobody could scroll back to.
+    LOG_LINES_KEPT = 10_000
+
     def _append_status_line(self) -> None:
         """The curated once-a-second line: `1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493`.
 
@@ -5240,6 +5246,17 @@ class ProcessTab:
         console.set_lines(self._console_lines(entries))
         self._console_sent_entries = entries
 
+    def _trim_log_model(self) -> list:
+        """Keep the newest `LOG_LINES_KEPT` lines; answers the model's entries (a trim breaks the prefix the incremental
+        path relies on, so the sent cache is dropped WITH it: one full rebuild per window, not one per tick)."""
+        entries = list(getattr(self, "renderLogLines", None) or [])
+        dropped = len(entries) - self.LOG_LINES_KEPT
+        if dropped > 0:
+            del entries[:dropped]
+            self.renderLogLines = entries
+            self._console_sent_entries = []
+        return entries
+
     def syncRenderConsole(self) -> None:
         """Push the render log into the console INCREMENTALLY.
 
@@ -5255,6 +5272,8 @@ class ProcessTab:
         console = self.page_handles.logs.renderOutput
         self._ensure_console_theme_relay(console)
         entries = list(self.renderLogLines or [])
+        # THE MODEL IS BOUNDED, and the bound is applied before the prefix check so the common path stays incremental.
+        entries = self._trim_log_model()
         sent = getattr(self, "_console_sent_entries", [])
         if len(entries) >= len(sent) and entries[:len(sent)] == sent:
             new = entries[len(sent):]
