@@ -886,6 +886,9 @@ class LiveTailThread(QThread):
         reported_at = 0.0
         try:
             while not self._stop_requested:
+                #: What the poll presented this cycle; 0 when the branch below did not reach one (held, unopened, a
+                #: seek applied). The trailing sleep reads it, so it must exist on every path.
+                produced = 0
                 with self._seek_lock:
                     ask = self._pending_seek
                     self._pending_seek = None
@@ -914,7 +917,7 @@ class LiveTailThread(QThread):
                         except Exception:
                             pass
                 elif not self._stop_requested:
-                    produced = reader.poll(1 if held_seek else None)
+                    produced = reader.poll(1 if held_seek else None) or 0
                     produced_since += int(produced or 0)
                     if produced:
                         self._idle_since = None
@@ -953,7 +956,13 @@ class LiveTailThread(QThread):
                     self._late_ms_max = 0.0
                     produced_since = 0
                 if not self._stop_requested:
-                    self.msleep(self._interval_ms)
+                    # SLEEP ONLY WHEN THE POLL HAD NOTHING TO PRESENT. A poll that presented a frame has already spent
+                    # wall time pacing it, and adding the idle interval on top is a fixed 20 ms of lateness per cycle -
+                    # measured 2026-12-08 on the owner's level-2 session: `ahead_ms` sat at a median of -10.9 ms (half a
+                    # poll) with a spread of -58.6..+57.4, and 40 of 240 frames crossed the drop threshold. An idle or
+                    # held poll still sleeps, so a stopped file costs nothing and a held pane keeps its frame.
+                    if not produced or self._paused:
+                        self.msleep(self._interval_ms)
         finally:
             try:
                 reader.close()
