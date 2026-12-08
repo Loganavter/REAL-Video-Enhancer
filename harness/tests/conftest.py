@@ -439,6 +439,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_settings_domain_matches_control.py": "settings",
     "test_settings_gpu_ids.py": "settings",
     "test_settings_inline_rows.py": "settings",
+    "test_settings_reset_guard.py": "settings",
     "test_settings_scale.py": "settings",
     "test_settings_store.py": "settings",
     "test_settings_tab_order.py": "settings",
