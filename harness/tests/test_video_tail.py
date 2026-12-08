@@ -776,13 +776,14 @@ def test_the_stop_line_carries_what_the_per_second_line_never_reached(monkeypatc
     assert stop["edge"] == pytest.approx(10.0), "the reader's published edge at the stop"
 
 
-def test_a_run_of_late_frames_keeps_the_timeline_and_never_stops_the_pane():
-    """A backlog is played by SKIPPING, not by slow motion and not by stopping.
+def test_a_run_of_late_frames_catches_up_to_live_instead_of_freezing():
+    """A burst is skipped, and a run of drops re-anchors on the newest frame: the picture moves, the pane plays.
 
-    Re-derived 2026-12-08: the old rule stopped the pane after six late frames in a row, which is what ended a live
-    preview after ~1.5 s while the file had 8 s of data ahead (`dropped_late=9`, `presented=33`). Dropping already
-    keeps the picture at 1x, so a run of drops must leave the transport PLAYING - the one stop left belongs to the
-    file having nothing new (`EDGE_IDLE_S`), not to the delivery being bursty.
+    Re-derived 2026-12-08 twice. First the rule stopped the pane after six late frames, which ended a live preview
+    while the file had seconds of data ahead (`dropped_late=9 presented=33`, band 13.8 s against a playhead of 5.8).
+    Then, with the stop removed, skipping alone RAN AWAY: the owner's session 13:13 showed the playhead stuck at 9.635,
+    `present_ms=-` (nothing presented) and `late_ms` growing 116 -> 185 -> 358 ms, because a skip does not move the
+    anchor. So a short run of drops catches up: the clock re-anchors on the frame in hand and that frame is presented.
     """
     from src.ui.video.tail import LiveTailThread
 
@@ -793,20 +794,18 @@ def test_a_run_of_late_frames_keeps_the_timeline_and_never_stops_the_pane():
     fired: list[int] = []
     tail.reached_edge.connect(lambda: fired.append(1))
     clock.now += 0.2                          # 0.2 s of wall; a frame at 1.05 s is 0.15 s late
-    for step in range(LiveTailThread.MAX_LATE_STREAK + 4):
+    for step in range(12):
         clock.now += 0.2
         tail._present(frame(1.05 + step / 24.0))
-    assert len(emitted) == 1, "a late frame is never shown: no slow motion"
+
     assert tail.paused is False, "a burst of late frames must not stop the transport"
     assert fired == [], "and it must not announce a stop"
-    assert tail._dropped_late >= LiveTailThread.MAX_LATE_STREAK, (
-        f"every late frame is counted, so the burst is visible: {tail._dropped_late}")
-
-    # ...and the picture comes back the moment a frame is ON TIME: a frame at the media clock's own due moment
-    # (`anchor + elapsed wall`) is presented, whatever the frames before it did.
-    clock.now += 1.0 / 24.0
-    tail._present(frame(1.0 + (clock.now - 100.0)))
-    assert len(emitted) == 2, "the timeline resumed: an on-time frame is shown"
+    assert tail._dropped_late >= LiveTailThread.CATCH_UP_STREAK, (
+        f"the burst is counted: {tail._dropped_late}")
+    assert len(emitted) >= 2, "the picture must move: a run of drops catches up to live, it does not freeze"
+    assert emitted[-1] > emitted[0], "and it catches up FORWARD"
+    assert tail._present_anchor is not None and tail._present_anchor[0] == pytest.approx(emitted[-1]), (
+        "the clock re-anchors on the frame it presented: that is what makes the catch-up 1x, not slow motion")
 
 
 def test_a_held_pane_publishes_its_one_frame_without_pacing():
