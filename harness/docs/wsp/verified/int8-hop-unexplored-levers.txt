@@ -100,5 +100,9 @@ bash /var/tmp/opencode/run_clock_pairs.sh                                       
 flock -n /var/tmp/opencode/gpu.lock harness/docs/wsp/verified/logs/hop-levers/xfer_bench                   # 5
 ```
 
+@claim UN01 0.9881 x "chains [cd2c14e564e80d9b] n=1" measured
+@claim UN02 0.9989 x "chains [cd2c14e564e80d9b] n=1" measured
+@claim UN03 0.9753 x "chains [cd2c14e564e80d9b] n=1" measured
+@claim UN04 0.9536 x "chains [cd2c14e564e80d9b] n=1" measured
 @claim UN05 1.958 ms "copies [cf0cdadd8f54a77f] n=1" measured
 @claim UN06 2805.0 count "kernels [1685d16c2340d22a] n=2" measured
