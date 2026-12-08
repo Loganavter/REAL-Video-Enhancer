@@ -283,3 +283,27 @@ def test_retranslate_rebuilds_the_same_ladder_in_the_new_language(glue):
     finally:
         i18n.configure_i18n("en")
         glue.page.retranslate("en")
+
+
+def test_a_retranslate_with_nothing_to_say_leaves_an_open_list_open(glue):
+    """The row is rebuilt from `retranslate`, and the toolkit fans that out while the list is OPEN.
+
+    Measured 2026-12-08 on a live instance: showing the dropdown's overlay triggers the toolkit's late-cover
+    pass, which reaches this page's `retranslate` in the same event cycle. A blind `clear()` there called
+    `hideDropdown()` and the field darkened with no list ever appearing - on every open, for this row only.
+    A rebuild that would produce the same items must therefore change nothing.
+    """
+    _select_encoder(glue, "x265_nvenc")
+    speed = glue.handles.encoder.video_encoder_speed
+    speed.showDropdown()
+    _settle(QApplication.instance())
+    assert speed._expanded is True, "the list did not open - the rest of this test would prove nothing"
+
+    glue.page.retranslate("en")
+
+    assert speed._expanded is True, "a retranslate closed the open list"
+    # `isVisible()` needs a shown ancestor and these pages are windowless: the overlay's own show/hide state is
+    # `isHidden()`, and a no-op rebuild must leave it shown. The live instance proves the painted card.
+    assert speed._overlay is not None and speed._overlay.isHidden() is False, "the card was hidden by a no-op rebuild"
+    assert [value for _label, value in _row(speed)] == ["p1", "p2", "p3", "p4", "p5", "p6", "p7"]
+    speed.hideDropdown()
