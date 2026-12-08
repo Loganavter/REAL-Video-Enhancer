@@ -92,11 +92,42 @@ def populate_video_encoder_speed(speed_combo, encoder_combo, stored_value=None) 
     items' own changes nor the index change may reach the settings writer. The caller states the
     chosen value once, in the encoder's own language. A codec with no speed option gets ONE neutral
     entry and a disabled row; no preset is offered and nothing is stored for it.
+
+    A rebuild is NOT done when the list already says what this call would say. `retranslate` runs this
+    function, and the toolkit fans a retranslate out over the page whenever it is asked to (measured
+    2026-12-08: showing the dropdown's overlay triggers its late-cover pass, which reaches this page
+    while the list is OPEN). A blind `clear()` there closed the dropdown in the same event cycle it
+    opened in - the field darkened and no list ever appeared, on every open, for exactly the one row
+    this wave made data-driven. Identical items plus the same codec is a no-op now, so a retranslate
+    with nothing to say cannot take the list away from under the pointer.
     """
     codec = encoder_codec(encoder_combo)
+    rows = catalog.options(codec)
+    no_speed = not rows
+    wanted = (
+        [(QCoreApplication.translate("MainWindow", NO_SPEED_LABEL, None), "")] if no_speed
+        else [(QCoreApplication.translate("MainWindow", label, None), value) for label, value in rows]
+    )
+    current = [
+        (speed_combo.itemText(index), speed_combo.itemData(index))
+        for index in range(speed_combo.count())
+    ]
+    chosen = catalog.coerce(codec, stored_value) if rows else ""
+    if current == wanted and speed_combo.isEnabled() == (not no_speed):
+        # Nothing to rebuild. Only the SELECTION may need to move (a stored value arrived, or the caller
+        # names a rung other than the one shown), and that is done without touching the items.
+        index = speed_combo.findData(chosen) if rows else 0
+        if index >= 0 and index != speed_combo.currentIndex():
+            was_blocked = speed_combo.signalsBlocked()
+            speed_combo.blockSignals(True)
+            try:
+                speed_combo.setCurrentIndex(index)
+            finally:
+                speed_combo.blockSignals(was_blocked)
+        speed_combo.setToolTip(speed_tooltip(codec))
+        return chosen
     was_blocked = speed_combo.signalsBlocked()
     speed_combo.blockSignals(True)
-    chosen = ""
     try:
         speed_combo.clear()
         rows = catalog.options(codec)
