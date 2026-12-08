@@ -121,7 +121,7 @@ def enabled() -> bool:
     the owner pressed never ran. The reference host answers this with an always-available in-app control server
     (`QLocalServer` + JSON lines, BlinkTable `src/core/control/server.py`); this is the same idea over a drop-box
     directory that needs no listener and no clipboard/grab. The harness passes the directory explicitly
-    (`harness/scripts/live.sh`, `ui_live.py`), so opt-in costs the automation nothing.
+    (`src/devtools/live/live.sh`, `harness/scripts/ui_live.py`), so opt-in costs the automation nothing.
     """
     return mode().on
 
@@ -131,7 +131,7 @@ def _stamp() -> str:
 
 
 #: The legacy single request slot. Kept because every existing client writes it (`harness/scripts/ui_live.py`,
-#: `harness/scripts/live.sh ask`, the MCP backend, the supervisor's probes); a second client can overwrite it
+#: `src/devtools/live/live.sh ask`, the MCP backend, the supervisor's probes); a second client can overwrite it
 #: inside one 120 ms tick, which is why `requests/` exists.
 LEGACY_REQUEST_NAME = "request"
 #: One file per request: `requests/<id>` - the file NAME is the id, and two clients publishing with
