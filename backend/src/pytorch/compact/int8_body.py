@@ -616,7 +616,7 @@ class Int8Body:
             # pool backed by CU_MEM_ALLOCATION_COMP_GENERIC lets the memory system compress them with no kernel change.
             # Measured on the hop's pattern: 1.042x on real codes (the taps are L1/L2-local, so the DRAM win shows only
             # partly). RVE_COMPRESSIBLE_BUFFERS=1 turns it on; RVE_COMPRESSIBLE_ALLOC names the .so.
-            pool = _compressible_pool() if str(_os.environ.get("RVE_COMPRESSIBLE_BUFFERS", "0")) == "1" else None
+            pool = _compressible_pool() if str(os.environ.get("RVE_COMPRESSIBLE_BUFFERS", "0")) == "1" else None
             if pool is not None:
                 with torch.cuda.use_mem_pool(pool):
                     self._buf = torch.empty((x.shape[0], h, w, self.cpad), device=x.device, dtype=torch.int8)
