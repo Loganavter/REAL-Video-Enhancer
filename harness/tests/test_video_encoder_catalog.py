@@ -90,6 +90,52 @@ def test_a_hand_edited_value_lands_on_the_default_rung():
         assert catalog.coerce(codec, "MEDIUM") in [value for _label, value in catalog.options(codec)]
 
 
+def test_the_builder_matches_one_spelling_per_encoder():
+    assert catalog.key("av1_nvenc (40 series and up)") == "av1_nvenc"
+    assert catalog.key("x265_nvenc") == "x265_nvenc"
+    assert catalog.key("libvpx-vp9") == "vp9"
+    # an encoder this build does not carry keeps its own name, so its own arm still runs
+    assert catalog.key("x264_vaapi") == "x264_vaapi"
+
+
+def _run_positions(command: list[str], args: list[str]) -> list[int]:
+    """Every index at which `args` appears as a contiguous run in `command`."""
+    return [
+        start for start in range(len(command) - len(args) + 1)
+        if command[start:start + len(args)] == args
+    ]
+
+
+@pytest.mark.parametrize("codec", sorted(catalog.ENCODERS))
+def test_the_builder_runs_the_ladder_token_the_row_shows(codec):
+    """The row and the command must agree RUNG BY RUNG, not only in shape.
+
+    The seam this pins was unowned in the first wave: the row was rebuilt from the catalog while the builder
+    still matched the five legacy class names, so choosing `veryslow` or `p1` ran the builder's own `medium`
+    instead - the row would have offered values the encoder never received.
+    """
+    from src.GenerateFFMpegCommand import FFMpegCommand
+
+    for _label, token in catalog.options(codec):
+        command = FFMpegCommand(codec, token, "High", "yuv420p", False, None, None, None).build_command()
+        expected = catalog.option_args(codec, token)
+        assert _run_positions(command, expected), (
+            f"{codec}/{token}: the command does not carry {expected}: {' '.join(command)}")
+        # and no OTHER preset flag slipped in: exactly one occurrence of the option
+        option = expected[0]
+        assert command.count(option) == 1, (
+            f"{codec}/{token}: {option} appears {command.count(option)} times: {' '.join(command)}")
+
+
+@pytest.mark.parametrize("codec", ("prores", "ffv1", "utvideo"))
+def test_a_codec_without_a_speed_control_carries_no_speed_flag(codec):
+    from src.GenerateFFMpegCommand import FFMpegCommand
+
+    command = FFMpegCommand(codec, "medium", "High", "yuv420p", False, None, None, None).build_command()
+    for flag in ("-preset", "-cpu-used", "-deadline"):
+        assert flag not in command, f"{codec} carries {flag}: {' '.join(command)}"
+
+
 def test_every_encoder_the_settings_row_offers_exists_in_the_table():
     tree = ast.parse(PAGE.read_text(encoding="utf-8"))
     offered: list[str] = []

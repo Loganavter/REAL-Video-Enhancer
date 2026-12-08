@@ -1,4 +1,7 @@
 
+from src import VideoEncoderCatalog as catalog
+
+
 class FFMpegCommand:
     def __init__(self,
                  video_encoder: str,
@@ -42,26 +45,6 @@ class FFMpegCommand:
             case _:
                 return medium_crf
     
-    def _get_video_preset(self, speed: str,
-                          placebo: str|int = "placebo",
-                          slow: str|int = "slow",
-                          medium: str|int = "medium",
-                          fast: str|int = "fast",
-                          fastest: str|int = "veryfast") -> list[str]:
-        match speed:
-            case "placebo":
-                preset = placebo
-            case "slow":
-                preset = slow
-            case "medium":
-                preset = medium
-            case "fast":
-                preset = fast
-            case "fastest":
-                preset = fastest
-            case _:
-                preset = medium
-        return ["-preset", str(preset)]
     def build_command(self):
         command = []
         # These three are the encoder's own SEI, never output options. After `-i` they tell ffmpeg the
@@ -81,11 +64,15 @@ class FFMpegCommand:
         if len(encoder_params) > 3:
             encoder_params = encoder_params[1:-1].replace("::", ":") # remove leading and trailing colons
 
-        match self._video_encoder:
+        # One spelling for the table and the match: a stored value carrying a hardware hint
+        # (`av1_nvenc (40 series and up)`) reaches the same arm as its bare name, so the row's own value
+        # can be passed straight through (the catalog resolves either spelling).
+        codec = catalog.key(self._video_encoder)
+        match codec:
             case "libx264":
                 command +=["-c:v","libx264"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality))]
-                command += self._get_video_preset(self._video_encoder_speed)
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
                 if self._hdr_mode:
                     command += ["-x264-params", f'"{encoder_params}"']
                 if self._video_quality == "Lossless":
@@ -95,7 +82,7 @@ class FFMpegCommand:
             case "libx265":
                 command +=["-c:v","libx265"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality))]
-                command += self._get_video_preset(self._video_encoder_speed)
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
                 if self._hdr_mode:
                     if self._video_quality == "Lossless":
                         encoder_params += ":lossless=1"
@@ -106,12 +93,12 @@ class FFMpegCommand:
             case "vp9":
                 command +=["-c:v","libvpx-vp9"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality, high_crf=20, medium_crf=30, low_crf=40))]
-                command += self._get_video_preset(self._video_encoder_speed)
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
 
             case "av1":
                 command +=["-c:v","libsvtav1"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality, high_crf=20, medium_crf=30, low_crf=40))]
-                command += self._get_video_preset(self._video_encoder_speed, 0, 4, 8, 12, 13)
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
                     
             case "ffv1":
                 command +=["-c:v","ffv1"]
@@ -156,17 +143,17 @@ class FFMpegCommand:
             case "x264_nvenc":
                 command +=["-c:v","h264_nvenc"]
                 command +=["-cq:v", str(self._get_video_quality(self._video_quality))]
-                command += self._get_video_preset(self._video_encoder_speed, "p7", "p6", "p4", "p2", "p1")
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
 
 
             case "x265_nvenc":
                 command +=["-c:v","hevc_nvenc"]
                 command +=["-cq:v", str(self._get_video_quality(self._video_quality))]
-                command += self._get_video_preset(self._video_encoder_speed, "p7", "p6", "p4", "p2", "p1")
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
             case "av1_nvenc":
                 command +=["-c:v","av1_nvenc"]
                 command +=["-cq:v", str(self._get_video_quality(self._video_quality))]
-                command += self._get_video_preset(self._video_encoder_speed, "p7", "p6", "p4", "p2", "p1")
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
                 
             case "x264_vaapi":
                 command +=['-init_hw_device', 'vaapi=va:/dev/dri/renderD128', '-filter_hw_device', 'vaapi', '-filter:v', f'format={self._video_pixel_format},hwupload']
