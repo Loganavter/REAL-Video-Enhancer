@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Panel — mockups</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { padding: 22px; }
+  h1 { font: 600 18px/1.2 var(--font); margin: 0 0 18px; }
+  .board { display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; }
+  .slot h2 { font: 600 12px/1.2 var(--font); margin: 0 0 6px; color: var(--muted); }
+  .slot iframe { border: 1px solid #333; border-radius: 6px; background: var(--page); }
+</style>
+</head>
+<body>
+<h1>Panel</h1>
+
+<div class="board">
+  <div class="slot">
+    <h2>460</h2>
+    <iframe src="panel.html" style="width:492px;height:452px" title="panel"></iframe>
+  </div>
+
+  <div class="slot">
+    <h2>300</h2>
+    <iframe src="narrow.html" style="width:332px;height:520px" title="narrow"></iframe>
+  </div>
+
+  <div class="slot">
+    <h2>Hovers</h2>
+    <iframe src="hovers.html" style="width:492px;height:702px" title="hovers"></iframe>
+  </div>
+</div>
+</body>
+</html>

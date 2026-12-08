@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Panel — the merged pane</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="pane">
+
+  <div class="card">
+    <div class="transition">
+      <div class="side">
+        <div class="size">1440×1080</div>
+        <div class="under">24 fps · 493 frames</div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="side">
+        <div class="size">2880×2160</div>
+        <div class="under">48 fps · 986 frames</div>
+      </div>
+    </div>
+
+    <div class="rule"></div>
+
+    <div class="ribbon">
+      <div class="ribbon-row">
+        <div class="stage off"><div class="name">Deblur</div><div class="value">off</div></div>
+        <div class="chev">›</div>
+        <div class="stage off"><div class="name">Denoise</div><div class="value">off</div></div>
+        <div class="chev">›</div>
+        <div class="stage off"><div class="name">Decompress</div><div class="value">off</div></div>
+        <div class="chev">›</div>
+        <div class="stage on"><div class="name">Interpolate</div><div class="value">×2</div></div>
+      </div>
+      <div class="ribbon-row">
+        <div class="stage on">
+          <div class="name">Upscale</div>
+          <div class="value">2x-Futsuu-Anime(1).pth</div>
+          <div class="sub">scale ×2</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rule"></div>
+
+    <div class="facts">
+      <div class="fact"><span class="k">Encoder</span><span class="v">libx264</span></div>
+      <div class="fact"><span class="k">Container</span><span class="v">mkv</span></div>
+      <div class="fact"><span class="k">Colour</span><span class="v">bt709</span></div>
+      <div class="fact"><span class="k">Pixel format</span><span class="v">yuv420p10le</span></div>
+      <div class="fact"><span class="k">Bit depth</span><span class="v">10 bit</span></div>
+      <div class="fact"><span class="k">HDR</span><span class="v dim">no</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="run">
+      <div class="line">
+        <span class="left">frame 44 / 493</span>
+        <span class="right">9% · 23 s left</span>
+      </div>
+      <div class="bar"><i></i></div>
+      <div class="transport">
+        <div class="button primary">▶</div>
+        <div class="button">✕</div>
+        <div class="state">
+          <span class="fps">19 fps</span>
+          <span>Rendering</span>
+          <span class="dim">0:00:08 elapsed</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
