@@ -144,6 +144,24 @@ def output_missing(state: PreviewState) -> bool:
             and max(0.0, float(getattr(state, "produced", 0.0) or 0.0)) <= 0.0)
 
 
+def not_ready(state: PreviewState) -> bool:
+    """THE one "video is not ready" state, read by both painters (the dark screen and the caption).
+
+    Two facts make a pane not ready, and both mean the same thing to a viewer:
+
+    * the moment is past the produced band (`position_unprocessed`) - a scrub into the grey part, or an item whose
+      job has written nothing;
+    * the pane holds NO picture while the output is still being made (`output_unfinished` without `state.picture`) -
+      a stopped or just-started render, where the pane is already the dark matte but the caption used to be absent.
+
+    Measured 2026-12-08: the caption and the dark screen were toggled by separate paths, so either could be seen
+    alone. They read this one function now; `PreviewControls.set_state` is its only caller.
+    """
+    if position_unprocessed(state):
+        return True
+    return (not bool(getattr(state, "picture", False))) and output_unfinished(state)
+
+
 def _token(name: str, fallback: str) -> QColor:
     try:
         return QColor(ThemeManager.get_instance().get_color(TIMELINE_TOKENS[name]))

@@ -209,14 +209,19 @@ class QueuePaneController(QObject):
         """
         facts = self._host.facts()
         tail = facts.live_tail
+        # The render's own position is the moment the pane stood on when the queue tab covered it; the queue item
+        # never writes it. Restoring THAT is what keeps a switch away from the queue from looking like a reload: the
+        # render head / produced edge below are the fallbacks for a pane that has no moment yet, not the default.
+        standing = max(0.0, float(getattr(facts, "preview_playhead", 0.0) or 0.0))
         # One shot: whichever owner answers below consumes the file the tab set aside.
         released = str(getattr(self, "_queue_pane_released_playback", None) or "")
         self._queue_pane_released_playback = None
         if tail is not None:
-            target = self._host.render_head(tail)
+            trying_head = standing <= 0.0
+            target = self._host.render_head(tail) if trying_head else standing
             try:
                 if target > 0.0:
-                    tail.seek(target, attempt_past_edge=True)
+                    tail.seek(target, attempt_past_edge=trying_head)
                 tail.set_paused(True)
             except Exception as exc:
                 log(f"queue pane: handing back to the tail failed ({exc})")
@@ -225,7 +230,7 @@ class QueuePaneController(QObject):
         if decoder is not None:
             try:
                 decoder.pause()
-                decoder.seek(max(0.0, float(facts.preview_playhead or 0.0)))
+                decoder.seek(standing)
             except Exception as exc:
                 log(f"queue pane: handing back to the finished file failed ({exc})")
             return
@@ -234,13 +239,13 @@ class QueuePaneController(QObject):
             # the render's own head: `_preview_playhead` is untouched by the queue item, so this is neither 0 nor the
             # item's position. Held, like every other hand-back: a tab switch pauses.
             self._host.hold_render()
-            self._host.open_playback(released, facts.preview_playhead)
+            self._host.open_playback(released, standing)
             if self._host.facts().preview_decoder is not None:
                 return
             log(f"queue pane: the render's file {released!r} could not be re-opened; falling back to the feed")
         if facts.display_attached:
             clip = self._host.clip_duration()
-            fraction = self._host.produced_fraction()
+            fraction = standing / clip if clip > 0.0 and standing > 0.0 else self._host.produced_fraction()
             if fraction <= 0.0 and clip > 0.0:
                 fraction = min(1.0, max(0.0, float(facts.preview_playhead or 0.0) / clip))
             if self._host.request_seek(fraction):
