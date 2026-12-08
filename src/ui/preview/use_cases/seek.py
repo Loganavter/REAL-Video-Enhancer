@@ -69,21 +69,6 @@ def _log(message: str) -> None:
     log(message)
 
 
-def _past_the_produced_band(tab, target_s, edge_s) -> bool:
-    """Whether the asked moment lies beyond what the render has produced (plus one frame of tolerance).
-
-    The pane has nothing honest to show there - the render will produce it later - so the press paints the dark
-    "not processed" screen instead of asking for a decode (2026-12-08). A finished file has no such band (`edge_s` is
-    its whole length), and an unknown length (`edge_s is None`) keeps the old routing: there is nothing to compare
-    against.
-    """
-    if target_s is None or edge_s is None:
-        return False
-    fps = float(getattr(tab, "fps", 0) or 0.0) or 24.0
-    tolerance = 0.5 / max(1.0, fps)
-    return float(target_s) > float(edge_s) + tolerance
-
-
 def on_preview_seek(tab, fraction: float) -> bool:
     """A press or drag on the strip seeks whoever owns the picture - the ROUTE is all that is decided here.
 
@@ -219,14 +204,9 @@ def on_preview_seek(tab, fraction: float) -> bool:
     if (bool(getattr(tab, "isPreview", False))
             and owner.may_seek_any
             and (live is None or fraction > produced + 1e-6 or past_tail)):
-        # Past the produced band there is nothing to show yet, so the pane paints the UNPROCESSED screen instead of
-        # decoding a frame the render has not reached (2026-12-08). Asking the renderer for one frame there was the
-        # old behaviour - it cost a model pass and showed a picture the export does not contain, over a strip whose
-        # grey band says otherwise.
-        if _past_the_produced_band(tab, target_s, edge_s):
-            ticket.decide(route="unprocessed", answerable=True)
-            tab._show_unprocessed(float(target_s))
-            return True
+        # The renderer can render this frame even though the tail cannot: the same block an export uses. Inside
+        # the produced band the tail stays the answer (exact, and it costs the renderer nothing); past it the
+        # press is one request and a hold on the picture it yields.
         if tab._request_display_seek(fraction, hold=True):
             bump_generation()
             return True                # the renderer will render that one frame
@@ -291,12 +271,6 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # the owner saw: the newest upscaled frame painted over his request and the marker dragged to the produced edge,
     # pause notwithstanding (2026-11-24). A press on a PAUSED pane parks on the requested picture; while playing it
     # stays a live follow, and the answer is one publication in the stream.
-    if _past_the_produced_band(tab, target_s, edge_s):
-        # An EXPORT's own rule: nothing past the produced band is decoded - the pane shows the unprocessed screen and
-        # the strip's grey band stays the truth about how far the render has got.
-        ticket.decide(route="unprocessed", answerable=True)
-        tab._show_unprocessed(float(target_s))
-        return True
     if tab._request_display_seek(fraction, hold=bool(getattr(tab, "_preview_paused", False))):
         bump_generation()
         return True                    # the export's feed took the request
