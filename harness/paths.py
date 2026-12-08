@@ -78,27 +78,43 @@ def log_dirs() -> tuple[str, ...]:
     return tuple(str(root["logs"]) for root in corpus_roots())
 
 
+class AmbiguousLocator(LookupError):
+    """A bare filename matches more than one file across the declared corpus roots.
+
+    Refused rather than guessed: the corpus already carries dozens of repeated basenames
+    (``baseline.json``, ``*.frames.md5``, per-run ``log.txt``), so "the first match wins" would bind a
+    citation to a neighbour's file - a resolved-looking path that is the wrong measurement, which is
+    worse than one that fails loudly.
+    """
+
+    def __init__(self, name: str, candidates: list[str]) -> None:
+        self.name = name
+        self.candidates = tuple(sorted(candidates))
+        super().__init__(f"{name!r} matches {len(self.candidates)} files in the corpus: "
+                         + ", ".join(self.candidates[:4]))
+
+
 def _by_basename(name: str) -> str | None:
     """Look a bare filename up inside every declared root directory, records first.
 
     A direct child wins (a page, a record file, a claim file); only then is the root walked, because a
-    moved log lives one level down (``logs/hop-roof/<run>.json``) and a citation written before the move
-    names it by that deeper path, not by the new one.
+    moved log lives one level down (``logs/hop-roof/<run>.json``). It resolves only when exactly ONE
+    file carries the name; two or more raise :class:`AmbiguousLocator` with the candidates listed.
     """
-    order = ("records", "pages", "docs", "logs")
-    for root in corpus_roots():
-        for key in order:
-            cand = Path(root[key]) / name
-            if cand.exists():
-                return str(cand)
-    for root in corpus_roots():
-        for key in order:
-            base = Path(root[key])
-            if not base.is_dir():
-                continue
-            for cand in base.rglob(name):
-                if cand.is_file():
-                    return str(cand)
+    order = ROOT_KEYS
+    direct = sorted({str(Path(root[key]) / name) for key in order for root in corpus_roots()
+                     if (Path(root[key]) / name).exists()})
+    if len(direct) == 1:
+        return direct[0]
+    if len(direct) > 1:
+        raise AmbiguousLocator(name, direct)
+    deep = sorted({str(cand) for key in order for root in corpus_roots()
+                   if Path(root[key]).is_dir()
+                   for cand in Path(root[key]).rglob(name) if cand.is_file()})
+    if len(deep) == 1:
+        return deep[0]
+    if deep:
+        raise AmbiguousLocator(name, deep)
     return None
 
 

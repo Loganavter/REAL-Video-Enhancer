@@ -42,3 +42,42 @@ def test_plane_locator_stays_as_written_when_the_checkout_is_absent(tmp_path, mo
     monkeypatch.setattr(paths, "FRAMEWORK", tmp_path / "missing")
     locator = "projects/rve/docs/notes/PRIOR-ART-reuse-detail-2026-11-20.md"
     assert paths.resolve(locator) == locator
+
+
+def _roots(tmp_path, *dirs: str) -> list[dict]:
+    """Two declared roots, each a temp dir with the four keys pointing at itself."""
+    out = []
+    for name in dirs:
+        base = tmp_path / name
+        base.mkdir()
+        out.append({key: str(base) for key in paths.ROOT_KEYS})
+    return out
+
+
+def test_a_basename_that_matches_two_roots_is_refused_not_guessed(tmp_path, monkeypatch) -> None:
+    """The corpus carries dozens of repeated basenames; "first match" binds a citation to a neighbour.
+
+    ``baseline.json`` exists in both roots here, which is what the move to a second corpus root creates
+    for every generic log or dump name. Resolution must name both candidates and refuse, because a
+    citation that resolves to the wrong file reads as fine and carries another measurement's number.
+    """
+    import pytest
+
+    roots = _roots(tmp_path, "wsp", "model")
+    for root in roots:
+        (Path(root["records"]) / "ambiguous-probe.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(paths, "corpus_roots", lambda: roots)
+
+    with pytest.raises(paths.AmbiguousLocator) as raised:
+        paths.resolve("ambiguous-probe.json")
+    assert len(raised.value.candidates) == 2
+    assert all("ambiguous-probe.json" in c for c in raised.value.candidates)
+
+
+def test_a_basename_that_matches_one_root_still_resolves(tmp_path, monkeypatch) -> None:
+    roots = _roots(tmp_path, "wsp", "model")
+    only = Path(roots[1]["pages"]) / "moved-page.txt"
+    only.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(paths, "corpus_roots", lambda: roots)
+
+    assert paths.resolve("moved-page.txt") == str(only)
