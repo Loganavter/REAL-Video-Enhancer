@@ -611,9 +611,21 @@ class Int8Body:
         """
         key = (x.shape[0], h, w)
         if getattr(self, "_buf_key", None) != key:
-            self._buf = torch.empty((x.shape[0], h, w, self.cpad), device=x.device, dtype=torch.int8)
-            self._scratch_a = torch.empty_like(self._buf)
-            self._scratch_b = torch.empty_like(self._buf)
+            # OPT-IN: these three buffers are the only 133 MB the hop writes and the nine taps read, and their codes are
+            # 1.5-3.4 bits/byte of entropy (int8-hop-activation-entropy.txt). Allocating THEM (and nothing else) from a
+            # pool backed by CU_MEM_ALLOCATION_COMP_GENERIC lets the memory system compress them with no kernel change.
+            # Measured on the hop's pattern: 1.042x on real codes (the taps are L1/L2-local, so the DRAM win shows only
+            # partly). RVE_COMPRESSIBLE_BUFFERS=1 turns it on; RVE_COMPRESSIBLE_ALLOC names the .so.
+            pool = _compressible_pool() if str(_os.environ.get("RVE_COMPRESSIBLE_BUFFERS", "0")) == "1" else None
+            if pool is not None:
+                with torch.cuda.use_mem_pool(pool):
+                    self._buf = torch.empty((x.shape[0], h, w, self.cpad), device=x.device, dtype=torch.int8)
+                    self._scratch_a = torch.empty_like(self._buf)
+                    self._scratch_b = torch.empty_like(self._buf)
+            else:
+                self._buf = torch.empty((x.shape[0], h, w, self.cpad), device=x.device, dtype=torch.int8)
+                self._scratch_a = torch.empty_like(self._buf)
+                self._scratch_b = torch.empty_like(self._buf)
             self._buf_key = key
         return self._buf, self._scratch_a, self._scratch_b
 
@@ -1225,6 +1237,24 @@ def _init_smooth(body):
     except ValueError:
         body.smooth_alpha = 0.5
     body._smooth_s = None
+
+
+
+_COMP_POOL = None
+
+
+def _compressible_pool():
+    """A torch MemPool backed by the compressible VMM allocator, created once (RVE_COMPRESSIBLE_ALLOC names the .so)."""
+    global _COMP_POOL
+    if _COMP_POOL is None:
+        so = os.environ.get("RVE_COMPRESSIBLE_ALLOC", "")
+        if not so:
+            return None
+        alloc = torch.cuda.memory.CUDAPluggableAllocator(so, "my_malloc", "my_free")
+        _COMP_POOL = torch.cuda.MemPool(alloc)
+        import logging as _lgp
+        _lgp.getLogger("RVE").warning("int8 body: buffers allocated from a COMPRESSIBLE pool (%s)", so)
+    return _COMP_POOL
 
 
 def _fold_head_grid(body, s_act):

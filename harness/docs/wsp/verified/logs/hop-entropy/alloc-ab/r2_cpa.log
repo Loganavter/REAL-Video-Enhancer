@@ -1,0 +1,11 @@
+[compressible-alloc] generic compression supported=1 threshold=8388608B
+[compressible-alloc] installed from /home/jorj/Загрузки/projects/REAL-Video-Enhancer/harness/docs/wsp/verified/logs/hop-entropy/compressible_alloc.so
+Traceback (most recent call last):
+  File "/home/jorj/Загрузки/projects/REAL-Video-Enhancer/harness/scripts/run_with_compressible_alloc.py", line 31, in <module>
+    runpy.run_path(app, run_name="__main__")
+  File "<frozen runpy>", line 287, in run_path
+  File "<frozen runpy>", line 98, in _run_module_code
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/jorj/Загрузки/projects/REAL-Video-Enhancer/backend/rve-backend.py", line 6, in <module>
+    from src.version import __version__
+ModuleNotFoundError: No module named 'src'

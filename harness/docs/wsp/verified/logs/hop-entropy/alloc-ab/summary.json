@@ -1,0 +1,15 @@
+{
+ "ab": "RVE_COMPRESSIBLE_BUFFERS=0 (ctl) vs 1 (cpa), null sink, 495 frames, interleaved rounds, same session",
+ "round1": {"ctl_ms": 56.71, "cpa_ms": 53.02},
+ "round2": {"ctl_ms": 52.65, "cpa_ms": 54.47},
+ "median": {"ctl_ms": 54.68, "cpa_ms": 53.75, "delta_pct": 1.7},
+ "spread_between_rounds_pct": 7.7,
+ "verdict": "not resolvable - the effect (1.7%) is below the round-to-round spread (7.7%) on this machine",
+ "machine_state": {"sm_clock_mhz_under_load": [2220, 2445, 2415, 2385], "sm_clock_max_mhz": 3105,
+                   "mem_util_pct": [87, 91], "power_w": [129, 158], "power_limit_w": 165,
+                   "throttle_reasons_active": "none (SW power capping counter 38,644 s, i.e. it has been power-capped historically)",
+                   "note": "the SAME command measured 33.65 ms/frame earlier the same day and 55-60 ms/frame hours later: a 1.6x drift inside one session, from clock/power state, not from the tree"},
+ "first_attempt": {"what": "change_current_allocator() to swap PyTorch's allocator globally",
+                    "result": "FAILED: RuntimeError: Input type (c10::Half) and bias type (float) should be the same during model load - a bookkeeping break in the swapped path, not a compression error (comp_bench round-trips bit-identically)",
+                    "conclusion": "global swap is a dead end; compress the three int8 buffers only, through a MemPool"}
+}

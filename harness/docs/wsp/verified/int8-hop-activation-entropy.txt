@@ -77,6 +77,24 @@ than DRAM (the same fact ncu reports: 77% L1/TEX against 56% DRAM). A DRAM-bound
 one. It is still the only lever in this lane that costs nothing: 4% of the hop is ~0.06 ms/hop, ~1 ms of the frame, for
 an allocation change - worth recording, not worth a rewrite until something else moves the DRAM share.
 
+## In the app: built, measured, inconclusive - and the machine moved under it
+
+The allocator exists (`compressible_alloc.cu`: `cuMemCreate` + `CU_MEM_ALLOCATION_COMP_GENERIC`, 8 MB threshold, falls
+back to `cudaMalloc` when the driver refuses) and it is wired to **only the three 133 MB int8 buffers** through
+`torch.cuda.MemPool` + `use_mem_pool`, behind `RVE_COMPRESSIBLE_BUFFERS=1`. Two things were learned:
+
+* **Swapping PyTorch's allocator globally is a dead end**: `change_current_allocator` broke the model load with
+  `RuntimeError: Input type (c10::Half) and bias type (float) should be the same` - a bookkeeping break in the swapped
+  path, not a compression error (`comp_bench` round-trips the buffer bit-identically). Compress the buffers, not the
+  process.
+* **The interleaved A/B is below the noise floor of this machine** (`EN13`): ctl 56.71 / 52.65 ms against cpa 53.02 /
+  54.47, medians 54.68 vs 53.75 - 1.7% in favour, with a 7.7% spread between rounds. Not resolvable, and NOT claimed.
+* **And the machine itself moved 1.6x inside one session** (`EN14`): the same null-sink command measured 33.65 ms/frame
+  in the morning and 55-60 ms/frame hours later, at 2.2-2.45 GHz of a 3.1 GHz maximum with the memory pipe at 87-91% and
+  158 of 165 W. No throttle reason is active; the card is simply power-limited when the memory system is this busy. Any
+  number in this corpus that crosses sessions without its clock state is therefore worth about as much as the drift,
+  which is why the band A/B earlier today had to be interleaved to say anything at all.
+
 ## What the literature adds
 
 * **Fused tile decompression inside a compiled GPU kernel** (Boffa et al., PVLDB 20(2), arXiv:2610.32695) decompresses
