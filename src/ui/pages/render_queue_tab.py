@@ -22,7 +22,7 @@ from sli_ui_toolkit.widgets import SurfacePanel
 # Buttons). It keeps the old list's call surface (`count`, `selectedRows`, `currentRowChanged`, ...), so the model, the
 # queue menu and the capture channel stay on the same names.
 from src.ui.pages.handles import RenderQueueHandles
-from src.ui.queue_rows import QueueRowMetrics, RenderQueueTable
+from src.ui.queue_rows import render_queue
 from src.ui import i18n
 from src.ui.layout_metrics import scale_layout
 
@@ -78,8 +78,7 @@ class RenderQueueTabPage:
         # row area and the rows are the table's own parts; this page only gives it the page's geometry. Rows are
         # toolkit Buttons (thumbnail, title block, properties, status, badge, "...") at every width - the narrow case
         # is defined in `queue_row_columns()`, the wide case is what happens when the page has room left over.
-        self.renderQueueListWidget = RenderQueueTable(self.widget_22, metrics=QueueRowMetrics.resolve(),
-            selection_mode="extended")
+        self.renderQueueListWidget = render_queue(rows=None, parent=self.widget_22)
         self.renderQueueListWidget.setObjectName(u"renderQueueListWidget")
         sizePolicy.setHeightForWidth(self.renderQueueListWidget.sizePolicy().hasHeightForWidth())
         self.renderQueueListWidget.setSizePolicy(sizePolicy)

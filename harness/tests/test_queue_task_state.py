@@ -189,6 +189,59 @@ def test_the_rate_is_written_once_and_every_reader_follows(language, qapp):
     assert fps_text(123.4) == "99.9fps"
 
 
+def test_the_tick_publishes_the_core_rate_and_the_card_paints_the_provider(language, qapp):
+    """The glue's own line writes the state; the card then paints what it wrote - one write, one read.
+
+    This is the seam the supervisor asked to verify rather than assume: `ProcessTab` reads the render-status block in
+    `_sync_render_status` (the processing core's number, no arithmetic here) and its tick publishes `fps_value` /
+    `eta_seconds` into `JobState` through `update_progress`. The card no longer rounds: it reads `JobState.fps` and the
+    task's own clock, so the field the tick wrote and the number on the plate cannot drift.
+    """
+    from types import SimpleNamespace
+
+    page = _page(qapp)
+    queue, jobs = _bound_queue(page, "one.mkv")
+    job = jobs[0]
+    queue.mark_rendering(job)
+    job.state.started_mono = time.monotonic() - 5.0
+
+    from src.ui.ProcessTab import ProcessTab
+
+    tab = object.__new__(ProcessTab)
+    tab.parent = SimpleNamespace(
+        renderQueue=queue,
+        shell=SimpleNamespace(procPage_page=SimpleNamespace(generalSettings_page=page)),
+    )
+    tab.renderProcess = None
+    tab.currentRenderOptions = job
+    tab.currentFrame = 24
+    tab.max_value = 48
+    tab.fps_value = 24.0
+    tab.fps = 24
+    tab.eta = "0:01:30"
+    tab.eta_seconds = 90.0
+    tab.status = "Rendering"
+    tab._render_started_mono = time.monotonic() - 600.0   # the PASS started ten minutes ago
+    tab._run_card_state = None
+    tab._run_card_final = None
+
+    # the tick's publish statement, verbatim (this is the call the supervisor asked to land)
+    tab.parent.renderQueue.update_progress(
+        job, tab.currentFrame / max(1, tab.max_value),
+        fps=tab.fps_value, eta_seconds=tab.eta_seconds)
+    state = queue.current_task_state()
+    assert (state.fps, state.eta_seconds, state.progress) == (24.0, 90.0, 0.5)
+
+    # the card's tuple reads the core value, not `self.fps` (the int copy)
+    assert tab._run_card_values()[4] == "24"
+
+    tab._update_run_card()
+    assert page.infoFps.text() == "24", page.infoFps.text()
+    # the plate's clock is the TASK's five seconds, not the pass's ten minutes
+    assert page.infoElapsed.text().startswith("0:00:05"), page.infoElapsed.text()
+    assert "0:10:00" not in page.infoElapsed.text()
+
+
 # --- (4) one widget, `rows` visible before the scrollbar -------------------------------------------
 
 
