@@ -56,6 +56,7 @@ from src.ui.queue_rows import (  # noqa: E402
     QUEUE_REGION_MENU,
     QUEUE_REGION_PATH,
     QUEUE_REGION_PATH_ICON,
+    QUEUE_REGION_PROPS,
     QUEUE_REGION_STATUS,
     QUEUE_REGION_TITLE,
     QueueRowMetrics,
@@ -63,6 +64,7 @@ from src.ui.queue_rows import (  # noqa: E402
     RenderQueueTable,
     _line_height,
     queue_row_properties,
+    queue_row_text,
 )
 
 
@@ -143,22 +145,48 @@ def test_the_pipeline_line_prints_the_override_the_render_will_use(qapp):
     (2026-12-02) The properties text lied: an upscale of 2x was reported as 4x.
     """
     queued_at_2x = _job(overrideUpscaleScale=2)
-    assert queue_row_properties(queued_at_2x) == "Interpolate 2x, Upscale 2x, MKV", (
+    assert queue_row_properties(queued_at_2x) == "Interpolate 2x, Upscale 2x (upscale.pth), MKV", (
         "the row prints the model's native 4x while the job renders at 2x")
 
     native_4x = _job(overrideUpscaleScale=None)
-    assert queue_row_properties(native_4x) == "Interpolate 2x, Upscale 4x, MKV", (
+    assert queue_row_properties(native_4x) == "Interpolate 2x, Upscale 4x (upscale.pth), MKV", (
         "with no override the model's own factor is the job's factor")
 
     _table, _queue, row, _job_ = _table_row(qapp, overrideUpscaleScale=2)
-    assert row.row_text().props == "Interpolate 2x, Upscale 2x, MKV", (
+    assert row.row_text().props == "Interpolate 2x, Upscale 2x (upscale.pth), MKV", (
         "the live row still states the model's placeholder instead of the queued 2x")
 
 
 def test_a_zero_or_missing_override_falls_back_to_the_native_factor():
     """An override of 0/None means "the model's own scale is the request" - `render_command` omits the flag then."""
-    assert queue_row_properties(_job(overrideUpscaleScale=0)) == "Interpolate 2x, Upscale 4x, MKV"
-    assert queue_row_properties(_job(overrideUpscaleScale=None, modelScale=2)) == "Interpolate 2x, Upscale 2x, MKV"
+    assert queue_row_properties(_job(overrideUpscaleScale=0)) == "Interpolate 2x, Upscale 4x (upscale.pth), MKV"
+    assert (queue_row_properties(_job(overrideUpscaleScale=None, modelScale=2))
+            == "Interpolate 2x, Upscale 2x (upscale.pth), MKV")
+
+
+def test_the_properties_tooltip_names_the_model_file_the_job_will_run(qapp):
+    """Defect 12 (2026-12-08): the cell stated `Upscale 2x, MKV` and never WHICH model runs.
+
+    Two entries can share the factor; the file name is the only identity the job carries. The tooltip region the
+    pointer lands on (the properties column) must carry it, and so must the painted line - both are `text.props`.
+    """
+    job = _job(overrideUpscaleScale=2, upscaleModelFile="D:/models/Futsuu-Anime-Compact.pth")
+    text = queue_row_text(job)
+
+    assert text.props == "Interpolate 2x, Upscale 2x (Futsuu-Anime-Compact.pth), MKV", text.props
+    facts = dict(text.region_tooltips)
+    assert "(Futsuu-Anime-Compact.pth)" in facts[QUEUE_REGION_PROPS], facts
+
+    _table, _queue, row, _job_ = _table_row(qapp, overrideUpscaleScale=2,
+                                            upscaleModelFile="D:/models/Futsuu-Anime-Compact.pth")
+    assert "Futsuu-Anime-Compact.pth" in row.tooltip_for_region(QUEUE_REGION_PROPS), (
+        "the row's own hover for the properties column dropped the model")
+
+
+def test_a_model_path_with_a_windows_separator_states_only_the_file_name(qapp):
+    """The job carries `\\` paths on Windows; the tooltip states the file, never the whole path."""
+    job = _job(upscaleModelFile="C:\\models\\4x-UltraSharp.pth")
+    assert "Upscale 4x (4x-UltraSharp.pth)" in queue_row_properties(job)
 
 
 # --- 2. the percentage badge: a square plate with the text centred in it -------------------------------------------

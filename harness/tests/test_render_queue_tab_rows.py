@@ -257,7 +257,7 @@ def test_a_tab_row_states_title_resolution_properties_and_status(qapp):
     text = row.row_text()
     assert text.title == "Clip"
     assert text.meta == "1920 × 1080px, 30 FPS"
-    assert text.props == "Interpolate 2x, Upscale 2x, MKV"
+    assert text.props == "Interpolate 2x, Upscale 2x (upscale.pth), MKV"
     assert text.status_top == "\u2014", "a pending row has nothing to estimate yet"
     assert text.percent == ""
     # the row is a Button with its parts as REGIONS - the same anatomy the card's rows have
@@ -1250,3 +1250,35 @@ def test_the_selection_band_never_paints_outside_the_lists_viewport(qapp):
     table._on_band_finish(drag)
     _settle(qapp)
     assert table._band.band_rect().isEmpty(), "the band stayed painted after the drag ended"
+
+
+# --- 2. the next video's row never paints the previous job's 100 % (defect 2, 2026-12-08) -----------
+
+def test_the_next_rows_first_paint_is_zero_not_the_finished_jobs_hundred(qapp):
+    """The row widget itself: a fresh rendering row states 0 %, never the previous job's finished share.
+
+    The model refuses the stale `1.0` write (see `test_the_next_task_does_not_inherit_...`); this pins the PAINT -
+    the percentage chip and the status line the user reads on the row that just became current.
+
+    Breaks it: on the pre-fix model the stale write landed, so this row's `percent` read `100%`.
+    """
+    _tab_page_, table, queue = _wired_tab(qapp)
+    first, second = _job("D:/videos/first.mkv"), _job("D:/videos/second.mkv")
+    queue.add(first)
+    queue.add(second)
+    table.refresh()
+    _settle(qapp)
+
+    queue.mark_rendering(first)
+    queue.update_progress(first, 0.5)
+    queue.mark_finished(first, ok=True)
+    assert queue.take_next_pending() is second
+
+    # the GUI tick still carries the previous job's finished frame count on its first pass
+    queue.update_progress(second, 1.0)
+    table.refresh()
+    _settle(qapp)
+
+    text = table.row_at(1).row_text()
+    assert text.percent == "0%", f"the second row painted the first job's number: {text.percent!r}"
+    assert text.status_bottom != "100%", text.status_bottom
