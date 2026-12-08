@@ -215,6 +215,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-hop-csplit.jsonl` | 4 | `int8-hop-csplit.txt` | — |
 | `records/int8-hop-dram.jsonl` | 6 | `int8-hop-dram.txt` | — |
 | `records/int8-hop-fuse2.jsonl` | 2 | — | — |
+| `records/int8-hop-graph.jsonl` | 6 | `int8-hop-graph.txt` | — |
 | `records/int8-hop-halo-pair.jsonl` | 4 | — | — |
 | `records/int8-hop-halo.jsonl` | 11 | `int8-hop-halo-chain.txt` | — |
 | `records/int8-hop-loads.jsonl` | 5 | `int8-hop-loads.txt` | — |
@@ -225,6 +226,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-hop-prefetch.jsonl` | 6 | `int8-hop-prefetch.txt` | — |
 | `records/int8-hop-roof.jsonl` | 10 | `int8-hop-roof.txt` | — |
 | `records/int8-hop-row-reuse.jsonl` | 4 | `int8-hop-row-reuse.txt` | — |
+| `records/int8-hop-sensitivity.jsonl` | 16 | `int8-hop-sensitivity.txt` | — |
 | `records/int8-hop-separability.jsonl` | 4 | — | — |
 | `records/int8-hop-tapreuse.jsonl` | 3 | `int8-hop-tapreuse.txt` | — |
 | `records/int8-hop-tile-sweep.jsonl` | 6 | — | — |
@@ -310,17 +312,17 @@ The corpus describes measurements; production is what the program executes. This
 | technique / claim | verdict | page | records n | production status | code evidence |
 |---|---|---|---|---|---|
 | `int8-window` | `int8-window-measured` | `int8-window.txt` | 5 | shipped-opt-in-default-off | `backend/rve-backend.py:603` :: default="best", |
-| `int8-triton-block` | `int8-triton-block` | `int8-block.txt` | 2 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:787` :: hop_padded_kernel[grid](src_h, |
-| `int8-tail-shuffle` | `int8-tail-epilogue` | `int8-tail-epilogue.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:864` :: tail_int8_shuffle_kernel[grid]( |
+| `int8-triton-block` | `int8-triton-block` | `int8-block.txt` | 2 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:878` :: hop_padded_kernel[grid](src_h, |
+| `int8-tail-shuffle` | `int8-tail-epilogue` | `int8-tail-epilogue.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:955` :: tail_int8_shuffle_kernel[grid]( |
 | `int8-head-fusion` | `int8-head-fusion` | `int8-head-fusion.txt` | 16 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:188` :: self.head_fused = ( |
 | `int8-hop-halo` | `int8-hop-halo-chain` | `int8-hop-halo-chain.txt` | 11 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:170` :: self.hop_halo = str(os.environ.get("RVE_HOP_HALO", "1")) |
 | `int8-epilogue-fold` | `int8-epilogue-fold` | `int8-epilogue-fold.txt` | 20 | lab-only | `backend/src/pytorch/compact/int8_body.py:162` :: self.fold = int(os.environ.get("RVE_INT8_EPILOGUE_FOLD", "0")) |
-| `int8-hop-csplit` | `int8-hop-csplit` | `int8-hop-csplit.txt` | 4 | not-in-code | `backend/src/pytorch/compact/int8_body.py:789` :: BLOCK_M=self.block_m, C=self.cpad, READ_PADDED=rp, |
+| `int8-hop-csplit` | `int8-hop-csplit` | `int8-hop-csplit.txt` | 4 | not-in-code | `backend/src/pytorch/compact/int8_body.py:880` :: BLOCK_M=self.block_m, C=self.cpad, READ_PADDED=rp, |
 | `body_kernel_g3` | `int8-hop-g3` | `int8-window.txt` | 5 | lab-only | `harness/scripts/int8_pipeline.py:79` :: def body_kernel_g3( |
 | `int8-graph-launcher` | `int8-graph-launcher` | `int8-block.txt` | 2 | lab-only | `harness/scripts/int8_graph.py:132` :: g = torch.cuda.CUDAGraph() |
 | `int8-certification-withdrawn` | `int8-certification-withdrawn` | `int8-probe-cost-2026-11-19.txt` | 3 | withdrawn | `backend/src/RenderVideo.py:2393` :: _certify = _forced not in |
-| `int8-body-built-before-calibration` | `int8-body-built-before-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/UpscaleTorch.py:721` :: if getattr(self, "int8Frames", None) is None: |
-| `int8-split-calibration` | `int8-split-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/UpscaleTorch.py:743` :: body.calibrate(_frames) |
+| `int8-body-built-before-calibration` | `int8-body-built-before-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/UpscaleTorch.py:728` :: if getattr(self, "int8Frames", None) is None: |
+| `int8-split-calibration` | `int8-split-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/UpscaleTorch.py:750` :: body.calibrate(_frames) |
 | `int8-asymmetric` | `int8-asymmetric` | `int8-block.txt` | 2 | lab-only | `harness/scripts/int8_accuracy_sim.py:136` :: if asym: |
 | `int8-tail-csc` | — | `int8-tail-csc.txt` | 20 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:219` :: self.tail_yuv = bool(str(os.environ.get("RVE_TAIL_YUV", "1")) |
 | `int8-grid-k-predict` | — | `int8-grid-k-predict.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:146` :: self.grid_auto = str(_k_env or "").lower() in ("auto", "pick") |

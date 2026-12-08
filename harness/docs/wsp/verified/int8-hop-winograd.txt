@@ -47,6 +47,32 @@ transforms held per CTA: 16 positions x 16 tiles x 64 channels x 2 bytes = **32 
 accumulators. That is shared memory - the wall `int8-hop-prefetch.txt` hit twice in one afternoon (reordered loads
 -101%, a CUDA microbenchmark of smem staging -26%).
 
+## The prize in frame terms - and why 4 ms is a ceiling, not a saving
+
+The per-hop saving is easy to misread in both directions, so here it is against the decomposition the other pages
+measured (`int8-hop-roof.txt`: store-only 0.485 ms; `int8-hop-ncu.txt`: the tap-independent 0.59 ms is the first
+gather's dependent round trip):
+
+| part of one hop (1.551 ms) | ms | does Winograd touch it? |
+|---|---|---|
+| store floor (the epilogue + the 132.7 MB int8 write) | 0.485 | no |
+| first tap: dependent round trip, no warps to hide behind | 0.587 | no - it is latency, and `int8-hop-index-arith` measured that it does not scale with MACs |
+| the other six taps | 0.479 | **yes - this is the only arithmetic in the hop** |
+
+F(2,3) cuts those six taps 2.19x: `0.479 x (1 - 1/2.19) = 0.261 ms/hop`, which is the 0.259 the scope carries.
+
+**So the whole programme, all sixteen hops, is worth 4.1 ms of a 33.6 ms frame (12.3%, 33.6 -> 29.4).** That is not a
+rounding error, and calling it small would be wrong. What makes it a ceiling rather than a saving is the bill: the only
+form that could win at the ridge is the fused transform, which holds the 4x4 tile transforms per CTA - 32 KB of shared
+memory at T=16 plus accumulators - and the two staging routes this corpus measured came out at **-26%** (a CUDA
+microbenchmark of the window in smem) and **-101%** (holding the nine tiles in registers, 72 KB per CTA, which collapses
+occupancy). The prize is 0.259 ms/hop; every staging route measured so far costs more than that. F(4,3) raises the
+ceiling to 0.353 ms/hop (5.6 ms a frame) and raises the staging bill with it.
+
+What would reopen it: a staging cost measured **under** 0.259 ms/hop for exactly this shape (T=16, 32 KB/CTA), or an
+int8 Winograd whose transform does not expand the intermediate. Neither has been measured - the two staging numbers above
+are for other routes - so the honest status is "the ceiling is 4.1 ms and the bill is unpaid", not "the prize is zero".
+
 ## So the honest answer to "is Winograd a different order of solution"
 
 No - not in this instrument. It is the arithmetic of a win with an instrument cost that this lane has already

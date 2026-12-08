@@ -1,0 +1,41 @@
+{
+ "frame": 169,
+ "codes": 12441600,
+ "codes_differ": 0,
+ "host_ms": {
+  "eager": 0.6041,
+  "graph": 0.0052
+ },
+ "device_ms": {
+  "eager": 34.7792,
+  "graph": 34.7536
+ },
+ "host_saved_ms": 0.599,
+ "all_rounds": {
+  "host": {
+   "eager": [
+    0.6150339992018417,
+    0.6182405501022004,
+    0.5899933996261097
+   ],
+   "graph": [
+    0.0044065003748983145,
+    0.006189550913404673,
+    0.0041415507439523935
+   ]
+  },
+  "device": {
+   "eager": [
+    34.45053405761719,
+    34.97538452148437,
+    34.58304138183594
+   ],
+   "graph": [
+    34.47715759277344,
+    34.89300537109375,
+    34.61416931152344
+   ]
+  }
+ },
+ "note": "host_ms is the wall the render thread pays per body call (Python + 32 launches); device_ms is the GPU work behind it. A dispatch win is a host_ms win with device_ms unchanged."
+}

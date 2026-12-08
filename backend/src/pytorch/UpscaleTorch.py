@@ -599,6 +599,13 @@ class UpscalePytorch:
                 _fs, _fe = torch.cuda.Event(True), torch.cuda.Event(True)
                 _fs.record()
                 if body is not None:
+                    # The body's CUDA graph (`Int8Body.graph_call`) is measured and NOT wired in, and the reason is in
+                    # int8-hop-graph.txt: (a) end to end it moves nothing - 33.69 -> 33.68 ms over two interleaved
+                    # rounds of 495 frames, because the enqueue overlaps device work and `final-sync` absorbs the
+                    # 1.4 ms the host span loses; (b) inside the render it is only correct with the upload prefetch
+                    # OFF - with the prefetch on the body's output froze at the 5th call while its input kept
+                    # advancing (96-frame ffv1 pair: 96 distinct frames without the prefetch, 4 with it). Wiring that
+                    # would be shipping a picture bug for 0.01 ms.
                     output = body(image_tensor)
                 else:
                     output = self.upscale_model_wrapper(image_tensor)

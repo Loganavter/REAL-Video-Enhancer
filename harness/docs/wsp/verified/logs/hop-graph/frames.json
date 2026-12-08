@@ -1,0 +1,72 @@
+{
+ "frames": [
+  169,
+  170,
+  171,
+  172,
+  173,
+  174,
+  175,
+  176
+ ],
+ "rows": [
+  {
+   "frame": 169,
+   "call": 0,
+   "codes": 12441600,
+   "codes_differ": 0,
+   "graph_state": "warm"
+  },
+  {
+   "frame": 170,
+   "call": 1,
+   "codes": 12441600,
+   "codes_differ": 0,
+   "graph_state": "capture"
+  },
+  {
+   "frame": 171,
+   "call": 2,
+   "codes": 12441600,
+   "codes_differ": 0,
+   "graph_state": "replay"
+  },
+  {
+   "frame": 172,
+   "call": 3,
+   "codes": 12441600,
+   "codes_differ": 0,
+   "graph_state": "replay"
+  },
+  {
+   "frame": 173,
+   "call": 4,
+   "codes": 12441600,
+   "codes_differ": 0,
+   "graph_state": "replay"
+  },
+  {
+   "frame": 174,
+   "call": 5,
+   "codes": 12441600,
+   "codes_differ": 0,
+   "graph_state": "replay"
+  },
+  {
+   "frame": 175,
+   "call": 6,
+   "codes": 12441600,
+   "codes_differ": 0,
+   "graph_state": "replay"
+  },
+  {
+   "frame": 176,
+   "call": 7,
+   "codes": 12441600,
+   "codes_differ": 0,
+   "graph_state": "replay"
+  }
+ ],
+ "graph_outputs_equal_to_their_neighbour": 3,
+ "note": "codes_differ is graph vs eager on the SAME frame; the neighbour count is a frozen-buffer detector, it must be 0 for a moving clip"
+}

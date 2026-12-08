@@ -1,0 +1,271 @@
+====================================================================================================
+QUERY: PReLU layer folding activation linearization
+  hit count: About 3,200 results (0.08 sec) | rows on page: 10 | page: PReLU layer folding activation linearization - Google Scholar
+
+- Layer folding: Neural network depth reduction using activation linearization
+  [Cited by 32]
+  AB Dror, N Zehngut, A Raviv, E Artyomov… - arXiv preprint arXiv …, 2021 - arxiv.org
+  … We propose a method that learns whether non-linear activations can be removed, allowing
+to fold consecutive linear layers into one. We apply our method to networks pre-trained on …
+  https://arxiv.org/abs/2106.09309
+
+- Layercollapse: Adaptive compression of neural networks
+  [Cited by 3]
+  SZ Shabgahi, MS Shariff, F Koushanfar - arXiv preprint arXiv:2311.17943, 2023 - arxiv.org
+  … of linearity to be the negative slope of the ReLU activation. … a Collapsible MLP as: Two
+consecutive fully connected layers … We extend the use of the parametric ReLU (PReLU) function to …
+  https://arxiv.org/abs/2311.17943
+
+- ResNets Are Deeper Than You Think
+  [Cited by 3]
+  CHX Mehmeti-Göpel, M Wand - arXiv preprint arXiv:2506.14386, 2025 - arxiv.org
+  … partially linearized networks using a channel-wise and layer-… Issues related to the uncontrolled
+growth of activation and … -wise multiplication layer after the layer-wise PReLU layer to …
+  https://arxiv.org/abs/2506.14386
+
+- The simpler the better: An entropy-based importance metric to reduce neural networks' depth
+  [Cited by 12]
+  V Quétu, Z Liao, E Tartaglione - Joint European Conference on Machine …, 2024 - Springer
+  … More specifically, PReLU activations with a trainable slope, replace ReLU-activated layers.
+… directly removing several layers at a time, for example by iteratively linearizing the 2, 4, or 8 …
+  https://link.springer.com/chapter/10.1007/978-3-031-70365-2_6
+
+- Restructurable activation networks
+  [Cited by 13]
+  K Bhardwaj, J Ward, C Tung, D Gope, L Meng… - arXiv preprint arXiv …, 2022 - arxiv.org
+  … non-linearity can we remove from a network without significant accuracy loss? Activation
+functions have … Therefore, if we control the trainable parameter α for the PReLU, we can use it to …
+  https://arxiv.org/abs/2208.08562
+
+- Till the Layers Collapse: Compressing a Deep Neural Network Through the Lenses of Batch Normalization Layers.
+  [Cited by 10]
+  Z Liao, N Hezbri, V Quétu, VT Nguyen… - Proceedings of the AAAI …, 2025 - ojs.aaai.org
+  … folding of consecutive linear layers into one. More specifically, ReLUactivated layers are
+replaced with PReLU … we devise a layer-removing scheme, in which we selectively linearize the …
+  https://ojs.aaai.org/index.php/AAAI/article/view/34058
+
+- Nonlinear advantage: trained networks might not be as complex as you think
+  [Cited by 12]
+  CHXA Mehmeti-Göpel… - … Conference on Machine …, 2023 - proceedings.mlr.press
+  … PReLU units from the partially linearized network to the new network that work at different
+granularity: exact, layer-… Red circles designate nodes with an active PReLU activation, blue …
+  https://proceedings.mlr.press/v202/ali-mehmeti-gopel23a.html
+
+- NEPENTHE: Entropy-Based Pruning as a Neural Network Depth's Reducer
+  L Zhu, V Quétu, VT Nguyen, E Tartaglione - openreview.net
+  … entropy drop to zero, it is possible to linearize the whole layer (Sec. 3.1). … folding of consecutive
+linear layers into one. More specifically, ReLU-activated layers are replaced with PReLU …
+  https://openreview.net/forum?id=fk5ePN7YCS
+====================================================================================================
+QUERY: merge consecutive convolution layers remove activation
+  hit count: About 23,200 results (0.09 sec) | rows on page: 10 | page: merge consecutive convolution layers remove activation - Google Scholar
+
+- LayerMerge: Neural network depth compression through layer pruning and merging
+  [Cited by 29]
+  J Kim, ME Halabi, M Ji, HO Song - arXiv preprint arXiv:2406.12837, 2024 - arxiv.org
+  … nel size of the merged layers becomes larger, significantly … by jointly pruning convolution
+layers and activation functions. … which activation layers and convolution layers to remove, to …
+  https://arxiv.org/abs/2406.12837
+
+- Depthshrinker: a new compression paradigm towards boosting real-hardware efficiency of compact neural networks
+  [Cited by 40]
+  Y Fu, H Yang, J Yuan, M Li, C Wan… - International …, 2022 - proceedings.mlr.press
+  … merging consecutive layers, between which the activation … During merging, we merge the
+two pointwise convolutions … convolution in blocks whose activation functions are removed, …
+  https://proceedings.mlr.press/v162/fu22c.html
+
+- Layer folding: Neural network depth reduction using activation linearization
+  [Cited by 32]
+  AB Dror, N Zehngut, A Raviv, E Artyomov… - arXiv preprint arXiv …, 2021 - arxiv.org
+  … merged weight kernels which are necessarily low-rank. For instance, a 5 × 5 weight kernel
+resulting from merging … remove a convolution layer while enlarging the kernel of the preceding …
+  https://arxiv.org/abs/2106.09309
+
+- Efficient latency-aware cnn depth compression via two-stage dynamic programming
+  [Cited by 4]
+  J Kim, Y Jeong, D Lee… - … Conference on Machine …, 2023 - proceedings.mlr.press
+  … activation layers with identity functions and optimally merges consecutive convolution …
+Instead, we aim to find the parent network where some activation layers are removed, thereby …
+  https://proceedings.mlr.press/v202/kim23f.html
+
+- From Deep to Shallow: Unconstrained and Efficient Layer Merging Strategy
+  P Shulzhenko, G Spadaro, E Tartaglione - arXiv preprint arXiv:2609.04881, 2026 - arxiv.org
+  … remove activations and convolutions [4,12]. Our method addresses both limitations by learning
+merged layers … earized activation functions, in which the second convolutional layer has …
+  https://arxiv.org/abs/2609.04881
+
+- [PDF] Optimized heart disease image classification on edge devices using knowledge distillation and layer compression
+  [Cited by 5]
+  YN Prajapati, D Baloni, A Gupta - Journal of Image and Graphics, 2025 - joig.net
+  … us to remove nonlinear activation from the network [23]. De-Conv: … activation layers (such
+as ReLU) are replaced by Rem-ReLU to enable the merging of adjacent convolutional layers. …
+  https://www.joig.net/2025/JOIG-V13N5-459.pdf
+
+- Deeprebirth: Accelerating deep neural network execution on mobile devices
+  [Cited by 132]
+  D Li, X Wang, D Kong - Proceedings of the AAAI Conference on …, 2018 - ojs.aaai.org
+  … Therefore, to absorb a pooling layer to a convolution layer, we remove the pooling layer …
+convolution layer. After slimming, we generate a new slim convolution layer conv2/3 × 3 merge, …
+  https://ojs.aaai.org/index.php/AAAI/article/view/11876
+
+- Neuron merging: Compensating for pruned neurons
+  [Cited by 67]
+  W Kim, S Kim, M Park, G Jeon - Advances in Neural …, 2020 - proceedings.neurips.cc
+  … neuron merging that compensates for the effect of the removed … Now we extend neuron
+merging to the convolution layer. … neuron merging formulation to more diverse activation functions …
+  https://proceedings.neurips.cc/paper_files/paper/2020/hash/0678ca2eae02d542cc931e81b74de122-Abstract.html
+====================================================================================================
+QUERY: PReLU quantization int8 inference
+  hit count: About 255 results (0.13 sec) | rows on page: 10 | page: PReLU quantization int8 inference - Google Scholar
+
+- High-performance mixed-low-precision cnn inference accelerator on fpga
+  [Cited by 14]
+  J Wang, S Fang, X Wang, J Ma, T Wang, Y Shan - IEEE Micro, 2021 - ieeexplore.ieee.org
+  … Rectified Linear Unit (PReLU) and Leaky Rectified Linear Unit (ReLU) are merged into …
+INT2 or INT8. The results of the engine are quantized with its own quantization module before …
+  https://ieeexplore.ieee.org/abstract/document/9436031/
+
+- Deep learning inference optimisation for IoT: Conv2D-ReLU-BN layer fusion and quantisation: JI Mestre et al.
+  [Cited by 16]
+  JI Mestre, S Barrachina, D Quezada… - The Journal of …, 2025 - Springer
+  … PReLU— or Leaky ReLU) layers in that order. However, the alternative configuration of Conv2D,
+ReLU (or even PReLU … , arises when employing the int8 quantisation, with the standard …
+  https://link.springer.com/article/10.1007/s11227-025-07107-y
+
+- Beyond Model Size: Redesigning LiSenNet for embedded speech enhancement
+  C Laroche, RK Olsson - arXiv preprint arXiv:2609.29866, 2026 - arxiv.org
+  … We provide a fully int8 model that satisfies the accelerator’s static-quantization constraints
+… All models use static PTQ int8 inference and are evaluated on the STM32N6 Neural-ART …
+  https://arxiv.org/abs/2609.29866
+
+- PikeLPN: Mitigating overlooked inefficiencies of low-precision neural networks
+  [Cited by 17]
+  M Neseem, C McCullough, R Hsin… - 2024 IEEE/CVF …, 2024 - ieeexplore.ieee.org
+  … alignment with the inference cost of quantized models and their … Quantization where the
+quantization scaling parameters are … parameterized activation functions such as PReLU [14] and …
+  https://ieeexplore.ieee.org/abstract/document/10657350/
+
+- Exploring Reduced Precision for Deep Learning Activation Functions
+  [Cited by 2]
+  E Sarinana, C Lauter, S Moore - Proceedings of the SC'25 Workshops of …, 2025 - dl.acm.org
+  … quantization levels are optimized along with the network weights through gradient descent.
+(5) Inference… Piecewise-linear activations, including ReLU, Leaky ReLU, and PReLU, show …
+  https://dl.acm.org/doi/abs/10.1145/3731599.3767364
+
+- Advances in Training and Inference Optimizations for Efficient Deep Neural Networks
+  JI Mestre Miravet - tdx.cat
+  … a quantization-ready layer fusion technique that consolidates the common Conv2D/FC–ReLU–BN
+sequence into a single fused operator to reduce inference … as 8-bit integer (int8). By …
+  https://www.tdx.cat/handle/10803/697625
+
+- ReLU for Inference Acceleration
+  KP Patel, B Goel, O Shai - openreview.net
+  … added advantage during quantized inference, particularly for … training, they can noticeably
+decelerate the inference process. … The formula for quantized ReLU under INT8 quantization …
+  https://openreview.net/forum?id=9ydLP7como
+
+- FPGA-Friendly Architecture of Processing Elements For Efficient and Accurate Quantized CNNs
+  [Cited by 1]
+  B Xiong, S Zhang, X Shao, X He… - IEEE Transactions on …, 2025 - ieeexplore.ieee.org
+  … aware training process to explore the optimum quantized weights. Compared with INT8 …
+Mish, GELU, and PReLU) are simulated such that the accuracy of quantized ResNet-50 and …
+  https://ieeexplore.ieee.org/abstract/document/11089938/
+====================================================================================================
+QUERY: PReLU super resolution network
+  hit count: About 20,000 results (0.12 sec) | rows on page: 10 | page: PReLU super resolution network - Google Scholar
+
+- Accelerating the super-resolution convolutional neural network
+  [Cited by 5203]
+  C Dong, CC Loy, X Tang - European conference on computer vision, 2016 - Springer
+  … PReLU: For the activation function after each convolution layer, we suggest the use of the
+Parametric Rectified Linear Unit (PReLU) [23] … For ReLU and PReLU, we can define a general …
+  https://link.springer.com/chapter/10.1007/978-3-319-46475-6_25
+
+- Deep differential convolutional network for single image super-resolution
+  [Cited by 42]
+  P Liu, Y Hong, Y Liu - IEEE Access, 2019 - ieeexplore.ieee.org
+  … contains one skip connection and two convolution layers that are followed by PReLU activation
+layers. Based on the differential convolutional networks, the proposed method achieves …
+  https://ieeexplore.ieee.org/abstract/document/8662556/
+
+- Super-resolution reconstruction of knee magnetic resonance imaging based on deep learning
+  [Cited by 140]
+  D Qiu, S Zhang, Y Liu, J Zhu, L Zheng - Computer methods and programs …, 2020 - Elsevier
+  … This shows that the smart-network and PReLU activation functions of our network structure
+can reduce the reconstruction time. At the same time, different activation functions are used in …
+  https://www.sciencedirect.com/science/article/pii/S0169260719312416
+
+- Super-resolution reconstruction of MR image with a novel residual learning network algorithm
+  [Cited by 140]
+  J Shi, Q Liu, C Wang, Q Zhang, S Ying… - Physics in Medicine & …, 2018 - iopscience.iop.org
+  … In this work, the PReLU is adopted rather than the commonly used ReLU, as the … ReLU
+with PReLU in this work on several datasets. The experimental results indicate that the PReLU-…
+  https://iopscience.iop.org/article/10.1088/1361-6560/aab9e9/meta
+
+- Efficient document-image super-resolution using convolutional neural network
+  [Cited by 18]
+  RK Pandey, AG Ramakrishnan - Sādhanā, 2018 - Springer
+  … (in both ReLU and PReLU cases), we continue training the network for more epochs. We …
+The plots show that PReLU activation learns faster than ReLU. Since the accuracy is better …
+  https://link.springer.com/article/10.1007/s12046-018-0794-1
+
+- CANS: Combined attention network for single image super-resolution
+  [Cited by 3]
+  W Muhammad, S Aramvith, T Onoye - IEEE Access, 2024 - ieeexplore.ieee.org
+  … The PReLU and LReLU are activation functions in our CANS model that … Combined Attention
+Network (CANS) designed for single image super-resolution (SISR). The network directly …
+  https://ieeexplore.ieee.org/abstract/document/10737353/
+
+- A residual convolutional neural network for polarimetric SAR image super-resolution
+  [Cited by 95]
+  H Shen, L Lin, J Li, Q Yuan, L Zhao - ISPRS Journal of Photogrammetry and …, 2020 - Elsevier
+  … improve the spatial resolution by the use of a residual convolutional neural network. Within
+this framework, deconvolution is used to up-sample the PolSAR images, PReLU is added to …
+  https://www.sciencedirect.com/science/article/pii/S092427162030006X
+
+- DPGAN: PReLU used in deep convolutional generative adversarial networks
+  [Cited by 7]
+  F Zuo, X Liu - Proceedings of the 2019 International Conference on …, 2019 - dl.acm.org
+  … This paper is directed against the image super resolution problem that is an … image super
+resolution problems. The main idea is that using the PReLU function in the generator network …
+  https://dl.acm.org/doi/abs/10.1145/3366715.3366728
+====================================================================================================
+QUERY: "Delving deep into rectifiers"
+  hit count: About 26,400 results (0.06 sec) | rows on page: 10 | page: "Delving deep into rectifiers" - Google Scholar
+
+- Delving deep into rectifiers: Surpassing human-level performance on imagenet classification
+  [Cited by 31392]
+  K He, X Zhang, S Ren, J Sun - Proceedings of the IEEE …, 2015 - cv-foundation.org
+  Rectified activation units (rectifiers) are essential for state-of-the-art neural networks. In this
+work, we study rectifier neural networks for image classification from two aspects. First, we …
+  https://www.cv-foundation.org/openaccess/content_iccv_2015/html/He_Delving_Deep_into_ICCV_2015_paper.html
+
+- Delving into Rectifiers in Style-Based Image Translation
+  Y Zhang, B Hu, H Ning, Q Wang - arXiv preprint arXiv:2111.10546, 2021 - arxiv.org
+  While modern image translation techniques can create photorealistic synthetic images, they
+have limited style controllability, thus could suffer from translation errors. In this work, we …
+  https://arxiv.org/abs/2111.10546
+
+- [CITATION] Delving deep into rectifiers: Surpassing human-level performance on imagenet classification (2015)
+  [Cited by 411]
+  K He, X Zhang, S Ren, J Sun - arXiv preprint arXiv:1502.01852, 1852
+
+- [CITATION] Delving deep into rectifiers: Surpassing human-level performance on imagenet classification
+  [Cited by 614]
+  H Kaiming, Z Xiangyu, R Shaoqing, S Jian - … of the IEEE international conference on …, 2015
+
+- [CITATION] Delving deep into rectifiers: surpassing human-level performance on imagenet classification. CoRR abs/1502.01852 (2015)
+  [Cited by 58]
+  K He, X Zhang, S Ren, J Sun - arXiv preprint arXiv:1502.01852, 2015
+
+- [CITATION] Delving Deep into Rectifiers: Surpassing Human-Level Performance on ImageNet Classification. 2015. doi: 10.48550
+  [Cited by 41]
+  K He, X Zhang, S Ren, J Sun - arXiv preprint ARXIV.1502.01852, 2015
+
+- [CITATION] Delving Deep into Rectifiers: Surpassing Human-Level 1109 Performance on ImageNet Classification
+  [Cited by 12]
+  K He, X Zhang, S Ren, J Sun - Proceedings of the IEEE international conference on
+
+- [CITATION] C Sun, J.(2015). Delving deep into rectifiers: Surpassing human-level performance on imagenet classification
+  [Cited by 12]
+  K He, X Zhang, S Ren - Proceedings of the IEEE international conference on …

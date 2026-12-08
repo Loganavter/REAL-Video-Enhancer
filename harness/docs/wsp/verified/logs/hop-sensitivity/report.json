@@ -1,0 +1,525 @@
+{
+ "frames": [
+  40,
+  169,
+  330
+ ],
+ "bar_percent": 0.1,
+ "blocks": [
+  {
+   "block": 0,
+   "conv_index": 2,
+   "worst_pixels_over_8": 2.4212,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.3953,
+     "pixels_over_2": 7.7544,
+     "pixels_changed": 93.3438,
+     "mean_abs": 0.8394,
+     "max_abs": 53
+    },
+    "169": {
+     "pixels_over_8": 1.6817,
+     "pixels_over_2": 8.5416,
+     "pixels_changed": 92.468,
+     "mean_abs": 1.0726,
+     "max_abs": 99
+    },
+    "330": {
+     "pixels_over_8": 2.4212,
+     "pixels_over_2": 12.7708,
+     "pixels_changed": 94.015,
+     "mean_abs": 1.282,
+     "max_abs": 101
+    }
+   }
+  },
+  {
+   "block": 1,
+   "conv_index": 4,
+   "worst_pixels_over_8": 1.2092,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.1036,
+     "pixels_over_2": 2.2209,
+     "pixels_changed": 80.0552,
+     "mean_abs": 0.5107,
+     "max_abs": 28
+    },
+    "169": {
+     "pixels_over_8": 0.8894,
+     "pixels_over_2": 3.5729,
+     "pixels_changed": 78.7218,
+     "mean_abs": 0.6041,
+     "max_abs": 44
+    },
+    "330": {
+     "pixels_over_8": 1.2092,
+     "pixels_over_2": 5.2529,
+     "pixels_changed": 82.6256,
+     "mean_abs": 0.7141,
+     "max_abs": 52
+    }
+   }
+  },
+  {
+   "block": 2,
+   "conv_index": 6,
+   "worst_pixels_over_8": 0.944,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.0576,
+     "pixels_over_2": 2.3683,
+     "pixels_changed": 84.9939,
+     "mean_abs": 0.5697,
+     "max_abs": 20
+    },
+    "169": {
+     "pixels_over_8": 0.6955,
+     "pixels_over_2": 3.3324,
+     "pixels_changed": 81.6257,
+     "mean_abs": 0.6008,
+     "max_abs": 38
+    },
+    "330": {
+     "pixels_over_8": 0.944,
+     "pixels_over_2": 4.8893,
+     "pixels_changed": 82.9809,
+     "mean_abs": 0.6761,
+     "max_abs": 36
+    }
+   }
+  },
+  {
+   "block": 3,
+   "conv_index": 8,
+   "worst_pixels_over_8": 0.5402,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.0433,
+     "pixels_over_2": 2.8771,
+     "pixels_changed": 88.0898,
+     "mean_abs": 0.6442,
+     "max_abs": 20
+    },
+    "169": {
+     "pixels_over_8": 0.5009,
+     "pixels_over_2": 3.7989,
+     "pixels_changed": 85.3717,
+     "mean_abs": 0.6534,
+     "max_abs": 41
+    },
+    "330": {
+     "pixels_over_8": 0.5402,
+     "pixels_over_2": 5.41,
+     "pixels_changed": 87.5629,
+     "mean_abs": 0.7188,
+     "max_abs": 41
+    }
+   }
+  },
+  {
+   "block": 4,
+   "conv_index": 10,
+   "worst_pixels_over_8": 0.6238,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.0106,
+     "pixels_over_2": 1.9112,
+     "pixels_changed": 87.9848,
+     "mean_abs": 0.6135,
+     "max_abs": 17
+    },
+    "169": {
+     "pixels_over_8": 0.4569,
+     "pixels_over_2": 3.9716,
+     "pixels_changed": 87.3483,
+     "mean_abs": 0.6754,
+     "max_abs": 35
+    },
+    "330": {
+     "pixels_over_8": 0.6238,
+     "pixels_over_2": 5.2135,
+     "pixels_changed": 88.3469,
+     "mean_abs": 0.7352,
+     "max_abs": 39
+    }
+   }
+  },
+  {
+   "block": 5,
+   "conv_index": 12,
+   "worst_pixels_over_8": 0.6554,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.0165,
+     "pixels_over_2": 2.0296,
+     "pixels_changed": 86.5933,
+     "mean_abs": 0.5987,
+     "max_abs": 18
+    },
+    "169": {
+     "pixels_over_8": 0.4221,
+     "pixels_over_2": 3.0355,
+     "pixels_changed": 85.2101,
+     "mean_abs": 0.6274,
+     "max_abs": 40
+    },
+    "330": {
+     "pixels_over_8": 0.6554,
+     "pixels_over_2": 4.6155,
+     "pixels_changed": 87.4475,
+     "mean_abs": 0.7188,
+     "max_abs": 43
+    }
+   }
+  },
+  {
+   "block": 6,
+   "conv_index": 14,
+   "worst_pixels_over_8": 0.9398,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.0551,
+     "pixels_over_2": 2.6608,
+     "pixels_changed": 89.9423,
+     "mean_abs": 0.6632,
+     "max_abs": 29
+    },
+    "169": {
+     "pixels_over_8": 0.6303,
+     "pixels_over_2": 4.2308,
+     "pixels_changed": 88.2407,
+     "mean_abs": 0.7183,
+     "max_abs": 65
+    },
+    "330": {
+     "pixels_over_8": 0.9398,
+     "pixels_over_2": 6.0968,
+     "pixels_changed": 89.741,
+     "mean_abs": 0.8149,
+     "max_abs": 62
+    }
+   }
+  },
+  {
+   "block": 7,
+   "conv_index": 16,
+   "worst_pixels_over_8": 0.7671,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.0396,
+     "pixels_over_2": 2.5711,
+     "pixels_changed": 87.2503,
+     "mean_abs": 0.6111,
+     "max_abs": 23
+    },
+    "169": {
+     "pixels_over_8": 0.5075,
+     "pixels_over_2": 4.1916,
+     "pixels_changed": 85.4895,
+     "mean_abs": 0.6529,
+     "max_abs": 52
+    },
+    "330": {
+     "pixels_over_8": 0.7671,
+     "pixels_over_2": 6.0452,
+     "pixels_changed": 87.4486,
+     "mean_abs": 0.7421,
+     "max_abs": 51
+    }
+   }
+  },
+  {
+   "block": 8,
+   "conv_index": 18,
+   "worst_pixels_over_8": 1.1231,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.0542,
+     "pixels_over_2": 1.6997,
+     "pixels_changed": 84.6028,
+     "mean_abs": 0.5516,
+     "max_abs": 31
+    },
+    "169": {
+     "pixels_over_8": 0.7456,
+     "pixels_over_2": 4.2951,
+     "pixels_changed": 84.5466,
+     "mean_abs": 0.661,
+     "max_abs": 68
+    },
+    "330": {
+     "pixels_over_8": 1.1231,
+     "pixels_over_2": 5.9679,
+     "pixels_changed": 85.391,
+     "mean_abs": 0.7466,
+     "max_abs": 62
+    }
+   }
+  },
+  {
+   "block": 9,
+   "conv_index": 20,
+   "worst_pixels_over_8": 1.2401,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.0709,
+     "pixels_over_2": 2.4531,
+     "pixels_changed": 86.2972,
+     "mean_abs": 0.6097,
+     "max_abs": 31
+    },
+    "169": {
+     "pixels_over_8": 0.8099,
+     "pixels_over_2": 4.0205,
+     "pixels_changed": 82.5002,
+     "mean_abs": 0.6451,
+     "max_abs": 55
+    },
+    "330": {
+     "pixels_over_8": 1.2401,
+     "pixels_over_2": 6.1163,
+     "pixels_changed": 85.1707,
+     "mean_abs": 0.7647,
+     "max_abs": 78
+    }
+   }
+  },
+  {
+   "block": 10,
+   "conv_index": 22,
+   "worst_pixels_over_8": 1.2509,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.1079,
+     "pixels_over_2": 2.8109,
+     "pixels_changed": 84.5049,
+     "mean_abs": 0.5742,
+     "max_abs": 33
+    },
+    "169": {
+     "pixels_over_8": 0.8971,
+     "pixels_over_2": 5.1446,
+     "pixels_changed": 83.2151,
+     "mean_abs": 0.6517,
+     "max_abs": 54
+    },
+    "330": {
+     "pixels_over_8": 1.2509,
+     "pixels_over_2": 7.0826,
+     "pixels_changed": 86.0935,
+     "mean_abs": 0.7687,
+     "max_abs": 59
+    }
+   }
+  },
+  {
+   "block": 11,
+   "conv_index": 24,
+   "worst_pixels_over_8": 1.5141,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 0.123,
+     "pixels_over_2": 4.0759,
+     "pixels_changed": 90.2578,
+     "mean_abs": 0.68,
+     "max_abs": 29
+    },
+    "169": {
+     "pixels_over_8": 1.1284,
+     "pixels_over_2": 6.353,
+     "pixels_changed": 88.1506,
+     "mean_abs": 0.756,
+     "max_abs": 52
+    },
+    "330": {
+     "pixels_over_8": 1.5141,
+     "pixels_over_2": 9.1134,
+     "pixels_changed": 90.4013,
+     "mean_abs": 0.8806,
+     "max_abs": 61
+    }
+   }
+  },
+  {
+   "block": 12,
+   "conv_index": 26,
+   "worst_pixels_over_8": 4.2985,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 3.8203,
+     "pixels_over_2": 82.0046,
+     "pixels_changed": 99.8911,
+     "mean_abs": 2.2602,
+     "max_abs": 56
+    },
+    "169": {
+     "pixels_over_8": 3.0397,
+     "pixels_over_2": 85.6034,
+     "pixels_changed": 99.9593,
+     "mean_abs": 2.3251,
+     "max_abs": 62
+    },
+    "330": {
+     "pixels_over_8": 4.2985,
+     "pixels_over_2": 85.0015,
+     "pixels_changed": 99.9474,
+     "mean_abs": 2.4462,
+     "max_abs": 83
+    }
+   }
+  },
+  {
+   "block": 13,
+   "conv_index": 28,
+   "worst_pixels_over_8": 96.1782,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 92.5758,
+     "pixels_over_2": 99.6483,
+     "pixels_changed": 99.9968,
+     "mean_abs": 11.0101,
+     "max_abs": 119
+    },
+    "169": {
+     "pixels_over_8": 96.1782,
+     "pixels_over_2": 99.7748,
+     "pixels_changed": 99.9979,
+     "mean_abs": 12.6873,
+     "max_abs": 171
+    },
+    "330": {
+     "pixels_over_8": 94.2129,
+     "pixels_over_2": 99.6416,
+     "pixels_changed": 99.9967,
+     "mean_abs": 12.274,
+     "max_abs": 166
+    }
+   }
+  },
+  {
+   "block": 14,
+   "conv_index": 30,
+   "worst_pixels_over_8": 77.0915,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 77.0915,
+     "pixels_over_2": 99.8911,
+     "pixels_changed": 99.9995,
+     "mean_abs": 7.6594,
+     "max_abs": 121
+    },
+    "169": {
+     "pixels_over_8": 75.1892,
+     "pixels_over_2": 99.9654,
+     "pixels_changed": 99.9997,
+     "mean_abs": 7.9352,
+     "max_abs": 209
+    },
+    "330": {
+     "pixels_over_8": 76.4991,
+     "pixels_over_2": 99.9363,
+     "pixels_changed": 99.9995,
+     "mean_abs": 8.1931,
+     "max_abs": 227
+    }
+   }
+  },
+  {
+   "block": 15,
+   "conv_index": 32,
+   "worst_pixels_over_8": 25.6992,
+   "per_frame": {
+    "40": {
+     "pixels_over_8": 18.8869,
+     "pixels_over_2": 90.438,
+     "pixels_changed": 99.9057,
+     "mean_abs": 3.6491,
+     "max_abs": 128
+    },
+    "169": {
+     "pixels_over_8": 20.1776,
+     "pixels_over_2": 89.4789,
+     "pixels_changed": 99.8933,
+     "mean_abs": 4.3064,
+     "max_abs": 212
+    },
+    "330": {
+     "pixels_over_8": 25.6992,
+     "pixels_over_2": 91.3165,
+     "pixels_changed": 99.9147,
+     "mean_abs": 4.8527,
+     "max_abs": 209
+    }
+   }
+  }
+ ],
+ "lightest_first": [
+  {
+   "block": 3,
+   "worst_pixels_over_8": 0.5402
+  },
+  {
+   "block": 4,
+   "worst_pixels_over_8": 0.6238
+  },
+  {
+   "block": 5,
+   "worst_pixels_over_8": 0.6554
+  },
+  {
+   "block": 7,
+   "worst_pixels_over_8": 0.7671
+  },
+  {
+   "block": 6,
+   "worst_pixels_over_8": 0.9398
+  },
+  {
+   "block": 2,
+   "worst_pixels_over_8": 0.944
+  },
+  {
+   "block": 8,
+   "worst_pixels_over_8": 1.1231
+  },
+  {
+   "block": 1,
+   "worst_pixels_over_8": 1.2092
+  },
+  {
+   "block": 9,
+   "worst_pixels_over_8": 1.2401
+  },
+  {
+   "block": 10,
+   "worst_pixels_over_8": 1.2509
+  },
+  {
+   "block": 11,
+   "worst_pixels_over_8": 1.5141
+  },
+  {
+   "block": 0,
+   "worst_pixels_over_8": 2.4212
+  },
+  {
+   "block": 12,
+   "worst_pixels_over_8": 4.2985
+  },
+  {
+   "block": 15,
+   "worst_pixels_over_8": 25.6992
+  },
+  {
+   "block": 14,
+   "worst_pixels_over_8": 77.0915
+  },
+  {
+   "block": 13,
+   "worst_pixels_over_8": 96.1782
+  }
+ ],
+ "note": "float model, block replaced by identity, decision statistic = share of pixels with any channel more than 8 levels off, worst of the sampled frames. A block under the 0.1% bar is a candidate for a retrain-free skip; the int8 body owns per-block scales, so a skip there needs its own confirmation."
+}

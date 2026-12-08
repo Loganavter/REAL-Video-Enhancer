@@ -533,6 +533,9 @@ class Int8Body:
             for k, sh in enumerate(shifts):
                 launches[k]["bias"] = (launches[k]["bias"] - sh).contiguous()
         self._launches = launches
+        self._graph = None                      # a new calibration means new kernels/buffers: recapture
+        self._graph_warmed = False
+        self._graph_build_stamp = getattr(self, "_graph_build_stamp", 0) + 1
         if self.head_fused:
             self._build_head_fused()
         if self.tail_int8:
@@ -614,6 +617,93 @@ class Int8Body:
             self._buf_key = key
         return self._buf, self._scratch_a, self._scratch_b
 
+    def graph_call(self, x):
+        """The body through ONE CUDA graph: the codes are identical and 0.60 ms of host dispatch becomes 0.005.
+
+        Measured 2026-12-08 (int8-hop-graph.txt): the shipped body under capture reproduces eager **bit for bit, 0
+        codes differ of 12,441,600**, with the device time unchanged to 0.026 ms - a dispatch win, not a kernel change.
+        Two things make it safe:
+
+        * the graph binds to POINTERS, so the input is copied into a static buffer first (`copy_`);
+        * **the output is COPIED out of the graph's buffer on every call.** Returning the graph's own tensor looks
+          cheaper and is wrong: the render pipeline holds a frame's payload across several iterations, and with one
+          buffer the picture froze - a real ffv1 pair showed **4 distinct frames of 96** (the capture frame plus a
+          constant one), which is the pack ring's own 12.6 dB precedent in a new place. The 12.44 MB device-to-device
+          copy costs ~8 us and keeps the identity.
+
+        IT IS NOT WIRED INTO THE RENDER, for two measured reasons (int8-hop-graph.txt, GC01-GC10):
+
+        * **end to end it moves nothing** - two interleaved rounds of 495 frames measured loop 33.69 (eager) against
+          33.68 ms, because the enqueue overlaps device work and `final-sync` grows by the 1.4 ms the host span loses;
+        * **inside the render it is only correct with the upload prefetch OFF** - a 96-frame ffv1 pair is 96/96 identical
+          with `RVE_UPLOAD_OVERLAP=0` and **4 distinct frames of 96** with the prefetch on, where the body's INPUT keeps
+          advancing (host probe: in2048 changes every frame) while its OUTPUT is frozen from the fifth call. That is a
+          picture bug, not a rounding difference, and it is unexplained: the prefetch hand-off is ordered by an event the
+          render thread waits on for its own stream, and this method's copy/replay run on the body stream.
+
+        So this is LAB CODE: `hop_graph_probe.py` and `hop_graph_frames.py` drive it, and the render does not. Falls back
+        to `__call__` on any capture failure, once and silently, because a graph is an optimisation and never a reason to
+        fail a render.
+        """
+        if getattr(self, "_graph_broken", False):
+            return self(x)
+        if not x.is_contiguous():
+            x = x.contiguous()
+        if self._grids is None:
+            self.calibrate(x)
+        if self._launches is None:
+            self._build()
+        key = (tuple(x.shape), str(x.dtype), getattr(self, "_graph_build_stamp", 0))
+        if getattr(self, "_graph", None) is None and not getattr(self, "_graph_warmed", False):
+            # The FIRST call must be eager: Triton loads its module, resolves its launcher and warms the kernels there,
+            # and any of that inside a capture aborts the capture (and can leave the context in an error state).
+            self._graph_warmed = True
+            return self(x)
+        if getattr(self, "_graph", None) is None or getattr(self, "_graph_key", None) != key:
+            try:
+                torch.cuda.synchronize()          # no foreign work in flight while the capture runs
+                self._graph_in = torch.empty_like(x).contiguous()
+                self._graph_in.copy_(x)
+                torch.cuda.synchronize()
+                graph = torch.cuda.CUDAGraph()
+                # CUDA EVENT QUERIES ARE ILLEGAL INSIDE A CAPTURE, and `debug_enabled()` is exactly the mode a
+                # measurement run uses: `Event.elapsed_time()` blocks on the host and is refused while a stream is
+                # capturing, which surfaces as the useless "operation failed due to a previous error during capture"
+                # and leaves the context in an error state (so the eager fallback dies too). Measured 2026-12-08: the
+                # clean probe - no RVE_LOG_DEBUG - captured the same body with 0 differing codes, and every render
+                # with RVE_LOG_DEBUG=1 failed here.
+                self._in_capture = True
+                try:
+                    with torch.cuda.graph(graph):
+                        self._graph_out = self(x)
+                finally:
+                    self._in_capture = False
+                # A CAPTURE RECORDS, IT DOES NOT COMPUTE: the kernels are not executed while the stream is
+                # capturing, so `_graph_out` still holds the capture pool's uninitialised `torch.empty` - measured
+                # 2026-12-08, the frame taken straight out of the capture differed in **12,441,600 of 12,441,600**
+                # codes from eager, while every replay after it was bit-exact. The lab probe never saw this because
+                # it replayed once before comparing. One replay here is the whole fix.
+                graph.replay()
+                self._graph = graph
+                self._graph_key = key
+                import logging as _lgg
+                _lgg.getLogger("RVE").warning("int8 body: one CUDA graph captured (dispatch 0.60 -> 0.005 ms)")
+            except Exception as exc:
+                self._graph_broken = True
+                self._graph = None
+                self._graph_out = None
+                import logging as _lgg
+                _lgg.getLogger("RVE").warning("int8 body: CUDA graph capture failed (%s); staying eager", exc)
+                return self(x)
+            out = torch.empty_like(self._graph_out)
+            out.copy_(self._graph_out)
+            return out
+        self._graph_in.copy_(x, non_blocking=True)
+        self._graph.replay()
+        out = torch.empty_like(self._graph_out)
+        out.copy_(self._graph_out)          # the buffer is rewritten by the next replay; the frame outlives it
+        return out
+
     def __call__(self, x):
         # THE BODY NEEDS A CONTIGUOUS NCHW FRAME. The head kernel indexes it as `c*H*W + y*W + x`, so a
         # non-contiguous view reads as garbage codes - and a view is exactly what
@@ -652,7 +742,7 @@ class Int8Body:
         # complete by now, so reading it costs nothing and charges no foreign work to us.
         import logging as _lg
         _prev = getattr(self, "_ev_pair", None)
-        if _prev is not None and debug_enabled():
+        if _prev is not None and debug_enabled() and not getattr(self, "_in_capture", False):
             _s, _e, _n = _prev
             self._last_body_ms = _s.elapsed_time(_e)
             self._gpu_ms = getattr(self, "_gpu_ms", []) + [self._last_body_ms]
@@ -661,7 +751,8 @@ class Int8Body:
                 _lg.getLogger("RVE").warning("int8 body GPU: %.2f ms/frame (last 8), frame %d",
                                              sum(_v) / len(_v), len(self._gpu_ms))
         import os as _os
-        _quiet = _os.environ.get("RVE_INT8_NO_EVENTS") == "1"
+        _quiet = (_os.environ.get("RVE_INT8_NO_EVENTS") == "1"
+                  or getattr(self, "_in_capture", False))
         if not _quiet and not getattr(self, "_sync_dbg", False):
             self._sync_dbg = True
             try:
@@ -670,7 +761,7 @@ class Int8Body:
                 pass
         _mk = (lambda: torch.cuda.Event(True)) if not _quiet else (lambda: _NoEvent())
         _prevp = getattr(self, "_phase_ev", None)
-        if _prevp is not None and debug_enabled():
+        if _prevp is not None and debug_enabled() and not getattr(self, "_in_capture", False):
             _names = ("head", "quantise", "hops", "tail")
             _vals = [_a.elapsed_time(_b) for _a, _b in _prevp]
             self._phase_log = getattr(self, "_phase_log", 0) + 1
@@ -682,7 +773,7 @@ class Int8Body:
                     getattr(self, "_last_body_ms", -1.0),
                     getattr(self, "_last_body_ms", 0.0) - sum(_vals))
         _prevt = getattr(self, "_tail_ev", None)
-        if _prevt is not None and debug_enabled():
+        if _prevt is not None and debug_enabled() and not getattr(self, "_in_capture", False):
             _tv = [_a.elapsed_time(_b) for _a, _b in _prevt]
             self._tail_log = getattr(self, "_tail_log", 0) + 1
             if self._tail_log % 8 == 0:

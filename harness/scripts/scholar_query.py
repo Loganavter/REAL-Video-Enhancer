@@ -39,9 +39,12 @@ EXTRACT = """
     title: (r.querySelector('.gs_rt')?.innerText || '').trim(),
     meta: (r.querySelector('.gs_a')?.innerText || '').trim(),
     snippet: (r.querySelector('.gs_rs')?.innerText || '').trim(),
-    link: (r.querySelector('.gs_rt a')?.href || '')
+    link: (r.querySelector('.gs_rt a')?.href || ''),
+    cited: (r.querySelector('.gs_fl a[href*="cites"]')?.innerText || '').trim()
   }));
-  return JSON.stringify({title: document.title, url: location.href, n: rows.length, rows});
+  // the hit count is what makes a keyword search comparable across queries ("About 41,600 results")
+  const total = (document.querySelector('#gs_ab_md')?.innerText || '').replace(/\\s+/g, ' ').trim();
+  return JSON.stringify({title: document.title, url: location.href, n: rows.length, total, rows});
 })()
 """
 
@@ -98,9 +101,13 @@ async def main(queries: list[str]) -> int:
             for q in queries:
                 data = await ask(session, q)
                 print("=" * 100)
-                print("QUERY:", q, "| page:", data.get("title"), "| results:", data.get("n"))
+                print("QUERY:", q)
+                print("  hit count:", data.get("total") or "(not shown)", "| rows on page:", data.get("n"),
+                      "| page:", data.get("title"))
                 for row in (data.get("rows") or [])[:8]:
                     print(f"\n- {row['title'][:150]}")
+                    if row.get("cited"):
+                        print(f"  [{row['cited']}]")
                     if row.get("meta"):
                         print(f"  {row['meta'][:160]}")
                     if row.get("snippet"):
