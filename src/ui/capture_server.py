@@ -2073,6 +2073,12 @@ def install(window) -> None:
         # `playhead_fraction` / `played_fraction` are the scrubber's two facts (thumb and fill): a seek's bounce and its
         # fill lag are claims about those numbers, so the channel must be able to read them instead of guessing from a
         # screenshot (owner, 2026-11-26: the fill "splits exactly at the thumb" and the marker jumped back and forth).
+        # The pointer's SHAPE is a state a text pane declares and no screenshot can show (the framebuffer capture
+        # does not include the cursor): "a link has no hand" was reported 2026-12-08 and could not be read back.
+        try:
+            report["cursor"] = target.cursor().shape().name
+        except Exception:
+            pass
         for attr in ("count", "currentRow", "selectedRows", "selectedCount", "value", "text",
                      "currentIndex", "currentText", "toolTip",
                      "playhead_fraction", "played_fraction", "produced_fraction", "is_scrubbing"):
