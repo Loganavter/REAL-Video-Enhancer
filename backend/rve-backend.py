@@ -898,5 +898,51 @@ if __name__ == "__main__":
             if _index + 1 < len(sys.argv):
                 _segments.append(sys.argv[_index + 1])
     threading.Thread(target=watch_parent, args=(tuple(_segments),), name="parent-watchdog", daemon=True).start()
-    HandleApplication()
+
+    def _wait_worker_threads(grace: float = 900.0) -> None:
+        """Wait for the NON-DAEMON threads, which is the one thing `os._exit` skips.
+
+        Interpreter finalization joins those threads before it tears objects down; skipping finalization to dodge the
+        `gc_collect_main` crash also skipped the join, so a backend whose render runs on a worker thread was cut off
+        a second after it printed `BACKEND: Rendering` - exit 0, a 791-byte container header, no frames, no report
+        (measured 2026-12-08). The join is bounded so a wedged worker still ends the process deterministically.
+        """
+        deadline = time.monotonic() + grace
+        current = threading.current_thread()
+        for thread in list(threading.enumerate()):
+            if thread is current or thread.daemon or not thread.is_alive():
+                continue
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            try:
+                thread.join(left)
+            except Exception:
+                pass
+
+    def _exit_after_flush(code: int) -> "NoReturn":
+        """Leave without running CPython's finalization.
+
+        Measured 2026-12-08 (core of PID 194313): after a preview that had written all 53 MB, the interpreter died with
+        SIGSEGV inside `gc_collect_main` from `Py_FinalizeEx` - the last GC pass walks objects whose C++ runtime
+        (torch / TensorRT / pyav) is already gone. The app reads exit code -11 as "the backend crashed before the
+        preview finished" and paints a failure over a complete output, so the exit must be deterministic. Everything
+        the job produced is flushed by the time this runs; the interpreter has nothing left to clean.
+        """
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            pass
+        os._exit(code)
+
+    try:
+        HandleApplication()
+    except SystemExit as exc:                       # the backend's own exit codes stay the backend's
+        _wait_worker_threads()
+        _exit_after_flush(exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1))
+    except BaseException:
+        _exit_after_flush(1)
+    _wait_worker_threads()
+    _exit_after_flush(0)
     
