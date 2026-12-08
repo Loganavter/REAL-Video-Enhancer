@@ -39,7 +39,26 @@ from .shadow import MismatchView, ShadowEngine
 from .state import PreviewBackendKind
 from .use_cases import job
 
-__all__ = ["RenderJobController"]
+__all__ = ["RenderJobController", "pane_keeps_its_frame"]
+
+
+#: The exit codes a completed pass may carry: a clean 0, and the Windows ncnn code the backend reports as success.
+COMPLETED_EXIT_CODES = (0, 3221225477)
+
+
+def pane_keeps_its_frame(return_codes) -> bool:
+    """Whether a finished pass may leave its last picture on the pane: only a COMPLETED clip may.
+
+    A pass is complete when every job of it exited with `COMPLETED_EXIT_CODES`. Anything else - a kill from outside
+    (`-15`, the memory killer or the transport's cross), a cancel, a crash - stopped before the clip was complete, so
+    the pane has no result: keeping the last frame there states a result that does not exist. `[]` (no job ran) also
+    keeps, because there is no picture of this pass to clear.
+
+    Pure, so the decision is testable without a window: the caller (`finish`) performs it on the page.
+    """
+    if not return_codes:
+        return True
+    return all(code in COMPLETED_EXIT_CODES for code in return_codes)
 
 
 class RenderJobController(QObject):
@@ -364,6 +383,9 @@ class RenderJobController(QObject):
             #: A new job's first tick may write its status row at once; the previous job's second is not this one's.
             self._live_status.reset()
             self._set_host("_log_status_entry", None)
+            #: The window of status rows this job has written - the job's own, so the previous run's rows cannot
+            #: count against this one's bound (they are not in `renderLogLines` any more).
+            self._set_host("_log_status_rows", [])
             render_failure = ""
             self._set_host("_backend_last_error", "")
             self._set_host("_backend_reason", "")
@@ -436,7 +458,7 @@ class RenderJobController(QObject):
                 terminal_log.close()
             self.return_codes.append(self.renderProcess.wait())
             code = self.return_codes[-1]
-            ok = code in (0, 3221225477) and not render_failure
+            ok = code in COMPLETED_EXIT_CODES and not render_failure
             if not ok and not render_failure:
                 # The MEANING of the code, not the number: `-15` is "killed by SIGTERM (stopped from outside - on this
                 # machine that is usually the memory killer)", and the backend's own last error line follows it.
@@ -489,7 +511,7 @@ class RenderJobController(QObject):
         # generation never moved while the ask's snapshot came from the hand-over's new generation). Resolving the
         # item through `_show_queue_item` opens the OUTPUT once it exists, which stamps the current generation.
         host._show_finished_job_on_queue_pane()
-        if all(return_code == 0 or return_code == 3221225477 for return_code in self.return_codes) or self._host_field("userKilled"): # 3221225477 comes up when using ncnn on windows for some reason, but no error in output itself.
+        if all(return_code in COMPLETED_EXIT_CODES for return_code in self.return_codes) or self._host_field("userKilled"): # 3221225477 comes up when using ncnn on windows for some reason, but no error in output itself.
             log("All render processes completed successfully")
         else:
             log("Some render processes failed: Error code: " + str(self.return_codes))
@@ -513,14 +535,15 @@ class RenderJobController(QObject):
         host._sync_render_status()
         self.display().clear_pending()
         self.end_painters()
-        # The pane KEEPS the last picture at the end of a job. It used to be cleared here unconditionally, which left
-        # an empty pane after every plain render - "the preview is cleared when processing ends, even when it is the
-        # only video in the queue" (owner, 2026-11-24). A preview job is repainted a moment later by the finished-file
-        # playback, and a plain render has no second painter, so the display feed's last frame IS the result the user
-        # wants to look at. The frame is replaced by the next job's first frame; nothing stale is left behind.
-        log("preview: keeping the last painted frame at the end of the job")
+        # The pane KEEPS the last picture at the end of a COMPLETED job. It used to be cleared here unconditionally,
+        # which left an empty pane after every plain render - "the preview is cleared when processing ends, even when it
+        # is the only video in the queue" (owner, 2026-11-24). The frame is replaced by the next job's first frame;
+        # nothing stale is left behind. A pass that did NOT finish its clip is the other half of the rule and is
+        # cleared at the end of `finish` (a stop is not a pause).
+        if pane_keeps_its_frame(self.return_codes):
+            log("preview: keeping the last painted frame at the end of the job")
         host.parent.enableProcessPage()
-        finished_ok = all(code == 0 or code == 3221225477 for code in self.return_codes) or self._host_field("userKilled")
+        finished_ok = all(code in COMPLETED_EXIT_CODES for code in self.return_codes) or self._host_field("userKilled")
         # THE FINISHED JOB KEEPS ITS NUMBERS ON THE CARD (owner, 2026-12-02). The 100 ms tick ends WITH the job
         # (`UpdateGUIThread.finished` is this method), so this is the last chance to state them - and the old body
         # stated the opposite: it cleared the render clock and let `_update_run_card` reset the card to `0 / 493`,
@@ -545,6 +568,14 @@ class RenderJobController(QObject):
         # the item was done - `compare.ask` then refused the finished item. Idempotent: the same path reuses the open
         # decoder and the hand-over's moment is the position it opens at.
         host._show_finished_job_on_queue_pane()
+        # A STOP IS NOT A PAUSE: the hand-over above feeds whatever file exists, and a pass that stopped before its
+        # clip was complete has no result to feed. The pane is emptied instead, so the plate and the picture cannot
+        # contradict each other (measured 2026-12-08: the last frame stayed under "Video is not processed yet"). The
+        # host seam is skipped on a harness double that has no page method - the double's own pins are about order.
+        if not pane_keeps_its_frame(self.return_codes):
+            clear = getattr(host, "_clear_incomplete_job_pane", None)
+            if callable(clear):
+                clear()
         host._shadow_observe(JobFinished(readable=host._shadow_job_readable()), host._shadow_view())
 
     # -- the job's painters and the start hold ---------------------------------------------------------

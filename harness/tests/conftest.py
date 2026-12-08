@@ -398,6 +398,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_preview_splitter.py": "splitter",  # also slow
     "test_preview_state_matrix.py": "preview",
     "test_preview_state_tick.py": "preview",
+    "test_preview_stop_clears_pane.py": "preview",
     "test_preview_telemetry.py": "telemetry",
     "test_preview_timeline_drag.py": "seek",
     "test_preview_ui_image.py": "preview",

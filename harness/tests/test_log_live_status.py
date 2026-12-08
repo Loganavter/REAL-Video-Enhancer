@@ -4,8 +4,9 @@ Two rules are pinned here, both pure Python except where the page's own tick is 
 (the house style for tab-level tests):
 
 * :class:`LiveStatus` writes at most one line per second, from the numbers the tick already carries, with the clock
-  passed in - so the cadence is asserted without sleeping. The page replaces its previous status row instead of
-  appending a new one: a 30-minute render leaves ONE row, not 1800.
+  passed in - so the cadence is asserted without sleeping. The page KEEPS the newest
+  `ProcessTab.LOG_STATUS_ROWS_KEPT` of those rows: a row per second is written and kept, so the history of rate / ETA /
+  frame survives the run, and the oldest one leaves as the next arrives (a 10-hour render holds ten rows, not 36 000).
 * :func:`annotate_build_line` names the median of the builds this machine actually timed (GPU + precision + model)
   and says "first build on this GPU" when there is none. The backend reports its own duration, the injected clock is
   the fallback, and the history is a small json beside `settings.txt`.
@@ -80,7 +81,7 @@ def test_a_new_job_may_write_its_first_status_at_once():
     assert live.maybe_line(100.2, fps=1.0, eta="0:00:10", frame=1, total=10) is not None
 
 
-# --- the page keeps exactly ONE status row ---------------------------------------------------------------------
+# --- the page writes a row per second, kept in a bounded window -----------------------------------
 
 
 @pytest.fixture()
@@ -111,7 +112,13 @@ def stub_tab():
     return tab
 
 
-def test_the_tick_replaces_the_previous_status_row_instead_of_stacking(monkeypatch, stub_tab):
+def test_the_tick_writes_a_status_row_per_second_instead_of_replacing_it(monkeypatch, stub_tab):
+    """The cadence gates the SECOND (one row a second), not the history: the previous second's row is kept.
+
+    A row per second is what ffmpeg's progress lines look like, and the kept rows are what makes the run readable
+    afterwards (measured 2026-12-08). The window is bounded - `test_the_status_window_is_bounded` in
+    `test_preview_stop_clears_pane.py` - so this only asserts that the second row is written, not substituted.
+    """
     from src.ui import ProcessTab as process_tab_module
 
     now = {"t": 0.0}
@@ -128,16 +135,16 @@ def test_the_tick_replaces_the_previous_status_row_instead_of_stacking(monkeypat
     stub_tab.currentFrame = 121
     stub_tab._append_status_line()
     status_rows = [entry for entry in stub_tab.renderLogLines if entry.level == LEVEL_STATUS]
-    assert len(status_rows) == 1, "the previous second's row was not replaced"
-    assert "frame 121/493" in status_rows[0].text
-    assert stub_tab.renderLogLines[0].text == "BACKEND: Rendering", "the event above the status row survived"
+    assert len(status_rows) == 2, "the previous second's row was replaced instead of kept"
+    assert "frame 120/493" in status_rows[0].text and "frame 121/493" in status_rows[1].text
+    assert stub_tab.renderLogLines[0].text == "BACKEND: Rendering", "the event above the status rows survived"
 
 
-def test_the_console_shows_one_status_row_above_the_events(qapp, monkeypatch, stub_tab):
-    """The real toolkit console at the end of the chain: one status row, the events above it untouched.
+def test_the_console_shows_the_kept_status_rows_above_the_events(qapp, monkeypatch, stub_tab):
+    """The real toolkit console at the end of the chain: both kept rows arrive, the events above them untouched.
 
-    `syncRenderConsole` appends what is new and rebuilds when the model was rewritten; replacing the trailing status
-    row is a rewrite of one row, so the console must end up with exactly one status line under the events.
+    `syncRenderConsole` appends what is new and rebuilds when the model was rewritten; a kept row is a new row, so the
+    console must end up with two status lines under the event.
     """
     from sli_ui_toolkit.ui.widgets.composite.console_view import ConsoleView
 
@@ -161,8 +168,8 @@ def test_the_console_shows_one_status_row_above_the_events(qapp, monkeypatch, st
     texts = [line.text for line in console.lines()]
     assert texts[0] == "BACKEND: Rendering"
     status = [text for text in texts if "fps" in text]
-    assert len(status) == 1, texts
-    assert "frame 121/493" in status[0], status
+    assert len(status) == 2, texts
+    assert "frame 120/493" in status[0] and "frame 121/493" in status[1], status
 
 
 def test_the_status_row_stops_with_the_job(monkeypatch, stub_tab):
