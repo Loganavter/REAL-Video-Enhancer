@@ -140,6 +140,14 @@ class MainWindow(QMainWindow):
         #: `--print_video_info` interpreter per file a second time.
         self.batchInfo = {}
         self._batchProbe = None
+        #: The single-file probe (`_probeInputFile`): the loader it produced, the path it answered for, and the path
+        #: being read right now. The settings tab reads the loader instead of starting a second backend for the same
+        #: file, and treats a pending path as "nothing to learn yet" rather than "no input".
+        self.videoProbe = None
+        self.videoProbePath = None
+        self.videoProbePending = None
+        self._inputProbe = None
+        self._inputProbeGeneration = 0
 
 
         settings = Settings()
@@ -817,6 +825,11 @@ class MainWindow(QMainWindow):
         self.videoBitDepth = info.get("bit_depth", None)
 
     def addToRenderQueue(self):
+        if getattr(self, "videoProbePending", None):
+            # The window keeps painting while the file is read, so the click is possible before the probe lands. The
+            # numbers it would queue (width/height/fps) are still the previous file's - or empty.
+            NotificationOverlay("Still reading the file...", self, timeout=1500)
+            return
         self.settings.readSettings()
         input_file = self.page_handles.general.inputFileText.text()
         output_path = self.page_handles.general.outputFileText.text()
@@ -1051,33 +1064,72 @@ class MainWindow(QMainWindow):
             self.updateVideoGUIDetails()
             return
         else:
-                    
-            videoHandler = VideoLoader(inputFile)
-            videoHandler.loadVideo()
-            if (
-                not videoHandler.isValidVideo()
-            ):  # this handles case for invalid youtube link and invalid video file
-                NotificationOverlay("Not a valid input!", self, timeout=1500)
-                return
-            videoHandler.getData()
-            self.videoWidth = videoHandler.width
-            self.videoHeight = videoHandler.height
-            self.videoFps = videoHandler.fps
-            self.videoLength = videoHandler.duration
-            self.videoFrameCount = videoHandler.total_frames
-            self.videoEncoder = videoHandler.codec_str
-            self.videoBitrate = videoHandler.bitrate
-            self.videoContainer = videoHandler.videoContainer
-            self.colorSpace = videoHandler.color_space
-            self.pixelFMT = videoHandler.pixel_format
-            self.videoHDR = videoHandler.is_hdr
-            self.videoBitDepth = videoHandler.bit_depth
+            self._probeInputFile(inputFile)
 
-            self.page_handles.general.inputFileText.setText(inputFile)
-            self.page_handles.general.outputFileText.setEnabled(True)
+    def _probeInputFile(self, inputFile: str) -> None:
+        """Read ONE file on a thread; the window keeps painting while the backend starts.
 
+        The freeze this replaces (measured 2026-12-08): `VideoLoader` starts a whole `rve-backend.py` interpreter, and it
+        ran on the GUI thread - 0.35 s per process, twice (the settings tab probed the same path again for its colour
+        tags), so the first selection froze the window for 1.2 s before any inference and before the queue existed.
+
+        What the async form must NOT change: until the probe lands the app reports `isVideoLoaded = False`, so the
+        queue/start gates stay exactly as closed as they were while the window was frozen; `videoProbePending` names
+        the path so the settings tab neither probes it again nor rebuilds the command from stale values; and the
+        probe is applied only if its generation is still current, so choosing a second file cannot be answered by
+        the first file's result.
+        """
+        from src.ui.input_probe import InputProbeThread
+
+        self._inputProbeGeneration = getattr(self, "_inputProbeGeneration", 0) + 1
+        generation = self._inputProbeGeneration
+        self.videoProbePending = inputFile
+        self.isVideoLoaded = False
+        # The field states the path at once: the output-path derivation reads it, and the settings tab must see which
+        # file is being read (it returns early while `videoProbePending` names it).
+        self.page_handles.general.inputFileText.setText(inputFile)
+
+        probe = InputProbeThread(inputFile, self)
+        probe.probed.connect(lambda loader, gen=generation, path=inputFile: self._inputProbed(gen, path, loader))
+
+        def _reap() -> None:
+            probe.deleteLater()
+
+        probe.finished.connect(_reap)
+        # Keep the previous thread referenced until the new one starts: a local-only reference can be collected while
+        # the C++ side is still running (Qt owns the thread, but the Python wrapper's lifetime is ours).
+        self._inputProbe = probe
+        probe.start()
+
+    def _inputProbed(self, generation: int, path: str, loader) -> None:
+        """Apply one finished probe - if the user has not picked another file in the meantime."""
+        if generation != getattr(self, "_inputProbeGeneration", 0):
+            return
+        self.videoProbePending = None
+        if loader is None:
+            # An invalid file or a backend that would not start: the window says so and stays on no input, exactly
+            # as the synchronous path did.
+            NotificationOverlay("Not a valid input!", self, timeout=1500)
+            self.page_handles.general.inputFileText.setText("")
+            return
+        self.videoProbe = loader
+        self.videoProbePath = path
+        self.videoWidth = loader.width
+        self.videoHeight = loader.height
+        self.videoFps = loader.fps
+        self.videoLength = loader.duration
+        self.videoFrameCount = loader.total_frames
+        self.videoEncoder = loader.codec_str
+        self.videoBitrate = loader.bitrate
+        self.videoContainer = loader.videoContainer
+        self.colorSpace = loader.color_space
+        self.pixelFMT = loader.pixel_format
+        self.videoHDR = loader.is_hdr
+        self.videoBitDepth = loader.bit_depth
+
+        self.page_handles.general.outputFileText.setEnabled(True)
         self.page_handles.general.outputFileSelectButton.setEnabled(True)
-        self.page_handles.general.openOutputFolderButton.setEnabled(True)    
+        self.page_handles.general.openOutputFolderButton.setEnabled(True)
         self.isVideoLoaded = True
         self.updateVideoGUIDetails()
 

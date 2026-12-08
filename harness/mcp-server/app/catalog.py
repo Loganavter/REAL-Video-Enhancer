@@ -48,6 +48,9 @@ VERB_KINDS = {
     "queue": "write", "select": "write", "move": "write", "job": "write", "render": "write", "rhi": "write",
     "canceljob": "write", "requeue": "write",
     "preview": "write", "input": "write", "scale": "write", "mode": "write", "tab": "write", "start": "write",
+    # `combo:<name>` reads, but `@open` actually opens the list, so it can change what is on screen - the same
+    # reason `repaint` is a write verb here.
+    "combo": "write",
     "page": "write",
 }
 

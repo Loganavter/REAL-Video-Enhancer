@@ -292,6 +292,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_control_verbs_invariants.py": "control",  # also slow
     "test_control_walk_contract.py": "control",
     "test_control_wheel_verb.py": "control",
+    "test_input_probe_async.py": "ui",
     "test_custom_model_import_row.py": "settings",
     "test_custom_model_nav_rows.py": "settings",
     "test_debug_keys.py": "ui",

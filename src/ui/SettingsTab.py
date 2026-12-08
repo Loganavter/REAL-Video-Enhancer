@@ -316,10 +316,25 @@ class SettingsTab:
         self.out_pixel_fmt = pxfmtDict.get(self.out_pixel_fmt, self.out_pixel_fmt)
 
         input_file = self.page_handles.general.inputFileText.text()
+        # The window reads the selected file ONCE, on its own thread (`MainWindow._probeInputFile`), and keeps the
+        # loader. While that read is in flight there is nothing to learn yet, and probing here would start a SECOND
+        # backend interpreter on the GUI thread - which is exactly the freeze this replaced (measured 2026-12-08:
+        # 1.2 s for one selection). So: return while the window is reading this path, and reuse the window's loader
+        # when it has the answer. The tab's own probe stays for paths the window never probed (a URL typed by hand,
+        # a tab built without a window in the suite).
+        pending = getattr(self.parent, "videoProbePending", None)
+        if pending and pending == input_file:
+            return
+        window_probe = getattr(self.parent, "videoProbe", None)
+        probed = False
+        if window_probe is not None and getattr(self.parent, "videoProbePath", None) == input_file:
+            self.ffmpegInfoWrapper = window_probe
+            self.input_file = input_file
+            probed = True
         # Only ask the backend about a REAL file (or a URL): the field carries the batch sentinel `{ MULTIPLE_FILES }`
         # whenever a folder is loaded, and probing that produced no FPS line - which used to end in a ZeroDivisionError
         # on every encoder change (measured 2026-11-22).
-        if is_probeable_input(input_file) and self.input_file != input_file:
+        elif is_probeable_input(input_file) and self.input_file != input_file:
             # caching is nice: the probe launches a backend for cv2 + ffmpeg
             self.input_file = input_file
             try:
@@ -329,11 +344,15 @@ class SettingsTab:
             except Exception as probe_error:      # a broken file must not take the settings page down
                 log(f"encoder settings: could not read {self.input_file} ({probe_error})")
             else:
-                self.hdr_mode = (self.ffmpegInfoWrapper.is_hdr) and self.settings.settings['auto_hdr_mode'] == "True"
-                self.color_space = self.ffmpegInfoWrapper.color_space
-                self.color_primaries = self.ffmpegInfoWrapper.color_primaries
-                self.color_transfer = self.ffmpegInfoWrapper.color_transfer
-                self.in_pix_fmt = self.ffmpegInfoWrapper.pixel_format
+                probed = True
+        # One place reads the facts, whichever probe produced them: a second copy for the branch that reuses the
+        # window's loader is how the two would drift (the colour tags would silently go missing on that path).
+        if probed:
+            self.hdr_mode = (self.ffmpegInfoWrapper.is_hdr) and self.settings.settings['auto_hdr_mode'] == "True"
+            self.color_space = self.ffmpegInfoWrapper.color_space
+            self.color_primaries = self.ffmpegInfoWrapper.color_primaries
+            self.color_transfer = self.ffmpegInfoWrapper.color_transfer
+            self.in_pix_fmt = self.ffmpegInfoWrapper.pixel_format
 
 
         if self.hdr_mode or ("10" in self.in_pix_fmt and self.settings.settings['auto_hdr_mode'] == "True"):
