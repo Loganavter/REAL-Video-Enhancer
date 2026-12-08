@@ -75,7 +75,10 @@ _PERIODIC = (re.compile(r"^BACKEND: reuse: .* of \d+ frames"),)
 #: Multi-line dumps that are one long command each.
 _DUMPS = (
     re.compile(r"^BACKEND: FFMPEG (READ|WRITE) COMMAND:"),
-    re.compile(r"^BACKEND: CLI Arguments:"),
+    # The backend prints its own argument list with `show_backend=False` -> the header arrives WITHOUT the
+    # `BACKEND: ` prefix (backend/rve-backend.py:99), so the prefixed-only pattern let the argv row through into the
+    # pane: the one dump continuation the filter failed to swallow (measured 2026-12-08).
+    re.compile(r"^(?:BACKEND:\s+)?CLI Arguments:"),
 )
 #: Setup chatter an operator cannot act on, printed once per device/stream (five times per render in the measured
 #: sample). Kept the first time it appears, because "which device" is worth one line.

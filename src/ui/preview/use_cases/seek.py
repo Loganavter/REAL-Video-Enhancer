@@ -62,11 +62,15 @@ def ping_source_half(tab, seconds: float) -> None:
         _log(f"seek: the source half was not asked for {float(seconds):.3f}s ({exc})")
 
 
-def _log(message: str) -> None:
-    """Write one line through the app's log, imported lazily so this module imports without the app's deps."""
+def _log(message: str, level: str = "info") -> None:
+    """Write one line through the app's log, imported lazily so this module imports without the app's deps.
+
+    `level="debug"` is the per-call detail of this module (one line per press); the shared policy drops it unless
+    `RVE_LOG_DEBUG=1`.
+    """
     from ....Util import log
 
-    log(message)
+    log(message, level=level)
 
 
 def _past_the_produced_band(tab, target_s, edge_s) -> bool:
@@ -247,7 +251,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # The instrument: every press says what it meant, in the units the answer will be checked against. One line per
     # press (a drag sends many), which is why the target is what is logged and not the fraction alone.
     _log(f"seek: press {fraction:.1%} of the strip (clip {clip:.3f}s, produced {produced:.1%}, "
-        f"tail={'yes' if live is not None else 'no'}, preview={bool(getattr(tab, 'isPreview', False))})")
+        f"tail={'yes' if live is not None else 'no'}, preview={bool(getattr(tab, 'isPreview', False))})", level="debug")
     # Two edges, not one: the band is the RENDERER's progress (`currentFrame / max_value`) and the tail can only
     # serve what the muxer has FLUSHED - a preview at 60% whose file holds 20% refused every press between them
     # inside the tail ("not in the flushed file"), with the strip advertising the whole 60% as reachable (owner's
@@ -410,7 +414,7 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
         # The marker and the compare's source clock stand on the requested frame; the produced band keeps
         # advancing from the renderer's own counters (republished with the frame).
         tab._preview_playhead = float(target)
-    _log(f"seek: requested {target:.3f}s (generation {generation}) from the running render")
+    _log(f"seek: requested {target:.3f}s (generation {generation}) from the running render", level="debug")
     return True
 
 

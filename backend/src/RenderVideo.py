@@ -1709,7 +1709,7 @@ class Render:
                 f"model={(_t_prepared - _t_bytes) * 1000.0:.1f}ms "
                 f"publish={(_t_published - _t_prepared) * 1000.0:.1f}ms "
                 f"backend_total={(_t_published - _t_pick) * 1000.0:.1f}ms "
-                f"pickup_wall={_wall_pick:.3f}")
+                f"pickup_wall={_wall_pick:.3f}", level=LEVEL_DEBUG)
         except Exception as exc:
             log(f"seek: frame at {seconds:.3f}s could not be displayed ({exc})")
 
