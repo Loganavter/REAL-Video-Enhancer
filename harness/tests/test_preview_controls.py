@@ -558,6 +558,35 @@ def test_resizing_the_pane_repositions_the_bars(controls, pane):
     assert controls.top_bar.geometry().bottom() < 200
 
 
+def test_a_widget_that_drifts_from_the_not_processed_state_is_named_and_put_back(controls, monkeypatch):
+    """(2026-12-09) the owner reports the caption and the dark screen coming APART now and then.
+
+    One flag drives both, and every pass re-asserts them - so a drift has to be something that moved a widget behind the
+    flag's back. This pins that (a) the pass repairs it and (b) the log NAMES which widget moved, because a repair that
+    leaves no line cannot be traced to the moment that caused it.
+    """
+    from src.ui.preview.state import PreviewPhase, PreviewState
+
+    import src.ui.preview.controls as controls_module
+
+    lines: list[str] = []
+    monkeypatch.setattr(controls_module, "_log", lambda message, level="info": lines.append(message))
+
+    unprocessed = PreviewState(phase=PreviewPhase.READY, duration=20.0, produced=0.0, playhead=0.0)
+    controls.set_state(unprocessed)
+    assert controls.unprocessed_note.isVisibleTo(controls)
+    assert controls.dark_screen.isVisibleTo(controls)
+
+    # something hid ONE of them behind the flag's back
+    controls.unprocessed_note.setVisible(False)
+    lines.clear()
+    controls.set_state(unprocessed)
+
+    assert controls.unprocessed_note.isVisibleTo(controls), "the pass must put the caption back"
+    drift = [line for line in lines if "DRIFT" in line]
+    assert drift and "note_hidden=1" in drift[0], lines
+
+
 def test_the_top_bar_leaves_the_pane_while_nothing_can_be_clicked(controls, pane):
     """(2026-12-09) at startup there is no picture, so every top member is disabled and the bar must not be shown.
 
