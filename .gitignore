@@ -47,3 +47,8 @@ harness/docs/wsp/ledger.db
 
 # The nav runner keeps its isolated log next to the reports; the reports are committed, the log is not.
 harness/artifacts/nav/log.txt
+
+# Hang dumps are diagnostic evidence, never a commit. The empty files of runs that never received the signal are
+# removed on the next launch (`fault_stack.prune_empty`), and a real dump is read, quoted into a report, and dropped.
+hang-stacks/
+hang-stack-*.txt
