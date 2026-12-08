@@ -761,46 +761,52 @@ def test_the_stop_line_carries_what_the_per_second_line_never_reached(monkeypatc
 
     tail, clock, emitted, frame = _presenter(edge=10.0)
     tail._present(frame(1.0))                                  # one picture on the pane, the clock anchored at it
-    for step in range(LiveTailThread.MAX_LATE_STREAK):
-        clock.now += 0.2
-        tail._present(frame(1.05 + step / 24.0))
+    # The ONE stop that exists now: the file produced nothing for EDGE_IDLE_S (the lateness branch only drops).
+    tail._pause_at_edge("the render has written nothing for 0.5s")
 
     stops = [kw for _kind, kw in events if "paused_at_edge" in kw]
     assert len(stops) == 1, f"one stop, one line: {stops}"
     stop = stops[0]
-    assert stop["late_streak"] == LiveTailThread.MAX_LATE_STREAK, "the streak that fired this rule"
-    assert stop["dropped_late"] >= LiveTailThread.MAX_LATE_STREAK, "the total since open, not just the streak"
+    assert "late_streak" not in stop, (
+        "a streak is diagnostic only now: it no longer decides a stop, so it is not reported as a cause")
+    assert stop["dropped_late"] >= 0, "the total since open"
     assert float(stop["age_ms"]) >= 0.0, f"the age of the frozen picture must be a number: {stop['age_ms']}"
     assert stop["presented"] == 1, "and how many frames the pane ever got"
     assert stop["anchor"] == pytest.approx(1.0), "the media clock's anchor, as the per-second line prints it"
     assert stop["edge"] == pytest.approx(10.0), "the reader's published edge at the stop"
 
 
-def test_a_backlog_still_plays_the_timeline_and_skips_what_it_cannot_show():
-    """A resume (or a scrub back) has a backlog: the media clock owns it, and a slow decode must not slow the timeline."""
+def test_a_run_of_late_frames_keeps_the_timeline_and_never_stops_the_pane():
+    """A backlog is played by SKIPPING, not by slow motion and not by stopping.
+
+    Re-derived 2026-12-08: the old rule stopped the pane after six late frames in a row, which is what ended a live
+    preview after ~1.5 s while the file had 8 s of data ahead (`dropped_late=9`, `presented=33`). Dropping already
+    keeps the picture at 1x, so a run of drops must leave the transport PLAYING - the one stop left belongs to the
+    file having nothing new (`EDGE_IDLE_S`), not to the delivery being bursty.
+    """
     from src.ui.video.tail import LiveTailThread
 
     tail, clock, emitted, frame = _presenter(edge=10.0)
     tail._present(frame(1.0))                 # anchors the clock at 1.0 s of media, 100.0 s of wall
     assert emitted == [pytest.approx(1.0)], "the anchor frame is the one that sets the clock"
-    clock.now += 0.2                          # 0.2 s of wall passed; a frame at 1.05 s is 0.15 s late
-    tail._present(frame(1.05))
-    assert len(emitted) == 1, "a frame more than a frame and a half behind the media clock is skipped"
 
-    # ...but skipping may not go on for ever: a source that can never keep the media rate is STOPPED, not played in
-    # slow motion. The old rule re-anchored the clock and followed the writer's pace; the decision (owner, 2026-12-08)
-    # is that playback exists only at the original speed, so the pane holds its last picture and the transport pauses.
     fired: list[int] = []
     tail.reached_edge.connect(lambda: fired.append(1))
-    for step in range(LiveTailThread.MAX_LATE_STREAK - 2):
+    clock.now += 0.2                          # 0.2 s of wall; a frame at 1.05 s is 0.15 s late
+    for step in range(LiveTailThread.MAX_LATE_STREAK + 4):
         clock.now += 0.2
         tail._present(frame(1.05 + step / 24.0))
-    assert len(emitted) == 1, "the streak is not over yet"
-    clock.now += 0.2
-    tail._present(frame(1.05 + LiveTailThread.MAX_LATE_STREAK / 24.0))
     assert len(emitted) == 1, "a late frame is never shown: no slow motion"
-    assert tail.paused is True, "a source that cannot keep the media rate must stop the pane"
-    assert fired == [1], "the stop is announced once, for the transport to show"
+    assert tail.paused is False, "a burst of late frames must not stop the transport"
+    assert fired == [], "and it must not announce a stop"
+    assert tail._dropped_late >= LiveTailThread.MAX_LATE_STREAK, (
+        f"every late frame is counted, so the burst is visible: {tail._dropped_late}")
+
+    # ...and the picture comes back the moment a frame is ON TIME: a frame at the media clock's own due moment
+    # (`anchor + elapsed wall`) is presented, whatever the frames before it did.
+    clock.now += 1.0 / 24.0
+    tail._present(frame(1.0 + (clock.now - 100.0)))
+    assert len(emitted) == 2, "the timeline resumed: an on-time frame is shown"
 
 
 def test_a_held_pane_publishes_its_one_frame_without_pacing():
