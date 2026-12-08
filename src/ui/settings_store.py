@@ -196,16 +196,26 @@ class Settings:
     def __init__(self, settings_file: str | None = None, default_output_folder: str | None = None):
         """Read `settings.txt`, writing the defaults first when there is no file.
 
-        A file that exists but cannot be read is not touched: the defaults stay in memory and `readError` names the
-        exception class (settings audit 2026-11-27, F9). `settings_file` and `default_output_folder` are for tests: the
-        app calls `Settings()` with neither, and both then come from the same places as before
-        (`currentDirectory()/settings.txt` and the platform's Videos folder).
+        A file that exists but cannot be read is not touched: the defaults stay in memory (or the last good values,
+        when a `<settingsFile>.bak` copy exists) and `readError` names the exception class (settings audit 2026-11-27,
+        F9). A missing file with such a copy is damage too, not a first run: the values are recovered and nothing is
+        written. `settings_file` and `default_output_folder` are for tests: the app calls `Settings()` with neither,
+        and both then come from the same places as before (`currentDirectory()/settings.txt` and the platform's
+        Videos folder).
         """
         if settings_file is None:
             from ..Util import currentDirectory
 
             settings_file = os.path.join(currentDirectory(), "settings.txt")
         self.settingsFile = settings_file
+
+        # The speed row's domain is the codec table's own union of tokens (class names, NVENC `p1..p7`, SVT-AV1
+        # `0..13`, libx264's `veryfast`...), imported here rather than at module scope so this store keeps importing
+        # the standard library alone: `src/VideoEncoderCatalog.py` is pure Python too, and a store test that only
+        # needs a file must not pull in the app.
+        from ..VideoEncoderCatalog import stored_values as stored_encoder_speeds
+
+        encoder_speeds = tuple(stored_encoder_speeds())
 
         # The defaults are stated here and every key the file carries overwrites its own entry in `readSettings`; a
         # key the file does NOT carry keeps the default. An unknown key is ignored rather than treated as damage.
@@ -307,7 +317,7 @@ class Settings:
                 "x265_nvenc",
                 "av1_nvenc (40 series and up)",
             ),
-            "video_encoder_speed": ("placebo","slow", "medium", "fast", "fastest"),
+            "video_encoder_speed": encoder_speeds,
             "audio_encoder": ("aac", "libmp3lame", "opus", "copy_audio"),
             "audio_bitrate": "ANY",
             "subtitle_encoder": ("copy_subtitle","srt","ass","webvtt"),
@@ -375,8 +385,19 @@ class Settings:
         #: of an exception at launch (settings audit 2026-11-27, F9: the recovery handler caught `ValueError` around
         #: `partition`, which cannot raise, while the failures that do happen took `Settings.__init__` down).
         self.readError: str | None = None
+        #: Keys whose stored value this build could not use: a value outside `allowedSettings`, a blank value for an
+        #: enumerated key, or a line the row's validator refused. The value in `settings` is that key's default, so
+        #: memory and the next write agree; this set is how the caller can still see what the file asked for.
+        self.invalidValues: set[str] = set()
+        #: The `<settingsFile>.bak` path the values were recovered from after damage (a missing, zero-length or
+        #: unreadable file), or None. The copy is read, never written: the next ordinary write is what restores the
+        #: file, and a file the store could not read is still not rewritten (F9).
+        self.recoveredFromBackup: str | None = None
         if not os.path.exists(self.settingsFile):
-            self.writeDefaultSettings()
+            # A missing file with a previous copy is damage, not a first run: recover the values and leave the disk
+            # alone. With no copy at all this is the genuine first launch and the defaults are written as before.
+            if not self._recoverFromBackup():
+                self.writeDefaultSettings()
         else:
             self.readSettings()
         # The file is ours to extend, not to police. A key this build does not know is ignored and the known ones keep
@@ -394,41 +415,47 @@ class Settings:
         may not read it) and iteration raises `UnicodeDecodeError` (the bytes are not UTF-8). The `except ValueError`
         it had could only ever catch the decode error - and it answered that by calling `writeDefaultSettings()`,
         i.e. by replacing the user's only copy of the file. Nothing is written on this path now; the path and the
-        exception class are logged and `readError` records the class for a caller that wants to ask.
+        exception class are logged and `readError` records the class for a caller that wants to ask. When a
+        `<settingsFile>.bak` copy exists it is READ into memory (never written back) so the user's last good values
+        survive the damage.
+
+        Every value a known key carries is validated on the way in (`_normalizedValue`): a value outside the key's
+        domain, or a blank value for an enumerated key, becomes that key's default and is named in `invalidValues`.
+        That is what keeps memory and the file in agreement - `writeOutCurrentSettings` never writes a value the
+        domain refuses, so a value kept here would be dropped by the next write and read as a default the launch
+        after that. A zero-length file is not "a file with no values": it is the crash signature of a lost temporary,
+        so the previous copy is recovered too.
 
         Returns:
             None
         """
         before = dict(self.settings)
+        self.invalidValues = set()
+        seen = 0
         try:
             with open(self.settingsFile, "r") as file:
                 for line in file:
                     # `partition`, not `split(",")`: the encoder command is free text and legitimately contains commas
-                    # (`-vf "scale=…,…"`), and a bare split raised ValueError and rewrote ALL defaults (owner, 2026-11-22:
-                    # "the encoder line resets after any little thing").
-                    key, _, value = line.strip().partition(",")
+                    # (`-vf "scale=…,…"`), and a bare split raised ValueError and rewrote ALL defaults (measured
+                    # 2026-11-22: the encoder line reset after any little thing).
+                    stripped = line.strip()
+                    if not stripped:
+                        continue
+                    seen += 1
+                    key, _, value = stripped.partition(",")
                     if not key:
                         continue
-                    # An unknown language is not a value the UI can render; it reads as English instead of being kept
-                    # (the writer drops values outside `allowedSettings`, so a kept `de` would vanish on the next save
-                    # anyway - this way the current session agrees with the next one).
-                    if key == "language":
-                        value = validate_language(value)
-                    # A blank `font_family` is "nothing chosen" and reads as the default face now; a non-blank
-                    # unknown one is judged at build time, where the installed families are known
-                    # (`src/ui/shell/window.py`), and refused there with its name in the log.
-                    if key == "font_family":
-                        value = validate_font_family(value)
-                    # A garbage split is reported once, here, and reads as "never dragged": the page then applies the
-                    # design split instead of parsing a bad number on every layout pass.
-                    if key in PREVIEW_SPLIT_KEYS and preview_split(value, key) is None:
-                        value = ""
                     if key not in self.defaultSettings:
                         # Ignored, not fatal - and NOT written back: dropping the line would also drop whatever the
                         # build that wrote it needs. The writer decides the file's shape and never writes an unknown key.
                         self.ignoredKeys.add(key)
                         continue
-                    self.settings[key] = value
+                    normalized = self._normalizedValue(key, value)
+                    if normalized != value and normalized != value.strip():
+                        # A substitution for anything but stray whitespace is a fact worth naming; the row validators
+                        # log their own details where they have them.
+                        self.invalidValues.add(key)
+                    self.settings[key] = normalized
         except (OSError, UnicodeDecodeError) as error:
             # A partially read file would leave a half-restored configuration; the values from before the read are
             # the honest state (the defaults at construction, the session's dict mid-run).
@@ -436,8 +463,64 @@ class Settings:
             self.readError = type(error).__name__
             log(f"settings: cannot read {self.settingsFile} ({type(error).__name__}: {error}); "
                 f"keeping the values already in memory and leaving the file untouched")
+            self._recoverFromBackup()
             return
         self.readError = None
+        if seen == 0:
+            # A zero-length file reads as no values at all, which is indistinguishable from damage; the previous copy
+            # is the only honest source. With no copy this stays the old behaviour: defaults in memory, no rewrite.
+            self._recoverFromBackup()
+
+    def _normalizedValue(self, key: str, value: str) -> str:
+        """`value` as this build can use it for `key`: the row's own validator, then the file's domain.
+
+        An unknown key is not this method's business (`readSettings` ignores it before asking). The domain check is
+        the one that stops a value from living in memory while the writer refuses to store it: a blank value for an
+        enumerated key is outside its domain like any other misfit, so it reads as that key's default here (a line
+        with no comma used to leave `encoder` empty and the command then carried `-c:v ""`).
+        """
+        if key == "language":
+            # An unknown language is not a value the UI can render; it reads as English instead of being kept.
+            value = validate_language(value)
+        elif key == "font_family":
+            # A blank `font_family` is "nothing chosen" and reads as the default face now; a non-blank unknown one is
+            # judged at build time, where the installed families are known (`src/ui/shell/window.py`).
+            value = validate_font_family(value)
+        elif key in PREVIEW_SPLIT_KEYS and preview_split(value, key) is None:
+            # A garbage split is reported once, here, and reads as "never dragged": the page then applies the design
+            # split instead of parsing a bad number on every layout pass.
+            value = ""
+        allowed = self.allowedSettings.get(key)
+        if allowed is not None and allowed != "ANY" and value not in allowed:
+            self.invalidValues.add(key)
+            return self.defaultSettings[key]
+        return value
+
+    def _recoverFromBackup(self) -> bool:
+        """Read `<settingsFile>.bak` over the current values after damage; True when the copy had usable values.
+
+        The copy is only ever READ: a file the store could not read is not rewritten (settings audit 2026-11-27, F9),
+        and the same caution covers the zero-length file a crash leaves behind. The next ordinary write is what puts
+        the values back, and `_keepPreviousCopy` will not copy the damaged live file over this good copy.
+        """
+        backup = f"{self.settingsFile}.bak"
+        try:
+            with open(backup, "r") as file:
+                lines = file.read().splitlines()
+        except (OSError, UnicodeDecodeError):
+            return False
+        recovered: dict[str, str] = {}
+        for line in lines:
+            key, _, value = line.strip().partition(",")
+            if not key or key not in self.defaultSettings:
+                continue
+            recovered[key] = self._normalizedValue(key, value)
+        if not recovered:
+            return False
+        self.settings.update(recovered)
+        self.recoveredFromBackup = backup
+        log(f"settings: {self.settingsFile} is unusable; read {len(recovered)} values from {backup}")
+        return True
 
     def writeSetting(self, setting: str, value: str):
         """
@@ -488,6 +571,12 @@ class Settings:
         replaced, so no reader sees half a file; and an unknown key is SKIPPED instead of calling
         `writeDefaultSettings()` from inside the write loop, which used to leave memory at the defaults and the file at
         the user's values.
+
+        Durability is the other half of "atomic": the temporary is flushed and fsynced before the replace, the
+        directory is fsynced after it, and the live file is COPIED to `<settingsFile>.bak` while it still exists -
+        copied, not renamed, because a crash between a rename and the replace would leave no settings file at all.
+        Without these, a crash that loses the temporary's data leaves a zero-length file, which the next launch reads
+        as every default.
         """
         lines = []
         for key, value in self.settings.items():
@@ -499,4 +588,52 @@ class Settings:
         temporary = f"{self.settingsFile}.tmp"
         with open(temporary, "w") as file:
             file.writelines(lines)
+            file.flush()
+            os.fsync(file.fileno())
+        self._keepPreviousCopy()
         os.replace(temporary, self.settingsFile)
+        self._fsyncSettingsDirectory()
+
+    def _keepPreviousCopy(self) -> None:
+        """Copy the live file to `<settingsFile>.bak`, while it exists and looks like a settings file.
+
+        The copy is taken before the replace and only from a file this build can read: a zero-length or foreign live
+        file is never written over a good copy - that damage is exactly what the copy is for. The copy itself goes
+        through a temporary and a replace, so a crash cannot leave half a backup.
+        """
+        try:
+            with open(self.settingsFile, "r") as file:
+                text = file.read()
+        except (OSError, UnicodeDecodeError):
+            return
+        if not any(
+            line.strip().partition(",")[0] in self.defaultSettings
+            for line in text.splitlines()
+            if line.strip()
+        ):
+            return
+        backup = f"{self.settingsFile}.bak"
+        temporary = f"{backup}.tmp"
+        try:
+            with open(temporary, "w") as file:
+                file.write(text)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temporary, backup)
+        except OSError as error:
+            # The backup is a safety net, not the write: failing to refresh it must not fail the user's save.
+            log(f"settings: could not refresh {backup} ({type(error).__name__}: {error}); the write itself continues")
+
+    def _fsyncSettingsDirectory(self) -> None:
+        """Make the replace durable: the directory entry is the other half of `os.replace`."""
+        directory = os.path.dirname(os.path.abspath(self.settingsFile)) or "."
+        try:
+            descriptor = os.open(directory, os.O_RDONLY)
+        except OSError:
+            return
+        try:
+            os.fsync(descriptor)
+        except OSError:
+            pass
+        finally:
+            os.close(descriptor)
