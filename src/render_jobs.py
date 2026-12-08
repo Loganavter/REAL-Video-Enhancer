@@ -87,6 +87,37 @@ def percentage(state) -> int:
     return max(0, min(100, int(round(100.0 * float(value)))))
 
 
+def task_rate(state) -> float:
+    """The task's frame rate as the PROCESSING CORE published it - 0 when it has published none.
+
+    ONE reader for the one number (defect 3, 2026-12-08). The backend measures the rate where a frame is actually
+    finished (`RenderVideo._status_snapshot`, published through the render-status block); `JobState.fps` is where the
+    app keeps it, written once by `RenderQueue.update_progress(fps=...)`. Every surface that prints a rate - the queue
+    cell, the run card, the once-a-second log line and the row's summary - calls this and nothing else. The row used
+    to divide `progress * frames / elapsed` itself, which is how one moment read 24.6 fps on the row and 24 on the card.
+    """
+    try:
+        return max(0.0, float(getattr(state, "fps", 0.0) or 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def fps_number(value) -> str:
+    """The rate's bare number, the run card's spelling (`24`, `23.4`): the card's label carries the unit."""
+    rate = max(0.0, float(value or 0.0))
+    if rate <= 0:
+        return ""
+    return f"{min(rate, 99.9):g}"
+
+
+def fps_text(value) -> str:
+    """The rate with its unit, the row's spelling (`24.0fps`): one decimal, two integer digits at most."""
+    rate = max(0.0, float(value or 0.0))
+    if rate <= 0:
+        return ""
+    return f"{min(rate, 99.9):.1f}fps"
+
+
 def state_text(state, *, now: float | None = None) -> str:
     """The hover line for one job."""
     import time as _time
@@ -113,5 +144,7 @@ def state_text(state, *, now: float | None = None) -> str:
     progress = max(0.001, float(state.progress or 0.0))
     elapsed = state.elapsed()
     estimate = elapsed / progress
-    return (f"{percentage(state)}% {short_duration(elapsed)} of {short_duration(estimate)}. "
+    rate = task_rate(state)
+    speed = f" at {fps_text(rate)}" if rate > 0 else ""
+    return (f"{percentage(state)}% {short_duration(elapsed)} of {short_duration(estimate)}{speed}. "
             f"Duration: {short_duration(state.produced_seconds())} of {short_duration(state.source_seconds)}")

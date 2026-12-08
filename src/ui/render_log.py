@@ -39,6 +39,8 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Sequence
 
+from ..render_jobs import task_rate
+
 #: Levels a line can carry; the host maps them to theme colours.
 LEVEL_INFO = "info"
 LEVEL_WARN = "warn"
@@ -221,13 +223,21 @@ def _rate_text(fps: float) -> list[str]:
     return [f"{fps:.1f} fps"]
 
 
-def status_text(*, fps: float = 0.0, eta: str = "", frame: int = 0, total: int = 0) -> str:
+def status_text(*, fps: float = 0.0, eta: str = "", frame: int = 0, total: int = 0,
+                task=None) -> str:
     """The one line a person needs while a render runs, or "" when the tick has nothing to say yet.
 
     Shape: ``1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493``. Every number comes from the tick's own state
     (`fps`, `eta`, `currentFrame`/`max_value`); nothing here re-reads the backend or parses its prose. The ``·``
     separator keeps the four fields scannable without the punctuation noise of ``|`` or brackets.
+
+    `task` makes the log ONE of the four readers of the queue's single task state (defect 3, 2026-12-08): the rate
+    then comes from `task_rate(task)` - the value the processing core published - instead of the caller's own copy, so
+    the line cannot state a rate the card and the row do not. Omitted, the keyword form keeps working for the callers
+    that have only the numbers (the tick still passes what `_sync_render_status` read).
     """
+    if task is not None:
+        fps = task_rate(task)
     fps = float(fps or 0.0)
     frame = max(0, int(frame or 0))
     total = max(0, int(total or 0))
@@ -261,10 +271,10 @@ class LiveStatus:
         self._last = None
 
     def maybe_line(self, now: float, *, fps: float = 0.0, eta: str = "", frame: int = 0,
-                   total: int = 0) -> LogLine | None:
+                   total: int = 0, task=None) -> LogLine | None:
         if self._last is not None and (now - self._last) < self.interval:
             return None
-        text = status_text(fps=fps, eta=eta, frame=frame, total=total)
+        text = status_text(fps=fps, eta=eta, frame=frame, total=total, task=task)
         if not text:
             return None
         self._last = float(now)
