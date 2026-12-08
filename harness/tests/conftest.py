@@ -433,6 +433,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_render_input_refusal.py": "render",
     "test_render_job.py": "render",
     "test_render_jobs.py": "render",
+    "test_reuse_shipped_truth.py": "render",
     "test_render_log.py": "telemetry",
     "test_render_queue.py": "queue",
     "test_render_queue_add_during_run.py": "queue",
