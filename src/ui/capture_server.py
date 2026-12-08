@@ -2118,7 +2118,13 @@ def install(window) -> None:
 
         def _add(ticks: int) -> None:
             probe = getattr(window, "_batchProbe", None)
-            if probe is not None and probe.isRunning() and ticks < 200:
+            # A SINGLE file is read on its own async probe (`videoProbePending`), and `addToRenderQueue` refuses while
+            # it is set - "Still reading the file...". Waiting only for the batch probe made `queue:<file>` add nothing
+            # and report it as "no model selected" (measured 2026-12-08: 0 rows for a valid clip on a queue with a
+            # model already ticked).
+            pending = getattr(window, "videoProbePending", None)
+            waiting = (probe is not None and probe.isRunning()) or bool(pending)
+            if waiting and ticks < 200:
                 QTimer.singleShot(100, lambda: add(ticks + 1))
                 return
             window.addToRenderQueue()
