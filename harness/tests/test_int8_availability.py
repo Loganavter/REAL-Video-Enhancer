@@ -1,8 +1,11 @@
-"""The Fast preset's availability rule: int8 tensor cores, i.e. compute capability 7.5 and up.
+"""The Fast preset's availability rule: the cards our int8 Triton kernels actually compile for - Ampere and up.
 
-The body is Triton kernels that accumulate in int32 (`tl.dot(..., out_dtype=tl.int32)`), and Triton has no integer
-tensor-core instruction to lower that to below Turing. So on an older card Fast is not a slow path, it is an absent
-one - and the interface hides it rather than offering a switch that cannot do anything.
+Re-derived 2026-12-08 from a measurement, not from the ISA: the shipped `int8_kernels.py` was AOT-compiled for every
+target and the hop/tail kernels compile ONLY at sm_80+ (`mma.sync...m16n8k32...s8.s8.s32`); at sm_61/70/75 Triton's
+`TritonGPUAccelerateMatmul` fails at every tile shape. PTX does have `mma.m8n8k16` s8 at sm_75 - Turing's instruction
+exists and Triton never emits it - so the old `(7, 5)` floor was the ISA's answer, one generation below the toolchain's.
+Report: `projects/rve/docs/notes/int8-arch-support-2026-12-08.md`. The failure is graceful (the kernels compile inside
+`certify()`, the refusal is logged, the fp16 engine runs), but the gate exists so the preset is not offered at all.
 
 Unknown capability deliberately does not hide it: on a machine where neither nvidia-smi nor the backend's torch can
 answer, the probe still decides at render time, and hiding a working configuration is worse than offering one that
@@ -23,17 +26,18 @@ pytest.importorskip("requests")
 from src.ui.GPUDetect import INT8_MIN_CAPABILITY, int8_decision  # noqa: E402
 
 
-def test_turing_ampere_ada_and_hopper_are_supported():
-    for capability in ((7, 5), (8, 0), (8, 6), (8, 9), (9, 0)):
+def test_ampere_ada_hopper_and_blackwell_are_supported():
+    for capability in ((8, 0), (8, 6), (8, 9), (9, 0), (10, 0), (12, 0)):
         available, reason = int8_decision("Nvidia", capability)
         assert available, (capability, reason)
 
 
-def test_volta_and_older_do_not_have_the_instruction():
-    for capability in ((7, 0), (6, 1), (5, 2)):
+def test_turing_and_older_are_not_offered_even_though_the_isa_has_the_instruction():
+    """`mma.m8n8k16` s8 exists at sm_75; Triton does not lower our dot to it (measured 2026-12-08)."""
+    for capability in ((7, 5), (7, 0), (6, 1), (5, 2)):
         available, reason = int8_decision("Nvidia", capability)
-        assert not available
-        assert "tensor cores" in reason
+        assert not available, capability
+        assert "below 8.0" in reason, reason
 
 
 def test_a_non_nvidia_card_has_no_cuda_path_at_all():
@@ -48,6 +52,7 @@ def test_unknown_capability_keeps_the_option():
     assert "unknown" in reason
 
 
-def test_the_threshold_is_the_one_the_kernels_need():
-    # Turing is the first architecture with int8 tensor cores; the kernels are written for that instruction.
-    assert INT8_MIN_CAPABILITY == (7, 5)
+def test_the_threshold_is_the_one_the_kernels_compile_for():
+    # Not "the first architecture with int8 tensor cores" (Turing) - the first one the KERNELS compile for (Ampere),
+    # because Triton has no int8 dot lowering below sm_80. Measured by AOT-compiling the shipped kernels.
+    assert INT8_MIN_CAPABILITY == (8, 0)

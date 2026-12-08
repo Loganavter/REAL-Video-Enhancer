@@ -94,7 +94,15 @@ if __name__ == '__main__':
 # answer, the probe still decides at render time, and hiding a working configuration is worse than offering one
 # that may fall back to fp16.
 
-INT8_MIN_CAPABILITY = (7, 5)
+#: Ampere, not Turing. Measured 2026-12-08 by AOT-compiling the shipped `int8_kernels.py` with Triton for each target:
+#: the hop and tail kernels compile ONLY at sm_80+ (`mma.sync...m16n8k32...s8.s8.s32`; sm_90 emits
+#: `wgmma.mma_async.m64n64k32`), and at sm_61/70/75 Triton's `TritonGPUAccelerateMatmul` fails at EVERY tile shape,
+#: including a hand-written 16x8x32. PTX itself has `mma.m8n8k16` s8 at sm_75 - Turing's instruction exists, Triton
+#: never emits it - so the floor is the TOOLCHAIN's, not the ISA's. Report:
+#: `projects/rve/docs/notes/int8-arch-support-2026-12-08.md`. The failure is graceful either way (the kernels compile
+#: inside `certify()`, the refusal is logged and the fp16 engine runs), but offering a preset whose first frame cannot
+#: compile is the one thing the gate exists to prevent.
+INT8_MIN_CAPABILITY = (8, 0)
 
 
 def compute_capability():
