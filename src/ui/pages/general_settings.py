@@ -2131,9 +2131,6 @@ class GeneralSettingsPage:
             self._run_eta = str(eta)
         if fps is not None:
             self._run_fps = str(fps)
-            # One write for the one number: the row, the log and this card read the same `JobState.fps` from here on.
-            if str(fps).strip():
-                self._publish_core_rate(fps)
         if status is not None:
             self._run_state = str(status)
         if elapsed is not None:
@@ -2188,28 +2185,6 @@ class GeneralSettingsPage:
         if not callable(state_getter):
             return None
         return state_getter()
-
-    def _publish_core_rate(self, fps) -> None:
-        """Relay the core's rate into the task state, where the row, the log and the card read it back.
-
-        The tick that knows the rate (`ProcessTab` reading the render-status block) hands it here; this page owns the
-        model handle, so it is the one in-page place that can write it. `RenderQueue.update_progress` is the state's
-        only writer - there is no arithmetic here, just the number the core published.
-        """
-        table = getattr(self, "infoQueueRows", None)
-        source = table.source() if table is not None else None
-        queue = getattr(source, "queue", None)
-        current = getattr(queue, "current_task", None)
-        publish = getattr(queue, "update_progress", None)
-        if not callable(current) or not callable(publish):
-            return
-        job = current()
-        if job is None:
-            return
-        try:
-            publish(job, fps=float(fps))
-        except (TypeError, ValueError):
-            return
 
     def queue_preview_scroll_maximum(self) -> int:
         """The card's vertical scroll range - 0 while its four rows hold every item.
