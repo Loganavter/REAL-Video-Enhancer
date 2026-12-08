@@ -54,9 +54,15 @@ IS_COMPILED_OR_FROZEN = hasattr(sys, "frozen")
 # cwd-only, so `python3 /path/to/REAL-Video-Enhancer.py` from any other directory fell through to the installed
 # copy in ~/.local/share and silently ran a different backend than the one in the tree (found 2026-11-20: the
 # repository's updated backend was ignored, and with it the reuse correction).
+#: `RVE_APP_DIR` is the explicit answer for a launcher that is not the app: the live harness starts the window from a
+#: state directory, so `sys.argv[0]` and the cwd both point away from the checkout and the backend lookup fell through
+#: to the installed copy in ~/.local/share - an OLD tree whose `src.utils.VideoInfo` import fails, which made every
+#: input probe report "not a valid video" (measured 2026-12-08: 495 frames from the checkout's backend, rc=None/stderr
+#: traceback from the installed one). An env var is the honest override: the tree is named, not guessed.
 APP_DIR = (
-    os.path.dirname(os.path.abspath(sys.executable)) if IS_COMPILED_OR_FROZEN
-    else os.path.dirname(os.path.abspath(sys.argv[0])) if sys.argv and sys.argv[0] else os.getcwd()
+    os.environ.get("RVE_APP_DIR")
+    or (os.path.dirname(os.path.abspath(sys.executable)) if IS_COMPILED_OR_FROZEN
+        else os.path.dirname(os.path.abspath(sys.argv[0])) if sys.argv and sys.argv[0] else os.getcwd())
 )
 
 
