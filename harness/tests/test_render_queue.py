@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui.RenderQueue import RenderQueue
+from src.ui.RenderQueue import RenderQueue, batch_add_message
 
 
 class _Rows:
@@ -192,3 +192,79 @@ def test_requeue_only_takes_cancelled_or_failed_rows():
     rows.setSelectedRows([0, 1])
     assert queue.requeue_selected() == 1, "a pending row is not 'put back' - it never left"
     assert [getattr(job.state, "status", "pending") for job in queue.getQueue()] == ["pending", "pending"]
+
+
+# -- the next task never inherits the finished task's 100 % (defect 2, 2026-12-08) -------------------------------
+
+def test_the_next_task_does_not_inherit_the_finished_tasks_hundred_percent():
+    """The first paint of a rendering row is ITS OWN progress, not the previous job's finished number.
+
+    The measured sequence: the tick that feeds `update_progress` reads a render-status block that has not moved
+    yet, so the first write after a pass takes the next row carries the PREVIOUS job's frame count over this job's
+    denominator - `1.0`. The row then painted `100%` until the new backend's first frame arrived.
+
+    Breaks it: the pre-fix model accepted that `1.0` (the state's only guard was `status == "rendering"`), so the
+    second task's `percent()` read 1.0 before it had rendered a frame.
+    """
+    queue, _rows = _queue("first", "second")
+    first, second = queue.getQueue()
+
+    queue.mark_rendering(first)
+    queue.update_progress(first, 0.5)
+    queue.mark_finished(first, ok=True)
+    assert first.state.progress == 1.0
+
+    taken = queue.take_next_pending()
+    assert taken is second, "the pass must take the second row after the first one finished"
+    assert second.state.status == "rendering"
+    assert second.state.progress == 0.0, "a taken row starts at zero, on its own clock and its own share"
+
+    # The stale write the GUI tick produces before the new backend publishes a status record.
+    queue.update_progress(second, 1.0)
+
+    assert second.state.progress == 0.0, (
+        f"the new task inherited the previous job's 100 %: progress={second.state.progress!r}")
+    assert second.state.percent() == 0.0, "the queue cell would paint the previous job's percentage"
+    assert second.state.status == "rendering", "the stale write must not turn the task terminal either"
+
+    # Its own frames, then a real 100 % while the backend finalises: both land normally.
+    queue.update_progress(second, 0.05)
+    assert second.state.percent() == 0.05
+    queue.update_progress(second, 1.0)
+    assert second.state.progress == 1.0, "a task that has published its own progress may state 100 % while finalising"
+
+
+def test_a_requeued_row_starts_its_progress_afresh():
+    """A cancelled/failed row put back to work must not carry the old attempt's numbers into its next first paint."""
+    queue, rows = _queue("a")
+    job = queue.getQueue()[0]
+    queue.mark_rendering(job)
+    queue.update_progress(job, 0.4)
+    rows.setSelectedRows([0])
+    queue.cancel_selected()
+    assert queue.requeue_selected() == 1
+
+    queue.take_next_pending()
+    queue.update_progress(job, 1.0)
+    assert job.state.progress == 0.0, "the requeued row inherited the previous attempt's completion"
+
+
+# -- a folder add reports every skipped file by name (defect 11, 2026-12-08) -------------------------------------
+
+def test_a_batch_report_names_every_skipped_file():
+    """A shortfall is never silent: the report carries the file names, not only a count.
+
+    The folder loop (outside this module) collects a name wherever it skips a file - already queued, refused
+    overwrite, an unreadable probe. The queue states that list here, so "Added 7" can never stand in for a folder
+    of 12 without the five names beside it. Breaks it: the pre-fix message had no way to say WHICH files were left.
+    """
+    message = batch_add_message(2, ["b.mkv", "d.mkv"])
+
+    assert message.startswith("Added 2 to the queue"), message
+    assert "b.mkv" in message and "d.mkv" in message, f"the skipped files are not named: {message}"
+
+
+def test_a_batch_report_with_nothing_added_still_names_the_skips():
+    message = batch_add_message(0, ["only.mkv"])
+    assert message == "Nothing added; skipped: only.mkv", message
+    assert batch_add_message(0, []) == "Nothing to add"

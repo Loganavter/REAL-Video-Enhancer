@@ -26,6 +26,7 @@ shows the row that is never taken.
 from __future__ import annotations
 
 import ast
+import os
 import sys
 import threading
 import time
@@ -35,7 +36,20 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui.RenderQueue import RenderQueue
+from src.ui.RenderQueue import RenderQueue, batch_add_message
+
+if "resources_rc" not in sys.modules:          # `ProcessTab` (the overwrite predicate) imports the compiled resources
+    sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+
+for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
+                      ("pypresence", {"Presence": object})):
+    try:  # pragma: no cover - the branch depends on the interpreter
+        __import__(_name)
+    except ModuleNotFoundError:  # pragma: no cover
+        _module = types.ModuleType(_name)
+        for _attr, _value in _attrs.items():
+            setattr(_module, _attr, _value)
+        sys.modules[_name] = _module
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -285,20 +299,21 @@ def test_the_render_loop_takes_from_the_live_queue_not_a_snapshot():
 
 # -- 7. the start path: the Add row is usable while a render runs -----------------------------------------------------
 
-def _window_methods(*names: str) -> dict:
+def _window_methods(*names: str, namespace: dict | None = None) -> dict:
     """Compile `MainWindow`'s named methods on their own.
 
     The entry module cannot be imported here (it pulls `cpuinfo` and the whole application), so the method bodies are
     extracted from the shipped file by AST and bound to a stand-in window by the test. What runs is the real source.
+    `namespace` supplies the module-level names a method body references (the caller's stub for each).
     """
     source = (ROOT / "REAL-Video-Enhancer.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     window = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "MainWindow")
     found = [node for node in window.body if isinstance(node, ast.FunctionDef) and node.name in names]
     assert {node.name for node in found} == set(names), f"missing methods: {set(names) - {n.name for n in found}}"
-    namespace: dict = {}
-    exec(compile(ast.Module(body=found, type_ignores=[]), "REAL-Video-Enhancer.py", "exec"), namespace)
-    return namespace
+    scope: dict = dict(namespace or {})
+    exec(compile(ast.Module(body=found, type_ignores=[]), "REAL-Video-Enhancer.py", "exec"), scope)
+    return {name: scope[name] for name in names}
 
 
 def test_the_add_row_stays_usable_while_a_render_runs(qapp):
@@ -349,3 +364,225 @@ def test_the_add_row_stays_usable_while_a_render_runs(qapp):
     assert page.upscaleModelComboBox.isEnabled(), "enableProcessPage must undo every lock disableProcessPage set"
     assert page.qualityPresetComboBox.isEnabled()
     assert page.addToRenderQueueButton.isEnabled()
+
+
+# -- 8. a folder add queues every file, or names each one it left out (defect 11, 2026-12-08) -------------------------
+#
+# The reported symptom: pick a folder of 12, press "Add to queue" while the window still says "Reading videos: 7 / 12",
+# and the queue takes the seven that had landed. The rest never arrived and nothing named them - the read was filling
+# `batchVideos` one record at a time while `MainWindow.addToRenderQueue` looped over `list(self.batchVideos)`, so the
+# shortfall was invisible (defect 11, measured 2026-12-08).
+#
+# The tests drive the shipped methods (extracted by AST, as everywhere else in this file). The probe is a fake that
+# YIELDS between files - it calls back into the window mid-read, which is exactly the moment a person can press Add.
+
+
+class _Field:
+    """A line edit: `text()` / `setText()` / `setEnabled()`, the surface the add path uses."""
+
+    def __init__(self, text: str = "") -> None:
+        self._text = text
+        self._enabled = True
+
+    def text(self) -> str:
+        return self._text
+
+    def setText(self, text: str) -> None:  # noqa: N802 - Qt spelling
+        self._text = str(text)
+
+    def setEnabled(self, enabled: bool) -> None:  # noqa: N802
+        self._enabled = bool(enabled)
+
+
+class _Signal:
+    """The `connect`/`emit` half of a Qt signal, so a fake probe needs no Qt thread."""
+
+    def __init__(self) -> None:
+        self._slots: list = []
+
+    def connect(self, slot) -> None:
+        self._slots.append(slot)
+
+    def emit(self, *args) -> None:
+        for slot in list(self._slots):
+            slot(*args)
+
+
+class _YieldingProbe:
+    """A folder read that yields between files, so the window can be pressed while it is still filling.
+
+    `start()` behaves like `BatchProbeThread.run` (one `record` per file, then `completed`) except that before the
+    second record - i.e. with a PART of the folder in `batchVideos` - it calls the window's Add handler, which is what
+    the GUI does when the event loop runs between two records and the person clicks.
+    """
+
+    def __init__(self, paths, parent=None) -> None:
+        self.paths = list(paths)
+        self.parent = parent
+        self.record = _Signal()
+        self.completed = _Signal()
+        self.failed = _Signal()
+        self.records: list = []
+        self.pressed: list = []
+
+    @staticmethod
+    def _info(path: str) -> dict:
+        return {"path": path, "valid": True, "width": 1920, "height": 1080, "fps": 30.0, "total_frames": 300,
+                "duration": 10.0, "codec": "h264", "bitrate": "1", "color_space": "bt709",
+                "pixel_format": "yuv420p", "is_hdr": False, "bit_depth": 8}
+
+    def start(self) -> None:
+        for index, path in enumerate(self.paths):
+            if index == 1:
+                assert self.parent._batch_probe_reading(), "the fake yields after the read already looked finished"
+                self.pressed.append(len(self.parent.batchVideos))
+                self.parent.addToRenderQueue()
+            record = self._info(path)
+            self.records.append(record)
+            self.record.emit(record)
+        self.completed.emit(list(self.records))
+
+
+class _RecordingQueue:
+    """`RenderQueue`'s add/read surface, recording the rows a batch put in."""
+
+    def __init__(self, rows=()) -> None:
+        self.rows = [SimpleNamespace(outputPath=path) for path in rows]
+        self.added: list = []
+
+    def getQueue(self) -> list:  # noqa: N802
+        return list(self.rows)
+
+    def add(self, options) -> None:
+        self.added.append(options)
+        self.rows.append(options)
+
+
+def _batch_window(*videos: str, monkeypatch, notes: list | None = None, queued=(), probe=None, path_for=None,
+                  batch_skipped=(), asked_paths=(), declined_paths=()):
+    """A stand-in window with the folder-add methods bound; the probe is whatever the test passes in.
+
+    `src.ui.ProcessTab` is not importable here (`pypresence`, which its Discord client pulls, is absent), so the
+    overwrite predicate is injected as the pair of answers the loop asks for: which paths would open the modal, and
+    which of those the person declines. The predicate itself is pinned by `test_control_start_refusal.py`.
+    """
+    notes = [] if notes is None else notes
+    asked, declined = set(asked_paths), set(declined_paths)
+
+    def derive(video: str, folder: str) -> str:
+        # The real owner derives the name; this test is about which FILES reach the loop, not about the name.
+        return path_for(video) if path_for is not None else f"{folder}/{os.path.basename(video)}"
+
+    def get_options(*, input_file=None, output_path=None):
+        return SimpleNamespace(inputFile=input_file, outputPath=output_path, overwrite_approved=False)
+
+    process_tab = types.ModuleType("src.ui.ProcessTab")
+    process_tab.would_ask_for_overwrite = lambda path: path in asked
+    monkeypatch.setitem(sys.modules, "src.ui.ProcessTab", process_tab)
+
+    window = SimpleNamespace(
+        settings=SimpleNamespace(readSettings=lambda: None),
+        page_handles=SimpleNamespace(general=SimpleNamespace(
+            inputFileText=_Field(" { MULTIPLE_FILES } "),
+            outputFileText=_Field("/out/clip.mkv"),
+        )),
+        videoProbePending=None,
+        batchVideos=list(videos),
+        batchInfo={video: _YieldingProbe._info(video) for video in videos},
+        batchSkipped=[str(path) for path in batch_skipped],
+        _batchProbe=probe,
+        _batchAddPending=False,
+        renderQueue=_RecordingQueue(rows=queued),
+        processTab=SimpleNamespace(refreshQueueRows=lambda: None,
+                                   askForOverwrite=lambda path: path not in declined),
+        derivedOutputFile=derive,
+        getCurrentRenderOptions=get_options,
+    )
+    methods = _window_methods("addToRenderQueue", "_applyVideoInfo", "_batch_probe_reading", "_run_deferred_batch_add",
+                              "_startBatchProbe",
+                              namespace={
+                                  "os": os,
+                                  "batch_add_message": batch_add_message,
+                                  "NotificationOverlay": lambda message, parent, timeout=0: notes.append(message),
+                                  "VideoLoader": lambda path: pytest.fail(
+                                      f"the batch re-probed a file it had a record for: {path}"),
+                              })
+    for name, function in methods.items():
+        setattr(window, name, types.MethodType(function, window))
+    return window, notes
+
+
+def test_a_folder_press_during_the_read_queues_every_file(monkeypatch):
+    """Press Add while the folder read is still yielding: the whole folder is queued, not the part that had landed.
+
+    Breaks it: the pre-fix loop read `list(self.batchVideos)` at press time - one of three files - and reported
+    "Added 1 to the queue" for a folder of three, with the other two simply absent.
+    """
+    from src.ui import batch_probe
+
+    paths = ["/videos/a.mp4", "/videos/b.mp4", "/videos/c.mp4"]
+    window, notes = _batch_window(monkeypatch=monkeypatch)
+    fake = _YieldingProbe(paths, window)
+    monkeypatch.setattr(batch_probe, "BatchProbeThread", lambda files, parent=None: fake)
+
+    window._startBatchProbe(paths, total=len(paths))
+
+    assert fake.pressed == [1], "the fixture did not press Add with exactly one of three files landed"
+    added = [row.inputFile for row in window.renderQueue.added]
+    assert added == paths, f"the folder add queued {added} of {paths} - the press caught the read mid-way"
+    assert window._batchAddPending is False, "the deferred add stayed armed and would run again"
+    assert any("Still reading the folder" in note for note in notes), (
+        "the press was silent: nothing told the person the add is waiting for the read to finish")
+    assert notes[-1].startswith("Added 3 to the queue"), notes[-1]
+
+
+def test_an_early_press_does_not_duplicate_rows_the_late_add_queues(monkeypatch):
+    """Two presses during the read still mean ONE add: deferral is a flag, not a queued call per press."""
+    window, _notes = _batch_window("/videos/a.mp4", monkeypatch=monkeypatch)
+    window._batchProbe = _YieldingProbe([], window)
+
+    window.addToRenderQueue()
+    window.addToRenderQueue()
+    assert window.renderQueue.added == [], "the press queued the one file that had landed"
+
+    window.batchVideos = ["/videos/a.mp4", "/videos/b.mp4"]
+    window.batchInfo["/videos/b.mp4"] = _YieldingProbe._info("/videos/b.mp4")
+    window._batchProbe = None
+    window._run_deferred_batch_add()
+
+    assert [row.inputFile for row in window.renderQueue.added] == ["/videos/a.mp4", "/videos/b.mp4"]
+
+
+def test_a_batch_report_names_every_file_it_did_not_queue(monkeypatch):
+    """A folder of four that queues one names the other three - the probe's refusal, the queue's existing row, and
+    the overwrite the person declined - instead of a bare count.
+
+    Breaks it: the pre-fix report said "Added 1 to the queue, 3 already in it", which is false (one file was never
+    readable, one is not "already in it" until this press) and names nothing.
+    """
+    videos = ["/videos/a.mp4", "/videos/b.mp4", "/videos/c.mp4"]
+    derived = {name: f"/out/{os.path.basename(name)}-out.mkv" for name in videos}
+    window, notes = _batch_window(*videos, monkeypatch=monkeypatch, path_for=lambda name: derived[name],
+                                  queued=[derived["/videos/b.mp4"]],                 # the queue already holds b
+                                  batch_skipped=["/videos/broken.mkv"],              # the probe refused this one
+                                  asked_paths=[derived["/videos/c.mp4"]],            # this output exists on disk
+                                  declined_paths=[derived["/videos/c.mp4"]])         # and the person declines it
+
+    window.addToRenderQueue()
+
+    assert [row.inputFile for row in window.renderQueue.added] == ["/videos/a.mp4"]
+    report = notes[-1]
+    assert report.startswith("Added 1 to the queue"), report
+    for name in ("broken.mkv", "b.mp4", "c.mp4"):
+        assert name in report, f"the report dropped {name}: {report}"
+
+
+def test_a_batch_that_adds_nothing_still_names_the_skips(monkeypatch):
+    """The second press on a fully queued folder answers with names, not "Nothing to add"."""
+    window, notes = _batch_window("/videos/a.mp4", monkeypatch=monkeypatch, path_for=lambda name: "/out/a-out.mkv",
+                                  queued=["/out/a-out.mkv"])
+
+    window.addToRenderQueue()
+
+    assert not window.renderQueue.added
+    assert notes[-1] == "Nothing added; skipped: a.mp4", notes[-1]

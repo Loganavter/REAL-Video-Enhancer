@@ -246,3 +246,58 @@ def test_the_tab_keeps_plain_ctrl_and_shift(qapp):
     assert queue.selectedRows() == [1]
     _click_row(qapp, tab_list, 1)
     assert queue.selectedRows() == [1], "the tab gained the card's toggle"
+
+
+# --- 5. a right click inside a multi-selection keeps it (defect 5, 2026-12-08) -----------------------
+
+
+def test_a_right_click_inside_a_shift_selection_keeps_the_selection_for_the_menu(qapp):
+    """Shift-select several rows, release, right-click one of them: the menu acts on the WHOLE selection.
+
+    `_on_row_right_clicked` used to call `select(index)` unconditionally. That is the plain-press path, so it
+    collapsed the block to the clicked row before the menu opened - Pause/Cancel/Remove then acted on one row,
+    although the visible selection was several (defect 5, measured 2026-12-08).
+
+    Breaks it: the pre-fix call leaves `selectedRows()` at `[1]` instead of `[0, 1, 2]`.
+    """
+    from PySide6.QtGui import QCursor
+
+    queue, tab_list, _card = _wired(qapp, rows=5)
+    tab_list.select(0)
+    tab_list.select(2, modifiers=Qt.KeyboardModifier.ShiftModifier)
+    _settle(qapp)
+    assert queue.selectedRows() == [0, 1, 2], "the fixture did not build a shift-extended block"
+
+    body = tab_list._body.widget()
+    target = QPoint(20, tab_list.row_height() + tab_list.row_height() // 2)   # the SECOND row: inside the block
+    QCursor.setPos(body.mapToGlobal(target))
+    opened: list = []
+    tab_list.customContextMenuRequested.connect(lambda point: opened.append(point))
+
+    tab_list._on_row_right_clicked()
+    _settle(qapp)
+
+    assert opened, "the right click stopped asking for the context menu"
+    assert queue.selectedRows() == [0, 1, 2], (
+        f"the right click collapsed the selection the menu reads: {queue.selectedRows()}")
+    assert tab_list.selectedRows() == [0, 1, 2], "the model's own list lost the block"
+
+
+def test_a_right_click_outside_the_selection_still_moves_it_to_that_row(qapp):
+    """The file-manager rule is unchanged: pointing at a row that is NOT selected makes it the menu's subject."""
+    from PySide6.QtGui import QCursor
+
+    queue, tab_list, _card = _wired(qapp, rows=5)
+    tab_list.select(0)
+    tab_list.select(1, modifiers=Qt.KeyboardModifier.ShiftModifier)
+    _settle(qapp)
+    assert queue.selectedRows() == [0, 1]
+
+    body = tab_list._body.widget()
+    target = QPoint(20, 3 * tab_list.row_height() + tab_list.row_height() // 2)   # the FOURTH row: outside
+    QCursor.setPos(body.mapToGlobal(target))
+
+    tab_list._on_row_right_clicked()
+    _settle(qapp)
+
+    assert queue.selectedRows() == [3], "a right click outside the selection must select the row under the cursor"
