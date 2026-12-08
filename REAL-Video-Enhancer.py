@@ -874,6 +874,16 @@ class MainWindow(QMainWindow):
                 )
                 if renderOptions == 1:
                     return
+                # Same rule as the single add: the question is asked when the row is queued. A batch asks once per
+                # colliding file and a "No" skips only that file - the derived `_(n)` name means collisions are the
+                # exception, not the rule.
+                from src.ui.ProcessTab import would_ask_for_overwrite
+
+                if would_ask_for_overwrite(default_output_path):
+                    if not self.processTab.askForOverwrite(default_output_path):
+                        skipped += 1
+                        continue
+                    renderOptions.overwrite_approved = True
                 self.renderQueue.add(renderOptions)
                 added += 1
 
@@ -913,6 +923,16 @@ class MainWindow(QMainWindow):
         renderOptions = self.getCurrentRenderOptions()
         if renderOptions == 1:
             return
+        # The overwrite question belongs HERE, where the output path is decided - not when the render is started
+        # (reported 2026-12-08: the notice arrived at start, when the answer could no longer change the path it was
+        # about). A "No" adds nothing: nothing is queued and nothing on disk is touched, so the person can pick a free
+        # name and add again. A "Yes" is recorded on the row, and the start pass skips it (`checkForOverwrite`).
+        from src.ui.ProcessTab import would_ask_for_overwrite
+
+        if would_ask_for_overwrite(output_path):
+            if not self.processTab.askForOverwrite(output_path):
+                return
+            renderOptions.overwrite_approved = True
         # alert user that item has been added to queue
         NotificationOverlay(
             f"{self.page_handles.general.inputFileText.text()} Added to queue!", self, timeout=1500

@@ -253,6 +253,10 @@ class TailBridge(_FileFollower):
             # A press the file could not answer must be legible in log.txt: "it did nothing" and "it snapped to the
             # end of the upscale" are the same silence from the outside (owner, 2026-11-24).
             tail.seek_unavailable.connect(lambda message: log(f"preview tail: {message}"))
+            # The tail stops itself when the render has written nothing for a while (playback is 1x only, so a slow
+            # render freezes the picture rather than playing in slow motion). The transport is the page's state, so it
+            # has to hear about it or the bar would show a Play button over a stopped tail.
+            tail.reached_edge.connect(lambda: self._call("_on_live_tail_edge"))
             # The strip's signals too: a press must seek the tail, and the LMB compare must decode the source at the
             # current playhead. Connected here (GUI thread) or the seek lands in a queue nobody drains.
             self.wire_strip()

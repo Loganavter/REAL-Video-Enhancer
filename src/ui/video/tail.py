@@ -559,6 +559,10 @@ class LiveTailThread(QThread):
     error = Signal(str)
     #: A press the file could not satisfy: the picture stays, the message goes to the owner's log.
     seek_unavailable = Signal(str)
+    #: The render has not written a frame for `EDGE_IDLE_S` while the pane was playing: the tail holds the last
+    #: picture and STOPS (owner, 2026-12-08: "замирать и останавливаться"). The transport is told so it can show
+    #: "paused" instead of a play button that promises motion the file cannot supply.
+    reached_edge = Signal()
 
     #: The longest a single frame may be held back: a gap in the file (or a seek to a distant point) must not park the
     #: thread on a stale estimate - the picture catches up instead of freezing.
@@ -569,9 +573,12 @@ class LiveTailThread(QThread):
     #: slower than realtime (a render in progress) still puts pictures on screen.
     MAX_LATE_STREAK = 6
 
-    #: How close to the newest written frame counts as "following the render". Within this the picture takes the writer's
-    #: pace (no pacing, no drops); beyond it there is a backlog and the media clock owns the timeline.
-    LIVE_EDGE_S = 0.25
+    #: How long a PLAYING pane may see no new frame before it holds the last picture and stops. This replaced the old
+    #: live-edge rule (``LIVE_EDGE_S``), which let the picture take the writer's pace near the produced edge - i.e. it
+    #: played slower than realtime and chased the render (owner, 2026-12-08: playback must be possible only at the
+    #: original speed; at the edge the picture freezes and STOPPED). Half a second is longer than any poll gap of a
+    #: healthy writer (the loop polls at ~33 ms) and shorter than a person's patience.
+    EDGE_IDLE_S = 0.5
 
     def __init__(self, path: str, parent: QObject | None = None, *, interval_ms: int = 33,
                  paused: bool = True, clock=None, sleep=None, target_size=None,
@@ -595,6 +602,8 @@ class LiveTailThread(QThread):
         self._target_size = None if target_size is None else (max(1, int(target_size[0])), max(1, int(target_size[1])))
         #: `(pts, wall)` the media clock is anchored to, or None before the first presented frame / after a seek.
         self._present_anchor: tuple[float, float] | None = None
+        #: When a PLAYING pane last saw the file produce nothing, or None while frames are arriving.
+        self._idle_since: float | None = None
         #: One source interval, learned from the reader once it opens; 24 fps until then.
         self._frame_interval = 1.0 / 24.0
         #: Frames skipped because they were already behind the media clock (evidence for the log, not a cost).
@@ -697,17 +706,11 @@ class LiveTailThread(QThread):
             return
         pts = float(getattr(frame, "pts", 0.0) or 0.0)
         now = float(self._clock())
-        edge = getattr(getattr(self, "_reader", None), "_edge_pts", None)
-        if edge is not None and (float(edge) - pts) <= self.LIVE_EDGE_S:
-            # AT THE LIVE EDGE: the renderer is still writing, so the pace of the picture IS the pace of the file. Pacing
-            # against the media clock here makes every frame "late" whenever the render runs slower than realtime (the
-            # normal case under inference: 13 fps written against a 24 fps clock), and the lateness rule below then drops
-            # all of them - measured 2026-11-26: `frames=12..16 dropped_late=12..15`, not one picture on the pane. A
-            # BACKLOG (a resume, a scrub back) is still a backlog: it plays at the media rate below.
-            self._present_anchor = (pts, now)
-            self._late_streak = 0
-            self.frame_ready.emit(frame)
-            return
+        # The media clock owns the timeline, always: a preview file is a video like any other, so it plays at its own
+        # rate. The old live-edge branch took the WRITER's pace near the produced edge, which is the "it plays at some
+        # other speed than the file's fps" behaviour that was reported and removed (2026-12-08). A render slower than
+        # realtime now shows a couple of frames, freezes and stops (`_pause_at_edge`) instead of playing in slow
+        # motion.
         anchor = self._present_anchor
         if anchor is None or pts < anchor[0]:
             anchor = (pts, now)
@@ -724,17 +727,25 @@ class LiveTailThread(QThread):
             self._late_streak += 1
             if self._late_streak < self.MAX_LATE_STREAK:
                 return
-            # ...but a source that can NEVER keep up must not empty the pane. A render slower than realtime writes a
-            # frame every ~75 ms while the media clock runs at 1x, so EVERY frame is "late" and the rule above drops all
-            # of them, for ever (measured 2026-11-26: `frames=12..16 dropped_late=12..15` and not one picture painted
-            # during inference). The clock is what is wrong there, not the frames: re-anchor to the newest one and show
-            # it, so the preview follows the pace the render actually produces at.
-            self._present_anchor = (pts, now)
-            self._late_streak = 0
-            self.frame_ready.emit(frame)
+            # The source can never keep the media rate (a 4K decode on a busy card, or a render writing slower than
+            # realtime). The old answer was to re-anchor and follow the writer's pace - slow motion. The rule now:
+            # playback is only ever at the original speed, so the pane holds its last picture and STOPS.
+            self._pause_at_edge("the source cannot keep the media rate")
             return
         self._late_streak = 0
         self.frame_ready.emit(frame)
+
+    def _pause_at_edge(self, reason: str) -> None:
+        """Hold the last picture and stop: the transport is told so it can stop promising motion.
+
+        Called from the loop thread; `reached_edge` is the queued hop to the GUI (the transport sets itself to
+        paused), and `paused` is the thread's own state so the loop does no further I/O until Play is pressed again.
+        """
+        self._paused = True
+        self._present_anchor = None
+        self._idle_since = None
+        telemetry.event("tail", paused_at_edge=reason)
+        self.reached_edge.emit()
 
     # -- the loop ------------------------------------------------------------------------------------
 
@@ -791,12 +802,22 @@ class LiveTailThread(QThread):
                 elif not self._stop_requested:
                     produced = reader.poll(1 if held_seek else None)
                     produced_since += int(produced or 0)
+                    if produced:
+                        self._idle_since = None
                     if not produced:
-                        # Nothing was written for a poll or more: the media clock must not keep running through a stall,
-                        # or the next frames arrive "late" and the drop rule would throw them away (measured: a paused
-                        # write made a growing file's next two frames 0.9 s behind and the tail skipped both). A stall
-                        # re-anchors; a burst of frames keeps the clock, which is what makes the drop rule work.
-                        self._present_anchor = None
+                        # The writer has nothing more right now. While PLAYING, hold the last picture and stop once
+                        # the gap is longer than any healthy poll (`EDGE_IDLE_S`) - the "freeze and stop" rule.
+                        if self._present_anchor is not None:
+                            if self._idle_since is None:
+                                self._idle_since = time.monotonic()
+                            elif time.monotonic() - self._idle_since >= self.EDGE_IDLE_S:
+                                self._pause_at_edge("the render has written nothing for "
+                                                    f"{self.EDGE_IDLE_S:.1f}s")
+                                continue
+                        # The clock is NOT re-anchored on a stall any more: re-anchoring was what let a slow render
+                        # become slow motion (the next frame is due "now" again). The stall is counted above and ends
+                        # in `_pause_at_edge`; on Play `set_paused(False)` resets the anchor, so a resume starts at the
+                        # held picture's own moment.
                 now = time.monotonic()
                 if now - reported_at >= 1.0:
                     reported_at = now

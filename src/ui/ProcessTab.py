@@ -303,6 +303,9 @@ def overwrite_prompt_path(render_queue) -> str | None:
     get_rows = getattr(render_queue, "getQueue", None)
     rows = get_rows() if callable(get_rows) else []
     for row in rows or ():
+        if getattr(row, "overwrite_approved", False):
+            # The person already answered for this row when it was queued; no dialog would appear now.
+            continue
         path = str(getattr(row, "outputPath", "") or "")
         if would_ask_for_overwrite(path):
             return path
@@ -2927,9 +2930,20 @@ class ProcessTab:
         return True
 
     def checkForOverwrite(self, renderQueue: RenderQueue):
+        """Ask only about outputs whose question the person has NOT already answered.
+
+        The question belongs where the output path is decided - the queue add - and that is where
+        `MainWindow.addToRenderQueue` asks it now (reported 2026-12-08: the notice arrived when the render was started,
+        long after the row was queued, so the answer could not change the thing it was about). A row approved there
+        carries `overwrite_approved` and is skipped here. This pass stays for the rows that were never asked: restored
+        or programmatically queued ones, and a file created after the add.
+        """
         for renderOptions in renderQueue.getQueue():
+            if getattr(renderOptions, "overwrite_approved", False):
+                continue
             if not self.askForOverwrite(renderOptions.outputPath):
                 return False
+            renderOptions.overwrite_approved = True
         return True
 
     def run(
@@ -3615,6 +3629,19 @@ class ProcessTab:
     def _start_live_tail(self, path: str) -> None:
         """Ask for the live tail; the body and its state moved to `TailBridge.start` (phase 5b-3)."""
         self._tail_bridge.start(path)
+
+    def _on_live_tail_edge(self) -> None:
+        """The live tail froze on its last picture because the render has nothing more: show it as PAUSED.
+
+        The tail stops itself at the produced edge (playback is only ever at the original speed, owner 2026-12-08), but
+        the transport is the page's state: without this the bar would keep a Play button promising motion the file
+        cannot supply. `PreviewHost.set_paused` is the ONE transport entry - it writes the hold, applies it to whichever
+        owner paints, and lets the bar observe the change, so this cannot disagree with a press.
+        """
+        if not getattr(self, "_live_tail", None):
+            return
+        self._ensure_host().set_paused(True)
+        telemetry.event("preview", tail_stopped_at_edge=1)
 
     def _refresh_held_progress(self) -> None:
         """While the preview is paused, keep the strip's PRODUCED band honest without touching the playhead.
