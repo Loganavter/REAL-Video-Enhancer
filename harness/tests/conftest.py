@@ -303,6 +303,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_display_wiring.py": "video",
     "test_download_scale.py": "layout",
     "test_draw_half_truth.py": "preview",
+    "test_encoder_command_colors.py": "render",
     "test_encoder_command_row.py": "layout",
     "test_evidence_artifacts.py": "gate",
     "test_evidence_records.py": "harness",
