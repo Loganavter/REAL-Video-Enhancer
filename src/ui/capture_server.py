@@ -1530,6 +1530,50 @@ def install(window) -> None:
                  "window_visible": bool(window.isVisible()), "count": len(rows), "controls": rows})
         print(f"capture-server: inventory {prefix!r} -> {len(rows)} control(s)", flush=True)
 
+    def scroll_to(name: str) -> None:
+        """Bring a NAMED control into view: `scrollto:<objectName>`.
+
+        `inventory:` can name a control that sits below the fold of a scrolling form, and then `click:<name>` presses a
+        point outside the window and nothing happens (measured 2026-12-08: `frameReuse` at y=1105 in a 900 px window,
+        `wheel:` accepted by the scroll area and the control still out of sight). This walks up to the nearest
+        `QAbstractScrollArea`, scrolls so the widget's own rectangle is inside the viewport, and answers the position it
+        ended at, so a probe can prove the control is now pressable instead of assuming it.
+        """
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QAbstractScrollArea, QWidget
+
+        matches = window.findChildren(QWidget, name)
+        widget = next((candidate for candidate in matches if candidate.isVisibleTo(window)),
+                      matches[0] if matches else None)
+        report = {"stamp": _stamp(), "kind": "scrollto", "target": name, "found": bool(matches), "error": None}
+        if widget is None:
+            report["error"] = "widget not found"
+            _finish(report)
+            return
+        ancestor = widget.parentWidget()
+        area = None
+        while ancestor is not None:
+            if isinstance(ancestor, QAbstractScrollArea):
+                area = ancestor
+                break
+            ancestor = ancestor.parentWidget()
+        if area is None:
+            report["error"] = "no scroll area above the widget"
+            _finish(report)
+            return
+        viewport = area.viewport()
+        top = widget.mapTo(viewport, QPoint(0, 0)).y()
+        bar = area.verticalScrollBar()
+        target_value = bar.value() + top - max(0, (viewport.height() - widget.height()) // 3)
+        bar.setValue(max(bar.minimum(), min(bar.maximum(), target_value)))
+        QApplication.processEvents()
+        report["scroll_area"] = area.objectName()
+        report["value"] = bar.value()
+        report["viewport_height"] = viewport.height()
+        report["now_in_view"] = widget.isVisible()
+        _finish(report)
+        print(f"capture-server: scrollto {name!r} -> {bar.value()} in_view={widget.isVisible()}", flush=True)
+
     def click(spec: str) -> None:
         """Send a real left click: `click:<objectName>@x,y`.
 
@@ -2358,6 +2402,9 @@ def install(window) -> None:
             return
         if wanted.startswith("hover:"):
             hover(wanted[len("hover:"):])
+            return
+        if wanted.startswith("scrollto:"):
+            scroll_to(wanted[len("scrollto:"):].strip())
             return
         if wanted.startswith("click:"):
             click(wanted[len("click:"):])
