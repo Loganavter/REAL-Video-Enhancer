@@ -1978,6 +1978,101 @@ def install(window) -> None:
         _finish(report)
         print(f"capture-server: drag {target}@({x1},{y1})->({x2},{y2}) selected={report['selectedRows']}", flush=True)
 
+    def pick_model(_spec: str = "") -> None:
+        """Put the app in the state a person would queue from: `model:` - a stage on and a model chosen.
+
+        The queue refuses a folder with "Please select at least one model!" and reports the whole batch as a shortfall,
+        so a probe that presses Add on a fresh window measures the model gate instead of the folder add (measured
+        2026-12-08: 0 rows, which read as "the mid-read press is broken" until the gate was named). This answers the
+        stage and the model it settled on, so the state is visible at the call site.
+        """
+        select_a_model()
+        general = window.page_handles.general
+        combo = general.upscaleModelComboBox
+        _finish({"stamp": _stamp(), "kind": "model", "upscale": bool(general.upscaleCheckBox.isChecked()),
+                 "model": combo.currentText(), "index": combo.currentIndex(), "count": combo.count()})
+        print(f"capture-server: model -> upscale={general.upscaleCheckBox.isChecked()} "
+              f"model={combo.currentText()!r}", flush=True)
+
+    def press_control(name: str) -> None:
+        """Press a button through its own `click()`: `press:<objectName>`.
+
+        The coordinate press has to hit-test through the window, and a control inside a long scrolling form maps to a
+        point that lands on whatever is painted there (measured 2026-12-08: `click:addToRenderQueueButton` delivered to
+        `videoInfoRunReadouts`, the bottom bar, not the button). A button's own `click()` is the same slot a mouse press
+        runs, it is what the app's own preview button is driven with, and it cannot silently hit a neighbour - which is
+        what a proof that "the press happened during the read" needs.
+        """
+        from PySide6.QtWidgets import QAbstractButton, QWidget
+
+        matches = window.findChildren(QWidget, name)
+        widget = next((candidate for candidate in matches if candidate.isVisibleTo(window)),
+                      matches[0] if matches else None)
+        report = {"stamp": _stamp(), "kind": "press", "target": name, "found": len(matches), "error": None,
+                  "pressable": bool(widget.isVisible()) if widget is not None else False}
+        if widget is None:
+            report["error"] = "widget not found"
+            _finish(report)
+            return
+        report["enabled"] = bool(widget.isEnabled())
+        clicker = getattr(widget, "click", None)
+        if callable(clicker):
+            clicker()
+        else:
+            report["error"] = "not a pressable control"
+            _finish(report)
+            return
+        for _ in range(6):
+            QApplication.processEvents()
+        _finish(report)
+        print(f"capture-server: press {name!r} -> enabled={report['enabled']} visible={report['pressable']}",
+              flush=True)
+
+    def load_batch(path: str) -> None:
+        """Start a FOLDER load and answer at once: `batch:<folder>`.
+
+        `queue:` waits for the batch probe before pressing Add - it is a measurement tool, not a gesture - so it cannot
+        reproduce the gesture a defect is about: pressing Add WHILE the folder is still being read. This starts the
+        same `loadVideo(path, multi_file=True)` the file dialog starts and answers immediately with how many files the
+        scan found and whether the probe is still running, so a probe can press Add in the middle of it.
+        """
+        import os as _os
+
+        report = {"stamp": _stamp(), "kind": "batch", "path": path, "error": None, "files": None, "probing": None}
+        if not _os.path.isdir(path):
+            report["error"] = "not a directory"
+            _finish(report)
+            return
+        from src.ui.video_scan import video_files
+
+        report["files"] = len(video_files(path))
+        window.loadVideo(path, multi_file=True)
+        for _ in range(4):
+            QApplication.processEvents()
+        probe = getattr(window, "_batchProbe", None)
+        report["probing"] = bool(probe is not None and probe.isRunning())
+        report["rows"] = len(window.renderQueue.getQueue())
+        _finish(report)
+        print(f"capture-server: batch {path!r} -> files={report['files']} probing={report['probing']}", flush=True)
+
+    def queue_rows(_spec: str = "") -> None:
+        """The queue as data: `rows:` - count, per-row status, and the folder's refused files BY NAME.
+
+        The refusals live in `batchSkipped` and are only spoken in a toast at add time; a probe that has to answer
+        "were the refusals named" cannot read a toast that has already expired (measured 2026-12-08).
+        """
+        import os as _os
+
+        rows = []
+        for row in window.renderQueue.getQueue():
+            rows.append({"file": _os.path.basename(str(getattr(row, "inputFile", "") or "")),
+                         "status": getattr(getattr(row, "state", None), "status", "pending")})
+        skipped = [_os.path.basename(str(path)) for path in (getattr(window, "batchSkipped", None) or [])]
+        probe = getattr(window, "_batchProbe", None)
+        _finish({"stamp": _stamp(), "kind": "rows", "count": len(rows), "rows": rows, "refused": skipped,
+                 "probing": bool(probe is not None and probe.isRunning())})
+        print(f"capture-server: rows -> {len(rows)} row(s), refused={skipped}", flush=True)
+
     def queue(spec: str, request_id: str | None = None) -> None:
         """Load a folder into the queue: `queue:<folder-or-file>` - the user's own clicks, without a file dialog.
 
@@ -2554,6 +2649,18 @@ def install(window) -> None:
             return
         if wanted.startswith("release:"):
             release(wanted[len("release:"):])
+            return
+        if wanted.strip() == "model:":
+            pick_model()
+            return
+        if wanted.startswith("press:"):
+            press_control(wanted[len("press:"):].strip())
+            return
+        if wanted.startswith("batch:"):
+            load_batch(wanted[len("batch:"):].strip())
+            return
+        if wanted.strip() == "rows:":
+            queue_rows()
             return
         if wanted.startswith("queue:"):
             queue(wanted[len("queue:"):], request_id)

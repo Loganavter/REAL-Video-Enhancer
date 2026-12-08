@@ -56,6 +56,12 @@ VERB_KINDS = {
     # reason `repaint` is a write verb here.
     "combo": "write",
     "page": "write",
+    # `batch` starts a folder load, `press` presses a button through its own click(), `rows` reads the queue.
+    "batch": "write",
+    # `model` puts a stage on and picks a model, which is the state the queue gate asks for.
+    "model": "write",
+    "press": "write",
+    "rows": "read",
     # `scrollto` moves a scroll area to bring a control into view: it changes what is on screen.
     "scrollto": "write",
     # `toggle` flips a named switch through its own API - a state change, so a write.
