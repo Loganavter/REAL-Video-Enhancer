@@ -69,6 +69,16 @@ def _default_container_factory(path: str):
 
 
 
+def _median_ms(values) -> str:
+    """The median of a second's present costs, one decimal, or `-` when nothing was presented."""
+    if not values:
+        return "-"
+    ordered = sorted(float(v) for v in values)
+    middle = len(ordered) // 2
+    value = ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2.0
+    return f"{value:.1f}"
+
+
 class TailReader(QObject):
     """Decode what a growing file has already written; poll for the rest."""
 
@@ -614,6 +624,11 @@ class LiveTailThread(QThread):
         #: it froze on (see `_pause_at_edge`), which is what separates a starved source from a mis-accounted clock.
         self._last_present_wall: float | None = None
         self._presented = 0
+        #: The last second's present cost and worst lateness, for the per-second line: a burst of frames delivered
+        #: together shows up here as a rising `present_ms` and a `late_ms` peak, which is what a run of drops looks
+        #: like from the outside. Kept as a rolling list, cleared by the second that reports it.
+        self._present_ms_seen: list[float] = []
+        self._late_ms_max = 0.0
         self._path = str(path)
         self._interval_ms = max(20, int(interval_ms))
         self._reader_kwargs = reader_kwargs
@@ -708,6 +723,7 @@ class LiveTailThread(QThread):
             # skipped for being "late" against a clock that stopped (the anchor is reset by `set_paused`/`seek`).
             self._hand_on(frame)
             return
+        _t_present = time.monotonic()
         pts = float(getattr(frame, "pts", 0.0) or 0.0)
         now = float(self._clock())
         # The media clock owns the timeline, always: a preview file is a video like any other, so it plays at its own
@@ -729,6 +745,7 @@ class LiveTailThread(QThread):
             # runs at some other speed than the file's fps" (owner, 2026-11-25). The next frame is closer to `due`.
             self._dropped_late += 1
             self._late_streak += 1
+            self._late_ms_max = max(getattr(self, "_late_ms_max", 0.0), -ahead * 1000.0)
             if self._late_streak < self.MAX_LATE_STREAK:
                 return
             # The source can never keep the media rate (a 4K decode on a busy card, or a render writing slower than
@@ -738,12 +755,22 @@ class LiveTailThread(QThread):
             return
         self._late_streak = 0
         self._hand_on(frame)
+        self._note_present_cost(_t_present)
 
     def _hand_on(self, frame) -> None:
         """Emit a frame and stamp it: the stop line reports the age of the picture it froze on."""
         self._last_present_wall = time.monotonic()
         self._presented = int(getattr(self, "_presented", 0)) + 1
         self.frame_ready.emit(frame)
+
+    def _note_present_cost(self, started: float) -> None:
+        """Record how long this frame took to reach the pane, for the per-second line."""
+        seen = getattr(self, "_present_ms_seen", None)
+        if seen is None:
+            return
+        seen.append((time.monotonic() - started) * 1000.0)
+        if len(seen) > 240:                      # a second of 24 fps with room; the line clears it anyway
+            del seen[:-240]
 
     def _pause_at_edge(self, reason: str) -> None:
         """Hold the last picture and stop: the transport is told so it can stop promising motion.
@@ -851,7 +878,15 @@ class LiveTailThread(QThread):
                                     frames=produced_since, dropped_late=dropped,
                                     anchor=round(float(anchor[0]), 3) if anchor else "-",
                                     edge=round(float(getattr(reader, "_edge_pts", 0.0) or 0.0), 3),
-                                    size=int(getattr(reader, "_size", 0) or 0))
+                                    size=int(getattr(reader, "_size", 0) or 0),
+                                    # A BURST SHOWS HERE: frames delivered together make `present_ms` rise and
+                                    # `late_ms` peak in the same second the drops happen. Without these two a run of
+                                    # six drops can only be inferred from the aggregate (measured 2026-12-08).
+                                    present_ms=_median_ms(getattr(self, "_present_ms_seen", [])),
+                                    late_ms=round(float(getattr(self, "_late_ms_max", 0.0)), 1))
+                    if isinstance(getattr(self, "_present_ms_seen", None), list):
+                        self._present_ms_seen.clear()
+                    self._late_ms_max = 0.0
                     produced_since = 0
                 if not self._stop_requested:
                     self.msleep(self._interval_ms)
