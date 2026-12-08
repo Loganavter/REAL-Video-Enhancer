@@ -1,8 +1,9 @@
 """Every navigation state of the app, walked from the surface's entry - not seeded key by key.
 
-Owner, 2026-12-04: "прогнал очевидный сценарий, и он не работал - ну следует сделать генератор всевозможных
-сценариев" and "я про весь интерфейс аппки имел ввиду". Review of `inv-navmap-crossing-review-2026-12-04`
-(2026-12-04) then named the three structural faults this file used to have and this version removes:
+The generator exists because one hand-written path proves nothing about the rest of the interface, and the first
+attempt at a sweep was a scenario that did not work (measured 2026-12-04). Review of
+`inv-navmap-crossing-review-2026-12-04` (2026-12-04) named the three structural faults this file used to have and this
+version removes:
 
 * the matrix seeded focus with `setFocus` before every press, so it measured the section's row model, never the path a
   user walks in from outside. The GATE is now `nav_probe.NavProbe.walk`: a real traversal from the surface's first
@@ -15,7 +16,12 @@ Owner, 2026-12-04: "прогнал очевидный сценарий, и он 
 
 The reference for the declaration side is the dump (`ui_dump`) through `nav_map`, so a finding cites the window.
 
-    python3 harness/scripts/nav_scenarios.py [--sizes 1280x900,1163x700] [--json out.json]
+    PYTHONPATH="$PWD:$PWD/src:$TOOLKIT/src" python3 harness/scripts/nav_scenarios.py \
+        [--sizes 1280x900,1163x700] [--only page,page] [--no-stages] [--json out.json]
+
+The probe itself now lives in `sli_ui_toolkit.devtools.nav_probe` (the toolkit owns the navigation contract it
+audits), so a run outside the app's own test environment needs the toolkit checkout's `src` on `PYTHONPATH` - the
+suite gets that path from `toolkit_boot.ensure()`, a bare `python3 harness/scripts/nav_scenarios.py` does not.
 
 Exit code 1 when a state breaks a contract invariant or reports a non-visible landing.
 """
@@ -46,7 +52,17 @@ DEFECT_OUTCOMES = ("off-window", "clipped", "not-scrolled", "hidden", "occluded"
                    "dead", "unreachable", "trap")
 
 
-def _usable(widget) -> bool:
+def _usable(target) -> bool:
+    """Can this row member take focus right now?
+
+    A row may hold the toolkit's `NavSubTarget` - a landing inside a composite control that is deliberately not a Tab
+    stop of its own (`navigation_sections.py`). It has no `isVisible`; the widget that carries Qt focus is its `owner`,
+    so the question is asked of the owner. Measured 2026-12-08 on a real window: without this, the first visual-pairs
+    state died with `'NavSubTarget' object has no attribute 'isVisible'`.
+    """
+    widget = target
+    if hasattr(target, "owner") and hasattr(target, "is_active"):
+        widget = target.owner
     try:
         return bool(widget is not None and widget.isVisible() and widget.isEnabled())
     except RuntimeError:
