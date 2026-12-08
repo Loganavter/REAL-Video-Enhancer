@@ -153,7 +153,8 @@ def hide_int8_preset_if_unsupported(parent, settings) -> None:
         best = combo.findData("best")
         combo.setCurrentIndex(0 if best < 0 else best)
     applyQualityPresetTooltip(
-        combo, extra="Not offered on this card: it needs NVIDIA tensor cores (GTX 16-series / RTX or newer).")
+        combo, extra="Not offered on this card: it needs an NVIDIA card whose int8 tensor cores our kernels can target "
+                    "(Ampere / RTX 30-series or newer).")
 
 
 
