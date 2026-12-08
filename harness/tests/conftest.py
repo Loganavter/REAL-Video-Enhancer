@@ -304,6 +304,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_download_scale.py": "layout",
     "test_draw_half_truth.py": "preview",
     "test_encoder_command_row.py": "layout",
+    "test_encoder_speed_row.py": "settings",
     "test_evidence_artifacts.py": "gate",
     "test_evidence_records.py": "harness",
     "test_fade_effect_cleanup.py": "ui",
