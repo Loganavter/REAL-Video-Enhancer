@@ -93,6 +93,10 @@ class PreviewState:
     fps: float = 0.0
     seek_ceiling: float | None = None
     fullscreen: bool = False
+    #: The shown queue item's job ENDED IN FAILURE. "Not processed YET" is a promise of an output that is coming; on a
+    #: failed row that promise is wrong, and the pane repeated it while the row said "Failed" (owner's report,
+    #: 2026-12-09). The caption reads this; nothing else paints from it.
+    failed: bool = False
 
     def with_(self, **fields) -> "PreviewState":
         """A copy with the named fields replaced (frozen state; the controller is the only updater)."""

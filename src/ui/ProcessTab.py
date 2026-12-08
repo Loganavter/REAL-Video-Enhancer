@@ -4027,6 +4027,38 @@ class ProcessTab:
             return False
         return not str(getattr(self, "_queue_pane_output", "") or "")
 
+    def _queue_pane_failed(self) -> bool:
+        """Whether the queue item on the pane belongs to a job that FAILED.
+
+        Read from the ROW's own status by INPUT path (the pane records the input it was opened from), so a requeue or a
+        reorder cannot hand this item another row's status. The pane used to promise "Video is not processed yet" under
+        a row that said "Failed" - two statements about one job, and only one of them true (owner's report, 2026-12-09).
+        """
+        if not self._queue_owns_pane():
+            return False
+        wanted = str(getattr(self, "_queue_pane_input", "") or "")
+        if not wanted:
+            return False
+        try:
+            target = os.path.realpath(wanted)
+        except Exception:
+            target = wanted
+        try:
+            rows = self.renderQueue.getQueue()
+        except Exception:
+            return False
+        for row in rows:
+            path = str(getattr(row, "inputFile", "") or "")
+            if not path:
+                continue
+            try:
+                same = os.path.realpath(path) == target
+            except Exception:
+                same = path == wanted
+            if same:
+                return str(getattr(getattr(row, "state", None), "status", "") or "") == "failed"
+        return False
+
     def _queue_item_is_the_job(self) -> bool:
         """Whether the item the Render Queue tab shows on the pane is the job being rendered.
 
@@ -4176,6 +4208,7 @@ class ProcessTab:
             mode=mode,
             zoom=zoom,
             zoom_fit=bool(getattr(self, "_preview_zoom_fit", True)),
+            failed=self._queue_pane_failed(),
         )
         # The state is now this tick's truth, and it is the ONE reading the per-second line prints (plan P5): the same
         # numbers the bars paint, so the file cannot describe a pane the user is not looking at.
