@@ -95,10 +95,10 @@ frame/body call; **250f** = every 250 rendered frames.
 | 231/323/328/346 | calibration cache / layout notes | job | info |
 | 474/478/486 | calibration/grid notes | job | info |
 | 628/637 | non-contiguous input, `RVE_DEBUG_INPUT` dump | once, env-gated | info |
-| 751 | `int8 body GPU: N ms/frame (last 8), frame N` | 8f | **debug** |
-| 770 | `int8 phases: head ... quantise ... hops ... tail ... SUM ... BODY-TOTAL ...` | 8f | **debug** |
-| 781 | `int8 tail: dequant ... conv ... shuffle ... residual ... SUM ... ms` | 8f (per tail call) | **debug** |
-| 798 | `int8 head FUSED: ...` | once | info |
+| 763 | `int8 body GPU: N ms/frame (last 8), frame N` | 8f | **debug** |
+| 782 | `int8 phases: head ... quantise ... hops ... tail ... SUM ... BODY-TOTAL ...` | 8f | **debug** |
+| 793 | `int8 tail: dequant ... conv ... shuffle ... residual ... SUM ... ms` | 8f (per tail call) | **debug** |
+| 810 | `int8 head FUSED: ...` | once | info |
 | 723/776/818/826/843/851 | branch notes / certification / refusals | job | info |
 
 ### `backend/src/pytorch/TensorRTHandler.py`

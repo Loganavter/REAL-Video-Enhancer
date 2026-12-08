@@ -1,0 +1,20 @@
+{
+ "lever_4_clocks": {
+  "memory_only_kernel": {"sm_mhz": 2805, "util_pct": 99, "power_w": 76.1},
+  "compute_only_kernel": {"sm_mhz": 2790, "util_pct": 100, "power_w": 113.5},
+  "render_full_pipeline": {"sm_mhz": [2220, 2445, 2415, 2385], "mem_util_pct": [87, 91], "power_w": [155, 158], "power_limit_w": 165},
+  "verdict": "memory traffic alone does not cost SM clock (2805 vs 2790 MHz, 0.5%); the render's 2.2-2.45 GHz comes from total board power at 158 W"
+ },
+ "lever_5_copy_engine": {
+  "payload_bytes": 12441600,
+  "d2h_pinned_engine_ms": 1.958, "d2h_gb_per_s": 6.4,
+  "d2d_engine_ms": 0.018, "d2d_gb_per_s": 676.9,
+  "app_path_ms": 0.28,
+  "verdict": "the copy engine is ~7x worse than the app's own path for the payload; closed negative"
+ },
+ "lever_3_saturation": {"sm_util_pct": [99, 100], "mem_util_pct": [87, 91], "power_w": [155, 158], "limit_w": 165,
+                        "verdict": "no idle engine for a second stream; overlap redistributes work"},
+ "lever_6_head_input": {"verdict": "the input frame is new every time - persistence has nothing to preserve"},
+ "run_to_run_spread_pct": 7.7,
+ "meta": "four of the six land below this machine's ~5% timing resolution; the two solid ones are not timing comparisons"
+}

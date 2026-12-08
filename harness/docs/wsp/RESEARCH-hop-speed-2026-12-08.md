@@ -137,6 +137,17 @@ fused transform would stage more than a three-row window.
 6. **A different card.** The wall is this card's ridge point and its 32 MB of L2; nothing in this report transfers to a
    part with different ratios without re-measuring.
 
+## 4b. Six levers the lane had not touched - all six studied, none of them a win
+
+`int8-hop-unexplored-levers.txt` (`UN01-UN06`) records the six candidates that existed nowhere in the corpus: an L2
+persistence window, a streaming store for the payload, cross-frame overlap, the memory/clock coupling, the copy engine
+for the payload, and persistence for the head's input. Their verdicts are in that page; the summary is that **four of the
+six land below this machine's ~5% timing resolution** (the L2 window measures 0.988-0.992 across two runs, the payload
+pollution 1.042 then 0.999), while the two solid verdicts do not rest on timing at all: cross-frame overlap is closed by
+saturation (99-100% SM, 155-158 W of 165 W) and the copy engine is closed by a 7x gap (1.958 ms against 0.28 ms for the
+same 12.44 MB). The clock hypothesis is refuted outright: a memory-only kernel runs at 2805 MHz, a compute-only one at
+2790.
+
 ## 5. Two honesty notes a reviewer should not have to dig for
 
 * **"No known lever remains"** is the corpus's phrase and it was true of the kernel and its schedules. It was NOT true

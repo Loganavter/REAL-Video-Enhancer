@@ -1,0 +1,60 @@
+{
+ "card": {
+  "persistingL2CacheMaxSize_MB": 22,
+  "accessPolicyMaxWindowSize_MB": 127
+ },
+ "arms": {
+  "base": {
+   "ms": 30.039,
+   "vs_base": 1.0,
+   "rounds": [
+    27.421,
+    30.034,
+    30.044
+   ]
+  },
+  "win": {
+   "ms": 29.682,
+   "vs_base": 0.9881,
+   "rounds": [
+    28.425,
+    29.667,
+    29.697
+   ]
+  },
+  "pay16": {
+   "ms": 30.005,
+   "vs_base": 0.9989,
+   "rounds": [
+    28.347,
+    30.489,
+    29.52
+   ]
+  },
+  "pay1": {
+   "ms": 29.297,
+   "vs_base": 0.9753,
+   "rounds": [
+    28.123,
+    29.264,
+    29.33
+   ]
+  },
+  "win+pay16": {
+   "ms": 28.646,
+   "vs_base": 0.9536,
+   "rounds": [
+    28.957,
+    28.614,
+    28.677
+   ]
+  }
+ },
+ "rounds": 3,
+ "iters": 3,
+ "clock_mhz_per_round": [
+  2580,
+  2505,
+  2595
+ ]
+}
