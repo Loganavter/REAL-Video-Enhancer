@@ -3668,6 +3668,34 @@ class ProcessTab:
                 log(f"preview: could not clear the pane for {moment:.3f}s ({error})")
         self._sync_preview_transport()
 
+    def _clear_incomplete_job_pane(self) -> None:
+        """A pass that stopped before its clip was complete leaves NO picture: the pane is emptied.
+
+        A STOP IS NOT A PAUSE (measured 2026-12-08: a forced stop left the last painted frame on the pane while the
+        plate read "Video is not processed yet"). The stop path never cleared, and the hand-over after it fed the pane
+        again: `preview.use_cases.job.on_job_finished` opens the job's PARTIAL output held at 0 s for a preview (an
+        ffmpeg file killed mid-write still opens its leading frames), and `_show_finished_job_on_queue_pane` resolves a
+        cancelled queue item to its INPUT - a picture either way, while the produced band is 0 (the item has no
+        output) or the partial file stands on screen as if it were the result. A pause keeps its frame on purpose; an
+        incomplete job has no result to keep.
+
+        Every painter of the finished job is stopped first, in the order the job's end installs them: the live tail (a
+        queued frame from a stopped tail is refused anyway, see `TailBridge.on_frame`), the finished-file playback the
+        hand-over just opened over the partial file, and the queue decoder the queue tab's hand-over may have started
+        on the item's input. Then `_clear_pane` empties the sink and the pane. What remains is the honest empty state:
+        the plate (if this pass produced nothing) stands over a pane that holds nothing, which is the ONE pair the two
+        can make.
+        """
+        self._stop_live_tail()
+        self._stop_preview_playback()
+        self._stop_queue_decoder()
+        self._clear_pane()
+        # No result, no moment: a pane that holds nothing stands on nothing. The playhead is the one field a clear
+        # deliberately leaves alone for the QUEUE hand-back (`_clear_pane`), so it is reset here where the job is over.
+        self._preview_playhead = 0.0
+        self._sync_preview_transport()
+        log("preview: the pane is emptied - the pass stopped before its clip was complete")
+
     def _refresh_held_progress(self) -> None:
         """While the preview is paused, keep the strip's PRODUCED band honest without touching the playhead.
 
@@ -5119,18 +5147,33 @@ class ProcessTab:
             log(f"engine build estimate unavailable ({exc}); the line is shown as printed")
             return line
 
+    #: How many of the once-a-second status rows the log KEEPS: a row per second is written and kept, the way ffmpeg's
+    #: own progress lines read, so the run's history of rate / ETA / frame is still there afterwards (measured
+    #: 2026-12-08). A window, not the whole run: a 10-hour render (36 000 seconds) must not grow the pane's model
+    #: without limit, and ten rows is what a person reads off the bottom of a moving log - the last ten seconds. Named
+    #: so the bound is one decision, not a literal inside the append.
+    LOG_STATUS_ROWS_KEPT = 10
+
     def _append_status_line(self) -> None:
         """The curated once-a-second line: `1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493`.
 
-        The owner's ask (2026-11-28): "лучше бы там условно раз в секунду писали сколько к/с обработано за это время
-        и ETA оставшееся". Every number is one this tick already carries (`_sync_render_status` wrote them); the
-        backend's own `FPS: ... ETA:` line stays filtered, so the pane never states the same pair twice.
+        Every number is one this tick already carries (`_sync_render_status` wrote them); the backend's own
+        `FPS: ... ETA:` line stays filtered, so the pane never states the same pair twice.
 
-        Exactly ONE status row lives in the pane: the previous one is removed before the new one is appended, so a
-        30-minute render (1800 seconds) leaves one row, not 1800, and the events keep their room. The console lays out
-        only the rows whose text changed (`set_lines` measured at ~2.5 ms for 3000 rows, once a second - the cost that
-        froze the pane came from a full rebuild ten times a second). It stops with the job, because the tick reads
-        `_render_started_mono` - the same flag that returns the run card to idle.
+        A row per second is WRITTEN AND KEPT (measured 2026-12-08: the pane used to replace the previous status row, so
+        only the newest second survived and the history of rate / ETA / frame was gone after the run). What keeps it
+        bounded is `LOG_STATUS_ROWS_KEPT`: once that many status rows live in the pane the OLDEST is dropped as the
+        newest is appended, so a 10-hour render holds ten rows, not 36 000. The events above them are never touched -
+        only rows this method wrote are candidates, tracked in `_log_status_rows`.
+
+        The console's layout cost is the same as the old replace-one-row version, once a second: `syncRenderConsole`
+        appends when the model is a prefix of what it already sent, and dropping the oldest row HERE rewrites the
+        middle of that prefix, so every second past the window is one full `set_lines` rebuild (~2.5 ms for 3000 rows,
+        measured; the freeze of 2026-11-22 came from that rebuild ten times a second, not once). The row itself is
+        italic (`LEVEL_STATUS`), so it still ranks below the events and phases.
+
+        It stops with the job, because the tick reads `_render_started_mono` - the same flag that returns the run card
+        to idle. A paused pane writes nothing new: the same text is already the newest row.
         """
         entries = getattr(self, "renderLogLines", None)
         if self._render_started_mono is None or entries is None:
@@ -5149,15 +5192,21 @@ class ProcessTab:
         if entry is None:
             return
         previous = getattr(self, "_log_status_entry", None)
-        if previous is not None:
-            if previous.text == entry.text:
-                return                              # a paused pane: the same row is already on screen
-            for index in range(len(entries) - 1, -1, -1):
-                if entries[index] is previous:
-                    del entries[index]
-                    break
+        if previous is not None and previous.text == entry.text:
+            return                                  # a paused pane: the same row is already on screen
         entries.append(entry)
         self._log_status_entry = entry
+        kept = getattr(self, "_log_status_rows", None)
+        if kept is None:
+            kept = self._log_status_rows = []
+        kept.append(entry)
+        # One row in, one out: the window is the LAST `LOG_STATUS_ROWS_KEPT` seconds, and nothing older survives.
+        while len(kept) > self.LOG_STATUS_ROWS_KEPT:
+            oldest = kept.pop(0)
+            for index in range(len(entries) - 1, -1, -1):
+                if entries[index] is oldest:
+                    del entries[index]
+                    break
 
     def _ensure_console_theme_relay(self, console) -> None:
         """Attach one console-owned listener per LIVE console; later ticks reuse it, a rebuilt pane gets a fresh one.
