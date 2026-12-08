@@ -45,6 +45,8 @@ VERB_KINDS = {
     "tail": "read", "stack": "read", "focus": "read", "tooltip": "read",
     # `inventory` lists every named control with its state and centre: it walks the tree and changes nothing.
     "inventory": "read",
+    # `windows` lists the top-level windows and which one is on screen: a read.
+    "windows": "read",
     "repaint": "write", "click": "write", "hover": "write", "drag": "write", "wheel": "write", "hold": "write",
     "release": "write",
     "queue": "write", "select": "write", "move": "write", "job": "write", "render": "write", "rhi": "write",
@@ -56,6 +58,8 @@ VERB_KINDS = {
     "page": "write",
     # `scrollto` moves a scroll area to bring a control into view: it changes what is on screen.
     "scrollto": "write",
+    # `toggle` flips a named switch through its own API - a state change, so a write.
+    "toggle": "write",
 }
 
 #: The channel source, relative to the checkout.
