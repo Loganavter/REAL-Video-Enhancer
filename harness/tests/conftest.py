@@ -305,6 +305,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_draw_half_truth.py": "preview",
     "test_encoder_command_colors.py": "render",
     "test_encoder_command_row.py": "layout",
+    "test_encoder_command_takeover.py": "settings",
     "test_encoder_speed_row.py": "settings",
     "test_evidence_artifacts.py": "gate",
     "test_evidence_records.py": "harness",
