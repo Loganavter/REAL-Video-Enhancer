@@ -874,7 +874,10 @@ class PreviewControls(QWidget):
         # says which one moved and in which direction, so the next report has a timestamp and a name.
         note_own = note.isHidden()
         screen_own = None if screen is None else screen.isHidden()
-        if note_own != (not shown) or (screen is not None and screen_own != (not shown)):
+        # A TRANSITION is not a drift: on hidden -> shown both widgets are still hidden for one instant, and the very
+        # next lines show them. Only a pass whose state did not change can report a widget that moved behind the flag's
+        # back - the first version of this line cried wolf on every transition (measured 2026-12-09 on the owner's log).
+        if (not changed) and (note_own != (not shown) or (screen is not None and screen_own != (not shown))):
             _log(f"preview unprocessed DRIFT (want_shown={int(shown)}, note_hidden={int(note_own)}, "
                  f"screen_hidden={-1 if screen_own is None else int(screen_own)}) - re-asserting both")
         self._unprocessed_shown = shown
