@@ -220,14 +220,13 @@ class Render:
         tile_reuse: bool = False,
         tile_reuse_size: int = 512,
         tile_reuse_threshold: float = 0.35,
-        temporal_reuse: bool = False,
-        # OFF by default since 2026-11-18 (owner decision). On a 1080p source the gate's own noise
-        # floor is almost always above its 1.5 refusal limit - the material always carries digital
-        # noise - and at low contrast a small delta may be real motion rather than noise. Measured on
-        # BD stream copies: Violet refuses (1.67) and renders bit-identically to ungated; the calm
-        # Chainsaw shot engages and then exceeds the acceptance bar (0.52379%, 17/539 frames). It is
-        # an opt-in measurement tool now, not a default. See harness/docs/wsp/verified/gate-bd.txt.
-        # TheAnimeScripter calibration: --dedup_sens 35 / 7 = 5.0 luma levels, max span 4
+        temporal_reuse: bool = True,
+        # The SHIPPED runtime has reuse ON, and the decision does not live in this default: `backend/rve-backend.py`
+        # declares `--temporal_reuse` with `default=True` (plus `--no_temporal_reuse` as the opt-out), and the app's
+        # `build_command` passes `--no_temporal_reuse` when its box is unchecked (`src/ui/render_command.py`). This
+        # argument is what a DIRECT library caller gets when it omits it, so it mirrors the CLI. (The comment here
+        # used to say "OFF since 2026-11-18": that decision was reversed on 2026-11-20 - 0/130 frames over the 0.1%
+        # bar on the calibration cut, 1.87x on the render loop - and this default had stayed behind.)
         temporal_reuse_threshold: float = 5.0,
         temporal_reuse_statistic: str = "mean_abs",
         int8_fit: str | None = None,
@@ -1238,33 +1237,47 @@ class Render:
         if len(history) > max(1, depth):
             del history[:-max(1, depth)]
         self._hr_grid_prev = grid
-        if self.autoTuner.ready:
-            if self.autoTuner.chosen is None:
-                # quality preset "best": the tuner could not certify any threshold on this
-                # content, so stop reusing frames entirely rather than pick the least-bad one
-                log(self.autoTuner.stats())
-                self.temporalReuse = None
-                self.autoTuner = None
-                self.temporalCorrection = None
-                return
-            self.temporalReuse.threshold = self.autoTuner.chosen
-            self.temporalReuse.pixel_veto = self.autoTuner.veto
-            if self.autoTuner.chosen_chain:
-                self.temporalReuse.max_chain = int(self.autoTuner.chosen_chain)
-            log(self.autoTuner.stats())
-            # Row (c) of rve-reuse-structural-gate: the pixel-scale number is reported as what it is - dust
-            # dots and the scan's registration - beside the coarse one that decided. It is not a bar.
-            if self._accept_pixel and str(getattr(self, "temporalReuseStatistic", "")) == "coarse":
-                stale = sorted(self._accept_pixel)
-                total = len(stale)
-                emitted = sorted(getattr(self, "_accept_emitted", []))
-                tail = ""
-                if emitted:
-                    tail = (f"; the EMISSION itself reads {emitted[len(emitted) // 2]:.3f}% median, "
-                            f"{emitted[-1]:.3f}% worst")
-                log(f"auto gate: at the PIXEL scale the stale frame reads {stale[total // 2]:.3f}% of pixels "
-                    f"above 8 levels (worst {stale[-1]:.3f}% over {total} samples){tail} - dust dots and the "
-                    f"scan's registration, which the coarse certification is built to ignore")
+        self._apply_auto_gate_choice()
+
+    def _apply_auto_gate_choice(self) -> None:
+        """Apply the tuner's certification to the live gate, once it is ready.
+
+        The tuner never ENABLES the per-pixel veto (`AutoGateTuner.veto` is None by design: on grainy film a
+        single pixel above the threshold destroys reuse - see its own comment), so assigning `pixel_veto =
+        tuner.veto` unconditionally also ERASED an explicit `--temporal_reuse_pixel_veto N`: the CLI lever was
+        dead whenever auto tuning ran, which is the shipped default. The caller's veto now survives; the tuner
+        may still impose one when it actually certified one of its own.
+        """
+        tuner = getattr(self, "autoTuner", None)
+        if tuner is None or not tuner.ready:
+            return
+        if tuner.chosen is None:
+            # quality preset "best": the tuner could not certify any threshold on this
+            # content, so stop reusing frames entirely rather than pick the least-bad one
+            log(tuner.stats())
+            self.temporalReuse = None
+            self.autoTuner = None
+            self.temporalCorrection = None
+            return
+        self.temporalReuse.threshold = tuner.chosen
+        if tuner.veto is not None:
+            self.temporalReuse.pixel_veto = tuner.veto
+        if tuner.chosen_chain:
+            self.temporalReuse.max_chain = int(tuner.chosen_chain)
+        log(tuner.stats())
+        # Row (c) of rve-reuse-structural-gate: the pixel-scale number is reported as what it is - dust
+        # dots and the scan's registration - beside the coarse one that decided. It is not a bar.
+        if self._accept_pixel and str(getattr(self, "temporalReuseStatistic", "")) == "coarse":
+            stale = sorted(self._accept_pixel)
+            total = len(stale)
+            emitted = sorted(getattr(self, "_accept_emitted", []))
+            tail = ""
+            if emitted:
+                tail = (f"; the EMISSION itself reads {emitted[len(emitted) // 2]:.3f}% median, "
+                        f"{emitted[-1]:.3f}% worst")
+            log(f"auto gate: at the PIXEL scale the stale frame reads {stale[total // 2]:.3f}% of pixels "
+                f"above 8 levels (worst {stale[-1]:.3f}% over {total} samples){tail} - dust dots and the "
+                f"scan's registration, which the coarse certification is built to ignore")
 
     def _reuse_picture(self, source_frame, lr_tensor):
         """The picture a REUSE emits: the cached one, NAMED by the source frame it stands for.
@@ -1471,6 +1484,12 @@ class Render:
             "frames_total": int(frames_total or 0),
             "eta_seconds": float(eta),
             "fps": fps,
+            # The reuse gate's own counters (it sees every frame - `temporalReuse.is_duplicate` above). Published
+            # here because this is already the once-per-frame write the pane reads: a second timer would be another
+            # clock to keep in step, and the pane would still have to join them. 0/0 when no gate runs, which the
+            # running log line reads as "say nothing about reuse".
+            "processed": int(getattr(getattr(self, "temporalReuse", None), "processed", 0) or 0),
+            "reused": int(getattr(getattr(self, "temporalReuse", None), "reused", 0) or 0),
         }
         if phase is not None:
             changes["phase"] = int(phase)

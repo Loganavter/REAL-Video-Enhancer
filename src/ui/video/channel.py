@@ -72,12 +72,13 @@ DISPLAY_RGB_BYTES_PER_PIXEL = 3
 SEEK_REQUEST = struct.Struct("<dI")
 SEEK_BLOCK_SIZE = 16
 
-#: The render-status record (24 bytes, its own pid-scoped segment): the seqlock `generation`, the two frame
-#: counters, the ETA and FPS the backend prints, and the phase/engine codes. Byte for byte the backend's `STATUS`.
-STATUS = struct.Struct("<IIIffBB2x")
+#: The render-status record (32 bytes, its own pid-scoped segment): the seqlock `generation`, the two frame
+#: counters, the ETA and FPS the backend prints, the phase/engine codes, and the reuse gate's counters. Byte for
+#: byte the backend's `STATUS`.
+STATUS = struct.Struct("<IIIffBB2xII")
 STATUS_SIZE = STATUS.size
 #: The record's fields WITHOUT `generation`: what the writer packs between its odd and even marker.
-STATUS_FIELDS = struct.Struct("<IIffBB2x")
+STATUS_FIELDS = struct.Struct("<IIffBB2xII")
 STATUS_FIELDS_OFFSET = 4
 STATUS_OFFSET_GENERATION = 0
 STATUS_OFFSET_FRAMES_RENDERED = 4
@@ -87,6 +88,10 @@ STATUS_OFFSET_FPS = 16
 STATUS_OFFSET_PHASE = 20
 STATUS_OFFSET_ENGINE = 21
 STATUS_OFFSET_RESERVED = 22
+#: The reuse gate's counters: `processed` frames judged, `reused` of them served from the cached result. Both
+#: stay 0 until a gate runs, which is how the pane tells "no gate" from "a gate that reused nothing".
+STATUS_OFFSET_PROCESSED = 24
+STATUS_OFFSET_REUSED = 28
 
 UINT32_MAX = 0xFFFFFFFF
 
@@ -400,7 +405,7 @@ class DisplayReader(QObject):
                 # A fresh block must say "no render yet": a zeroed ETA would claim zero seconds left. The
                 # display header's time field starts at its own unset sentinel for the same reason.
                 STATUS.pack_into(segment.buf, 0, 0, 0, 0, ETA_UNSET, 0.0,
-                                 PHASE_IDLE, ENGINE_UNKNOWN)
+                                 PHASE_IDLE, ENGINE_UNKNOWN, 0, 0)
                 self._status_shm = segment
             else:
                 if segment is not None:
@@ -487,7 +492,7 @@ class DisplayReader(QObject):
         during a write usually still reports the previous one instead of losing a beat.
 
         Keys: `generation`, `frames_rendered`, `frames_total`, `eta_seconds` (None when unset), `fps`,
-        `phase`, `phase_name`, `engine`, `engine_name`.
+        `phase`, `phase_name`, `engine`, `engine_name`, `processed`, `reused`.
         """
         block = getattr(self, "_status_shm", None)
         if not self.attached or block is None:
@@ -497,7 +502,7 @@ class DisplayReader(QObject):
             before = int(struct.unpack_from("<I", buf, 0)[0])
             if before & 1:                     # the writer is inside the record
                 continue
-            frames, total, eta, fps, phase, engine = STATUS_FIELDS.unpack_from(
+            frames, total, eta, fps, phase, engine, processed, reused = STATUS_FIELDS.unpack_from(
                 buf, STATUS_FIELDS_OFFSET)
             # A SECOND read of the generation, after the fields: a writer that started while they were
             # copied has already turned it odd (or moved it by two), and the record is refused.
@@ -516,6 +521,8 @@ class DisplayReader(QObject):
                 "phase_name": PHASE_NAMES.get(phase, "Idle"),
                 "engine": engine,
                 "engine_name": ENGINE_NAMES.get(engine, "unknown"),
+                "processed": int(processed),
+                "reused": int(reused),
             }
         return None
 

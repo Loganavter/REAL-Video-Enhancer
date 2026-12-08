@@ -318,3 +318,47 @@ def test_reset_is_one_restore_and_the_file_dict_and_controls_agree(qapp, tmp_pat
     assert tab.encoder_command_user is False
     assert USER_COMMAND not in handles.encoder.EncoderCommand.text()
     assert general.encoder_source()[0] == "encoder"
+
+
+# --- F7: a mode inside reuse cannot stand without its parent -------------------------------------------------------
+
+def test_a_stored_cel_mode_is_withdrawn_when_reuse_starts_off(qapp, tmp_path, monkeypatch):
+    """A stored `coarse` under an OFF parent is a mode nothing runs, and it used to be consumed by the next
+    parent toggle. Red on the base tree: the box was enabled and checked beside an unchecked Reuse, and the file
+    kept `coarse` for a session that never asked for it again.
+    """
+    tab, store, _general = _glue(
+        qapp, tmp_path, monkeypatch,
+        stored_values={"temporal_reuse": "False", "temporal_reuse_statistic": "coarse"})
+    handles = tab.page_handles.general
+
+    assert handles.frameReuse.isChecked() is False
+    assert handles.celReuse.isEnabled() is False, "a mode of reuse was selectable while reuse was off"
+    assert handles.celReuse.isChecked() is False, "the stored mode survived a parent that never asked for it"
+    assert store.settings["temporal_reuse_statistic"] == "mean_abs"
+    assert tab.setting_mirror_mismatches() == [], "the withdrawal must leave the three answers agreeing"
+
+
+def test_the_cel_box_follows_its_parent_and_the_parents_return_does_not_reapply_it(qapp, tmp_path, monkeypatch):
+    """The lifecycle: chosen under an ON parent, withdrawn when it goes off, and NOT restored by the parent's
+    return. Red on the base tree at the first and the last assertion (the box never disabled, and `coarse` came
+    back with the parent's switch).
+    """
+    tab, store, _general = _glue(qapp, tmp_path, monkeypatch)
+    handles = tab.page_handles.general
+
+    assert handles.frameReuse.isChecked() is True, "the shipped default is reuse ON"
+    assert handles.celReuse.isEnabled() is True
+
+    handles.celReuse.setChecked(True)
+    assert store.settings["temporal_reuse_statistic"] == "coarse"
+
+    handles.frameReuse.setChecked(False)
+    assert handles.celReuse.isEnabled() is False, "the child stayed live under an OFF parent"
+    assert handles.celReuse.isChecked() is False, "the child's mode was kept for later"
+    assert store.settings["temporal_reuse_statistic"] == "mean_abs"
+
+    handles.frameReuse.setChecked(True)
+    assert handles.celReuse.isEnabled() is True
+    assert handles.celReuse.isChecked() is False, "re-enabling reuse silently re-applied the cel mode"
+    assert store.settings["temporal_reuse_statistic"] == "mean_abs"
