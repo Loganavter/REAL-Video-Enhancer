@@ -362,6 +362,31 @@ class SettingsTab:
         self.publishEncoderSource()
         self.parent.updateVideoGUIText()
 
+    def takeBackEncoderCommand(self) -> None:
+        """A row change hands the command line back to the settings, once.
+
+        `encoder_command` exists so a line the user TYPED survives a restart. It used to be able to outlive its own
+        reason: once non-empty at launch, `encoder_command_user` stayed True and `updateFFMpegCommand` refused to write
+        the field, so every later change of Video Encoder / Speed / Quality / Pixel Format silently rebuilt a command
+        it then threw away - the rows moved, the command (which is what the render runs) did not. That is the "the
+        combos change nothing" report: the field was frozen on a line from an older session.
+
+        A user changing one of those rows is asking for a different command, so the row wins and the stored manual
+        line is dropped. Nothing is taken back when the row was not touched: a typed command still survives a
+        restart, which is the behaviour the setting exists for.
+        """
+        if not self.encoder_command_user:
+            return
+        self.encoder_command_user = False
+        self.settings.writeSetting("encoder_command", "")
+        log("encoder settings: a row the command is built from changed - the generated command takes the field back")
+        self.publishEncoderSource()
+
+    def regenerateEncoderCommand(self) -> None:
+        """The row changed: let the settings own the line again, then write it out."""
+        self.takeBackEncoderCommand()
+        self.updateFFMpegCommand()
+
     def publishEncoderSource(self) -> None:
         """Tell the General page's info pane WHICH encoder fact will run (settings audit 2026-11-27, F5).
 
@@ -559,19 +584,19 @@ class SettingsTab:
             self.onVideoEncoderChanged
         )
         self.page_handles.encoder.encoder.currentIndexChanged.connect(
-            self.updateFFMpegCommand
+            self.regenerateEncoderCommand
         )
         self.page_handles.encoder.video_pixel_format.currentIndexChanged.connect(
-            self.updateFFMpegCommand
+            self.regenerateEncoderCommand
         )
         self.page_handles.render_settings.auto_hdr_mode.stateChanged.connect(
-            self.updateFFMpegCommand
+            self.regenerateEncoderCommand
         )
         self.page_handles.encoder.video_quality.currentIndexChanged.connect(
-            self.updateFFMpegCommand
+            self.regenerateEncoderCommand
         )
         self.page_handles.encoder.video_encoder_speed.currentIndexChanged.connect(
-            self.updateFFMpegCommand
+            self.regenerateEncoderCommand
         )
         # `textEdited`, not `textChanged`: the latter also fires for the programmatic `setText` above, which would mark
         # the field as user-owned the moment the app generated it.
