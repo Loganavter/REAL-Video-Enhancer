@@ -253,7 +253,7 @@ def test_on_frame_offers_the_picture_with_the_asks_generation_and_sync_paints_th
     tab = _tab(pane, generation=7)
     tab._source_decoder = _Decoder()
     monkeypatch.setattr(compare_module, "log", lambda message: None)
-    monkeypatch.setattr(transport, "_log", lambda message: None)
+    monkeypatch.setattr(transport, "_log", lambda message, level="info": None)
 
     tab._compare.ask(ASK)                       # the ask's record: 6.548, generation 7
     tab._on_original_frame(_frame(ASK, index=157))

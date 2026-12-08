@@ -84,6 +84,22 @@ def test_a_telemetry_line_that_names_a_cause_is_kept():
     assert len(kept) == 1 and "falling back to the fp16 body" in kept[0]
 
 
+def test_the_unprefixed_cli_dump_and_its_argument_row_are_dropped():
+    """The backend prints its own argv with `show_backend=False`, so the header has no `BACKEND: ` prefix.
+
+    The filter knew only the prefixed spelling, so the FIRST dump's argument row - a 200-character python list - stayed
+    in the pane while every later dump vanished (measured 2026-12-08 in the owner's `logs-terminal.txt`).
+    """
+    kept = _kept([
+        "CLI Arguments:",
+        "['/home/u/proj/backend/rve-backend.py', '-i', '/tmp/clip.mp4', '-o', '/tmp/out.mp4']",
+        "BACKEND: Rendering",
+    ])
+    assert not any("CLI Arguments" in text for text in kept), kept
+    assert not any(text.startswith("['/home/u/proj") for text in kept), "the argv row is the dump's continuation"
+    assert any("Rendering" in text for text in kept), "the event after the dump survives"
+
+
 def test_the_live_progress_line_is_not_duplicated_into_the_log():
     # The process page already shows FPS, ETA and the bar from the same line.
     assert not any("Current Frame:" in text for text in _kept(SAMPLE))

@@ -343,6 +343,16 @@ class PreviewController(QObject):
         self.status.emit(f"preview: {command.value} refused - {why}")
 
     def _log(self, command: PreviewCommand, value: object) -> None:
+        """One line per dispatched command - per-call detail, owned by the shared policy.
+
+        The line answers "the button did nothing", which is a debugging question: at the default level it buried the
+        pane (79 `preview command` rows in one scrub of the owner's strip, measured 2026-12-08). `RVE_LOG_DEBUG=1`
+        brings it back unchanged.
+        """
+        from ...Util import log_policy
+
+        if not log_policy().level_enabled("debug"):
+            return
         try:
             self._logger(f"preview command id={command.value} value={value!r} phase={self._state.phase.value}")
         except Exception:

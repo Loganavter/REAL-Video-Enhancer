@@ -123,7 +123,8 @@ def _tab(pane: Pane, register: SourceRegister, *, generation: int = 3, paused: b
 
 def _lines(monkeypatch) -> list[str]:
     lines: list[str] = []
-    monkeypatch.setattr(transport, "_log", lines.append)
+    # `_log(message, level=...)`: the collectors below take the message only, so the double accepts the kwarg
+    monkeypatch.setattr(transport, "_log", lambda message, level="info": lines.append(message))
     return lines
 
 

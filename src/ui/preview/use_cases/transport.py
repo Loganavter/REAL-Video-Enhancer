@@ -47,11 +47,15 @@ __all__ = ["COMPARE_WATCH_DEADLINE_S", "sync_preview_transport", "on_preview_pau
 COMPARE_WATCH_DEADLINE_S = 1.0
 
 
-def _log(message: str) -> None:
-    """Write one line through the app's log, imported lazily so this module imports without the app's deps."""
+def _log(message: str, level: str = "info") -> None:
+    """Write one line through the app's log, imported lazily so this module imports without the app's deps.
+
+    `level="debug"` is the per-arrival detail (one line per pair arrival); the transport's own state changes stay
+    at `info`.
+    """
     from ....Util import log
 
-    log(message)
+    log(message, level=level)
 
 
 def sync_preview_transport(tab) -> None:
@@ -280,7 +284,7 @@ def on_original_frame(tab, frame) -> None:
             # decoder is dead".
             missed = "" if answered else ", nothing at or after the asked moment; this is the newest walk frame"
             _log(f"compare: the source frame is {pts:.3f}s idx={index} for an ask of {watched:.3f}s "
-                f"(delta {pts - watched:+.3f}s, {abs(pts - watched) * fps:.1f} frames at {fps:.2f} fps{gap}{missed})")
+                f"(delta {pts - watched:+.3f}s, {abs(pts - watched) * fps:.1f} frames at {fps:.2f} fps{gap}{missed})", level="debug")
         elif telemetry.level() >= 2:
             # One line per walk frame at level 2 only: it fills the register for a moment BEFORE the ask, and a level-1
             # line would report it as the ask's outcome.

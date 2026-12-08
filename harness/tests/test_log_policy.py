@@ -59,6 +59,26 @@ def test_backend_log_gates_debug_at_the_emitter(monkeypatch, capsys):
     assert "BACKEND: per-frame detail: int8 tail" in capsys.readouterr().err
 
 
+def test_app_log_writes_debug_only_with_the_switch(monkeypatch, tmp_path):
+    """The app side of the same rule: `src.Util.log` is the channel the pane's per-call lines go to (`seek: press`,
+    `preview command`, `compare: the source frame ...`), and it must honour the switch the backend does."""
+    from src import Util
+
+    target = tmp_path / "log.txt"
+    monkeypatch.setenv(Util.LOG_FILE_ENV, str(target))
+    monkeypatch.delenv(LogPolicy.DEBUG_ENV, raising=False)
+
+    Util.log("app: info line")
+    Util.log("app: seek press", level=LogPolicy.LEVEL_DEBUG)
+    text = target.read_text(encoding="utf-8")
+    assert "app: info line" in text, "an info line is the record and must survive"
+    assert "app: seek press" not in text, "a per-call line is off by default"
+
+    monkeypatch.setenv(LogPolicy.DEBUG_ENV, "1")
+    Util.log("app: seek press", level=LogPolicy.LEVEL_DEBUG)
+    assert "app: seek press" in target.read_text(encoding="utf-8"), "the switch brings it back unchanged"
+
+
 def test_progress_limiter_emits_once_per_second_window():
     clock = _Clock()
     limiter = LogPolicy.ProgressLimiter(interval_s=1.0, clock=clock)
