@@ -319,6 +319,18 @@ class MainWindowShell:
             i18n.ensure_configured()
         except Exception as _i18n_exc:  # a language is a preference, not a precondition
             print(f"[window] interface language failed: {type(_i18n_exc).__name__}: {_i18n_exc}", flush=True)
+        # The toolkit's project-wide scrollbar policy: every stock `QAbstractScrollArea` gets `MinimalistScrollBar`
+        # instead of the native bar, and an overlay area has its own native bars re-asserted `AlwaysOff` so no second
+        # bar appears beside the custom one. Wired HERE rather than in the launcher because three entry points build
+        # this window (the app's `main`, the live harness, the tests): a harness instance must look like the app, and
+        # until now it did not - it ran plain Fusion with native bars (measured 2026-12-09). Idempotent and never
+        # fatal: a bar is a preference, not a precondition.
+        try:
+            from sli_ui_toolkit.widgets import install_scrollbar_policy
+
+            print(f"[window] toolkit scrollbar policy: {install_scrollbar_policy()}", flush=True)
+        except Exception as _policy_exc:
+            print(f"[window] scrollbar policy failed: {type(_policy_exc).__name__}: {_policy_exc}", flush=True)
         # The saved interface face, applied before a single page exists: every widget resolves its font through
         # `UiFont`, so this is the restart half of the switch (the live half is the RVE Settings row wired further
         # down). It is also the ONE apply path - `typography.apply_font_family` validates against this machine's
