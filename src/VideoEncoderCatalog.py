@@ -138,6 +138,17 @@ def spec(codec: str) -> Encoder | None:
     return None
 
 
+def key(codec: str) -> str:
+    """The logical name the command builder matches on: the stored value without its hardware hint.
+
+    The settings row stores `av1_nvenc (40 series and up)` and the builder's arms are written against
+    `av1_nvenc`; one spelling has to be chosen for the `match`, and this is that spelling. An encoder this
+    build does not carry comes back unchanged, so its own arm still runs.
+    """
+    declared = spec(codec)
+    return _base(declared.settings_name) if declared is not None else str(codec or "").strip()
+
+
 def has_speed(codec: str) -> bool:
     found = spec(codec)
     return bool(found and found.option and found.rungs)
