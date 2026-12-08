@@ -1584,6 +1584,28 @@ def install(window) -> None:
         print(f"capture-server: scrollto {name!r} -> instance={report['instance']} in_view={report['now_in_view']}",
               flush=True)
 
+    def windows_probe() -> None:
+        """Every top-level window, and which one is actually on screen: `windows:`.
+
+        `isVisible()` on the window this server was handed read False while the app was running fine, and a hidden window
+        receives no mouse events (`delivered: []`, measured 2026-12-08). The list says whether the handed window is the
+        shown one or whether a second top-level (a rebuilt shell, a dialog host) is.
+        """
+        from PySide6.QtWidgets import QApplication, QWidget
+
+        rows = []
+        for widget in QApplication.topLevelWidgets():
+            try:
+                rows.append({"class": type(widget).__name__, "name": widget.objectName(),
+                             "visible": bool(widget.isVisible()), "title": widget.windowTitle()[:60],
+                             "size": [widget.width(), widget.height()],
+                             "is_the_one": widget is window})
+            except RuntimeError:
+                continue
+        _finish({"stamp": _stamp(), "kind": "windows", "handed_visible": bool(window.isVisible()),
+                 "count": len(rows), "windows": rows})
+        print(f"capture-server: windows -> {len(rows)} top-level(s), handed visible={window.isVisible()}", flush=True)
+
     def show_window() -> bool:
         """Make sure the window is on screen before a verb presses something.
 
@@ -1593,9 +1615,16 @@ def install(window) -> None:
         """
         was = bool(window.isVisible())
         if not was:
-            window.show()
-            window.raise_()
-            for _ in range(4):
+            # `show()` alone did not take on this host (isVisible stayed False), so the whole trio a window manager
+            # would do is asked for, and the answer says what happened instead of assuming.
+            for call in ("showNormal", "raise_", "activateWindow", "show"):
+                method = getattr(window, call, None)
+                if callable(method):
+                    try:
+                        method()
+                    except Exception:
+                        pass
+            for _ in range(6):
                 QApplication.processEvents()
         return was
 
@@ -2311,6 +2340,9 @@ def install(window) -> None:
         # own `#`). `dispatch` parses the legacy form before it binds the answer id; the split stays here too so a
         # direct call (a test, a future caller) cannot answer under a different id than the one it was given.
         wanted, request_id = split_request_verb(wanted, request_id)
+        if wanted == "windows:":
+            windows_probe()
+            return
         if wanted.startswith("inventory:"):
             inventory(wanted[len("inventory:"):].strip())
             return
