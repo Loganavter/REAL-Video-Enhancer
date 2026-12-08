@@ -64,24 +64,17 @@ class FFMpegCommand:
         return ["-preset", str(preset)]
     def build_command(self):
         command = []
+        # These three are the encoder's own SEI, never output options. After `-i` they tell ffmpeg the
+        # OUTPUT must be that space, so it inserts a swscale matrix conversion of every frame - measured
+        # 2026-12-08, bundled ffmpeg: `auto_scale_0` plus a per-frame RGB round trip on an untagged pipe,
+        # and no filter at all without the flag. The pipe's tags are declared on the INPUT side by
+        # `FFmpegBuffers._color_tags()`, which is where the container reads them from.
         encoder_params = ":hdr-opt=1:"
         if self._color_primaries is not None:
-            command += [
-                "-color_primaries",
-                self._color_primaries,
-            ]
             encoder_params += f":colorprim={self._color_primaries}:"
         if self._color_transfer is not None:
-            command += [
-                "-color_trc",
-                self._color_transfer,
-            ]
             encoder_params += f":transfer={self._color_transfer}:"
         if self._color_space is not None:
-            command += [
-                "-colorspace",
-                self._color_space,
-            ]
             encoder_params += f":colormatrix={self._color_space}:"
         
         
