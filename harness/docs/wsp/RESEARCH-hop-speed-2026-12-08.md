@@ -43,7 +43,7 @@ ridge to one part in 611 (610 vs 611), and ncu's own verdict is "both computatio
 **3.1 Dispatch: a CUDA graph over the body is bit-exact and worth nothing.** Host dispatch 0.6041 -> 0.0052 ms per call,
 0 differing of the body's **4K yuv420p output payload**, 12,441,600 bytes = 3840 x 2160 x 1.5, device flat (`GC01-GC04`;
 not to be confused with the hop's 132.7 M intermediate codes); end to end the frame does not move - 33.690 against 33.675 ms
-over two interleaved rounds of 495 frames, because `final-sync` absorbs exactly what the enqueue lost (`GC05-GC10`). So
+over two interleaved rounds of 495 frames, because `final-sync` absorbs exactly what the enqueue lost (`GC05-GC10`, page `int8-hop-graph.txt`). So
 `model-call` in the host timeline is an overlap split, not a budget line, and any future "host work in the frame" item
 must be argued against `final-sync`. The graph also produced the two traps worth keeping: a capture records rather than
 computes, and `Event.elapsed_time()` inside a capture aborts it and poisons the context.
@@ -51,11 +51,11 @@ computes, and `Event.elapsed_time()` inside a capture aborts it and poisons the 
 **3.2 Fewer hops: no block is droppable.** Each of the 16 blocks replaced by identity, three spread frames, **on the float model** (the int8 body owns per-block
 scales, so a skip there also re-derives its neighbours' scales - the ranking is what the float run gives): the lightest
 (block 3) still moves **0.5402%** of pixels more than 8 levels off, five times the bar, and blocks 2-11 are a plateau at
-0.5-1.5% (`HS01-HS16`). The literature's route (Layer Folding, LayerMerge, DepthShrinker, LayerCollapse) all pays with
+0.5-1.5% (`HS01-HS16`, page `int8-hop-sensitivity.txt`). The literature's route (Layer Folding, LayerMerge, DepthShrinker, LayerCollapse) all pays with
 new weights, and the 3x3-into-5x5 merge is +39% MAC into a pipe already at 77% L1/TEX.
 
 **3.3 L2 residency: the store's 3.36x does not survive the chain.** Store-only, a band that fits L2 writes 852-990 GB/s
-against the full frame's 254 (`SR01-SR05`). Inside the sixteen-hop chain the measured cost is **exactly the halo factor
+against the full frame's 254 (`SR01-SR05`, page `int8-hop-store-residency.txt`). Inside the sixteen-hop chain the measured cost is **exactly the halo factor
 and nothing else**, for bands of 60 / 108 / 180 / 540 / 1080 rows: measured **1.545 / 1.323 / 1.239 / 1.083 / 1.027** against
 the halo factors 1.533 / 1.296 / 1.178 / 1.059 / *1.030* (`BS01-BS06`). The 1080-row arm is the control - one band, i.e.
 no banding - and its factor is 1.030 rather than 1.000 because even that arm computes R+32 rows for R useful ones
@@ -71,7 +71,7 @@ closed on cost only, and the record now says that instead of leaving a boundary 
 
 **3.4 Staging routes: cp.async recovers the penalty and still loses.** The third physical route (async copy, double
 buffered; Triton cannot express it) turns the synchronous staging penalty from -29.8% into **-3.1%** and still does not
-beat the nine dependent gathers (`SA01-SA04`). That closes the last route to Winograd's 0.259 ms/hop bill, because a
+beat the nine dependent gathers (`SA01-SA04`, page `int8-hop-staging-async.txt`). That closes the last route to Winograd's 0.259 ms/hop bill, because a
 fused transform would stage more than a three-row window.
 
 ## 4. What is left, stated as decisions rather than tasks
