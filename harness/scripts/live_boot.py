@@ -1,4 +1,4 @@
-"""Boot one real RVE window for live testing (`harness/scripts/live.sh up` calls this).
+"""Boot one real RVE window for live testing (`src/devtools/live/live.sh up` calls this).
 
 Why not the app entry point: `REAL-Video-Enhancer.py` probes backends, may open install dialogs and starts the updater -
 all of which is noise for "does this widget paint". This builds the same `MainWindow` the window users see (the shell,

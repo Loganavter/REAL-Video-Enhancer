@@ -141,7 +141,7 @@ test, watch it fail, restore, watch it pass. Six fixes on 2026-11-27 carry that 
 - A widget write from a worker thread uses `QTimer.singleShot(0, widget, fn)` — the three-argument form with the widget as
   context. A `QTimer`/`QThread` created off the GUI thread never fires.
 - `QT_QPA_PLATFORM=offscreen` has no QRhi: paint/grab cannot be proven there. Prove behaviour offscreen, prove pixels on a
-  leased display (`harness/scripts/live.sh`), and write `LIVE-PROOF WANTED:` lines for what a cell could not observe.
+  leased display (`src/devtools/live/live.sh`), and write `LIVE-PROOF WANTED:` lines for what a cell could not observe.
 - `state:` on a hidden widget reports its last geometry — a click on a hidden control silently does nothing. Assert the
   effect (`checked`, a log line), never the absence of an error.
 - **The render backend runs on a leash** (`src/ui/inference_limit.py`): `preview/render_job.py` launches it with

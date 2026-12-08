@@ -23,7 +23,7 @@ How a frame is judged (this is the part that keeps the harness from lying):
    * the panel's own ink appearing OUTSIDE the card's rect -> the snapshot drawn at the wrong size (the owner's
      "giant On over the faint one").
 
-Usage (a live instance must already be running, see `harness/scripts/live.sh up`):
+Usage (a live instance must already be running, see `src/devtools/live/live.sh up`):
 
     python3 harness/scripts/deck_motion_probe.py --display :96 --control <dir> [--tile upscale]
                                                   [--out /tmp/opencode/deck-probe]

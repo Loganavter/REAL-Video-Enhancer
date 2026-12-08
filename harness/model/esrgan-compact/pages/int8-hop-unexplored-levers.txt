@@ -1,0 +1,108 @@
+# Six levers the lane had not touched: what each one is, and what it measured
+
+Started 2026-12-08. The hop lane's report closes every lever it looked at; this page records **six it had not looked at**,
+each with its mechanism, its ceiling, and - as they land - its measurement. Records go to
+`records/int8-hop-unexplored-levers.jsonl`.
+
+Why these six: after inline compression turned out to be real but small (`int8-hop-activation-entropy.txt`), the pattern
+that produced it is worth repeating - look for what the *hardware or the pipeline* already does, not for another kernel
+trick. Each entry below is one of those, and none of them appears anywhere in the corpus (checked by grep: no
+`accessPolicyWindow`, no `persistingL2CacheSize`, no cross-frame stream overlap, no clock/traffic correlation, no
+copy-engine path for the payload).
+
+## 0. What the card says about itself (measured before anything else)
+
+```
+sm_89  L2 32 MB  persistingL2CacheMaxSize 22 MB  accessPolicyMaxWindowSize 127 MB
+current persisting limit: 6291456 bytes
+```
+
+So L2 persistence exists, 22 MB of the 32 can be reserved for a window, and the default reserve is only 6 MB - the
+mechanism is available and unconfigured.
+
+## 1. L2 persistence window (`cudaStreamSetAttribute` + `persistingL2CacheSize`)
+
+**Idea.** The band schedule tried to keep the intermediate in L2 by *reordering launches*, and paid the halo. A window
+does the same thing by *telling L2 to persist a range*, with the launch order untouched: no halo, no band, no new kernel.
+The intermediate is 133 MB against a 32 MB L2, so only a slice can persist - the question is whether that slice is worth
+anything.
+
+**Ceiling.** If the persisted slice covered the hop's hot working set, the store/load side would approach the measured
+L2-resident numbers (990 GB/s against 254 for a plain store, `SR01-SR05`). Realistically: a few percent.
+
+## 2. Streaming store for the yuv payload
+
+**Idea.** The tail writes 11.87 MB of yuv payload per frame. Written normally it allocates in L2 and evicts part of the
+intermediate; written with a streaming hint (`.cs`) it does not. The cost is zero and the mechanism is one modifier.
+
+**Ceiling.** 11.87 MB is 9% of the intermediate, so at most ~9% of the hop's L2 footprint - a fraction of a percent of the
+frame unless the eviction is disproportionate.
+
+## 3. Cross-frame pipeline overlap (tail of N with head of N+1)
+
+**Idea.** The frame is head (0.7 ms) -> hops (28.9) -> tail (1.0), strictly serial. The tail and the next frame's head are
+independent, on different buffers, and both are memory-light - a second stream could overlap them.
+
+**Ceiling.** min(tail, head) ~= 0.7 ms a frame (2%), and it needs two frames in flight through the body.
+
+## 4. The memory/clock coupling
+
+**Idea.** Measured this session: the same command ran 33.65 ms/frame in the morning and 55-60 ms later, at 2.2-2.45 GHz of
+3.1 with the memory pipe at 87-91% and 158 of 165 W (`EN14`). If memory traffic *costs SM clock* through the power budget,
+then a lever that reduces traffic pays twice - once in traffic and once in the clock headroom it frees - and every
+"ms per hop" in this corpus should carry its clock state.
+
+**Ceiling.** Unknown, and that is the point: it is a *model* question, not a kernel one.
+
+## 5. The copy engine for the payload
+
+**Idea.** The payload copy runs on the SMs (`_copy_stream` + `_convert_payload`). The DMA engines are idle. A
+`cudaMemcpyAsync` of 12.44 MB device -> pinned host at the measured 0.28 ms would be 44 GB/s, which is above PCIe Gen4
+x16 (~25 GB/s), so either the current path is not PCIe-bound or the number needs re-deriving.
+
+**Ceiling.** Whatever the DMA engine does better than the kernel - probably nothing on the copy itself, possibly
+something on freeing the SMs for 0.3 ms.
+
+## 6. L2 persistence for the head's input (3 MB/frame)
+
+**Idea.** The same window as (1), on the small input buffer, where 32 MB of L2 is enough to hold it whole.
+
+**Ceiling.** The head is 0.7 ms; its input read is a fraction of that.
+
+## Results
+
+| # | lever | measured | verdict |
+|---|---|---|---|
+| 1 | L2 persistence window, 120 MB of a 133 MB buffer, 22 MB reserve | two runs, chain 0.9923x and 0.9881x (**0.8-1.2% faster**) | **consistent sign, but inside the machine's spread** - not shippable on this evidence |
+| 2 | payload-sized store competing with the hops | 16 writes/frame: **1.0422x slower** in run 1, **0.9989x** in run 2 | **not resolvable** - the first run's 4% penalty did not reproduce |
+| 3 | cross-frame overlap (tail of N with head of N+1) | render at **99-100% SM, 87-91% memory, 155-158 W of a 165 W limit** (dmon) | **closed by saturation** - there is no idle engine for a second stream to use; concurrency redistributes work, it does not add throughput |
+| 4 | memory/clock coupling | memory-only kernel **2805 MHz at 76 W**; compute-only **2790 MHz at 113 W** | **hypothesis refuted** - memory traffic alone does not cost SM clock. The render's 2.2-2.45 GHz comes from total board power at 158 W, not from the memory pipe |
+| 5 | copy engine for the payload (12,441,600 B) | D2H to pinned host **1.958 ms = 6.4 GB/s**; D2D 0.018 ms = 677 GB/s | **closed, negative** - the app's own path is charged 0.28 ms for the same bytes (44 GB/s), so the copy engine is ~7x worse |
+| 6 | L2 persistence for the head's input (3 MB) | the input is a **new frame every time** - there is no second read to preserve it for | **mechanically meaningless** |
+
+## The meta-result, which matters more than any of the six
+
+Four of the six land in the same place: **this machine cannot resolve an effect below ~5%**, and three of the six are
+below that. The two that are solid are solid for a different reason - they are *not timing comparisons*: the saturation
+figures come from `nvidia-smi` (99-100% SM, 155-158 W of 165), the clock figures from two kernels that differ by 0.5% in
+clock and 37 W in power, and the copy-engine figure from a 7x gap.
+
+That is the honest answer to "what else can we estimate". The lever space is not unexplored because nobody looked; it is
+unexplored at the **resolution** this box offers. Anything worth doing next has to produce a gap bigger than 5% *by
+construction* (a different algorithm, a different model, a different card), or be justified by a measurement that does not
+depend on the timing at all - which is how the six above were settled.
+
+## Reproduce
+
+```bash
+flock -n /var/tmp/opencode/gpu.lock <install-python> harness/model/esrgan-compact/scripts/hop_l2_probe.py --rounds 3 --iters 3   # 1, 2
+bash /var/tmp/opencode/run_clock_pairs.sh                                                                   # 4 (clock_probe.cu)
+flock -n /var/tmp/opencode/gpu.lock harness/model/esrgan-compact/logs/hop-levers/xfer_bench                   # 5
+```
+
+@claim UN01 0.9881 x "chains [cd2c14e564e80d9b] n=1" measured
+@claim UN02 0.9989 x "chains [cd2c14e564e80d9b] n=1" measured
+@claim UN03 0.9753 x "chains [cd2c14e564e80d9b] n=1" measured
+@claim UN04 0.9536 x "chains [cd2c14e564e80d9b] n=1" measured
+@claim UN05 1.958 ms "copies [cf0cdadd8f54a77f] n=1" measured
+@claim UN06 2805.0 count "kernels [1685d16c2340d22a] n=2" measured

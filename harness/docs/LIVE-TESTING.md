@@ -4,18 +4,18 @@ The offscreen platform cannot answer the questions that matter for painting work
 **re-renders** the tree, so a stale frame or a compositing bug simply disappears in the screenshot. Until this existed, the
 owner had to sit at the machine and be the instrument.
 
-`harness/scripts/live.sh` boots the real app on a **private** X display, drives it through its own always-on control
+`src/devtools/live/live.sh` boots the real app on a **private** X display, drives it through its own always-on control
 channel and takes real framebuffer screenshots. It is the RVE analogue of BlinkTable's MCP surface: one command per action,
 no human in the loop.
 
 ```bash
-harness/scripts/live.sh up            # lease a free display (:90+), start Xvfb if needed, boot the app, wait for ready
-harness/scripts/live.sh shot          # root-window screenshot -> prints the PNG path (the real framebuffer)
-harness/scripts/live.sh ask "where:"  # one control-channel request; JSON answer on stdout
-harness/scripts/live.sh click 420 300 # a real click through X (hit-testing included)
-harness/scripts/live.sh move 420 300
-harness/scripts/live.sh key Return
-harness/scripts/live.sh down          # stop the app and the Xvfb it started (by PID)
+src/devtools/live/live.sh up            # lease a free display (:90+), start Xvfb if needed, boot the app, wait for ready
+src/devtools/live/live.sh shot          # root-window screenshot -> prints the PNG path (the real framebuffer)
+src/devtools/live/live.sh ask "where:"  # one control-channel request; JSON answer on stdout
+src/devtools/live/live.sh click 420 300 # a real click through X (hit-testing included)
+src/devtools/live/live.sh move 420 300
+src/devtools/live/live.sh key Return
+src/devtools/live/live.sh down          # stop the app and the Xvfb it started (by PID)
 ```
 
 ## Control-channel verbs (`ask "…"`)
@@ -250,13 +250,13 @@ All three numbers can be subtracted now, because they share one zero. Do not car
 checking which label it carries: a pre-2026-11-27 `startup:`/`render loop:` line is a RenderVideo-import measurement,
 not a process-start one.
 
-## The same surface as an MCP server (`harness/mcp-server/app`)
+## The same surface as an MCP server (`src/devtools/live/mcp-server/app`)
 
 `live.sh` is the shell handle; the MCP server is the typed one, and it is what an agent should call.
 
 ```
-python3 harness/mcp-server/app/server.py --check   # catalog + protocol revision
-python3 harness/mcp-server/app/server.py           # serve MCP over stdio (no third-party deps)
+python3 src/devtools/live/mcp-server/app/server.py --check   # catalog + protocol revision
+python3 src/devtools/live/mcp-server/app/server.py           # serve MCP over stdio (no third-party deps)
 ```
 
 17 tools: `instance_boot|stop|status`, `window_screenshot` (root framebuffer, screen truth), `window_grab` (re-render),
@@ -271,7 +271,7 @@ Wiring (opencode config — the key is `mcp`, not BlinkTable's doc's `mcpServers
 "mcp": {
   "rve": {
     "type": "local",
-    "command": ["python3", "<repo>/harness/mcp-server/app/server.py"],
+    "command": ["python3", "<repo>/src/devtools/live/mcp-server/app/server.py"],
     "cwd": "<repo>",
     "environment": {"RVE_REPO_ROOT": "<repo>"},
     "enabled": true
@@ -290,7 +290,7 @@ hand-driven `xdotool`; `tests/test_control_wheel_verb.py` fails if the channel g
 
 ### Capturing the 13 pages (A/A and regression tables)
 
-`harness/scripts/live.sh ask "all" 600` walks every page stem (`nav0..nav4`, the tab variants) and writes a
+`src/devtools/live/live.sh ask "all" 600` walks every page stem (`nav0..nav4`, the tab variants) and writes a
 `<stamp>/` directory under the control dir with a `.png` and a `.json` per page. The whole walk takes about four
 minutes on this host — a client timeout below that gives up while the server is still working, and the files are the
 answer. `capture:` prefixed names are **not** a valid spec (the dispatcher passes the raw text through), the bare word
@@ -302,7 +302,7 @@ Compare two captures with `python3 harness/scripts/ui_diff.py compare --stock-du
 
 ### Preview renders and the LMB compare
 
-`harness/scripts/live.sh ask "preview:/path/clip.mkv" 420` loads the clip, switches to the processing page and presses
+`src/devtools/live/live.sh ask "preview:/path/clip.mkv" 420` loads the clip, switches to the processing page and presses
 **Render Preview** — the one path that sets `RenderOptions.isPreview`, writes the streamable preview file and feeds the
 pane (the plain `render:` verb leaves the pane empty). The answer names the preview file, its size, and what the pane
 holds: `class`, `visible`, `has_frame`, `frame` and `progress` (rendered, total, playhead, duration).

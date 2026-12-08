@@ -3,7 +3,7 @@
 Every number below is deliberately fake (11.0, 22.0, 9999.0 ms ...) so nobody can quote a fixture
 as a finding. The tool reads text logs and aggregates `seek_profile` rows; it never boots the app,
 takes the GPU lock, or runs a seek. The medians-of-rounds-2+ rule mirrors the real measurement's
-warm-up caution (`harness/docs/wsp/verified/int8-calib-seq.txt`: the first seconds can be a fade).
+warm-up caution (`harness/model/esrgan-compact/pages/int8-calib-seq.txt`: the first seconds can be a fade).
 """
 
 from __future__ import annotations

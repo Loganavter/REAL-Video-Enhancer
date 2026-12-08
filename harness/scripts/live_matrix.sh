@@ -8,7 +8,7 @@
 #
 # and a non-zero exit when a row did not hold. Usage:
 #
-#     harness/scripts/live.sh up                     # boots a private Xvfb + the app (the ONLY X server involved)
+#     src/devtools/live/live.sh up                     # boots a private Xvfb + the app (the ONLY X server involved)
 #     harness/scripts/live_matrix.sh <clip.mkv>
 #
 # Prerequisites for the log-derived rows (`compare fill`, `pair_off`): the app must have been booted with
@@ -50,7 +50,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-LIVE="${RVE_LIVE:-$ROOT/harness/scripts/live.sh}"
+LIVE="${RVE_LIVE:-$ROOT/src/devtools/live/live.sh}"
 BASE_STATE="${RVE_LIVE_STATE:-/tmp/opencode/live}"
 CLIP="${1:-${RVE_MATRIX_CLIP:-}}"
 ART="${RVE_MATRIX_ARTIFACTS:-/tmp/opencode/live-matrix-$(date +%Y%m%d-%H%M%S)}"

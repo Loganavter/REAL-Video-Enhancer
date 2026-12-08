@@ -22,8 +22,11 @@ from pathlib import Path
 from . import paths
 from .provenance import stamp
 
-JOURNAL = Path(paths.doc("wsp/journal.jsonl"))
-PAGE = Path(paths.doc("wsp/JOURNAL.md"))
+#: The journal belongs to the first declared corpus root (the shared ``docs/wsp`` plane), not to the
+#: model lane: it is the project-wide chronology, so it does not move with a lane root.
+_WSP = Path(paths.corpus_roots()[0]["pages"]).parent
+JOURNAL = _WSP / "journal.jsonl"
+PAGE = _WSP / "JOURNAL.md"
 
 
 def _read(path: Path = JOURNAL) -> list[dict]:

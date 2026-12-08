@@ -12,8 +12,8 @@ raw maximum).
 The pins, factor by factor (measured offscreen on the real `MainWindowShell`, not derived):
 
 * default size 1163x700 at EVERY factor, and the same 1050x700 minimum: the window is design space, the content inside
-  it scales (BlinkTable, measured 2026-11-24: `src/ui/layout_geometry.py:16` `resize_when_hidden=False` +
-  `shared_toolkit/ui/layout_sizing.py:445`, plus a contract test that forbids `scaled_px` in a window minimum). The
+  it scales (BlinkTable, measured 2026-11-24: `src/ui/layout_geometry.py` `resize_when_hidden=False` +
+  `shared_toolkit/ui/layout_sizing.py`, plus a contract test that forbids `scaled_px` in a window minimum). The
   first version of this wave DID scale the default - 2326x1400 at 2.0, wider than a 2000 px screen - and that is the
   defect this policy removes;
 * `fit_size(size, available)` clamps the default into the screen, tested with a fake rect rather than the machine's;

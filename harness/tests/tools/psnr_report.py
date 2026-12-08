@@ -186,7 +186,7 @@ def summarize(frames: Iterable[FrameStats], worst_n: int = DEFAULT_WORST) -> Sum
       instead of being averaged in, which is why the naive average of a gated render reads
       ``inf`` (measured: 502 frames, 73% reused, 18 of them identical).
     * ``mean_over_mse`` is the PSNR of the mean MSE. That is what ffmpeg's own ``average:``
-      line reports and the figure quoted in ``harness/docs/MODEL.md``; on the same pair it read
+      line reports and the figure quoted in ``harness/model/esrgan-compact/docs/MODEL.md``; on the same pair it read
       52.731 against 52.810 for the per-frame average, so they are close but not the same.
     """
     records = list(frames)

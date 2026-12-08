@@ -16,7 +16,7 @@ corpus, or pane seeks whose backend half logged no seek is a hard error (exit 2)
 offending files -- never a pretty empty table.
 
 Medians, minima and maxima are computed over ROUNDS 2 AND UP ONLY: round 1 is warm-up and excluded.
-That exclusion is the same caution as `harness/docs/wsp/verified/int8-calib-seq.txt`: the first
+That exclusion is the same caution as `harness/model/esrgan-compact/pages/int8-calib-seq.txt`: the first
 seconds of a session can be a fade (a cold reader, a not-yet-warm render), so a first draw is a
 smoke test, not a sample of the steady state. Round 1 rows are still counted in `n_rows` and any
 unmatched generations in them are still reported -- excluded from the statistic is not the same as

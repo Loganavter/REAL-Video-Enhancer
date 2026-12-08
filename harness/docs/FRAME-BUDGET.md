@@ -1,8 +1,8 @@
 <!-- GENERATED FILE - do not edit by hand.
      What: the frame budget, assembled from one render log and records resolved by id - nothing typed.
-     Regenerate, from the repository root: python3 harness/scripts/frame_budget.py --logs harness/docs/wsp/verified/logs/frame-budget-2026-12-07 --arm int8 --out harness/docs/FRAME-BUDGET.md
+     Regenerate, from the repository root: python3 harness/scripts/frame_budget.py --logs harness/model/esrgan-compact/logs/wall-defaults/null --arm int8 --out harness/docs/FRAME-BUDGET.md
      Verify: add --check to that command (byte-identical, exit 1 on drift).
-     Data at generation: log `bd_violet20s_int8_r1_null.log`; records `int8-tail-csc.jsonl` (JC001 session `s-2026-11-19T09:55:31+03:00`); no clock.
+     Data at generation: log `bd_csm_same_int8_r3_null.log`; records `int8-tail-csc.jsonl` (JC001 session `s-2026-11-19T09:55:31+03:00`); no clock.
      Cite it by ROW or SECTION, never by line: regeneration moves the lines (harness/AGENTS.md).
 -->
 
@@ -14,14 +14,14 @@
 |---|---|
 | card | NVIDIA GeForce RTX 4060 Ti, 34 SMs, **176 dense int8 TOPS** and **288 GB/s** (the two roofs every number below is measured against) |
 | ridge | 176 TOPS / 288 GB/s = **611 FLOP/byte** - and the hop sits at 610, i.e. exactly on it |
-| clip | `bd_violet20s`, 495 frames, 1920x1080 in, 4K out |
+| clip | `bd_csm_same`, 539 frames, 1920x1080 in, 4K out |
 | model | `2x-Futsuu-Anime(1).pth`, SRVGGNetCompact 2x, 64 body channels, 18 convolutions |
 | precision | fp16 engine vs the int8 body: 8-bit codes between the 16 body hops, fp16 head and tail weights where noted |
 | build | fused head kernel, int8 tail kernel, tail shuffle+residual inside that tail kernel, zero-halo hop buffers, and the tail writing the yuv420p payload itself |
-| tail output, as the run resolved it | **yuv420p payload** - RVE_TAIL_YUV=1 -> tail_yuv=True, yuv8_output=True, pipe=yuv420p (the gate refuses on HDR / 10-bit / non-bt709, so the flag alone is not what the run did) |
+| tail output, as the run resolved it | *not resolved: no `int8 tail output` and no payload line in this log, so the flag is not evidence of the path* |
 | the bar | `bar_int8_wall` = **1.2x** wall clock against the fp16 engine; the picture bar is the share of pixels more than 8 levels off on the worst frame of a spread sample, 0.1% |
 
-| provenance | the log `bd_violet20s_int8_r1_null.log` and the records it names (JC001 session `s-2026-11-19T09:55:31+03:00`); no commit is named, because a hash taken when this page was generated is not the tree the numbers were measured on |
+| provenance | the log `bd_csm_same_int8_r3_null.log` and the records it names (JC001 session `s-2026-11-19T09:55:31+03:00`); no commit is named, because a hash taken when this page was generated is not the tree the numbers were measured on |
 
 The pipeline, in the order a frame is paid for: **decode** (ffmpeg, outside the loop) -> **reader** (yuv420p10 -> a tensor) -> **head** (3 -> 64 channels) -> **sixteen hops** (the body) -> **tail** (64 -> 12 channels, pixel shuffle to 3 at 2x) -> **residual** (add the upsampled input) -> **pack** (4K payload to the host) -> **writer** (ffmpeg stdin). The render loop below is the wall clock of that chain; the body is what the model costs, measured by the app's own events.
 
@@ -29,13 +29,13 @@ The pipeline, in the order a frame is paid for: **decode** (ffmpeg, outside the 
 
 | line | ms | share | what it is |
 |---|---|---|---|
-| head | 0.90 | 3% | the first convolution, 3 -> 64 channels, 3x3, fused with its PReLU and with the quantisation into int8 codes (one kernel) |
+| head | 0.70 | 2% | the first convolution, 3 -> 64 channels, 3x3, fused with its PReLU and with the quantisation into int8 codes (one kernel) |
 | quantise | 0.00 | 0% | 0.00 by construction: the head writes codes directly, so this pass no longer exists |
-| hops | 28.00 | 90% | the body proper: sixteen 64 -> 64 int8 convolutions, 3x3, one Triton kernel launched sixteen times |
-| tail | 2.30 | 7% | the last convolution 64 -> 12 channels, its pixel shuffle to 3 channels at 2x, and the residual add - all three in one kernel now |
-| **BODY TOTAL** | **31.10** | 100% | measured with the app's own CUDA events, window by window |
+| hops | 25.40 | 89% | the body proper: sixteen 64 -> 64 int8 convolutions, 3x3, one Triton kernel launched sixteen times |
+| tail | 2.60 | 9% | the last convolution 64 -> 12 channels, its pixel shuffle to 3 channels at 2x, and the residual add - all three in one kernel now |
+| **BODY TOTAL** | **28.60** | 100% | measured with the app's own CUDA events, window by window |
 
-Tail split on the same run: dequant 0.00, conv 2.29, shuffle 0.00, residual 0.00, sum 2.29 ms. The zeroes are the second adoption: the dequant pass was folded into the tail's weights and the shuffle+residual into its epilogue.
+Tail split on the same run: dequant 0.00, conv 0.90, shuffle 0.75, residual 0.90, sum 2.56 ms. The zeroes are the second adoption: the dequant pass was folded into the tail's weights and the shuffle+residual into its epilogue.
 
 ### The tail did not get faster, and its floor says why
 
@@ -51,9 +51,9 @@ for certain on paper.
 
 | quantity | value |
 |---|---|
-| one hop, measured | 1.750 ms |
-| its compute floor (152.9 GFLOP at 176 TOPS) | 0.869 ms = **50% of the roof** |
-| its DRAM floor (250.6 MB at 288 GB/s, counter-measured) | 0.870 ms = **50% of the roof** |
+| one hop, measured | 1.587 ms |
+| its compute floor (152.9 GFLOP at 176 TOPS) | 0.869 ms = **55% of the roof** |
+| its DRAM floor (250.6 MB at 288 GB/s, counter-measured) | 0.870 ms = **55% of the roof** |
 | the two floors agree | that is what 'on the ridge' means: 610 FLOP/byte against a ridge of 611 |
 | ncu's own reading | Compute (SM) 74%, DRAM 56%, LSU the busiest pipe (73.9% by instruction count), L2 6.1x the DRAM traffic |
 
@@ -64,10 +64,10 @@ one lost (the table three sections down).
 
 | what | ms | floor, and where the floor comes from |
 |---|---|---|
-| body (above) | 31.10 | **13.9 ms** for the hops alone at the 176 TOPS roof (152.9 GFLOP per hop x 16); DRAM floor **13.9 ms** (250.6 MB per hop x 16 at 288 GB/s) - the two agree, which is the ridge again |
-| pack + queue | 3.77 | **1.9-2.4 ms**: the 4K yuv payload is 12.44 MB and the link is **PCIe gen 3 x8** - measured under load at 6.55 GB/s round-trip, 25 of 25 samples, against 7.88 GB/s theoretical. The card is a PCIe 4.0 part but the slot negotiates gen 3, so this floor is a property of the motherboard |
-| **render loop** | **38.21** | what the user waits for; `null` sink, so no encoder |
-| everything else | +3.34 | reader, the wrapper around the model call, and the writer's back-pressure. The input path inside it is measured at 1.38 ms, of which 0.07 was removable |
+| body (above) | 28.60 | **13.9 ms** for the hops alone at the 176 TOPS roof (152.9 GFLOP per hop x 16); DRAM floor **13.9 ms** (250.6 MB per hop x 16 at 288 GB/s) - the two agree, which is the ridge again |
+| pack + queue | 3.42 | **1.9-2.4 ms**: the 4K yuv payload is 12.44 MB and the link is **PCIe gen 3 x8** - measured under load at 6.55 GB/s round-trip, 25 of 25 samples, against 7.88 GB/s theoretical. The card is a PCIe 4.0 part but the slot negotiates gen 3, so this floor is a property of the motherboard |
+| **render loop** | **35.17** | what the user waits for; `null` sink, so no encoder |
+| everything else | +3.15 | reader, the wrapper around the model call, and the writer's back-pressure. The input path inside it is measured at 1.38 ms, of which 0.07 was removable |
 
 The phase lines account for -2.31 ms of the tail-CSC row and the loop for -2.16, and the 0.15 ms between
 them lands here, in `everything else`: the payload branch in `Frame`, the Y-plane reads for the preview
@@ -149,7 +149,7 @@ With `hevc_nvenc` in the loop - the product's own condition - the same two arms 
 ## Regenerate
 
 ```bash
-python3 harness/scripts/frame_budget.py --logs harness/docs/wsp/verified/logs/frame-budget-2026-12-07 --arm int8 --out harness/docs/FRAME-BUDGET.md
-python3 harness/scripts/frame_budget.py --check --logs harness/docs/wsp/verified/logs/frame-budget-2026-12-07 --arm int8 --out harness/docs/FRAME-BUDGET.md
+python3 harness/scripts/frame_budget.py --logs harness/model/esrgan-compact/logs/wall-defaults/null --arm int8 --out harness/docs/FRAME-BUDGET.md
+python3 harness/scripts/frame_budget.py --check --logs harness/model/esrgan-compact/logs/wall-defaults/null --arm int8 --out harness/docs/FRAME-BUDGET.md
 ```
 

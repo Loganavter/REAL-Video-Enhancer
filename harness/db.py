@@ -65,9 +65,25 @@ CLAIM = re.compile(r'@claim\s+(\S+)\s+([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?
                    r'(?:\s+(measured|derived|assumed))?')
 SESSION = re.compile(r'@session=(\S+)')
 
-DEFAULT_RECORDS = paths.doc("wsp/verified/records/*.jsonl")
-DEFAULT_CLAIMS = paths.doc("claims-*.txt")
+DEFAULT_RECORDS = paths.record_globs()
+DEFAULT_CLAIMS = paths.claim_globs()
 DEFAULT_VERDICTS = paths.doc("wsp/verdicts.yaml")
+
+
+def _patterns(value) -> list[str]:
+    """A glob, a list of globs, or the corpus defaults - one shape for the caller."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    return list(value)
+
+
+def _expand(value) -> list[str]:
+    out: list[str] = []
+    for pattern in _patterns(value):
+        out.extend(sorted(glob.glob(pattern)))
+    return out
 
 
 def load_verdicts(path: str) -> list[dict]:
@@ -90,7 +106,7 @@ def build(db_path: str = paths.doc("wsp/ledger.db"), records: str = DEFAULT_RECO
     con.executescript(SCHEMA)
 
     counts = {"records": 0, "claims": 0, "verdicts": 0}
-    files = sorted(glob.glob(records)) + list(extra_records)
+    files = _expand(records or DEFAULT_RECORDS) + list(extra_records)
     for path in files:
         for line in open(path):
             line = line.strip()
@@ -112,7 +128,7 @@ def build(db_path: str = paths.doc("wsp/ledger.db"), records: str = DEFAULT_RECO
                 r.get("model_sha", ""), r.get("superseded_by", "")))
             counts["records"] += 1
 
-    for path in sorted(glob.glob(claims)):
+    for path in _expand(claims or DEFAULT_CLAIMS):
         for lineno, line in enumerate(open(path), 1):
             for m in CLAIM.finditer(line):
                 name, value, unit, pop, tier = m.groups()

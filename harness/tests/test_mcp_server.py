@@ -7,7 +7,7 @@ Two layers are worth pinning, and both are testable on the portable interpreter:
   the outside;
 * the **transport** — `initialize`, `tools/list`, `tools/call` (success and the two error paths: unknown tool, bad
   arguments) over the same in-process subclass BlinkTable's suite uses. The live behaviour (boot a window, screen truth)
-  is exercised by `harness/scripts/live.sh` and the session record, not here: a test that needs Xvfb is not a test.
+  is exercised by `src/devtools/live/live.sh` and the session record, not here: a test that needs Xvfb is not a test.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SERVER_DIR = ROOT / "harness" / "mcp-server"
+SERVER_DIR = ROOT / "src" / "devtools" / "live" / "mcp-server"
 APP_DIR = SERVER_DIR / "app"
 
 

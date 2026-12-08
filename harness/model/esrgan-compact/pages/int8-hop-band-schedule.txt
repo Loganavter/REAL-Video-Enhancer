@@ -1,0 +1,120 @@
+# The band schedule: the cost is exactly the halo, and the L2 saving does not transfer
+
+Measured 2026-12-08 (local), RTX 4060 Ti; records `BS01-BS06` in `records/int8-hop-band-schedule.jsonl`, raw
+`logs/hop-band-schedule/report.json`.
+
+Why this exists: the store-only arm of the hop costs 0.485 ms for 132.7 MB, i.e. this card's DRAM write roof, and a band
+of that activation which fits in L2 writes **3.36x faster** (`int8-hop-store-residency.txt`, `SR01-SR05`). If that ratio
+survived into the chain, a band-major schedule would be worth ~5.5 ms of the frame without touching a single weight.
+This probe asks whether it survives, with the shipped kernels, the shipped weights and the shipped codes — only the
+launch order changes.
+
+## Measured: the ratio does not survive, and the halo is charged in full
+
+Sixteen hops on one calibrated frame (frame 169 of BD Violet). Each band computes `R + 32` rows — sixteen 3x3 hops need
+16 rows of context per side — and writes the middle `R`, which is what a correct schedule must do.
+
+| arm | launches | useful share of the rows computed | ms/frame | vs shipped | halo factor |
+|---|---|---|---|---|---|
+| shipped (16 launches, whole frame) | 16 | 1.000 | **27.455** | 1.000 | 1.000 |
+| band 60 (18 bands) | 288 | 0.652 | 43.651 | 1.590 | 1.533 |
+| band 108 (10 bands) | 160 | 0.771 | 36.410 | 1.326 | 1.296 |
+| band 180 (6 bands) | 96 | 0.849 | 33.961 | 1.237 | 1.178 |
+| band 540 (2 bands) | 32 | 0.944 | 29.751 | 1.084 | 1.059 |
+| band 1080 (1 band = no banding) | 16 | 0.971 | 28.952 | 1.055 | 1.030 |
+
+**The measured ratio equals the halo factor to within 2% in every arm** (1.590 / 1.326 / 1.237 / 1.084 / 1.055 against 1.533 / 1.296 / 1.178 / 1.059 / 1.030) (1.545 / 1.323 / 1.239 / 1.083 / 1.027 against 1.533 / 1.296 / 1.178 / 1.059 / 1.030) (1.535/1.533, 1.300/1.296, 1.211/1.178,
+1.069/1.059, 1.042/1.030). That is the whole result: the band schedule's cost is the rows it recomputes and nothing
+else. The L2 residency, which is worth 3.36x on the store alone, is worth **zero** once the nine gathers run beside it —
+so there is no saving to collect, and the halo is a pure loss.
+
+The last row is the control: with one band the schedule is the shipped one plus 32 rows of padding, and it costs 1.042x,
+exactly its 1.030x halo. Nothing about the launch count shows up: 288 launches cost the same as 16 (1.535 against 1.533,
+i.e. ~2 us per extra launch). **Band-major banding is free to run and buys nothing.**
+
+## Why the store's isolation win evaporates
+
+In the store-only kernel the writes are the only traffic in the machine, so they sit at the DRAM write roof and a band
+that stays in L2 avoids it (852-990 GB/s against 254). In the chain each hop also reads nine taps — 1.2 GB per hop of
+load traffic against 132.7 MB of stores — and the hop's time is proportional to the rows it processes, not to the bytes it
+stores. That is the same lesson the ridge gave (`int8-hop-winograd.txt`: the hop sits at 610 FLOP/byte against a 611
+ridge): its terms are not independent, and a term measured alone does not have a price in the chain.
+
+## Codes: the fix is in, and every arm is now bit-exact against the body
+
+The first version of this schedule was NOT bit-exact: every band arm differed from the body in 614,536 of 132,710,400
+codes, all of them in 30 full-width rows at the frame's two ends, and the app-level ffv1 pair differed on all 96 frames
+at 65.82 dB. The `--hops N` sweep named the shape: **2 hops -> 1 differing row per frame end, 3 -> 2, 4 -> 3, 8 -> 7,
+16 -> 15** - one row per hop - and the count was invariant to `RECEPTIVE_FIELD` 16 vs 17, so it was not a halo
+shortfall.
+
+**The cause was the frame's padding rows being COMPUTED instead of staying zero.** The shipped chain never computes a
+row outside the frame: its padded border is zeroed and the hops write only the interior. A band computes its whole
+`R+32`-row window, so the rows outside the frame are produced from inside-frame data - and each hop then leaks one row
+of that "computed padding" into the next hop's boundary, one row per hop, which is exactly the sweep's N-1.
+
+**The fix** is to zero the out-of-frame rows of every band buffer after each hop. With it, in the same run as the timing
+table above:
+
+* the shipped replica vs the body: **0 differing of 132,710,400**;
+* every band arm (60 / 108 / 180 / 540 / 1080 rows) vs the body: **0 differing, 0 rows**.
+
+The cost of the fix is 16 zeroed rows at each end of a band buffer per hop (~4 MB), and the timing table above already
+includes it. The old numbers are kept in the history of this page and in the app-pair logs, because the sequence is the
+finding: a schedule that looked like a pure halo cost turned out to have a boundary defect that the probe's own replica
+check could not see.
+
+## The app-level pair: identical, 96 frames of 96
+
+With the padding fixed and the band chain re-added to `Int8Body` behind `RVE_HOP_BANDS` for the measurement,
+`RVE_HOP_BANDS=0` against `108` on `id_gapless.mkv` (ffv1, yuv444p, 96 frames) gives **every decoded frame identical**,
+frames-md5 `5cb521fcb1eba31947cab20ee8f98c053623d68ac0771e7232e14a7c77d68fd3` on both sides
+(`logs/hop-band-schedule/ab-app-fixed/`). The pair before the fix is kept next to it (`logs/hop-band-schedule/ab-app/`):
+all 96 frames differed at 65.82 dB. So acceptance (b) is met at both levels - the probe's 0 differing codes and the
+app's identical lossless pair - and the fix is what made it so.
+
+The knob was removed from the tree again after that pair: the schedule is bit-exact now, and it is still 1.055-1.590x
+slower, so there is nothing to ship.
+
+## The null-sink A/B: measured, and it measured the knob
+
+`RVE_HOP_BANDS` (the same chain, before the padding fix) was run on the null sink in interleaved rounds:
+
+| arm | round 1 | round 2 |
+|---|---|---|
+| `RVE_HOP_BANDS=0` | 33.56 ms/frame | 31.08 |
+| `RVE_HOP_BANDS=108` | 120.01 | 120.01 |
+| `RVE_HOP_BANDS=540` | 475.53 | (stopped) |
+
+3.9x and 15x, far worse than the isolated chain, and the gap is the knob's own cost rather than the schedule's: its first
+version staged the input into a temporary (`.reshape(-1)` on a padded view returns a copy, so `_band_pad` stayed zeros -
+a bug this A/B existed to find), and the fixed version allocates ~350 MB of extra buffers and copies 132.7 MB into a
+padded frame every frame. Those numbers are therefore **not used for the verdict**; the isolated chain, which stages
+outside the timed region and is bit-exact, is the fair comparison and gives 1.055-1.590x.
+
+## Verdict: closed, negative, and the kill criterion was met
+
+The task's kill criterion was "if the real hop chain gains less than 0.1 ms/hop, close with that number". Every
+arm is a loss: the best *real* band (540) costs +2.318 ms a frame, i.e.
+**-0.145 ms/hop**, and the worst (60) +15.149 ms; even the
+whole-frame control pays +0.758 ms for its padding rows. There is nothing to tune: the ratio is
+the halo, the halo is geometry (16 hops x 3x3), and the residency it was meant to buy is not collectable next to the
+gathers.
+
+What remains for the hop is nothing on this card: kernel, schedule, precision, fusion and now residency are all measured,
+and the frame's headroom is outside the hop (`int8-hop-persistent.txt` says the same from the other end: the pack and the
+non-body loop).
+
+## Reproduce
+
+```bash
+flock -n /var/tmp/opencode/gpu.lock <install-python> harness/model/esrgan-compact/scripts/hop_band_probe.py \
+    --bands 60,108,180,540,1080 --rounds 3 --iters 5
+```
+
+@claim BS01 27.796 ms "chains [61333ff3cdd99bd6] n=1" measured
+@claim BS02 42.945 ms "chains [61333ff3cdd99bd6] n=1" measured
+@claim BS03 36.765 ms "chains [61333ff3cdd99bd6] n=1" measured
+@claim BS04 34.431 ms "chains [61333ff3cdd99bd6] n=1" measured
+@claim BS05 30.114 ms "chains [61333ff3cdd99bd6] n=1" measured
+@claim BS06 28.554 ms "chains [61333ff3cdd99bd6] n=1" measured

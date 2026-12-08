@@ -64,16 +64,17 @@ gate requires **every** test file to have a `TYPE_MARKERS` entry and the README 
 file edits `harness/tests/conftest.py` and `harness/README.md` too. A clone cell has no `pytest-randomly`, so its runs
 need `-o addopts=""`.
 
-## The instruments (`harness/scripts/`, ~190 files)
+## The instruments (`harness/scripts/` + the model lane, ~190 files)
 
 Each script's docstring is its own manual: what it measures, the population it measures on, and the record file it emits
-into `docs/wsp/verified/records/`. The loop for a new measurement is: write the probe, emit records, write the page
+into a corpus root's `records/` directory (`harness/docs/wsp/verified/records/` or
+`harness/model/esrgan-compact/records/`; the roots are declared in `harness/corpus.yaml`). The loop for a new measurement is: write the probe, emit records, write the page
 (`verified/<lane>.txt` with its `@claim` lines), add the verdict to `verdicts.yaml`, and record the test run with
 `test-journal.sh`. Never edit `RESEARCH-LEDGER.md` below its generated block; never hand-edit `READING.md`'s counts.
 
-The live surface is separate from all of the above: `harness/scripts/live.sh` (`up`, `shot`, `ask`, `click`, `move`,
+The live surface is separate from all of the above: `src/devtools/live/live.sh` (`up`, `shot`, `ask`, `click`, `move`,
 `key`, `down`) drives a leased instance, and `harness/docs/LIVE-TESTING.md` is its manual. A display is leased, never
-assumed; `harness/mcp-server/app/server.py --check` lists the tools.
+assumed; `src/devtools/live/mcp-server/app/server.py --check` lists the tools.
 
 ## Rules that exist because someone lost a day to them
 

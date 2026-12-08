@@ -73,7 +73,7 @@ PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/fp16-engine-
 ## What the same tool makes available, and what is still unmeasured
 
 - `--int8` with a calibrator: TensorRT's own int8 for this model, the one comparison never built here. In flight
-  (`harness/scripts/trt_int8_calibrate.py`, engines built from this ONNX with `IInt8EntropyCalibrator2` over eight named
+  (`harness/model/esrgan-compact/scripts/trt_int8_calibrate.py`, engines built from this ONNX with `IInt8EntropyCalibrator2` over eight named
   frames, profiled by the same `trtexec --loadEngine --dumpProfile`).
 - `--timingCacheFile`: level 5 costs 280.72 s per build against 132.96 at level 3, and the app rebuilds per model
   and shape. A timing cache is a start-up cost, not a frame cost.

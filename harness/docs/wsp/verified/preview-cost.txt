@@ -58,7 +58,7 @@ frame four times wider than the thumbnail.
 
 * One card, one host, one clip, one model. The tail belongs to this desktop (the same clients
   the project's performance notes name); another host may have none of it.
-* The viewer is `harness/scripts/preview_sink.py`, not the Qt window: the reader's own cost
+* The viewer is `preview_sink.py`, not the Qt window: the reader's own cost
   (one 0.35-0.69 MB copy plus the YUV matrix at 0.23 Mpx, on the GUI thread) is not measured
   here. What is measured is what the render loop pays.
 * Picture: the thumbnail is a preview, not an acceptance artefact - it samples one row and

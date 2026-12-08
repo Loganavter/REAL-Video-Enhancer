@@ -15,7 +15,8 @@ harness/
     astcheck.py   dead stores / use-before-assignment in the instruments
     source.py     the clip manifest check (a `contaminated` clip taints every record that names it)
     verdicts.py   the verdict registry loader
-    scripts/      187 instruments: probes, sweeps, benches and the record emitters
+    scripts/      114 shared instruments: probes, sweeps, benches and the record emitters
+    model/esrgan-compact/  the model lane: 78 pages, 97 record files, 144 instruments, its logs and docs
     tests/        the suite: 266 files, 439 tests under the app's interpreter, 1968 under the system one
 ```
 
@@ -51,7 +52,7 @@ plan/ribbon/transport set); the sharded run is for "is the whole tree green befo
 
 `scripts/` is upstream's. At the commit this fork's evidence work started from (`8541c46c`, 2026-09-01) it held
 exactly two files - `printchangelog.py` and `test_version_speed.py` - and those two are still there, untouched.
-Everything else in it was written here between 2026-11-15 and 2026-11-20: 187 instruments, one per measurement the
+Everything else in it was written here between 2026-11-15 and 2026-11-20: 187 instruments over the tree, one per measurement the
 queue asked for. The only other survivor is `autopush.sh`, and it stays because `packaging/systemd/rve-autopush.*`
 points at `scripts/autopush.sh` by absolute path.
 

@@ -5,7 +5,7 @@ Written 2026-11-19 by a scout. **This is a reading list with falsifiers, not evi
 marked `derived` (arithmetic on those records), or marked `ESTIMATE` (a ceiling no one has measured).
 Nothing here was measured: no GPU job was run.
 
-What it is for: the lane's own portfolio (`harness/docs/PLAN-int8-envelope-2026-11-19.md` §3) is mostly spent - two
+What it is for: the lane's own portfolio (`harness/model/esrgan-compact/docs/PLAN-int8-envelope-2026-11-19.md` §3) is mostly spent - two
 of its seven rows were closed by measurement the same day, two more are filed on the queue, and the three
 that remain have no owner - and its reserve (§3b) is a list of unknowns. This file adds the literature
 angle: what other fields do with a memory-bound narrow-channel convolution, a 12-channel output, a
@@ -71,7 +71,7 @@ convolution whose input is already codes - no dequant pass, one kernel instead o
 to 16 with zeros contributes nothing and therefore keeps the arithmetic, which is the property the lane
 requires of an adoptable variant (`rve-tail-conv-utilization-2026-11-19` says the same in its note). Source:
 the standard per-output-channel-scale / per-input-channel-activation fold of int8 convolution; the repo's
-own kernel already performs exactly this fold between hops (`backend/src/pytorch/Int8Kernels.py:53-63`).
+own kernel already performs exactly this fold between hops (`backend/src/pytorch/compact/int8_kernels.py`, the hop epilogue).
 
 **Where it lands.** Dequant 1.58 + conv 2.33-2.40 = **3.9 ms**, 8% of the frame. Once the tail is our
 kernel, `pixel_shuffle` (0.78-1.05) and the residual (0.89-1.55) can be written in its epilogue - the
@@ -79,7 +79,7 @@ shuffle is a write-side index map, the residual is a nearest upsample read of th
 another 1.7-2.6 ms of headroom.
 
 **Falsifier.** Staged, cheapest first: (a) emulate the folded-scale int8 tail against today's fp16 tail on
-the four held-out BD frames with `harness/scripts/int8_kernel_emulation.py` (the bit-exact emulation the corpus
+the four held-out BD frames with `harness/model/esrgan-compact/scripts/int8_kernel_emulation.py` (the bit-exact emulation the corpus
 already trusts) - **1-2 h, no GPU**; if the share or the peak moves past its margin, stop. (b) one Triton
 conv 576->16 at 1080p with zero-padded outputs, timed against 2.35 ms - **1 h**.
 
@@ -109,9 +109,9 @@ It also removes the 265 MB fp16 write that the quantise pass exists to consume.
 
 **Falsifier.** The reserve row's own first step, arithmetic first, no GPU: what grid do three input channels
 need, and what does quantising the head's 27 weights do to the four held-out frames
-(`harness/scripts/int8_accuracy_sim.py` / the emulation) - **1-2 h**. Only then one kernel, **1 h**.
+(`harness/model/esrgan-compact/scripts/int8_accuracy_sim.py` / the emulation) - **1-2 h**. Only then one kernel, **1 h**.
 
-**Evidence check.** `grep -rn "int8 head" harness/docs/PLAN-int8-envelope-2026-11-19.md` - it is a reserve row whose
+**Evidence check.** `grep -rn "int8 head" harness/model/esrgan-compact/docs/PLAN-int8-envelope-2026-11-19.md` - it is a reserve row whose
 open question is "whether an int8 head is even expressible here". `rve-head-conv-2026-11-19` is filed and
 covers isolating the fp16 head and fusing it with the quantise; it does **not** cover quantising it. The
 fp16 path already pads 3->8 input channels for myelin fusion (`RVE_NO_HEAD_PAD`, -3.5% engine time) - that
@@ -162,7 +162,7 @@ in this file.
 pinned slots filled on a copy stream, with release guarded by a CUDA event and the wait deferred into the
 writer, takes the copy off the critical path. Source: ordinary CUDA async-copy practice (event-guarded
 pinned ring, `cudaMemcpyAsync` on a non-default stream); the repo's own pinned table
-(`harness/docs/PERFORMANCE.md`, the PCIe 3.0 x8 section) already measures the link at 5.1-6.0 GB/s in both
+(`harness/model/esrgan-compact/docs/PERFORMANCE.md`, the PCIe 3.0 x8 section) already measures the link at 5.1-6.0 GB/s in both
 directions.
 
 **Where it lands.** 3.87 ms of the frame. **And there is arithmetic in the target itself:** at the measured
@@ -197,7 +197,7 @@ between layers; standard int8 epilogue practice.
 
 **Where it lands.** **All sixteen** hops in the shipped body run this one kernel (`Int8Body.py:385-395`
 loops `body_prologue_kernel` over the sixteen weight sets) - the "6 of 16 on the three-accumulator kernel"
-split belongs to `harness/scripts/int8_pipeline.py`, a different object (`int8-window-measured`), and must not be
+split belongs to `harness/model/esrgan-compact/scripts/int8_pipeline.py`, a different object (`int8-window-measured`), and must not be
 quoted here. If the divide is 5-10% of a hop it is 1.3-2.7 ms of the frame.
 
 **Falsifier.** **30-60 min**, one hop, two arms, timed and code-diffed on a real frame. The rewrite is exact
@@ -249,12 +249,12 @@ memory-bound and latency-bound regimes. Source: TSM2X, arXiv:2002.03258 (GPU tal
 **Where it lands.** 2.33-2.40 ms for 28.7 GFLOP = **12.2 TFLOPS** (derived), against ~44 fp16 CUDA-core and
 ~176 tensor TFLOPS. It is the fallback if C1's picture fails, because it changes no quantisation.
 
-**Falsifier.** **2 h**: extend the existing `harness/scripts/tail_conv_probe.py` (which already sweeps C_out
+**Falsifier.** **2 h**: extend the existing `harness/model/esrgan-compact/scripts/tail_conv_probe.py` (which already sweeps C_out
 12/16/32/64 x layouts) with the transposed arm - a conv on a permuted input, or an unfolded matmul - and
 time against 2.35. A different algorithm means the picture test, not byte-identity.
 
 **Evidence check.** **FILED, partly**: `rve-tail-conv-utilization-2026-11-19` includes the 12->16 padding
-arm but not the transpose, and `harness/scripts/tail_conv_probe.py` confirms that in its own docstring. Not refuted.
+arm but not the transpose, and `harness/model/esrgan-compact/scripts/tail_conv_probe.py` confirms that in its own docstring. Not refuted.
 
 **Ceiling.** ESTIMATE 2.35 -> 1.0-1.5 ms; save 0.9-1.4.
 

@@ -11,7 +11,7 @@ What is measured, and with which instrument: `QWidget.grab()` -> a composited pa
 is pinned to the renderer's output size, not the pane's)
 texture (`harness/docs/LIVE-TESTING.md`; the preview plan's readback note in `video_preview.py`), i.e. the surface's
 **content**. It is not the composite: a root-window screenshot is what proves the widget is placed and composited in
-the real window, and this file cannot answer that (`harness/scripts/live.sh shot` does).
+the real window, and this file cannot answer that (`src/devtools/live/live.sh shot` does).
 
 How the assertion is built so it cannot pass by accident:
 

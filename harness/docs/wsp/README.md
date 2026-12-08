@@ -173,7 +173,7 @@ They PASS `harness.cli check` with full coverage - the first non-vacuous green i
 | `int8-body-ve.txt` | the Triton int8 chain against fp16 on the same real frame | 0.006% above 8, peak 11.95, **PSNR 53.15 dB** - within a level of the ledger's TRT claim (peak 4, 54.1 dB) and 6-10 dB better than this session's TRT Q/DQ rebuilds |
 | `engine-int8.txt` | the int8 Q/DQ build (E9'): graph shape, time, and the picture | mechanism and time reproduce (19-22 reformats, 84 layers, 64-70 ms against the recorded 68.11); the PICTURE does not - 0.010% / 0.291% / 4.389% above 8 levels and 38-48 dB against a recorded 0.000% / peak 4 / 54.1 dB, with three orders of magnitude between configurations of the same recipe |
 
-The int8 probe emits its own records now (`harness/scripts/int8_block_probe.py --emit`), so this is not a
+The int8 probe emits its own records now (`harness/model/esrgan-compact/scripts/int8_block_probe.py --emit`), so this is not a
 hand-copied number: the probe, the record and the claim are the same object.
 
 **The engine lane follows now (2026-11-17).** TensorRT **10.12.0.36** - the ledger's own version - is
