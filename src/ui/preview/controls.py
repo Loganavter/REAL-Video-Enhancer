@@ -704,6 +704,30 @@ class PreviewControls(QWidget):
             self._place()
         return super().eventFilter(watched, event)
 
+    # -- the bars own their presses -----------------------------------------------------------------
+    #
+    # The overlay spans the pane and is masked to the two bars, but a bar's PLATE area (the transport's padding, the
+    # time readout, a capsule's reserve) is not a child that consumes a mouse event. Qt then walks up the parent chain
+    # to the pane, where an LMB press armed the compare/drag path outside the picture and a move turned it into a pan
+    # with the hand cursor (measured 2026-12-08: a press on the transport plate arrived at the pane with the plate's
+    # own coordinates). The overlay is the bars' own surface, so it accepts these events and the picture never sees
+    # them. The bars stay inert to the picture for press, drag, double click and wheel.
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        event.accept()
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        event.accept()
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        event.accept()
+
+    def wheelEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        event.accept()
+
     def _bar_key(self, button: Button, event) -> bool:
         """Left/Right/Home/End walk the bar; Up/Down and Enter/Space stay with the section and the Button.
 
