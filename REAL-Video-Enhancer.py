@@ -1450,6 +1450,14 @@ def main(file_to_open=None):
     # before. Installing the theme here, before the window exists, is deliberate: every widget is then built against
     # the palette it will keep - the previous placement (after `setupUi`) lost the race against
     # `MainWindow.setPalette(standardPalette())` and left half the tree on Fusion defaults.
+    # THE HANG INSTRUMENT: `kill -USR1 <pid>` dumps every thread's Python stack from inside the process (no ptrace on
+    # this host). It was written on 2026-11-22 and never installed, so a freeze had no instrument at all while seven
+    # empty files from a single session looked like seven hangs (2026-12-08). Cost until the signal: one registration.
+    try:
+        from src.ui.devtools import fault_stack
+        fault_stack.install(os.getcwd())
+    except Exception as _stack_exc:
+        log(f"hang-stack handler not installed: {_stack_exc}")
     _stamp("QApplication ready")
     theme_installed = False
     try:
