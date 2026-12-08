@@ -381,6 +381,8 @@ TYPE_MARKERS: dict[str, str] = {
     "test_preview_playhead_held.py": "preview",
     "test_seek_past_band_shows_unprocessed.py": "preview",
     "test_preview_empty_gestures.py": "preview",
+    "test_preview_gesture_zone.py": "preview",
+    "test_preview_view_switch.py": "preview",
     "test_preview_engine.py": "preview",
     "test_preview_facts.py": "preview",
     "test_preview_feed.py": "preview",
