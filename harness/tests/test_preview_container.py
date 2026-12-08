@@ -193,3 +193,29 @@ def test_a_custom_encoder_line_does_not_skip_the_preview_streamability_flags(tmp
     export.custom_encoder = "-c:v hevc_nvenc -cq:v 18"
     assert _movflags(export.command()) is None, \
         "an export with a user's own encoder line is left exactly as it was: no faststart rewrite it did not ask for"
+
+def test_a_matroska_render_flushes_each_packet_so_the_pane_can_follow_it():
+    """The written file is READ while it is written, and ffmpeg's output buffer delays that read.
+
+    Measured 2026-12-08 (projects/rve/docs/notes/preview-stall-2026-12-08.md and the edge-lag bench): with the writer's
+    own flags, NVENC and a 250 ms cluster, the last PTS ffprobe can read on the GROWING file trails the frames fed by
+    **0.54-1.04 s**; with `-flush_packets 1` it is **0.17-0.42 s**. That delay is what the preview tail meets as "no new
+    frames" every second, and six late frames stop the pane (`MAX_LATE_STREAK`).
+    """
+    command = _writer("out.mkv", preview=True).command()
+
+    assert command.count("-flush_packets") == 1, "one flag, not zero and not two"
+    assert command[command.index("-flush_packets") + 1] == "1", command
+    assert command.index("-flush_packets") < command.index("out.mkv"), "it is an OUTPUT option: before the file name"
+    assert command.count("-cluster_time_limit") == 1
+    assert command[command.index("-cluster_time_limit") + 1] == "250"
+
+
+def test_a_slowmo_matroska_flushes_its_packets_too():
+    """Slow-mo writes a single stream and reads it the same way - the flag belongs to the OUTPUT, not to the mode."""
+    writer = _writer("slow.mkv", preview=False)
+    writer.slowmo_mode = True
+    command = writer.command()
+
+    assert "-flush_packets" in command, "a slow-mo file is followed while it is written, exactly like the others"
+    assert command[command.index("-flush_packets") + 1] == "1"
