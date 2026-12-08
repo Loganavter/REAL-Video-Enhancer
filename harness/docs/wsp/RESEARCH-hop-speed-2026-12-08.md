@@ -55,9 +55,9 @@ scales, so a skip there also re-derives its neighbours' scales - the ranking is 
 new weights, and the 3x3-into-5x5 merge is +39% MAC into a pipe already at 77% L1/TEX.
 
 **3.3 L2 residency: the store's 3.36x does not survive the chain.** Store-only, a band that fits L2 writes 852-990 GB/s
-against the full frame's 254 (`SR01-SR05`, page `int8-hop-store-residency.txt`). Inside the sixteen-hop chain the measured cost is **exactly the halo factor
-and nothing else**, for bands of 60 / 108 / 180 / 540 / 1080 rows: measured **1.545 / 1.323 / 1.239 / 1.083 / 1.027** against
-the halo factors 1.533 / 1.296 / 1.178 / 1.059 / *1.030* (`BS01-BS06`). The 1080-row arm is the control - one band, i.e.
+against the full frame's 254 (`SR01-SR05`, page `int8-hop-store-residency.txt`). Inside the sixteen-hop chain (shipped 27.455 ms) the measured cost is **exactly the halo factor
+and nothing else**, for bands of 60, 108, 180, 540, 1080 rows: measured **1.590 / 1.326 / 1.237 / 1.084 / 1.055** against the
+halo factors 1.533 / 1.296 / 1.178 / 1.059 / 1.030 (`BS01-BS06`, page `int8-hop-band-schedule.txt`). The 1080-row arm is the control - one band, i.e.
 no banding - and its factor is 1.030 rather than 1.000 because even that arm computes R+32 rows for R useful ones
 (1112 / 1080 = 1.0296), which is the cost of the padding, not of the banding. A by-product: 288 launches cost the same as 16, which retires the "per-launch constant"
 reading of the 0.587 ms that the batching row reasoned from. **Identity, and the defect it hid.** The first version of the schedule was not bit-exact: every band arm differed in
