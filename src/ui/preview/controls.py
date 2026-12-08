@@ -867,11 +867,27 @@ class PreviewControls(QWidget):
         if note is None:
             return
         changed = shown != self._unprocessed_shown
+        # TRACE A DRIFT, not only a change: the owner reports the two coming APART now and then ("иногда получается, что
+        # они разъединяются"), and when they do, the flag has not changed - one widget was hidden by something else. The
+        # check reads each widget's OWN flag (`isHidden`) rather than `isVisible()`, because a hidden overlay makes
+        # every child read invisible without anything having drifted. The re-assert below is what repairs it; the line
+        # says which one moved and in which direction, so the next report has a timestamp and a name.
+        note_own = note.isHidden()
+        screen_own = None if screen is None else screen.isHidden()
+        if note_own != (not shown) or (screen is not None and screen_own != (not shown)):
+            _log(f"preview unprocessed DRIFT (want_shown={int(shown)}, note_hidden={int(note_own)}, "
+                 f"screen_hidden={-1 if screen_own is None else int(screen_own)}) - re-asserting both")
         self._unprocessed_shown = shown
-        if note.isVisible() != shown:
+        if note.isHidden() != (not shown):
             note.setVisible(shown)
-        if screen is not None and screen.isVisible() != shown:
+        if screen is not None and screen.isHidden() != (not shown):
             screen.setVisible(shown)
+        if shown and screen is not None and screen.geometry() != QRect(0, 0, self.width(), self.height()):
+            # The OTHER way the pair can come apart visually: the sentence is up while the matte does not cover the
+            # pane, so a bright picture stands behind the words. `_place` repairs the geometry on this same pass; the
+            # line is what says it had to (2026-12-09, owner's report).
+            _log(f"preview unprocessed DRIFT (screen {screen.geometry().width()}x{screen.geometry().height()} "
+                 f"of {self.width()}x{self.height()}) - re-asserting the matte")
         if shown:
             # Order matters: the screen covers the picture, the caption stands on the screen, the bars on both.
             if screen is not None:
@@ -879,13 +895,16 @@ class PreviewControls(QWidget):
             note.raise_()
             self.top_bar.raise_()
             self.bottom_bar.raise_()
-        if changed:
-            # TRACE, same shape as the top bar's: one line per CHANGE with the numbers that decided it, so "why is the
-            # sentence up over an empty pane" is answerable from log.txt (2026-12-09).
+        first = not getattr(self, "_unprocessed_traced", False)
+        self._unprocessed_traced = True
+        if changed or first:
+            # TRACE, same shape as the top bar's: one line per CHANGE with the numbers that decided it (and one on the
+            # FIRST pass, so the log always carries a starting point), so "why is the sentence up" is answerable from
+            # log.txt alone (2026-12-09).
             from .timeline import not_ready as _nr
 
             state = getattr(self, "_state", None)
-            _log(f"preview unprocessed -> {'shown' if shown else 'hidden'} "
+            _log(f"preview unprocessed -> {'shown' if shown else 'hidden'}{' (first pass)' if first and not changed else ''} "
                  f"(not_ready={int(bool(_nr(state)))}, picture={int(bool(getattr(state, 'picture', False)))}, "
                  f"duration={getattr(state, 'duration', 0.0)}, produced={getattr(state, 'produced', 0.0)}, "
                  f"playhead={getattr(state, 'playhead', 0.0)})")
