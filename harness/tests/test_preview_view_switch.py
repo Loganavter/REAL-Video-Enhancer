@@ -54,7 +54,7 @@ def surface():
 
 
 def test_a_zoomed_sbs_view_keeps_its_factor_and_is_clamped_to_the_new_view(surface):
-    """The owner's side-gutter case at the arithmetic level: the factor is kept, the pan is not.
+    """The reported side-gutter case at the arithmetic level: the factor is kept, the pan is not.
 
     Red before the fix: `set_view_mode("single")` left `_pan[0] = 150` although the 1600 px picture at 0.5 exactly
     fills the 800 px pane, so `_frame_rect()` started at x = 150 and put a gutter on the left.
@@ -99,7 +99,7 @@ def test_the_pair_leaving_the_screen_re_clamps_the_pan(surface):
 
 
 def test_a_fitted_view_stays_fitted_across_single_split_and_sbs(surface):
-    """The owner's sequence, read through the plate: sbs + Fit, then single, split, sbs - still Fit, still centred.
+    """The reported sequence, read through the plate: sbs + Fit, then single, split, sbs - still Fit, still centred.
 
     Red before the fix only where the state is missing: there was no scale plate at all (`_zoom_badge`), so the
     assertion that names the readout cannot even be evaluated.

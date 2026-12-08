@@ -636,11 +636,13 @@ def test_a_middle_button_pan_takes_the_hand_and_gives_it_back(qapp):
     assert pane.cursor().shape() == Qt.CursorShape.ArrowCursor, "and the release gives the pointer back"
 
 
-def test_a_pan_whose_release_happened_outside_does_not_keep_panning(qapp):
-    """The cursor used to stick AND the picture followed the mouse with no button down.
+def test_an_empty_press_arms_nothing_and_a_lost_release_ends_a_real_pan(qapp):
+    """The zone is the picture's drawn rect, and a pan whose release was stolen still ends.
 
-    A press that leaves the pane gets no release (there is no grab), so `_panning` stayed armed: the next motion over
-    the pane painted a hand and panned. Breaks it: a motion handler that trusts `_panning` alone.
+    Re-derived 2026-12-08 from `test_a_pan_whose_release_happened_outside_does_not_keep_panning`: that test pressed
+    the EMPTY pane and expected a pan, which is the defect the gesture-zone rule removes. The lost-release half is
+    kept, but its pan now starts ON the picture. A press on the letterbox arms nothing and never takes the hand; a
+    press on the picture still pans; a motion with no button down ends that pan and moves nothing.
     """
     from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
     from PySide6.QtGui import QMouseEvent
@@ -648,22 +650,36 @@ def test_a_pan_whose_release_happened_outside_does_not_keep_panning(qapp):
 
     pane = VideoPreviewSurface()
     pane.resize(400, 300)
-    pane.set_result(ResultPicture(moment=0.0, picture=_picture("#204060", (8, 6)), generation=0))
-    pane.reset_view(actual_size=True)          # a fitted picture cannot pan; 1:1 of this one can
-    pane.pan_by(0.0, 0.0)
+    pane.set_result(ResultPicture(moment=0.0, picture=_picture("#204060", (1600, 900)), generation=0))
 
-    QTest.mousePress(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(100, 100))
-    QTest.mouseMove(pane, QPoint(140, 120))
-    assert pane._panning is True
+    # Fitted: the 400x225 picture leaves the letterbox above it, and that empty band is not a drag surface.
+    pane.reset_view()
+    empty = QPointF(20.0, 20.0)
+    assert not pane._over_picture(empty)
+    QTest.mousePress(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(20, 20))
+    QTest.mouseRelease(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(20, 20))
+    assert pane._left_press is None, "the letterbox armed no drag"
+    assert pane._panning is False
+    assert pane.cursor().shape() != Qt.CursorShape.ClosedHandCursor
+
+    # 1:1 overflows the pane, so a pan ON the picture really moves the view; its release then happens outside.
+    pane.reset_view(actual_size=True)
+    QTest.mousePress(pane, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(200, 150))
+    QTest.mouseMove(pane, QPoint(260, 180))
+    assert pane._panning is True, "a press on the picture still pans"
+    assert pane.cursor().shape() == Qt.CursorShape.ClosedHandCursor
+    pane._mouse_held = lambda: False                # the release happened outside: no button is down any more
     pane.leaveEvent(QEvent(QEvent.Type.Leave))
+    assert pane._panning is False, "the lost release ends the gesture"
+    assert pane._pan != [0.0, 0.0], "the pan that ran is the last motion's, not lost"
 
-    lost = QMouseEvent(QEvent.Type.MouseMove, QPointF(160, 130), QPointF(160, 130),
+    lost = QMouseEvent(QEvent.Type.MouseMove, QPointF(280, 190), QPointF(280, 190),
                        Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
     before = tuple(pane._pan)
     pane.mouseMoveEvent(lost)
 
     assert pane._panning is False, "a motion with no button ends the gesture it cannot belong to"
-    assert tuple(pane._pan) == before, f"and moves nothing: {pane._pan}"
+    assert tuple(pane._pan) == before, f"and moves nothing after the end: {pane._pan}"
     assert pane.cursor().shape() == Qt.CursorShape.ArrowCursor
 
 

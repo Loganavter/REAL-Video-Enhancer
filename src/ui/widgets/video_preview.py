@@ -1903,7 +1903,7 @@ class VideoPreviewSurface(QRhiWidget):
         `_view_rect()` flips between the whole pane and the right half as the mode or the pair changes, and the fit
         scale follows it. A FIT view stores no scale to re-derive - `zoom()` already reads `_fit_scale()` - but its
         pan is stale geometry from the previous rect, so it is cleared and the target re-derived. A ZOOMED view keeps
-        its factor (the owner's rule: a mode switch is not a reset) and only its pan is clamped to the new bounds.
+        its factor (the stated rule: a mode switch is not a reset) and only its pan is clamped to the new bounds.
         Called by every writer that can change the view rect: `set_view_mode`, the source half arriving/leaving, a
         result landing (its pixel size sets the fit) and a resize.
         """
