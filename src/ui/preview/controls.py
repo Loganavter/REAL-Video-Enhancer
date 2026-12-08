@@ -921,7 +921,8 @@ class PreviewControls(QWidget):
             _log(f"preview unprocessed -> {'shown' if shown else 'hidden'}{' (first pass)' if first and not changed else ''} "
                  f"(not_ready={int(bool(_nr(state)))}, picture={int(bool(getattr(state, 'picture', False)))}, "
                  f"duration={getattr(state, 'duration', 0.0)}, produced={getattr(state, 'produced', 0.0)}, "
-                 f"playhead={getattr(state, 'playhead', 0.0)})")
+                 f"playhead={getattr(state, 'playhead', 0.0)}, failed={int(bool(getattr(state, 'failed', False)))}, "
+                 f"says={'failed' if bool(getattr(state, 'failed', False)) else 'not-processed-yet'})")
             self._place()
         elif screen is not None and screen.geometry() != QRect(0, 0, self.width(), self.height()):
             self._place()
