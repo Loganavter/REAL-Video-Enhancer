@@ -185,6 +185,96 @@ def test_no_line_citations_into_the_history(guide):
     assert not re.search(r"RESEARCH-LEDGER\.md:\d+", guide)
 
 
+# ---------------------------------------------------------------- generated headers
+GENERATED = {
+    DOC: {"command": "python3 harness/scripts/gen_wsp_reading.py",
+          "script": "harness/scripts/gen_wsp_reading.py"},
+    ROOT / "harness/docs/FRAME-BUDGET.md":
+        {"command": "python3 harness/scripts/frame_budget.py",
+         "script": "harness/scripts/frame_budget.py"},
+    ROOT / "harness/docs/wsp/JOURNAL.md":
+        {"command": "python3 -m harness.journal render", "script": "harness/journal.py"},
+    ROOT / "harness/docs/MODEL-FIT.md":
+        {"command": "python3 harness/scripts/model_fit_report.py",
+         "script": "harness/scripts/model_fit_report.py"},
+    ROOT / "harness/docs/wsp/ledger-export.md":
+        {"command": "python3 -m harness.cli db export-md", "script": "harness/db.py"},
+}
+
+
+def _header(path: Path) -> str:
+    text = _text(path)
+    start = text.index("<!--")
+    return text[start:text.index("-->", start) + 3]
+
+
+def _citations(name: str) -> list[Path]:
+    """Every `<name>:<line>` in the tree - the citation form a generated file may not receive."""
+    pattern = re.compile(re.escape(name) + r":\d+")
+    return [path for path in ROOT.joinpath("harness").rglob("*")
+            if path.is_file() and path.suffix in {".py", ".md", ".txt", ".yaml", ".json", ".sh"}
+            and pattern.search(_text(path))]
+
+
+def test_generated_pages_carry_a_deterministic_annotation():
+    """A generated page says so, names the command that rebuilds it, and carries no clock.
+
+    `--check` compares bytes: a "created at <now>" line would make the file differ on every run, so the
+    gate could never pass and every commit would churn the page. The freshness hint, where there is one,
+    comes from the data (a verdict date, a log name, a journal entry) and is therefore stable - a record's
+    session stamp is data, not the clock, so it is allowed here.
+    """
+    for doc, spec in GENERATED.items():
+        text = _text(doc)
+        assert text.lstrip().startswith("<!--"), doc
+        head = _header(doc)
+        assert "GENERATED FILE" in head, doc
+        assert "do not edit by hand" in head, doc
+        assert spec["command"] in head, doc
+        assert (ROOT / spec["script"]).exists(), spec["script"]
+        lower = head.lower()
+        assert not re.search(r"(?:created|generated|written|built|updated)\s+(?:on\s+)?\d{4}-\d{2}-\d{2}",
+                             lower), doc
+        assert not re.search(r"\bnow\b|today", lower), doc
+
+
+def test_generated_pages_are_cited_by_row_or_section_never_line():
+    """A note at the top is only safe because nothing cites these files by line.
+
+    A rebuild moves every line, so `FRAME-BUDGET.md:64` is stale by design; the corpus cites the table row,
+    the section heading or the record id instead (`harness/AGENTS.md`, the citation rule).
+    """
+    allowed = {doc.name for doc in GENERATED}
+    for doc in GENERATED:
+        # this module is skipped: its docstring quotes the old form as the example of what is banned
+        offenders = [p for p in _citations(doc.name)
+                     if p not in GENERATED and p != Path(__file__).resolve()]
+        assert not offenders, (doc.name, [str(p) for p in offenders])
+    assert len(allowed) == len(GENERATED)
+
+def test_reading_header_freshness_is_taken_from_the_registry(guide, verdicts):
+    head = _header(DOC)
+    m = re.search(r"newest verdict date (\d{4}-\d{2}-\d{2})", head)
+    assert m, head
+    assert m.group(1) == max(v.get("date", "") for v in verdicts.values())
+    assert f"{len(verdicts)} verdicts" in head
+
+
+def test_frame_budget_names_its_input_not_a_commit():
+    """The page names the log it was built from; a generation-time commit hash is not provenance.
+
+    The old row said "the tree these numbers were taken on" with a hash of the tree at generation time,
+    which is a different tree from the one the log was recorded on - and it made the page differ on
+    every commit, so `--check` could never pass.
+    """
+    text = _text(ROOT / "harness/docs/FRAME-BUDGET.md")
+    head = _header(ROOT / "harness/docs/FRAME-BUDGET.md")
+    assert re.search(r"`[^`]+_int8_r\d+_null\.log`", head), head
+    assert "no commit is named" in text
+    assert not re.search(r"\|\s*commit\s*\|", text)
+
+
+
 # ---------------------------------------------------------------- commands
 def test_quoted_cli_invocations_name_real_subcommands(guide):
     tree = ast.parse(_text(CLI))

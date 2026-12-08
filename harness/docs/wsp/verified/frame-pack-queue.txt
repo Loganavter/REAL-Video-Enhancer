@@ -16,7 +16,7 @@ payload itself, i.e. on a stage that still ran a GPU YCbCr conversion (`RVE_TAIL
 
 | arm | run 1 | run 2 | run 3 |
 |---|---|---|---|
-| pageable `.cpu().numpy()` (what ships) | 2.096 | 2.771 | 2.161 |
+| pageable `.cpu().numpy()` (the pre-ring path) | 2.096 | 2.771 | 2.161 |
 | pinned `copy_` + synchronize (the ring) | **1.901** | 2.801 | **1.907** |
 
 Pinned sits exactly on the arithmetic floor in every clean round; the shipped pageable call is 0.13-0.26 ms above it.

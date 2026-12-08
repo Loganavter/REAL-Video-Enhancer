@@ -5,10 +5,16 @@ fetched by id from a record file. Nothing is transcribed: a stale table is the s
 number, and this lane has retracted ten of those.
 
 Usage: python harness/scripts/frame_budget.py [--logs DIR] [--arm int8] [--out harness/docs/FRAME-BUDGET.md]
+       python harness/scripts/frame_budget.py --check [...]      # exit 1 if the page on disk differs
+
+The page opens with a header that is emitted here, so regeneration reproduces it: the regeneration command
+and the log it was built from, never the clock. This file names no git commit either - a hash taken at
+generation time is not the tree the numbers were measured on, and it made every commit churn the page.
 """
 from __future__ import annotations
 
 import argparse
+import difflib
 import glob
 import json
 import os
@@ -78,15 +84,6 @@ def load_records() -> dict:
     return out
 
 
-def git_commit() -> str:
-    import subprocess
-    try:
-        return subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"],
-                              capture_output=True, text=True, check=True).stdout.strip()
-    except Exception:                                     # noqa: BLE001
-        return "unknown"
-
-
 def newest_log(logdir: str, arm: str):
     best = None
     for path in glob.glob(os.path.join(logdir, f"*_{arm}_r*_null.log")):
@@ -104,6 +101,8 @@ def main(argv=None) -> int:
     ap.add_argument("--logs", default="harness/docs/wsp/verified/logs/wall-defaults/null")
     ap.add_argument("--arm", default="int8")
     ap.add_argument("--out", default="harness/docs/FRAME-BUDGET.md")
+    ap.add_argument("--check", action="store_true",
+                    help="compare the rendered page with the one on disk; exit 1 on drift")
     args = ap.parse_args(argv)
 
     log = newest_log(args.logs, args.arm)
@@ -138,14 +137,20 @@ def main(argv=None) -> int:
         pct = 100.0 * d / a["value"] if a["value"] else 0.0
         return f"-{d:.2f} ms ({pct:.1f}%)"
 
-    commit = git_commit()
+    commit_provenance = recs.get(("int8-tail-csc", "JC001")) or {}
     lines = []
     A = lines.append
-    A("# The frame budget, as it stands")
+    A("<!-- GENERATED FILE - do not edit by hand.")
+    A("     What: the frame budget, assembled from one render log and records resolved by id - nothing typed.")
+    A(f"     Regenerate, from the repository root: python3 harness/scripts/frame_budget.py --logs {args.logs} "
+      f"--arm {args.arm} --out {args.out}")
+    A("     Verify: add --check to that command (byte-identical, exit 1 on drift).")
+    A(f"     Data at generation: log `{os.path.basename(log)}`; records `int8-tail-csc.jsonl` (JC001 session "
+      f"`{commit_provenance.get('session', 'unknown')}`); no clock.")
+    A("     Cite it by ROW or SECTION, never by line: regeneration moves the lines (harness/AGENTS.md).")
+    A("-->")
     A("")
-    A("**Generated** by `harness/scripts/frame_budget.py` - do not edit. Every number is parsed from the render log")
-    A("named below or resolved by id from `harness/docs/wsp/verified/records/`. The prose says what each line IS and")
-    A("what its floor is, so a reader who was never in this lane can challenge any of it.")
+    A("# The frame budget, as it stands")
     A("")
     A("## The machine, the model, the build")
     A("")
@@ -181,7 +186,9 @@ def main(argv=None) -> int:
     A("| the bar | `bar_int8_wall` = **1.2x** wall clock against the fp16 engine; the picture bar is the share "
       "of pixels more than 8 levels off on the worst frame of a spread sample, 0.1% |")
     A("")
-    A(f"| commit | `{commit}` - the tree these numbers were taken on |")
+    A(f"| provenance | the log `{os.path.basename(log)}` and the records it names (JC001 session "
+      f"`{commit_provenance.get('session', 'unknown')}`); no commit is named, because a hash taken when this "
+      f"page was generated is not the tree the numbers were measured on |")
     A("")
     A("The pipeline, in the order a frame is paid for: **decode** (ffmpeg, outside the loop) -> **reader** "
       "(yuv420p10 -> a tensor) -> **head** (3 -> 64 channels) -> **sixteen hops** (the body) -> **tail** "
@@ -350,11 +357,25 @@ def main(argv=None) -> int:
     A("## Regenerate")
     A("")
     A("```bash")
-    A("python harness/scripts/frame_budget.py --logs harness/docs/wsp/verified/logs/wall-final --arm int8")
+    A(f"python3 harness/scripts/frame_budget.py --logs {args.logs} --arm {args.arm} --out {args.out}")
+    A(f"python3 harness/scripts/frame_budget.py --check --logs {args.logs} --arm {args.arm} --out {args.out}")
     A("```")
     A("")
-    open(os.path.join(REPO, args.out), "w").write("\n".join(lines) + "\n")
-    print("\n".join(lines))
+    target = os.path.join(REPO, args.out)
+    rendered = "\n".join(lines) + "\n"
+    if args.check:
+        current = open(target, errors="replace").read() if os.path.exists(target) else ""
+        if current == rendered:
+            print(f"{args.out}: up to date", file=sys.stderr)
+            return 0
+        diff = difflib.unified_diff(current.splitlines(), rendered.splitlines(),
+                                    fromfile=f"{args.out} (on disk)",
+                                    tofile=f"{args.out} (generated)", lineterm="", n=3)
+        print("\n".join(list(diff)[:80]), file=sys.stderr)
+        print(f"{args.out}: STALE - re-run the regeneration command in its header", file=sys.stderr)
+        return 1
+    open(target, "w").write(rendered)
+    print(rendered, end="")
     print(f"# -> {args.out}", file=sys.stderr)
     return 0
 

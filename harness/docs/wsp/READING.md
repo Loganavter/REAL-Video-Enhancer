@@ -1,3 +1,12 @@
+<!-- GENERATED FILE - do not edit by hand.
+     What: the guide to the evidence corpus. Its tables are derived from
+           harness/docs/wsp/verdicts.yaml and harness/docs/wsp/verified/ (records + pages);
+           the prose is a template in harness/scripts/gen_wsp_reading.py.
+     Regenerate, from the repository root: python3 harness/scripts/gen_wsp_reading.py
+     Verify:                              python3 harness/scripts/gen_wsp_reading.py --check
+     Data at generation: 50 verdicts, 150 record files, newest verdict date 2026-12-07.
+-->
+
 # Reading the evidence corpus (`harness/docs/wsp/`)
 
 This guide is an entry point, not a conclusion. It tells you where a number lives, how to tell whether it is still current, and how to answer "did we measure or build X" without reasoning from commit dates. Every count and id in the tables below is generated from the files and pinned by `harness/tests/test_wsp_reading.py`; re-run that test after editing this page.

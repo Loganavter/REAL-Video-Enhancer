@@ -42,13 +42,24 @@ def add(text: str, refs: tuple[str, ...] = (), supersedes: tuple[str, ...] = (),
     return entry
 
 
-def render(path: Path = JOURNAL, page: Path = PAGE) -> str:
+def body(path: Path = JOURNAL) -> str:
+    """The rendered page as text. No write: `render` writes it, `--check` only compares."""
     entries = _read(path)
-    lines = ["# Journal", "",
-             "Every measurement and every decision that changes a quoted number, newest first. Each entry carries",
-             "the commit, the card and the library versions it was taken on: a number without those describes a",
-             "build that may no longer exist (`harness/provenance.py`).", "",
-             f"Entries: {len(entries)}", ""]
+    newest = entries[-1].get("measured_at", "none") if entries else "none"
+    lines = [
+        "<!-- GENERATED FILE - do not edit by hand.",
+        "     What: the dated journal - one entry per measurement or decision that changes a quoted number.",
+        "           `harness/docs/wsp/journal.jsonl` is append-only and is the source; this page is a view.",
+        "     Regenerate, from the repository root: python3 -m harness.journal render",
+        "     Verify:                                python3 -m harness.journal render --check",
+        f"     Data at generation: {len(entries)} entries, newest {newest}; no clock.",
+        "-->",
+        "",
+        "# Journal", "",
+        "Every measurement and every decision that changes a quoted number, newest first. Each entry carries",
+        "the commit, the card and the library versions it was taken on: a number without those describes a",
+        "build that may no longer exist (`harness/provenance.py`).", "",
+        f"Entries: {len(entries)}", ""]
     for entry in reversed(entries):
         head = entry.get("measured_at", "?")
         commit = (entry.get("commit") or "unknown")[:12]
@@ -68,9 +79,14 @@ def render(path: Path = JOURNAL, page: Path = PAGE) -> str:
             lines.append("")
             lines.append("Supersedes: " + ", ".join(entry["supersedes"]))
         lines.append("")
-    page.parent.mkdir(parents=True, exist_ok=True)
-    page.write_text("\n".join(lines))
     return "\n".join(lines)
+
+
+def render(path: Path = JOURNAL, page: Path = PAGE) -> str:
+    text = body(path)
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text(text)
+    return text
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -82,6 +98,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--supersedes", default="")
     ap.add_argument("--model", default="")
     sub.add_parser("render", help="write harness/docs/wsp/JOURNAL.md from the jsonl")
+    parser_render = sub.choices["render"]
+    parser_render.add_argument("--check", action="store_true",
+                               help="compare the rendered page with the one on disk; exit 1 on drift")
     sub.add_parser("list", help="print the last ten entries")
     args = parser.parse_args(argv)
 
@@ -93,6 +112,14 @@ def main(argv: list[str] | None = None) -> int:
         render()
         return 0
     if args.cmd == "render":
+        if args.check:
+            rendered = body()
+            current = PAGE.read_text() if PAGE.exists() else ""
+            if current == rendered:
+                print(f"journal: {PAGE} up to date")
+                return 0
+            print(f"journal: {PAGE} STALE - re-run python3 -m harness.journal render")
+            return 1
         render()
         print(f"journal: {PAGE} written")
         return 0

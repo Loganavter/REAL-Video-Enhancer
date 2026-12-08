@@ -111,7 +111,7 @@ that is precisely the form whose per-CTA staging cost is unmeasured here.
 A note on the "ridge": our Winograd page computes 152.9 GFLOP / 250.6 MB = **610 FLOP/B** against the
 card's 176 TOPS / 288 GB/s = **611 FLOP/B**. The narrower claim — an unfused form trading 5x traffic for
 2.1x less arithmetic loses at that balance — stands. The *general* "Winograd's arithmetic intensity makes
-it unviable" objection was later withdrawn in `ledger-export.md:2956-2961` (the transform stages are a
+it unviable" objection was later withdrawn in `ledger-export.md`, § "What the literature closes, and the one item it reopens" (the fp16-range paragraph) (the transform stages are a
 shared-memory/L2 cache-blocking problem, which the literature addresses, not a property of the algorithm).
 This note does **not** rest its verdict on the ridge.
 
@@ -134,7 +134,7 @@ L1-norms recomputed from them are:
 
 The 2-D transform applies the matrix on both axes, so the worst-case gain is the square of the one-axis
 gain: **4x on the input** and **9x on the output** for F2, **100x** and **361x** for F4. (Upper bounds,
-not typical values.) Our own corpus independently computed the F2 input bound: `ledger-export.md:2949-2954`
+not typical values.) Our own corpus independently computed the F2 input bound: `ledger-export.md`, § "What the literature closes, and the one item it reopens"
 records activation range 1.0..55.2, B^T row L1-norm 2, 2-D gain at most 4, worst intermediate about
 **221** against fp16's 65504, and F4 "roughly two orders larger" near **5e3**.
 
@@ -320,10 +320,10 @@ The numbers that decide it:
   32 KB accumulator is already at the occupancy optimum; F2 needs another 32 KB.
 - The int8 numerics need per-position scales; the body's closest analogue, g3's three scales, already
   costs **+0.81 ms/hop** and spills at BLOCK_M 256. Sixteen or thirty-six scales multiply that cost.
-- `ledger-export.md:1388-1434` (E26): cuDNN's best, with full autotune, was **3.67 ms against our 3.05 ms
+- `ledger-export.md`, § "E26: Winograd is not reachable through cuDNN on this card, and the margin is 20%" (E26): cuDNN's best, with full autotune, was **3.67 ms against our 3.05 ms
   (20% slower)** at this shape (the fp16 body in that experiment). That is a statement about **tactic selection**, not about Winograd — the
   kernel name was never confirmed — and the ledger separately records that TRT *does* select a Winograd
-  kernel at C=32 (`ledger-export.md:2448-2462`). So this is corroboration, not proof of impossibility.
+  kernel at C=32 (`ledger-export.md`, § "Winograd exists on this card and TRT selects it - at C=32, not at C=64"). So this is corroboration, not proof of impossibility.
   The verdict above does not depend on it.
 
 **Kill criterion.** Do not open a kernel task unless the §4 timing probe shows a fused F2 hop **below

@@ -22,9 +22,9 @@ touches it.
 
 | quantity | value | source |
 |---|---|---|
-| card | RTX 4060 Ti sm_89, 34 SM, 176 dense int8 TOPS, 288 GB/s | `harness/docs/FRAME-BUDGET.md:11` |
-| frame | 38.21 ms; body 31.10 ms; hops 28.00 ms; pack+queue 3.77 ms; other 3.34 ms | `FRAME-BUDGET.md:32,59-66` |
-| one hop in the wall run | 1.750 ms | `FRAME-BUDGET.md:50` |
+| card | RTX 4060 Ti sm_89, 34 SM, 176 dense int8 TOPS, 288 GB/s | `harness/docs/FRAME-BUDGET.md`, the `card` row |
+| frame | 38.21 ms; body 31.10 ms; hops 28.00 ms; pack+queue 3.77 ms; other 3.34 ms | `FRAME-BUDGET.md`, the `BODY TOTAL` row and the `## The frame` table |
+| one hop in the wall run | 1.750 ms | `FRAME-BUDGET.md`, the `one hop, measured` row |
 | one hop, isolated probe | 1.551 ms | `verified/int8-hop-roof.txt:18` (R001) |
 | its store | 0.365-0.485 ms, 274 GB/s = 95% of the 288 GB/s roof | `int8-hop-roof.txt:19,26-28`; `int8-hop-occupancy.txt:12-15` |
 | its epilogue | 0.112-0.120 ms = 7% | `int8-hop-occupancy.txt:14` |
@@ -35,7 +35,7 @@ touches it.
 | picture margin | worst share 0.09169% against a 0.1% bar, peak 55 | `verified/int8-window.txt:35,45-46` |
 
 A millisecond saved in the body is worth ~2.8x a shared millisecond against the 1.2x wall bar
-(`FRAME-BUDGET.md:110-121`), so the hop is the right target even where the frame has a bigger absolute number.
+(`FRAME-BUDGET.md`, `## Which side of the ratio a millisecond lands on`), so the hop is the right target even where the frame has a bigger absolute number.
 
 ---
 
@@ -58,7 +58,7 @@ NVIDIA/Triton primary source (Triton `python/triton/language/core.py`, `class ra
 And the kernel option defaults to 3 (`third_party/nvidia/backend/compiler.py`, `CUDAOptions.num_stages: int = 3`).
 So there are **two separate knobs**: the shipped launch passes no kernel `num_stages` (default 3) but the loop
 attribute explicitly sets the *loop* pipeline depth to 1. A reader who read "1, 3 and 5 stages are flat"
-(`RESEARCH-LEDGER.md:1902`; `ledger-export.md:2489`) was reading a sweep of the **kernel launch argument** via
+(`RESEARCH-LEDGER.md:1902`; `ledger-export.md`, § "The counters are unblocked, and the int8 kernel is not at any limit") was reading a sweep of the **kernel launch argument** via
 `harness/scripts/int8_block_probe.py:217-227`, not of `tl.range`. The same confusion is visible in
 `RESEARCH-LEDGER.md:2005-2009`, which found the *kernel* flag leaves `metadata.shared` at 12 288 B for stages
 1/2/3/4 — evidence about the launch option, not about `tl.range`.
@@ -200,7 +200,7 @@ hardware claim is finally evidenced; until then it is an inference from a wrong 
 All pages below are dated 2026-11-19/20. Their scripts allocate a **plain `(1,H,W,C)` int8 buffer** and use
 masked `inside = (yy>=0)&...` loads, or launch the app's old `body_prologue_kernel` on that buffer. The zero-halo
 layout was only adopted afterwards (`verified/int8-hop-halo-chain.txt:11-22,50-55`; `RVE_HOP_HALO` default 1).
-The fused head, fused tail, tail-hop and tail-CSC also landed later (`FRAME-BUDGET.md:75-81`). Therefore every
+The fused head, fused tail, tail-hop and tail-CSC also landed later (`FRAME-BUDGET.md`, `## What is in this frame because it was measured and adopted`). Therefore every
 "shipped" arm in these pages is *not* today's shipped kernel.
 
 | family | page / record | exact build and buffer in the probe | classification | could the conclusion have changed? |
@@ -246,7 +246,7 @@ Commands P1-P3 are in §1; P4-P8 in §4. For `untested` rows the command and exp
 | **F15. `cudaFuncAttributePreferredSharedMemoryCarveout`** | CUDA Runtime API `cudaFuncSetAttribute` doc: "preferred shared memory-L1 cache split ... only a hint" | larger L1 for the tap window | cache-policy arms (`int8-hop-smem.txt:14-28`) changed eviction, not carveout; L2 hit 91% | `untested` | **P6**: carveout 100% smem vs default; expected <1% because L1 contributes nothing either way (`.cg` +1%, inside spread) |
 | **F16. `torch._int_mm` (cuBLASLt int8 GEMM)** | PyTorch `aten/src/ATen/native/cuda/Blas.cpp`: `_int_mm` requires M>16, K%8==0, N%8==0, writes int32 | replace 9 `tl.dot`s with a library GEMM | not tried; lane went straight to Triton | `impossible-with-source` | source: `_int_mm` is a 2-D GEMM with no implicit gather and no beta accumulation. 3x3 over 64 ch needs K=576: im2col codes 2.0736e6 x 576 = **1.19 GB/hop**, at 288 GB/s **4.15 ms** > 1.551 ms; nine K=64 calls each allocate a 531 MB int32 output (~1.5 GB extra traffic) |
 | **F17. `torch.compile` int8 path** | PyTorch `torch/_inductor/kernel/mm.py`: `aten__int_mm = ExternKernelChoice(torch._int_mm, ...)` | same library GEMM under a compiler | not tried | `impossible-with-source` | source: inductor lowers to F16, which F16's traffic arithmetic kills; `compile` cannot fuse a 3x3 gather into `_int_mm` |
-| **F18. `channels_last` / H2D layout** | torch contiguous vs NHWC; corpus fixed the 16.19 ms NCHW transpose | already in use: kernels index `pix*C+lane` | adopted (`int8-hop-loads.txt:21-26`; `FRAME-BUDGET.md:75-81`) | `tested-valid` | no re-run |
+| **F18. `channels_last` / H2D layout** | torch contiguous vs NHWC; corpus fixed the 16.19 ms NCHW transpose | already in use: kernels index `pix*C+lane` | adopted (`int8-hop-loads.txt:21-26`; `FRAME-BUDGET.md`, `## What is in this frame because it was measured and adopted`) | `tested-valid` | no re-run |
 | **F19. fp16 reduction flags (`allow_fp16_reduced_precision_reduction`, etc.)** | PyTorch `torch/backends/cuda/__init__.py` `__getattr__`: cuBLAS fp16/bf16 flags | nothing for int8 codes | not tried | `impossible-with-source` | source: flags are cuBLAS fp16/bf16 only; no int8 accumulator mode exposed |
 | **F20. stream-K / split-K for small K** | arXiv:2301.03598 (up to 14x/6.7x over CUTLASS/cuBLAS across 32 824 shapes), arXiv:2407.00044 | balance tiles when the grid under-fills the SM | not tried | `untested` | **P7**: run a split-K variant of the roof probe with 2/4 partial CTAs; expected ~0 because K=64 per tap and the grid is 16 200 CTAs (~120 waves), i.e. the opposite of the under-filled regime the papers target. Kill if <5% win |
 | **F21. int8 Winograd F(2,3)/F(4,3)** | arXiv:1509.09308; `verified/int8-hop-winograd.txt:12-21`; `RESEARCH-int8-winograd-2026-12-07.md:19-50` | 2.19x/3.79x fewer ops, but fused staging budget only 0.259/0.350 ms per hop | arithmetic + do-not-build note, no kernel | `tested-valid` (as a do-not-build verdict) | kill criterion already written: fused F2 hop ≥1.292 ms or staging ≥0.259 ms (`RESEARCH-int8-winograd-2026-12-07.md:293-304,329-332`) |
@@ -254,13 +254,13 @@ Commands P1-P3 are in §1; P4-P8 in §4. For `untested` rows the command and exp
 | **F23. 6-bit codes** | `int8-sub8-codes.txt:61,63` (S003/S005): 2.71431% of pixels vs 0.1% bar | 25% less traffic | measured | `tested-valid` | dead on the picture; no re-run |
 | **F24. epilogue fold** | `int8-epilogue-fold.txt:43,65,73`: -0.655 ms but 0.029% codes after 16 hops | remove one fp32 divide/element | measured | `tested-valid` | dead on code identity; no re-run |
 | **F25. inline halo (store offset)** | `int8-hop-halo-chain.txt:11-22,31-48` | -0.99 ms/frame, bit-identical 494 frames | measured and adopted | `tested-valid` | no re-run |
-| **F26. reverse tile order / L2 traversal** | `FRAME-BUDGET.md:98`: 26.577 vs 26.551 ms | keep previous hop's tail in L2 | measured | `tested-valid` | no re-run |
+| **F26. reverse tile order / L2 traversal** | `FRAME-BUDGET.md`, the `reverse tile order on alternate hops` row: 26.577 vs 26.551 ms | keep previous hop's tail in L2 | measured | `tested-valid` | no re-run |
 | **F27. CUDA graphs** | `int8-hop-constant.txt:24-32`: launch term 0.011 ms x 17 = 0.19 ms | remove host dispatch | measured | `tested-valid` | no re-run |
 | **F28. pack ring (pinned slots)** | `int8-pack-ring.txt:32-38,52-61`: -0.06/-0.04 ms; NVENC +0.07 | overlap the 12.44 MB host payload | measured | `tested-valid` | no re-run |
 | **F29. stream/pipeline the pack** | `frame-pipeline.txt:14-24`: -0.01 ms; pack is YCbCr arithmetic | hide IO behind the body | measured | `tested-valid` | no re-run |
-| **F30. null writer to split pack+queue** | `frame-pipeline.txt:91-93` explicitly not covered | separate 12.44 MB transfer from ffmpeg slot consumption; floor 1.9-2.4 vs 3.77 ms (`FRAME-BUDGET.md:64`) | not measured | `untested` | **P8**: `SINK=null` with a no-op writer; if pack drops to ≤2.4 ms the remaining 1.4 ms is writer back-pressure; if it stays ≥3.5 ms the 3.77 is GPU-side YCbCr work already folded into the tail |
-| **F31. PCIe 4.0 slot** | `FRAME-BUDGET.md:64`: slot negotiates gen 3 x8, 6.55 GB/s measured | ~1.2 ms off pack | hardware | `impossible-with-source` | source: motherboard slot; not a software lever |
-| **F32. skip duplicate frames / static regions** | `FRAME-BUDGET.md:107` | large on anime | closed by owner policy `rve-reuse-gate-forbidden` | `impossible-with-source` | source: owner decision recorded in `FRAME-BUDGET.md:107` |
+| **F30. null writer to split pack+queue** | `frame-pipeline.txt:91-93` explicitly not covered | separate 12.44 MB transfer from ffmpeg slot consumption; floor 1.9-2.4 vs 3.77 ms (`FRAME-BUDGET.md`, the `pack + queue` row) | not measured | `untested` | **P8**: `SINK=null` with a no-op writer; if pack drops to ≤2.4 ms the remaining 1.4 ms is writer back-pressure; if it stays ≥3.5 ms the 3.77 is GPU-side YCbCr work already folded into the tail |
+| **F31. PCIe 4.0 slot** | `FRAME-BUDGET.md`, the `pack + queue` row: slot negotiates gen 3 x8, 6.55 GB/s measured | ~1.2 ms off pack | hardware | `impossible-with-source` | source: motherboard slot; not a software lever |
+| **F32. skip duplicate frames / static regions** | `FRAME-BUDGET.md`, the `skipping duplicate frames / static regions` row | large on anime | closed by owner policy `rve-reuse-gate-forbidden` | `impossible-with-source` | source: owner decision recorded in `FRAME-BUDGET.md`, the `skipping duplicate frames / static regions` row |
 
 ---
 
@@ -270,7 +270,7 @@ Commands P1-P3 are in §1; P4-P8 in §4. For `untested` rows the command and exp
    a fused pair moves ~265 MB (2 x [132.7 MB read + 132.7 MB written] vs 132.7 MB read + 132.7 MB written,
    using the 132.7 MB logical plane from `int8-hop-roof.txt:19` and the 250.6 MB/hop DRAM counter from
    `int8-hop-dram.txt:14-16`). Eight fusions save ~1.89 GB/frame, i.e. **~6.5 ms at 288 GB/s** as a pure
-   traffic ceiling. The compute floor for 16 hops is 13.9 ms (`FRAME-BUDGET.md:63`); with a square t x t
+   traffic ceiling. The compute floor for 16 hops is 13.9 ms (`FRAME-BUDGET.md`, the `body (above)` row); with a square t x t
    halo overhead of 6% (t=64) that is ~14.7 ms, so 16-18 ms is a ceiling, not a prediction — the observed
    limiter is issue/occupancy, and doubling per-CTA live state may erase the traffic win. Falsifier P4:
    fused pair `< 3.10 ms` and codes inside the 0.1% bar; kill at `>= 3.10 ms` or >48 KB smem.
@@ -289,7 +289,7 @@ Commands P1-P3 are in §1; P4-P8 in §4. For `untested` rows the command and exp
 7. **F21 Winograd, F20 stream-K, F15 carveout** — low or zero expected effect at this shape; do not run
    before rows 1-5.
 8. **Frame, not hop: F30 null writer to split pack+queue** — 3.77 ms against a 1.9-2.4 ms floor
-   (`FRAME-BUDGET.md:64`), but a body-side ms is worth ~2.8x a shared one (`:110-121`), so this ranks below
+   (`FRAME-BUDGET.md`, the `pack + queue` row), but a body-side ms is worth ~2.8x a shared one (`## Which side of the ratio a millisecond lands on`), so this ranks below
    every hop lever above. P8 decides whether 1.4 ms is recoverable at all.
 
 ---

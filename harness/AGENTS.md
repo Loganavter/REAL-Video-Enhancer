@@ -41,7 +41,7 @@ python3 -m harness.cli db lineage <id> # where a record came from, and what cite
 python3 -m harness.cli db orphans      # records nothing cites
 python3 -m harness.cli db stale        # current claims whose records moved
 python3 -m harness.cli db summary      # counts
-python3 -m harness.cli db export-md    # regenerate the ledger's CURRENT STATE block
+python3 -m harness.cli db export-md    # the whole index as one markdown file (ledger-export.md)
 ```
 
 `ledger.db` is derived and gitignored: a stale DB is not an error, a *quoted* stale DB is. The files under
@@ -85,6 +85,9 @@ assumed; `harness/mcp-server/app/server.py --check` lists the tools.
 - **Comments are history, not evidence.** A comment in `backend/` that states a number is the author's belief at that
   commit: `harness/docs/wsp/READING.md` records a case where a comment quoted `+0.61 ms/frame` while the shipped default
   read a negative delta.
+- **A citation into a generated file names a row or a record, never an absolute line.** `READING.md`, `FRAME-BUDGET.md`,
+  `MODEL-FIT.md`, `JOURNAL.md` and `ledger-export.md` are rebuilt by their generators, so a line that resolves today
+  moves on the next rebuild; cite the table row, the section heading or the record id instead.
 - **Fix the record, not the prose.** When a number moves, the record and the verdict change; the old page keeps its date
   and stays as history.
 

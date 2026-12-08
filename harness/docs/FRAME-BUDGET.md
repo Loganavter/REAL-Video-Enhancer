@@ -1,8 +1,12 @@
-# The frame budget, as it stands
+<!-- GENERATED FILE - do not edit by hand.
+     What: the frame budget, assembled from one render log and records resolved by id - nothing typed.
+     Regenerate, from the repository root: python3 harness/scripts/frame_budget.py --logs harness/docs/wsp/verified/logs/frame-budget-2026-12-07 --arm int8 --out harness/docs/FRAME-BUDGET.md
+     Verify: add --check to that command (byte-identical, exit 1 on drift).
+     Data at generation: log `bd_violet20s_int8_r1_null.log`; records `int8-tail-csc.jsonl` (JC001 session `s-2026-11-19T09:55:31+03:00`); no clock.
+     Cite it by ROW or SECTION, never by line: regeneration moves the lines (harness/AGENTS.md).
+-->
 
-**Generated** by `harness/scripts/frame_budget.py` - do not edit. Every number is parsed from the render log
-named below or resolved by id from `harness/docs/wsp/verified/records/`. The prose says what each line IS and
-what its floor is, so a reader who was never in this lane can challenge any of it.
+# The frame budget, as it stands
 
 ## The machine, the model, the build
 
@@ -17,7 +21,7 @@ what its floor is, so a reader who was never in this lane can challenge any of i
 | tail output, as the run resolved it | **yuv420p payload** - RVE_TAIL_YUV=1 -> tail_yuv=True, yuv8_output=True, pipe=yuv420p (the gate refuses on HDR / 10-bit / non-bt709, so the flag alone is not what the run did) |
 | the bar | `bar_int8_wall` = **1.2x** wall clock against the fp16 engine; the picture bar is the share of pixels more than 8 levels off on the worst frame of a spread sample, 0.1% |
 
-| commit | `52fbabb4` - the tree these numbers were taken on |
+| provenance | the log `bd_violet20s_int8_r1_null.log` and the records it names (JC001 session `s-2026-11-19T09:55:31+03:00`); no commit is named, because a hash taken when this page was generated is not the tree the numbers were measured on |
 
 The pipeline, in the order a frame is paid for: **decode** (ffmpeg, outside the loop) -> **reader** (yuv420p10 -> a tensor) -> **head** (3 -> 64 channels) -> **sixteen hops** (the body) -> **tail** (64 -> 12 channels, pixel shuffle to 3 at 2x) -> **residual** (add the upsampled input) -> **pack** (4K payload to the host) -> **writer** (ffmpeg stdin). The render loop below is the wall clock of that chain; the body is what the model costs, measured by the app's own events.
 
@@ -145,6 +149,7 @@ With `hevc_nvenc` in the loop - the product's own condition - the same two arms 
 ## Regenerate
 
 ```bash
-python harness/scripts/frame_budget.py --logs harness/docs/wsp/verified/logs/wall-final --arm int8
+python3 harness/scripts/frame_budget.py --logs harness/docs/wsp/verified/logs/frame-budget-2026-12-07 --arm int8 --out harness/docs/FRAME-BUDGET.md
+python3 harness/scripts/frame_budget.py --check --logs harness/docs/wsp/verified/logs/frame-budget-2026-12-07 --arm int8 --out harness/docs/FRAME-BUDGET.md
 ```
 

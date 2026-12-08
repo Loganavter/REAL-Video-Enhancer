@@ -1,3 +1,14 @@
+<!-- GENERATED FILE - do not edit by hand.
+     What: one markdown export of the evidence index - current verdicts, records, legacy claims,
+           and the evidence files embedded in full so the document stands alone.
+     Regenerate, from the repository root:
+       python3 -m harness.cli db build && python3 -m harness.cli db export-md
+       (the default target is harness/docs/wsp/ledger-export.md; --no-evidence keeps paths only)
+     This is a SNAPSHOT, not a gate: its counts describe the corpus at the last rebuild, and the
+     files under harness/docs/wsp/ are truth if they disagree with it.
+     Cite it by section heading or record id, never by line: a rebuild moves the lines.
+-->
+
 # RVE evidence index - export
 
 Generated from `harness/docs/wsp/ledger.db` (93 records, 213 claims, 23 verdicts: 17 current, 5 superseded, 1 refuted).

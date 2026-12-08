@@ -1,6 +1,6 @@
 """What does the shipped pack cost, now that the tail writes the payload itself?
 
-The frame budget (`harness/docs/FRAME-BUDGET.md:64`) reads **pack + queue 3.77 ms** against a 1.9-2.4 ms copy
+The frame budget (`harness/docs/FRAME-BUDGET.md`, the `pack + queue` row) reads **pack + queue 3.77 ms** against a 1.9-2.4 ms copy
 floor for a 12.44 MB 4K yuv420p payload at the measured 6.55 GB/s link. Two nulls already exist for this stage
 (`int8-pack-ring.txt`, `frame-pipeline.txt`: a pinned ring buys nothing, a dedicated copy stream buys nothing) but
 both were measured 2026-11-19, one day before the int8 tail started writing the payload itself
