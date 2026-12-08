@@ -51,7 +51,7 @@ from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
 from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
 from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea, Text
 
-from ..render_jobs import percentage, short_duration, state_text
+from ..render_jobs import fps_text, percentage, short_duration, state_text, task_rate
 from .toolkit_theme import BARE_VARIANT
 from src.ui.layout_metrics import scale_layout
 from src.ui.icons import themed_icon, themed_lazy
@@ -447,17 +447,6 @@ def _number(value: Any) -> str:
     return text if text not in ("", "-") else ""
 
 
-def _rate(value: Any) -> str:
-    """A frames-per-second readout for the row: one decimal, two integer digits at most (the column's budget)."""
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return ""
-    if number <= 0:
-        return ""
-    return f"{min(number, 99.9):.1f}fps"
-
-
 def _estimate(seconds: float) -> str:
     """An ETA as short as the unit allows, capped at two digits of hours (`12h34m`) - the status column's budget."""
     seconds = max(1.0, float(seconds))
@@ -648,8 +637,10 @@ def queue_row_status(job: Any, state: Any, *, translate: Callable[[str], str] | 
     row used to state a duration and nothing about what had happened (measured 2026-12-08). The words go through the
     row's `translate` callable, so a Russian row says them in Russian.
 
-    The numbers come from the job's own state and frame count; below a second of elapsed time (or before any progress)
-    the estimate is noise, so the row states the elapsed time instead of a fabricated ETA.
+    The numbers come from the job's own `JobState` - its clock and the rate the PROCESSING CORE published into
+    `state.fps`; below a second of elapsed time (or before any progress) the estimate is noise, so the row states the
+    elapsed time instead of a fabricated ETA. Nothing here measures a rate: `job` is kept for the call surface both
+    views share, not read for arithmetic.
     """
     tr = translate or (lambda text: text)
     if state is None or getattr(state, "status", "pending") == "pending":
@@ -665,20 +656,21 @@ def queue_row_status(job: Any, state: Any, *, translate: Callable[[str], str] | 
         word = tr("Cancelled")
         return (short_duration(elapsed), word) if elapsed > 0 else (word, "")
     progress = float(getattr(state, "progress", 0.0) or 0.0)
-    frames = _as_int(getattr(job, "videoFrameCount", 0)) * max(1, _as_int(getattr(job, "interpolateTimes", 1)) or 1)
     if progress >= 1.0:
         # EVERY frame is produced and the backend is finalising: the row must not divide a frozen frame count by a
         # clock that keeps running (that is how the rate decayed for seconds after 100 % - owner, 2026-12-02). The
         # honest statement is the elapsed time, exactly as a finished row states it.
         return (short_duration(elapsed), "")
-    if progress <= 0.0:
-        # NO frame yet - the engine may still be building. Dividing the job's WHOLE frame count by a few seconds of
-        # start-up stated "99.9fps" before the first frame existed (owner, 2026-12-02: "вот о каких 100фпс речь когда
-        # ещё движок даже не построен?"). A rate is a measurement of frames, so there is none until one arrives.
-        return (short_duration(elapsed), "")
+    # The rate is the CORE's, never this module's arithmetic (defect 3, 2026-12-08): `JobState.fps` is written from
+    # the render-status block where a frame is actually finished. The row used to divide `progress * frames / elapsed`
+    # here, so one moment read 24.6 fps on the row and 24 on the card. No frame has arrived -> the core states 0, and
+    # the row states no rate (a build's few seconds against the job's whole count read as "99.9fps").
+    rate = task_rate(state)
     if elapsed < 1.0:
-        return (short_duration(elapsed), _rate(progress * frames / elapsed) if frames else "")
-    return (_estimate(elapsed * (1.0 - progress) / max(progress, 1e-6)), _rate(progress * frames / elapsed))
+        return (short_duration(elapsed), fps_text(rate))
+    if progress <= 0.0:
+        return (short_duration(elapsed), "")
+    return (_estimate(elapsed * (1.0 - progress) / max(progress, 1e-6)), fps_text(rate))
 
 
 def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Callable[[str], str] | None = None,
@@ -750,6 +742,22 @@ class QueueRowSource:
             return list(queue.getQueue())
         except Exception:  # pragma: no cover - a model double without the accessor
             return []
+
+    def current_task_state(self):
+        """The state the run card describes - the task in flight, else the one that finished last.
+
+        The page's card is a READER of the queue's one task state (defect 3/10): it asks the model here instead of
+        having the tick hand it a second, differently rounded set of numbers. ``None`` when the model cannot answer
+        (a double, an empty queue), and the card then paints what the tick handed it.
+        """
+        queue = self.queue
+        getter = getattr(queue, "current_task_state", None)
+        if not callable(getter):
+            return None
+        try:
+            return getter()
+        except Exception:  # pragma: no cover - a model double that raises
+            return None
 
     def selected(self) -> set[int]:
         queue = self.queue
@@ -2368,6 +2376,10 @@ class RenderQueueTable(QWidget):
         """`bind()` under the glue's old name (`QueueRowsView.attach`)."""
         self.bind(source)
 
+    def source(self) -> QueueRowSource | None:
+        """The model this table reads, or None - the page's handle on the task state the card describes."""
+        return self._source
+
     def set_row_painter(self, painter) -> None:
         """A SHIM that carries the model, never a second painting path.
 
@@ -2990,3 +3002,21 @@ class RenderQueueTable(QWidget):
                 event.accept()
                 return
         super().keyPressEvent(event)
+
+
+def render_queue(rows: int | None = None, *, parent: QWidget | None = None,
+                 selection_mode: str = "extended", header: bool = True,
+                 surface_token: str | None = "dialog.background") -> RenderQueueTable:
+    """Build THE render-queue widget: one class, one place its box is stated (defect 4, 2026-12-08).
+
+    `rows` is how many rows are visible before the scrollbar, not a cap on the queue: `None` lets the table take the
+    height its rows need (the Render Queue tab's page), a number fixes the box to that many rows and the rest scroll
+    (the video-info card's four). Both hosts used to restate the constructor's arguments - metrics, selection mode,
+    surface - and a change had to be made in each; a host now says only which box it wants.
+
+    Keyword-only on purpose: `rows` is the one thing a caller usually decides, and a bare `True` in the first
+    positional slot would be a header toggle nobody means.
+    """
+    return RenderQueueTable(parent, metrics=QueueRowMetrics.resolve(), header=header,
+                            selection_mode=selection_mode, visible_rows=rows,
+                            surface_token=surface_token)
