@@ -333,6 +333,13 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Preset": "Пресет",
         "Reuse": "Переиспользование",
         "No video loaded. Nothing will run until a stage is on and an input file is chosen.": "Видео не загружено. Ничего не запустится, пока не включён хотя бы один этап и не выбран входной файл.",
+        # --- The queue row's status column (`src/ui/queue_rows.py::queue_row_status`) ------------------------------
+        # A terminal row puts the time it ran on top and this word underneath (measured 2026-12-08: a stopped row
+        # stated a duration and nothing about what happened). The time itself is not translated - it is a fact, like
+        # the resolution line.
+        "Finished": "Завершено",
+        "Failed": "Ошибка",
+        "Cancelled": "Отменено",
     },
 }
 

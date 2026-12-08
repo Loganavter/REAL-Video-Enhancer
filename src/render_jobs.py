@@ -3,12 +3,71 @@
     Not yet started
     75% 3m2s of 2hr1m. Duration: 2m of 1hr2m
     100% end for 5m1s, 18hr ago. Duration: 7min
+    50% failed after 3m12s. killed by SIGTERM (stopped from outside the app)
 
 Kept Qt-free so `harness/tests/test_render_jobs.py` can run on the portable interpreter; the painting half lives in
 `src/ui/queue_rows.py`.
 """
 
 from __future__ import annotations
+
+import re
+
+#: A hover is read at a glance: the failure reason is bounded to this many characters, ellipsis included.
+FAILURE_REASON_LIMIT = 90
+
+#: What a killed render means in the few words a hover has room for - the long form lives in `render_failure._SIGNAL_WHY`
+#: (and in the record), where a popup and the log can afford it.
+_SIGNAL_HOVER = {
+    "SIGTERM": "stopped from outside the app",
+    "SIGKILL": "a forced stop or the memory killer",
+    "SIGSEGV": "the backend crashed",
+}
+
+#: The app's OWN composed sentences (`render_failure.describe_exit`): the part after their first ": " is the backend's
+#: last line, never part of a reason a person needs in a tooltip.
+_KILLED_HEAD = "the render process was killed by "
+_CODE_HEAD = "the backend exited with code "
+_COMPOSED_HEADS = (_KILLED_HEAD, _CODE_HEAD)
+
+#: An ffmpeg-style tag: `[out#0/rawvideo @ 0x55d678352c40]` - a pointer is not a reason.
+_POINTER_TAG = re.compile(r"\[[^\]]*@\s*0x[0-9a-fA-F]+\]\s*")
+
+
+def failure_reason(error: str, *, limit: int = FAILURE_REASON_LIMIT) -> str:
+    """The reason a job failed, as ONE short sentence - never the backend's tail.
+
+    `JobState.error` is the render's whole composed failure text: a sentence about how the process ended, a colon, and
+    the backend's last line (`[out#0/rawvideo @ 0x55d6...] Error closing file: Broken pipe`). Measured 2026-12-08: that
+    whole paragraph was the failed row's hover. A hover states the reason; the record keeps the detail.
+
+    `error` itself is never changed - the job's own record, the properties window and `logs-terminal.txt` still carry
+    every line this function drops.
+    """
+    text = " ".join(str(error or "").split())
+    if not text:
+        return ""
+    # "2 of 3 render processes failed (codes: 1, 15); first: <reason>" - the reason is what a hover is for.
+    count = ""
+    marker = "; first: "
+    if marker in text:
+        head, text = text.split(marker, 1)
+        numbers = re.match(r"(\d+) of (\d+)", head)
+        if numbers:
+            count = f"{numbers.group(1)} of {numbers.group(2)} failed; "
+    if text.startswith(_COMPOSED_HEADS):
+        text = text.split(": ", 1)[0]
+    text = _POINTER_TAG.sub("", text).strip()
+    # The signal's long parenthetical ("outside the app - on this machine usually ... (earlyoom)") becomes the phrase
+    # that says the same thing in a tooltip's width.
+    if text.startswith(_KILLED_HEAD):
+        name = text[len(_KILLED_HEAD):].split(" ", 1)[0].strip(" ,;:()")
+        phrase = _SIGNAL_HOVER.get(name)
+        text = f"killed by {name}" + (f" ({phrase})" if phrase else "")
+    text = count + text
+    if len(text) > limit:
+        text = text[: max(0, limit - 1)].rstrip(" ,;:-") + "\u2026"
+    return text
 
 
 def short_duration(seconds: float) -> str:
@@ -38,8 +97,9 @@ def state_text(state, *, now: float | None = None) -> str:
     if state.status == "pending":
         return "Not yet started"
     if state.status == "failed":
-        tail = f" {state.error}" if state.error else ""
-        return f"{percentage(state)}% failed after {short_duration(state.elapsed())}.{tail}".strip()
+        line = f"{percentage(state)}% failed after {short_duration(state.elapsed())}."
+        reason = failure_reason(state.error)
+        return f"{line} {reason}" if reason else line
     if state.status == "cancelled":
         # The row stays in the queue: say how far it got and what to do next (owner, 2026-12-03).
         return (f"Cancelled at {percentage(state)}% after {short_duration(state.elapsed())}. "

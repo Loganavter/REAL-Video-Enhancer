@@ -640,23 +640,30 @@ def queue_row_properties(job: Any, translate: Callable[[str], str] | None = None
     return ", ".join(words)
 
 
-def queue_row_status(job: Any, state: Any) -> tuple[str, str]:
-    """`(estimate, rate)` for the status column - the two numbers a render actually states.
+def queue_row_status(job: Any, state: Any, *, translate: Callable[[str], str] | None = None) -> tuple[str, str]:
+    """`(time, word)` for the status column - the time the job states, and WHAT happened under it.
 
-    Pending says `—` (nothing to estimate yet), a finished row states how long it took, and a running row states the
-    estimate over the rate. Both numbers come from the job's own state and frame count; below a second of elapsed time
-    (or before any progress) the estimate is noise, so the row states the elapsed time instead of a fabricated ETA.
+    Pending says `—` (nothing to estimate yet) and no word; a running row states its estimate over the measured rate;
+    a terminal row states the time it ran over its state word - `Finished`, `Failed` or `Cancelled` - because a stopped
+    row used to state a duration and nothing about what had happened (measured 2026-12-08). The words go through the
+    row's `translate` callable, so a Russian row says them in Russian.
+
+    The numbers come from the job's own state and frame count; below a second of elapsed time (or before any progress)
+    the estimate is noise, so the row states the elapsed time instead of a fabricated ETA.
     """
+    tr = translate or (lambda text: text)
     if state is None or getattr(state, "status", "pending") == "pending":
         return ("\u2014", "")
     elapsed = float(state.elapsed()) if hasattr(state, "elapsed") else 0.0
     status = getattr(state, "status", "pending")
-    if status == "cancelled":
-        # A stopped job stays in the queue (owner, 2026-12-03) and can be put back: the column says WHAT happened,
-        # not an estimate it does not have.
-        return ("Cancelled", "")
     if status in ("done", "failed"):
-        return (short_duration(elapsed), "")
+        return (short_duration(elapsed), tr("Finished" if status == "done" else "Failed"))
+    if status == "cancelled":
+        # A stopped job stays in the queue (owner, 2026-12-03) and can be put back: the column states the time it ran
+        # and the word for what happened. A job stopped before it ever started has no time to state, so the word keeps
+        # the only slot instead of a fabricated `0s`.
+        word = tr("Cancelled")
+        return (short_duration(elapsed), word) if elapsed > 0 else (word, "")
     progress = float(getattr(state, "progress", 0.0) or 0.0)
     frames = _as_int(getattr(job, "videoFrameCount", 0)) * max(1, _as_int(getattr(job, "interpolateTimes", 1)) or 1)
     if progress >= 1.0:
@@ -683,7 +690,7 @@ def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Calla
     """
     path = str(getattr(job, "inputFile", "") or "")
     state = getattr(job, "state", None)
-    top, bottom = queue_row_status(job, state)
+    top, bottom = queue_row_status(job, state, translate=translate)
     percent = ""
     if state is not None and getattr(state, "status", "pending") not in ("pending", "cancelled"):
         # A cancelled job's bar is not a measurement of anything current: the chip is absent, like a pending row's.
