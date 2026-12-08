@@ -1289,6 +1289,11 @@ class ProcessTab:
         self.eta_seconds: float | None = None
         self.eta = 0
         self.max_value = 0
+        #: The reuse gate's counters, read from the render-status record and stated by the once-a-second log line.
+        #: `processed` is how many frames the gate judged (the denominator), `reused` how many it served from the
+        #: cached result. Both reset with the card, so a new job never opens on the previous run's figure.
+        self.reused_frames = 0
+        self.processed_frames = 0
         self.isPreview = False
         self.userKilled = False
         #: The queue row the live job came from belongs to the job controller now (`currentRenderOptions`, phase
@@ -3178,6 +3183,16 @@ class ProcessTab:
             self.eta = format_eta(eta)
         else:
             self.eta_seconds = None
+        # The reuse gate's counters travel with the same record: the running log line states them, and the log has
+        # no other source for "how many frames were reused so far" (the backend's periodic `reuse:` line is filtered
+        # out of the pane as telemetry). A record from a gate-less run carries 0/0, which the line reads as "no
+        # reuse figure yet" rather than "0 of 0 frames".
+        processed = status.get("processed")
+        if isinstance(processed, int) and processed >= 0:
+            self.processed_frames = processed
+        reused = status.get("reused")
+        if isinstance(reused, int) and reused >= 0:
+            self.reused_frames = reused
         phase = status.get("phase")
         if phase in self._SLOT_STATUS_PHASES:
             name = PHASE_NAMES.get(phase)
@@ -5184,10 +5199,11 @@ class ProcessTab:
     LOG_LINES_KEPT = 10_000
 
     def _append_status_line(self) -> None:
-        """The curated once-a-second line: `1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493`.
+        """The curated once-a-second line: `1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493 · reuse 137/493`.
 
-        Every number is one this tick already carries (`_sync_render_status` wrote them); the backend's own
-        `FPS: ... ETA:` line stays filtered, so the pane never states the same pair twice.
+        Every number is one this tick already carries (`_sync_render_status` wrote them - including the reuse gate's
+        two counters, which arrive through the status record); the backend's own `FPS: ... ETA:` and periodic
+        `reuse:` lines stay filtered, so the pane never states the same pair twice.
 
         A row per second is WRITTEN AND KEPT (measured 2026-12-08: the pane used to replace the previous status row, so
         only the newest second survived and the history of rate / ETA / frame was gone after the run). What keeps it
@@ -5217,6 +5233,8 @@ class ProcessTab:
             eta=str(self.eta or ""),
             frame=int(self.currentFrame or 0),
             total=int(self.max_value or 0),
+            reused=int(getattr(self, "reused_frames", 0) or 0),
+            processed=int(getattr(self, "processed_frames", 0) or 0),
             # The line is one of the four READERS of the queue's task state (defect 3): with `task` it states the
             # rate the processing core published there, not this tick's rounded copy.
             task=self._queue_task_state(),

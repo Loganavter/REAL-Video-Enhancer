@@ -167,6 +167,8 @@ class RenderJobController(QObject):
         self._set_host("fps", 0)
         self._set_host("fps_value", 0.0)
         self._set_host("eta", 0)
+        self._set_host("reused_frames", 0)
+        self._set_host("processed_frames", 0)
         self._set_host("_render_started_mono", time.monotonic())
 
     def freeze_card(self, status: str) -> None:
