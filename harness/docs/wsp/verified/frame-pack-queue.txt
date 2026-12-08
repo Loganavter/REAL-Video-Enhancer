@@ -63,7 +63,7 @@ Three things this settles that the isolated probe could not:
 A payload ring that moves the picture is worse than the copy it removes, so the timing was paired with an identity
 check: two lossless ffv1 renders, ring off and on, **decoded frames compared** (`framemd5`), because an mkv carries a
 segment UID and a write date and would differ as a file even with identical pictures
-(`harness/scripts/pack_ring_identity.sh`).
+(`harness/model/esrgan-compact/scripts/pack_ring_identity.sh`).
 
 ```
 off: 100 real frames + 2 held (a repeat of the previous picture)
@@ -170,7 +170,7 @@ for r in 1 2 3; do for ring in 0 1; do
     --video_encoder_preset ffv1 --video_pixel_format yuv444p
 done; done
 # the identity pair
-CLIP=<clip> harness/scripts/pack_ring_identity.sh
+CLIP=<clip> harness/model/esrgan-compact/scripts/pack_ring_identity.sh
 ```
 
 @claim PQ001 2.0959 ms "copies [5cc15b1b50dea1ff] n=1" measured

@@ -43,37 +43,37 @@ Evidence: [`harness/docs/wsp/verified/pyramid-budget.txt`](#evidence-docs-wsp-ve
 
 > The 16-launch chain is bit-exact under one CUDA graph capture, with the fifth contract (the capture runs on torch's stream) satisfied.
 
-Evidence: [`harness/docs/wsp/verified/int8-block.txt`](#evidence-docs-wsp-verified-int8-block-txt) - full text below
+Evidence: [`harness/model/esrgan-compact/pages/int8-block.txt`](#evidence-docs-wsp-verified-int8-block-txt) - full text below
 
 **trt-int8-rate-79** (2026-11-17) - *TRT plan c2x_int8_fp16heads.plan, 84 layers, 22 reformat, 19 pointwise*
 
 > The TRT int8 plan's convolutions run at a median 79.2 TOPS (min 76.2, max 119.7 over 18 conv layers), and the plan takes 67.67 ms/frame. This is the TRT two-pass build, NOT our kernel.
 
-Evidence: [`harness/docs/wsp/verified/int8-tactics.txt`](#evidence-docs-wsp-verified-int8-tactics-txt) - full text below
+Evidence: [`harness/model/esrgan-compact/pages/int8-tactics.txt`](#evidence-docs-wsp-verified-int8-tactics-txt) - full text below
 
 **int8-body-hop** (2026-11-17) - *body_kernel (our Triton int8 conv + per-channel PReLU + per-channel requant), 1920x1080, swept BLOCK_M and warps*
 
 > One hop is 1.82 ms at BLOCK_M 256 with 4 warps (84 TOPS), 2.38 ms at 128/4 and 4.06 at 64/4; BLOCK_M 512 with 4 warps collapses to 79 ms/hop (register pressure). The 16-hop chain with the per-layer tensors precomputed is 29.07-29.64 ms.
 
-Evidence: [`harness/docs/wsp/verified/int8-window.txt`](#evidence-docs-wsp-verified-int8-window-txt) - full text below
+Evidence: [`harness/model/esrgan-compact/pages/int8-window.txt`](#evidence-docs-wsp-verified-int8-window-txt) - full text below
 
 **int8-split-calibration** (2026-11-17) - *calibration coverage, per-title composition*
 
 > Calibration must be split per title: single-set calibration mis-states composition by 20x, and by 7.5x on the second title. This is a correctness condition, not a tuning knob.
 
-Evidence: [`harness/docs/REPORT-int8-lane-2026-11-16.md`](#evidence-docs-report-int8-lane-2026-11-16-md) - full text below
+Evidence: [`harness/model/esrgan-compact/docs/REPORT-int8-lane-2026-11-16.md`](#evidence-docs-report-int8-lane-2026-11-16-md) - full text below
 
 **int8-probe-f-total** (2026-11-17) - *certification probe, per-title, full price on video*
 
 > The probe is built and measured at F_total 65.4 s, which sets break-even at 16.2 min of video (5.6 min once head and tail are fused).
 
-Evidence: [`harness/docs/REPORT-int8-lane-2026-11-16.md`](#evidence-docs-report-int8-lane-2026-11-16-md) - full text below
+Evidence: [`harness/model/esrgan-compact/docs/REPORT-int8-lane-2026-11-16.md`](#evidence-docs-report-int8-lane-2026-11-16-md) - full text below
 
 **int8-composition-d2** (2026-11-17) - *composition at the depth the gate serves, two titles, 6 pairs each*
 
 > At depth 2 the passing composition reads 0.390% (Chainsaw) and 0.166% (Violet) against a 0.1% bar, so both titles refuse. At depth 1 the same filter reads 0.002% and 0.104%.
 
-Evidence: [`harness/docs/claims-int8-stage4.txt`](#evidence-docs-claims-int8-stage4-txt) - full text below
+Evidence: [`harness/model/esrgan-compact/docs/claims-int8-stage4.txt`](#evidence-docs-claims-int8-stage4-txt) - full text below
 
 **OPEN:** Chainsaw is 195x its own depth-1 and 78x the fp16 gate's 0.005% at the same depth, while Violet is 1.6x / 1.73x - inside the measured range. One of the two numbers is probably not the population it is labelled with. The discriminating control needs no int8: fp16(t-2) against fp16(t) on the same pairs, at the gate's depth.
 
@@ -81,7 +81,7 @@ Evidence: [`harness/docs/claims-int8-stage4.txt`](#evidence-docs-claims-int8-sta
 
 > The window is 36.19 ms = 27.63 fps against a same-process fp16 TensorRT plan at 48.94 ms = 20.43 fps (1.35x this draw, 1.41x on an earlier one - the fp16 plan read 48.94-55.61 ms across today's runs). The 16-hop chain is 30.48 ms; head+quantise 1.60; tail+residual 5.78. Accuracy: worst of 4 frames 0.09169% against the 0.1% bar, all four held out of the calibration set.
 
-Evidence: [`harness/docs/wsp/verified/int8-window.txt`](#evidence-docs-wsp-verified-int8-window-txt) - full text below
+Evidence: [`harness/model/esrgan-compact/pages/int8-window.txt`](#evidence-docs-wsp-verified-int8-window-txt) - full text below
 
 **OPEN:** The peak is 55 levels against the proposed bar of 20, and every configuration measured landed between 29 and 55; the share bar passes, the peak bar does not. The sample is four frames (the bar's minimum is two) - the 13-19 frame spread the protocol asks for is not measured here.
 
@@ -89,25 +89,25 @@ Evidence: [`harness/docs/wsp/verified/int8-window.txt`](#evidence-docs-wsp-verif
 
 > Asymmetric (uint8) quantisation is implemented in our kernel - zero-point folded into the bias - and measured: 0.102% at peak 32 against 0.058% at peak 37.
 
-Evidence: [`harness/docs/wsp/verified/int8-block.txt`](#evidence-docs-wsp-verified-int8-block-txt) - full text below
+Evidence: [`harness/model/esrgan-compact/pages/int8-block.txt`](#evidence-docs-wsp-verified-int8-block-txt) - full text below
 
 **int8-triton-block** (2026-11-17) - *our Triton kernel, one conv+per-channel-PReLU+requant block, 1920x1080*
 
 > 1.91 ms and 79-80 TOPS for one 64->64 3x3 block with the per-channel slope AND a per-channel output scale in the epilogue, bit-exact against the int32 reference.
 
-Evidence: [`harness/docs/wsp/verified/int8-block.txt`](#evidence-docs-wsp-verified-int8-block-txt) - full text below
+Evidence: [`harness/model/esrgan-compact/pages/int8-block.txt`](#evidence-docs-wsp-verified-int8-block-txt) - full text below
 
 **int8-restart-under-gate** (2026-11-17) - *shipped configuration, temporal gate on, tilesize=0*
 
 > With tilesize=0 the gate creates no tile_upscaler, the body branch is reachable, and int8 starts under the gate (int8Fit=int8). The old "--no_temporal_reuse is a precondition" is refuted.
 
-Evidence: [`harness/docs/REPORT-int8-lane-2026-11-16.md`](#evidence-docs-report-int8-lane-2026-11-16-md) - full text below
+Evidence: [`harness/model/esrgan-compact/docs/REPORT-int8-lane-2026-11-16.md`](#evidence-docs-report-int8-lane-2026-11-16-md) - full text below
 
 **int8-live-verdicts** (2026-11-17) - *the app's own int8 fit probe (backend/src/utils/Int8Probe.py), three clips, 1920x1080, gate on*
 
 > The product accepts int8 where the material is easy (smoke clip: 0.003% share, peak 13 -> int8, body 37.9 ms) and refuses it on BOTH real titles on the DEPTH-2 composition: Violet d1 0.058% / d2 0.122%, Chainsaw d1 0.000% / d2 0.218%, against a 0.1% bar - the verdict is max(d1, d2) while the log prints d1 only, and the peak (37 and 11) is reported but does not decide.
 
-Evidence: [`harness/docs/wsp/verified/int8-live.txt`](#evidence-docs-wsp-verified-int8-live-txt) - full text below
+Evidence: [`harness/model/esrgan-compact/pages/int8-live.txt`](#evidence-docs-wsp-verified-int8-live-txt) - full text below
 
 **OPEN:** The blocker to fix is the depth-2 composition (0.122% / 0.218% against 0.1%), i.e. the gap between a frame and a reference two steps back, not the peak: bar_int8_peak (20) is also unreachable (29-55 across twelve configurations) but the product does not refuse on it.
 
@@ -115,7 +115,7 @@ Evidence: [`harness/docs/wsp/verified/int8-live.txt`](#evidence-docs-wsp-verifie
 
 > Twelve configurations were measured for the peak, and every one lands between 29 and 55 levels against bar_int8_peak = 20: margin 1.2 with per-tensor grids reads 29 levels at 0.124% share, while the hybrid that passes the share bar (0.09169%) reads 55. The lowest peak and the passing share are not available in the same configuration of this kernel family.
 
-Evidence: [`harness/docs/wsp/verified/int8-window.txt`](#evidence-docs-wsp-verified-int8-window-txt) - full text below
+Evidence: [`harness/model/esrgan-compact/pages/int8-window.txt`](#evidence-docs-wsp-verified-int8-window-txt) - full text below
 
 **OPEN:** bar_int8_peak (20) is still marked "PENDING OWNER DECISION" in harness/docs/claims-bars.json, and the product's own probe does not refuse on it - the refusals are compositional (d2). So this row is accepted debt with a measured range (29-55) rather than an active blocker; the active blocker is int8-composition-d2.
 
@@ -133,7 +133,7 @@ Evidence: [`harness/docs/wsp/verified/cone-budget.txt`](#evidence-docs-wsp-verif
 
 > The premise of rve-hr-reference-cache ("the gate stores ONE reference") is stale: the gate keeps a chain and certified depth 4 on Violet (p90 1.85/4.66/6.98/9.61 against a limit of 12, monotonically worse) and depth 3 on Chainsaw (0.73/0.69/0.66, better by 0.07 units out of 12). On the clip where more references help, the gain is 0.6% of the certification budget, and the reuse there (100/481 = 20.8%) is limited by the threshold rather than by reachability.
 
-Evidence: [`harness/docs/wsp/verified/int8-live.txt`](#evidence-docs-wsp-verified-int8-live-txt) - full text below
+Evidence: [`harness/model/esrgan-compact/pages/int8-live.txt`](#evidence-docs-wsp-verified-int8-live-txt) - full text below
 
 ## Superseded and refuted - do not cite
 
@@ -199,21 +199,21 @@ Each row is a measurement tuple: value, unit, statistic, and the population it w
 | R010 | 89.48 | levels | max | peak | measured | heldout_f100.raw: c2x_int8_fp16heads.plan vs compact2x_1080p_static.pl |
 | R011 | 37.95 | dB | single | quality | measured | heldout_f100.raw: c2x_int8_fp16heads.plan vs compact2x_1080p_static.pl |
 
-### `harness/docs/wsp/verified/records/int8-block-probe.jsonl`
+### `harness/model/esrgan-compact/records/int8-block-probe.jsonl`
 
 | id | value | unit | statistic | of | tier | population |
 |---|---|---|---|---|---|---|
 | R001 | 1.848 | ms | median | engine_time | measured | one 3x3 conv 64->64 NHWC int8 + per-channel PReLU + requant, 1920x1080 |
 | R002 | 82.8 | TOPS | median | rate | measured | one 3x3 conv 64->64 NHWC int8 + per-channel PReLU + requant, 1920x1080 |
 
-### `harness/docs/wsp/verified/records/int8-block.jsonl`
+### `harness/model/esrgan-compact/records/int8-block.jsonl`
 
 | id | value | unit | statistic | of | tier | population |
 |---|---|---|---|---|---|---|
 | R001 | 1.84 | ms | median | engine_time | measured | one 3x3 conv 64->64 NHWC int8 + per-channel PReLU + requant, 1920x1080 |
 | R002 | 83.1 | TOPS | median | rate | measured | one 3x3 conv 64->64 NHWC int8 + per-channel PReLU + requant, 1920x1080 |
 
-### `harness/docs/wsp/verified/records/int8-body-ve.jsonl`
+### `harness/model/esrgan-compact/records/int8-body-ve.jsonl`
 
 | id | value | unit | statistic | of | tier | population |
 |---|---|---|---|---|---|---|
@@ -221,7 +221,7 @@ Each row is a measurement tuple: value, unit, statistic, and the population it w
 | R002 | 11.95 | levels | max | peak | measured | int8_ve_out.raw vs ref_ve_out.raw at 3840x2160 |
 | R003 | 53.15 | dB | single | quality | measured | int8_ve_out.raw vs ref_ve_out.raw at 3840x2160 |
 
-### `harness/docs/wsp/verified/records/int8-live.jsonl`
+### `harness/model/esrgan-compact/records/int8-live.jsonl`
 
 | id | value | unit | statistic | of | tier | population |
 |---|---|---|---|---|---|---|
@@ -238,7 +238,7 @@ Each row is a measurement tuple: value, unit, statistic, and the population it w
 | R011 | 47.58 | ms | mean | frame_time | measured | Chainsaw Man 20 s, 1920x1080 -> 2160p, gate on, int8 refused |
 | R012 | 0.66 | levels | p90 | reference_delta | measured | Chainsaw Man 20 s, 1920x1080 -> 2160p, gate on, int8 refused |
 
-### `harness/docs/wsp/verified/records/int8-pipeline-ve.jsonl`
+### `harness/model/esrgan-compact/records/int8-pipeline-ve.jsonl`
 
 | id | value | unit | statistic | of | tier | population |
 |---|---|---|---|---|---|---|
@@ -246,14 +246,14 @@ Each row is a measurement tuple: value, unit, statistic, and the population it w
 | R002 | 12 | levels | max | peak | measured | ve60.raw 1920x1080, int8 chain vs fp16 model, 2x-Futsuu-Anime(1).pth |
 | R003 | 53.94 | ms | mean | engine_time | measured | 16 int8 hops at 1920x1080 |
 
-### `harness/docs/wsp/verified/records/int8-tactics.jsonl`
+### `harness/model/esrgan-compact/records/int8-tactics.jsonl`
 
 | id | value | unit | statistic | of | tier | population |
 |---|---|---|---|---|---|---|
 | R001 | 67.67 | ms | median | frame_time | measured | int8 plan as-built: 1920x1080, one process, no encoder |
 | R002 | 79.2 | TOPS | median | per_conv_rate | measured | per-conv rate, as-built |
 
-### `harness/docs/wsp/verified/records/int8-window.jsonl`
+### `harness/model/esrgan-compact/records/int8-window.jsonl`
 
 | id | value | unit | statistic | of | tier | population |
 |---|---|---|---|---|---|---|
@@ -263,7 +263,7 @@ Each row is a measurement tuple: value, unit, statistic, and the population it w
 | R004 | 0.09169 | % | worst_of | share | measured | 4 frames, 1920x1080, int8 epilogue chain vs fp16, calibration on frame |
 | R005 | 55 | levels | max | peak | measured | 4 frames, 1920x1080, int8 epilogue chain vs fp16, calibration on frame |
 
-### `harness/docs/wsp/verified/records/model-prelu.jsonl`
+### `harness/model/esrgan-compact/records/model-prelu.jsonl`
 
 | id | value | unit | statistic | of | tier | population |
 |---|---|---|---|---|---|---|
@@ -334,219 +334,219 @@ The legacy corpus (`harness/docs/claims-*.txt`): names, values and the session t
 
 | name | value | unit | session | source:line |
 |---|---|---|---|---|
-| `F_total_s` | 65.4 | s | stage4 | `harness/docs/claims-int8-stage4.txt:264` |
+| `F_total_s` | 65.4 | s | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:264` |
 | `acceptance_bar` | 0.1 | % | example | `harness/docs/claims-example.txt:32` |
-| `adv_chainsaw_comp` | 0.022 | % | stage4 | `harness/docs/claims-int8-stage4.txt:10` |
-| `adv_violet_comp` | 0.165 | % | stage4 | `harness/docs/claims-int8-stage4.txt:15` |
-| `adv_violet_engine` | 0.058 | % | stage4 | `harness/docs/claims-int8-stage4.txt:14` |
-| `app_engine_ms` | 46.4 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:47` |
-| `app_engine_ms` | 46.4 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:110` |
-| `app_engine_tiled` | 1 | x | stage4 | `harness/docs/claims-int8-stage4.txt:146` |
-| `app_frame_ms` | 45.36 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:148` |
-| `app_gate_overspend` | 23.42 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:120` |
-| `app_head_fused` | 1 | x | stage4 | `harness/docs/claims-int8-stage4.txt:186` |
-| `app_inference_1080` | 35.85 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:147` |
-| `app_kill_overspend` | 16.2 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:118` |
-| `app_supports` | 0 | x | stage4 | `harness/docs/claims-int8-stage4.txt:184` |
-| `archivist_convs` | 18 | x | stage5 | `harness/docs/claims-int8-stage5.txt:22` |
-| `archivist_feat` | 48 | ch | stage5 | `harness/docs/claims-int8-stage5.txt:21` |
-| `bias_mean_body` | 2.11 | % | stage1 | `harness/docs/claims-int8-stage1.txt:21` |
-| `body_4k_idle` | 240.51 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:131` |
-| `body_4k_nvenc` | 259.74 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:135` |
-| `body_4k_share` | 0.11579 | % | stage4 | `harness/docs/claims-int8-stage4.txt:138` |
-| `body_app_share` | 0 | % | stage4 | `harness/docs/claims-int8-stage4.txt:122` |
-| `body_before` | 2.876 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:27` |
-| `body_before_1080` | 3.53381 | % | stage4 | `harness/docs/claims-int8-stage4.txt:34` |
-| `body_before_512` | 1.27525 | % | stage4 | `harness/docs/claims-int8-stage4.txt:35` |
-| `body_built` | 1 | x | stage4 | `harness/docs/claims-int8-stage4.txt:191` |
-| `body_cert_fused` | 0.0082 | % | stage4 | `harness/docs/claims-int8-stage4.txt:233` |
-| `body_cert_share` | 0.00832 | % | stage4 | `harness/docs/claims-int8-stage4.txt:212` |
-| `body_idle_ms` | 60.41 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:53` |
-| `body_ms` | 56.56 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:48` |
-| `body_ms_app_base` | 48.55 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:114` |
-| `body_nvenc_ms` | 69.03 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:57` |
-| `body_per_launch` | 2.771 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:26` |
-| `body_rolled_ms` | 48.55 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:159` |
-| `body_share_1080` | 0 | % | stage4 | `harness/docs/claims-int8-stage4.txt:41` |
-| `body_share_256` | 0 | % | stage4 | `harness/docs/claims-int8-stage4.txt:39` |
-| `body_share_512` | 0 | % | stage4 | `harness/docs/claims-int8-stage4.txt:40` |
-| `body_vs_app` | 0.82 | x | stage2 | `harness/docs/claims-int8-stage2.txt:49` |
-| `body_vs_app` | 0.953 | x | stage4 | `harness/docs/claims-int8-stage4.txt:115` |
-| `body_vs_app_median_ratio` | 0.962 | x | stage4 | `harness/docs/claims-int8-stage4.txt:117` |
-| `body_vs_app_unrolled` | 0.82 | x | stage4 | `harness/docs/claims-int8-stage4.txt:112` |
-| `body_vs_engine_share` | 1e-05 | % | stage4 | `harness/docs/claims-int8-stage4.txt:42` |
-| `body_vs_image_scale` | 28.3 | x | stage1 | `harness/docs/claims-int8-stage1.txt:23` |
-| `breakeven_min_ht` | 5.6 | min | stage4 | `harness/docs/claims-int8-stage4.txt:269` |
-| `breakeven_min_now` | 16.2 | min | stage4 | `harness/docs/claims-int8-stage4.txt:267` |
+| `adv_chainsaw_comp` | 0.022 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:10` |
+| `adv_violet_comp` | 0.165 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:15` |
+| `adv_violet_engine` | 0.058 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:14` |
+| `app_engine_ms` | 46.4 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:47` |
+| `app_engine_ms` | 46.4 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:110` |
+| `app_engine_tiled` | 1 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:146` |
+| `app_frame_ms` | 45.36 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:148` |
+| `app_gate_overspend` | 23.42 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:120` |
+| `app_head_fused` | 1 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:186` |
+| `app_inference_1080` | 35.85 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:147` |
+| `app_kill_overspend` | 16.2 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:118` |
+| `app_supports` | 0 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:184` |
+| `archivist_convs` | 18 | x | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:22` |
+| `archivist_feat` | 48 | ch | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:21` |
+| `bias_mean_body` | 2.11 | % | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:21` |
+| `body_4k_idle` | 240.51 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:131` |
+| `body_4k_nvenc` | 259.74 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:135` |
+| `body_4k_share` | 0.11579 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:138` |
+| `body_app_share` | 0 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:122` |
+| `body_before` | 2.876 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:27` |
+| `body_before_1080` | 3.53381 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:34` |
+| `body_before_512` | 1.27525 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:35` |
+| `body_built` | 1 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:191` |
+| `body_cert_fused` | 0.0082 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:233` |
+| `body_cert_share` | 0.00832 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:212` |
+| `body_idle_ms` | 60.41 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:53` |
+| `body_ms` | 56.56 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:48` |
+| `body_ms_app_base` | 48.55 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:114` |
+| `body_nvenc_ms` | 69.03 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:57` |
+| `body_per_launch` | 2.771 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:26` |
+| `body_rolled_ms` | 48.55 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:159` |
+| `body_share_1080` | 0 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:41` |
+| `body_share_256` | 0 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:39` |
+| `body_share_512` | 0 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:40` |
+| `body_vs_app` | 0.82 | x | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:49` |
+| `body_vs_app` | 0.953 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:115` |
+| `body_vs_app_median_ratio` | 0.962 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:117` |
+| `body_vs_app_unrolled` | 0.82 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:112` |
+| `body_vs_engine_share` | 1e-05 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:42` |
+| `body_vs_image_scale` | 28.3 | x | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:23` |
+| `breakeven_min_ht` | 5.6 | min | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:269` |
+| `breakeven_min_now` | 16.2 | min | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:267` |
 | `breakeven_rendered` | 47.8 | % | example | `harness/docs/claims-example.txt:5` |
-| `build_cost_s` | 0.85 | s | stage4 | `harness/docs/claims-int8-stage4.txt:263` |
-| `build_error` | 1 | x | stage4 | `harness/docs/claims-int8-stage4.txt:185` |
-| `c10_comp` | 0.011 | % | stage4 | `harness/docs/claims-int8-stage4.txt:11` |
-| `calib_frames_prod` | 1 | x | stage4 | `harness/docs/claims-int8-stage4.txt:253` |
-| `calibration_gap` | 1 | x | stage4 | `harness/docs/claims-int8-stage4.txt:250` |
-| `ceiling_body_ms` | 30.4 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:164` |
-| `ceiling_cycle_ms` | 43.7 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:166` |
-| `ceiling_ratio` | 1.062 | x | stage4 | `harness/docs/claims-int8-stage4.txt:168` |
-| `certify_line` | 0.00823 | % | stage4 | `harness/docs/claims-int8-stage4.txt:192` |
-| `chainsaw_composition` | 0.01 | % | stage4 | `harness/docs/claims-int8-stage4.txt:9` |
-| `chainsaw_engine` | 0.009 | % | stage4 | `harness/docs/claims-int8-stage4.txt:8` |
-| `comp_d1_chainsaw` | 0.002 | % | stage4 | `harness/docs/claims-int8-stage4.txt:277` |
-| `comp_d1_violet` | 0.104 | % | stage4 | `harness/docs/claims-int8-stage4.txt:279` |
-| `comp_d2_chainsaw` | 0.39 | % | stage4 | `harness/docs/claims-int8-stage4.txt:278` |
-| `comp_d2_violet` | 0.166 | % | stage4 | `harness/docs/claims-int8-stage4.txt:280` |
-| `comp_single_frame` | 0.116 | % | stage4 | `harness/docs/claims-int8-stage4.txt:254` |
-| `comp_single_violet` | 0.377 | % | stage4 | `harness/docs/claims-int8-stage4.txt:256` |
-| `comp_spread_frame` | 0.006 | % | stage4 | `harness/docs/claims-int8-stage4.txt:255` |
-| `comp_spread_violet` | 0.05 | % | stage4 | `harness/docs/claims-int8-stage4.txt:257` |
+| `build_cost_s` | 0.85 | s | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:263` |
+| `build_error` | 1 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:185` |
+| `c10_comp` | 0.011 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:11` |
+| `calib_frames_prod` | 1 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:253` |
+| `calibration_gap` | 1 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:250` |
+| `ceiling_body_ms` | 30.4 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:164` |
+| `ceiling_cycle_ms` | 43.7 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:166` |
+| `ceiling_ratio` | 1.062 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:168` |
+| `certify_line` | 0.00823 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:192` |
+| `chainsaw_composition` | 0.01 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:9` |
+| `chainsaw_engine` | 0.009 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:8` |
+| `comp_d1_chainsaw` | 0.002 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:277` |
+| `comp_d1_violet` | 0.104 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:279` |
+| `comp_d2_chainsaw` | 0.39 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:278` |
+| `comp_d2_violet` | 0.166 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:280` |
+| `comp_single_frame` | 0.116 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:254` |
+| `comp_single_violet` | 0.377 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:256` |
+| `comp_spread_frame` | 0.006 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:255` |
+| `comp_spread_violet` | 0.05 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:257` |
 | `composition_share` | 0.017 | % | example | `harness/docs/claims-example.txt:25` |
-| `contig_head_gain` | -0.3 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:86` |
-| `cross_instrument_vs` | 0.631 | x | stage2 | `harness/docs/claims-int8-stage2.txt:51` |
-| `cycle_idle_ms` | 56.82 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:92` |
-| `cycle_nvenc_ms` | 64.24 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:95` |
-| `delivered_fp16_ms` | 46.92 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:195` |
-| `delivered_frames` | 24 | x | stage4 | `harness/docs/claims-int8-stage4.txt:193` |
-| `delivered_int8_ms` | 96.88 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:194` |
-| `delivered_median` | 1 | levels | stage4 | `harness/docs/claims-int8-stage4.txt:200` |
-| `delivered_peak` | 24 | levels | stage4 | `harness/docs/claims-int8-stage4.txt:199` |
-| `delivered_ratio` | 0.484 | x | stage4 | `harness/docs/claims-int8-stage4.txt:196` |
-| `delivered_share` | 0.07592 | % | stage4 | `harness/docs/claims-int8-stage4.txt:198` |
-| `depth_ratio_chainsaw` | 195 | x | stage4 | `harness/docs/claims-int8-stage4.txt:281` |
-| `depth_ratio_violet` | 1.6 | x | stage4 | `harness/docs/claims-int8-stage4.txt:283` |
-| `dequant_block256` | 1.57 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:91` |
-| `dequant_fused` | 4 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:29` |
-| `design_floor_ms` | 29.9 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:174` |
-| `design_ratio` | 1.548 | x | stage4 | `harness/docs/claims-int8-stage4.txt:176` |
-| `dot_floor_ms` | 1.9 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:157` |
+| `contig_head_gain` | -0.3 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:86` |
+| `cross_instrument_vs` | 0.631 | x | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:51` |
+| `cycle_idle_ms` | 56.82 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:92` |
+| `cycle_nvenc_ms` | 64.24 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:95` |
+| `delivered_fp16_ms` | 46.92 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:195` |
+| `delivered_frames` | 24 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:193` |
+| `delivered_int8_ms` | 96.88 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:194` |
+| `delivered_median` | 1 | levels | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:200` |
+| `delivered_peak` | 24 | levels | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:199` |
+| `delivered_ratio` | 0.484 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:196` |
+| `delivered_share` | 0.07592 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:198` |
+| `depth_ratio_chainsaw` | 195 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:281` |
+| `depth_ratio_violet` | 1.6 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:283` |
+| `dequant_block256` | 1.57 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:91` |
+| `dequant_fused` | 4 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:29` |
+| `design_floor_ms` | 29.9 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:174` |
+| `design_ratio` | 1.548 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:176` |
+| `dot_floor_ms` | 1.9 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:157` |
 | `dram_write_bytes` | 184.6 | MB | example | `harness/docs/claims-example.txt:46` |
 | `dram_write_bytes_b` | 184.6 | MB | example | `harness/docs/claims-example.txt:47` |
-| `engine_4k_idle` | 186.14 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:130` |
-| `engine_4k_nvenc` | 198.68 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:134` |
-| `engine_idle_ms` | 80.47 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:8` |
-| `engine_idle_ms` | 79.86 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:52` |
+| `engine_4k_idle` | 186.14 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:130` |
+| `engine_4k_nvenc` | 198.68 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:134` |
+| `engine_idle_ms` | 80.47 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:8` |
+| `engine_idle_ms` | 79.86 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:52` |
 | `engine_ms_other` | 56.3 | ms | example | `harness/docs/claims-example.txt:52` |
 | `engine_ms_violet` | 51.4 | ms | example | `harness/docs/claims-example.txt:51` |
-| `engine_nvenc_ms` | 91.91 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:12` |
-| `engine_nvenc_ms` | 91.65 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:56` |
+| `engine_nvenc_ms` | 91.91 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:12` |
+| `engine_nvenc_ms` | 91.65 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:56` |
 | `engine_share` | 0.006 | % | example | `harness/docs/claims-example.txt:24` |
-| `engine_vs_torch` | 0 | % | stage2 | `harness/docs/claims-int8-stage2.txt:24` |
-| `fixed_costs_ms` | 16.1 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:66` |
-| `four_x_out_of_scope` | 1 | x | stage5 | `harness/docs/claims-int8-stage5.txt:41` |
-| `fp16_window_ms` | 51.06 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:208` |
-| `fused_head_ms` | 1.71 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:230` |
-| `futsuu_convs` | 18 | x | stage5 | `harness/docs/claims-int8-stage5.txt:9` |
-| `futsuu_feat` | 64 | ch | stage5 | `harness/docs/claims-int8-stage5.txt:8` |
-| `futsuu_ratio` | 1.489 | x | stage5 | `harness/docs/claims-int8-stage5.txt:11` |
-| `futsuu_scale` | 2 | x | stage5 | `harness/docs/claims-int8-stage5.txt:10` |
-| `futsuu_short` | -3.45 | ms | stage5 | `harness/docs/claims-int8-stage5.txt:28` |
-| `gate_excess` | 3.34 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:64` |
-| `gate_margin` | -0.78 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:98` |
-| `gate_margin_nvenc` | -1.28 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:103` |
+| `engine_vs_torch` | 0 | % | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:24` |
+| `fixed_costs_ms` | 16.1 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:66` |
+| `four_x_out_of_scope` | 1 | x | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:41` |
+| `fp16_window_ms` | 51.06 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:208` |
+| `fused_head_ms` | 1.71 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:230` |
+| `futsuu_convs` | 18 | x | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:9` |
+| `futsuu_feat` | 64 | ch | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:8` |
+| `futsuu_ratio` | 1.489 | x | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:11` |
+| `futsuu_scale` | 2 | x | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:10` |
+| `futsuu_short` | -3.45 | ms | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:28` |
+| `gate_excess` | 3.34 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:64` |
+| `gate_margin` | -0.78 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:98` |
+| `gate_margin_nvenc` | -1.28 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:103` |
 | `gate_share` | 0.005 | % | example | `harness/docs/claims-example.txt:23` |
-| `gather_ms` | 1.06 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:158` |
-| `head_codes_differ` | 98.34 | % | stage4 | `harness/docs/claims-int8-stage4.txt:36` |
-| `hop_floor_ms` | 1.037 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:172` |
-| `hop_ms` | 1.753 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:213` |
-| `hop_tops` | 87.2 | TOPS | stage4 | `harness/docs/claims-int8-stage4.txt:214` |
-| `int8_idle_ms` | 54.03 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:9` |
-| `int8_nvenc_ms` | 61.06 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:13` |
-| `int8_vs_engine` | 4e-05 | % | stage2 | `harness/docs/claims-int8-stage2.txt:22` |
-| `int8_vs_torch` | 1e-05 | % | stage2 | `harness/docs/claims-int8-stage2.txt:23` |
-| `int8_window_ms` | 46.52 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:209` |
-| `int8_window_ms2` | 42.75 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:232` |
-| `kernel_regs` | 241 | regs | stage1 | `harness/docs/claims-int8-stage1.txt:22` |
-| `kernel_vs_sim_chainsaw` | 1.71 | x | stage4 | `harness/docs/claims-int8-stage4.txt:246` |
-| `kernel_vs_sim_violet` | 1.69 | x | stage4 | `harness/docs/claims-int8-stage4.txt:248` |
-| `kill_excess` | -9.13 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:62` |
-| `kill_overspend2` | 8.3 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:162` |
+| `gather_ms` | 1.06 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:158` |
+| `head_codes_differ` | 98.34 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:36` |
+| `hop_floor_ms` | 1.037 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:172` |
+| `hop_ms` | 1.753 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:213` |
+| `hop_tops` | 87.2 | TOPS | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:214` |
+| `int8_idle_ms` | 54.03 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:9` |
+| `int8_nvenc_ms` | 61.06 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:13` |
+| `int8_vs_engine` | 4e-05 | % | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:22` |
+| `int8_vs_torch` | 1e-05 | % | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:23` |
+| `int8_window_ms` | 46.52 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:209` |
+| `int8_window_ms2` | 42.75 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:232` |
+| `kernel_regs` | 241 | regs | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:22` |
+| `kernel_vs_sim_chainsaw` | 1.71 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:246` |
+| `kernel_vs_sim_violet` | 1.69 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:248` |
+| `kill_excess` | -9.13 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:62` |
+| `kill_overspend2` | 8.3 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:162` |
 | `margin_chainsaw` | 18.6 | pp | example | `harness/docs/claims-example.txt:6` |
-| `modernspan_convs` | 0 | x | stage5 | `harness/docs/claims-int8-stage5.txt:23` |
-| `net_24min_ht` | 213.7 | s | stage4 | `harness/docs/claims-int8-stage4.txt:273` |
-| `net_24min_now` | 31.8 | s | stage4 | `harness/docs/claims-int8-stage4.txt:271` |
-| `nvenc_cost_engine` | 14.22 | % | stage2 | `harness/docs/claims-int8-stage2.txt:17` |
-| `nvenc_cost_int8` | 13.01 | % | stage2 | `harness/docs/claims-int8-stage2.txt:19` |
-| `pass_rate` | 0.6 | x | stage4 | `harness/docs/claims-int8-stage4.txt:16` |
-| `peak_tops` | 147.4 | TOPS | stage4 | `harness/docs/claims-int8-stage4.txt:171` |
+| `modernspan_convs` | 0 | x | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:23` |
+| `net_24min_ht` | 213.7 | s | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:273` |
+| `net_24min_now` | 31.8 | s | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:271` |
+| `nvenc_cost_engine` | 14.22 | % | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:17` |
+| `nvenc_cost_int8` | 13.01 | % | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:19` |
+| `pass_rate` | 0.6 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:16` |
+| `peak_tops` | 147.4 | TOPS | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:171` |
 | `peak_value` | 7 | levels | example | `harness/docs/claims-example.txt:42` |
-| `pipeline_median` | 1.08 | levels | stage1 | `harness/docs/claims-int8-stage1.txt:12` |
-| `pipeline_peak` | 7 | levels | stage1 | `harness/docs/claims-int8-stage1.txt:11` |
+| `pipeline_median` | 1.08 | levels | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:12` |
+| `pipeline_peak` | 7 | levels | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:11` |
 | `pipeline_share` | 1.87 | % | example | `harness/docs/claims-example.txt:30` |
-| `pipeline_share` | 0 | % | stage1 | `harness/docs/claims-int8-stage1.txt:9` |
-| `pipeline_violet_4k` | 0.03065 | % | stage1 | `harness/docs/claims-int8-stage1.txt:16` |
-| `prelu_fuse_fp16_ms` | 1.522 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:89` |
-| `prelu_fuse_fp32_ms` | 12.818 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:90` |
-| `prelu_fuse_loss` | 9 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:84` |
-| `prelu_passes_ms` | 3.632 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:85` |
-| `probe_admitted` | 1 | x | stage4 | `harness/docs/claims-int8-stage4.txt:150` |
-| `probe_bug_c2` | 1 | x | stage4 | `harness/docs/claims-int8-stage4.txt:293` |
-| `probe_cost_s` | 64.6 | s | stage4 | `harness/docs/claims-int8-stage4.txt:262` |
-| `probe_independent` | 1 | x | stage4 | `harness/docs/claims-int8-stage4.txt:227` |
-| `probe_oom` | 1 | x | stage4 | `harness/docs/claims-int8-stage4.txt:142` |
-| `probe_real_chainsaw` | 0.116 | % | stage4 | `harness/docs/claims-int8-stage4.txt:239` |
-| `probe_real_same_cal_chainsaw` | 0.006 | % | stage4 | `harness/docs/claims-int8-stage4.txt:244` |
-| `probe_real_same_cal_violet` | 0.05 | % | stage4 | `harness/docs/claims-int8-stage4.txt:245` |
-| `probe_real_violet` | 0.377 | % | stage4 | `harness/docs/claims-int8-stage4.txt:241` |
-| `probe_served` | 0 | x | stage4 | `harness/docs/claims-int8-stage4.txt:151` |
-| `probe_sim_chainsaw` | 0.01 | % | stage4 | `harness/docs/claims-int8-stage4.txt:238` |
-| `probe_sim_violet` | 0.084 | % | stage4 | `harness/docs/claims-int8-stage4.txt:240` |
-| `quant_phase_ms` | 4.01 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:210` |
-| `quant_phase_where_ms` | 9.91 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:211` |
-| `quantise_fused` | 0.49 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:28` |
-| `ratio_4k_idle` | 0.774 | x | stage4 | `harness/docs/claims-int8-stage4.txt:132` |
-| `ratio_4k_nvenc` | 0.765 | x | stage4 | `harness/docs/claims-int8-stage4.txt:136` |
-| `ratio_idle` | 1.489 | x | stage2 | `harness/docs/claims-int8-stage2.txt:10` |
-| `ratio_idle` | 1.322 | x | stage4 | `harness/docs/claims-int8-stage4.txt:54` |
-| `ratio_idle2` | 1.411 | x | stage4 | `harness/docs/claims-int8-stage4.txt:93` |
-| `ratio_nvenc` | 1.505 | x | stage2 | `harness/docs/claims-int8-stage2.txt:14` |
-| `ratio_nvenc` | 1.328 | x | stage4 | `harness/docs/claims-int8-stage4.txt:58` |
-| `ratio_nvenc2` | 1.428 | x | stage4 | `harness/docs/claims-int8-stage4.txt:96` |
-| `ratio_rolled` | 0.962 | x | stage4 | `harness/docs/claims-int8-stage4.txt:160` |
-| `ratio_violet_4k` | 0.552 | x | stage1 | `harness/docs/claims-int8-stage1.txt:18` |
-| `realesr_feat` | 64 | ch | stage5 | `harness/docs/claims-int8-stage5.txt:14` |
-| `realesr_ratio` | 1.363 | x | stage5 | `harness/docs/claims-int8-stage5.txt:16` |
-| `realesr_scale` | 4 | x | stage5 | `harness/docs/claims-int8-stage5.txt:15` |
-| `realesr_share` | 0.00058 | % | stage5 | `harness/docs/claims-int8-stage5.txt:18` |
-| `realesr_short` | 1.7 | ms | stage5 | `harness/docs/claims-int8-stage5.txt:30` |
-| `render_engine_ms` | 46.47 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:187` |
-| `render_frames` | 220 | x | stage4 | `harness/docs/claims-int8-stage4.txt:139` |
-| `render_inference` | 70.7 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:141` |
-| `render_ms` | 120.18 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:140` |
-| `render_peak_epilogue` | 26 | levels | stage4 | `harness/docs/claims-int8-stage4.txt:223` |
-| `render_share_epilogue` | 0.07024 | % | stage4 | `harness/docs/claims-int8-stage4.txt:222` |
-| `render_share_prologue` | 0.07592 | % | stage4 | `harness/docs/claims-int8-stage4.txt:224` |
+| `pipeline_share` | 0 | % | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:9` |
+| `pipeline_violet_4k` | 0.03065 | % | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:16` |
+| `prelu_fuse_fp16_ms` | 1.522 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:89` |
+| `prelu_fuse_fp32_ms` | 12.818 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:90` |
+| `prelu_fuse_loss` | 9 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:84` |
+| `prelu_passes_ms` | 3.632 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:85` |
+| `probe_admitted` | 1 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:150` |
+| `probe_bug_c2` | 1 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:293` |
+| `probe_cost_s` | 64.6 | s | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:262` |
+| `probe_independent` | 1 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:227` |
+| `probe_oom` | 1 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:142` |
+| `probe_real_chainsaw` | 0.116 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:239` |
+| `probe_real_same_cal_chainsaw` | 0.006 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:244` |
+| `probe_real_same_cal_violet` | 0.05 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:245` |
+| `probe_real_violet` | 0.377 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:241` |
+| `probe_served` | 0 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:151` |
+| `probe_sim_chainsaw` | 0.01 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:238` |
+| `probe_sim_violet` | 0.084 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:240` |
+| `quant_phase_ms` | 4.01 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:210` |
+| `quant_phase_where_ms` | 9.91 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:211` |
+| `quantise_fused` | 0.49 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:28` |
+| `ratio_4k_idle` | 0.774 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:132` |
+| `ratio_4k_nvenc` | 0.765 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:136` |
+| `ratio_idle` | 1.489 | x | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:10` |
+| `ratio_idle` | 1.322 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:54` |
+| `ratio_idle2` | 1.411 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:93` |
+| `ratio_nvenc` | 1.505 | x | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:14` |
+| `ratio_nvenc` | 1.328 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:58` |
+| `ratio_nvenc2` | 1.428 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:96` |
+| `ratio_rolled` | 0.962 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:160` |
+| `ratio_violet_4k` | 0.552 | x | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:18` |
+| `realesr_feat` | 64 | ch | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:14` |
+| `realesr_ratio` | 1.363 | x | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:16` |
+| `realesr_scale` | 4 | x | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:15` |
+| `realesr_share` | 0.00058 | % | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:18` |
+| `realesr_short` | 1.7 | ms | stage5 | `harness/model/esrgan-compact/docs/claims-int8-stage5.txt:30` |
+| `render_engine_ms` | 46.47 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:187` |
+| `render_frames` | 220 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:139` |
+| `render_inference` | 70.7 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:141` |
+| `render_ms` | 120.18 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:140` |
+| `render_peak_epilogue` | 26 | levels | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:223` |
+| `render_share_epilogue` | 0.07024 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:222` |
+| `render_share_prologue` | 0.07592 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:224` |
 | `reuse_chainsaw` | 66.4 | % | example | `harness/docs/claims-example.txt:4` |
 | `routing_margin` | 14.13 | pp | example | `harness/docs/claims-example.txt:18` |
-| `save_per_frame_ms` | 8.45 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:266` |
-| `seg_body_ms` | 43.851 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:77` |
-| `seg_dequant_ms` | 2.32 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:78` |
-| `seg_head_ms` | 5.272 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:75` |
-| `seg_quant_ms` | 1.603 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:76` |
-| `seg_residual_ms` | 1.708 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:81` |
-| `seg_sum_ms` | 57.754 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:82` |
-| `seg_tailconv_ms` | 2.258 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:79` |
-| `seg_upsampler_ms` | 0.742 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:80` |
-| `separate_head_ms` | 4.01 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:231` |
-| `shortfall_idle` | -3.45 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:32` |
-| `shortfall_nvenc` | -4.59 | ms | stage2 | `harness/docs/claims-int8-stage2.txt:34` |
-| `sim_median` | 1.23 | levels | stage1 | `harness/docs/claims-int8-stage1.txt:14` |
-| `sim_peak` | 8 | levels | stage1 | `harness/docs/claims-int8-stage1.txt:13` |
-| `sim_violet_4k` | 0.0555 | % | stage1 | `harness/docs/claims-int8-stage1.txt:17` |
+| `save_per_frame_ms` | 8.45 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:266` |
+| `seg_body_ms` | 43.851 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:77` |
+| `seg_dequant_ms` | 2.32 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:78` |
+| `seg_head_ms` | 5.272 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:75` |
+| `seg_quant_ms` | 1.603 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:76` |
+| `seg_residual_ms` | 1.708 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:81` |
+| `seg_sum_ms` | 57.754 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:82` |
+| `seg_tailconv_ms` | 2.258 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:79` |
+| `seg_upsampler_ms` | 0.742 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:80` |
+| `separate_head_ms` | 4.01 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:231` |
+| `shortfall_idle` | -3.45 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:32` |
+| `shortfall_nvenc` | -4.59 | ms | stage2 | `harness/model/esrgan-compact/docs/claims-int8-stage2.txt:34` |
+| `sim_median` | 1.23 | levels | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:14` |
+| `sim_peak` | 8 | levels | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:13` |
+| `sim_violet_4k` | 0.0555 | % | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:17` |
 | `simulation_share` | 0 | % | example | `harness/docs/claims-example.txt:31` |
-| `simulation_share` | 0 | % | stage1 | `harness/docs/claims-int8-stage1.txt:10` |
-| `superseded_ratio` | 0.631 | x | stage4 | `harness/docs/claims-int8-stage4.txt:123` |
-| `tail_nhwc_gain` | -0.2 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:83` |
-| `tap_rolled_ms` | 2.198 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:155` |
-| `tap_stages2_ms` | 2.497 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:156` |
-| `tap_static_ms` | 2.919 | ms | stage4 | `harness/docs/claims-int8-stage4.txt:154` |
+| `simulation_share` | 0 | % | stage1 | `harness/model/esrgan-compact/docs/claims-int8-stage1.txt:10` |
+| `superseded_ratio` | 0.631 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:123` |
+| `tail_nhwc_gain` | -0.2 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:83` |
+| `tap_rolled_ms` | 2.198 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:155` |
+| `tap_stages2_ms` | 2.497 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:156` |
+| `tap_static_ms` | 2.919 | ms | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:154` |
 | `tiles_share` | 0.071 | % | example | `harness/docs/claims-example.txt:17` |
 | `tops_bm128_capped` | 67.6 | TOPS | example | `harness/docs/claims-example.txt:11` |
 | `tops_bm256` | 77.6 | TOPS | example | `harness/docs/claims-example.txt:12` |
 | `triangle_bound` | 0.067 | % | example | `harness/docs/claims-example.txt:56` |
-| `verdict_chainsaw` | 0 | x | stage4 | `harness/docs/claims-int8-stage4.txt:291` |
-| `verdict_depth_worst` | 2 | x | stage4 | `harness/docs/claims-int8-stage4.txt:286` |
-| `verdict_violet` | 0 | x | stage4 | `harness/docs/claims-int8-stage4.txt:292` |
-| `violet_comp` | 0.17 | % | stage4 | `harness/docs/claims-int8-stage4.txt:13` |
-| `violet_engine` | 0.057 | % | stage4 | `harness/docs/claims-int8-stage4.txt:12` |
-| `wrapper_model` | 0 | x | stage4 | `harness/docs/claims-int8-stage4.txt:183` |
+| `verdict_chainsaw` | 0 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:291` |
+| `verdict_depth_worst` | 2 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:286` |
+| `verdict_violet` | 0 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:292` |
+| `violet_comp` | 0.17 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:13` |
+| `violet_engine` | 0.057 | % | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:12` |
+| `wrapper_model` | 0 | x | stage4 | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt:183` |
 ## Evidence, in full
 
 Every file the verdicts and records rest on, embedded so this document stands alone. The claims lines (`@claim ...`) at the end of each one are the machine-checkable form; the prose above them is what the checks cannot verify.
@@ -2848,7 +2848,7 @@ not the next step.
 
 ##### The int8 fit probe (2026-11-15)
 
-`harness/scripts/probe_int8_fit.py` answers the only product question left: does int8 fit *this* video? It takes N
+`harness/model/esrgan-compact/scripts/probe_int8_fit.py` answers the only product question left: does int8 fit *this* video? It takes N
 adjacent pairs spread over the clip, calibrates on a disjoint half, applies the gate's own statistic so
 only pairs it would actually reuse enter the composition, and returns one verdict.
 
@@ -3080,7 +3080,7 @@ Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/prelu-f
 
 <a id="evidence-docs-report-int8-lane-2026-11-16-md"></a>
 
-### `harness/docs/REPORT-int8-lane-2026-11-16.md`
+### `harness/model/esrgan-compact/docs/REPORT-int8-lane-2026-11-16.md`
 
 #### Отчёт: int8-полоса (RVE, ветка `perf/inference`)
 
@@ -3842,16 +3842,16 @@ cd backend && $PY rve-backend.py --input clip1080.mkv --output out_body.mkv \
 RVE_INT8_BODY=off $PY rve-backend.py ... --output out_fp16.mkv
 
 #### утверждения
-$PY harness/scripts/claim_check.py harness/docs/claims-int8-stage4.txt
+$PY harness/scripts/claim_check.py harness/model/esrgan-compact/docs/claims-int8-stage4.txt
 ```
 
 <a id="evidence-docs-wsp-verified-int8-tactics-txt"></a>
 
-### `harness/docs/wsp/verified/int8-tactics.txt`
+### `harness/model/esrgan-compact/pages/int8-tactics.txt`
 
 #### The int8 body's per-convolution rate (E33, first pass)
 
-Measured 2026-11-17 with `harness/scripts/probe_int8_tactics.py` on the plan the 2026-11-16 lane left behind
+Measured 2026-11-17 with `harness/model/esrgan-compact/scripts/probe_int8_tactics.py` on the plan the 2026-11-16 lane left behind
 (`c2x_int8_fp16heads.plan`), same session, 20 executions x 3 rounds, `trt.IProfiler` for the per-layer
 times.
 
@@ -3864,29 +3864,29 @@ Not answered by this file: whether any tiling level or tactic source raises it -
 configuration, and each configuration now needs >=3 builds (the C=32 build is bimodal, see
 `prelu-forms.txt`).
 
-Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/int8-tactics.txt \
-       --records harness/docs/wsp/verified/records/int8-tactics.jsonl --bars harness/docs/claims-bars.json
+Run: PYTHONPATH=. python3 -m harness.cli check harness/model/esrgan-compact/pages/int8-tactics.txt \
+       --records harness/model/esrgan-compact/records/int8-tactics.jsonl --bars harness/docs/claims-bars.json
 
 @claim R001 67.67 ms "plan repeats [826cec6405e36217] n=3" measured
 @claim R002 79.2 TOPS "body convolutions [68e9d0cf981c5027] n=18" measured
 
 <a id="evidence-docs-wsp-verified-int8-block-txt"></a>
 
-### `harness/docs/wsp/verified/int8-block.txt`
+### `harness/model/esrgan-compact/pages/int8-block.txt`
 
 #### The int8 block, re-measured 2026-11-16 with the repo's own kernel.
 #
 #### Ledger (line 1019): '1.91 ms and 80 TOPS, measured, not projected', with no instrument named
 #### (the inventory flagged it as the load-bearing number of the int8 section and the weakest
-#### provenance in the range). Re-run: harness/scripts/int8_block_probe.py, three separate invocations,
+#### provenance in the range). Re-run: harness/model/esrgan-compact/scripts/int8_block_probe.py, three separate invocations,
 #### torch.cuda.Event over 20 iterations, one GPU job at a time.
 ####   runs: 1.840 / 1.779 / 1.841 ms  -> 83.1 / 86.0 / 83.0 TOPS
 ####   correctness: max |diff| vs the int32 reference = 0, share of differing outputs 0.00%
 #### The recorded 1.91-1.93 ms is 3-7% slower than today's session, which is the drift this machine
 #### shows between sessions; the shape of the claim survives.
 
-Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/int8-block.txt \
-       --records harness/docs/wsp/verified/records/int8-block.jsonl --bars harness/docs/claims-bars.json
+Run: PYTHONPATH=. python3 -m harness.cli check harness/model/esrgan-compact/pages/int8-block.txt \
+       --records harness/model/esrgan-compact/records/int8-block.jsonl --bars harness/docs/claims-bars.json
 
 @claim R001 1.84 ms "int8 block launch [ea432364037f4b16] n=3" measured
 @claim R002 83.1 TOPS "int8 block launch [ea432364037f4b16] n=3" measured
@@ -3895,9 +3895,9 @@ Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/int8-bl
 
 <a id="evidence-docs-claims-int8-stage4-txt"></a>
 
-### `harness/docs/claims-int8-stage4.txt`
+### `harness/model/esrgan-compact/docs/claims-int8-stage4.txt`
 
-#### Stage 4 claims, 2026-11-16. Run: harness/scripts/claim_check.py harness/docs/claims-int8-stage4.txt
+#### Stage 4 claims, 2026-11-16. Run: harness/scripts/claim_check.py harness/model/esrgan-compact/docs/claims-int8-stage4.txt
 #### The probe reads adjacent pairs from a clip, calibrates on a disjoint half, and reports two statistics
 #### separately because they answer different questions.
 
@@ -4291,11 +4291,11 @@ Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/cone-bu
 
 <a id="evidence-docs-wsp-verified-int8-window-txt"></a>
 
-### `harness/docs/wsp/verified/int8-window.txt`
+### `harness/model/esrgan-compact/pages/int8-window.txt`
 
 #### The int8 window at 1920x1080, ungated: 37.5 ms = 26.6 fps, and the picture that does not hold
 
-Measured 2026-11-17 with `harness/scripts/int8_pipeline.py`, one GPU job at a time, CUDA events (the same
+Measured 2026-11-17 with `harness/model/esrgan-compact/scripts/int8_pipeline.py`, one GPU job at a time, CUDA events (the same
 instrument `bench_plan.py` uses), 8 executions per configuration, one process.
 
 ##### The number the objective asked for
@@ -4393,8 +4393,8 @@ decision). The share passes; the peak does not, and every configuration measured
 and 55. A full release-grade sample is also larger than four frames - the bar's minimum is two and this
 is four, but the 13-19 frame spread sample the protocol describes is not measured here.
 
-Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/int8-window.txt \
-       --records harness/docs/wsp/verified/records/int8-window.jsonl --bars harness/docs/claims-bars.json
+Run: PYTHONPATH=. python3 -m harness.cli check harness/model/esrgan-compact/pages/int8-window.txt \
+       --records harness/model/esrgan-compact/records/int8-window.jsonl --bars harness/docs/claims-bars.json
 
 @claim R001 47.81 ms "frames [72217853e9867e3f] n=8" measured
 @claim R002 36.19 ms "frames [72217853e9867e3f] n=8" measured
@@ -4404,7 +4404,7 @@ Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/int8-wi
 
 <a id="evidence-docs-wsp-verified-int8-live-txt"></a>
 
-### `harness/docs/wsp/verified/int8-live.txt`
+### `harness/model/esrgan-compact/pages/int8-live.txt`
 
 #### The live lane: the app runs the int8 body where it accepts it, and refuses it elsewhere
 
@@ -4468,8 +4468,8 @@ code keeps a chain and certifies depth 3-4 on these clips. And where deeper is b
 Not measured: the wall with int8 under the gate on a real title (both titles decline it), and the 13-19
 frame accuracy sample.
 
-Run: PYTHONPATH=. python3 -m harness.cli check harness/docs/wsp/verified/int8-live.txt \
-       --records harness/docs/wsp/verified/records/int8-live.jsonl --bars harness/docs/claims-bars.json
+Run: PYTHONPATH=. python3 -m harness.cli check harness/model/esrgan-compact/pages/int8-live.txt \
+       --records harness/model/esrgan-compact/records/int8-live.jsonl --bars harness/docs/claims-bars.json
 
 @claim R001 0.003 % "frames [d85c9dd235341520] n=24" measured
 @claim R002 13.0 levels "frames [d85c9dd235341520] n=24" measured

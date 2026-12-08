@@ -115,52 +115,52 @@ The item-set hash proves *which* items were used, not that they were the right o
 | `summary-lower-precision-closed` | superseded | int8 | Lower precision is closed by measurement; the only route left is a plugin with its own int8 convolution. | `harness/docs/RESEARCH-LEDGER.md` | `int8-triton-block` |
 | `e17-prelu-rewrite` | superseded | engine | Rewriting PReLU as a*x+(1-a)*ReLU(x) does not remove the boundary: it trades one 1.8 ms pass for two. | `harness/docs/wsp/verified/prelu-forms.txt` | `b3-prelu-forms` |
 | `model-exactly-one-route` | superseded | int8 | A per-channel slope has no scalar stand-in, so there is exactly one route: a plugin with its own int8 convolution, which is weeks of CUDA against a wheel that ships no NvInfer.h. | `harness/docs/RESEARCH-LEDGER.md` | `int8-graph-launcher` |
-| `report8-no-temporal-reuse` | refuted | int8 | The int8 body does not run in the shipped configuration: --no_temporal_reuse is a precondition because the gate creates a tile_upscaler and the body branch in _call_single is never taken. | `harness/docs/REPORT-int8-lane-2026-11-16.md` | `int8-restart-under-gate` |
-| `trt-int8-rate-79` | current | int8 | The TRT int8 plan's convolutions run at a median 79.2 TOPS (min 76.2, max 119.7 over 18 conv layers), and the plan takes 67.67 ms/frame. | `harness/docs/wsp/verified/int8-tactics.txt` | — |
-| `int8-triton-block` | current | int8 | 1.91 ms and 79-80 TOPS for one 64->64 3x3 block with the per-channel slope AND a per-channel output scale in the epilogue, bit-exact against the int32 reference. | `harness/docs/wsp/verified/int8-block.txt` | — |
-| `int8-graph-launcher` | current | int8 | The 16-launch chain is bit-exact under one CUDA graph capture, with the fifth contract (the capture runs on torch's stream) satisfied. | `harness/docs/wsp/verified/int8-block.txt` | — |
-| `int8-window` | superseded | int8 | int8 window 42.75 ms against fp16 51.06 ms in the same session: 1.194x faster, not 0.82x slower. | `harness/docs/claims-int8-stage4.txt` | `int8-window-measured` |
-| `int8-asymmetric` | current | int8 | Asymmetric (uint8) quantisation is implemented in our kernel - zero-point folded into the bias - and measured: 0.102% at peak 32 against 0.058% at peak 37. | `harness/docs/wsp/verified/int8-block.txt` | — |
-| `int8-probe-f-total` | superseded | int8 | The probe is built and measured at F_total 65.4 s, which sets break-even at 16.2 min of video (5.6 min once head and tail are fused). | `harness/docs/REPORT-int8-lane-2026-11-16.md` | `int8-certification-withdrawn` |
-| `int8-split-calibration` | current | int8 | Calibration must be split per title: single-set calibration mis-states composition by 20x, and by 7.5x on the second title. | `harness/docs/REPORT-int8-lane-2026-11-16.md` | — |
-| `int8-restart-under-gate` | current | int8 | With tilesize=0 the gate creates no tile_upscaler, the body branch is reachable, and int8 starts under the gate (int8Fit=int8). | `harness/docs/REPORT-int8-lane-2026-11-16.md` | — |
-| `int8-composition-d2` | superseded | int8 | At depth 2 the passing composition reads 0.390% (Chainsaw) and 0.166% (Violet) against a 0.1% bar, so both titles refuse. | `harness/docs/claims-int8-stage4.txt` | `int8-d2-owner-split` |
-| `int8-d2-owner-split` | superseded | int8 | The depth-2 refusal has two different owners, and the control that separated them needed no int8: on the same pairs and the same separation, fp16(t) against fp16(t-2) reads 0.191% / 0.139% / 0.158% on Chainsaw... | `harness/docs/wsp/verified/int8-d2-control.txt` | `int8-fails-on-bd` |
+| `report8-no-temporal-reuse` | refuted | int8 | The int8 body does not run in the shipped configuration: --no_temporal_reuse is a precondition because the gate creates a tile_upscaler and the body branch in _call_single is never taken. | `harness/model/esrgan-compact/docs/REPORT-int8-lane-2026-11-16.md` | `int8-restart-under-gate` |
+| `trt-int8-rate-79` | current | int8 | The TRT int8 plan's convolutions run at a median 79.2 TOPS (min 76.2, max 119.7 over 18 conv layers), and the plan takes 67.67 ms/frame. | `harness/model/esrgan-compact/pages/int8-tactics.txt` | — |
+| `int8-triton-block` | current | int8 | 1.91 ms and 79-80 TOPS for one 64->64 3x3 block with the per-channel slope AND a per-channel output scale in the epilogue, bit-exact against the int32 reference. | `harness/model/esrgan-compact/pages/int8-block.txt` | — |
+| `int8-graph-launcher` | current | int8 | The 16-launch chain is bit-exact under one CUDA graph capture, with the fifth contract (the capture runs on torch's stream) satisfied. | `harness/model/esrgan-compact/pages/int8-block.txt` | — |
+| `int8-window` | superseded | int8 | int8 window 42.75 ms against fp16 51.06 ms in the same session: 1.194x faster, not 0.82x slower. | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt` | `int8-window-measured` |
+| `int8-asymmetric` | current | int8 | Asymmetric (uint8) quantisation is implemented in our kernel - zero-point folded into the bias - and measured: 0.102% at peak 32 against 0.058% at peak 37. | `harness/model/esrgan-compact/pages/int8-block.txt` | — |
+| `int8-probe-f-total` | superseded | int8 | The probe is built and measured at F_total 65.4 s, which sets break-even at 16.2 min of video (5.6 min once head and tail are fused). | `harness/model/esrgan-compact/docs/REPORT-int8-lane-2026-11-16.md` | `int8-certification-withdrawn` |
+| `int8-split-calibration` | current | int8 | Calibration must be split per title: single-set calibration mis-states composition by 20x, and by 7.5x on the second title. | `harness/model/esrgan-compact/docs/REPORT-int8-lane-2026-11-16.md` | — |
+| `int8-restart-under-gate` | current | int8 | With tilesize=0 the gate creates no tile_upscaler, the body branch is reachable, and int8 starts under the gate (int8Fit=int8). | `harness/model/esrgan-compact/docs/REPORT-int8-lane-2026-11-16.md` | — |
+| `int8-composition-d2` | superseded | int8 | At depth 2 the passing composition reads 0.390% (Chainsaw) and 0.166% (Violet) against a 0.1% bar, so both titles refuse. | `harness/model/esrgan-compact/docs/claims-int8-stage4.txt` | `int8-d2-owner-split` |
+| `int8-d2-owner-split` | superseded | int8 | The depth-2 refusal has two different owners, and the control that separated them needed no int8: on the same pairs and the same separation, fp16(t) against fp16(t-2) reads 0.191% / 0.139% / 0.158% on Chainsaw... | `harness/model/esrgan-compact/pages/int8-d2-control.txt` | `int8-fails-on-bd` |
 | `gate-exceeds-acceptance-bar` | superseded | reuse | The gate's reuse moves 18 of 481 frames past the bar the gate family was certified on: the worst frame by share (164) has 0.49372% of its pixels more than 8 levels off the ungated render, and the worst peak on the... | `harness/docs/wsp/verified/gate-default-vs-ungated.txt` | `gate-exceeds-bar-on-bd` |
 | `b3-prelu-forms` | current | engine | At C=32 the PReLU fuses (19 myelin, 23.51 ms); the a*x+(1-a)*relu rewrite fuses too and is 6% slower (25.06 ms); scalar-slope LeakyReLU breaks fusion (26.89 ms). | `harness/docs/wsp/verified/prelu-forms.txt` | — |
 | `streams-no-overlap` | current | engine | A second stream buys 1.001x of throughput on both a 87.9 ms split plan and a 54.0 ms fused one, with SM at 100% and 155-162 W of a 165 W cap: no overlap, so the strips proposal cannot pay its halo tax. | `harness/docs/wsp/verified/streams.txt` | — |
 | `pyramid-budget` | current | engine | The L2 reuse buffer is 7.5 MB at 1080p and 15.0 MB at 4K, both inside 32 MiB, but the fp16 compute floor (33.1 / 132.2 ms) sits above the unabsorbed DRAM time (29.5 / 118.0 ms), so absorbing the traffic cannot raise... | `harness/docs/wsp/verified/pyramid-budget.txt` | — |
 | `cone-budget` | current | reuse | The cone is 2.54x less work than the cylinder at r=5 and 2.12x at r=10 (1-D control reproduces the ledger's 2.00x), but sixteen launches cost 0.08 ms while the work at r<=20 is below that: the prize is 0.08-0.27 ms... | `harness/docs/wsp/verified/cone-budget.txt` | — |
-| `int8-window-measured` | current | int8 | The window is 36.19 ms = 27.63 fps against a same-process fp16 TensorRT plan at 48.94 ms = 20.43 fps (1.35x this draw, 1.41x on an earlier one - the fp16 plan read 48.94-55.61 ms across today's runs). | `harness/docs/wsp/verified/int8-window.txt` | — |
-| `int8-body-hop` | current | int8 | One hop is 1.82 ms at BLOCK_M 256 with 4 warps (84 TOPS), 2.38 ms at 128/4 and 4.06 at 64/4; BLOCK_M 512 with 4 warps collapses to 79 ms/hop (register pressure). | `harness/docs/wsp/verified/int8-window.txt` | — |
-| `int8-peak-unmet` | superseded | int8 | Twelve configurations were measured for the peak, and every one lands between 29 and 55 levels against bar_int8_peak = 20: margin 1.2 with per-tensor grids reads 29 levels at 0.124% share, while the hybrid that... | `harness/docs/wsp/verified/int8-window.txt` | `int8-fails-on-bd` |
-| `int8-live-verdicts` | superseded | int8 | The product accepts int8 where the material is easy (smoke clip: 0.003% share, peak 13 -> int8, body 37.9 ms) and refuses it on BOTH real titles on the DEPTH-2 composition: Violet d1 0.058% / d2 0.122%, Chainsaw d1... | `harness/docs/wsp/verified/int8-live.txt` | `int8-fails-on-bd` |
-| `e37-reachability` | current | reuse | The premise of rve-hr-reference-cache ("the gate stores ONE reference") is stale: the gate keeps a chain and certified depth 4 on Violet (p90 1.85/4.66/6.98/9.61 against a limit of 12, monotonically worse) and depth... | `harness/docs/wsp/verified/int8-live.txt` | — |
+| `int8-window-measured` | current | int8 | The window is 36.19 ms = 27.63 fps against a same-process fp16 TensorRT plan at 48.94 ms = 20.43 fps (1.35x this draw, 1.41x on an earlier one - the fp16 plan read 48.94-55.61 ms across today's runs). | `harness/model/esrgan-compact/pages/int8-window.txt` | — |
+| `int8-body-hop` | current | int8 | One hop is 1.82 ms at BLOCK_M 256 with 4 warps (84 TOPS), 2.38 ms at 128/4 and 4.06 at 64/4; BLOCK_M 512 with 4 warps collapses to 79 ms/hop (register pressure). | `harness/model/esrgan-compact/pages/int8-window.txt` | — |
+| `int8-peak-unmet` | superseded | int8 | Twelve configurations were measured for the peak, and every one lands between 29 and 55 levels against bar_int8_peak = 20: margin 1.2 with per-tensor grids reads 29 levels at 0.124% share, while the hybrid that... | `harness/model/esrgan-compact/pages/int8-window.txt` | `int8-fails-on-bd` |
+| `int8-live-verdicts` | superseded | int8 | The product accepts int8 where the material is easy (smoke clip: 0.003% share, peak 13 -> int8, body 37.9 ms) and refuses it on BOTH real titles on the DEPTH-2 composition: Violet d1 0.058% / d2 0.122%, Chainsaw d1... | `harness/model/esrgan-compact/pages/int8-live.txt` | `int8-fails-on-bd` |
+| `e37-reachability` | current | reuse | The premise of rve-hr-reference-cache ("the gate stores ONE reference") is stale: the gate keeps a chain and certified depth 4 on Violet (p90 1.85/4.66/6.98/9.61 against a limit of 12, monotonically worse) and depth... | `harness/model/esrgan-compact/pages/int8-live.txt` | — |
 | `gate-exceeds-bar-on-bd` | current | reuse | Where the luma gate engages on BD material it exceeds the acceptance bar: 0.52379% of pixels more than 8 levels off on the worst frame (219), 17 of 539 frames above 0.1%, worst 64 px block mean 11.15. | `harness/docs/wsp/verified/gate-bd.txt` | — |
 | `noise-floor-rises-on-bd` | current | reuse | The noise floor RISES when the 4 Mbps re-encode is replaced by the BD: Violet's same shot reads 1.23 at 4.038 Mbps and 1.67 at 37.715 Mbps; Chainsaw's calm shot 0.66 against 1.00. | `harness/docs/wsp/verified/gate-bd.txt` | — |
 | `int8-fails-on-bd` | superseded | int8 | On BD material int8's accuracy is a property of the CLIP, not of the engine, and it spans two orders of magnitude: Violet reads 0.53318% of pixels above 8 levels on the worst frame (29) with reuse OFF - 356 of 494... | `harness/docs/wsp/verified/gate-bd.txt` | `int8-body-vs-model` |
 | `int8-probe-population-shifts` | current | int8 | The probe's numbers are not a function of the clip alone: on BD Violet it reads engine 0.082% / composition 0.266% / peak 25 on 7 pairs in an fp16 run and engine 0.688% / composition 0.918% / peak 68 on 7 pairs in an... | `harness/docs/wsp/verified/gate-bd.txt` | — |
 | `reuse-gate-reopened` | superseded | reuse | The owner reopened frame reuse for investigation, naming the failure the closed lane never had a theory for: the gate only behaves on binary/flat-fill content, on digital noise it stops reusing, and when it does... | `harness/docs/wsp/verified/gate-bd.txt` | `reuse-correction-limit` |
 | `reuse-gate-shelved` | superseded | reuse | Frame skipping (the temporal reuse gate) is shelved by owner decision AND IS OFF BY DEFAULT: on a 1080p source the gate's noise floor is almost always above its 1.5 refusal limit, because the material always carries... | `harness/docs/wsp/verified/gate-bd.txt` | `reuse-ships-on-with-correction` |
-| `int8-body-vs-model` | current | int8 | Against what the weights actually compute, the int8 body is 5-25x under the 0.1% bar: 0.01684, 0.01519, 0.00505, 0.00914, 0.01917, 0.00762 and 0.00442% of pixels more than 8 levels off on frames 29, 44, 100, 169,... | `harness/docs/wsp/verified/int8-scales-bd.txt` | — |
-| `engine-vs-model-uncertain` | current | engine | The fp16 engine's own deviation from the weights is 0.055-0.087% of pixels above 8 levels on two frames once both sides are pushed through the same 4:2:0 round trip - under the bar, but not zero, and 3-10x larger... | `harness/docs/wsp/verified/int8-scales-bd.txt` | — |
-| `int8-certification-withdrawn` | current | int8 | The probe's certification is withdrawn from the evidence chain, and the probe ships as calibration only. | `harness/docs/wsp/verified/int8-probe-cost-2026-11-19.txt` | — |
-| `int8-picture-depends-on-warmup` | superseded | int8 | The rendered pixels are not a function of the configuration alone. | `harness/docs/wsp/verified/int8-certificate-removal.txt` | `int8-body-built-before-calibration` |
-| `int8-body-built-before-calibration` | current | int8 | The certificate's fp16 reference called the upscaler, the upscaler built the int8 body, and the body - having no calibration frames yet - calibrated on one frame. | `harness/docs/wsp/verified/int8-calibration-ordering.txt` | — |
+| `int8-body-vs-model` | current | int8 | Against what the weights actually compute, the int8 body is 5-25x under the 0.1% bar: 0.01684, 0.01519, 0.00505, 0.00914, 0.01917, 0.00762 and 0.00442% of pixels more than 8 levels off on frames 29, 44, 100, 169,... | `harness/model/esrgan-compact/pages/int8-scales-bd.txt` | — |
+| `engine-vs-model-uncertain` | current | engine | The fp16 engine's own deviation from the weights is 0.055-0.087% of pixels above 8 levels on two frames once both sides are pushed through the same 4:2:0 round trip - under the bar, but not zero, and 3-10x larger... | `harness/model/esrgan-compact/pages/int8-scales-bd.txt` | — |
+| `int8-certification-withdrawn` | current | int8 | The probe's certification is withdrawn from the evidence chain, and the probe ships as calibration only. | `harness/model/esrgan-compact/pages/int8-probe-cost-2026-11-19.txt` | — |
+| `int8-picture-depends-on-warmup` | superseded | int8 | The rendered pixels are not a function of the configuration alone. | `harness/model/esrgan-compact/pages/int8-certificate-removal.txt` | `int8-body-built-before-calibration` |
+| `int8-body-built-before-calibration` | current | int8 | The certificate's fp16 reference called the upscaler, the upscaler built the int8 body, and the body - having no calibration frames yet - calibrated on one frame. | `harness/model/esrgan-compact/pages/int8-calibration-ordering.txt` | — |
 | `reuse-correction-limit` | current | reuse | The correction this lane now has is measured, and so is its limit. | `harness/docs/wsp/verified/reuse-mv-reference.txt` | — |
 | `reuse-residual-imperceptible` | current | reuse | The residual of the shipped correction is imperceptible. | `projects/rve/docs/notes/PRIOR-ART-reuse-detail-2026-11-20.md` | — |
 | `reuse-ships-on-with-correction` | current | reuse | The temporal reuse gate is ON by default and a reused frame is emitted with the frequency-split recursive correction. | `harness/docs/wsp/verified/reuse-decision-statistic.txt` | — |
-| `int8-tail-epilogue` | current | int8 | The tail convolution, the pixel shuffle and the residual run in ONE kernel and the render is byte-identical: 0 of 24,883,200 values differ, and all 494 delivered frames are identical between the two arms. | `harness/docs/wsp/verified/int8-tail-epilogue.txt` | — |
-| `int8-head-fusion` | current | int8 | The head convolution, its bias, the PReLU and the int8 requant run in one kernel that writes the int8 codes: 5.658 ms as shipped (cuDNN conv plus a separate PReLU plus the quantise pass) against 0.662 ms, and... | `harness/docs/wsp/verified/int8-head-fusion.txt` | — |
-| `int8-hop-halo-chain` | current | int8 | The halo is a property of the store address, not a copy: every hop writes into the next hop's padded buffer at a (+1, +1) offset, so no hop carries a bounds mask and only the border is zeroed, once per frame (0.080 ms). | `harness/docs/wsp/verified/int8-hop-halo-chain.txt` | — |
-| `int8-epilogue-fold` | current | int8 | Folding the epilogue's per-element divide into the incoming rescale (k = w_scale/out_scale and c = bias/out_scale, valid because PReLU is homogeneous of degree one) is faster in 8 of 8 rounds: 1.832 to 1.772 ms per... | `harness/docs/wsp/verified/int8-epilogue-fold.txt` | — |
-| `int8-hop-g3` | current | int8 | Per-row weight scales are affordable if the accumulation stays in int32: three accumulators (one per kernel row), converted only after the loop, take the worst held-out frame from 0.114% to 0.0917% for 2.63 ms on... | `harness/docs/wsp/verified/int8-window.txt` | — |
-| `int8-hop-csplit` | current | int8 | Splitting the 64 output channels across CTAs - the last occupancy lever Triton can express on this kernel - loses in every arm: 2 x 32 ch reads 2.632 ms against 1.591 ms for the shipped 64 ch per CTA (-65.4%) at 4... | `harness/docs/wsp/verified/int8-hop-csplit.txt` | — |
-| `int8-wall-product` | current | int8 | int8 buys 1.4-1.7x of wall clock per frame in the product, session-dependent: 1.40x and 1.48x (11-19, Violet and Chainsaw), 1.55x (11-19, Violet, int8-wall-final), 1.68x (2026-12-07, Violet: 60.89 -> 36.28 ms, pairs... | `harness/docs/wsp/verified/int8-wall-defaults.txt` | — |
-| `int8-hop-index-arith` | current | int8 | The hop's ~0.59 ms/launch constant is NOT the index arithmetic: making W a tl.constexpr reads 1.6591 ms against 1.6865 (1.017x) and a 2-D tile with no division 1.6681 (1.011x), both flipping sign across rounds while... | `harness/docs/wsp/verified/int8-hop-roof.txt` | — |
-| `int8-smoothing` | current | int8 | SmoothQuant-style activation smoothing HURTS this body: worst-frame share 1.424154% and peak 29.07 at alpha 0.5, 0.129762% and 19.3 at alpha 0.3, against 0.000229% and peak 9.87 with the knob off (bars 0.1% and 20). | `harness/docs/wsp/verified/int8-smoothing.txt` | — |
-| `int8-hop-l1-bound` | current | int8 | The hop is L1/TEX-throughput bound: L1/TEX 77.06% is the busiest pipe against DRAM 59.15% and L2 46.81%, with an L1 hit rate of 22.07% and an L2 hit rate of 91.41%; 57.47% of cycles have no eligible warp and 0.75 of... | `harness/docs/wsp/verified/int8-hop-ncu.txt` | — |
-| `int8-hop-row-reuse-dp4a` | current | int8 | Row reuse is bit-exact and 1.6x SLOWER in dp4a: 13.840 / 14.231 / 13.959 ms for F=2/4/8 against 8.785 ms for the 9-gather reference, with 0 of 2.07 M codes differing from a same-epilogue reference. | `harness/docs/wsp/verified/int8-hop-row-reuse.txt` | — |
+| `int8-tail-epilogue` | current | int8 | The tail convolution, the pixel shuffle and the residual run in ONE kernel and the render is byte-identical: 0 of 24,883,200 values differ, and all 494 delivered frames are identical between the two arms. | `harness/model/esrgan-compact/pages/int8-tail-epilogue.txt` | — |
+| `int8-head-fusion` | current | int8 | The head convolution, its bias, the PReLU and the int8 requant run in one kernel that writes the int8 codes: 5.658 ms as shipped (cuDNN conv plus a separate PReLU plus the quantise pass) against 0.662 ms, and... | `harness/model/esrgan-compact/pages/int8-head-fusion.txt` | — |
+| `int8-hop-halo-chain` | current | int8 | The halo is a property of the store address, not a copy: every hop writes into the next hop's padded buffer at a (+1, +1) offset, so no hop carries a bounds mask and only the border is zeroed, once per frame (0.080 ms). | `harness/model/esrgan-compact/pages/int8-hop-halo-chain.txt` | — |
+| `int8-epilogue-fold` | current | int8 | Folding the epilogue's per-element divide into the incoming rescale (k = w_scale/out_scale and c = bias/out_scale, valid because PReLU is homogeneous of degree one) is faster in 8 of 8 rounds: 1.832 to 1.772 ms per... | `harness/model/esrgan-compact/pages/int8-epilogue-fold.txt` | — |
+| `int8-hop-g3` | current | int8 | Per-row weight scales are affordable if the accumulation stays in int32: three accumulators (one per kernel row), converted only after the loop, take the worst held-out frame from 0.114% to 0.0917% for 2.63 ms on... | `harness/model/esrgan-compact/pages/int8-window.txt` | — |
+| `int8-hop-csplit` | current | int8 | Splitting the 64 output channels across CTAs - the last occupancy lever Triton can express on this kernel - loses in every arm: 2 x 32 ch reads 2.632 ms against 1.591 ms for the shipped 64 ch per CTA (-65.4%) at 4... | `harness/model/esrgan-compact/pages/int8-hop-csplit.txt` | — |
+| `int8-wall-product` | current | int8 | int8 buys 1.4-1.7x of wall clock per frame in the product, session-dependent: 1.40x and 1.48x (11-19, Violet and Chainsaw), 1.55x (11-19, Violet, int8-wall-final), 1.68x (2026-12-07, Violet: 60.89 -> 36.28 ms, pairs... | `harness/model/esrgan-compact/pages/int8-wall-defaults.txt` | — |
+| `int8-hop-index-arith` | current | int8 | The hop's ~0.59 ms/launch constant is NOT the index arithmetic: making W a tl.constexpr reads 1.6591 ms against 1.6865 (1.017x) and a 2-D tile with no division 1.6681 (1.011x), both flipping sign across rounds while... | `harness/model/esrgan-compact/pages/int8-hop-roof.txt` | — |
+| `int8-smoothing` | current | int8 | SmoothQuant-style activation smoothing HURTS this body: worst-frame share 1.424154% and peak 29.07 at alpha 0.5, 0.129762% and 19.3 at alpha 0.3, against 0.000229% and peak 9.87 with the knob off (bars 0.1% and 20). | `harness/model/esrgan-compact/pages/int8-smoothing.txt` | — |
+| `int8-hop-l1-bound` | current | int8 | The hop is L1/TEX-throughput bound: L1/TEX 77.06% is the busiest pipe against DRAM 59.15% and L2 46.81%, with an L1 hit rate of 22.07% and an L2 hit rate of 91.41%; 57.47% of cycles have no eligible warp and 0.75 of... | `harness/model/esrgan-compact/pages/int8-hop-ncu.txt` | — |
+| `int8-hop-row-reuse-dp4a` | current | int8 | Row reuse is bit-exact and 1.6x SLOWER in dp4a: 13.840 / 14.231 / 13.959 ms for F=2/4/8 against 8.785 ms for the 9-gather reference, with 0 of 2.07 M codes differing from a same-epilogue reference. | `harness/model/esrgan-compact/pages/int8-hop-row-reuse.txt` | — |
 
 ### Table B — every record file
 
@@ -191,6 +191,36 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/gate-roc.jsonl` | 8 | `gate-roc.txt` | — |
 | `records/hook-cost.jsonl` | 5 | `hook-cost.txt` | — |
 | `records/input-path.jsonl` | 8 | `input-path.txt` | — |
+| `records/luma-cell-block-mean.jsonl` | 3 | `luma-cell-block-mean.txt` | — |
+| `records/payload-guard-pair.jsonl` | 4 | — | — |
+| `records/pipe-ab.jsonl` | 20 | — | — |
+| `records/prelu-forms.jsonl` | 4 | `prelu-forms.txt` | — |
+| `records/preview-cost.jsonl` | 9 | `preview-cost.txt` | — |
+| `records/preview-minify.jsonl` | 6 | — | — |
+| `records/probe-adversarial.jsonl` | 4 | `probe-adversarial.txt` | — |
+| `records/probe-cost.jsonl` | 5 | `int8-probe-cost-2026-11-19.txt`, `probe-cost.txt` | — |
+| `records/probe-mirror-and-blockmax.jsonl` | 5 | `probe-mirror-and-blockmax.txt` | — |
+| `records/probe-owner-and-scan-cost.jsonl` | 5 | `probe-owner-and-scan-cost.txt` | — |
+| `records/probe-owner-split-and-band.jsonl` | 4 | `probe-owner-split-and-band.txt` | — |
+| `records/probe-threshold-invariance.jsonl` | 3 | `probe-threshold-invariance.txt` | — |
+| `records/product-probe-engine.jsonl` | 4 | `product-probe-engine.txt` | — |
+| `records/pyramid-budget.jsonl` | 8 | `pyramid-budget.txt` | — |
+| `records/ratio-floor-payload-and-peak.jsonl` | 4 | `ratio-floor-payload-and-peak.txt` | — |
+| `records/residual-scale-ve.jsonl` | 6 | `residual-scale-ve.txt` | — |
+| `records/residual-scale.jsonl` | 6 | `residual-scale.txt` | — |
+| `records/reuse-decision-statistic.jsonl` | 42 | `reuse-decision-statistic.txt` | — |
+| `records/reuse-motion-content.jsonl` | 5 | `reuse-motion-content.txt` | — |
+| `records/reuse-mv-reference.jsonl` | 8 | `reuse-mv-reference.txt` | — |
+| `records/reuse-structural-gate.jsonl` | 2 | `reuse-structural-gate.txt` | — |
+| `records/seek-e1-stage-attribution.jsonl` | 3 | — | — |
+| `records/shipped-cell-and-coverage.jsonl` | 4 | `shipped-cell-and-coverage.txt` | — |
+| `records/shot-cascade.jsonl` | 1 | `shot-cascade.txt` | — |
+| `records/sources-bd.jsonl` | 21 | `sources-bd.txt` | — |
+| `records/splitter-stage-attribution.jsonl` | 1 | — | — |
+| `records/startup-split.jsonl` | 4 | `startup-split.txt` | — |
+| `records/streams.jsonl` | 2 | `streams.txt` | — |
+| `records/tenbit-pipe.jsonl` | 9 | `tenbit-pipe.txt` | — |
+| `records/wall-fixed-cost.jsonl` | 6 | `wall-fixed-cost.txt` | — |
 | `records/int8-1440x1080-native.jsonl` | 4 | — | — |
 | `records/int8-1440x1080.jsonl` | 14 | — | — |
 | `records/int8-and-violet-sweeps.jsonl` | 10 | `int8-and-violet-sweeps.txt` | — |
@@ -276,48 +306,18 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-wall-final.jsonl` | 16 | — | — |
 | `records/int8-width.jsonl` | 20 | `int8-native-width.txt` | — |
 | `records/int8-window.jsonl` | 5 | `int8-window.txt` | — |
-| `records/luma-cell-block-mean.jsonl` | 3 | `luma-cell-block-mean.txt` | — |
 | `records/model-fit.jsonl` | 110 | — | — |
 | `records/model-prelu.jsonl` | 3 | `model-prelu.txt` | — |
-| `records/payload-guard-pair.jsonl` | 4 | — | — |
 | `records/peak-look.jsonl` | 4 | `peak-look.txt` | — |
-| `records/pipe-ab.jsonl` | 20 | — | — |
 | `records/prelu-form-third-model.jsonl` | 7 | — | — |
 | `records/prelu-form.jsonl` | 15 | `prelu-form-int8.txt` | — |
-| `records/prelu-forms.jsonl` | 4 | `prelu-forms.txt` | — |
-| `records/preview-cost.jsonl` | 9 | `preview-cost.txt` | — |
-| `records/preview-minify.jsonl` | 6 | — | — |
-| `records/probe-adversarial.jsonl` | 4 | `probe-adversarial.txt` | — |
-| `records/probe-cost.jsonl` | 5 | `int8-probe-cost-2026-11-19.txt`, `probe-cost.txt` | — |
-| `records/probe-mirror-and-blockmax.jsonl` | 5 | `probe-mirror-and-blockmax.txt` | — |
-| `records/probe-owner-and-scan-cost.jsonl` | 5 | `probe-owner-and-scan-cost.txt` | — |
-| `records/probe-owner-split-and-band.jsonl` | 4 | `probe-owner-split-and-band.txt` | — |
-| `records/probe-threshold-invariance.jsonl` | 3 | `probe-threshold-invariance.txt` | — |
-| `records/product-probe-engine.jsonl` | 4 | `product-probe-engine.txt` | — |
-| `records/pyramid-budget.jsonl` | 8 | `pyramid-budget.txt` | — |
-| `records/ratio-floor-payload-and-peak.jsonl` | 4 | `ratio-floor-payload-and-peak.txt` | — |
-| `records/residual-scale-ve.jsonl` | 6 | `residual-scale-ve.txt` | — |
-| `records/residual-scale.jsonl` | 6 | `residual-scale.txt` | — |
-| `records/reuse-decision-statistic.jsonl` | 42 | `reuse-decision-statistic.txt` | — |
-| `records/reuse-motion-content.jsonl` | 5 | `reuse-motion-content.txt` | — |
-| `records/reuse-mv-reference.jsonl` | 8 | `reuse-mv-reference.txt` | — |
-| `records/reuse-structural-gate.jsonl` | 2 | `reuse-structural-gate.txt` | — |
 | `records/rrdb-scope.jsonl` | 5 | `rrdb-scope.txt` | — |
-| `records/seek-e1-stage-attribution.jsonl` | 3 | — | — |
-| `records/shipped-cell-and-coverage.jsonl` | 4 | `shipped-cell-and-coverage.txt` | — |
-| `records/shot-cascade.jsonl` | 1 | `shot-cascade.txt` | — |
-| `records/sources-bd.jsonl` | 21 | `sources-bd.txt` | — |
 | `records/span-app.jsonl` | 1 | `span-int8-scope.txt` | — |
-| `records/splitter-stage-attribution.jsonl` | 1 | — | — |
 | `records/startup-split-crops.jsonl` | 4 | `int8-calib-crops-wired.txt` | — |
-| `records/startup-split.jsonl` | 4 | `startup-split.txt` | — |
-| `records/streams.jsonl` | 2 | `streams.txt` | — |
-| `records/tenbit-pipe.jsonl` | 9 | `tenbit-pipe.txt` | — |
 | `records/trt-int8-calibrated.jsonl` | 44 | `trt-int8-calibrated.txt` | — |
 | `records/trt-reference.jsonl` | 4 | `trt-reference.txt` | — |
 | `records/violet-calibration-fix.jsonl` | 4 | `violet-calibration-fix.txt` | — |
 | `records/violet-int8-forced.jsonl` | 4 | `violet-int8-forced.txt` | — |
-| `records/wall-fixed-cost.jsonl` | 6 | `wall-fixed-cost.txt` | — |
 
 The five technique sets that used to be measured with no conclusion - tail shuffle, head fusion, halo chain, epilogue fold and the g3 three-accumulator variant - were registered as verdicts on 2026-12-07 (`int8-tail-epilogue`, `int8-head-fusion`, `int8-hop-halo-chain`, `int8-epilogue-fold`, `int8-hop-g3`), each with its `scope` and the page as evidence. The channel-split experiment got one too (`int8-hop-csplit`, a negative result), so as of that date no record file is conclusion-less. A new page with records and no verdict shows up here as a `-` in the last column; the gate fails when that changes without this paragraph.
 
@@ -334,12 +334,12 @@ The corpus describes measurements; production is what the program executes. This
 | `int8-hop-halo` | `int8-hop-halo-chain` | `int8-hop-halo-chain.txt` | 11 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:170` :: self.hop_halo = str(os.environ.get("RVE_HOP_HALO", "1")) |
 | `int8-epilogue-fold` | `int8-epilogue-fold` | `int8-epilogue-fold.txt` | 20 | lab-only | `backend/src/pytorch/compact/int8_body.py:162` :: self.fold = int(os.environ.get("RVE_INT8_EPILOGUE_FOLD", "0")) |
 | `int8-hop-csplit` | `int8-hop-csplit` | `int8-hop-csplit.txt` | 4 | not-in-code | `backend/src/pytorch/compact/int8_body.py:892` :: BLOCK_M=self.block_m, C=self.cpad, READ_PADDED=rp, |
-| `body_kernel_g3` | `int8-hop-g3` | `int8-window.txt` | 5 | lab-only | `harness/scripts/int8_pipeline.py:79` :: def body_kernel_g3( |
-| `int8-graph-launcher` | `int8-graph-launcher` | `int8-block.txt` | 2 | lab-only | `harness/scripts/int8_graph.py:132` :: g = torch.cuda.CUDAGraph() |
+| `body_kernel_g3` | `int8-hop-g3` | `int8-window.txt` | 5 | lab-only | `harness/model/esrgan-compact/scripts/int8_pipeline.py:79` :: def body_kernel_g3( |
+| `int8-graph-launcher` | `int8-graph-launcher` | `int8-block.txt` | 2 | lab-only | `harness/model/esrgan-compact/scripts/int8_graph.py:132` :: g = torch.cuda.CUDAGraph() |
 | `int8-certification-withdrawn` | `int8-certification-withdrawn` | `int8-probe-cost-2026-11-19.txt` | 3 | withdrawn | `backend/src/RenderVideo.py:2393` :: _certify = _forced not in |
 | `int8-body-built-before-calibration` | `int8-body-built-before-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/UpscaleTorch.py:728` :: if getattr(self, "int8Frames", None) is None: |
 | `int8-split-calibration` | `int8-split-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/UpscaleTorch.py:750` :: body.calibrate(_frames) |
-| `int8-asymmetric` | `int8-asymmetric` | `int8-block.txt` | 2 | lab-only | `harness/scripts/int8_accuracy_sim.py:136` :: if asym: |
+| `int8-asymmetric` | `int8-asymmetric` | `int8-block.txt` | 2 | lab-only | `harness/model/esrgan-compact/scripts/int8_accuracy_sim.py:136` :: if asym: |
 | `int8-tail-csc` | — | `int8-tail-csc.txt` | 20 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:219` :: self.tail_yuv = bool(str(os.environ.get("RVE_TAIL_YUV", "1")) |
 | `int8-grid-k-predict` | — | `int8-grid-k-predict.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:146` :: self.grid_auto = str(_k_env or "").lower() in ("auto", "pick") |
 | `int8-body-vs-model` | `int8-body-vs-model` | `int8-scales-bd.txt` | 9 | lab-only | `harness/scripts/gate_sweep.py:190` :: ap.add_argument("--reference-kind", default="undeclared", |
@@ -348,7 +348,7 @@ The corpus describes measurements; production is what the program executes. This
 | `reuse-residual-imperceptible` | `reuse-residual-imperceptible` | `reuse-motion-content.txt` | 5 | shipped-on | `backend/src/RenderVideo.py:656` :: self.temporalReuseCorrection = bool(temporal_reuse_correction) |
 | `gate-exceeds-bar-on-bd` | `gate-exceeds-bar-on-bd` | `gate-bd.txt` | 76 | shipped-on | `backend/src/RenderVideo.py:728` :: noise_floor_refuse=(None if str(temporal_reuse_statistic) == "coarse" else 1.5), |
 | `noise-floor-rises-on-bd` | `noise-floor-rises-on-bd` | `gate-bd.txt` | 76 | shipped-on | `backend/src/RenderVideo.py:1253` :: self.temporalReuse.max_chain = int(self.autoTuner.chosen_chain) |
-| `trt-int8-rate-79` | `trt-int8-rate-79` | `int8-tactics.txt` | 2 | lab-only | `harness/scripts/probe_int8_tactics.py:97` :: stream = torch.cuda.Stream() |
+| `trt-int8-rate-79` | `trt-int8-rate-79` | `int8-tactics.txt` | 2 | lab-only | `harness/model/esrgan-compact/scripts/probe_int8_tactics.py:97` :: stream = torch.cuda.Stream() |
 | `streams-no-overlap` | `streams-no-overlap` | `streams.txt` | 2 | lab-only | `harness/scripts/probe_strips.py:185` :: store.emit(Record( |
 | `pyramid-budget` | `pyramid-budget` | `pyramid-budget.txt` | 8 | lab-only | `harness/scripts/pyramid_budget.py:168` :: store.emit(Record( |
 | `cone-budget` | `cone-budget` | `cone-budget.txt` | 17 | lab-only | `harness/scripts/cone_budget.py:140` :: rid = store.emit(Record( |
@@ -412,7 +412,7 @@ For every X: verdict → page → records → app file. `none` on the verdict li
 ### The g3 three-accumulator variant
 
 - **Verdict:** `int8-hop-g3` — page `int8-window.txt` → records `records/int8-window.jsonl`; registered 2026-12-07 so the lab variant has a scope of its own instead of living inside another row's table.
-- **Code:** `harness/scripts/int8_pipeline.py::body_kernel_g3` (line 79), selected with `--kernel g3` / `--g3-layers`. There is no g3 kernel in `backend/src/pytorch/compact/`; it is a lab variant, not the shipped body.
+- **Code:** `harness/model/esrgan-compact/scripts/int8_pipeline.py::body_kernel_g3` (line 79), selected with `--kernel g3` / `--g3-layers`. There is no g3 kernel in `backend/src/pytorch/compact/`; it is a lab variant, not the shipped body.
 
 Read this the same way for any other X: find the id in table A, follow the page and its `@claim` ids into table B, then open §7 for whether the code actually runs it by default.
 

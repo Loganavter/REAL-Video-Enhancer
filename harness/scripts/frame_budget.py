@@ -32,6 +32,10 @@ GRID = re.compile(r"int8 grid: ([^\n]+?) \(RVE_INT8_GRID_K=([^,]+), RVE_INT8_PER
 PACK = re.compile(r"pack\+queue ([\d.]+)")
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+from harness.paths import record_globs  # noqa: E402
+
 RECORDS = os.path.join(REPO, "harness/docs/wsp/verified/records")
 
 # what the frame has gained and lost, each cited by record id (resolved below, never typed)
@@ -73,14 +77,15 @@ def load_records() -> dict:
     time in another), so the file is part of the key. The first version of this script got that wrong and
     printed 6-bit codes as "503.0 count"."""
     out = {}
-    for path in glob.glob(os.path.join(RECORDS, "*.jsonl")):
-        stem = os.path.splitext(os.path.basename(path))[0]
-        for line in open(path):
-            line = line.strip()
-            if not line:
-                continue
-            rec = json.loads(line)
-            out[(stem, rec["id"])] = rec
+    for pattern in record_globs():
+        for path in glob.glob(pattern):
+            stem = os.path.splitext(os.path.basename(path))[0]
+            for line in open(path):
+                line = line.strip()
+                if not line:
+                    continue
+                rec = json.loads(line)
+                out[(stem, rec["id"])] = rec
     return out
 
 
@@ -98,7 +103,7 @@ def newest_log(logdir: str, arm: str):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--logs", default="harness/docs/wsp/verified/logs/wall-defaults/null")
+    ap.add_argument("--logs", default="harness/model/esrgan-compact/logs/wall-defaults/null")
     ap.add_argument("--arm", default="int8")
     ap.add_argument("--out", default="harness/docs/FRAME-BUDGET.md")
     ap.add_argument("--check", action="store_true",

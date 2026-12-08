@@ -15,7 +15,7 @@ The matrix pinned here is the whole contract, and `mode()` is the single place i
 | `1` (or `true`/`yes`/`on`) | on | `<app root>/.rve-control` | no |
 | a directory | on | that directory | yes (a capture run) |
 
-The harness passes the directory explicitly (`harness/scripts/live.sh`, `harness/scripts/ui_live.py`), so opt-in costs
+The harness passes the directory explicitly (`src/devtools/live/live.sh`, `harness/scripts/ui_live.py`), so opt-in costs
 the automation nothing - which is why the switch flips without a fallback.
 """
 

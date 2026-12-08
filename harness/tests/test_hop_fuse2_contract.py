@@ -11,8 +11,9 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CU = ROOT / "harness" / "scripts" / "hop_fuse2_sass.cu"
-LAUNCHER = ROOT / "harness" / "scripts" / "hop_fuse2_launch.py"
+MODEL_SCRIPTS = ROOT / "harness" / "model" / "esrgan-compact" / "scripts"
+CU = MODEL_SCRIPTS / "hop_fuse2_sass.cu"
+LAUNCHER = MODEL_SCRIPTS / "hop_fuse2_launch.py"
 TRITON = ROOT / "backend" / "src" / "pytorch" / "compact" / "int8_kernels.py"
 
 EPILOGUE_NAMES = ("w_scale", "bias", "slope", "out_scale", "m_next", "shift")

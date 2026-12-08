@@ -1,0 +1,25 @@
+# The corpus roots - the one declaration every reader of the evidence corpus goes through.
+#
+# The harness used to spell `docs/wsp/verified` in `db.py`, in `gen_wsp_reading.py` and in the
+# verdict evidence resolver. The model lane now has its own root, so those readers ask this file
+# instead of agreeing on a string.
+#
+# Each root names four directories, all repo-relative:
+#   docs     - the prose and the legacy claim files (`claims-*.txt`) for that lane
+#   pages    - the `verified/<lane>.txt` pages
+#   records  - the `records/<lane>.jsonl` record files
+#   logs     - the raw run logs and derived json the pages cite
+#
+# `verdicts.yaml` is deliberately NOT per root: it stays one registry, the project's current
+# conclusions. Only a verdict's `evidence:` locator names the root a page moved into.
+roots:
+  - name: wsp
+    docs: harness/docs
+    pages: harness/docs/wsp/verified
+    records: harness/docs/wsp/verified/records
+    logs: harness/docs/wsp/verified/logs
+  - name: esrgan-compact
+    docs: harness/model/esrgan-compact/docs
+    pages: harness/model/esrgan-compact/pages
+    records: harness/model/esrgan-compact/records
+    logs: harness/model/esrgan-compact/logs

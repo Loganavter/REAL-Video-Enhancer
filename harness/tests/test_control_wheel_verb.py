@@ -57,9 +57,9 @@ def test_the_mcp_catalog_can_drive_every_verb_the_channel_dispatches():
     import importlib.util  # noqa: PLC0415 - the sync guard is the test's whole point
     import pathlib
 
-    # `harness/mcp-server/app` is not an importable package (the directory has a hyphen), so load the module by path:
+    # `src/devtools/live/mcp-server/app` is not an importable package (the directory has a hyphen), so load the module by path:
     # the guard has to read the REAL catalog, not a copy of its lists.
-    catalog_path = pathlib.Path(__file__).resolve().parents[1] / "mcp-server" / "app" / "catalog.py"
+    catalog_path = pathlib.Path(__file__).resolve().parents[2] / "src" / "devtools" / "live" / "mcp-server" / "app" / "catalog.py"
     spec = importlib.util.spec_from_file_location("rve_mcp_catalog", catalog_path)
     catalog = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(catalog)
@@ -81,7 +81,7 @@ def test_every_channel_verb_is_classified_as_read_or_write():
     import importlib.util
     import pathlib
 
-    catalog_path = pathlib.Path(__file__).resolve().parents[1] / "mcp-server" / "app" / "catalog.py"
+    catalog_path = pathlib.Path(__file__).resolve().parents[2] / "src" / "devtools" / "live" / "mcp-server" / "app" / "catalog.py"
     spec = importlib.util.spec_from_file_location("rve_mcp_catalog_kinds", catalog_path)
     catalog = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(catalog)

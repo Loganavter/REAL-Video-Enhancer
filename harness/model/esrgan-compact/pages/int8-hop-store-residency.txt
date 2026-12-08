@@ -1,0 +1,71 @@
+# The store floor is DRAM, and a band that fits L2 writes it 3.4x faster
+
+Measured 2026-12-08 (local), RTX 4060 Ti (32 MB L2); records `SR01-SR05` in
+`records/int8-hop-store-residency.jsonl`, raw `logs/hop-store-residency/report.json`.
+
+Why this exists: every *kernel-side* lever on the hop is measured dead — occupancy (−1.64x), row reuse (moves the traffic
+into the same pipe), tap reuse (`tl.arange` caps it at 1.5x), batching (a wash), persistent CTAs (2.2x slower),
+`num_stages` 2–3 (2.497 and 2.635 against 2.198), cache/eviction policy hints (flat), 6-bit codes (2.71% of pixels),
+fusion (shelved), Winograd (staging bill unpaid). The corpus's own sentence is that 0.59 ms of every launch is a
+dependent gather the SM has too few warps to hide. But one term of the decomposition was never questioned: **the
+store floor, 0.485 ms of every hop, is exactly 132.7 MB at the DRAM write roof (274 GB/s)**. If that is DRAM and not
+the kernel, then the sixteen kernels never have to pay it — a band of the activation is small enough to live in L2, and a
+band-major schedule would keep the chain's writes in cache and re-dirty them in place.
+
+## Measured: the premise holds, with a cliff at the L2 size
+
+Store-only kernel, the shipped address pattern, 132.7 MB written per pass, no arithmetic:
+
+| arm | ms | GB/s | vs full frame |
+|---|---|---|---|
+| full frame (132.7 MB out of a 32 MB L2) | 0.5231 | **253.7** | 1.00x |
+| band 32 rows × 33 (3.8 MB per band) | 0.2906 | 456.7 | 1.80x |
+| band 64 rows × 16 (7.5 MB per band) | 0.1558 | **852.1** | **3.36x** |
+| band 128 rows × 8 (15.0 MB per band) | 0.1340 | **990.4** | **3.90x** |
+| band 256 rows × 4 (30.0 MB per band) | 0.4968 | 267.1 | 1.05x |
+
+Two things are visible and both matter. The band arms are **not** faster because the kernel changed — it is the same
+kernel, and the only difference is that the writes land in a range the L2 already holds. And the 256-row arm falls back
+to 267 GB/s because 30 MB is the whole L2: once the band plus its ping-pong partner do not fit, the write goes to DRAM
+again and the win disappears. The cliff is at the cache size, which is exactly what a residency effect looks like.
+
+## What it would be worth, and what it costs
+
+The store floor measured on the real hop is 0.485 ms (`int8-hop-roof.txt`, a slightly different probe reading 0.523 here
+- same instrument family, 7% apart). At the 64-row band's 3.36x it becomes ~0.14 ms, so **~0.34 ms per hop, ~5.5 ms of a
+33.6 ms frame (16%)** - and the reads of the intermediate come from L2 as well, which the 54% DRAM utilisation suggests
+is worth something more. Nothing in the arithmetic changes: same kernels, same codes, different order.
+
+The bill:
+
+* **launches**: 16 hops x 16 bands = 256 launches per frame. At ~4 µs each that is ~1 ms, which would eat a fifth of the
+  win - and it is removed by capturing the whole band-major chain in **one CUDA graph**, which this corpus has now
+  measured to be bit-exact and to replay in 0.005 ms of host time (`int8-hop-graph.txt`).
+* **halo**: a band of rows `[r0, r0+R)` needs one row above and below from its neighbours at every hop, so the schedule
+  processes `R+2` rows and writes `R` - 3% extra work at R=64.
+* **two band buffers** alternate per hop, 2 x 7.5 MB = 15 MB of the 32 MB L2, leaving room for the weights (36 KB per
+  hop) and the rest of the pipeline.
+* **the tail** must be banded too: pixel-shuffle x2 is local (each 2x2 output block comes from four channels at one
+  position), so the tail can run per band; the yuv packing already writes per band.
+
+## What this does not say
+
+* It is an isolated probe: no upload, no pack ring, no encoder competing for the L2. A real render shares it, and the
+  measured 3.36x is an upper bound until the schedule is built and run in the app.
+* It does not touch the other two terms (0.587 ms first-gather latency, 0.479 ms of arithmetic): the hop would go
+  ~1.55 → ~1.2 ms, not to 0.5.
+* The literature precedent is an accelerator, not a GPU: *A Real Time Super Resolution Accelerator with Tilted Layer
+  Fusion* (arXiv:2205.03997, ISCAS 2022) reports a 92% cut in external DRAM bandwidth at 1920x1080@60 with 102 KB of
+  on-chip memory for exactly this depth-major banding. It establishes the mechanism, not our number.
+
+## Reproduce
+
+```bash
+flock -n /var/tmp/opencode/gpu.lock <install-python> harness/model/esrgan-compact/scripts/hop_store_residency.py --rounds 3 --iters 10
+```
+
+@claim SR01 253.7 GB/s "stores [a25b5ee53a57ae95] n=1" measured
+@claim SR02 456.7 GB/s "stores [a25b5ee53a57ae95] n=1" measured
+@claim SR03 852.1 GB/s "stores [a25b5ee53a57ae95] n=1" measured
+@claim SR04 990.4 GB/s "stores [a25b5ee53a57ae95] n=1" measured
+@claim SR05 267.1 GB/s "stores [a25b5ee53a57ae95] n=1" measured

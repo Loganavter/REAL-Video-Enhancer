@@ -24,14 +24,28 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # The corpus paths below are repo-relative and are read at import; chdir so `--check` works from any
 # directory (a gate that only passes from one cwd is a gate nobody runs).
 os.chdir(REPO)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
 
-BASE = "harness/docs/wsp/verified"
-REC_DIR = BASE + "/records"
+from harness.paths import corpus_roots  # noqa: E402
+
+ROOTS = corpus_roots()
 VERDICTS = yaml.safe_load(open("harness/docs/wsp/verdicts.yaml"))
 BY_ID = {v["id"]: v for v in VERDICTS}
-recs = sorted(glob.glob(REC_DIR + "/*.jsonl"))
+recs = sorted(f for root in ROOTS for f in glob.glob(os.path.join(root["records"], "*.jsonl")))
 pages = {os.path.basename(p)[:-4]: open(p, errors="replace").read()
-         for p in sorted(glob.glob(BASE + "/*.txt"))}
+         for root in ROOTS for p in sorted(glob.glob(os.path.join(root["pages"], "*.txt")))}
+BASE = "harness/docs/wsp/verified"
+REC_DIR = os.path.join(ROOTS[0]["records"])
+
+
+def record_path(stem: str) -> str:
+    """The record file for a stem, across every declared root (model files moved out of docs/wsp)."""
+    for root in ROOTS:
+        cand = os.path.join(root["records"], stem)
+        if os.path.exists(cand):
+            return cand
+    return os.path.join(REC_DIR, stem)
 
 
 def esc(s):
@@ -340,9 +354,9 @@ ROWS = [
      "not-in-code", "backend/src/pytorch/compact/int8_body.py", 789,
      "BLOCK_M=self.block_m, C=self.cpad, READ_PADDED=rp,"),
     ("body_kernel_g3", "int8-hop-g3", "int8-window.txt", "int8-window.jsonl",
-     "lab-only", "harness/scripts/int8_pipeline.py", 79, "def body_kernel_g3("),
+     "lab-only", "harness/model/esrgan-compact/scripts/int8_pipeline.py", 79, "def body_kernel_g3("),
     ("int8-graph-launcher", "int8-graph-launcher", "int8-block.txt", "int8-block.jsonl",
-     "lab-only", "harness/scripts/int8_graph.py", 132, "g = torch.cuda.CUDAGraph()"),
+     "lab-only", "harness/model/esrgan-compact/scripts/int8_graph.py", 132, "g = torch.cuda.CUDAGraph()"),
     ("int8-certification-withdrawn", "int8-certification-withdrawn", "int8-probe-cost-2026-11-19.txt",
      "int8-probe-cost.jsonl", "withdrawn", "backend/src/RenderVideo.py", 2230,
      "_certify = _forced not in"),
@@ -353,7 +367,7 @@ ROWS = [
      "int8-calibration-ordering.jsonl", "shipped-opt-in-default-off",
      "backend/src/pytorch/UpscaleTorch.py", 743, "body.calibrate(_frames)"),
     ("int8-asymmetric", "int8-asymmetric", "int8-block.txt", "int8-block.jsonl",
-     "lab-only", "harness/scripts/int8_accuracy_sim.py", 136, "if asym:"),
+     "lab-only", "harness/model/esrgan-compact/scripts/int8_accuracy_sim.py", 136, "if asym:"),
     ("int8-tail-csc", None, "int8-tail-csc.txt", "int8-tail-csc.jsonl",
      "shipped-opt-in-default-off", "backend/src/pytorch/compact/int8_body.py", 219,
      'self.tail_yuv = bool(str(os.environ.get("RVE_TAIL_YUV", "1"))'),
@@ -378,7 +392,7 @@ ROWS = [
      "shipped-on", "backend/src/RenderVideo.py", 1126,
      "self.temporalReuse.max_chain = int(self.autoTuner.chosen_chain)"),
     ("trt-int8-rate-79", "trt-int8-rate-79", "int8-tactics.txt", "int8-tactics.jsonl",
-     "lab-only", "harness/scripts/probe_int8_tactics.py", 97, "stream = torch.cuda.Stream()"),
+     "lab-only", "harness/model/esrgan-compact/scripts/probe_int8_tactics.py", 97, "stream = torch.cuda.Stream()"),
     ("streams-no-overlap", "streams-no-overlap", "streams.txt", "streams.jsonl",
      "lab-only", "harness/scripts/probe_strips.py", 185, "store.emit(Record("),
     ("pyramid-budget", "pyramid-budget", "pyramid-budget.txt", "pyramid-budget.jsonl",
@@ -409,7 +423,7 @@ for name, v, page, rf, status, path, line, token in ROWS:
     actual = lines[line - 1]
     assert token in actual, f"BAD CODE CITATION {path}:{line}\n token={token!r}\n line={actual!r}"
     assert not actual.strip().startswith("#"), f"comment line cited: {path}:{line}"
-    n = nlines(REC_DIR + "/" + rf) if rf else "—"
+    n = nlines(record_path(rf)) if rf else "—"
     A(f"| `{name}` | {('`'+v+'`') if v else '—'} | `{page}` | {n} | {status} | "
       f"`{path}:{line}` :: {esc(token)} |")
 A("")
@@ -498,7 +512,7 @@ A("### The g3 three-accumulator variant")
 A("")
 A("- **Verdict:** `int8-hop-g3` — page `int8-window.txt` → records `records/int8-window.jsonl`; registered "
   "2026-12-07 so the lab variant has a scope of its own instead of living inside another row's table.")
-A("- **Code:** `harness/scripts/int8_pipeline.py::body_kernel_g3` (line 79), selected with `--kernel g3` / "
+A("- **Code:** `harness/model/esrgan-compact/scripts/int8_pipeline.py::body_kernel_g3` (line 79), selected with `--kernel g3` / "
   "`--g3-layers`. There is no g3 kernel in `backend/src/pytorch/compact/`; it is a lab variant, not the shipped "
   "body.")
 A("")

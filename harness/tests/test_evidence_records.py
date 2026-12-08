@@ -25,7 +25,8 @@ sys.path.insert(0, str(ROOT))
 
 from harness.core import Record  # noqa: E402
 
-RECORDS = ROOT / "harness" / "docs" / "wsp" / "verified" / "records"
+RECORD_DIRS = (ROOT / "harness" / "docs" / "wsp" / "verified" / "records",
+               ROOT / "harness" / "model" / "esrgan-compact" / "records")
 
 #: `to_dict()` adds this derived convenience key; it is not a `Record` field.
 _NOT_FIELDS = ("family",)
@@ -33,7 +34,7 @@ _NOT_FIELDS = ("family",)
 
 def _records():
     """Every parsed record with its file and line, for a failure message that points at the line."""
-    for path in sorted(RECORDS.glob("*.jsonl")):
+    for path in sorted(p for d in RECORD_DIRS for p in d.glob("*.jsonl")):
         for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if not line.strip():
                 continue

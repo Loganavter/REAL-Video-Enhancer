@@ -50,8 +50,10 @@ DEFAULT_DOC = "REPORT.md"
 DEFAULT_README = "harness/README.md"
 DEFAULT_LEDGER = "harness/docs/RESEARCH-LEDGER.md"
 TEST_DIR = "harness/tests"
-RECORDS_GLOB = "harness/docs/wsp/verified/records/*.jsonl"
-CLAIMS_GLOB = "harness/docs/claims-*.txt"
+RECORDS_GLOBS = ("harness/docs/wsp/verified/records/*.jsonl",
+                 "harness/model/esrgan-compact/records/*.jsonl")
+CLAIMS_GLOBS = ("harness/docs/claims-*.txt",
+                "harness/model/esrgan-compact/docs/claims-*.txt")
 VERDICTS = "harness/docs/wsp/verdicts.yaml"
 
 #: How many words of source may sit between two anchor tokens. A doc anchor elides an interpolation and keeps the
@@ -497,7 +499,8 @@ def count_test_files(root: Path) -> tuple[int, int]:
 
 
 def count_records(root: Path) -> int:
-    return sum(1 for path in sorted(glob.glob(str(root / RECORDS_GLOB)))
+    return sum(1 for pattern in RECORDS_GLOBS
+               for path in sorted(glob.glob(str(root / pattern)))
                for line in open(path, encoding="utf-8") if line.strip())
 
 
@@ -506,7 +509,8 @@ _CLAIM = re.compile(r'@claim\s+(\S+)\s+([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)
 
 
 def count_claims(root: Path) -> int:
-    return sum(len(_CLAIM.findall(line)) for path in sorted(glob.glob(str(root / CLAIMS_GLOB)))
+    return sum(len(_CLAIM.findall(line)) for pattern in CLAIMS_GLOBS
+               for path in sorted(glob.glob(str(root / pattern)))
                for line in open(path, encoding="utf-8"))
 
 
