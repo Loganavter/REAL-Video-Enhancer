@@ -782,6 +782,11 @@ class LiveTailThread(QThread):
             self._dropped_late += 1
             self._late_streak += 1
             self._late_ms_max = max(getattr(self, "_late_ms_max", 0.0), -ahead * 1000.0)
+            if telemetry.level() >= 2:
+                # WHY a frame is late, per frame: the aggregate line shows the drops, this one shows where the time
+                # went. Only at level 2 - it is a row per frame.
+                telemetry.event("tail frame", decision="drop", pts=f"{pts:.3f}", due=f"{due:.3f}",
+                                late_ms=f"{-ahead * 1000.0:.1f}", streak=self._late_streak)
             # NO STOP HERE. A run of late frames is a burst of delivery, not the end of the media: the timeline keeps
             # advancing at 1x and the late frames are skipped, so the picture never plays in slow motion AND never
             # stops for a reason that is not "there is nothing to show". The one stop left is the idle branch above:
@@ -804,6 +809,10 @@ class LiveTailThread(QThread):
         self._late_streak = 0
         self._hand_on(frame)
         self._note_present_cost(_t_present)
+        if telemetry.level() >= 2:
+            telemetry.event("tail frame", decision="paint", pts=f"{pts:.3f}", due=f"{due:.3f}",
+                            ahead_ms=f"{ahead * 1000.0:.1f}",
+                            present_ms=f"{(time.monotonic() - _t_present) * 1000.0:.1f}")
 
     def _hand_on(self, frame) -> None:
         """Emit a frame and stamp it: the stop line reports the age of the picture it froze on."""
