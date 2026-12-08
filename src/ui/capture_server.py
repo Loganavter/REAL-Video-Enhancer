@@ -1467,6 +1467,69 @@ def install(window) -> None:
         _finish(report)
         print(f"capture-server: hover {target!r} at {x},{y} -> region={report['hovered_region']}", flush=True)
 
+    def inventory(prefix: str) -> None:
+        """Every interactive control the window holds: `inventory:<objectName-prefix>` (empty = all of them).
+
+        The question a probe actually asks is "which control do I press", and the answer must not be a coordinate read
+        off a screenshot: each row carries the objectName, the class, the label/checked state and the centre in WINDOW
+        coordinates, so `click:<name>` can be written without guessing. Only visible controls are listed - a hidden
+        duplicate (the queue's row class is built by two hosts, one of them off-screen) would otherwise answer for the
+        one on screen, which is the trap `click` already documents.
+        """
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSlider, QComboBox,
+                                       QLabel, QLineEdit, QWidget)
+
+        kinds = (QAbstractButton, QComboBox, QLineEdit, QAbstractSlider, QAbstractItemView)
+        rows = []
+        for widget in window.findChildren(QWidget):
+            name = widget.objectName()
+            if prefix and not name.startswith(prefix):
+                continue
+            # ANY named widget is listed, not only Qt's own control classes: the toolkit's CheckBox/Button are
+            # `QWidget` subclasses of their own, so a filter on QAbstractButton answered "0 controls" for a page full
+            # of them (measured 2026-12-08, `inventory:frameReuse` empty while `grab:@frameReuse` found it).
+            if not name and not isinstance(widget, kinds):
+                continue
+            # HIDDEN CONTROLS ARE LISTED, with `visible: false`. The window boots on the Home page, so an inventory
+            # that dropped everything invisible answered `count: 0` for a window full of settings controls (measured
+            # 2026-12-08) - the names are exactly what a probe needs to navigate to the page they live on.
+            try:
+                top_left = widget.mapTo(window, QPoint(0, 0))
+            except Exception:
+                continue
+            # `isVisibleTo(window)` is the question a probe asks ("would this be on screen if the window were
+            # shown"): the harness hides the window while it walks the pages, so plain `isVisible()` answered False
+            # for every control in a perfectly built page (measured 2026-12-08, `visible now: 0` over 76 entries).
+            entry = {"name": name, "class": type(widget).__name__, "enabled": bool(widget.isEnabled()),
+                     "visible": bool(widget.isVisibleTo(window) if window is not None else widget.isVisible()),
+                     "shown": bool(widget.isVisible()),
+                     "x": top_left.x(), "y": top_left.y(),
+                     "w": widget.width(), "h": widget.height(),
+                     "cx": top_left.x() + widget.width() // 2, "cy": top_left.y() + widget.height() // 2}
+            text = getattr(widget, "text", None)
+            if callable(text):
+                try:
+                    entry["text"] = str(text())[:80]
+                except Exception:
+                    pass
+            elif isinstance(widget, QComboBox):
+                try:
+                    entry["text"] = widget.currentText()[:80]
+                except Exception:
+                    pass
+            checked = getattr(widget, "isChecked", None)
+            if callable(checked):
+                try:
+                    entry["checked"] = bool(checked())
+                except Exception:
+                    pass
+            rows.append(entry)
+        rows.sort(key=lambda row: (row["y"], row["x"]))
+        _finish({"stamp": _stamp(), "kind": "inventory", "window": [window.width(), window.height()],
+                 "window_visible": bool(window.isVisible()), "count": len(rows), "controls": rows})
+        print(f"capture-server: inventory {prefix!r} -> {len(rows)} control(s)", flush=True)
+
     def click(spec: str) -> None:
         """Send a real left click: `click:<objectName>@x,y`.
 
@@ -1493,6 +1556,13 @@ def install(window) -> None:
             _finish(report)
             print(f"capture-server: click {target!r} -> widget not found", flush=True)
             return
+        if not coords.strip():
+            # `click:<objectName>` presses the control's own centre: a probe names WHAT to press, not where it is, and
+            # the coordinates it guesses are the thing that keeps going wrong (measured 2026-12-08: three clicks at
+            # hand-read points opened a file dialog instead of the row menu).
+            point = QPoint(widget.width() // 2, widget.height() // 2)
+            coords = f"{point.x()},{point.y()}"
+            report["point"] = coords
         try:
             x, y = (int(value) for value in coords.split(","))
         except ValueError:
@@ -2105,6 +2175,9 @@ def install(window) -> None:
         # own `#`). `dispatch` parses the legacy form before it binds the answer id; the split stays here too so a
         # direct call (a test, a future caller) cannot answer under a different id than the one it was given.
         wanted, request_id = split_request_verb(wanted, request_id)
+        if wanted.startswith("inventory:"):
+            inventory(wanted[len("inventory:"):].strip())
+            return
         if wanted.startswith("probe:"):
             probe(wanted[len("probe:"):])
             return

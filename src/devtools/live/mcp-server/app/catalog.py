@@ -43,6 +43,8 @@ INSTRUCTIONS = (
 VERB_KINDS = {
     "where": "read", "state": "read", "probe": "read", "probe_at": "read", "audit": "read", "grab": "read",
     "tail": "read", "stack": "read", "focus": "read", "tooltip": "read",
+    # `inventory` lists every named control with its state and centre: it walks the tree and changes nothing.
+    "inventory": "read",
     "repaint": "write", "click": "write", "hover": "write", "drag": "write", "wheel": "write", "hold": "write",
     "release": "write",
     "queue": "write", "select": "write", "move": "write", "job": "write", "render": "write", "rhi": "write",

@@ -476,7 +476,13 @@ class RveBackend:
         return {"verb": "state:", "answer": self._request("state:")}
 
     def control_inventory(self) -> dict:
-        return {"verb": "probe:", "answer": self._request("probe:")}
+        """Every interactive control, with its name, state and centre in window coordinates.
+
+        `probe:` needs a widget name AND a point, so it answered an inventory-shaped question with an error until
+        2026-12-08. The app's own `inventory:` verb walks the window instead; a probe reads a name here and then presses
+        it with `click:<name>`, which is the point of an inventory.
+        """
+        return {"verb": "inventory:", "answer": self._request("inventory:")}
 
     def widget_at(self, *, x: int, y: int) -> dict:
         return {"verb": f"probe_at:{int(x)},{int(y)}", "answer": self._request(f"probe_at:{int(x)},{int(y)}")}
