@@ -662,7 +662,12 @@ class FFmpegWrite(Buffer):
             # This is not a preview-only flag any more: a plain render is followed too, and an export that a user can
             # watch benefits from the same granularity (2026-11-24, the video disappeared).
             if str(getattr(self, "outputFileExtension", "") or "").lower() in ("mkv", "mka", "mks", "webm"):
-                command += ["-cluster_time_limit", "250"]
+                # 100 ms, measured: at 720p/24 fps fed at 1x the last PTS ffprobe can read on the growing file trails
+                # the frames fed by 0.167 s with a 100 ms cluster against 0.292 s at 250 ms (and 0.167 s is the floor -
+                # 50 and 20 ms measure the same, and the encoder's own delay is below it: `-zerolatency` changes
+                # nothing). A cluster header is a few dozen bytes, so this costs well under a megabyte over a long
+                # render and buys the pane a file whose edge is twice as close.
+                command += ["-cluster_time_limit", "100"]
                 # THE PANE READS THIS FILE WHILE IT IS WRITTEN, and ffmpeg's own output buffer delays that read.
                 # Measured 2026-12-08 with the writer's flags, NVENC and the 250 ms cluster: the last PTS ffprobe can
                 # read on the growing file trails the frames fed by 0.54-1.04 s; with `-flush_packets 1` it is
