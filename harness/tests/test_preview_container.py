@@ -208,7 +208,8 @@ def test_a_matroska_render_flushes_each_packet_so_the_pane_can_follow_it():
     assert command[command.index("-flush_packets") + 1] == "1", command
     assert command.index("-flush_packets") < command.index("out.mkv"), "it is an OUTPUT option: before the file name"
     assert command.count("-cluster_time_limit") == 1
-    assert command[command.index("-cluster_time_limit") + 1] == "250"
+    assert command[command.index("-cluster_time_limit") + 1] == "100", (
+        "100 ms is the measured floor: 250 ms trails 0.292 s, 100 ms 0.167 s, and below it nothing improves")
 
 
 def test_a_slowmo_matroska_flushes_its_packets_too():
