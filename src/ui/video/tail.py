@@ -613,6 +613,9 @@ class LiveTailThread(QThread):
     #: fps this is ~0.25 s of lag: long enough that a normal catch-up still plays the timeline, short enough that a source
     #: slower than realtime (a render in progress) still puts pictures on screen.
     MAX_LATE_STREAK = 6
+    #: Drops in a row after which the pane re-anchors on the newest frame (catches up to live). Small: three frames at
+    #: 24 fps is 125 ms, the point where skipping has stopped buying anything and the picture is about to stall.
+    CATCH_UP_STREAK = 3
 
     #: How long a PLAYING pane may see no new frame before it holds the last picture and stops. This replaced the old
     #: live-edge rule (``LIVE_EDGE_S``), which let the picture take the writer's pace near the produced edge - i.e. it
@@ -781,10 +784,22 @@ class LiveTailThread(QThread):
             self._late_ms_max = max(getattr(self, "_late_ms_max", 0.0), -ahead * 1000.0)
             # NO STOP HERE. A run of late frames is a burst of delivery, not the end of the media: the timeline keeps
             # advancing at 1x and the late frames are skipped, so the picture never plays in slow motion AND never
-            # stops for a reason that is not "there is nothing to show". Stopping on a streak is what ended a live
-            # preview after ~1.5 s while the file had seconds of data ahead (measured 2026-12-08: `dropped_late=9`,
-            # `presented=33`, band 13.8 s against a playhead of 5.8 s). The one stop left is the idle branch above:
+            # stops for a reason that is not "there is nothing to show". The one stop left is the idle branch above:
             # the file has produced nothing for `EDGE_IDLE_S`.
+            #
+            # BUT SKIPPING ALONE CAN RUN AWAY. Skipping does not move the anchor, so a pane that falls behind keeps
+            # falling: measured 2026-12-08 (owner's session 13:13), the playhead stuck at 9.635 while the reader decoded
+            # every second and `late_ms` grew 116 -> 185 -> 358 ms, `present_ms=-` because NOTHING was presented any
+            # more. The picture froze without a stop line, which reads as "it stops again" - and it does. So after a
+            # short run of drops the pane CATCHES UP TO LIVE: it re-anchors the media clock on the frame it has and
+            # presents THAT one. That is frame dropping, not slow motion - the timeline continues from the newest
+            # picture instead of replaying a backlog - and it is bounded to one re-anchor per run.
+            if self._late_streak >= self.CATCH_UP_STREAK:
+                self._present_anchor = (pts, now)
+                self._late_streak = 0
+                self._hand_on(frame)
+                self._note_present_cost(_t_present)
+                return
             return
         self._late_streak = 0
         self._hand_on(frame)
