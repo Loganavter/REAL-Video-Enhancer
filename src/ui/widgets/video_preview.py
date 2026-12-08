@@ -59,6 +59,7 @@ from PySide6.QtWidgets import QLabel, QRhiWidget
 from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
+from src.ui import typography
 from src.ui.i18n import tr
 from src.ui.toolkit_theme import picture_surface_colour
 from src.ui.video import telemetry
@@ -219,6 +220,15 @@ class VideoPreviewSurface(QRhiWidget):
         self._original_badge.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._original_badge.setVisible(False)
         self._style_original_badge()
+        #: The scale plate: the SAME family as the original badge, stating what the picture is drawn at (`Fit`, `100%`,
+        #: `2.0x`). It is a readout, never a control: the wheel and the zoom row are the gestures, and a press must pass
+        #: through to the picture (see the attribute above).
+        self._zoom_badge = QLabel(self)
+        self._zoom_badge.setObjectName("previewZoomBadge")
+        self._zoom_badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._zoom_badge.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._zoom_badge.setVisible(False)
+        self._style_zoom_badge()
         #: which surfaces the pane shows: "single" (today), "sbs" or "split" - see `set_view_mode`
         self._view_mode = "single"
         #: where the split divider sits, as a share of the picture's width; the pane's rule, not a per-frame value
@@ -299,6 +309,8 @@ class VideoPreviewSurface(QRhiWidget):
         if telemetry.level() >= 1:
             telemetry.event("resize", w=self.width(), h=self.height(),
                             dpr=round(float(self.devicePixelRatioF()), 2))
+        # A resize changes the fit scale and the pan bounds like a mode change does.
+        self._resettle_view()
         self.update()
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt spelling
@@ -445,6 +457,9 @@ class VideoPreviewSurface(QRhiWidget):
         # The picture set the renderer's output size: the color buffer follows it (a null size when the pane was
         # cleared and there is no standing picture to keep it at), never the widget's width.
         self._sync_fixed_color_buffer()
+        # The result's pixel size sets the fit; a clear empties the pane. Either way the view rect's arithmetic
+        # changed, so a fitted view is centred again and a zoomed one is clamped into the new bounds.
+        self._resettle_view()
         telemetry.note_frame(gui_ms=gui_ms, index=index, seq=seq, media_time=moment,
                              generation=int(generation), cleared=cleared)
 
@@ -793,6 +808,9 @@ class VideoPreviewSurface(QRhiWidget):
             # The GAP is handed over, not acted on: in a compare mode the pair already painted stays on screen (that is
             # what stops a strip drag blanking the left half), while `single` drops its LMB flash at once.
             self._pair.offer_source(None)
+            # The pair may just have left the screen: `sbs` falls back to the whole pane, so the view is resettled
+            # before anything reads its geometry.
+            self._resettle_view()
             # The picture the plate was announcing is gone: the plate goes with it, or it would name a half that is
             # no longer on screen.
             self._update_original_badge()
@@ -855,6 +873,9 @@ class VideoPreviewSurface(QRhiWidget):
             image=picture,
             name=None if index is None else ("frame", int(index)),
         ))
+        # In `sbs` the pair appearing flips `_view_rect` from the whole pane to the right half: resettle before the
+        # paint that reads the rects.
+        self._resettle_view()
         self._request_frame_paint()
 
     def set_view_mode(self, mode: str) -> None:
@@ -888,6 +909,10 @@ class VideoPreviewSurface(QRhiWidget):
         # arrives; the pair writer hears it too, because what a mode may paint is the writer's policy.
         self._renderer.set_view_mode(mode)
         self._pair.set_view_mode(mode)
+        # The view rect may just have changed (whole pane <-> half on `_pair_on_screen`): a fit view stays fitted,
+        # a zoomed one keeps its factor and has its pan clamped (measured 2026-12-08: sbs 2x pan 150, then single,
+        # drew the picture 150 px in from the left).
+        self._resettle_view()
         if mode != "single":
             self._request_standing_original(reason="mode")
         # RE-FEED the renderer, do not just ask for a repaint: a mode change made while the job that owned the pictures
@@ -1151,8 +1176,8 @@ class VideoPreviewSurface(QRhiWidget):
         self.zoomChanged.emit(self._zoom)
         event.accept()
 
-    def _style_original_badge(self) -> None:
-        """A readable plate in the CURRENT theme's tokens: dark on a dark theme, light on a light one.
+    def _plate_sheet(self, name: str) -> str:
+        """The one plate recipe both over-picture labels wear: the CURRENT theme's tokens, at the app's caption face.
 
         The colours come from the theme tokens, not from literals and not from ``self.palette()``: the pane paints its
         picture with its own clear colour, and a hard-coded plate would look pasted on one of the two themes. A widget
@@ -1160,24 +1185,74 @@ class VideoPreviewSurface(QRhiWidget):
         (measured 2026-12-05: after dark->light the pane's palette still answered the dark Window while the tokens and
         the application palette were already light), so re-reading it in the theme hook would restate the old look.
 
-        A QSS string holds the colours it was built with, therefore `_on_theme_changed` calls this again; the label is
-        a stock `QLabel`, so a stylesheet here is not the toolkit-QSS the painter pipeline forbids.
+        The FACE and SIZE are ``typography``'s (``CAPTION_PT``, bold), applied separately by :meth:`_apply_plate_font`.
+        A QSS string holds the colours it was built with, therefore `_on_theme_changed` builds it again; the labels are
+        stock ``QLabel``s, so a stylesheet here is not the toolkit-QSS the painter pipeline forbids.
         """
         from src.ui.toolkit_theme import token_color
 
         palette = self.palette()
         back = token_color("dialog.background") or palette.color(palette.ColorRole.Window)
         text = token_color("dialog.text") or palette.color(palette.ColorRole.WindowText)
-        self._original_badge.setStyleSheet(
-            "QLabel#previewOriginalBadge {"
+        return (
+            f"QLabel#{name} {{"
             f" background: rgba({back.red()}, {back.green()}, {back.blue()}, 210);"
             f" color: rgba({text.red()}, {text.green()}, {text.blue()}, 235);"
-            " border-radius: 6px; padding: 3px 9px; font-weight: 600;"
+            " border-radius: 6px; padding: 3px 9px;"
             "}"
         )
-        font = self._original_badge.font()
-        font.setPointSizeF(max(8.0, font.pointSizeF()))
-        self._original_badge.setFont(font)
+
+    def _apply_plate_font(self, label: QLabel) -> None:
+        """The plates' one type: the app's caption face/size, never ``QLabel``'s own default.
+
+        The old badge read ``font.setPointSizeF(max(8.0, font.pointSizeF()))`` - the widget's inherited point size, not
+        the app's, so it drifted with whatever font the pane happened to inherit (measured 2026-12-08: 9.0 pt from the
+        bare application default against the typography caption's resolved size). ``typography.apply`` keeps the label
+        subscribed to later scale/family changes instead of baking one font at build.
+        """
+        typography.apply(label, typography.CAPTION_PT, bold=True)
+
+    def _style_original_badge(self) -> None:
+        """The compare plate: the shared plate recipe, the app's caption type."""
+        self._original_badge.setStyleSheet(self._plate_sheet("previewOriginalBadge"))
+        self._apply_plate_font(self._original_badge)
+
+    def _style_zoom_badge(self) -> None:
+        """The scale plate: the same recipe and the same type as the compare badge - one family, not a third look."""
+        self._zoom_badge.setStyleSheet(self._plate_sheet("previewZoomBadge"))
+        self._apply_plate_font(self._zoom_badge)
+
+    def _zoom_badge_text(self) -> str:
+        """What the scale plate says: the FIT word, ``100%`` at 1:1, else the factor as ``2.0x``/``0.25x``."""
+        if self._zoom_is_fit:
+            return "Fit"
+        scale = float(self._zoom)
+        if abs(scale - 1.0) <= 1e-3:
+            return "100%"
+        number = f"{scale:.2f}".rstrip("0")
+        if number.endswith("."):
+            number += "0"
+        return f"{number}x"
+
+    def _update_zoom_badge(self) -> None:
+        """THE one writer of the scale plate: the picture in hand and the scale it is drawn at decide."""
+        badge = getattr(self, "_zoom_badge", None)
+        if badge is None:
+            return
+        if not self._has_drawn_picture():
+            badge.setVisible(False)
+            return
+        badge.setText(self._zoom_badge_text())
+        badge.adjustSize()
+        margin = scaled_px(10)
+        original = getattr(self, "_original_badge", None)
+        x = margin
+        if original is not None and not original.isHidden():
+            x = original.x() + original.width() + scaled_px(6)
+        x = int(min(max(margin, x), max(margin, self.width() - badge.width() - margin)))
+        badge.move(x, margin)
+        badge.raise_()
+        badge.setVisible(True)
 
     def _update_original_badge(self, moment: float | None = None) -> None:
         """THE one writer of the badge's state - the compare flag, the picture in hand and the moment decide.
@@ -1188,6 +1263,7 @@ class VideoPreviewSurface(QRhiWidget):
         showing = bool(self._showing_original and self._original is not None)
         if not showing:
             self._original_badge.setVisible(False)
+            self._update_zoom_badge()
             return
         if moment is None:
             moment = self.shown_moment()
@@ -1201,6 +1277,7 @@ class VideoPreviewSurface(QRhiWidget):
         self._original_badge.move(x, margin)
         self._original_badge.raise_()
         self._original_badge.setVisible(True)
+        self._update_zoom_badge()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt spelling
         position = event.position()
@@ -1248,10 +1325,14 @@ class VideoPreviewSurface(QRhiWidget):
             # The flag flipped: the shared texture must now hold the SOURCE, even when the pair already has this very
             # picture in hand (that is the second press: same moment, no seek, nothing "changed").
             self._flash_paint()
-            # LMB drag pans (owner, 2026-11-24: "вместо СКМ перевесить на ЛКМ драг"; BlinkTable's `drag_pan` is the
-            # reference). The press still ASKS for the original immediately - holding the button to compare is a
-            # measured behaviour and a drag only cancels it once the pointer actually moves.
-            self._left_press = QPointF(position)
+            # LMB drag pans (measured 2026-11-24; BlinkTable's `drag_pan` is the reference). The press still ASKS for
+            # the original immediately - holding the button to compare is a measured behaviour and a drag only cancels
+            # it once the pointer actually moves.
+            # ONLY over the picture: the empty pane, the letterbox and the transport bars are not a drag surface
+            # (measured 2026-12-08: a press on the scrubber's plate turned the cursor into a hand and panned the
+            # picture). `_over_picture` is the drawn rect, so the zone follows every mode and the picture's own size.
+            if self._over_picture(position):
+                self._left_press = QPointF(position)
             # Ask for the SHOWN picture's own media time, not the progress marker. `_progress` is refreshed only when a
             # frame paints, so after a strip press it still carries the previous clock (measured 2026-11-25: a press
             # logged "asked for the source at 2.383s (pane playhead 9.827s)"). The picture names itself through
@@ -1305,6 +1386,12 @@ class VideoPreviewSurface(QRhiWidget):
         if self._left_press is not None and (event.buttons() & Qt.MouseButton.LeftButton):
             moved = position - self._left_press
             if abs(moved.x()) > PAN_THRESHOLD_PX or abs(moved.y()) > PAN_THRESHOLD_PX:
+                if not self._over_picture(self._left_press):
+                    # The press was outside the picture (a stale arm from a mode/picture change between press and
+                    # move): a drag may not claim a pan here. Drop the arm; the compare hold, if any, ends on release.
+                    self._left_press = None
+                    event.accept()
+                    return
                 # The compare stays ON while the drag runs: panning moves the view over the same picture, so the
                 # original is exactly what the eye wants to inspect there (owner, 2026-11-25: "чтобы во время
                 # панорамирования показывался оригинал, а не апскейл"). The release ends it, like any hold; the
@@ -1404,12 +1491,14 @@ class VideoPreviewSurface(QRhiWidget):
           without this the letterbox and the empty pane keep the previous look, and the light theme's whole previewer
           reads dark (owner, 2026-12-05);
         * the ORIGINAL badge's QSS string (`_style_original_badge`), whose plate/ink pair is rebuilt from the new
-          tokens.
+          tokens - and the zoom plate's, which wears the same recipe.
 
         The compare boundary reads its tokens in the paint pass, so it only needs `update()`.
         """
         self.set_background_colour(picture_surface_colour())
         self._style_original_badge()
+        self._style_zoom_badge()
+        self._update_zoom_badge()
         self.update()
 
     # -- view ------------------------------------------------------------
@@ -1472,6 +1561,7 @@ class VideoPreviewSurface(QRhiWidget):
         telemetry.event("zoom", zoom=f"{self._zoom:.3f}", fit=int(self._zoom_is_fit),
                         nearest=int(self.samples_nearest()))
         self._clamp_pan()
+        self._update_zoom_badge()
         self.update()
 
     def reset_view(self, *, actual_size: bool = False) -> None:
@@ -1480,6 +1570,7 @@ class VideoPreviewSurface(QRhiWidget):
         self._zoom_target = self._fit_scale() if not actual_size else 1.0
         self._zoom_is_fit = not actual_size
         self._pan = [0.0, 0.0]
+        self._update_zoom_badge()
         self.update()
 
     def is_panning(self) -> bool:
@@ -1805,6 +1896,25 @@ class VideoPreviewSurface(QRhiWidget):
         max_y = max(0.0, (drawn_h - view.height()) / 2.0)
         self._pan[0] = max(-max_x, min(max_x, self._pan[0]))
         self._pan[1] = max(-max_y, min(max_y, self._pan[1]))
+
+    def _resettle_view(self) -> None:
+        """Keep a fitted view fitted and a zoomed one inside its new view rect, after that rect changes.
+
+        `_view_rect()` flips between the whole pane and the right half as the mode or the pair changes, and the fit
+        scale follows it. A FIT view stores no scale to re-derive - `zoom()` already reads `_fit_scale()` - but its
+        pan is stale geometry from the previous rect, so it is cleared and the target re-derived. A ZOOMED view keeps
+        its factor (the owner's rule: a mode switch is not a reset) and only its pan is clamped to the new bounds.
+        Called by every writer that can change the view rect: `set_view_mode`, the source half arriving/leaving, a
+        result landing (its pixel size sets the fit) and a resize.
+        """
+        if not hasattr(self, "_zoom_is_fit") or not hasattr(self, "_pair"):
+            return
+        if self._zoom_is_fit:
+            self._pan = [0.0, 0.0]
+            self._zoom_target = self._fit_scale()
+        else:
+            self._clamp_pan()
+        self._update_zoom_badge()
 
     # -- RHI ---------------------------------------------------------------
     #
