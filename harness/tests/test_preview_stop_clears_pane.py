@@ -376,14 +376,18 @@ def test_the_status_window_is_bounded(monkeypatch, status_tab):
     clock = {"t": 0.0}
     monkeypatch.setattr(process_tab_module.time, "monotonic", lambda: clock["t"])
     total = kept + 5
+    # The line clamps `frame` to `max_value`, so a tab whose clip ends inside the window writes the SAME text for
+    # every later second - and the duplicate-text gate then keeps only the first ~394 rows (measured: the test asked
+    # for 600 and got exactly `max_value - 100 + 1`). A long window needs a clip long enough to name every second.
+    status_tab.max_value = 100 + total + 1000
     for second in range(total):
         _tick(status_tab, clock, frame=100 + second)
 
     rows = _status_rows(status_tab)
     assert len(rows) == kept, f"the window is {kept} rows, got {len(rows)}"
-    assert f"frame {100 + total - kept}/493" in rows[0].text, "the OLDEST kept row is not the window's first"
-    assert f"frame {100 + total - 1}/493" in rows[-1].text, "the newest row is missing"
-    assert all(f"frame {100 + second}/493" not in row.text
+    assert f"frame {100 + total - kept}/" in rows[0].text, "the OLDEST kept row is not the window's first"
+    assert f"frame {100 + total - 1}/" in rows[-1].text, "the newest row is missing"
+    assert all(f"frame {100 + second}/" not in row.text
                for row in rows for second in range(total - kept)), (
         "a row from before the window survived")
 
