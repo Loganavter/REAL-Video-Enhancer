@@ -1543,36 +1543,46 @@ def install(window) -> None:
         from PySide6.QtWidgets import QAbstractScrollArea, QWidget
 
         matches = window.findChildren(QWidget, name)
-        widget = next((candidate for candidate in matches if candidate.isVisibleTo(window)),
-                      matches[0] if matches else None)
-        report = {"stamp": _stamp(), "kind": "scrollto", "target": name, "found": bool(matches), "error": None}
-        if widget is None:
+        report = {"stamp": _stamp(), "kind": "scrollto", "target": name, "found": len(matches), "error": None,
+                  "instance": None, "now_in_view": False, "tried": []}
+        if not matches:
             report["error"] = "widget not found"
             _finish(report)
             return
-        ancestor = widget.parentWidget()
-        area = None
-        while ancestor is not None:
-            if isinstance(ancestor, QAbstractScrollArea):
-                area = ancestor
+        # EVERY instance of the name is tried, in order: an app that grew from one settings page to two keeps both
+        # widgets under the same objectName, and scrolling the hidden twin moved a form nobody was looking at
+        # (measured 2026-12-08: `value 233`, `now_in_view false`, the control sitting at y=1922 in a 900 px window).
+        for index, widget in enumerate(matches):
+            ancestor = widget.parentWidget()
+            area = None
+            while ancestor is not None:
+                if isinstance(ancestor, QAbstractScrollArea):
+                    area = ancestor
+                    break
+                ancestor = ancestor.parentWidget()
+            if area is None:
+                report["tried"].append({"instance": index, "scroll_area": None, "in_view": widget.isVisible()})
+                continue
+            viewport = area.viewport()
+            top = widget.mapTo(viewport, QPoint(0, 0)).y()
+            bar = area.verticalScrollBar()
+            target_value = bar.value() + top - max(0, (viewport.height() - widget.height()) // 3)
+            bar.setValue(max(bar.minimum(), min(bar.maximum(), target_value)))
+            QApplication.processEvents()
+            in_view = bool(widget.isVisible())
+            report["tried"].append({"instance": index, "scroll_area": area.objectName(), "value": bar.value(),
+                                    "in_view": in_view})
+            if in_view:
+                report["instance"] = index
+                report["now_in_view"] = True
+                report["scroll_area"] = area.objectName()
+                report["value"] = bar.value()
                 break
-            ancestor = ancestor.parentWidget()
-        if area is None:
-            report["error"] = "no scroll area above the widget"
-            _finish(report)
-            return
-        viewport = area.viewport()
-        top = widget.mapTo(viewport, QPoint(0, 0)).y()
-        bar = area.verticalScrollBar()
-        target_value = bar.value() + top - max(0, (viewport.height() - widget.height()) // 3)
-        bar.setValue(max(bar.minimum(), min(bar.maximum(), target_value)))
-        QApplication.processEvents()
-        report["scroll_area"] = area.objectName()
-        report["value"] = bar.value()
-        report["viewport_height"] = viewport.height()
-        report["now_in_view"] = widget.isVisible()
+        if not report["now_in_view"]:
+            report["error"] = "no instance came into view"
         _finish(report)
-        print(f"capture-server: scrollto {name!r} -> {bar.value()} in_view={widget.isVisible()}", flush=True)
+        print(f"capture-server: scrollto {name!r} -> instance={report['instance']} in_view={report['now_in_view']}",
+              flush=True)
 
     def click(spec: str) -> None:
         """Send a real left click: `click:<objectName>@x,y`.
@@ -1594,7 +1604,11 @@ def install(window) -> None:
         matches = window.findChildren(QWidget, target)
         widget = next((candidate for candidate in matches if candidate.isVisible()), matches[0] if matches else None)
         report = {"stamp": _stamp(), "kind": "click", "target": target, "point": coords.strip() or None,
-                  "error": None, "hit": None, "matches": len(matches)}
+                  "error": None, "hit": None, "matches": len(matches),
+                  # A press on a hidden twin is a no-op that LOOKS like a successful click (measured 2026-12-08:
+                  # `click:frameReuse` answered point 50,16 with no error while the checkbox never changed). The flag
+                  # makes the failure readable at the call site.
+                  "pressable": bool(widget.isVisible()) if widget is not None else False}
         if widget is None:
             report["error"] = "widget not found"
             _finish(report)
