@@ -587,6 +587,29 @@ def test_a_widget_that_drifts_from_the_not_processed_state_is_named_and_put_back
     assert drift and "note_hidden=1" in drift[0], lines
 
 
+def test_a_failed_job_does_not_promise_an_output_that_is_not_coming(controls):
+    """(2026-12-09) a "Failed" row sat under the pane's "Video is not processed yet".
+
+    The two statements are about one job, and only one can be true: `yet` promises an output that is on its way. With
+    the item's failure in the state the same plate says so, and it goes back to the other sentence when the state does.
+    """
+    from src.ui.preview.state import PreviewPhase, PreviewState
+
+    from src.ui.preview.controls import FAILED_NOTE, UNPROCESSED_NOTE
+
+    unfinished = PreviewState(phase=PreviewPhase.READY, duration=406.7, produced=0.0, playhead=0.0)
+    controls.set_state(unfinished)
+    assert controls.unprocessed_text.text() == UNPROCESSED_NOTE
+
+    failed = PreviewState(phase=PreviewPhase.READY, duration=406.7, produced=0.0, playhead=0.0, failed=True)
+    controls.set_state(failed)
+    assert controls.unprocessed_note.isVisibleTo(controls), "the matte stays - there is still no output"
+    assert controls.unprocessed_text.text() == FAILED_NOTE
+
+    controls.set_state(unfinished)
+    assert controls.unprocessed_text.text() == UNPROCESSED_NOTE
+
+
 def test_the_top_bar_leaves_the_pane_while_nothing_can_be_clicked(controls, pane):
     """(2026-12-09) at startup there is no picture, so every top member is disabled and the bar must not be shown.
 

@@ -167,6 +167,10 @@ def transport_spec(spec: ActionSpec) -> ActionSpec:
 #: i18n slice this change touches, and an uncatalogued key would fail `check_translations` as a NEW missing key.
 UNPROCESSED_NOTE = "Video is not processed yet"
 
+#: What the same plate says when the shown item's job FAILED: the row's status and the pane's sentence must not
+#: contradict each other (owner's report 2026-12-09: a "Failed" row under "Video is not processed yet").
+FAILED_NOTE = "The render failed - no output was produced"
+
 
 #: The two inks a bar glyph may take. Two literals, ONE decision: `glyph_ink` picks between them from the lightness of
 #: the plate the glyph actually sits on, which is why no caller states a colour.
@@ -862,6 +866,13 @@ class PreviewControls(QWidget):
         drift from the other one.
         """
         shown = bool(shown)
+        # The sentence follows the state: a failed job must not promise an output that is not coming.
+        state = getattr(self, "_state", None)
+        caption = FAILED_NOTE if bool(getattr(state, "failed", False)) else UNPROCESSED_NOTE
+        label = getattr(self, "unprocessed_text", None)
+        if label is not None and label.text() != caption:
+            label.setText(caption)
+            label.adjustSize()
         note = getattr(self, "unprocessed_note", None)
         screen = getattr(self, "dark_screen", None)
         if note is None:
