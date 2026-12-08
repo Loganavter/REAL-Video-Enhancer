@@ -316,6 +316,13 @@ class JobState:
     #: not become `done`/`failed` behind the user's back.
     status: str = "pending"          # pending | rendering | done | failed | cancelled
     progress: float | None = None    # 0..1 while rendering, 1.0 when done
+    #: Whether THIS attempt has published a value strictly between 0 and 1. A brand-new task starts at
+    #: `progress = 0.0`, and the first tick after a pass takes it can still carry the PREVIOUS job's frame count
+    #: (the tick reads a status block that has not moved yet), i.e. `1.0` - the next row then painted 100 % before
+    #: its own first frame (defect 2, 2026-12-08). A rendering task whose whole share is "complete" before it has
+    #: published a single intermediate value is stating the old job's number, not its own, so `update_progress`
+    #: refuses that write. Reset by `_mark_rendering_locked`/`requeue_selected`; never written by a reader.
+    progress_advanced: bool = False
     added_mono: float | None = None   # when the item entered the queue
     added_wall: float | None = None
     started_mono: float | None = None
@@ -485,6 +492,7 @@ class RenderQueue:
             return
         state.status = "rendering"
         state.progress = 0.0
+        state.progress_advanced = False
         state.fps = 0.0
         state.eta_seconds = None
         state.started_mono = _monotonic()
@@ -512,7 +520,18 @@ class RenderQueue:
             if state is None or state.status != "rendering":
                 return
             if fraction is not None:
-                state.progress = max(0.0, min(1.0, float(fraction)))
+                fraction = max(0.0, min(1.0, float(fraction)))
+                # A fresh attempt that has never published an intermediate value cannot be at 100 %: the first tick
+                # after the pass takes a row can still read the PREVIOUS job's finished status block, whose frame
+                # count over this job's denominator is `1.0`. Refusing that ONE shape is what stops the next video
+                # painting 100 % before its own first frame (defect 2, 2026-12-08). Once this task has reported
+                # anything strictly between 0 and 1, a real 1.0 (backend finalising) lands normally.
+                if fraction >= 1.0 and not getattr(state, "progress_advanced", False):
+                    fraction = None
+                else:
+                    if 0.0 < fraction < 1.0:
+                        state.progress_advanced = True
+                    state.progress = fraction
             if fps is not None:
                 state.fps = max(0.0, float(fps))
             if eta_seconds is not None:
@@ -664,6 +683,7 @@ class RenderQueue:
                     continue
                 state.status = "pending"
                 state.progress = None
+                state.progress_advanced = False
                 state.error = ""
                 state.started_mono = None
                 state.started_wall = None
@@ -733,3 +753,26 @@ class RenderQueue:
 
     def moveitem(self, direction="up"):
         return self.moveSelected(direction)
+
+
+def batch_add_message(added: int, skipped) -> str:
+    """The ONE report a folder add gives: how many rows went in, and every skipped file BY NAME.
+
+    A batch that queues part of a folder and reports only a count is indistinguishable from a complete one - the
+    person sees "Added 7 to the queue", the folder had 12, and nothing says which five are missing (defect 11,
+    measured 2026-12-08). The caller collects the names where it decides to skip a file (already queued, refused
+    overwrite, unreadable probe) and states them here; a shortfall is never silent.
+    """
+    try:
+        count = max(0, int(added))
+    except (TypeError, ValueError):
+        count = 0
+    names = [str(name).strip() for name in (skipped or ()) if str(name).strip()]
+    if count:
+        message = f"Added {count} to the queue"
+        if names:
+            message += ", skipped: " + ", ".join(names)
+        return message
+    if names:
+        return "Nothing added; skipped: " + ", ".join(names)
+    return "Nothing to add"
