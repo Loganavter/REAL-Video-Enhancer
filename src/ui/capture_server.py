@@ -1584,6 +1584,21 @@ def install(window) -> None:
         print(f"capture-server: scrollto {name!r} -> instance={report['instance']} in_view={report['now_in_view']}",
               flush=True)
 
+    def show_window() -> bool:
+        """Make sure the window is on screen before a verb presses something.
+
+        The harness hides the window while it walks the pages, and a HIDDEN window receives no mouse events at all: every
+        press answered `delivered: []` while the widget's own state said visible-to-window (measured 2026-12-08). A verb
+        that presses is an explicit act, so it shows the window first and says whether it had to.
+        """
+        was = bool(window.isVisible())
+        if not was:
+            window.show()
+            window.raise_()
+            for _ in range(4):
+                QApplication.processEvents()
+        return was
+
     def toggle(name: str) -> None:
         """Flip a named switch: `toggle:<objectName>`.
 
@@ -1592,6 +1607,7 @@ def install(window) -> None:
         inside the same hidden tile - says so). The state is what a test cares about, so this sets it through the widget's
         own API and answers before/after, which also makes the press-versus-state distinction visible at the call site.
         """
+        report_was_visible = show_window()
         from PySide6.QtWidgets import QWidget
 
         matches = window.findChildren(QWidget, name)
@@ -1633,6 +1649,7 @@ def install(window) -> None:
         offscreen tests deliver their own events - this routes the click the way the platform does, through the widget
         the hit-test finds.
         """
+        report_was_visible = show_window()
         from PySide6.QtCore import QPoint, QPointF, Qt
         from PySide6.QtGui import QCursor
         from PySide6.QtTest import QTest
@@ -1732,6 +1749,25 @@ def install(window) -> None:
             # The window handle goes through Qt's own hit-testing - the same path a real mouse takes.
             target_window = window.windowHandle()
             window_point = widget.mapTo(window, point)
+            # A control below the fold maps to a point OUTSIDE the window and Qt refuses the event ("Mouse event at
+            # 353, 1100 occurs outside target window (1163x700)", measured 2026-12-08): `addToRenderQueueButton` lives
+            # at the bottom of the settings form. Bring it into view through its own scroll area, then re-map.
+            if not window.rect().contains(window_point):
+                from PySide6.QtWidgets import QAbstractScrollArea
+
+                ancestor = widget.parentWidget()
+                while ancestor is not None and not isinstance(ancestor, QAbstractScrollArea):
+                    ancestor = ancestor.parentWidget()
+                if isinstance(ancestor, QAbstractScrollArea):
+                    viewport = ancestor.viewport()
+                    top = widget.mapTo(viewport, QPoint(0, 0)).y()
+                    bar = ancestor.verticalScrollBar()
+                    bar.setValue(max(bar.minimum(), min(bar.maximum(),
+                                                    bar.value() + top - (viewport.height() - widget.height()) // 3)))
+                    for _ in range(4):
+                        QApplication.processEvents()
+                    window_point = widget.mapTo(window, point)
+                    report["scrolled"] = {"area": ancestor.objectName(), "value": bar.value()}
             QTest.mouseClick(target_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                              window_point)
             for _ in range(6):
