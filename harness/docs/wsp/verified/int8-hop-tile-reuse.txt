@@ -1,0 +1,64 @@
+# Tile-level temporal reuse: the exact gate finds nothing on either clip - 0% of tiles are static
+
+Measured 2026-12-08 (local); records `TR01-TR07` in `records/int8-hop-tile-reuse.jsonl`, raw
+`logs/tile-reuse/share.json` and `share-gapless.json`.
+
+Why this exists: the hop lane's report listed tile-level reuse as the last bit-exact lever against the 86% the hops own.
+The corpus's history is against it, but for a different reason - a *threshold-gated* tile reuse was killed by seams at
+0.287% of pixels, and the page that scoped the region idea (`cone-budget.txt`) carries `assumed` numbers, not measured
+ones. An **exact** gate is a different object: a tile may be skipped iff every source pixel inside its 16-pixel
+receptive field is bit-identical to the previous frame, and then the body - deterministic, as the lossless pairs in this
+corpus show - produces identical codes by construction.
+
+This is the share, not an implementation.
+
+## The instrument, checked first
+
+`frame vs itself` on the same clip: 0 differing pixels, **100% skippable at every tile size**. So the machinery reports
+a fully static frame correctly; the zeros below are the material, not the probe.
+
+## Measured
+
+| clip | pairs | frames that are exact duplicates | changed pixels per pair | 32 px | 64 px | 128 px | 256 px |
+|---|---|---|---|---|---|---|---|
+| `bd_violet20s.mkv` (h264 BD anime, 495 frames) | 494 | **0** | 1,278,795 (62%) | **0.0%** | **0.0%** | **0.0%** | **0.0%** |
+| `id_gapless.mkv` (ffv1 lossless, 96 frames) | 95 | **0** | 1,257,484 (61%) | **0.0%** | **0.0%** | **0.0%** | **0.0%** |
+
+Shares are the mean over pairs of the skippable-tile fraction, with the receptive field applied as an exact +/-16 px
+dilation of the change mask. The same table with a `|diff| <= 1` tolerance - the diagnostic that separates grain from
+motion - is **also 0.0% at every size**, so the cause is not source grain: whole regions genuinely move.
+
+## What that means
+
+* **No tile of these clips is static while its frame is not.** 61-62% of pixels change between consecutive frames, and a
+  +/-16 px dilation of that covers every tile at every granularity from 32 to 256 px. The additional gain over
+  `temporalReuse` (which already reuses whole duplicates, and finds none here either: 0 exact duplicates in 589 pairs)
+  is **zero**.
+* **The trade the tile size was supposed to make does not exist here.** Small tiles were meant to dodge local animation;
+  they do not, because the animation is not local - at 32 px, a tile's 64x64 check region still contains moving pixels.
+  Large tiles pay no halo but the frame is already fully covered.
+* **The lever is therefore closed in its exact form**, and its lossy form is the one the corpus already closed on the
+  picture (seams at 0.287%). A material with genuinely static backgrounds would reopen the exact form - the corpus's
+  frame-level gate finds 66% reuse on one 8-second cut - but on such material the frame gate already catches the static
+  frames whole, so the marginal share on non-duplicate frames is what a tile gate would have to beat, and here it is nil.
+
+## Not covered
+
+Two clips, both moving and both from the same project. The share is a property of the material, not of the model: this
+page says what the project's own clips give, and a different source with held backgrounds may still have room - it just
+has to be measured on that source, with the same A/A control, before anyone builds the gate.
+
+## Reproduce
+
+```bash
+flock -n /var/tmp/opencode/gpu.lock <install-python> harness/scripts/tile_reuse_share.py \
+    --clip /tmp/opencode/bd_violet20s.mkv --tiles 32,64,128,256
+```
+
+@claim TR01 0.0 % "frames [4c5288dc420cd3eb] n=494" measured
+@claim TR02 0.0 % "frames [4c5288dc420cd3eb] n=494" measured
+@claim TR03 0.0 % "frames [4c5288dc420cd3eb] n=494" measured
+@claim TR04 0.0 % "frames [4c5288dc420cd3eb] n=494" measured
+@claim TR05 1278795.0 count "frames [4c5288dc420cd3eb] n=494" measured
+@claim TR06 0.0 % "frames [da89811adf99a8d3] n=95" measured
+@claim TR07 1.0 x "frames [ee04c67927c6e41d] n=1" measured

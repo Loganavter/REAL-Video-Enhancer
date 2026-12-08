@@ -1,0 +1,166 @@
+{
+ "clip": "bd_violet20s.mkv",
+ "frames": 495,
+ "pairs": 494,
+ "duplicate_frames_exact": 0,
+ "duplicate_frames_soft": 0,
+ "changed_pixels_per_pair": {
+  "mean": 1278795.0,
+  "median": 1242200.0,
+  "min": 1150848,
+  "max": 2067461
+ },
+ "receptive_field_px": 16,
+ "hops_ms": 28.9,
+ "arms": {
+  "tile 32": {
+   "tiles_per_frame": 1980,
+   "check_region_px": 4096,
+   "exact_all": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "soft_all": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "exact_nondup": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "soft_nondup": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "implied_saving_nondup_median_ms": 0.0
+  },
+  "tile 64": {
+   "tiles_per_frame": 480,
+   "check_region_px": 9216,
+   "exact_all": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "soft_all": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "exact_nondup": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "soft_nondup": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "implied_saving_nondup_median_ms": 0.0
+  },
+  "tile 128": {
+   "tiles_per_frame": 120,
+   "check_region_px": 25600,
+   "exact_all": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "soft_all": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "exact_nondup": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "soft_nondup": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "implied_saving_nondup_median_ms": 0.0
+  },
+  "tile 256": {
+   "tiles_per_frame": 28,
+   "check_region_px": 82944,
+   "exact_all": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "soft_all": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "exact_nondup": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "soft_nondup": {
+    "mean": 0.0,
+    "median": 0.0,
+    "p10": 0.0,
+    "p90": 0.0,
+    "min": 0.0,
+    "n": 494
+   },
+   "implied_saving_nondup_median_ms": 0.0
+  }
+ },
+ "note": "exact gate: a tile is skippable iff no source pixel changes inside tile +/- 16 px, so the codes are identical by construction. `soft` tolerates +-1 level and is reported only to tell grain apart from motion; production needs the exact gate. Dilation is applied on the tile grid (ceil(16/tile) cells), which is conservative and under-states the share. `nondup` excludes whole-frame duplicates, which `temporalReuse` already reuses."
+}

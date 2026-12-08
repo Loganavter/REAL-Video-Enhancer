@@ -113,13 +113,14 @@ fused transform would stage more than a three-row window.
    (21.5%) at the in-frame 1.81; the **6.2 ms** that older notes quote comes from the cross-session 1.55 ms figure (§2.1)
    and is kept only as history. Distillation/merging is the only lever class that removes hops rather than hiding them,
    but it is a new checkpoint, so it is a new picture-acceptance question, not an optimisation of this one.
-3. **Tile-level temporal reuse across frames - the one bit-exact lever nobody here has measured.** The app already
-   gates whole duplicate frames (`temporalReuse` + `_reuse_picture`), but on anime a large share of *tiles* are unchanged
-   between frames while the frame as a whole is not. A tile whose source is identical within its 16-pixel receptive field
-   produces identical codes, so skipping it is exact, not approximate - and the cost is one comparison pass over the
-   source plus partial hop launches. This is the only open item that attacks the 86% directly, and it moves the
-   **average**, not the worst-case frame (a pan defeats it). Worth measuring before anyone says the lane is closed: the
-   gate has to be exact (a 16-pixel margin, fail closed) or the picture is not bit-exact.
+3. **Tile-level temporal reuse is now MEASURED and closed for the exact gate** (`int8-hop-tile-reuse.txt`,
+   `TR01-TR07`). A tile may be skipped iff no source pixel changes inside its 16-pixel receptive field, which is exact by
+   construction; on the project's own material there is no such tile: 0.0% at 32, 64, 128 and 256 px on both
+   `bd_violet20s` (494 pairs, 62% of pixels changing per pair, **0 duplicate frames**) and `id_gapless` (95 pairs), and
+   the `|diff| <= 1` diagnostic is also 0.0%, so it is motion, not grain. The A/A control (frame against itself) reports
+   100%, so the zero is the material. The lossy form of the same idea is the one this corpus already killed on the picture
+   (seams at 0.287%), so the lever is closed in both forms on this source - and a source with held backgrounds would
+   still have to beat the frame-level gate, which already catches static frames whole.
 4. **Channel narrowing (64 -> 48) is a sharper retrain than dropping blocks.** It cuts the activation bytes by 25%
    (132.7 -> 99.5 MB a hop) *and* the MACs, where depth-cutting only removes whole hops; and the hop is bound by the
    activation traffic and L1, not by MACs. Still a new checkpoint, so still a picture question - but if the owner ever
