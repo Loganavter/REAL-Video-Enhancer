@@ -153,9 +153,10 @@ def _job(**overrides):
     return types.SimpleNamespace(**fields)
 
 
-def _state(status: str, elapsed: float, progress: float = 0.42):
+def _state(status: str, elapsed: float, progress: float = 0.42, fps: float = 0.0):
     return types.SimpleNamespace(status=status, progress=progress, elapsed=lambda: elapsed,
-                                 duration=lambda: elapsed, source_seconds=20.0, finished_wall=None)
+                                 duration=lambda: elapsed, source_seconds=20.0, finished_wall=None,
+                                 fps=fps)
 
 
 def test_a_finished_row_states_the_duration_over_the_word():
@@ -181,9 +182,20 @@ def test_a_pending_row_keeps_the_em_dash():
 
 
 def test_a_running_row_keeps_the_estimate_over_the_rate():
-    """Unchanged by this task: the estimate on top, the measured rate under it (24.65 frames/s over 10 s at 50 %)."""
-    top, bottom = queue_row_status(_job(), _state("rendering", 10.0, 0.5))
+    """The estimate on top, the rate the processing core published under it (`JobState.fps`, 2026-12-08).
+
+    The rate is no longer this row's arithmetic: `progress * frames / elapsed` is the second computation that made
+    one moment read 24.6 fps here and 24 on the run card. The state carries the core's number now, and the row only
+    spells it.
+    """
+    top, bottom = queue_row_status(_job(), _state("rendering", 10.0, 0.5, fps=24.65))
     assert top == "10s" and bottom == "24.6fps", (top, bottom)
+
+
+def test_a_running_row_states_no_rate_the_core_has_not_published():
+    """No rate in the state means no rate on the row - even at 50 % - because the row may not measure its own."""
+    top, bottom = queue_row_status(_job(), _state("rendering", 10.0, 0.5))
+    assert (top, bottom) == ("10s", ""), (top, bottom)
 
 
 def test_the_terminal_rows_state_the_word_through_the_row(qapp):

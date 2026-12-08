@@ -425,6 +425,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_hang_stack.py": "app",
     "test_queue_rows_content_height.py": "queue",
     "test_queue_rows_selection.py": "queue",
+    "test_queue_task_state.py": "queue",
     "test_reference_declarations.py": "gate",
     "test_reference_gate.py": "inference",
     "test_render_command.py": "render",

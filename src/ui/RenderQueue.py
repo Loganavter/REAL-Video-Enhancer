@@ -324,12 +324,30 @@ class JobState:
     finished_wall: float | None = None
     source_seconds: float = 0.0      # the input's duration
     error: str = ""
+    #: The rate the PROCESSING CORE published for THIS task - `RenderQueue.update_progress(fps=...)` is its only
+    #: writer, and the queue cell, the run card, the log line and the row's summary all read it. The backend measures
+    #: it where a frame is actually finished (`RenderVideo._status_snapshot` -> the status block); nothing in the UI
+    #: may divide `progress * frames / elapsed` again - that arithmetic is what made the row state 24.6 fps beside a
+    #: card stating 24 (defect 3, 2026-12-08).
+    fps: float = 0.0
+    #: The remaining time the core published, in seconds. Stored beside `fps` for the same reason: one readout, one
+    #: writer. `None` while the core has not stated one.
+    eta_seconds: float | None = None
 
     def elapsed(self) -> float:
+        """How long THIS task has run: from its own start, to its end while it runs and after it finishes.
+
+        Per task, never per pass: `started_mono` is stamped by `take_next_pending`/`mark_rendering` when this row is
+        taken, so the second queued video starts at 0:00:00 instead of inheriting the first one's clock (defect 10).
+        """
         if self.started_mono is None:
             return 0.0
         end = self.finished_mono if self.finished_mono is not None else _monotonic()
         return max(0.0, end - self.started_mono)
+
+    def percent(self) -> float:
+        """The task's share of its own work, 0..1 - `progress` when known, 0 before the first frame."""
+        return max(0.0, min(1.0, float(self.progress or 0.0)))
 
     def duration(self) -> float:
         """Render time for a finished job, elapsed time for a running one."""
@@ -370,6 +388,9 @@ class RenderQueue:
         self.qlistwidget = qlistwidget
         self.locked = False
         self._lock = threading.RLock()
+        #: The task whose row the pane was last moved to (`follow_current_task`). A key, not an index: the pass pulls
+        #: the preview to each NEW task once, so a click on another row during a render is not undone every tick.
+        self._followed_task = None
 
     def set_locked(self, locked: bool) -> None:
         with self._lock:
@@ -417,6 +438,7 @@ class RenderQueue:
 
     def clear(self):
         with self._lock:
+            self._followed_task = None
             self.queue.clear()
             self.inputNameList.clear()
             self.qlistwidget.clear()
@@ -463,19 +485,111 @@ class RenderQueue:
             return
         state.status = "rendering"
         state.progress = 0.0
+        state.fps = 0.0
+        state.eta_seconds = None
         state.started_mono = _monotonic()
         state.started_wall = _wallclock()
+        state.finished_mono = None
+        state.finished_wall = None
 
     def mark_rendering(self, renderable: RenderOptions) -> None:
         with self._lock:
             self._mark_rendering_locked(renderable)
+        # A row taken from outside the pass (the capture channel's `job:start`) is the current task from here on.
+        self.follow_current_task()
 
-    def update_progress(self, renderable: RenderOptions, fraction: float) -> None:
+    def update_progress(self, renderable: RenderOptions, fraction: float | None = None, *,
+                        fps: float | None = None, eta_seconds: float | None = None) -> None:
+        """Write the live numbers of one task: its share, the core's rate and the core's remaining time.
+
+        One write site for everything a rendering row/ card / log states (defect 3): the tick hands over the numbers
+        it read from the render-status block, and the readers only read them back. `fps`/`eta_seconds` are optional
+        so an older caller that states only the fraction (the capture channel's `progress:` verb, a test) keeps
+        working - but a caller that HAS the core's rate must pass it here instead of letting anyone recompute it.
+        """
         with self._lock:
             state = getattr(renderable, "state", None)
             if state is None or state.status != "rendering":
                 return
-            state.progress = max(0.0, min(1.0, float(fraction)))
+            if fraction is not None:
+                state.progress = max(0.0, min(1.0, float(fraction)))
+            if fps is not None:
+                state.fps = max(0.0, float(fps))
+            if eta_seconds is not None:
+                state.eta_seconds = max(0.0, float(eta_seconds))
+        # The pane follows the task that is current (defect 1): this is the GUI-thread tick, the only place a widget
+        # may be moved from. Done outside the lock - the selection emits `currentRowChanged` and the queue's own
+        # slots re-enter this model.
+        self.follow_current_task()
+
+    def current_task(self) -> RenderOptions | None:
+        """The row the pass is rendering now, or None while nothing is."""
+
+        with self._lock:
+            for renderable in self.queue:
+                state = getattr(renderable, "state", None)
+                if getattr(state, "status", "pending") == "rendering":
+                    return renderable
+            return None
+
+    def current_task_state(self) -> JobState | None:
+        """The state the run card describes: the task in flight, else the one that finished last.
+
+        The card keeps a finished job's numbers (owner, 2026-12-02) while stating the LIVE task's while one runs.
+        Both answers are one object - the job's own `JobState`, whose `fps` and `elapsed()` are per task - so the
+        card, the row and the log cannot describe two different moments of the same render.
+        """
+        with self._lock:
+            finished = None
+            for renderable in self.queue:
+                state = getattr(renderable, "state", None)
+                if state is None:
+                    continue
+                status = getattr(state, "status", "pending")
+                if status == "rendering":
+                    return state
+                if status in ("done", "failed", "cancelled") and state.finished_mono is not None:
+                    if finished is None or state.finished_mono > finished.finished_mono:
+                        finished = state
+            return finished
+
+    def follow_current_task(self) -> int | None:
+        """Make the row being rendered the CURRENT row, once per task; answer the row moved to, or None.
+
+        The preview follows `currentRowChanged` (the queue pane's own open path), so "select the task that is
+        current" IS "show its video in the preview". Called on the GUI tick via `update_progress`; the key is
+        `(row, start)` so the pass pulls the pane to each new task exactly once and a click on another row during a
+        render is respected until the next task starts. A row that is already current is not re-selected: the list
+        announces a change only on a real move, and a re-emit would make the pane seek.
+        """
+        with self._lock:
+            index = -1
+            key = None
+            for row, renderable in enumerate(self.queue):
+                state = getattr(renderable, "state", None)
+                if getattr(state, "status", "pending") == "rendering":
+                    index = row
+                    key = (row, getattr(state, "started_mono", None))
+                    break
+        if index < 0 or key == self._followed_task:
+            return None
+        self._followed_task = key
+        widget = self.qlistwidget
+        current = getattr(widget, "currentRow", None)
+        if callable(current):
+            try:
+                if int(current()) == index:
+                    return None          # already the current row: no re-emit, the pane is already on it
+            except Exception:            # pragma: no cover - a list double without a usable current row
+                pass
+        setter = getattr(widget, "setCurrentRow", None)
+        if not callable(setter):
+            return None
+        try:
+            setter(index)
+        except Exception:                # pragma: no cover - a list double without selection
+            return None
+        return index
 
     def mark_finished(self, renderable: RenderOptions, *, ok: bool = True, error: str = "") -> None:
         with self._lock:
@@ -555,8 +669,11 @@ class RenderQueue:
                 state.started_wall = None
                 state.finished_mono = None
                 state.finished_wall = None
+                state.fps = 0.0
+                state.eta_seconds = None
                 requeued += 1
             if requeued:
+                self._followed_task = None
                 self._refresh(list(self.selectedRows()))
             return requeued
 

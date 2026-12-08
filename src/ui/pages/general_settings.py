@@ -32,7 +32,8 @@ from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.widgets.tile_preview import TilePreview
 from src.ui.typography import apply, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
 from src.ui.queue_rows import (INFO_QUEUE_ROW_HEIGHT_PX as _QUEUE_ROW_HEIGHT_PX, QueueRowColors,
-                              QueueRowMetrics, RenderQueueTable, queue_row_colors)
+                              QueueRowMetrics, queue_row_colors, render_queue)
+from src.ui.render_jobs import fps_number, task_rate
 from src.ui.pages.handles import GeneralSettingsHandles
 from src.ui.scale_follower import ScaleFollower
 from src.ui import i18n
@@ -1985,8 +1986,8 @@ class GeneralSettingsPage:
         # arc and the inset above the band were a 12 px halo around it. One plate instead of a plate inside a plate:
         # the rounded card is the window, the band sits one inset below its top edge, and the rows keep their own
         # selection/hover plates. The row height and the four-visible-rows box are untouched (`visible_rows`).
-        self.infoQueueRows = RenderQueueTable(self.infoQueueCard, metrics=QueueRowMetrics.resolve(),
-                                              visible_rows=INFO_QUEUE_ROWS, surface_token=None)
+        self.infoQueueRows = render_queue(rows=INFO_QUEUE_ROWS, parent=self.infoQueueCard,
+                                          selection_mode="single", surface_token=None)
         self.infoQueueRows.setObjectName("videoInfoQueueRows")
         # The band and the pin are the table's own parts; the page keeps the names the glue and the probes read.
         self.infoQueueStrip = self.infoQueueRows.header()
@@ -2132,6 +2133,9 @@ class GeneralSettingsPage:
             self._run_eta = str(eta)
         if fps is not None:
             self._run_fps = str(fps)
+            # One write for the one number: the row, the log and this card read the same `JobState.fps` from here on.
+            if str(fps).strip():
+                self._publish_core_rate(fps)
         if status is not None:
             self._run_state = str(status)
         if elapsed is not None:
@@ -2171,6 +2175,43 @@ class GeneralSettingsPage:
     def queue_preview_rows(self) -> int:
         """How many rows the card's box holds at the factor in force - the visible-row contract, stated."""
         return INFO_QUEUE_ROWS
+
+    def task_state(self):
+        """The queue's one task state (fps + this task's clock + percent), or None when the model cannot answer.
+
+        The card is a READER of the model, not a second owner of the numbers (defect 3/10, 2026-12-08). It reaches the
+        state through the table it already binds (`infoQueueRows`) - the same `QueueRowSource` both views share - so
+        the card, the queue cell and the row hover describe one task at one moment. A page built without a queue (a
+        widget test, the standalone page) answers None and the card paints the values the tick handed it.
+        """
+        table = getattr(self, "infoQueueRows", None)
+        source = table.source() if table is not None else None
+        state_getter = getattr(source, "current_task_state", None) if source is not None else None
+        if not callable(state_getter):
+            return None
+        return state_getter()
+
+    def _publish_core_rate(self, fps) -> None:
+        """Relay the core's rate into the task state, where the row, the log and the card read it back.
+
+        The tick that knows the rate (`ProcessTab` reading the render-status block) hands it here; this page owns the
+        model handle, so it is the one in-page place that can write it. `RenderQueue.update_progress` is the state's
+        only writer - there is no arithmetic here, just the number the core published.
+        """
+        table = getattr(self, "infoQueueRows", None)
+        source = table.source() if table is not None else None
+        queue = getattr(source, "queue", None)
+        current = getattr(queue, "current_task", None)
+        publish = getattr(queue, "update_progress", None)
+        if not callable(current) or not callable(publish):
+            return
+        job = current()
+        if job is None:
+            return
+        try:
+            publish(job, fps=float(fps))
+        except (TypeError, ValueError):
+            return
 
     def queue_preview_scroll_maximum(self) -> int:
         """The card's vertical scroll range - 0 while its four rows hold every item.
@@ -2776,10 +2817,30 @@ class GeneralSettingsPage:
         total_text = str(total) if total else u"\u2014"
         self.infoFrameLine.setText(i18n.translate("frame ", language) + f"{frame} / {total_text}")
         eta = self._run_eta or u"\u2014"
-        self.infoRemainingLine.setText(f"{self._run_percent:g}% · {eta}" + i18n.translate(" left", language))
+        percent = self._run_percent
+        fps = self._run_fps or u"\u2014"
+        elapsed = self._run_elapsed
+        # The task's own state is the ONE provider (defect 3/10, 2026-12-08): the card reads its rate, its share and
+        # its clock instead of the pass-wide numbers the tick hands over. While a task runs that is its `elapsed()`
+        # from its own start (the second queued video resets to 0:00:00); when the pass is over, the card describes the
+        # job that finished last, and its state still holds that job's own numbers.
+        state = self.task_state()
+        if state is not None:
+            status = str(getattr(state, "status", "") or "")
+            rate = task_rate(state)
+            if status == "rendering":
+                if rate > 0:
+                    fps = fps_number(rate)
+                elapsed = self._task_elapsed_text(state)
+                percent = 100.0 * state.percent()
+            elif status in ("done", "failed", "cancelled") and self._run_state in ("", "Idle", "Failed"):
+                if rate > 0:
+                    fps = fps_number(rate)
+                elapsed = self._task_elapsed_text(state)
+                percent = 100.0 * state.percent()
         self.infoProgress.setRange(0, max(1, total))
         self.infoProgress.setValue(frame if total else 0)
-        fps = self._run_fps or u"\u2014"
+        self.infoRemainingLine.setText(f"{percent:g}% · {eta}" + i18n.translate(" left", language))
         # Label left, number right: the word is catalogue text set once, the value never carries it.
         self.infoFpsLabel.setText(i18n.translate("fps", language))
         self.infoFps.setText(str(fps))
@@ -2787,7 +2848,14 @@ class GeneralSettingsPage:
         # changes the word's width, so the width is restated with the text.
         self.infoFpsPlate.setFixedWidth(self._fps_plate_width_px())
         self.infoStatus.setText(i18n.translate(self._run_state, language))
-        self.infoElapsed.setText(self._run_elapsed + i18n.translate(" elapsed", language))
+        self.infoElapsed.setText(elapsed + i18n.translate(" elapsed", language))
+
+    @staticmethod
+    def _task_elapsed_text(state) -> str:
+        """The task's own run time in the card's `h:mm:ss` shape, from the state's per-task clock."""
+        from src.ui.video.channel import format_eta
+
+        return format_eta(max(0.0, float(state.elapsed())))
 
     def _fps_number_width_px(self) -> int:
         """The width `INFO_FPS_DIGITS` digits take in the face the fps number is painted in at the live factor.
