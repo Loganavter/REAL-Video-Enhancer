@@ -155,6 +155,20 @@ PLAY_PLATE_VARIANT = "rve_play_plate"
 #: (2026-12-07: "верни цвет подложки у групп кнопок, и тогда смени цвет у самих кнопок").
 BAR_MEMBER_VARIANT = "rve_bar_member"
 
+#: Both member plates are FILLED members - the soft one only changes the rest colour, so every rule that asks "is this a
+#: bar member?" (the checked wash, the hover wash, the glyph ink) reads this pair, never one name.
+MEMBER_VARIANTS = (BAR_MEMBER_VARIANT, "rve_bar_member_soft")
+
+#: The SOFT sibling, used by the view-mode capsule: the same member at REST, mixed half-way to the capsule's own plate,
+#: so the group reads as one soft shape instead of three tiles sitting on a plate (measured 2026-12-09). Hover, press
+#: and checked keep the hard palette, so the marks stay as loud as they were.
+SOFT_BAR_MEMBER_VARIANT = "rve_bar_member_soft"
+
+#: The capsule's ground: the standalone button's own fill. A filled member paints the page ground INSTEAD, so the two
+#: halves of the pair are never the same colour.
+BAR_PLATE_TOKEN = "button.dialog.default.background"
+BAR_PLATE_BORDER_TOKEN = "button.dialog.default.border"
+
 
 def bar_member_palette(theme_manager=None):
     """The member's plate per state: the PAGE GROUND, with the app's own wash for hover and press.
@@ -218,11 +232,33 @@ def _bar_member_plate(states, theme_manager) -> QColor:
     return palette.normal
 
 
+def _soft_bar_member_plate(states, theme_manager) -> QColor:
+    """The SOFT capsule's member at REST: its own plate mixed half-way to the capsule's, so the group reads as one soft
+    shape.
+
+    Only the rest state softens: hover, press and checked answer through `_bar_member_plate`, because the marks an
+    interaction paints must stay as loud as they were (the owner asked for softer colours in the NORMAL state).
+    """
+    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+
+    if states & {ButtonState.HOVERED, ButtonState.PRESSED, ButtonState.CHECKED}:
+        return _bar_member_plate(states, theme_manager)
+    palette = bar_member_palette(theme_manager)
+    base = palette.normal
+    plate = theme_manager.try_get_color(BAR_PLATE_TOKEN)
+    if plate is None or not plate.isValid():
+        return base
+    return QColor(round((base.red() + plate.red()) / 2),
+                  round((base.green() + plate.green()) / 2),
+                  round((base.blue() + plate.blue()) / 2))
+
+
 def _register_bar_member_variant() -> None:
-    """Register the member plate (idempotent: the registry is a dict keyed by name)."""
+    """Register the member plates - the hard one and its soft sibling (idempotent: the registry is keyed by name)."""
     from sli_ui_toolkit.ui.widgets.buttons.variants import VariantSpec, register_variant
 
     register_variant(VariantSpec(BAR_MEMBER_VARIANT, "button.dialog.default", resolve_bg=_bar_member_plate))
+    register_variant(VariantSpec(SOFT_BAR_MEMBER_VARIANT, "button.dialog.default", resolve_bg=_soft_bar_member_plate))
 
 
 def play_plate_palette(theme_manager=None):
@@ -280,7 +316,7 @@ def build_button(spec: ActionSpec, parent=None, *,
     """
     width, height = spec.size
     variant = spec.variant
-    if variant == BAR_MEMBER_VARIANT:
+    if variant in (BAR_MEMBER_VARIANT, SOFT_BAR_MEMBER_VARIANT):
         # The member plate is PAINT-TIME (derived from `surface.page` per state), so it must be registered before the
         # first button is built - otherwise the toolkit falls back to `default` and the member paints the plate's fill.
         _register_bar_member_variant()
