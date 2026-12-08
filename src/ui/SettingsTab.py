@@ -190,11 +190,6 @@ class SettingsTab:
         # the output path is the fact it would have eaten: the window writes the path the user typed, the tab writes
         # every other row, and whichever wrote last serialised its own stale copy of the path.
         self.settings = getattr(parent, "settings", None) or Settings()
-        # The speed row now stores the encoder's OWN token (`p4`, `veryfast`, `13`), not the five class
-        # names the store's domain was written for. `catalog.stored_values()` is the union of every rung
-        # any codec may carry plus the legacy classes; without it the file writer (which only persists a
-        # value its domain accepts) would silently drop the user's choice on the next save.
-        self.settings.allowedSettings["video_encoder_speed"] = catalog.stored_values()
         log("Settings: " + str(self.settings.settings))
         self.connectSettingText() # has to be in this order, otherwise settings wont stick because they get reset.
         self.connectWriteSettings()
