@@ -158,7 +158,13 @@ def hide_int8_preset_if_unsupported(parent, settings) -> None:
     # where there is none - which is the honest state, and the reason lives in the log (owner, 2026-12-08).
     if row is not None:
         row.setVisible(False)
-    log(f"quality preset: the row is hidden on this card (int8 unavailable: {reason})")
+    # Say what happened, not what the branch intended: a card that never offered Fast has nothing to remove, and a log
+    # line that says "hidden" for it claims a removal that did not happen (the test that caught this existed before the
+    # row-hiding change and was red on the branch that added it).
+    if removed:
+        log(f"quality preset: Fast (int8) removed and the row is hidden on this card (int8 unavailable: {reason})")
+    else:
+        log(f"quality preset: not offered on this card (int8 unavailable: {reason}); no preset was removed")
     if settings.settings.get("quality_preset") == "fast":
         settings.writeSetting("quality_preset", "best")
         best = combo.findData("best")
