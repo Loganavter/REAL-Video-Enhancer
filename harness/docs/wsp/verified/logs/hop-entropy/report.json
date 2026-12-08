@@ -1,0 +1,15 @@
+{
+ "entropy_bits_per_byte": 1.5139,
+ "distinct_symbols": 250,
+ "zstd-3_ratio": 3.9869,
+ "zstd-19_ratio": 5.6044,
+ "channel_entropy": {
+  "min": 0.0,
+  "median": 0.12,
+  "max": 4.55
+ },
+ "bytes": 132710400,
+ "zstd-3_bytes": 33286297,
+ "zstd-19_bytes": 23679626,
+ "note": "one hop's output codes (1920x1080x64 int8), frame 169, the buffer the next hop reads"
+}

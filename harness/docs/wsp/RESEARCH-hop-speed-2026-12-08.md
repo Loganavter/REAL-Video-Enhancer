@@ -121,12 +121,21 @@ fused transform would stage more than a three-row window.
    100%, so the zero is the material. The lossy form of the same idea is the one this corpus already killed on the picture
    (seams at 0.287%), so the lever is closed in both forms on this source - and a source with held backgrounds would
    still have to beat the frame-level gate, which already catches static frames whole.
-4. **Channel narrowing (64 -> 48) is a sharper retrain than dropping blocks.** It cuts the activation bytes by 25%
+4. **The intermediate is COMPRESSIBLE - 5.6x lossless - and this is the one open lever with real headroom**
+   (`int8-hop-activation-entropy.txt`, `EN01-EN04`). The lane assumed post-requant codes are noise; they are not: zero-order
+   entropy is **1.5139 bits per byte** of 8, zstd -19 gets **5.60x** (23.68 MB from 132.71 MB), and the per-channel
+   median is **0.12 bits** - most channels are near-constant across the frame and a few carry the detail. The store floor
+   is 0.485 ms/hop for exactly those bytes, so a 4-5.6x smaller intermediate is worth **up to ~0.4 ms/hop, ~6 ms of the
+   frame (18%)**, and it is lossless, unlike the 6-bit experiment that moved 2.71% of pixels. It is NOT the staging route
+   that lost: that one moved *where* the gathers read and never changed the byte count. Open, and the next measurement is
+   named: a domain decoder's cost per byte against the 0.4 ms/hop budget, plus whether the consumer can read the
+   compressed form directly rather than through a decompress pass.
+5. **Channel narrowing (64 -> 48) is a sharper retrain than dropping blocks.** It cuts the activation bytes by 25%
    (132.7 -> 99.5 MB a hop) *and* the MACs, where depth-cutting only removes whole hops; and the hop is bound by the
    activation traffic and L1, not by MACs. Still a new checkpoint, so still a picture question - but if the owner ever
    spends that budget, this is the axis the measurements point at. (2:4 structured sparsity is not: the tensor pipe is at
    54.9%, so there is nothing for it to remove.)
-5. **A different card.** The wall is this card's ridge point and its 32 MB of L2; nothing in this report transfers to a
+6. **A different card.** The wall is this card's ridge point and its 32 MB of L2; nothing in this report transfers to a
    part with different ratios without re-measuring.
 
 ## 5. Two honesty notes a reviewer should not have to dig for

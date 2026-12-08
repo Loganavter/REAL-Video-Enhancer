@@ -1,0 +1,68 @@
+# The intermediate IS compressible - 5.6x lossless - and that reopens the store, not the kernel
+
+Measured 2026-12-08 (local); records `EN01-EN04` in `records/int8-hop-activation-entropy.jsonl`, raw
+`logs/hop-entropy/report.json`.
+
+Why this exists: the hop writes 132.7 MB of int8 codes per hop and the next hop reads them nine times, so "compress the
+intermediate" is the natural idea (it is what NVIDIA's neural texture compression does for textures, SIGGRAPH 2024).
+The lane's assumption was that post-requant codes are near-uniform noise and therefore incompressible. **That assumption
+is wrong, and this page is the measurement that kills it.**
+
+## Measured, on the buffer the next hop actually reads
+
+| quantity | value |
+|---|---|
+| bytes | 132,710,400 (1920 x 1080 x 64 int8) |
+| distinct symbols | 250 |
+| **zero-order entropy** | **1.5139 bits per byte** (of 8) |
+| zstd -3 | **3.99x** (33.29 MB) |
+| zstd -19 | **5.60x** (23.68 MB) |
+| per-channel entropy | min 0.00, **median 0.12**, max 4.55 bits per byte |
+
+The per-channel median is the interesting number: **most channels are almost constant across the frame** (0.12 bits per
+byte), and the aggregate looks like noise only because a few channels carry the moving detail. That is not a codec
+trick - it is the structure of the activation.
+
+## What it does and does not buy
+
+* **The store floor is 0.485 ms/hop for exactly these 132.7 MB.** At 4x the store becomes ~0.12 ms and at 5.6x ~0.09,
+  i.e. **up to ~0.4 ms/hop, ~6 ms of the frame (18%)** - if the decode is cheap enough to be free.
+* **A generic codec is not.** zstd decodes at GB/s on a CPU and does not exist as a GPU path here; a per-tap inline
+  decode would be paid nine times per pixel on the pipe already at 77% L1/TEX.
+* **A domain codec might be.** The measured structure (a handful of near-constant channels, a few carrying detail) is
+  what a per-tile palette or a bit-packed sparse layout exploits, and the decode budget is generous: the win is 0.4 ms
+  of a 1.8 ms hop, so the decoder may spend up to ~20% of a hop without losing.
+* **It is lossless.** This is not the 6-bit experiment that moved 2.71% of pixels: entropy coding changes no value, so
+  the picture can stay bit-identical - and the corpus's own lossless-pair discipline applies unchanged.
+
+## Why this is not "the same as the staging route that lost"
+
+The staging experiments moved *where* the nine gathers read from (L1/L2/smem) and paid reordering or halo for it; they
+never changed the number of bytes. This changes the bytes: 133 MB -> 24-33 MB per hop. Those are different levers, and
+the second one has a measured headroom of 0.4 ms/hop that the first never had.
+
+## What must be measured next, before anyone writes the codec
+
+1. A **domain-specific decoder's** cost per byte on this data (palette lookup / bit-unpacking in a Triton or CUDA
+   kernel), against the 0.4 ms/hop budget.
+2. Whether the *consumer* can read the compressed form directly (a per-tile palette inside the hop's own kernel) or
+   needs a decompress pass - the latter adds a full 133 MB read+write and would eat the win.
+3. The picture: trivially bit-identical if the codec is lossless, which is the point - confirm it with the same lossless
+   pair discipline used everywhere else in this corpus.
+
+## Not covered
+
+One frame, one clip, one hop's codes (the last hop's output). Other hops' outputs are 1-2 links from the input and may
+be less skew-heavy; the per-hop entropy should be measured before the codec is designed, and the answer may differ by
+hop.
+
+## Reproduce
+
+```bash
+flock -n /var/tmp/opencode/gpu.lock <install-python> harness/scripts/int8_activation_entropy.py --frame 169
+```
+
+@claim EN01 1.5139 count "buffers [64aa416b66384859] n=1" measured
+@claim EN02 3.9869 x "buffers [64aa416b66384859] n=1" measured
+@claim EN03 5.6044 x "buffers [64aa416b66384859] n=1" measured
+@claim EN04 0.12 count "buffers [64aa416b66384859] n=1" measured
