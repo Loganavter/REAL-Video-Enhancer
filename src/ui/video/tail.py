@@ -610,6 +610,10 @@ class LiveTailThread(QThread):
         self._dropped_late = 0
         #: Consecutive frames dropped by the lateness rule (see `_present`): reset by any emitted frame.
         self._late_streak = 0
+        #: When a frame was last handed to the pane, and how many were: the stop line reports the age of the picture
+        #: it froze on (see `_pause_at_edge`), which is what separates a starved source from a mis-accounted clock.
+        self._last_present_wall: float | None = None
+        self._presented = 0
         self._path = str(path)
         self._interval_ms = max(20, int(interval_ms))
         self._reader_kwargs = reader_kwargs
@@ -702,7 +706,7 @@ class LiveTailThread(QThread):
         if self._paused:
             # A held pane shows the ONE frame it has: no pacing and no dropping there, or a seek's target would be
             # skipped for being "late" against a clock that stopped (the anchor is reset by `set_paused`/`seek`).
-            self.frame_ready.emit(frame)
+            self._hand_on(frame)
             return
         pts = float(getattr(frame, "pts", 0.0) or 0.0)
         now = float(self._clock())
@@ -733,6 +737,12 @@ class LiveTailThread(QThread):
             self._pause_at_edge("the source cannot keep the media rate")
             return
         self._late_streak = 0
+        self._hand_on(frame)
+
+    def _hand_on(self, frame) -> None:
+        """Emit a frame and stamp it: the stop line reports the age of the picture it froze on."""
+        self._last_present_wall = time.monotonic()
+        self._presented = int(getattr(self, "_presented", 0)) + 1
         self.frame_ready.emit(frame)
 
     def _pause_at_edge(self, reason: str) -> None:
@@ -741,10 +751,23 @@ class LiveTailThread(QThread):
         Called from the loop thread; `reached_edge` is the queued hop to the GUI (the transport sets itself to
         paused), and `paused` is the thread's own state so the loop does no further I/O until Play is pressed again.
         """
+        anchor = self._present_anchor
+        age_ms = -1.0
+        if self._last_present_wall is not None:
+            age_ms = (time.monotonic() - self._last_present_wall) * 1000.0
         self._paused = True
         self._present_anchor = None
         self._idle_since = None
-        telemetry.event("tail", paused_at_edge=reason)
+        # THE STOP IS THE ONE LINE A READER GETS, and both stop branches leave the loop before its per-second
+        # telemetry (`run`), so the last `tail paused=...` row can be a second stale. Measured 2026-12-08 (research
+        # cell, preview-log.txt:279407): a stop at a 4.7 % band said only WHY, and "the source could not keep the
+        # rate" could not be told from "the pacer mis-accounted". `age_ms` is wall since the last frame handed on
+        # (-1 = never), `dropped_late` the total since open, `late_streak` the run that fired this rule.
+        telemetry.event("tail", paused_at_edge=reason, dropped_late=int(self._dropped_late),
+                        late_streak=int(self._late_streak), age_ms=f"{age_ms:.1f}",
+                        presented=int(self._presented),
+                        anchor="-" if anchor is None else round(float(anchor[0]), 3),
+                        edge=round(float(getattr(self._reader, "_edge_pts", 0.0) or 0.0), 3))
         self.reached_edge.emit()
 
     # -- the loop ------------------------------------------------------------------------------------
