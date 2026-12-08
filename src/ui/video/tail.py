@@ -613,6 +613,13 @@ class LiveTailThread(QThread):
     #: fps this is ~0.25 s of lag: long enough that a normal catch-up still plays the timeline, short enough that a source
     #: slower than realtime (a render in progress) still puts pictures on screen.
     MAX_LATE_STREAK = 6
+    #: How far behind the media clock a frame may be before it is dropped, in frame intervals. Measured 2026-12-08 on
+    #: the owner's level-2 session: 200 painted frames against 40 dropped in 10 s, with the arrival spread between
+    #: -58.6 and +57.4 ms and a median of -10.9 ms (the reader polls every 20 ms, so half a poll is a constant lag).
+    #: A 1.5-frame tolerance (62 ms at 24 fps) sits INSIDE that spread, so it drops one frame in six for jitter the eye
+    #: cannot see. Four intervals (167 ms) is outside the measured spread and still catches a real outage - and the
+    #: catch-up below keeps a genuinely slow source from stalling the picture.
+    LATE_TOLERANCE_FRAMES = 4.0
     #: Drops in a row after which the pane re-anchors on the newest frame (catches up to live). Small: three frames at
     #: 24 fps is 125 ms, the point where skipping has stopped buying anything and the picture is about to stall.
     CATCH_UP_STREAK = 3
@@ -775,7 +782,7 @@ class LiveTailThread(QThread):
         ahead = pts - due
         if ahead > 0.0:
             self._sleep(min(ahead, self.MAX_PRESENT_WAIT_S))
-        elif -ahead > 1.5 * self._frame_interval:
+        elif -ahead > self.LATE_TOLERANCE_FRAMES * self._frame_interval:
             # The decoder fell more than a frame behind the media clock (a 4K-class decode does): play the TIMELINE,
             # not every frame. Emitting this one would make the picture advance at the decode rate - the reported "play
             # runs at some other speed than the file's fps" (owner, 2026-11-25). The next frame is closer to `due`.
