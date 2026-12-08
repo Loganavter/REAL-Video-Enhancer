@@ -3650,6 +3650,24 @@ class ProcessTab:
         self._ensure_host().set_paused(True)
         telemetry.event("preview", tail_stopped_at_edge=1)
 
+    def _show_unprocessed(self, moment: float) -> None:
+        """The asked moment is past what the render has produced: show the dark screen, not a decoded frame.
+
+        The strip's grey band already says "not produced yet"; painting a picture there was a decode the render had not
+        reached, and the unprocessed region shows the dark screen instead (2026-12-08). The pane keeps its matte, which
+        IS the dark surface, so an empty picture is the honest one - and the playhead moves to the moment that was
+        asked for, which is where the marker already stands.
+        """
+        self._preview_playhead = float(moment)
+        pane = self.pane() if callable(getattr(self, "pane", None)) else None
+        setter = getattr(pane, "set_frame", None)
+        if callable(setter):
+            try:
+                setter(None)
+            except Exception as error:
+                log(f"preview: could not clear the pane for {moment:.3f}s ({error})")
+        self._sync_preview_transport()
+
     def _refresh_held_progress(self) -> None:
         """While the preview is paused, keep the strip's PRODUCED band honest without touching the playhead.
 
