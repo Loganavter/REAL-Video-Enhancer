@@ -159,10 +159,50 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # the owner's three sessions pressed four times each and left no line about the result at all (2026-11-24).
     # The record lives in the pane's press session now (plan P1): a press that came through the controller already
     # owns one, and `press()` hands that back instead of opening a second; a direct press opens its own.
-    edge_s = produced * duration_s if duration_s > 0.0 else None
+    # The produced edge in SECONDS from the one derivation that knows what a band means per owner kind: a finished file
+    # (and a queue item, which IS a finished file) is fully produced, a live render is its progress. `produced` above
+    # is the render's share and would make every press on a finished file look "past the band".
+    edge_s = None
+    if duration_s > 0.0:
+        # The one derivation that knows what a band means per owner kind (`preview.facts`): a finished file and a queue
+        # item are fully produced, a live render is its progress. Read here by kind, not through a page method, so a
+        # hand-built page in the suite answers the same question a shipped one does.
+        from ..facts import produced_seconds
+
+        # The tail's own edge is its published seconds, not the render's share: a live tail reports what the muxer has
+        # flushed, and a press inside THAT is inside the band.
+        band_fraction = produced
+        live_fraction = getattr(tab, "_live_produced_fraction", None)
+        if callable(live_fraction):
+            try:
+                band_fraction = float(live_fraction())
+            except Exception:
+                band_fraction = produced
+        queue_rendering = getattr(tab, "_queue_item_is_the_job", None)
+        try:
+            is_the_job = bool(queue_rendering()) if callable(queue_rendering) else False
+        except Exception:
+            is_the_job = False
+        edge_s = float(produced_seconds(owner.kind, fraction=band_fraction, duration=duration_s,
+                                        rendering=True, queue_rendering=is_the_job) or 0.0)
     ticket = tab._press_session().press(
         target_s=target_s, target_frame=target_frame, produced=produced, edge_s=edge_s)
     tab._press = ticket
+    # THE GREY BAND COMES FIRST: a press past what the render has produced is the unprocessed screen, whatever could
+    # have answered it - a usable block, a tail, or nothing at all. Nothing is decoded for it (2026-12-08).
+    if _past_the_produced_band(tab, target_s, edge_s):
+        if bool(getattr(tab, "isPreview", False)) and not bool(getattr(tab, "_preview_paused", True)):
+            # A preview press PARKS the transport, as every preview press does: a playing tail would paint its own
+            # produced frame over the dark screen a moment later.
+            tab._on_preview_pause_toggled(True)
+        # A SERVED press mints, and this one is served: the picture on the pane is gone (the dark screen replaced it),
+        # so the identity of the old picture must move on too - and the engine treats a served press as a mint
+        # (`engine.py` rule 2), so a page that stayed silent would leave the two sides one epoch apart and every later
+        # picture would be refused as the wrong generation.
+        bump_generation()
+        ticket.decide(route="unprocessed", answerable=True)
+        tab._show_unprocessed(float(target_s))
+        return True
     if owner.kind is PreviewBackendKind.QUEUE_FILE:
         decoder = getattr(tab, "_queue_pane_decoder", None)
         duration = float(getattr(decoder, "duration", 0.0) or 0.0)
@@ -223,10 +263,6 @@ def on_preview_seek(tab, fraction: float) -> bool:
         # decoding a frame the render has not reached (2026-12-08). Asking the renderer for one frame there was the
         # old behaviour - it cost a model pass and showed a picture the export does not contain, over a strip whose
         # grey band says otherwise.
-        if _past_the_produced_band(tab, target_s, edge_s):
-            ticket.decide(route="unprocessed", answerable=True)
-            tab._show_unprocessed(float(target_s))
-            return True
         if tab._request_display_seek(fraction, hold=True):
             bump_generation()
             return True                # the renderer will render that one frame
@@ -291,12 +327,6 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # the owner saw: the newest upscaled frame painted over his request and the marker dragged to the produced edge,
     # pause notwithstanding (2026-11-24). A press on a PAUSED pane parks on the requested picture; while playing it
     # stays a live follow, and the answer is one publication in the stream.
-    if _past_the_produced_band(tab, target_s, edge_s):
-        # An EXPORT's own rule: nothing past the produced band is decoded - the pane shows the unprocessed screen and
-        # the strip's grey band stays the truth about how far the render has got.
-        ticket.decide(route="unprocessed", answerable=True)
-        tab._show_unprocessed(float(target_s))
-        return True
     if tab._request_display_seek(fraction, hold=bool(getattr(tab, "_preview_paused", False))):
         bump_generation()
         return True                    # the export's feed took the request
