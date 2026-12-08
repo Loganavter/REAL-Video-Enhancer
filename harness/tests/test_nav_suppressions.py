@@ -54,3 +54,36 @@ def test_the_generator_uses_the_ids_it_declares():
     stamped = {entry["id"] for entry in _load().get("suppressions") or [] if entry["id"] in script}
     # Every id must be referenced from the harness: otherwise a suppression outlived the note it silenced.
     assert ids == stamped, f"suppressions not referenced by nav_scenarios.py: {sorted(ids - stamped)}"
+
+
+# --- the row members the sweep reads: a NavSubTarget is not a widget -----------------------------------------------
+
+def test_the_geometry_helpers_resolve_a_nav_sub_target_to_its_owner(qapp):
+    """The toolkit's rows may hold a `NavSubTarget`, whose Qt focus lives on its `owner`.
+
+    Measured 2026-12-08 on a leased display, twice: the first sweep died with `isVisible` on the target, and the fix
+    for that one died two functions later with `mapToGlobal`. So every question here goes through `_widget_of`, and
+    this test pins the resolution rather than the two call sites that happened to be reached.
+    """
+    from PySide6.QtWidgets import QWidget
+
+    from harness.scripts import nav_scenarios as S
+
+    owner = QWidget()
+    owner.resize(120, 40)
+    owner.show()
+
+    class _Target:                      # the toolkit's shape: owner + is_active, no widget methods
+        def __init__(self, owner):
+            self.owner = owner
+
+        def is_active(self) -> bool:
+            return True
+
+    target = _Target(owner)
+    assert S._widget_of(target) is owner
+    assert S._widget_of(owner) is owner
+    assert S._usable(target) is True
+    assert isinstance(S._center_x(target), float)
+    owner.hide()
+    assert S._usable(target) is False, "the owner's visibility is the answer, and it can change"

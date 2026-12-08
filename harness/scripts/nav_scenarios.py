@@ -52,6 +52,19 @@ DEFECT_OUTCOMES = ("off-window", "clipped", "not-scrolled", "hidden", "occluded"
                    "dead", "unreachable", "trap")
 
 
+def _widget_of(target):
+    """The QWidget a row member stands for.
+
+    A row may hold the toolkit's `NavSubTarget` - a landing inside a composite control that is deliberately not a Tab
+    stop, whose Qt focus lives on its `owner` (`navigation_sections.py`). Every geometry or visibility question in this
+    file is about that widget, so it is resolved in ONE place: the first live probe caught `isVisible` on the target,
+    and the second caught `mapToGlobal` two functions later (measured 2026-12-08, both on a real window).
+    """
+    if hasattr(target, "owner") and hasattr(target, "is_active"):
+        return target.owner
+    return target
+
+
 def _usable(target) -> bool:
     """Can this row member take focus right now?
 
@@ -60,9 +73,7 @@ def _usable(target) -> bool:
     so the question is asked of the owner. Measured 2026-12-08 on a real window: without this, the first visual-pairs
     state died with `'NavSubTarget' object has no attribute 'isVisible'`.
     """
-    widget = target
-    if hasattr(target, "owner") and hasattr(target, "is_active"):
-        widget = target.owner
+    widget = _widget_of(target)
     try:
         return bool(widget is not None and widget.isVisible() and widget.isEnabled())
     except RuntimeError:
@@ -79,9 +90,10 @@ def _handles(widget, key: int) -> bool:
         return False
 
 
-def _center_x(widget) -> float:
+def _center_x(member) -> float:
     from PySide6.QtCore import QPoint
 
+    widget = _widget_of(member)
     return float(widget.mapToGlobal(QPoint(widget.width() // 2, 0)).x())
 
 
@@ -89,13 +101,15 @@ def _nearest(row: list, reference) -> object:
     """The contract's vertical target: horizontal-overlap first, then centre distance (NAVIGATION.md §2.1)."""
     from PySide6.QtCore import QPoint
 
-    centre = reference.mapToGlobal(reference.rect().center()).x()
+    ref_widget = _widget_of(reference)
+    centre = ref_widget.mapToGlobal(ref_widget.rect().center()).x()
 
     def intervals_overlap(candidate) -> bool:
+        candidate = _widget_of(candidate)
         left = candidate.mapToGlobal(QPoint(0, 0)).x()
         right = left + candidate.width()
-        ref_left = centre - reference.width() // 2
-        return not (right < ref_left or left > ref_left + reference.width())
+        ref_left = centre - ref_widget.width() // 2
+        return not (right < ref_left or left > ref_left + ref_widget.width())
 
     overlapping = [member for member in row if intervals_overlap(member)]
     pool = overlapping or row
