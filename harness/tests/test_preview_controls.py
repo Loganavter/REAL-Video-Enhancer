@@ -567,6 +567,11 @@ def test_the_top_bar_leaves_the_pane_while_nothing_can_be_clicked(controls, pane
     """
     from src.ui.preview.state import PreviewPhase, PreviewState
 
+    # BEFORE any state exists: a pane is built before its first tick, and the bar must not be on it yet. The fixture
+    # above drives states, so the rule is asked of a FRESH pane.
+    fresh_pane = QWidget()
+    fresh = PreviewControls(fresh_pane, pane=fresh_pane)
+    assert fresh.top_bar.isHidden(), "the bar was shown at build time, before it knew there was nothing to show"
     pane.resize(400, 400)                       # narrow enough that the zoom row collapses into the overflow
     controls.set_state(PreviewState())
     _app().processEvents()

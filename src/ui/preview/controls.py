@@ -195,6 +195,13 @@ def _plate_behind(parent: QWidget | None) -> QColor:
     return QColor(picture_surface_colour())
 
 
+def _log(message: str, level: str = "info") -> None:
+    """One line through the app's log, imported lazily so this module imports without the app's deps."""
+    from ...Util import log
+
+    log(message, level=level)
+
+
 def _member_plate(variant: str | None) -> QColor | None:
     """The idle fill a member's OWN variant paints, or `None` when it paints no plate at all.
 
@@ -478,7 +485,10 @@ class PreviewControls(QWidget):
 
         self._pane.installEventFilter(self)
         self.setGeometry(self._pane.rect())
-        self.top_bar.show()
+        # NOT `self.top_bar.show()`: that line undid the hide three lines up, so a pane built before any state existed
+        # showed three disabled modes and four disabled zoom controls over an empty picture (owner's screenshot,
+        # 2026-12-09) - and a pane that never ticks never took them away. `set_state` shows the bar the moment a member
+        # can be clicked; until then its absence is the truth.
         self.bottom_bar.show()
         self.show()
         self.raise_()
@@ -1046,6 +1056,17 @@ class PreviewControls(QWidget):
         # rebuilt in `_place`, which `set_state` ends with, so a hidden bar cannot keep taking the mouse.
         wanted = self._top_bar_wanted(state)
         if self.top_bar.isVisible() != wanted:
+            # TRACE the decision with every input it read: "why is the bar still there" was unanswerable from the
+            # screenshot alone (2026-12-09), and this line is written only when the answer CHANGES - once per switch,
+            # not ten times a second.
+            members = ", ".join(
+                f"{button.objectName() or '?'}:enabled={int(button.isEnabled())},hidden={int(button.isHidden())}"
+                for button in self._top_members if button is not None)
+            _log(f"preview top bar -> {'shown' if wanted else 'hidden'} "
+                 f"(picture={int(state.has_picture())}, output_missing={int(output_missing(state))}, "
+                 f"overflow_visible={int(self.overflow_button.isVisible())}, "
+                 f"overflow_enabled={int(self.overflow_button.isEnabled())}, "
+                 f"hidden_tools={[spec.id for spec in self._hidden_top]}, members=[{members}])")
             self.top_bar.setVisible(wanted)
         self._show_unprocessed(not_ready(state))
         if output_missing(state):
