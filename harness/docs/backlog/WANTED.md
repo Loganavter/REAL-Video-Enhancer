@@ -1,7 +1,8 @@
 # WANTED — measurements nobody on this host can run
 
-`DELEGATION.md` says how a worker runs a task that needs the GPU. This file is the other case: items blocked by hardware
-**this machine does not have**. Each entry is written so a worker sitting at the right hardware (or a rented one) can
+The rule that a measurement takes the GPU lock is the project's own procedure and lives with the project's docs, not
+here (a checkout of this repo has no lane to obey it). This file is the other case: items blocked by hardware **this
+machine does not have**. Each entry is written so a worker sitting at the right hardware (or a rented one) can
 execute it without re-deriving anything: the question, what is already known with its records, what to build, what to
 measure, and what would settle it.
 
