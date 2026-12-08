@@ -20,23 +20,48 @@ ridge to one part in 611 (610 vs 611), and ncu's own verdict is "both computatio
 
 ## 2. Closed by measurement — the whole list, with where each number lives
 
-| lever | what it would have removed | result | status | records / page |
-|---|---|---|---|---|
-| occupancy (58% arm) | latency hiding | **1.64x slower** | rejected | `OC01-OC04`, `int8-hop-occupancy.txt` |
-| registers (smaller accumulator tile) | register pressure | the accumulator *is* the tile; cutting it pays in L1 | rejected | `int8-hop-ncu.txt` |
-| row reuse (dp4a) | tap reads | bit-exact, **1.6x slower** | rejected | `int8-hop-row-reuse.txt` |
-| tap reuse in Triton | 9 reads -> 3 | capped at 1.5x by `tl.arange` | rejected | `int8-hop-tapreuse.txt` |
-| vectorised loads / weight hoist | address arithmetic | +0.9% **faster** (noise - the compiler already did it) / 54% **slower** | rejected | `int8-hop-loads.txt` |
-| persistent CTA grid | launch overhead | **2.2x slower** | rejected | `int8-hop-persistent.txt` |
-| `num_stages` 2-3 | the dependent gather | 2.497 / 2.635 vs 2.198 ms | rejected | `int8-hop-smem.txt` |
-| cache / eviction policy | L1 pressure | flat | rejected | `int8-hop-cache` arm in `int8-hop-smem.txt` |
-| frame batching in one launch | per-launch constant | a wash (index cost grows as fast) - and see **§3.3**: 288 launches cost the same as 16, so the constant is not per launch | rejected | `int8-hop-batch.txt` |
-| 6-bit codes | 25% of the store | **2.71% of pixels** (picture) | rejected | `int8-sub8-codes` |
-| pairwise fusion | one hop's write+read | **not closed by measurement**: the probe was defective and the ceiling (~0.46 ms) does not justify repairing it | shelved | `int8-hop-fuse2.txt` |
-| Winograd F(2,3)/F(4,3) | 2.19x / 3.79x of the taps | ceiling **4.1 ms/frame**, bill = the whole prize | rejected | `int8-hop-winograd.txt` |
-| split-K / csplit / dram arms | scheduling | flat or worse | rejected | `int8-hop-csplit.txt`, `int8-hop-dram.txt` |
-| the epilogue's divide | one pass over 132 M elements | **-0.22 ms/frame**, picture below the threshold | **unshipped** (knob at 0, §4.1) | `int8-epilogue-fold.txt` |
-| tail shuffle+residual in its own kernel | two element-wise passes | **-0.8 ms**, byte-identical on 494 frames | shipped | `int8-tail-epilogue.txt` |
+| lever | what it would have removed | result | unit | status | records / page |
+|---|---|---|---|---|---|
+| occupancy (58% arm) | latency hiding | **1.64x slower** | ratio | rejected | `OC01-OC04`, `int8-hop-occupancy.txt` |
+| registers (smaller accumulator tile) | register pressure | the accumulator *is* the tile; cutting it pays in L1 | - | rejected | `int8-hop-ncu.txt` |
+| row reuse (dp4a) | tap reads | bit-exact, **1.6x slower** | ratio | rejected | `int8-hop-row-reuse.txt` |
+| tap reuse in Triton | 9 reads -> 3 | capped at **1.5x** by `tl.arange` | ratio | rejected | `int8-hop-tapreuse.txt` |
+| vectorised loads / weight hoist | address arithmetic | **+0.9% faster** (noise - the compiler already did it) / **54% slower** | % | rejected | `int8-hop-loads.txt` |
+| persistent CTA grid | launch overhead | **2.2x slower** | ratio | rejected | `int8-hop-persistent.txt` |
+| `num_stages` 2-3 | the dependent gather | **2.497 / 2.635** vs 2.198 | ms/hop | rejected | `int8-hop-smem.txt` |
+| cache / eviction policy | L1 pressure | flat | - | rejected | `int8-hop-cache` arm in `int8-hop-smem.txt` |
+| frame batching in one launch | per-launch constant | a wash (index cost grows as fast) - and see **§3.3**: 288 launches cost the same as 16, so the constant is not per launch | ratio | rejected | `int8-hop-batch.txt` |
+| 6-bit codes | 25% of the store | **2.71% of pixels** over the bar | % of pixels | rejected | `int8-sub8-codes` |
+| pairwise fusion | one intermediate's store per pair | **~0.46 net**, after the fused tile's halo tax of +13.48% a pair (+0.428) against the 0.485 store it removes - see §2.1 | ms/frame | shelved (probe defective) | `int8-hop-fuse2.txt` |
+| Winograd F(2,3)/F(4,3) | 2.19x / 3.79x of the taps | ceiling **4.1**, bill = the whole prize | ms/frame | rejected | `int8-hop-winograd.txt` |
+| split-K / csplit / dram arms | scheduling | flat or worse | - | rejected | `int8-hop-csplit.txt`, `int8-hop-dram.txt` |
+| the epilogue's divide | one pass over 132 M elements | **-0.22** | ms/frame | **unshipped** (knob at 0, §4.1) | `int8-epilogue-fold.txt` |
+| tail shuffle+residual in its own kernel | two element-wise passes | **-0.8**, byte-identical on 494 frames | ms/frame | shipped | `int8-tail-epilogue.txt` |
+
+### 2.1 The three numbers a reviewer will (rightly) challenge
+
+**The 4.1 ms between "1.55 per hop" and "28.9 for the hops" is session drift, not a hidden pass.** 1.55 ms is
+`int8-hop-roof.txt`, measured on 2026-11-19 in its own process; the 28.9 is this session's in-frame phase. The
+same-session comparison is the clean chain in the band probe: **27.455 ms / 16 = 1.716 ms a hop**, i.e. the drift from
+1.55 to 1.72 is +11%, inside the ±15% this corpus quotes for across-session comparisons. The residual 1.4 ms between the
+probe's 27.455 and the app's 28.9 is the per-frame halo border zeroing (~0.08 ms), the host launches (~0.6 ms measured)
+and the in-frame interleaving - and **no per-hop halo copy exists**: the shipped chain writes hops at a (+1, +1) offset
+into zero-padded buffers, exactly so that there is no 134 MB copy per hop (`int8-hop-tiles.txt`).
+
+**Pairwise fusion's 0.46 is ms/frame, and it is net of the halo tax, not the naive DRAM saving.** Eight fused pairs save
+eight intermediate stores, but the reads already hit L2 at 91%, so the saving is the store, not the round trip: 0.485 ms
+a pair. Fusing two hops needs a tile that fits 100 KB of smem, and the halo tax on that tile is +26.95% per layer,
++13.48% for the pair = +0.428 ms - leaving ~0.057 ms a pair, ~0.46 ms a frame, 1.2%. A 265.4 MB-per-pair arithmetic
+(2.12 GB, ~7.3 ms) assumes both the write and the read leave for DRAM, which is not what the counter says.
+
+**The memory roof is not 0.92 ms, because the hop's traffic is not all DRAM.** 265.4 MB at 288 GB/s is the number for a
+kernel whose reads miss; ncu measured L2 hit 91.32%, DRAM 55.98% and **L1/TEX 73.97%** on the shipped hop, in the app's own
+process. The hop runs at **98.6 TOPS = 56% of this card's dense int8 peak**, so the binding roofs are the L1/TEX pipe and
+the tensor pipe, not DRAM. And a stock engine at this exact shape is *slower*, not faster: nine `torch._int_mm` matmuls
+(2,073,600 x 64 @ 64 x 64 = one hop's 76.4 GMAC, no gathers) take **27.20 ms** - 5.6 TOPS - because the int8 GEMM path
+materialises a 4-byte accumulator per tap. The Triton kernel's fused accumulate + requant + 1-byte store is not something
+a stock GEMM hands you, so "compare with cuDNN implicit GEMM" is a kernel-building project (the corpus's own answer, and
+the way `int8-hop-fuse2.txt` closes), not a drop-in baseline that indicts this one.
 
 ## 3. Closed this session — the four that were still open on 12-07
 
@@ -84,12 +109,23 @@ fused transform would stage more than a three-row window.
    bit-identical (0.029% of codes differ, worst 53, below the statistic's threshold but not zero), and the picture was
    checked on one clip. So the trade on the table is 0.65% of the frame against an unmeasured cross-clip risk, and the
    decision is the owner's, not an optimisation. This is the only measured win still unshipped.
-2. **Retraining.** Four fewer blocks is **6.2 ms** of *kernel* time (4 x 1.55 ms, 18.5% of the frame) or **7.2 ms**
-   (21.5%) if charged at the in-frame hop loop's 1.81 ms per hop (28.9 / 16) - the difference is the halo copies,
-   the requant epilogue and the launch gaps that the isolated kernel figure does not include. Distillation/merging
-   is the only lever class that removes hops rather than hiding them, but it is a new checkpoint, so it is a new
-   picture-acceptance question, not an optimisation of this one.
-3. **A different card.** The wall is this card's ridge point and its 32 MB of L2; nothing in this report transfers to a
+2. **Retraining.** Four fewer blocks is **6.9 ms** at the same-session 1.716 ms a hop (20.4% of the frame) or **7.2 ms**
+   (21.5%) at the in-frame 1.81; the **6.2 ms** that older notes quote comes from the cross-session 1.55 ms figure (§2.1)
+   and is kept only as history. Distillation/merging is the only lever class that removes hops rather than hiding them,
+   but it is a new checkpoint, so it is a new picture-acceptance question, not an optimisation of this one.
+3. **Tile-level temporal reuse across frames - the one bit-exact lever nobody here has measured.** The app already
+   gates whole duplicate frames (`temporalReuse` + `_reuse_picture`), but on anime a large share of *tiles* are unchanged
+   between frames while the frame as a whole is not. A tile whose source is identical within its 16-pixel receptive field
+   produces identical codes, so skipping it is exact, not approximate - and the cost is one comparison pass over the
+   source plus partial hop launches. This is the only open item that attacks the 86% directly, and it moves the
+   **average**, not the worst-case frame (a pan defeats it). Worth measuring before anyone says the lane is closed: the
+   gate has to be exact (a 16-pixel margin, fail closed) or the picture is not bit-exact.
+4. **Channel narrowing (64 -> 48) is a sharper retrain than dropping blocks.** It cuts the activation bytes by 25%
+   (132.7 -> 99.5 MB a hop) *and* the MACs, where depth-cutting only removes whole hops; and the hop is bound by the
+   activation traffic and L1, not by MACs. Still a new checkpoint, so still a picture question - but if the owner ever
+   spends that budget, this is the axis the measurements point at. (2:4 structured sparsity is not: the tensor pipe is at
+   54.9%, so there is nothing for it to remove.)
+5. **A different card.** The wall is this card's ridge point and its 32 MB of L2; nothing in this report transfers to a
    part with different ratios without re-measuring.
 
 ## 5. Two honesty notes a reviewer should not have to dig for
