@@ -25,7 +25,7 @@ from PySide6.QtCore import (
 )
 
 from .RenderQueue import RenderQueue
-from ..render_jobs import short_duration
+from ..render_jobs import fps_number, short_duration
 from .render_log import (
     BuildHistory,
     LiveStatus,
@@ -1279,9 +1279,14 @@ class ProcessTab:
         self.outputVideoWidth = None
         self.currentFrame = 0
         self.fps = 0
-        #: The slot's fps BEFORE rounding: the run card prints the integer, the log's status line needs the fraction
-        #: (0.53 fps is a 1.9 s/frame engine, and `1 fps` beside `1.0 s/frame` would be a lie of rounding).
+        #: The slot's fps BEFORE rounding: THE number the run card, the log line and the queue row state (defect 3,
+        #: 2026-12-08). The backend measures it where a frame is finished (`RenderVideo._status_snapshot`) and writes
+        #: it to the render-status block; this field is the app's copy of that one value, and the tick publishes it
+        #: into the queue's `JobState.fps` (`update_progress(fps=...)`) instead of letting any surface recompute it.
         self.fps_value = 0.0
+        #: The core's remaining time in seconds, beside `fps_value` for the same reason. `self.eta` is its formatted
+        #: spelling for the widgets; this is the number the schedule reads.
+        self.eta_seconds: float | None = None
         self.eta = 0
         self.max_value = 0
         self.isPreview = False
@@ -1716,7 +1721,7 @@ class ProcessTab:
             total,
             percent,
             str(self.eta) if self.eta else "",
-            str(self.fps) if self.fps else "",
+            fps_number(getattr(self, "fps_value", 0.0) or self.fps),
             run_card_state_word(self.status),
             format_eta(max(0.0, time.monotonic() - started)),
         )
@@ -1743,6 +1748,19 @@ class ProcessTab:
         `QConnect` to the input field's own `textChanged`, beside the window's `loadVideo`.
         """
         self._reset_run_card()
+
+    def _queue_task_state(self):
+        """The queue's one task state (fps + this task's clock + percent), or None when this host has no queue.
+
+        The log line and the run card are READERS of it (defect 3/10). Reached through the model the glue already
+        holds, so the two surfaces and the queue row describe the same task at the same moment - a preview render with
+        no queue row answers None and the callers fall back to the tick's own numbers.
+        """
+        queue = getattr(getattr(self, "parent", None), "renderQueue", None)
+        getter = getattr(queue, "current_task_state", None)
+        if not callable(getter):
+            return None
+        return getter()
 
     def _queue_rows(self):
         """The render queue's rows, or None when this host has no queue to ask (a harness double, an unbuilt window)."""
@@ -3156,7 +3174,10 @@ class ProcessTab:
             self.fps = int(round(fps))
         eta = status.get("eta_seconds")
         if eta is not None and float(eta) >= 0:
+            self.eta_seconds = float(eta)
             self.eta = format_eta(eta)
+        else:
+            self.eta_seconds = None
         phase = status.get("phase")
         if phase in self._SLOT_STATUS_PHASES:
             name = PHASE_NAMES.get(phase)
@@ -5196,6 +5217,9 @@ class ProcessTab:
             eta=str(self.eta or ""),
             frame=int(self.currentFrame or 0),
             total=int(self.max_value or 0),
+            # The line is one of the four READERS of the queue's task state (defect 3): with `task` it states the
+            # rate the processing core published there, not this tick's rounded copy.
+            task=self._queue_task_state(),
         )
         if entry is None:
             return
@@ -5372,7 +5396,12 @@ class ProcessTab:
             try:
                 options = getattr(self, "currentRenderOptions", None)
                 if options is not None and self.max_value:
-                    self.parent.renderQueue.update_progress(options, self.currentFrame / max(1, self.max_value))
+                    # ONE write for the one task (defect 3): the fraction AND the core's rate/remaining time, so the
+                    # row, the card and the log read `JobState` instead of each keeping a rounded copy. This is the
+                    # GUI tick, the only thread that may move the pane's current row (`follow_current_task`).
+                    self.parent.renderQueue.update_progress(
+                        options, self.currentFrame / max(1, self.max_value),
+                        fps=self.fps_value, eta_seconds=getattr(self, "eta_seconds", None))
                     self.refreshQueueRows()
             except Exception:
                 pass
