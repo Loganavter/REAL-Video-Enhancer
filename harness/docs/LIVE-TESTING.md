@@ -296,8 +296,13 @@ minutes on this host — a client timeout below that gives up while the server i
 answer. `capture:` prefixed names are **not** a valid spec (the dispatcher passes the raw text through), the bare word
 `all` is.
 
-Compare two captures with `python3 harness/scripts/ui_diff.py compare --stock-dumps A --new-dumps B --stock-png A
---new-png B`. Two captures of the same tree are the instrument's A/A: 2026-11-23 it read 0.00 % on all 13 pages,
+Compare two captures with the toolkit's model - the tool lives with the widgets it compares:
+`PYTHONPATH=<toolkit>/src python3 -m sli_ui_toolkit.devtools.ui_diff compare --stock-dumps A --new-dumps B
+--stock-png A --new-png B --baseline harness/ui-diff-baseline.json` (the page tolerances are this app's
+data - a flat `page -> tolerance` table recorded 2026-11-24: nav0 0.5 for the bundled Fira Mono heading, the
+Process rows 6.0 for the per-boot re-probe, the rest 0.05. It only shrinks: `--record-baseline` lowers a page
+that got cheaper and refuses one that grew
+data and sit in that JSON; the tool itself is `sli_ui_toolkit.devtools`). Two captures of the same tree are the instrument's A/A: 2026-11-23 it read 0.00 % on all 13 pages,
 142/142 widgets inside budget, 409/409 nodes identical — that is the floor the 0.05 % page budget is measured against.
 
 ### Preview renders and the LMB compare

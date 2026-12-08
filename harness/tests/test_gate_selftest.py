@@ -23,10 +23,13 @@ from pathlib import Path
 import pytest
 
 from harness import astcheck
-from harness.scripts import ui_diff, ui_gates
+from harness.scripts import ui_gates
+from sli_ui_toolkit.devtools import ui_diff
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+#: The page tolerances are this application's data; the comparison model lives in the toolkit.
+BASELINE_JSON = ROOT / "harness" / "ui-diff-baseline.json"
 
 #: `#@rule: qss-on-adapter` and `#@findings: 1` - the machine-readable half of the header.
 _DIRECTIVE_RE = re.compile(r"^#\s*@(?P<key>[a-z]+):\s*(?P<value>.+)$")
@@ -247,7 +250,8 @@ def test_astcheck_exits_non_zero_on_its_fixture(fixture: Path, capsys: pytest.Ca
 def test_ui_diff_refuses_the_recorded_page_growth() -> None:
     """The 2026-11-21 numbers through today's per-page table: four pages still over, the Process rows inside 6.0."""
     data = json.loads((FIXTURES / "ui_diff" / "page_budget_growth_2026_11_21.json").read_text(encoding="utf-8"))
-    grown = ui_diff.over_budget(data["rows"], ui_diff.PAGE_BASELINE, 0.05)
+    baseline = ui_diff.load_baseline(BASELINE_JSON)
+    grown = ui_diff.over_budget(data["rows"], baseline, 0.05)
     # The fixture records four rows over the table of 2026-11-21. One of them is the Home page at 0.168 %, and its
     # entry was raised to 0.5 % on 2026-11-24 for a DELIBERATE look change (the bundled Fira Mono heading; the bound is
     # measured, see `PAGE_BASELINE`). So that row is inside its budget now and the refusals drop to three - the other
@@ -258,8 +262,8 @@ def test_ui_diff_refuses_the_recorded_page_growth() -> None:
         "the Home page's 0.168 % sits inside its recorded 0.5 % - the raised entry must be the only reason")
     assert not [row for row in grown if row[0] in ("nav2-tab0.png", "nav2.png")], \
         "the Process page measured 0.393 and its entry is 6.0 - the per-page number is the whole point"
-    table, refused = ui_diff.record_baseline(data["rows"], ui_diff.PAGE_BASELINE, 0.05)
-    assert table == dict(ui_diff.PAGE_BASELINE), "a refused recording must not rewrite the table"
+    table, refused = ui_diff.record_baseline(data["rows"], baseline, 0.05)
+    assert table == dict(baseline), "a refused recording must not rewrite the table"
     assert refused == grown, "--record-baseline names the same growth compare refuses"
 
 
@@ -318,5 +322,6 @@ def test_the_committed_evidence_run_is_inside_the_committed_table() -> None:
     thirteen pages, and every one of them is inside the entry the table now records."""
     log = json.loads((ROOT / "harness/docs/wsp/verified/logs/ui-shell-pixels-2026-11-21.json").read_text())
     rows = [{"page": page, "over8_pct": body["over8_pct"]} for page, body in log["pages"].items()]
-    assert ui_diff.over_budget(rows, ui_diff.PAGE_BASELINE, 0.05) == []
-    assert {row["page"] for row in rows} == set(ui_diff.PAGE_BASELINE)
+    baseline = ui_diff.load_baseline(BASELINE_JSON)
+    assert ui_diff.over_budget(rows, baseline, 0.05) == []
+    assert {row["page"] for row in rows} == set(baseline)

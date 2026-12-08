@@ -17,13 +17,13 @@ harness/
     verdicts.py   the verdict registry loader
     scripts/      114 shared instruments: probes, sweeps, benches and the record emitters
     model/esrgan-compact/  the model lane: 78 pages, 97 record files, 144 instruments, its logs and docs
-    tests/        the suite: 266 files, 439 tests under the app's interpreter, 1968 under the system one
+    tests/        the suite: 264 files (two moved to sli-ui-toolkit with the tools they pin)
 ```
 
 ## The tests are ours too
 
 At the same base commit `backend/tests/` held one file - `unit_tests/test_frame.py`, the only test in the
-repository - and no workflow ran pytest. The 265 files that exist today were written between 2026-11-15 and
+repository - and no workflow ran pytest. The 263 files that exist today were written between 2026-11-15 and
 2026-11-20 for the same measurements the harness records, so they live here and `backend/tests/unit_tests/` keeps
 the upstream one. `harness/tests/conftest.py` puts the repository root and `backend/` on `sys.path`, which used to
 be every caller's private `PYTHONPATH`.
@@ -32,16 +32,16 @@ Two interpreters, because the environment splits the dependencies: the app's pyt
 system one has PyYAML and no torch. Both runs are green on what they can collect:
 
 ```bash
-pytest harness/tests -q                       # system: 1967 passed, 52 skipped, 1 xfailed (torch files)
-<app>/python/python/bin/python3 -m pytest harness/tests -q   # 439 passed, 1 skipped (the YAML db test)
+pytest harness/tests -q                       # system: 2959 passed, 65 skipped, 1 xfailed (torch files; 2026-12-08)
+<app>/python/python/bin/python3 -m pytest harness/tests -q   # the torch half (not re-measured 2026-12-08)
 ```
 
-**The full run is ~207 s and its tail is broad, not one monster** (measured 2026-12-02 with `--durations=25`: the 25
-slowest tests together are ~65 s, the heaviest single one 8.9 s). Marking files or trimming a few buys little; the
+**The full run is ~370-425 s and its tail is broad, not one monster** (measured 2026-12-08; `--durations=25` on
+2026-12-02 put the 25 slowest tests together at ~65 s, the heaviest single one at 8.9 s). Marking files or trimming a few buys little; the
 breadth is the cost, and the files are independent, so the loop runs them in parallel:
 
 ```bash
-harness/scripts/run_suite_shards.sh 4         # 62 s wall, 1967 tests, one verdict and a failure list
+harness/scripts/run_suite_shards.sh 4         # one verdict and a failure list (test count follows the tree)
 ```
 
 Four shards, balanced by file size (the host has 6 cores; each extra process is another QApplication over the same

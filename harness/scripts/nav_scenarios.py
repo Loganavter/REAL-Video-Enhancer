@@ -302,7 +302,7 @@ def _declared_checks(widgets_by_path, expected_by_path, published, name_of, Qt) 
 
 def main(argv: list[str]) -> int:
     import nav_audit as A
-    import nav_probe
+    from sli_ui_toolkit.devtools import nav_probe
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QWidget
