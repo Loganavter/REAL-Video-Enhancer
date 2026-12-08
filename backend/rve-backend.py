@@ -520,10 +520,12 @@ class HandleApplication:
         parser.add_argument(
             "--tile_reuse",
             help="Force tile-level reuse on (recompute only the LR tiles that changed). "
-                 "Equivalent to --tile_reuse_mode on; the default is auto, which samples the "
-                 "source first and enables tiles only where they are cheaper than a "
-                 "full-frame call. Needs a fully convolutional model and builds a separate "
-                 "tile engine.",
+                 "Equivalent to --tile_reuse_mode on. The mode defaults to OFF (--tile_reuse_mode), "
+                 "and the app does NOT expose tile reuse at all - no settings row, no control and no "
+                 "flag in the command it builds - so this is a command-line measurement lever, not a "
+                 "shipped behaviour. auto (the sampled mode, when asked for) enables tiles only where "
+                 "they are cheaper than a full-frame call. Needs a fully convolutional model and "
+                 "builds a separate tile engine.",
             action="store_true",
             default=False,
         )

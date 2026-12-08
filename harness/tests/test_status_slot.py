@@ -2,7 +2,7 @@
 
 The pane used to learn FPS, ETA, the frame count and the phase by parsing four regexes out of the
 backend's stdout. This file pins the replacement: a second, pid-scoped shared-memory segment
-(``/status_state<pid>``) whose 24-byte record is a seqlock.
+(``/status_state<pid>``) whose 32-byte record is a seqlock.
 
 Three contracts are asserted here, and none of them needs a render, torch or a GPU:
 
@@ -54,9 +54,9 @@ def _name(slug: str) -> str:
 
 def test_the_writer_and_the_reader_spell_one_record():
     """A field at a different offset does not raise - it reports a counter that is a phase byte."""
-    assert DC.STATUS.format == CH.STATUS.format == "<IIIffBB2x"
-    assert DC.STATUS.size == CH.STATUS_SIZE == DC.STATUS_SIZE == 24
-    assert DC.STATUS_FIELDS.format == CH.STATUS_FIELDS.format == "<IIffBB2x"
+    assert DC.STATUS.format == CH.STATUS.format == "<IIIffBB2xII"
+    assert DC.STATUS.size == CH.STATUS_SIZE == DC.STATUS_SIZE == 32
+    assert DC.STATUS_FIELDS.format == CH.STATUS_FIELDS.format == "<IIffBB2xII"
     for name in (
         "STATUS_OFFSET_GENERATION",
         "STATUS_OFFSET_FRAMES_RENDERED",
@@ -65,11 +65,15 @@ def test_the_writer_and_the_reader_spell_one_record():
         "STATUS_OFFSET_FPS",
         "STATUS_OFFSET_PHASE",
         "STATUS_OFFSET_ENGINE",
+        "STATUS_OFFSET_PROCESSED",
+        "STATUS_OFFSET_REUSED",
     ):
         assert getattr(DC, name) == getattr(CH, name), name
     assert (DC.STATUS_OFFSET_GENERATION, DC.STATUS_OFFSET_FRAMES_RENDERED,
             DC.STATUS_OFFSET_FRAMES_TOTAL, DC.STATUS_OFFSET_ETA, DC.STATUS_OFFSET_FPS,
             DC.STATUS_OFFSET_PHASE, DC.STATUS_OFFSET_ENGINE) == (0, 4, 8, 12, 16, 20, 21)
+    # The reuse counters APPENDED after the reserved pair: every offset the pane already read stayed where it was.
+    assert (DC.STATUS_OFFSET_RESERVED, DC.STATUS_OFFSET_PROCESSED, DC.STATUS_OFFSET_REUSED) == (22, 24, 28)
     assert CH.STATUS_FIELDS_OFFSET == DC.STATUS_FIELDS_OFFSET == 4
 
 
@@ -124,6 +128,8 @@ def test_a_written_status_reads_back_field_for_field():
             eta_seconds=42.5,
             fps=30.0,
             phase=DC.PHASE_RENDERING,
+            processed=493,
+            reused=137,
         )
         assert generation and generation % 2 == 0, "a completed record has an even generation"
         got = reader.status()
@@ -137,6 +143,7 @@ def test_a_written_status_reads_back_field_for_field():
         assert got["phase_name"] == "Rendering"
         assert got["engine"] == DC.ENGINE_TENSORRT
         assert got["engine_name"] == "tensorrt"
+        assert (got["processed"], got["reused"]) == (493, 137), "the gate's counters cross the record"
     finally:
         writer.close()
         reader.release()
@@ -192,7 +199,7 @@ def test_a_half_written_record_is_refused_not_mixed():
         # What `StatusChannel.set` does first: mark the record in flight, then write the fields.
         struct.pack_into("<I", buf, CH.STATUS_OFFSET_GENERATION, 11)   # odd
         CH.STATUS_FIELDS.pack_into(buf, CH.STATUS_FIELDS_OFFSET,
-                                   99, 100, 90.0, 10.0, CH.PHASE_FINALISING, CH.ENGINE_UNKNOWN)
+                                   99, 100, 90.0, 10.0, CH.PHASE_FINALISING, CH.ENGINE_UNKNOWN, 99, 1)
         assert reader.status() is None, "a record in flight must not be reported, even partially"
     finally:
         writer.close()
@@ -242,6 +249,7 @@ def test_a_fresh_block_is_a_valid_idle_record():
         assert got["frames_rendered"] == 0
         assert got["phase"] == CH.PHASE_IDLE
         assert got["eta_seconds"] is None
+        assert (got["processed"], got["reused"]) == (0, 0), "no gate has judged a frame: no reuse figure"
     finally:
         reader.release()
 

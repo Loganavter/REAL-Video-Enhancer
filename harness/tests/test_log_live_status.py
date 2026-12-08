@@ -109,7 +109,43 @@ def stub_tab():
     tab.eta = "0:12:10"
     tab.currentFrame = 120
     tab.max_value = 493
+    # The reuse gate's counters as `_sync_render_status` leaves them (0 until a status record lands).
+    tab.reused_frames = 0
+    tab.processed_frames = 0
     return tab
+
+
+def test_the_status_row_says_how_many_frames_were_reused(stub_tab):
+    """The periodic `reuse:` line is filtered as telemetry; the curated running line is where a person reads it.
+
+    Red on the base tree: `_append_status_line` never passed the counters, so the row stopped at `frame 120/493`.
+    """
+    stub_tab.reused_frames = 137
+    stub_tab.processed_frames = 493
+
+    stub_tab._append_status_line()
+
+    rows = [entry for entry in stub_tab.renderLogLines if entry.level == LEVEL_STATUS]
+    assert len(rows) == 1
+    assert rows[0].text.endswith("reuse 137/493"), rows[0].text
+    assert "frame 120/493" in rows[0].text
+
+
+def test_the_tick_carries_the_gates_counters_off_the_status_record():
+    """The counters arrive through the SAME once-per-frame record as the frame count - no second timer."""
+    from src.ui.ProcessTab import ProcessTab
+
+    tab = object.__new__(ProcessTab)
+    tab._status_generation = None
+    tab._display_chain = lambda: types.SimpleNamespace(
+        status=lambda: {"generation": 4, "frames_rendered": 120, "frames_total": 493,
+                        "eta_seconds": 90.0, "fps": 29.0, "phase": None,
+                        "processed": 493, "reused": 137})
+
+    tab._sync_render_status()
+
+    assert (tab.reused_frames, tab.processed_frames) == (137, 493)
+    assert tab.currentFrame == 120
 
 
 def test_the_tick_writes_a_status_row_per_second_instead_of_replacing_it(monkeypatch, stub_tab):

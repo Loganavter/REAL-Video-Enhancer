@@ -477,6 +477,9 @@ class PipelineFacts:
     stages: tuple[PipelineStage, ...] = ()
     backend: str = ""
     preset: str = ""
+    #: `reuse`/`by_cel` are a DISPLAY of the two stored switches, for the ribbon's hover. They are not the gate:
+    #: nothing is enabled, disabled or executed from them - the render obeys `src/ui/render_command.py`, and the
+    #: widget rule (a mode may not be selected without its parent) lives in `SettingsTab.apply_reuse_child_gate`.
     reuse: bool = False
     by_cel: bool = False
     #: The interpolate stage's own switches. They live on two tabs (SloMo on General, Ensemble and Dynamic scaled flow
