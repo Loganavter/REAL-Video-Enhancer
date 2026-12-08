@@ -663,6 +663,13 @@ class FFmpegWrite(Buffer):
             # watch benefits from the same granularity (2026-11-24, the video disappeared).
             if str(getattr(self, "outputFileExtension", "") or "").lower() in ("mkv", "mka", "mks", "webm"):
                 command += ["-cluster_time_limit", "250"]
+                # THE PANE READS THIS FILE WHILE IT IS WRITTEN, and ffmpeg's own output buffer delays that read.
+                # Measured 2026-12-08 with the writer's flags, NVENC and the 250 ms cluster: the last PTS ffprobe can
+                # read on the growing file trails the frames fed by 0.54-1.04 s; with `-flush_packets 1` it is
+                # 0.17-0.42 s. That delay is what the preview tail meets as "no new frames" every second - six late
+                # frames in a row then stop the pane (MAX_LATE_STREAK). ffmpeg's OTHER buffering is already off above
+                # (`-max_interleave_delta 0`, `-muxpreload 0`, `-muxdelay 0`); this is the I/O buffer's flush.
+                command += ["-flush_packets", "1"]
             if self.preview:
                 # A SHORT GOP (~one second of output frames). Two measured reasons
                 # (projects/rve/docs/measurements/measure-video-preview-2026-11-23.md): with the encoder's default GOP
