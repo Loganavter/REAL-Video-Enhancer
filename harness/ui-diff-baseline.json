@@ -1,0 +1,18 @@
+{
+  "note": "Per-page pixel tolerance for the render-queue/Home pages, recorded 2026-11-24 (the Fira Mono heading on nav0 changed the page's own ink by 0.238 %, and a 'before' capture was impossible: the pre-font build never exposed its window under a lease). It only shrinks: lowering a page is allowed when it gets cheaper, a page that grows is refused by --record-baseline. Consumed by `python3 -m sli_ui_toolkit.devtools.ui_diff compare --baseline harness/ui-diff-baseline.json`.",
+  "pages": {
+    "nav0.png": 0.5,
+    "nav1.png": 0.05,
+    "nav2-tab0.png": 6.0,
+    "nav2-tab1.png": 0.05,
+    "nav2-tab2.png": 0.05,
+    "nav2-tab3.png": 0.05,
+    "nav2-tab4.png": 0.05,
+    "nav2.png": 6.0,
+    "nav3-tab0.png": 0.05,
+    "nav3-tab1.png": 0.05,
+    "nav3-tab2.png": 0.05,
+    "nav3.png": 0.05,
+    "nav4.png": 0.05
+  }
+}
