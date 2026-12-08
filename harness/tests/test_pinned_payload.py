@@ -23,6 +23,7 @@ lives outside the worker jail):
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
@@ -439,6 +440,61 @@ def test_frame_fills_a_pool_slot_and_hands_out_a_view(fake_torch_env):
     frame.release_payload()
     assert pool.in_use == 0
     assert frame._pool is None
+
+
+class _WarningSink(logging.Handler):
+    """Catches the RVE logger's records: the logger does not propagate, so `caplog` sees nothing."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:  # noqa: D102 - a handler
+        self.messages.append(record.getMessage())
+
+
+@pytest.fixture
+def rve_warnings():
+    logger = logging.getLogger("RVE")
+    sink = _WarningSink()
+    logger.addHandler(sink)
+    try:
+        yield sink
+    finally:
+        logger.removeHandler(sink)
+
+
+def test_the_pinned_ring_is_announced_once_per_pool_not_once_per_frame(fake_torch_env, rve_warnings):
+    """Measured 2026-12-08 in the owner's log: `pack: PINNED RING in use - 4 slots x 18662400 bytes per frame`
+    on every pack, dozens of identical lines burying everything else.
+
+    The statement is about the POOL - a frame is created per frame, the pool once per geometry
+    (`TorchUtils.pinned_slots`), so an "already said" flag carried by the frame re-says it for every frame of the
+    render. Five frames through one pool must produce one line, and it must name the real slot size (the old order
+    announced before the first allocation and printed `None`).
+    """
+    FrameModule, _utils = fake_torch_env
+    for _ in range(5):
+        frame, _data = _pooled_frame(FrameModule, 8, 6)
+        frame.get_frame_bytes()
+        frame.release_payload()
+
+    ring = [line for line in rve_warnings.messages if "PINNED RING" in line]
+    assert len(ring) == 1, f"five frames of one pool announced it {len(ring)} times: {ring[:3]}"
+    assert "x 144 bytes" in ring[0], f"the line must carry the allocated slot size, not a placeholder: {ring[0]}"
+
+
+def test_a_second_geometry_announces_its_own_pool_once(fake_torch_env, rve_warnings):
+    """One line per POOL, not one per process: a different frame size is a different ring worth naming."""
+    FrameModule, _utils = fake_torch_env
+    for width, height in ((8, 6), (8, 6), (4, 3), (4, 3)):
+        frame, _data = _pooled_frame(FrameModule, width, height)
+        frame.get_frame_bytes()
+        frame.release_payload()
+
+    ring = [line for line in rve_warnings.messages if "PINNED RING" in line]
+    assert len(ring) == 2, f"two geometries must be two statements, got {len(ring)}: {ring}"
+    assert "x 144 bytes" in ring[0] and "x 36 bytes" in ring[1], ring
 
 
 def test_pooled_payload_is_cached_not_reconverted(fake_torch_env):
