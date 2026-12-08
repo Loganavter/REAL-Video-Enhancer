@@ -139,6 +139,9 @@ class PinnedSlotPool:
         self.acquires = 0
         self.blocked = 0
         self.max_in_use = 0
+        # A statement about the POOL's shape is not a per-frame statement: the flag lives here, where there is
+        # one object per geometry, and not on the Frame, which is created per frame (see `announce`).
+        self._announced = False
 
     # -- allocation ---------------------------------------------------------------------
     def _allocate(self, slot: int) -> None:
@@ -166,6 +169,21 @@ class PinnedSlotPool:
     def buffer(self, slot: int):
         """The raw slot storage (a torch tensor in the app) for filling."""
         return self._buffers[slot]
+
+    def announce(self) -> bool:
+        """True exactly once per pool - the right scope for a statement about the pool itself.
+
+        A frame object is created per frame; the pool is created once per geometry and shared by every frame of a
+        render (`TorchUtils.pinned_slots`). An "already logged" flag carried by the FRAME therefore re-announces the
+        same ring on every pack: measured 2026-12-08, the owner's log tab filled with the identical
+        `pack: PINNED RING in use - 4 slots x 18662400 bytes per frame` line, dozens of them, every useful line
+        buried. A new geometry is a new pool and does get its own line.
+        """
+        with self._lock:
+            if self._announced:
+                return False
+            self._announced = True
+            return True
 
     # -- acquire / release --------------------------------------------------------------
     def acquire(self) -> "tuple[int, memoryview]":
@@ -464,13 +482,14 @@ class Frame:
         pool = _torch_utils.pinned_slots(
             self.pool_slots, numel, _output_buffer_dtype(self.high_bitdepth)
         )
-        if not getattr(self, "_pool_logged", False):
-            self._pool_logged = True
+        slot, view = pool.acquire()
+        if pool.announce():
+            # After the acquire: `num_bytes` is known only once a slot has been allocated, and the first version
+            # announced before that, so the one line it printed said `None bytes per frame`.
             import logging as _lg
             _lg.getLogger("RVE").warning(
                 "pack: PINNED RING in use - %d slots x %s bytes per frame (no per-frame tobytes)",
-                pool.count, getattr(pool, "num_bytes", "?"))
-        slot, view = pool.acquire()
+                pool.count, pool.num_bytes)
         self._payload_event = None
         try:
             dest = pool.buffer(slot)
