@@ -137,6 +137,9 @@ def _owner(**overrides) -> SimpleNamespace:
         _press_session=_Session,
         _clip_duration=lambda owner=None: 0.0,
         _live_produced_fraction=lambda: 0.0,
+        # A served press mints, and the unprocessed route is served too (2026-12-08): a hand-built page needs the
+        # mint the shipped one has.
+        _next_result_generation=lambda: 1,
     )
     owner.__dict__.update(overrides)
     return owner
@@ -456,13 +459,13 @@ def test_a_refused_press_answers_false_for_every_refusal_the_audit_names():
     # A preview without a usable block: its tail is all there is, and this press cannot reach it.
     session = PreviewSession()
     no_block = _owner(isPreview=True, _press_session=lambda: session,
-                      _clip_duration=lambda owner=None: 10.0)
+                      _clip_duration=lambda owner=None: 10.0, _live_produced_fraction=lambda: 0.9)
     _refused(no_block, 0.4, "preview-without-a-block")
 
     # A preview whose block is attached but whose render is gone: nothing would render that one frame.
     no_process = _owner(isPreview=True, _display=SimpleNamespace(attached=True), renderProcess=None,
                         _press_session=lambda: PreviewSession(),
-                        _clip_duration=lambda owner=None: 10.0)
+                        _clip_duration=lambda owner=None: 10.0, _live_produced_fraction=lambda: 0.9)
     no_process._request_display_seek = lambda fraction, hold: seek.request_display_seek(
         no_process, fraction, hold=hold)
     _refused(no_process, 0.4, "no-process-or-unknown-length")
@@ -470,7 +473,7 @@ def test_a_refused_press_answers_false_for_every_refusal_the_audit_names():
     # An export with a live render but an unknown clip length: a share cannot become seconds.
     unknown_clip = _owner(isPreview=False, _display=SimpleNamespace(attached=True),
                           renderProcess=_Process(alive=True), _press_session=lambda: PreviewSession(),
-                          _clip_duration=lambda owner=None: 0.0,
+                          _clip_duration=lambda owner=None: 0.0, _live_produced_fraction=lambda: 0.9,
                           _update_display_wanted=lambda: None, _display_seek_pending=True)
     unknown_clip._request_display_seek = lambda fraction, hold: seek.request_display_seek(
         unknown_clip, fraction, hold=hold)
@@ -585,6 +588,7 @@ def test_the_session_reads_the_route_answer_through_the_adapter_and_names_the_re
         _press_session=lambda: session,
         _next_result_generation=lambda: 1,
         _clip_duration=lambda owner=None: 10.0,
+        _live_produced_fraction=lambda: 1.0,
         _live_timeline=lambda edge: 10.0,
     )
 
@@ -613,7 +617,10 @@ def test_the_session_reads_the_route_answer_through_the_adapter_and_names_the_re
     refused_session = PreviewSession()
     refused_page = _owner(isPreview=True, _preview_session_existing=lambda: refused_session,
                           _press_session=lambda: refused_session,
-                          _clip_duration=lambda owner=None: 10.0)
+                          _clip_duration=lambda owner=None: 10.0,
+                          # The press must be INSIDE the produced band for the route to be the one refusing it: past
+                          # the band the pane shows the unprocessed screen and serves the press (2026-12-08).
+                          _live_produced_fraction=lambda: 1.0)
 
     class RefusingDelegator(Delegator):
         def _preview_session_existing(self) -> PreviewSession:

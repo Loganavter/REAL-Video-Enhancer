@@ -570,6 +570,7 @@ def test_a_strip_press_during_an_export_asks_for_the_next_generation():
         struct.pack_into("<dI", reader._seek_shm.buf, 0, 0.0, 5)
         tab = _tab(preview=False, paused=False, alive=True)
         tab._display = reader
+        tab.currentFrame, tab.max_value = 60, 100   # the press below lands inside the produced band
         tab.currentRenderOptions = SimpleNamespace(videoFrameCount=100, videoFps=10, inputFile="/tmp/clip.mkv")  # 10 s clip
 
         tab._on_preview_seek(0.5)
@@ -598,6 +599,7 @@ def test_a_press_that_replaces_an_unanswered_one_says_so(monkeypatch):
     monkeypatch.setattr("src.ui.video.telemetry.event", lambda kind, **kw: events.append((kind, kw)))
     reader = _Reader()
     tab = _tab(preview=False, paused=True, alive=True, reader=reader)
+    tab.currentFrame, tab.max_value = 95, 100   # the presses below land inside the produced band
     tab.currentRenderOptions = SimpleNamespace(videoFrameCount=100, videoFps=10, inputFile="/tmp/clip.mkv")  # 10 s clip
 
     tab._on_preview_seek(0.25)
@@ -627,6 +629,7 @@ def test_four_presses_leave_four_records_and_no_silence(monkeypatch):
     monkeypatch.setattr("src.ui.video.telemetry.event", lambda kind, **kw: events.append((kind, kw)))
     reader = _Reader()
     tab = _tab(preview=False, paused=True, alive=True, reader=reader)
+    tab.currentFrame, tab.max_value = 95, 100   # the presses below land inside the produced band
     tab.currentRenderOptions = SimpleNamespace(videoFrameCount=100, videoFps=10, inputFile="/tmp/clip.mkv")  # 10 s clip
 
     tickets = []
@@ -641,7 +644,8 @@ def test_four_presses_leave_four_records_and_no_silence(monkeypatch):
     assert all(fields["route"] == "display" for fields in decides)
     assert all(fields["answerable"] == 1 for fields in decides), \
         "the display route decodes any timestamp on demand, so it is answerable even ahead of the export"
-    assert all(fields["ahead"] == 1 for fields in decides), "nothing was produced yet, so every target is a future frame"
+    assert all(fields["ahead"] == 0 for fields in decides), \
+        "the press fixture keeps every target inside the produced band, so none is ahead"
     assert [ticket.open for ticket in tickets] == [False, False, False, True], \
         "three ended as superseded, the last one is still waiting for its picture"
 

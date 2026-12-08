@@ -277,7 +277,7 @@ def _tab(pane: _RecordingPane, *, reader: _Reader | None = None, preview: bool =
     tab._seek_target_frame = None
     tab._seek_target_s = None
     tab._display_loan_paid = False
-    tab.currentFrame = 0
+    tab.currentFrame = 95          # the presses below land inside the produced band (2026-12-08: past it is the dark screen)
     tab.max_value = 100
     tab.videoFrameCount = 100
     tab.fps = 24.0
@@ -287,7 +287,7 @@ def _tab(pane: _RecordingPane, *, reader: _Reader | None = None, preview: bool =
     tab.parent = None
     tab._pane_frame_stats = None
     tab._press_session = _Session
-    tab._live_produced_fraction = lambda: 0.0
+    tab._live_produced_fraction = lambda: 0.95
     tab._live_duration_estimate = lambda: 10.0
     tab._update_display_wanted = lambda: None
     tab._sync_preview_transport = lambda: None

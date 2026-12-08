@@ -87,15 +87,20 @@ class _AliveProcess:
         return None
 
 
-def _display_tab(*, generation: int = 1, clip: float = 100.0, produced: float = 0.48):
-    """A preview tab whose past-produced press can only be answered by the renderer's on-demand block."""
+def _display_tab(*, generation: int = 1, clip: float = 100.0, produced: float = 0.90):
+    """A preview tab whose press lands INSIDE the produced band, so the display route is what answers it.
+
+    These tests are about the close line's fields, not about the band rule: a press past the produced band now paints
+    the unprocessed screen and writes nothing (2026-12-08, `test_preview_frame_on_demand`), so the fixtures keep every
+    press inside the band.
+    """
     session = _FakeSession()
     chain = _FakeChain(generation)
     tab = SimpleNamespace(
         isPreview=True,
         _preview_paused=True,
         max_value=100,
-        currentFrame=48,
+        currentFrame=90,
         fps=24,
         _preview_decoder=None,
         _queue_pane_decoder=None,

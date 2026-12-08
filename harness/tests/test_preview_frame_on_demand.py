@@ -254,41 +254,15 @@ def _frame(pts: float) -> FrameRef:
                     index=0)
 
 
-# --- (a) the press reaches the renderer ---------------------------------------------------------------
+# --- (a) a press past the band asks the renderer for NOTHING ---------------------------------------------
 
 
-def test_a_preview_press_past_the_produced_band_asks_for_exactly_one_frame():
-    """Produced 12 %, press at 30 %: one newest-wins request and one `wanted`, never a tail seek."""
-    pane = _FakePane()
-    reader = _FakeBlockReader(generation=4)
-    tail = _FakeTail(produced_seconds=0.6)
-    tab = _tab(pane=pane, preview=True, paused=True, reader=reader)
-    tab._live_tail = tail
-    tab._wire_preview_strip()
+def test_a_preview_press_past_the_produced_band_asks_for_nothing():
+    """Produced 12 %, press at 30 %: the grey band is not decodable, so the pane shows the unprocessed screen.
 
-    from src.ui.preview.inputs import inputs_of
-    from src.ui.preview.owner import owner_of
-
-    assert tab._preview_seek_ceiling(owner_of(inputs_of(tab)), CLIP_SECONDS) == pytest.approx(CLIP_SECONDS), (
-        "a preview whose block is usable may seek the whole timeline: the renderer can render that frame")
-
-    tab._on_preview_seek(0.30)
-
-    assert reader.seeks == [pytest.approx(1.5)], "30 % of the 5 s clip, written once"
-    assert reader.generation == 5, "the slot carries generation + 1, never the generation it replaced"
-    assert reader.wants[-1] is True, "the renderer must publish the frame the pane asked for"
-    assert tab._display_seek_pending is True
-    assert tail.seeks == [], "the tail only holds the produced band, so it was not asked for a frame it cannot show"
-
-
-def test_a_held_press_arms_the_want_before_it_writes_the_generation():
-    """THE ORDER IS THE FIX for "the first seek does nothing, the second works" (2026-12-07).
-
-    A held pane has `wanted` 0, and the renderer publishes an on-demand frame only while that byte is set, while the
-    channel consumes the generation when it takes the ask. Writing the generation first therefore spends it on a channel
-    whose publish gate is shut: no picture, the 1.5 s watch expires, the strip snaps back - and the NEXT press works,
-    because the lost ask left `_display_seek_pending` set (the owner's log: press#1 lost at 1.871 s, press#2 answered
-    in 561 ms; the research cell's REPORT.md §2-3).
+    The press is still ACCEPTED (the strip may be dragged anywhere); it just does not become a render request. That is
+    the 2026-12-08 rule: a picture the export does not contain is not worth a model pass, and the strip's grey band is
+    the truth about how far the render has got.
     """
     pane = _FakePane()
     reader = _FakeBlockReader(generation=4)
@@ -299,23 +273,29 @@ def test_a_held_press_arms_the_want_before_it_writes_the_generation():
 
     tab._on_preview_seek(0.30)
 
-    assert reader.order[:2] == ["wanted", "seek"], (
-        "the pane must say it wants a picture BEFORE it writes the generation the renderer will answer: "
-        f"{reader.order}")
+    assert reader.seeks == [], "past the produced band nothing is rendered on demand"
+    assert reader.generation == 4, "no generation was minted for a press that asked nobody"
+    assert reader.wants == [], "the renderer is not told to publish anything"
+    assert tab._display_seek_pending is False
+    assert tail.seeks == [], "the tail only holds the produced band, so it was not asked either"
+    assert pane.frames == [None], "the pane shows its own matte - the dark 'not processed' screen"
 
 
-def test_a_real_press_on_a_preview_strip_writes_one_request_into_the_real_block(qapp):
-    """The whole page chain, no fakes: a usable block means reach 1.0 -> the press is accepted -> one
-    `(seconds, generation + 1)` write into the REAL shared-memory slot.
+def test_an_unprocessed_press_leaves_the_block_alone():
+    """The order fix the on-demand route needed has nothing left to order: no `wanted`, no generation, no slot write."""
+    pane = _FakePane()
+    reader = _FakeBlockReader(generation=4)
+    tab = _tab(pane=pane, preview=True, paused=True, reader=reader)
+    tab._live_tail = _FakeTail(produced_seconds=0.6)
+    tab._wire_preview_strip()
 
-    The GESTURE is the transport bar's now (`preview_timeline` -> `SEEK_TO` -> controller -> backend ->
-    `_on_preview_seek(fraction)`, pinned in `test_preview_controls.py`); the pane's own strip, whose press used to
-    start this test, is deleted (audit 2026-11-27 §6.6). What is pinned here is everything after the gesture: the
-    route writes exactly one request, with one generation bump, into a real `DisplayReader` block.
-    """
-    from src.ui.preview.inputs import inputs_of
-    from src.ui.preview.owner import owner_of
+    tab._on_preview_seek(0.30)
 
+    assert reader.order == [], f"the renderer was touched for a press in the grey band: {reader.order}"
+
+
+def test_a_real_press_on_a_preview_strip_leaves_the_real_block_alone(qapp):
+    """The whole page chain, no fakes: a usable block is not a licence to render the unproduced part any more."""
     surface = VideoPreviewSurface()
     surface.resize(*PANE_SIZE)
     surface.set_frame(_picture(*FRAME_SIZE))
@@ -327,64 +307,54 @@ def test_a_real_press_on_a_preview_strip_writes_one_request_into_the_real_block(
         tab = _tab(pane=surface, preview=True, paused=True, reader=reader)
         tab._live_tail = tail
         tab._wire_preview_strip()
-        assert tab._preview_seek_ceiling(owner_of(inputs_of(tab)), CLIP_SECONDS) == pytest.approx(CLIP_SECONDS), (
-            "the pane's reach is the BAR's fact now (`PreviewState.seek_ceiling`); this route reads the owner")
-        assert owner_of(inputs_of(tab)).may_seek_any is True, (
-            "the same owner fact feeds the published reach: a usable block can render any frame")
 
         tab._on_preview_seek(0.30)
 
         seconds, generation = reader.seek_request()
-        assert seconds == pytest.approx(1.5, abs=0.02)
-        assert generation == 6, "exactly one write, bumping the generation it read (5)"
-        assert reader.block_wanted() == 1
-        assert tab._display_seek_pending is True
+        assert seconds == pytest.approx(0.0), "the seek slot still holds what it held: nothing was asked"
+        assert generation == 5, "and the generation did not move"
+        assert reader.block_wanted() == 0
+        assert tab._display_seek_pending is False
         assert tail.seeks == []
     finally:
         reader.release()
 
 
-# --- (b) one painter ---------------------------------------------------------------------------------
+# --- (b) one painter, until the press is released --------------------------------------------------------
 
 
-def test_a_tail_frame_does_not_paint_over_a_pending_seek_frame():
+def test_after_an_unprocessed_press_a_tail_frame_paints_again():
+    """There is no pending ask, so no loan to protect: the dark screen is a VIEW state, not a hold on the pane."""
     pane = _FakePane()
     reader = _FakeBlockReader()
     tab = _tab(pane=pane, preview=True, paused=True, reader=reader)
     tab._live_tail = _FakeTail(produced_seconds=0.6)
     tab._wire_preview_strip()
     tab._on_preview_seek(0.30)
-    assert tab._display_seek_pending is True
+    assert pane.frames == [None]
 
-    tab._on_preview_frame(_frame(1.4))
+    tab._on_preview_frame(_frame(0.8))
 
-    assert pane.frames == [], "the feed owns the pane until the requested frame is up"
-
-
-# --- (c) the requested frame is the picture ----------------------------------------------------------
+    assert len(pane.frames) == 2 and pane.frames[-1] is not None, (
+        "a produced frame still paints over the unprocessed screen")
 
 
-def test_the_published_frame_clears_the_pending_hold_and_is_painted():
+# --- (c) the unprocessed screen is the picture -----------------------------------------------------------
+
+
+def test_the_unprocessed_press_leaves_the_marker_on_the_asked_moment():
     pane = _FakePane()
-    reader = _FakeBlockReader()
-    tab = _tab(pane=pane, preview=True, paused=True, reader=reader)
+    tab = _tab(pane=pane, preview=True, paused=True, reader=_FakeBlockReader())
     tab._live_tail = _FakeTail(produced_seconds=0.6)
     tab._wire_preview_strip()
+
     tab._on_preview_seek(0.30)
 
-    image = _picture(4, 2, "#a04020")
-    reader.publish(image)
-    tab._tick_display()
-
-    assert pane.frames == [image], "the seek frame the block published is the one on the pane"
-    assert tab._display_seek_pending is False
-    assert reader.wants[-1] is False, "one frame was the whole loan: the held pane costs the renderer nothing again"
-    assert pane.progress[-1]["playhead"] == pytest.approx(1.5), (
-        "the marker stands on the requested frame, not on the tail's stale edge")
-    assert pane.progress[-1]["total"] == pytest.approx(TOTAL_FRAMES)
+    assert tab._preview_playhead == pytest.approx(1.5)
+    assert pane.frames == [None], "the pane has no picture to show there, and says so by showing none"
 
 
-# --- (d) play hands the pane back ---------------------------------------------------------------------
+# --- (d) play hands the pane back ------------------------------------------------------------------------
 
 
 def test_pressing_play_hands_the_pane_back_to_the_tail():
@@ -395,21 +365,20 @@ def test_pressing_play_hands_the_pane_back_to_the_tail():
     tab._live_tail = tail
     tab._wire_preview_strip()
     tab._on_preview_seek(0.30)
-    assert tab._display_seek_pending is True
+    assert pane.frames == [None]
 
     tab._on_preview_pause_toggled(False)
 
     assert tab._preview_paused is False
-    assert tab._display_seek_pending is False, "the one-frame loan belongs to the hold it was asked in"
+    assert tab._display_seek_pending is False
     assert tail.paused is False
-    assert reader.wants[-1] is False, "a playing preview is painted by its tail, so its feed stays quiet"
 
     tab._on_preview_frame(_frame(0.8))
-    assert len(pane.frames) == 1, "the next tail frame paints again"
+    assert len(pane.frames) == 2 and pane.frames[-1] is not None, "the next tail frame paints again"
 
 
-def test_a_press_on_a_playing_preview_holds_the_frame_it_shows():
-    """A playing tail cannot pass a frame it has not produced, so the press parks the transport on the requested one."""
+def test_a_press_on_a_playing_preview_parks_on_the_unprocessed_screen():
+    """A playing preview would paint its own produced frame over the dark screen, so the press holds the transport."""
     pane = _FakePane()
     reader = _FakeBlockReader()
     tail = _FakeTail(produced_seconds=0.6)
@@ -421,14 +390,14 @@ def test_a_press_on_a_playing_preview_holds_the_frame_it_shows():
 
     assert tab._preview_paused is True
     assert tail.paused is True
-    assert reader.seeks == [pytest.approx(1.5)]
-    assert tab._display_seek_pending is True
+    assert reader.seeks == []
+    assert pane.frames == [None]
 
 
-# --- (e) an export is unchanged -----------------------------------------------------------------------
+# --- (e) an export follows the same rule ------------------------------------------------------------------
 
 
-def test_an_export_press_still_goes_through_the_export_route():
+def test_an_export_press_past_the_band_shows_the_unprocessed_screen():
     pane = _FakePane()
     reader = _FakeBlockReader(generation=2)
     tab = _tab(pane=pane, preview=False, paused=True, reader=reader)
@@ -436,14 +405,14 @@ def test_an_export_press_still_goes_through_the_export_route():
 
     tab._on_preview_seek(0.50)
 
-    assert reader.seeks == [pytest.approx(2.5)]
-    assert reader.generation == 3
-    assert tab._display_seek_pending is True
-    assert reader.wants[-1] is True
+    assert reader.seeks == [], "an export decodes nothing past what it has written"
+    assert reader.generation == 2
+    assert tab._display_seek_pending is False
+    assert pane.frames == [None]
 
 
 def test_a_playing_export_is_not_paused_by_a_press():
-    """The export's feed keeps painting the moving band; only the requested frame is injected."""
+    """An export's transport is not a preview hold: the press paints the unprocessed screen and play goes on."""
     pane = _FakePane()
     reader = _FakeBlockReader(generation=1)
     tab = _tab(pane=pane, preview=False, paused=False, reader=reader)
@@ -451,28 +420,16 @@ def test_a_playing_export_is_not_paused_by_a_press():
 
     tab._on_preview_seek(0.50)
 
-    assert reader.seeks == [pytest.approx(2.5)]
     assert tab._preview_paused is False, "an export's transport is not a preview hold"
-    assert tab._display_seek_pending is False, "a playing export gets the seek frame through the wanted byte it already has"
-
-    tab._on_display_frame(_picture(2, 2, "#00ff00"))
-    assert len(pane.frames) == 1, "the feed keeps painting the export's pane"
+    assert reader.seeks == []
+    assert pane.frames == [None], "the dark screen is the answer, and the feed is not asked for a frame"
 
 
-# --- (f) an unusable block keeps today's refusal -------------------------------------------------------
+# --- (f) no block, same answer ---------------------------------------------------------------------------
 
 
-def test_a_preview_without_a_usable_block_still_refuses(qapp, monkeypatch):
-    """No block AND no tail/decoder: the press cannot be served, and the route says so by name.
-
-    (With a live tail and no block the route asks the TAIL - the tail is all there is, and it clamps to its own
-    published edge; that is a different state and `test_display_wiring.py` owns it.)
-    """
-    from src.ui.video import telemetry
-
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr(telemetry, "event", lambda name, **fields: events.append((name, fields)))
-
+def test_a_preview_without_a_usable_block_shows_the_unprocessed_screen(qapp):
+    """The grey band is the grey band whatever the block can do: no block, no decode, same dark screen."""
     surface = VideoPreviewSurface()
     surface.resize(*PANE_SIZE)
     surface.set_frame(_picture(*FRAME_SIZE))
@@ -483,11 +440,5 @@ def test_a_preview_without_a_usable_block_still_refuses(qapp, monkeypatch):
 
     tab._on_preview_seek(0.30)
 
-    assert tab._display_seek_pending is False, "nothing was asked, because nothing could answer"
-    ticket = getattr(tab, "_press", None)
-    assert ticket is not None and ticket.open is False, (
-        "the refusal closes the press record: a press that cannot be answered must not stay open")
-    refusals = [fields for name, fields in events if name == "seek refused"]
-    assert refusals, f"the refusal left no record: {[name for name, _fields in events]}"
-    assert refusals[-1]["reason"] == "preview-without-a-block", (
-        f"the route names why it could not serve the press, got {refusals[-1].get('reason')!r}")
+    assert tab._display_seek_pending is False
+    assert tab._preview_playhead == pytest.approx(1.5)
