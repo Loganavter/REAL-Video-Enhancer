@@ -574,18 +574,16 @@ class SettingsTab:
             "Skip re-upscaling frames that barely changed and reuse the previous result, corrected for "
             "whatever did change - about 1.9x faster on held animation. The gate still refuses frames it "
             "cannot certify, so this only decides whether it is allowed to try.")
-        self.page_handles.general.frameReuse.stateChanged.connect(
-            lambda: self.settings.writeSetting(
-                "temporal_reuse", "True" if self.page_handles.general.frameReuse.isChecked() else "False"))
+        self.page_handles.general.frameReuse.stateChanged.connect(self.onFrameReuseToggled)
         self.page_handles.general.celReuse.setToolTip(
             "Decide reuse on the drawing instead of on the film: a 3 px low-pass with the scan's sub-pixel "
             "wobble compensated, and the reused frame is moved by that estimate. On a denoised animation this "
             "raises the reusable share from ~12% to ~64% at the same acceptance, because a half-pixel wobble "
             "of a 1-2 px line otherwise reads as a changed cel. It also means grain, dust dots and the scan's "
             "own jitter are NOT preserved on the reused frames - that is the trade this switch makes.")
-        # "By cel" stays enabled whether or not reuse is on (owner, 2026-12-04: a control is not switched off by
-        # another control's state - the gate lives where the work is built, and the backend reads this setting only
-        # on the reuse branch). Disabling it made an option inside an option read as a dead control with no reason.
+        # A MODE inside reuse: the box is disabled while the parent is off, and a stored `coarse` is withdrawn when
+        # the parent goes off (`apply_reuse_child_gate`, which owns both rules). Enabling it later must not apply a
+        # mode the user asked for in an earlier session - the parent's return is not a request for the cel mode.
         self.page_handles.general.celReuse.stateChanged.connect(
             lambda: self.settings.writeSetting(
                 "temporal_reuse_statistic",
@@ -638,6 +636,43 @@ class SettingsTab:
         # `textEdited`, not `textChanged`: the latter also fires for the programmatic `setText` above, which would mark
         # the field as user-owned the moment the app generated it.
         self.page_handles.encoder.EncoderCommand.textEdited.connect(self.onEncoderCommandEdited)
+        # The parent/child pair: the child's enablement is derived from the parent, and after a restore (which runs
+        # before these handlers exist) this is the pass that makes the widget match the stored pair.
+        self.apply_reuse_child_gate()
+
+    def onFrameReuseToggled(self) -> None:
+        """The Reuse switch changed: store it, then make the 'by cel' box follow it."""
+        self.settings.writeSetting(
+            "temporal_reuse",
+            "True" if self.page_handles.general.frameReuse.isChecked() else "False")
+        self.apply_reuse_child_gate()
+
+    def apply_reuse_child_gate(self) -> None:
+        """Keep 'by cel' under its parent: a MODE of reuse is not a setting that stands on its own.
+
+        `celReuse` stores `temporal_reuse_statistic`, and the command builder only sends it on the reuse branch
+        ('src/ui/render_command.py': the statistic is an `elif` of the `--no_temporal_reuse` branch). So a checked
+        box under an OFF parent showed a mode nothing would run - and, worse, the stored `coarse` was consumed the
+        next time the parent was switched on: the user re-enabled reuse and silently got the cel mode back without
+        asking for it again. The box therefore follows the parent (disabled while it is off), and its coarseness is
+        WITHDRAWN when the parent goes off - coming back on means `mean_abs` until the user checks the box again
+        (2026-12-08).
+
+        This is only the WIDGET rule: `PipelineFacts.reuse/by_cel` (the ribbon's hover) stays a display of the
+        stored pair and is never a gate.
+        """
+        parent = self.page_handles.general.frameReuse
+        child = self.page_handles.general.celReuse
+        enabled = bool(parent.isChecked())
+        child.setEnabled(enabled)
+        if enabled:
+            return
+        if child.isChecked():
+            # Its own handler writes `mean_abs` - except while a restore has the signals blocked, which the
+            # explicit write below then covers.
+            child.setChecked(False)
+        if str(self.settings.settings.get("temporal_reuse_statistic", "mean_abs")) != "mean_abs":
+            self.settings.writeSetting("temporal_reuse_statistic", "mean_abs")
 
     def onOutputPathEdited(self, text: str) -> None:
         """The user typed in the path field: from now on it is theirs, and it is persisted.
@@ -848,3 +883,6 @@ class SettingsTab:
             self.settings.settings.get("temporal_reuse", "True") == "True")
         self.page_handles.general.celReuse.setChecked(
             self.settings.settings.get("temporal_reuse_statistic", "mean_abs") == "coarse")
+        # The restore can hand us an OFF parent beside a stored `coarse`. The signals are blocked here, so the
+        # child's own handler cannot withdraw it: the gate does, writing `mean_abs` back into the dict and the file.
+        self.apply_reuse_child_gate()

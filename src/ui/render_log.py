@@ -224,12 +224,17 @@ def _rate_text(fps: float) -> list[str]:
 
 
 def status_text(*, fps: float = 0.0, eta: str = "", frame: int = 0, total: int = 0,
-                task=None) -> str:
+                reused: int = 0, processed: int = 0, task=None) -> str:
     """The one line a person needs while a render runs, or "" when the tick has nothing to say yet.
 
-    Shape: ``1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493``. Every number comes from the tick's own state
-    (`fps`, `eta`, `currentFrame`/`max_value`); nothing here re-reads the backend or parses its prose. The ``·``
-    separator keeps the four fields scannable without the punctuation noise of ``|`` or brackets.
+    Shape: ``1.9 s/frame · 0.53 fps · ETA 0:12:10 · frame 120/493 · reuse 137/493``. Every number comes from the
+    tick's own state (`fps`, `eta`, `currentFrame`/`max_value`, and the reuse gate's counters the render-status
+    record carries); nothing here re-reads the backend or parses its prose. The ``·`` separator keeps the fields
+    scannable without the punctuation noise of ``|`` or brackets.
+
+    `reused`/`processed` are the GATE's counters and therefore counted in INPUT frames - the denominator is not
+    `total`, which counts output frames. The segment appears only once the gate has judged a frame, so a run with
+    no gate (or before its first decision) says nothing about reuse instead of "0 of 0".
 
     `task` makes the log ONE of the four readers of the queue's single task state (defect 3, 2026-12-08): the rate
     then comes from `task_rate(task)` - the value the processing core published - instead of the caller's own copy, so
@@ -241,6 +246,8 @@ def status_text(*, fps: float = 0.0, eta: str = "", frame: int = 0, total: int =
     fps = float(fps or 0.0)
     frame = max(0, int(frame or 0))
     total = max(0, int(total or 0))
+    reused = max(0, int(reused or 0))
+    processed = max(0, int(processed or 0))
     if frame <= 0 and fps <= 0:
         return ""                                   # nothing has rendered yet: an empty status is noise
     parts = _rate_text(fps)
@@ -251,6 +258,8 @@ def status_text(*, fps: float = 0.0, eta: str = "", frame: int = 0, total: int =
         parts.append(f"frame {min(frame, total)}/{total}")
     elif frame:
         parts.append(f"frame {frame}")
+    if processed:
+        parts.append(f"reuse {min(reused, processed)}/{processed}")
     return " · ".join(parts)
 
 
@@ -271,10 +280,12 @@ class LiveStatus:
         self._last = None
 
     def maybe_line(self, now: float, *, fps: float = 0.0, eta: str = "", frame: int = 0,
-                   total: int = 0, task=None) -> LogLine | None:
+                   total: int = 0, reused: int = 0, processed: int = 0,
+                   task=None) -> LogLine | None:
         if self._last is not None and (now - self._last) < self.interval:
             return None
-        text = status_text(fps=fps, eta=eta, frame=frame, total=total, task=task)
+        text = status_text(fps=fps, eta=eta, frame=frame, total=total,
+                           reused=reused, processed=processed, task=task)
         if not text:
             return None
         self._last = float(now)

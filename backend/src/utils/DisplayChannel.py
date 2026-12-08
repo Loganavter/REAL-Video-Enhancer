@@ -125,14 +125,15 @@ BOX_IDLE, BOX_REQUESTED, BOX_READY, BOX_FAILED = 0, 1, 2, 3
 SEEK_BLOCK_SIZE = 16
 UINT32_MAX = 0xFFFFFFFF
 
-#: The render-status record (24 bytes, its own pid-scoped segment - see the module docstring): the seqlock
-#: `generation`, the render loop's two frame counters, the ETA the backend prints, the FPS it prints, and the
-#: phase/engine codes a reader turns into the words the pane shows. `<` keeps standard sizes and no padding;
-#: the two trailing bytes are reserved so a later field does not move this record's size.
-STATUS = struct.Struct("<IIIffBB2x")
+#: The render-status record (32 bytes, its own pid-scoped segment - see the module docstring): the seqlock
+#: `generation`, the render loop's two frame counters, the ETA the backend prints, the FPS it prints, the
+#: phase/engine codes a reader turns into the words the pane shows, and the reuse gate's two counters.
+#: `<` keeps standard sizes and no padding; the two reserved bytes sit where they always did, so the fields
+#: after them only APPENDED to the record instead of moving the ones the pane already read.
+STATUS = struct.Struct("<IIIffBB2xII")
 STATUS_SIZE = STATUS.size
 #: The record's fields WITHOUT `generation`: what a writer packs between its odd and even marker.
-STATUS_FIELDS = struct.Struct("<IIffBB2x")
+STATUS_FIELDS = struct.Struct("<IIffBB2xII")
 STATUS_FIELDS_OFFSET = 4
 
 STATUS_OFFSET_GENERATION = 0
@@ -143,6 +144,11 @@ STATUS_OFFSET_FPS = 16
 STATUS_OFFSET_PHASE = 20
 STATUS_OFFSET_ENGINE = 21
 STATUS_OFFSET_RESERVED = 22
+#: The reuse gate's counters, as the gate reports them: `processed` is how many frames it has judged (the
+#: denominator), `reused` how many it served from the cached result. Zero means "no gate has judged a frame
+#: yet" - the pane shows no reuse figure rather than "0 of 0".
+STATUS_OFFSET_PROCESSED = 24
+STATUS_OFFSET_REUSED = 28
 
 #: `eta_seconds` meaning "the renderer cannot estimate it (yet)". A remaining time is never negative.
 ETA_UNSET = -1.0
@@ -530,9 +536,10 @@ class StatusChannel:
     """The writer's end of the render-status block (its own pid-scoped segment, `STATUS`).
 
     Frame data is the display channel's job; this block carries the numbers the pane used to scrape out
-    of the backend's stdout: how far the render is, how much is left, how fast it is going and which
-    phase it is in. It is written once per rendered frame and on every phase change, never instead of
-    the log line - the log stays the record a person reads.
+    of the backend's stdout: how far the render is, how much is left, how fast it is going, which phase
+    it is in, and how many frames the reuse gate has judged and reused. It is written once per rendered
+    frame and on every phase change, never instead of the log line - the log stays the record a person
+    reads.
 
     `set()` is a partial update: the fields passed replace the stored ones and the rest are rewritten
     unchanged, so a frame tick never has to know the ETA and an ETA tick never has to know the frame
@@ -553,6 +560,8 @@ class StatusChannel:
             "fps": 0.0,
             "phase": PHASE_IDLE,
             "engine": int(engine) & 0xFF,
+            "processed": 0,
+            "reused": 0,
         }
         if name:
             try:
@@ -586,6 +595,8 @@ class StatusChannel:
                 float(state["fps"]),
                 int(state["phase"]) & 0xFF,
                 int(state["engine"]) & 0xFF,
+                int(state["processed"]) & UINT32_MAX,
+                int(state["reused"]) & UINT32_MAX,
             )
             # Even, written LAST: everything before this byte is already in place when a reader accepts it.
             struct.pack_into("<I", buf, 0, generation)
