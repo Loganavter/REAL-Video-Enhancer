@@ -98,6 +98,19 @@ BOTTOM_PLATE_TOKEN = BAR_PLATE_TOKEN
 #: (#cfc7b7 on paper, #26FFFFFF in dark) instead of inventing a second line colour.
 BOTTOM_PLATE_BORDER_TOKEN = BAR_PLATE_BORDER_TOKEN
 
+#: The ACTIVE bar member's wash, the ONE place both alphas live (`MemberCheckedWash` is their only reader).
+#:
+#: The toolkit's CHECKED path stacks its own LIGHT overlay over a custom plate, so the checked member needs a darkening
+#: of its own to read as active (measured 2026-12-07). The first pair was 34 idle / 52 hovered, which read as a
+#: near-black button next to its neighbours (measured 2026-12-08): the mark should be one step away from them, not a
+#: different control. The pair keeps the RELATIVE relationship it always had - the hovered active member is about
+#: 1.5x the idle alpha, i.e. still deeper under the pointer (52 / 34 = 1.53, 18 / 12 = 1.5).
+#: The floor is what the toolkit's own light checked overlay leaves visible: much below ~10 the wash is swallowed and
+#: the member stops reading as active at all (`test_the_bar_shows_hover_and_the_active_control_as_a_darkening`
+#: measures the painted pixels, not these numbers).
+CHECKED_WASH_ALPHA = 12
+CHECKED_WASH_ALPHA_HOVER = 18
+
 #: The transport members' paint variant: `ActionSpec`'s own default, the app's NORMAL filled button (`surface`).
 #: A ghost is right INSIDE a capsule, where the group's plate is the backing and a per-button fill would draw the plate
 #: twice; the transport row is ONE plate holding three controls plus the scrubber, so each control carries its own fill
@@ -347,7 +360,7 @@ class MemberCheckedWash(Layer):
         try:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(0, 0, 0, 52 if hovered else 34))
+            painter.setBrush(QColor(0, 0, 0, CHECKED_WASH_ALPHA_HOVER if hovered else CHECKED_WASH_ALPHA))
             painter.drawPath(rounded_rect_path(QRectF(ctx.rect), ctx.corner_radii))
         finally:
             painter.restore()
