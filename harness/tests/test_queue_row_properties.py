@@ -457,10 +457,11 @@ def test_a_finished_count_states_no_rate_while_the_backend_finalises():
     assert first[1] == "" and later[1] == "", f"the finalising row states a rate: {first} then {later}"
     assert first[0] == "24s" and later[0] == "29s", f"the finalising row must state the elapsed time: {first}, {later}"
 
-    # Below 100 % the rate IS a measurement of frames and stays.
+    # Below 100 % a rate IS a measurement of frames - the CORE's, published on the state: the row only spells it.
     measuring = queue_row_status(job, types.SimpleNamespace(
-        status="rendering", progress=0.5, elapsed=lambda: 10.0, source_seconds=20.0))
+        status="rendering", progress=0.5, elapsed=lambda: 10.0, source_seconds=20.0, fps=24.65))
     assert measuring[1].endswith("fps"), f"a running row lost its rate: {measuring}"
+    assert measuring[1] == "24.6fps", measuring
 
 
 def test_no_rate_is_stated_before_the_first_frame():
