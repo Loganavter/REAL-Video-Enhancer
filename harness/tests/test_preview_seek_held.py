@@ -476,8 +476,13 @@ def test_a_seek_while_playing_still_runs_without_duplicates(qapp, scratch_dir):
         assert run == [round(i / FPS, 3) for i in range(2, 10)], (
             f"a playing seek emits the run from the target, each frame once: got {run}")
 
+        # The replay ran 0.8 s of CONTENT at 1x while the file stood still, so the tail reached the produced edge and
+        # stopped there (playback is only ever at the original speed; owner 2026-12-08). Following continues when Play
+        # is pressed again - and still without duplicates.
+        assert _wait_for(qapp, lambda: thread.paused), "the tail must stop at the produced edge"
         _append(path, 2, start=10)
-        assert _wait_for(qapp, lambda: len(frames) >= before + 10), "following continues after the replayed run"
+        thread.set_paused(False)
+        assert _wait_for(qapp, lambda: len(frames) >= before + 10), "Play reads on after the replayed run"
         _settle(qapp)
         assert _pts(frames[before + 8:]) == [1.0, 1.1], (
             f"new frames arrive once, in order: got {_pts(frames[before + 8:])}")

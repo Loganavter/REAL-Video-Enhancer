@@ -82,6 +82,7 @@ class _Tail:
         self.frame_ready = _Signal()
         self.error = _Signal()
         self.seek_unavailable = _Signal()
+        self.reached_edge = _Signal()
         self.started = 0
         self.seeks: list[tuple] = []
         self.released = False
