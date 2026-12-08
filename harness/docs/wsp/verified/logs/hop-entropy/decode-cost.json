@@ -1,0 +1,37 @@
+copy int8->int8 (floor)                         1.240 ms    107.0 GB/s out
+nibble 4-bit -> int8 (16-entry palette)         0.813 ms    163.2 GB/s out
+palette8 3-bit -> int8 (8-entry palette)        0.747 ms    177.7 GB/s out
+{
+ "bytes_out": 132710400,
+ "block": 4096,
+ "arms": {
+  "copy int8->int8 (floor)": {
+   "ms": 1.2398,
+   "GB_per_s_out": 107.0,
+   "rounds": [
+    1.1164,
+    1.11,
+    1.3696
+   ]
+  },
+  "nibble 4-bit -> int8 (16-entry palette)": {
+   "ms": 0.8132,
+   "GB_per_s_out": 163.2,
+   "rounds": [
+    0.81,
+    0.8073,
+    0.819
+   ]
+  },
+  "palette8 3-bit -> int8 (8-entry palette)": {
+   "ms": 0.7468,
+   "GB_per_s_out": 177.7,
+   "rounds": [
+    1.1406,
+    0.7506,
+    0.743
+   ]
+  }
+ },
+ "note": "a decompress pass reads the compressed stream and writes all 132.7 MB again; the store it is supposed to replace costs 0.485 ms, so any arm at or above that cannot pay for itself"
+}

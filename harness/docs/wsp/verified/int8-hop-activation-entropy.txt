@@ -23,6 +23,23 @@ The per-channel median is the interesting number: **most channels are almost con
 byte), and the aggregate looks like noise only because a few channels carry the moving detail. That is not a codec
 trick - it is the structure of the activation.
 
+## Per hop, over three frames: the LAST hop is the compressible one, the worst hop is 2.35x
+
+The 5.6x above was measured on the last hop's output. A codec has to be sized for the worst hop, so the chain was walked
+and every hop's interior codes were measured (`int8_hop_entropy.py`, frames 40 / 169 / 330):
+
+| hops | entropy, bits per byte | ceiling |
+|---|---|---|
+| 1 | 2.80 - 2.93 | 2.73x |
+| 2, 4-13 | 2.97 - 3.33 | 2.41 - 2.52x |
+| **3 (worst)** | **3.25 - 3.40** | **2.35x** |
+| 14-15 | 2.26 - 2.38 | 3.4x |
+| 16 (last) | 1.51 - 1.59 | 5.05x |
+
+So the honest ceiling for a codec designed for the whole chain is **2.35x**, not 5.6x - the last hop is the compressible
+one because the tail's residual has not been added yet. At 2.35x the store goes 0.485 -> ~0.21 ms, a prize of
+**~0.28 ms/hop, ~4.5 ms of the frame (13%)**.
+
 ## What it does and does not buy
 
 * **The store floor is 0.485 ms/hop for exactly these 132.7 MB.** At 4x the store becomes ~0.12 ms and at 5.6x ~0.09,
@@ -41,14 +58,32 @@ The staging experiments moved *where* the nine gathers read from (L1/L2/smem) an
 never changed the number of bytes. This changes the bytes: 133 MB -> 24-33 MB per hop. Those are different levers, and
 the second one has a measured headroom of 0.4 ms/hop that the first never had.
 
-## What must be measured next, before anyone writes the codec
+## And a decompress PASS cannot pay for it - measured
 
-1. A **domain-specific decoder's** cost per byte on this data (palette lookup / bit-unpacking in a Triton or CUDA
-   kernel), against the 0.4 ms/hop budget.
-2. Whether the *consumer* can read the compressed form directly (a per-tile palette inside the hop's own kernel) or
-   needs a decompress pass - the latter adds a full 133 MB read+write and would eat the win.
-3. The picture: trivially bit-identical if the codec is lossless, which is the point - confirm it with the same lossless
-   pair discipline used everywhere else in this corpus.
+If the codes were unpacked into a buffer and read as today, the pass would read the compressed stream and write all
+132.7 MB again. Three kernels, all writing that buffer (`hop_decode_cost.py`, `EN05-EN07`):
+
+| pass | ms | GB/s out |
+|---|---|---|
+| int8 -> int8, no decode at all (the floor) | **1.2398** | 107.0 |
+| 4-bit packed -> int8 through a 16-entry palette | 0.8132 | 163.2 |
+| 3-bit indices -> int8 through an 8-entry palette | 0.7468 | 177.7 |
+
+The store they would replace costs **0.485 ms**, so every pass is **1.5-2.6x worse than the thing it optimises** - and
+that is before the hop reads the unpacked buffer. A pass is dead by measurement, not by argument.
+
+## What is left: inline consumption, and it is amplified nine times
+
+The only remaining form is the hop reading the compressed stream itself. That multiplies the decode by nine (nine taps):
+1.19 GB of decoded values per hop. At the measured palette rate of 178 GB/s of output - and the inline version would read
+from L1/L2 rather than DRAM, so call it 2-3x that - the decode alone is **1.3-2.6 ms a hop**, against a prize of
+0.28 ms. Decoding once per tile into shared memory instead is the staging route this corpus already measured, and it lost
+at -3.1% (cp.async) and -29.8% (synchronous) with uncompressed data; 2.35x fewer bytes to fetch does not change what
+dominated that route (the shared-memory writes and reads).
+
+**So the lever is not "compress the intermediate" - it is closed, with the numbers above.** What the measurement did
+produce is the shape of the exception: a *fused* kernel that decodes inside the gather and keeps the result in registers
+would have to cost less than 0.28 ms a hop, and no measured decoder is within 5x of that.
 
 ## Not covered
 
@@ -62,7 +97,7 @@ hop.
 flock -n /var/tmp/opencode/gpu.lock <install-python> harness/scripts/int8_activation_entropy.py --frame 169
 ```
 
-@claim EN01 1.5139 count "buffers [64aa416b66384859] n=1" measured
-@claim EN02 3.9869 x "buffers [64aa416b66384859] n=1" measured
-@claim EN03 5.6044 x "buffers [64aa416b66384859] n=1" measured
-@claim EN04 0.12 count "buffers [64aa416b66384859] n=1" measured
+@claim EN05 1.2398 ms "buffers [eb1816cc807b7e83] n=1" measured
+@claim EN06 0.8132 ms "buffers [eb1816cc807b7e83] n=1" measured
+@claim EN07 0.7468 ms "buffers [eb1816cc807b7e83] n=1" measured
+@claim EN08 3.4034 count "buffers [87f753645bb3dc04] n=16" measured

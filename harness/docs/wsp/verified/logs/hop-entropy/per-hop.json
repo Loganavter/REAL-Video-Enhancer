@@ -1,0 +1,222 @@
+{
+ "frames": [
+  40,
+  169,
+  330
+ ],
+ "interior": "1080x1920x64 codes, zero border excluded",
+ "per_frame": [
+  {
+   "frame": 40,
+   "hops": [
+    {
+     "hop": 1,
+     "entropy_bits_per_byte": 2.9334
+    },
+    {
+     "hop": 2,
+     "entropy_bits_per_byte": 3.171
+    },
+    {
+     "hop": 3,
+     "entropy_bits_per_byte": 3.4034
+    },
+    {
+     "hop": 4,
+     "entropy_bits_per_byte": 3.1598
+    },
+    {
+     "hop": 5,
+     "entropy_bits_per_byte": 3.2967
+    },
+    {
+     "hop": 6,
+     "entropy_bits_per_byte": 3.3061
+    },
+    {
+     "hop": 7,
+     "entropy_bits_per_byte": 3.2667
+    },
+    {
+     "hop": 8,
+     "entropy_bits_per_byte": 3.2323
+    },
+    {
+     "hop": 9,
+     "entropy_bits_per_byte": 3.2278
+    },
+    {
+     "hop": 10,
+     "entropy_bits_per_byte": 3.2047
+    },
+    {
+     "hop": 11,
+     "entropy_bits_per_byte": 3.1565
+    },
+    {
+     "hop": 12,
+     "entropy_bits_per_byte": 3.0808
+    },
+    {
+     "hop": 13,
+     "entropy_bits_per_byte": 3.1441
+    },
+    {
+     "hop": 14,
+     "entropy_bits_per_byte": 2.2622
+    },
+    {
+     "hop": 15,
+     "entropy_bits_per_byte": 2.2569
+    },
+    {
+     "hop": 16,
+     "entropy_bits_per_byte": 1.5069
+    }
+   ]
+  },
+  {
+   "frame": 169,
+   "hops": [
+    {
+     "hop": 1,
+     "entropy_bits_per_byte": 2.7998
+    },
+    {
+     "hop": 2,
+     "entropy_bits_per_byte": 2.972
+    },
+    {
+     "hop": 3,
+     "entropy_bits_per_byte": 3.254
+    },
+    {
+     "hop": 4,
+     "entropy_bits_per_byte": 3.0113
+    },
+    {
+     "hop": 5,
+     "entropy_bits_per_byte": 3.1504
+    },
+    {
+     "hop": 6,
+     "entropy_bits_per_byte": 3.2176
+    },
+    {
+     "hop": 7,
+     "entropy_bits_per_byte": 3.1972
+    },
+    {
+     "hop": 8,
+     "entropy_bits_per_byte": 3.1114
+    },
+    {
+     "hop": 9,
+     "entropy_bits_per_byte": 3.1099
+    },
+    {
+     "hop": 10,
+     "entropy_bits_per_byte": 3.1117
+    },
+    {
+     "hop": 11,
+     "entropy_bits_per_byte": 3.0597
+    },
+    {
+     "hop": 12,
+     "entropy_bits_per_byte": 3.034
+    },
+    {
+     "hop": 13,
+     "entropy_bits_per_byte": 3.1286
+    },
+    {
+     "hop": 14,
+     "entropy_bits_per_byte": 2.2555
+    },
+    {
+     "hop": 15,
+     "entropy_bits_per_byte": 2.2955
+    },
+    {
+     "hop": 16,
+     "entropy_bits_per_byte": 1.5139
+    }
+   ]
+  },
+  {
+   "frame": 330,
+   "hops": [
+    {
+     "hop": 1,
+     "entropy_bits_per_byte": 2.8522
+    },
+    {
+     "hop": 2,
+     "entropy_bits_per_byte": 3.0579
+    },
+    {
+     "hop": 3,
+     "entropy_bits_per_byte": 3.3535
+    },
+    {
+     "hop": 4,
+     "entropy_bits_per_byte": 3.1195
+    },
+    {
+     "hop": 5,
+     "entropy_bits_per_byte": 3.2598
+    },
+    {
+     "hop": 6,
+     "entropy_bits_per_byte": 3.3264
+    },
+    {
+     "hop": 7,
+     "entropy_bits_per_byte": 3.3103
+    },
+    {
+     "hop": 8,
+     "entropy_bits_per_byte": 3.2385
+    },
+    {
+     "hop": 9,
+     "entropy_bits_per_byte": 3.2243
+    },
+    {
+     "hop": 10,
+     "entropy_bits_per_byte": 3.2185
+    },
+    {
+     "hop": 11,
+     "entropy_bits_per_byte": 3.1784
+    },
+    {
+     "hop": 12,
+     "entropy_bits_per_byte": 3.1403
+    },
+    {
+     "hop": 13,
+     "entropy_bits_per_byte": 3.2258
+    },
+    {
+     "hop": 14,
+     "entropy_bits_per_byte": 2.3601
+    },
+    {
+     "hop": 15,
+     "entropy_bits_per_byte": 2.3752
+    },
+    {
+     "hop": 16,
+     "entropy_bits_per_byte": 1.5848
+    }
+   ]
+  }
+ ],
+ "worst_hop": {
+  "hop": 3,
+  "entropy_bits_per_byte": 3.4034
+ },
+ "note": "zero-order entropy in bits per byte (of 8) is a ceiling for any cheap codec; the codec must be designed for the worst hop, not the last one"
+}
