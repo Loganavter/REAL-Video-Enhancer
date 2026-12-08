@@ -19,6 +19,8 @@ from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
 
+from ..render_jobs import failure_reason
+
 
 def short_duration(seconds: float) -> str:
     """`45s`, `5m1s`, `2hr1m`, `18hr` - as short as the unit allows, no zero parts."""
@@ -47,8 +49,11 @@ def state_text(state, *, now: float | None = None) -> str:
     if state.status == "pending":
         return "Not yet started"
     if state.status == "failed":
-        tail = f" {state.error}" if state.error else ""
-        return f"{percentage(state)}% failed after {short_duration(state.elapsed())}.{tail}".strip()
+        # The hover states the REASON, bounded - `failure_reason` is the one rule (`src/render_jobs.py`); the job's
+        # record keeps the backend's whole text.
+        line = f"{percentage(state)}% failed after {short_duration(state.elapsed())}."
+        reason = failure_reason(state.error)
+        return f"{line} {reason}" if reason else line
     if state.status == "done":
         age = 0.0 if state.finished_wall is None else max(0.0, now - state.finished_wall)
         ended = "just now" if age < 5 else f"{short_duration(age)} ago"
