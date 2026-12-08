@@ -2,11 +2,12 @@
 
 Layout E (owner-approved mockup, 2026-11-25; produced pill removed 2026-11-26):
 
-* **top** - the three view modes are ONE capsule (a SurfacePanel behind the group's ghost Buttons). The zoom row is
-  BARE (- and + glyphs over the picture, no plate, no stroke, no Fit/1:1 caption; owner 2026-12-08). The three mode
-  buttons wear the SAME rounded outline (one recipe for the group, owner 2026-11-28), while the checked view mode
-  wears its wash, so the current mode reads as a mark, not only as a fill. The compare is NOT a button: holding LMB
-  on the picture is the gesture.
+* **top** - the three view modes and the zoom row (`-` Fit `1:1` `+`) are each a CAPSULE (one SurfacePanel behind the
+  group's buttons). The three mode buttons wear the SAME rounded outline (one recipe for the group, owner 2026-11-28),
+  while the checked view mode wears its wash, so the current mode reads as a mark, not only as a fill. The zoom row
+  keeps the nested recipe: its first/last buttons round their outer corners by the plate's radius minus its inset, so
+  the capsule's corners share one shape. The compare is NOT a button: holding LMB on the picture is the gesture.
+  (The row was bare for one day, 2026-12-08; its plate, stroke and Fit/1:1 captions came back on 2026-12-09.)
 * **bottom** - video transport only: play/pause, step, content time `m:ss.mmm / m:ss.mmm`, and the scrubber - all on
   ONE plate (`SurfacePanel`), so nothing in the row paints on the picture (owner, 2026-12-07: *"нужно у контролов снизу
   превью сделать подложку"*). The members are the app's normal FILLED buttons, not ghosts (owner, same day, with a
@@ -221,9 +222,16 @@ def _member_plate(variant: str | None) -> QColor | None:
     resolver = getattr(spec, "resolve_bg", None)
     if callable(resolver):
         try:
-            return QColor(resolver(frozenset(), manager))
+            colour = QColor(resolver(frozenset(), manager))
         except Exception:
-            pass
+            colour = None
+        if colour is not None and colour.isValid() and colour.alpha() > 0:
+            return colour
+        # A variant that paints NOTHING (`_bare_background` answers a fully transparent colour) has no plate of its
+        # own, so the glyph sits on what is BEHIND the button - the rule a ghost member already follows. Returning the
+        # transparent colour instead made `bare` read as opaque black, and the zoom glyphs were painted white on a light
+        # capsule and vanished (measured 2026-12-09).
+        return None
     layers = resolve_background_layers(spec, frozenset(), manager)
     return QColor(layers[-1]) if layers else None
 
@@ -531,6 +539,9 @@ class PreviewControls(QWidget):
             # custom plate (measured: #efebe1 against an idle #ece7db), so the darkening is the member's own layer.
             extra_layers = list(extra_layers or []) + [MemberCheckedWash()]
         button = build_button(spec, parent=parent, corner_radii=corner_radii, extra_layers=extra_layers)
+        # Named by the spec id: the bars are the pane's own controls, and a live probe has to address them by NAME
+        # (measured 2026-12-09: `state:zoom_fit` answered "widget not found" while the capsule was on screen).
+        button.setObjectName(spec.id)
         # The bundled glyphs are white (the dark theme's look); the plate they sit on is a token, so the ink is one
         # too. A paint-time handle: the plate can be a capsule or the pane's picture surface, and both the plate's token
         # and the theme change, so the ink is resolved on every paint rather than pinned at build.
@@ -580,12 +591,15 @@ class PreviewControls(QWidget):
 
     def _add_group(self, layout: QHBoxLayout, name: str, spec_ids: tuple[str, ...], *,
                    corner_recipe: str = CORNER_NESTED, outline_checked: bool = False,
-                   plate: bool = True) -> SurfacePanel:
+                   plate: bool = True, filled_members: bool = True) -> SurfacePanel:
         """A group capsule: one toolkit surface behind ghost buttons - the backing the owner asked for.
 
-        `plate=False` builds a BARE group: the same container and spacing, but no fill and no stroke, with its members
-        left as the catalog's ghosts. That is the zoom row's shape (measured 2026-12-08: only the visible glyphs are
-        wanted there, and the Fit/1:1 caption is gone), while the mode row keeps its capsule.
+        `plate=False` builds a BARE group: the same container and spacing, but no fill and no stroke. No row uses it now
+        - the zoom row wore it for one day (2026-12-08) and went back to its capsule on 2026-12-09.
+
+        `filled_members=False` keeps the capsule and leaves its members as the catalog's GHOSTS: the plate is the only
+        surface, so the glyphs and the Fit/1:1 words sit straight on it instead of reading as four raised buttons
+        (measured 2026-12-09: the capsule was right, the filled members were not).
 
         The group is ONE unit for the overflow too: a capsule with half its buttons in a menu and half on the bar is
         not a control a person can read. The corners come from `group_corner_radii`, so the shape of every member is
@@ -615,9 +629,13 @@ class PreviewControls(QWidget):
         pad = scaled_px(CAPSULE_PAD) if plate else 0
         row.setContentsMargins(pad, pad, pad, pad)
         row.setSpacing(scaled_px(GROUP_INSET))
-        radii = group_corner_radii(len(spec_ids), corner_recipe) if plate else [None] * len(spec_ids)
+        # Corners shape a FILL: a ghost or bare member has none of its own, so it keeps the toolkit's own radius and
+        # the capsule's corners are the plate alone.
+        radii = (group_corner_radii(len(spec_ids), corner_recipe) if (plate and filled_members)
+                 else [None] * len(spec_ids))
         for spec_id, radii_for_member in zip(spec_ids, radii):
-            spec = self._presented(self._specs[spec_id]) if plate else self._specs[spec_id]
+            spec = (self._presented(self._specs[spec_id]) if (plate and filled_members)
+                    else self._specs[spec_id])
             member = self._prepare_button(spec, panel, corner_radii=radii_for_member,
                                           outline_when_checked=outline_checked)
             row.addWidget(member)
@@ -659,9 +677,11 @@ class PreviewControls(QWidget):
         # the outline was what the owner read as "голубая обводка" around a button that had no fill at all.
         self._add_group(layout, "view_mode", ("mode_single", "mode_sbs", "mode_split"),
                         corner_recipe=CORNER_UNIFORM)
-        # BARE zoom: two glyphs over the picture, no plate, no stroke and no Fit/1:1 caption (measured 2026-12-08).
-        # The fit and 1:1 verbs keep their keyboard routes below; only the visible controls and their notice are gone.
-        self._add_group(layout, "zoom", ("zoom_out", "zoom_in"), plate=False)
+        # The zoom row is a CAPSULE again: `-` Fit `1:1` `+` on one plate with its own stroke (measured 2026-12-09;
+        # the bare row of 2026-12-08 left two glyphs floating over the picture and no way to read which scale is
+        # fitted). It keeps its own corner recipe, so the capsule's outer corners share one shape.
+        self._add_group(layout, "zoom", ("zoom_out", "zoom_fit", "zoom_one", "zoom_in"),
+                        filled_members=False)
 
         # The overflow affordance for a narrow pane: the lowest-priority tools collapse here instead of shrinking.
         self.overflow_button = Button(text="\u2026", variant="surface", size=(scaled_px(30), scaled_px(30)),
@@ -731,10 +751,9 @@ class PreviewControls(QWidget):
             # The unshifted key next to Backspace: on a US layout "+" is Shift+=, so a viewer who presses the key the
             # cap shows must get the same zoom as one who presses "=".
             ("=", lambda: self.commandRequested.emit(PreviewCommand.ZOOM_IN, None)),
-            # Fit and 1:1 have no control in the bar any more (the caption left with it); their keys stay, because
-            # they are the only way back from a stepped zoom without a wheel.
-            ("0", lambda: self.commandRequested.emit(PreviewCommand.ZOOM_FIT, None)),
-            ("9", lambda: self.commandRequested.emit(PreviewCommand.ZOOM_ONE, None)),
+            # `0` and `9` are NOT here: Fit and 1:1 are controls in the bar again, so their keys ride on their own
+            # catalog entries. Binding them twice made Qt refuse both as ambiguous (measured 2026-12-09: the keys
+            # stopped working the moment the captions came back).
             ("F11", lambda: self.commandRequested.emit(PreviewCommand.TOGGLE_FULLSCREEN, None)),
         ):
             shortcut = QShortcut(QKeySequence(keys), self._pane)

@@ -580,11 +580,12 @@ def test_a_narrow_pane_collapses_the_zoom_row_into_the_overflow(controls, pane):
     assert controls._group_panels["view_mode"].isVisible(), "the modes leave LAST"
 
 
-def test_the_mode_group_keeps_its_capsule_and_the_zoom_row_is_bare(controls):
-    """Measured 2026-12-08: the zoom row carries only glyphs - no plate, no stroke, no Fit/1:1 caption.
+def test_both_top_groups_wear_a_capsule_and_the_zoom_row_keeps_its_captions(controls):
+    """Measured 2026-12-09: the zoom row is a capsule again - one plate, its stroke, and the `Fit`/`1:1` captions.
 
-    The mode group keeps the capsule that makes three toggles read as one control; the zoom row is two bare glyphs
-    over the picture, and its members are the catalog's own ghosts rather than the filled bar presentation.
+    The row was bare for a day (2026-12-08: two glyphs over the picture, no plate, no stroke, no captions), which left
+    no way to READ which scale was fitted. Both top groups are the same kind of control again: one plate behind filled
+    members, and the zoom row states its two fitted scales as words.
     """
     panel = controls._group_panels["view_mode"]
     assert panel.isVisible(), "the mode capsule must be visible"
@@ -595,18 +596,20 @@ def test_the_mode_group_keeps_its_capsule_and_the_zoom_row_is_bare(controls):
     assert panel.width() > 0 and panel.height() > 0
 
     zoom = controls._group_panels["zoom"]
-    assert zoom.isVisible(), "the bare zoom row must still be placed"
-    assert zoom.background_token() is None and zoom.border_token() is None, (
-        "the zoom row must paint no fill and no border")
-    assert controls._group_specs["zoom"] == ("zoom_out", "zoom_in")
-    assert all(controls.button(spec_id).parent() is zoom for spec_id in ("zoom_out", "zoom_in"))
-    assert controls.button("zoom_out").property("variant") == "ghost"
-    assert controls.button("zoom_in").property("variant") == "ghost"
-    # The caption left with its controls: no Fit/1:1 text survives anywhere in the top row.
-    from sli_ui_toolkit.widgets import Text as ToolkitText
+    assert zoom.isVisible(), "the zoom capsule must be placed"
+    assert zoom.background_token() is not None and zoom.border_token() is not None, (
+        "the zoom row must paint its own fill and its own border")
+    assert controls._group_specs["zoom"] == ("zoom_out", "zoom_fit", "zoom_one", "zoom_in")
+    assert all(controls.button(spec_id).parent() is zoom for spec_id in controls._group_specs["zoom"])
+    # The plate is the ONLY surface: its members wear the ribbon's `bare` variant, so the words are not four raised
+    # buttons and no hover wash makes them one.
+    assert all(controls.button(spec_id).property("variant") == "bare"
+               for spec_id in controls._group_specs["zoom"]), "the zoom members must not be filled"
+    # The captions are ON the capsule, not over the picture: the over-picture notice stays gone. The toolkit Button
+    # stores its label in `_text` (no public accessor), and other row tests read it the same way.
+    assert controls.button("zoom_fit")._text == "Fit", controls.button("zoom_fit")._text
+    assert controls.button("zoom_one")._text == "1:1", controls.button("zoom_one")._text
 
-    labels = [widget.text() for widget in controls.top_bar.findChildren(ToolkitText)]
-    assert not any(text in ("Fit", "1:1") for text in labels), labels
 
 
 # --- the owner's 2026-11-26 pass: pill removed, checked ring, nested corners -------------------------
@@ -646,7 +649,7 @@ def test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring(controls):
     for spec in actions_for("top") + actions_for("bottom"):
         button = controls.button(spec.id)
         if spec.id == "play" or spec.group == "zoom":
-            continue                      # the play control paints its own accent plate; the zoom row is bare
+            continue                      # the play control paints its own accent plate; the zoom capsule states ghosts
         assert not [layer for layer in button._painter.layers if isinstance(layer, CheckedOutlineLayer)], (
             f"{spec.id} still paints a checked ring")
         assert button.property("variant") != "ghost", f"{spec.id} is built as a ghost"
@@ -698,14 +701,14 @@ def test_the_group_buttons_nest_their_corners_into_the_plate(controls):
 
 def test_the_zoom_group_keeps_its_controls_order_and_geometry(controls):
     assert controls._group_specs["view_mode"] == ("mode_single", "mode_sbs", "mode_split")
-    assert controls._group_specs["zoom"] == ("zoom_out", "zoom_in")
+    assert controls._group_specs["zoom"] == ("zoom_out", "zoom_fit", "zoom_one", "zoom_in")
     panel = controls._group_panels["zoom"]
     buttons = [controls.button(spec_id) for spec_id in controls._group_specs["zoom"]]
     assert all(button.parent() is panel for button in buttons)
-    assert [button.height() for button in buttons] == [scaled_px(30)] * 2
+    assert [button.height() for button in buttons] == [scaled_px(30)] * 4
+    # The glyphs keep their square, the two captions take the width their words need.
     assert buttons[0].width() == scaled_px(28) and buttons[-1].width() == scaled_px(28)
-    assert not hasattr(controls, "_buttons") or "zoom_fit" not in controls._buttons
-    assert "zoom_one" not in controls._buttons
+    assert controls.button("zoom_fit").width() > 0 and controls.button("zoom_one").width() > 0
     # The fullscreen BUTTON is gone (measured 2026-11-26): the window owns that, and the bar keeps only pane controls.
     assert "fullscreen" not in controls._buttons
 
@@ -1075,7 +1078,8 @@ def test_no_transport_control_is_a_ghost(controls):
 
     A ghost was right inside a capsule while the capsule WAS the backing; the owner then ruled the same for the top
     row ("почему кнопки ты так и не сделал не гост режима сверху-справа ... самый стандартный из тулкита"), so a capsule
-    is now a GROUND for filled members and no bar entry survives as a ghost - see
+    is now a GROUND for filled members and no bar entry survives as a ghost - the zoom capsule's members are `bare`
+    (no fill in any state, measured 2026-12-09), never `ghost` - see
     `test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring`. The catalog still states the wiring
     (`actions.ACTIONS`); each bar states its presentation, and the play control keeps the accent plate it paints.
     """
@@ -1103,14 +1107,14 @@ def test_no_transport_control_is_a_ghost(controls):
         if spec.variant != TRANSPORT_VARIANT:
             assert presented is not spec, "a different presentation must be a copy"
 
-    # The mode group's members are filled on the capsule ground; the zoom row is bare glyphs (measured 2026-12-08)
-    # and is asserted by `test_the_mode_group_keeps_its_capsule_and_the_zoom_row_is_bare`.
+    # The mode capsule's members are filled on the capsule ground; the zoom capsule is a plate whose members are
+    # `bare`, so its words and glyphs sit straight on it (measured 2026-12-09).
     for spec in actions_for("top"):
+        variant = controls.button(spec.id).property("variant")
         if spec.group == "zoom":
-            assert controls.button(spec.id).property("variant") == "ghost", f"{spec.id} must stay a bare glyph"
-            continue
-        assert controls.button(spec.id).property("variant") == TRANSPORT_VARIANT, (
-            f"{spec.id} is still a ghost in a filled bar")
+            assert variant == "bare", f"{spec.id} must stay bare on the zoom plate"
+        else:
+            assert variant == TRANSPORT_VARIANT, f"{spec.id} is still a ghost in a filled bar"
 
 
 def test_a_press_on_every_transport_control_reaches_it_through_the_plate(controls):
