@@ -11,6 +11,8 @@ from ..GenerateFFMpegCommand import FFMpegCommand
 from ..VideoInfo import VideoLoader
 from ..video_probe import is_probeable_input
 from .pages.handles import WindowHandles
+from .pages.tab_6 import populate_video_encoder_speed
+from .. import VideoEncoderCatalog as catalog
 from . import i18n
 from . import output_path
 
@@ -188,6 +190,11 @@ class SettingsTab:
         # the output path is the fact it would have eaten: the window writes the path the user typed, the tab writes
         # every other row, and whichever wrote last serialised its own stale copy of the path.
         self.settings = getattr(parent, "settings", None) or Settings()
+        # The speed row now stores the encoder's OWN token (`p4`, `veryfast`, `13`), not the five class
+        # names the store's domain was written for. `catalog.stored_values()` is the union of every rung
+        # any codec may carry plus the legacy classes; without it the file writer (which only persists a
+        # value its domain accepts) would silently drop the user's choice on the next save.
+        self.settings.allowedSettings["video_encoder_speed"] = catalog.stored_values()
         log("Settings: " + str(self.settings.settings))
         self.connectSettingText() # has to be in this order, otherwise settings wont stick because they get reset.
         self.connectWriteSettings()
@@ -260,6 +267,34 @@ class SettingsTab:
         # runs from this keystroke on.
         self.publishEncoderSource()
         self.parent.updateVideoGUIText()
+
+    def onVideoEncoderChanged(self) -> None:
+        """The encoder row moved: the speed ladder is now that codec's, and its value is one it can run.
+
+        `populate_video_encoder_speed` rebuilds the row with its signals blocked, so the rebuild cannot fire
+        the speed row's own write handler once per item; the single rung it lands on is written here, once.
+        A codec without a speed control (prores / ffv1 / utvideo) writes nothing - the value another codec
+        can still run stays in the file.
+        """
+        encoder = self.page_handles.encoder.encoder
+        codec = _data_or_text(encoder)
+        stored = self.settings.settings.get("video_encoder_speed", "")
+        value = populate_video_encoder_speed(
+            self.page_handles.encoder.video_encoder_speed, encoder, stored
+        )
+        if catalog.has_speed(codec) and value:
+            self.settings.writeSetting("video_encoder_speed", catalog.coerce(codec, value))
+
+    def onVideoEncoderSpeedChanged(self) -> None:
+        """The user picked a rung: store the token the item carries, never a label and never a foreign one."""
+        encoder = self.page_handles.encoder.encoder
+        codec = _data_or_text(encoder)
+        if not catalog.has_speed(codec):
+            return
+        value = self.page_handles.encoder.video_encoder_speed.currentData()
+        if value in (None, ""):
+            return
+        self.settings.writeSetting("video_encoder_speed", catalog.coerce(codec, str(value)))
 
     def updateFFMpegCommand(self):
         """Build the encoder command line from the settings dict - a READER, not a writer.
@@ -469,10 +504,10 @@ class SettingsTab:
                 "True" if self.page_handles.render_settings.auto_hdr_mode.isChecked() else "False"
             )
         )
+        # The user's own speed pick: the token in the item data, coerced to a rung the current codec runs.
+        # A codec with no speed control stores nothing here (its row is disabled and carries no token).
         self.page_handles.encoder.video_encoder_speed.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "video_encoder_speed", self.page_handles.encoder.video_encoder_speed.currentData()
-            )
+            self.onVideoEncoderSpeedChanged
         )
         applyQualityPresetTooltip(self.page_handles.general.qualityPresetComboBox)
         hide_int8_preset_if_unsupported(self.parent, self.settings)
@@ -521,6 +556,12 @@ class SettingsTab:
             lambda: self.settings.writeSetting(
                 "encoder", _data_or_text(self.page_handles.encoder.encoder)
             )
+        )
+        # The speed row belongs to the codec: repopulate it for the encoder now selected, land on a value
+        # that encoder accepts, and store that ONE token. Connected after the encoder's own write and
+        # before the command builder, so the builder reads the value this switch settled on.
+        self.page_handles.encoder.encoder.currentIndexChanged.connect(
+            self.onVideoEncoderChanged
         )
         self.page_handles.encoder.encoder.currentIndexChanged.connect(
             self.updateFFMpegCommand
@@ -728,8 +769,13 @@ class SettingsTab:
         self.page_handles.render_settings.auto_hdr_mode.setChecked(
             self.settings.settings["auto_hdr_mode"] == "True"
         )
-        self.page_handles.encoder.video_encoder_speed.setCurrentIndex(
-            max(0, self.page_handles.encoder.video_encoder_speed.findData(self.settings.settings["video_encoder_speed"]))
+        # The row is per codec: rebuild it for the encoder restored above, then land on the stored value
+        # COERCED to a rung this codec runs. `findData("medium")` alone returns -1 for NVENC and the old
+        # `max(0, …)` silently selected the fastest rung instead of the one the file meant.
+        populate_video_encoder_speed(
+            self.page_handles.encoder.video_encoder_speed,
+            self.page_handles.encoder.encoder,
+            self.settings.settings["video_encoder_speed"],
         )
         self.page_handles.general.qualityPresetComboBox.setCurrentIndex(
             max(0, self.page_handles.general.qualityPresetComboBox.findData(

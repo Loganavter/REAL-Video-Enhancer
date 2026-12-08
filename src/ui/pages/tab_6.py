@@ -24,6 +24,7 @@ from src.ui.scale_follower import ScaleFollower
 from src.ui.pages.handles import EncoderHandles
 from src.ui import i18n
 from src.ui.layout_metrics import scale_layout
+from src import VideoEncoderCatalog as catalog
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
 #: not the toolkit's default 10: measured on the settings rows, the 2 px difference narrowed every row. The value used
@@ -41,6 +42,81 @@ ENCODER_ROW_HEIGHT_PX = 50
 #: the column itself - and the field was drawn over the preview pane (owner, 2026-11-24). A design value: the floor
 #: grows with the row it guards, so a raised factor does not leave it narrower than the text it must show.
 ENCODER_COMMAND_MIN_WIDTH = 200
+
+#: The one entry a codec without a speed control shows: its own state, not a preset the user could pick.
+NO_SPEED_LABEL = "—"
+
+
+def encoder_codec(encoder_combo) -> str:
+    """The stored encoder name the speed row must be built for.
+
+    The encoder row carries its value as text (its items are not translated), so `currentText()` is the
+    stored name; item data wins when a future row states one explicitly.
+    """
+    data = encoder_combo.currentData()
+    return str(data) if data is not None else encoder_combo.currentText()
+
+
+def _with_speed_note(document: str, note: str) -> str:
+    """Append one plain paragraph to a catalogue tooltip document (the note is code, not a catalogue key)."""
+    return document.replace("</body></html>", f"<p>{note}</p></body></html>")
+
+
+def speed_tooltip(codec: str) -> str:
+    """The speed row's tooltip for this codec: the catalogue document, plus what the row can do here."""
+    document = i18n.tooltip(
+        'Encoder Speed:',
+        '- Speed at which the encoder processes the video, Slower processing time means Better results for the file size.'
+    )
+    found = catalog.spec(codec)
+    if found is None or not catalog.has_speed(codec):
+        return _with_speed_note(
+            document,
+            "This encoder has no speed control: there is no speed option to choose for it.")
+    if found.option == "-cpu-used":
+        return _with_speed_note(
+            document,
+            "libvpx-vp9 has no -preset: its speed is -cpu-used 0..8, where 8 is the fastest.")
+    return document
+
+
+def populate_video_encoder_speed(speed_combo, encoder_combo, stored_value=None) -> str:
+    """Fill `speed_combo` from the catalog for the encoder `encoder_combo` selects; return the token selected.
+
+    The ladder is the codec's own (`catalog.options`), fastest first, and every item carries its stored
+    token as item data (`currentData()` is what the settings writer reads). `stored_value` may be a
+    legacy class name - every existing `settings.txt` carries one - or a native token; `catalog.coerce`
+    lands it on a rung THIS codec runs.
+
+    Signals are blocked across the rebuild: repopulating a row is not a user edit, so neither the
+    items' own changes nor the index change may reach the settings writer. The caller states the
+    chosen value once, in the encoder's own language. A codec with no speed option gets ONE neutral
+    entry and a disabled row; no preset is offered and nothing is stored for it.
+    """
+    codec = encoder_codec(encoder_combo)
+    was_blocked = speed_combo.signalsBlocked()
+    speed_combo.blockSignals(True)
+    chosen = ""
+    try:
+        speed_combo.clear()
+        rows = catalog.options(codec)
+        if rows:
+            for label, value in rows:
+                # The label is the catalogue key: `placebo` keeps its translation, and numeric/NVENC
+                # tokens fall through unchanged because the catalogue has no entry for them.
+                speed_combo.addItem(QCoreApplication.translate("MainWindow", label, None), value)
+            speed_combo.setEnabled(True)
+            chosen = catalog.coerce(codec, stored_value)
+            index = speed_combo.findData(chosen)
+            speed_combo.setCurrentIndex(index if index >= 0 else 0)
+        else:
+            speed_combo.addItem(QCoreApplication.translate("MainWindow", NO_SPEED_LABEL, None), "")
+            speed_combo.setEnabled(False)
+            speed_combo.setCurrentIndex(0)
+    finally:
+        speed_combo.blockSignals(was_blocked)
+    speed_combo.setToolTip(speed_tooltip(codec))
+    return chosen
 
 
 class _EncoderCommandTooltip(QObject):
@@ -351,6 +427,15 @@ class Tab6Page:
         self.scrollArea_6.setMaximumSize(QSize(16777215, row))
         self.EncoderCommand.setMinimumWidth(scaled_px(ENCODER_COMMAND_MIN_WIDTH))
 
+    def populate_video_encoder_speed(self, stored_value=None) -> str:
+        """Repaint the speed row for the encoder selected now and return the token it lands on.
+
+        `SettingsTab` calls this again when the encoder changes (the row cannot know the new codec's ladder
+        on its own) and `retranslate` calls it again when the language changes; both times the rebuild is
+        signal-blocked and the value is coerced to a rung the selected codec accepts.
+        """
+        return populate_video_encoder_speed(self.video_encoder_speed, self.encoder, stored_value)
+
     def retranslate(self, language: str | None = None) -> None:
         self._encoder_command_tooltip.set_help(QCoreApplication.translate(
             "MainWindow",
@@ -370,16 +455,10 @@ class Tab6Page:
         self.encoder.setItemText(8, u"x265_nvenc")
         self.encoder.setItemText(9, u"av1_nvenc (40 series and up)")
         self.encoderLabel_2.setText(QCoreApplication.translate("MainWindow", u"Video Encoder Speed", None))
-        self.video_encoder_speed.setItemText(0, QCoreApplication.translate("MainWindow", u"fastest", None))
-        self.video_encoder_speed.setItemText(1, QCoreApplication.translate("MainWindow", u"fast", None))
-        self.video_encoder_speed.setItemText(2, QCoreApplication.translate("MainWindow", u"medium", None))
-        self.video_encoder_speed.setItemText(3, QCoreApplication.translate("MainWindow", u"slow", None))
-        self.video_encoder_speed.setItemText(4, QCoreApplication.translate("MainWindow", u"placebo", None))
-        self.video_encoder_speed.setItemData(0, 'fastest')
-        self.video_encoder_speed.setItemData(1, 'fast')
-        self.video_encoder_speed.setItemData(2, 'medium')
-        self.video_encoder_speed.setItemData(3, 'slow')
-        self.video_encoder_speed.setItemData(4, 'placebo')
+        # The ladder is per codec (`src/VideoEncoderCatalog.py`), fastest first; the language pass rebuilds
+        # it so the labels are translated while the user's own rung stays selected. The tooltip is rebuilt
+        # with it, because it names the option this codec actually has (VP9's is `-cpu-used`).
+        self.populate_video_encoder_speed(self.video_encoder_speed.currentData())
         self.encoderLabel_5.setText(QCoreApplication.translate("MainWindow", u"Video Quality", None))
         self.video_quality.setItemText(0, QCoreApplication.translate("MainWindow", u"Lossless", None))
         self.video_quality.setItemText(1, QCoreApplication.translate("MainWindow", u"Ultra", None))
@@ -422,10 +501,6 @@ class Tab6Page:
             '- Lossless Encoders:',
             '- prores (mkv, mov)',
             '- ffv1 (mkv, avi)'
-        ))
-        self.video_encoder_speed.setToolTip(i18n.tooltip(
-            'Encoder Speed:',
-            '- Speed at which the encoder processes the video, Slower processing time means Better results for the file size.'
         ))
         self.video_container.setToolTip(i18n.tooltip(
             'Video Container',
