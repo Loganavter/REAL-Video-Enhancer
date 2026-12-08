@@ -56,7 +56,7 @@ from src.Backendhandler import BackendHandler
 from src.ModelHandler import totalModels
 from src.ui.AnimationHandler import AnimationHandler
 from src.ui.QTcustom import RegularQTPopup, NotificationOverlay, TextOutputPopup
-from src.ui.RenderQueue import RenderQueue, RenderOptions
+from src.ui.RenderQueue import RenderQueue, RenderOptions, batch_add_message
 from src.VideoInfo import VideoLoader
 
 svg = (
@@ -140,6 +140,13 @@ class MainWindow(QMainWindow):
         #: `--print_video_info` interpreter per file a second time.
         self.batchInfo = {}
         self._batchProbe = None
+        #: Folder files the probe refused (`valid: false` or a backend error), by path. The add reports them BY NAME:
+        #: a folder of 12 that queues 9 is only a shortfall if the person can see which three (defect 11, 2026-12-08).
+        self.batchSkipped = []
+        #: An "Add to queue" press that landed while the folder read was still filling `batchVideos`. The read's
+        #: `on_done` runs the add for the WHOLE folder instead of letting the press queue the part that had landed
+        #: (defect 11, 2026-12-08).
+        self._batchAddPending = False
         #: The single-file probe (`_probeInputFile`): the loader it produced, the path it answered for, and the path
         #: being read right now. The settings tab reads the loader instead of starting a second backend for the same
         #: file, and treats a pending path as "nothing to learn yet" rather than "no input".
@@ -836,12 +843,31 @@ class MainWindow(QMainWindow):
 
         if "{MULTIPLE_FILES}" in input_file.strip().replace(" ", ""):
             output_path = os.path.dirname(output_path)
+            if self._batch_probe_reading():
+                # The folder read fills `batchVideos` record by record. Pressing Add before it finished used to loop
+                # over the PART that had landed and report it as the whole folder - the rest was silently missing,
+                # with nothing naming it (defect 11, 2026-12-08). One press now defers to the read's `on_done`, which
+                # runs this same add over every file; the notification says so, so the press is not a no-op.
+                self._batchAddPending = True
+                NotificationOverlay(
+                    "Still reading the folder - adding every file when it finishes.", self, timeout=2000
+                )
+                return
             if not self.batchVideos:
                 NotificationOverlay("No videos loaded - pick the folder again.", self, timeout=2000)
                 return
             added = 0
-            skipped = 0
-            for video in list(self.batchVideos):
+            #: Every file this folder add did NOT queue, by name: the probe's refusals (already collected while it
+            #: read the folder), rows the queue already holds, and files whose overwrite the person declined. The
+            #: report names each one, so "Added 7" can never stand in for a folder of 12 (defect 11, 2026-12-08).
+            skipped: list[str] = [os.path.basename(path) for path in self.batchSkipped]
+
+            def skip(path: str) -> None:
+                name = os.path.basename(str(path or "").replace("\\", "/")).strip()
+                if name and name not in skipped:
+                    skipped.append(name)
+
+            for index, video in enumerate(list(self.batchVideos)):
                 # The folder read already probed this file; asking again is what made a batch add feel like a freeze
                 # (one backend interpreter per video on the GUI thread).
                 info = self.batchInfo.get(video)
@@ -865,7 +891,7 @@ class MainWindow(QMainWindow):
 
                 # check if file already exists in renderQueue
                 if any(item.outputPath == default_output_path for item in self.renderQueue.getQueue()):
-                    skipped += 1
+                    skip(video)
                     continue
 
                 renderOptions = self.getCurrentRenderOptions(
@@ -873,6 +899,13 @@ class MainWindow(QMainWindow):
                     output_path=default_output_path,
                 )
                 if renderOptions == 1:
+                    # A whole-batch refusal (nothing loaded, no model ticked, a model that would not download): the
+                    # refusal said WHY, and the files this pass never reached are still a shortfall - they are named
+                    # rather than dropped after the rows already queued (defect 11, 2026-12-08).
+                    for unreached in self.batchVideos[index:]:
+                        skip(unreached)
+                    NotificationOverlay(batch_add_message(added, skipped), self, timeout=2500)
+                    self.processTab.refreshQueueRows()
                     return
                 # Same rule as the single add: the question is asked when the row is queued. A batch asks once per
                 # colliding file and a "No" skips only that file - the derived `_(n)` name means collisions are the
@@ -881,7 +914,7 @@ class MainWindow(QMainWindow):
 
                 if would_ask_for_overwrite(default_output_path):
                     if not self.processTab.askForOverwrite(default_output_path):
-                        skipped += 1
+                        skip(video)
                         continue
                     renderOptions.overwrite_approved = True
                 self.renderQueue.add(renderOptions)
@@ -889,13 +922,8 @@ class MainWindow(QMainWindow):
 
             # The batch STAYS loaded: it used to be cleared right here, so a second "Add to queue" press did nothing at
             # all and read as "the list reset itself" (owner, 2026-11-22). Pressing again now adds whatever is new and
-            # says how many were already there.
-            message = f"Added {added} to the queue"
-            if skipped:
-                message += f", {skipped} already in it"
-            if not added and not skipped:
-                message = "Nothing to add"
-            NotificationOverlay(message, self, timeout=2000)
+            # names every file it left out, so a shortfall is never just a smaller number.
+            NotificationOverlay(batch_add_message(added, skipped), self, timeout=2000)
             # The compact card is a VIEW of this model and the 100 ms tick that mirrors it runs with a render, not at
             # idle: without this call a row added by the Add button sat in the tab's list while the pane still said
             # "The render queue is empty" (measured live 2026-12-02).
@@ -1059,6 +1087,8 @@ class MainWindow(QMainWindow):
             # entry, and the queue add then reported every file as "already in queue".
             self.batchVideos = []
             self.batchInfo = {}
+            self.batchSkipped = []
+            self._batchAddPending = False
             files = video_files(inputFile)
             if not files:
                 NotificationOverlay("No valid videos found in the selected folder!", self, timeout=1500)
@@ -1153,6 +1183,21 @@ class MainWindow(QMainWindow):
         self.isVideoLoaded = True
         self.updateVideoGUIDetails()
 
+    def _batch_probe_reading(self) -> bool:
+        """Whether a folder read is still filling `batchVideos` (`_startBatchProbe` clears the handle when it ends)."""
+        return getattr(self, "_batchProbe", None) is not None
+
+    def _run_deferred_batch_add(self) -> None:
+        """Run the folder add a press asked for while the read was still going - once, over the whole folder.
+
+        Cleared before the call so the add cannot re-defer (the handle is already `None` on this path) and so a
+        failed add does not repeat on the next completion.
+        """
+        if not self._batchAddPending:
+            return
+        self._batchAddPending = False
+        self.addToRenderQueue()
+
     def _startBatchProbe(self, files, total: int) -> None:
         """Read the folder on a thread: the window keeps painting and every record shows up as progress.
 
@@ -1171,6 +1216,10 @@ class MainWindow(QMainWindow):
             seen["count"] += 1
             path = record.get("path")
             if not record.get("valid") or not path:
+                # The folder named this file; the probe refused it. It is remembered BY NAME so the add reports it,
+                # instead of the file simply not existing as far as the queue is concerned (defect 11, 2026-12-08).
+                if path and path not in self.batchSkipped:
+                    self.batchSkipped.append(path)
                 return
             self.batchInfo[path] = record
             if path not in self.batchVideos:
@@ -1179,14 +1228,25 @@ class MainWindow(QMainWindow):
                 NotificationOverlay(f"Reading videos: {seen['count']} / {total}", self, timeout=600)
 
         def on_done(records) -> None:
+            # The handle goes first: from here on `batchVideos` is the whole folder, so a deferred add sees all of it.
+            self._batchProbe = None
             if not self.batchVideos:
-                NotificationOverlay("No valid videos found in the selected folder!", self, timeout=2000)
+                if self.batchSkipped:
+                    # Every file was refused: the names are the answer, not a bare "no valid videos".
+                    NotificationOverlay(batch_add_message(0, [os.path.basename(p) for p in self.batchSkipped]),
+                                        self, timeout=2500)
+                else:
+                    NotificationOverlay("No valid videos found in the selected folder!", self, timeout=2000)
+                self._batchAddPending = False
                 self.page_handles.general.inputFileText.setText("")
                 self.page_handles.general.inputFileText.setEnabled(True)
                 return
             NotificationOverlay(f"Loaded {len(self.batchVideos)} videos.", self, timeout=1500)
+            self._run_deferred_batch_add()
 
         def on_failed(message: str) -> None:
+            self._batchProbe = None
+            self._batchAddPending = False
             NotificationOverlay(f"Could not read the folder: {message}", self, timeout=2500)
 
         probe.record.connect(on_record)

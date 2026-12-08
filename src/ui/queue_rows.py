@@ -560,6 +560,11 @@ def _row_file_name(path: str) -> str:
     return os.path.basename(str(path or "").replace("\\", "/"))
 
 
+def _model_file_name(path: Any) -> str:
+    """The model's file name (extension included), so a properties line names WHICH model will run."""
+    return _row_file_name(str(path or ""))
+
+
 def queue_row_region_tooltips(job: Any, *, text: "QueueRowText") -> tuple[tuple[str, str], ...]:
     """Each region's own fact, as `(region_id, text)` pairs - one tooltip per region, not one for the whole cell.
 
@@ -622,7 +627,9 @@ def queue_row_properties(job: Any, translate: Callable[[str], str] | None = None
     if getattr(job, "interpolateModelFile", None):
         words.append(f"{tr('Interpolate')} {times}x")
     if getattr(job, "upscaleModelFile", None):
-        words.append(f"{tr('Upscale')} {queue_row_effective_scale(job)}x")
+        # The model's own file name, not a table label: two entries can share an "Upscale 4x" caption and only the
+        # file says WHICH model will run (defect 12, measured 2026-12-08: the tooltip dropped the model).
+        words.append(f"{tr('Upscale')} {queue_row_effective_scale(job)}x ({_model_file_name(job.upscaleModelFile)})")
     suffix = os.path.splitext(str(getattr(job, "outputPath", "") or ""))[1].lstrip(".").upper()
     if suffix:
         words.append(suffix)
@@ -2852,9 +2859,11 @@ class RenderQueueTable(QWidget):
             elif event.button() == Qt.MouseButton.RightButton:
                 # A right press outside the selection moves it to the row under the cursor (file-manager behaviour),
                 # so the menu acts on what the user pointed at - and, like the list this replaced, it does NOT
-                # announce a selection: a right click opens a menu, it does not open the file in the pane.
+                # announce a selection: a right click opens a menu, it does not open the file in the pane. A right
+                # press INSIDE a multi-selection must keep it: the menu's actions read `selectedRows`, and collapsing
+                # there left one row for Pause/Cancel/Remove (defect 5, 2026-12-08).
                 index = self._index_at(self._content_pos(event))
-                if index is not None and index not in self._selected:
+                if index is not None and index not in self.selectedRows():
                     self._current = index
                     self._anchor = index
                     self._selected = {index}
@@ -2889,7 +2898,11 @@ class RenderQueueTable(QWidget):
         except Exception:  # pragma: no cover - a body whose content widget is gone
             content = point
         index = self._index_at(content)
-        if index is not None:
+        if index is not None and index not in self.selectedRows():
+            # Select ONLY a row that is not already part of the selection. A right click on one of several selected
+            # rows used to call `select(index)` unconditionally, which is a plain press and collapsed the block to
+            # the clicked row before the menu opened - so Pause/Cancel/Remove acted on one row, not the selection
+            # (defect 5, 2026-12-08). The menu reads `selectedRows`, so the selection is the menu's subject.
             self.select(index)
         self._emit_context_menu(point)
 
