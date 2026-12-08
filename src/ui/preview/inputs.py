@@ -71,7 +71,7 @@ def inputs_of(page) -> PreviewInputs:
     #: double never sees an extra `page._queue` read.
     queue = getattr(page, "__dict__", {}).get("_queue")
     if queue is not None and callable(getattr(queue, "inputs", None)):
-        queue_owns, queue_path, shown_input, _queue_output, queue_decoder = queue.inputs()
+        queue_owns, queue_path, shown_input, queue_output, queue_decoder = queue.inputs()
         queue_owns, queue_decoder = bool(queue_owns), queue_decoder
         queue_path = str(queue_path or "")
     else:
@@ -79,16 +79,24 @@ def inputs_of(page) -> PreviewInputs:
         queue_decoder = getattr(page, "_queue_pane_decoder", None)
         queue_path = str(getattr(page, "_queue_pane_path", None) or "")
         shown_input = getattr(page, "_queue_pane_input", None)
+        queue_output = getattr(page, "_queue_pane_output", None)
     queue_has_item = bool(queue_path) or queue_decoder is not None
 
     #: The queue tab shows the very file being rendered: that picture's compare is the renderer's own (the feed/tail),
     #: not the item's input. The `realpath` identity used to live in `owner_of`; it belongs with the page reads.
+    #:
+    #: A FINISHED item is decided by what it HAS, not by whether the pipeline is busy (measured 2026-12-08): an item
+    #: whose own output file exists paints that file even when a render is running - including a render of the same
+    #: input, where the path identity alone would call the finished item "the live job" and hand the pane to the feed.
+    #: `queue_has_output` is the state's own answer (job done + file readable, resolved by `job_paths`), so the
+    #: finished -> FILE rule no longer waits for the pipeline to be idle.
     queue_is_live_job = False
+    queue_has_output = bool(str(queue_output or ""))
     if queue_owns and queue_has_item:
         shown_input = str(shown_input or queue_path or "")
         options = getattr(page, "currentRenderOptions", None)
         render_input = str(getattr(options, "inputFile", "") or "")
-        if shown_input and render_input:
+        if not queue_has_output and shown_input and render_input:
             try:
                 queue_is_live_job = os.path.realpath(shown_input) == os.path.realpath(render_input)
             except Exception:

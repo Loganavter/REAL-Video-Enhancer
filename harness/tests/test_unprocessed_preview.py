@@ -177,6 +177,67 @@ def test_a_queue_item_without_an_output_has_no_timeline_to_play(qapp, controls):
     assert output_missing(_state()) is True
 
 
+# --- 1b. the dark screen and the caption are ONE state (measured 2026-12-08) ------------------------
+
+
+def test_the_dark_screen_and_the_caption_appear_and_leave_together(qapp, controls, pane):
+    """Both or neither, in BOTH directions.
+
+    Red before the fix: the caption was toggled from `position_unprocessed(state)` here while the dark screen was a
+    separate `pane.set_frame(None)` on the page, so an unprocessed queue item showed its INPUT under the sentence, and
+    a cleared pane could stand with no sentence at all.
+    """
+    controls.set_state(_state(produced=0.0, playhead=CLIP / 2.0))
+    assert _note(controls).isVisible() is True
+    assert controls.dark_screen.isVisible() is True
+    assert controls.dark_screen.geometry().size() == pane.size(), (
+        "the dark screen must cover the pane, or the picture shows under the sentence")
+    assert controls.dark_screen.geometry().contains(pane.rect()), (
+        f"the screen {controls.dark_screen.geometry()} does not cover the pane {pane.rect()}")
+
+    controls.set_state(_state(produced=CLIP, playhead=CLIP / 2.0))
+    assert _note(controls).isVisible() is False
+    assert controls.dark_screen.isVisible() is False
+
+    controls.set_state(_state(produced=0.0, playhead=CLIP / 2.0))
+    assert _note(controls).isVisible() is True and controls.dark_screen.isVisible() is True, (
+        "the second entry into an unprocessed moment must bring BOTH painters back")
+
+
+def test_one_painter_cannot_be_left_alone_by_the_other(qapp, controls):
+    """A widget whose visibility was changed elsewhere is re-asserted by the ONE state pass."""
+    controls.set_state(_state(produced=0.0, playhead=1.0))
+    _note(controls).setVisible(False)          # the caption alone, screen still up
+    controls.set_state(_state(produced=0.0, playhead=1.0))
+    assert _note(controls).isVisible() is True and controls.dark_screen.isVisible() is True
+
+    controls.dark_screen.setVisible(False)     # the screen alone, caption still up
+    controls.set_state(_state(produced=0.0, playhead=1.0))
+    assert _note(controls).isVisible() is True and controls.dark_screen.isVisible() is True
+
+
+def test_an_empty_pane_with_an_unfinished_output_shows_the_pair(qapp, controls):
+    """The other direction of the same defect: a dark pane whose caption used to be absent.
+
+    A stopped/never-painted render has a produced band but no picture (`state.picture` is False), so the moment itself
+    is not "past the band" - the old predicate hid the caption while the pane was already the dark matte. The one
+    `not_ready` state names it: an unfinished output with nothing on the pane is not ready, so BOTH painters come up.
+    """
+    from src.ui.preview.timeline import not_ready
+
+    stopped = _state(produced=CLIP / 2.0, playhead=0.0, picture=False)
+    assert position_unprocessed(stopped) is False, "the moment is inside the produced band"
+    assert not_ready(stopped) is True, "but the pane holds nothing while half the clip exists"
+    controls.set_state(stopped)
+    assert _note(controls).isVisible() is True and controls.dark_screen.isVisible() is True
+
+    finished = _state(produced=CLIP, playhead=0.0, picture=False)
+    assert not_ready(finished) is False, "a finished file with no frame yet is a plain empty pane"
+    controls.set_state(finished)
+    assert _note(controls).isVisible() is False and controls.dark_screen.isVisible() is False
+
+
+
 # --- 2. a run in progress: the boundary advances ------------------------------------------------
 
 
@@ -199,23 +260,23 @@ def test_the_plate_follows_the_produced_boundary_as_it_advances(qapp, controls):
     At 6 s produced the middle is not written yet; when the run reaches 12 s the SAME position is painted, and the
     sentence moves past the new edge. Nothing here has a second clock.
     """
-    controls.set_state(_state(produced=6.0, playhead=2.0))
+    controls.set_state(_state(produced=6.0, playhead=2.0, picture=True))
     assert not _note(controls).isVisible(), "a position already written shows its frame, not the sentence"
 
-    controls.set_state(_state(produced=6.0, playhead=10.0))
+    controls.set_state(_state(produced=6.0, playhead=10.0, picture=False))
     assert _note(controls).isVisible(), "a position past the edge states that it is not processed yet"
 
-    controls.set_state(_state(produced=12.0, playhead=10.0))
+    controls.set_state(_state(produced=12.0, playhead=10.0, picture=True))
     assert not _note(controls).isVisible(), (
         "the boundary advanced with the run: 10 s is now produced and the sentence must leave")
 
-    controls.set_state(_state(produced=12.0, playhead=15.0))
+    controls.set_state(_state(produced=12.0, playhead=15.0, picture=False))
     assert _note(controls).isVisible(), "and the new edge is what the sentence follows"
 
 
 def test_a_running_item_keeps_its_transport(qapp, controls):
     """Only "nothing produced at all" blocks the transport; a growing band is a timeline to play."""
-    controls.set_state(_state(produced=6.0, playhead=2.0))
+    controls.set_state(_state(produced=6.0, playhead=2.0, picture=True))
     assert output_missing(_state(produced=6.0)) is False
     assert controls.button("play").isEnabled() is True
     assert controls.timeline.isEnabled() is True

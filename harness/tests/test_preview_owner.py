@@ -395,6 +395,33 @@ def test_the_queue_tab_showing_the_live_job_is_the_feed_and_can_compare():
     assert other.kind is PreviewBackendKind.QUEUE_FILE, "a finished item nobody renders keeps its own painter"
 
 
+def test_a_finished_item_wins_over_a_running_render_of_the_same_input():
+    """Measured 2026-12-08: the pane chose the feed for a FINISHED item whose input the running job shares.
+
+    The old identity was the INPUT path alone, so an item that already has its own output file was mistaken for the
+    live job whenever another row rendered the same source. The state - this item is finished and its file exists -
+    is the decision: finished -> its FILE, not "wait for the pipeline", and not "the input beside itself".
+    """
+    page = _page(
+        _queue_pane_owns=True,
+        _queue_pane_decoder=object(),
+        _queue_pane_path="/out/clip.mkv",          # the finished OUTPUT
+        _queue_pane_input="/in/clip.mkv",          # the same source the live job renders
+        _queue_pane_output="/out/clip.mkv",        # ... and it exists: this item is finished
+        currentRenderOptions=SimpleNamespace(inputFile="/in/clip.mkv"),
+        _display=_Reader(),
+        renderProcess=_Process(alive=True),
+        isPreview=False,
+    )
+    snapshot = inputs_of(page)
+    assert snapshot.queue_is_live_job is False, (
+        "a finished item with its own output is not the live job, even when the input path is shared")
+    owner = owner_of(snapshot)
+    assert owner.kind is PreviewBackendKind.QUEUE_FILE, (
+        f"a finished item must open its file during another render, got {owner.kind}")
+    assert owner.surface is not None and owner.clock is page._queue_pane_decoder
+
+
 def test_the_clock_is_the_object_that_answers_the_transport():
     """`clock` is the transport's own object for the kind it named - not a second adapter built here."""
     tail, decoder, reader = object(), object(), _Reader()
