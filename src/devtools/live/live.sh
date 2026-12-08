@@ -153,7 +153,7 @@ cmd_up() {
     # real timeout the two budgets raced: the wait expired exactly when the walk began (measured 2026-11-27). Short
     # delay here, unchanged budget in `wait_ready`.
     env $(app_env "$display") RVE_UI_CAPTURE_SERVER="$CONTROL" RVE_UI_CAPTURE_DELAY_MS="${RVE_UI_CAPTURE_DELAY_MS:-500}" \
-        PYTHONPATH="$ROOT:$ROOT/src:$TOOLKIT" RVE_TOOLKIT_PATH="$TOOLKIT" \
+        PYTHONPATH="$ROOT:$ROOT/src:$TOOLKIT" RVE_TOOLKIT_PATH="$TOOLKIT" RVE_APP_DIR="$ROOT" \
         PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" -u "$ROOT/harness/scripts/live_boot.py" \
         > "$STATE/app.log" 2>&1 &
     echo $! > "$STATE/app.pid"
