@@ -135,9 +135,14 @@ def hide_int8_preset_if_unsupported(parent, settings) -> None:
     so a machine that moves between cards cannot keep a value the combo no longer offers.
     """
     combo = parent.page_handles.general.qualityPresetComboBox
+    row = getattr(parent.page_handles.general, "qualityPresetRow", None)
     from .GPUDetect import int8_body_available
     available, reason = int8_body_available()
     if available:
+        # A card that CAN run int8 gets the picker back (a language or theme switch re-runs this pass, and a settings
+        # page rebuilt on the same window must not stay hidden from an earlier probe).
+        if row is not None:
+            row.setVisible(True)
         log(f"quality preset: Fast (int8) available - {reason}")
         return
     # The key, never the label: the item's text is translated ("Быстрое" under `ru`), so `findText("Fast")` missed it
@@ -147,7 +152,13 @@ def hide_int8_preset_if_unsupported(parent, settings) -> None:
     removed = index >= 0
     if removed:
         combo.removeItem(index)
-    log(f"quality preset: Fast (int8) {'hidden' if removed else 'was not offered'} - {reason}")
+    # HYDE THE WHOLE ROW, not just the item. A picker left with one choice ("Best") is a control that cannot do
+    # anything: it invites the user to look for Fast and tells them nothing when they do not find it. The row carries
+    # the caption, the spacer and the combo, so hiding it leaves the settings page without a quality choice on a card
+    # where there is none - which is the honest state, and the reason lives in the log (owner, 2026-12-08).
+    if row is not None:
+        row.setVisible(False)
+    log(f"quality preset: the row is hidden on this card (int8 unavailable: {reason})")
     if settings.settings.get("quality_preset") == "fast":
         settings.writeSetting("quality_preset", "best")
         best = combo.findData("best")
