@@ -793,9 +793,12 @@ def test_a_run_of_late_frames_catches_up_to_live_instead_of_freezing():
 
     fired: list[int] = []
     tail.reached_edge.connect(lambda: fired.append(1))
-    clock.now += 0.2                          # 0.2 s of wall; a frame at 1.05 s is 0.15 s late
+    # Each step advances the wall clock by 0.4 s while the media advances one frame (1/24 s): every frame is ~0.36 s
+    # late, which is beyond the 4-frame tolerance (`LATE_TOLERANCE_FRAMES`, 167 ms at 24 fps) - the point of this pin is
+    # the catch-up, not the threshold.
+    clock.now += 0.4
     for step in range(12):
-        clock.now += 0.2
+        clock.now += 0.4
         tail._present(frame(1.05 + step / 24.0))
 
     assert tail.paused is False, "a burst of late frames must not stop the transport"
