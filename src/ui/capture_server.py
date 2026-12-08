@@ -1584,6 +1584,48 @@ def install(window) -> None:
         print(f"capture-server: scrollto {name!r} -> instance={report['instance']} in_view={report['now_in_view']}",
               flush=True)
 
+    def toggle(name: str) -> None:
+        """Flip a named switch: `toggle:<objectName>`.
+
+        A checkbox whose card is hidden behind a stage switch cannot be reached with a press (measured 2026-12-08: the
+        Reuse card lives in the Upscale stage panel, which is shown only while the stage's own `upscaleCheckBox` - itself
+        inside the same hidden tile - says so). The state is what a test cares about, so this sets it through the widget's
+        own API and answers before/after, which also makes the press-versus-state distinction visible at the call site.
+        """
+        from PySide6.QtWidgets import QWidget
+
+        matches = window.findChildren(QWidget, name)
+        report = {"stamp": _stamp(), "kind": "toggle", "target": name, "found": len(matches), "error": None}
+        if not matches:
+            report["error"] = "widget not found"
+            _finish(report)
+            return
+        widget = next((candidate for candidate in matches if candidate.isVisibleTo(window)), matches[0])
+        checked = getattr(widget, "isChecked", None)
+        box_set = getattr(widget, "setChecked", None)
+        if not callable(checked) or not callable(box_set):
+            report["error"] = "not a checkable control"
+            _finish(report)
+            return
+        report["before"] = bool(checked())
+        # `setChecked` is Qt's own setter; the toolkit's CheckBox SHADOWS `stateChanged` with its own signal and funnels
+        # every announced change through `_apply_check_state`, which a plain `setChecked` does not pass (measured
+        # 2026-12-08: `toggle:frameReuse` flipped the widget, `settings.txt` did not move and the child gate never ran -
+        # the handler was connected to the toolkit signal, which never fired). `setCheckState` is the path that funnels.
+        state_set = getattr(widget, "setCheckState", None)
+        new_state = not report["before"]
+        if callable(state_set):
+            from PySide6.QtCore import Qt
+
+            state_set(Qt.CheckState.Checked if new_state else Qt.CheckState.Unchecked)
+        else:
+            box_set(new_state)
+        QApplication.processEvents()
+        report["after"] = bool(checked())
+        report["instance"] = matches.index(widget)
+        _finish(report)
+        print(f"capture-server: toggle {name!r} {report['before']} -> {report['after']}", flush=True)
+
     def click(spec: str) -> None:
         """Send a real left click: `click:<objectName>@x,y`.
 
@@ -2419,6 +2461,9 @@ def install(window) -> None:
             return
         if wanted.startswith("scrollto:"):
             scroll_to(wanted[len("scrollto:"):].strip())
+            return
+        if wanted.startswith("toggle:"):
+            toggle(wanted[len("toggle:"):].strip())
             return
         if wanted.startswith("click:"):
             click(wanted[len("click:"):])
