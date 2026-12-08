@@ -618,7 +618,9 @@ class LiveTailThread(QThread):
         self._frame_interval = 1.0 / 24.0
         #: Frames skipped because they were already behind the media clock (evidence for the log, not a cost).
         self._dropped_late = 0
-        #: Consecutive frames dropped by the lateness rule (see `_present`): reset by any emitted frame.
+        #: Consecutive frames dropped by the lateness rule (see `_present`): reset by any emitted frame. DIAGNOSTIC
+        #: ONLY - a run of drops does not stop the pane any more (2026-12-08): dropping keeps the timeline at 1x, and a
+        #: stop belongs to the one honest condition, "the file has nothing new".
         self._late_streak = 0
         #: When a frame was last handed to the pane, and how many were: the stop line reports the age of the picture
         #: it froze on (see `_pause_at_edge`), which is what separates a starved source from a mis-accounted clock.
@@ -746,12 +748,12 @@ class LiveTailThread(QThread):
             self._dropped_late += 1
             self._late_streak += 1
             self._late_ms_max = max(getattr(self, "_late_ms_max", 0.0), -ahead * 1000.0)
-            if self._late_streak < self.MAX_LATE_STREAK:
-                return
-            # The source can never keep the media rate (a 4K decode on a busy card, or a render writing slower than
-            # realtime). The old answer was to re-anchor and follow the writer's pace - slow motion. The rule now:
-            # playback is only ever at the original speed, so the pane holds its last picture and STOPS.
-            self._pause_at_edge("the source cannot keep the media rate")
+            # NO STOP HERE. A run of late frames is a burst of delivery, not the end of the media: the timeline keeps
+            # advancing at 1x and the late frames are skipped, so the picture never plays in slow motion AND never
+            # stops for a reason that is not "there is nothing to show". Stopping on a streak is what ended a live
+            # preview after ~1.5 s while the file had seconds of data ahead (measured 2026-12-08: `dropped_late=9`,
+            # `presented=33`, band 13.8 s against a playhead of 5.8 s). The one stop left is the idle branch above:
+            # the file has produced nothing for `EDGE_IDLE_S`.
             return
         self._late_streak = 0
         self._hand_on(frame)
@@ -791,7 +793,7 @@ class LiveTailThread(QThread):
         # rate" could not be told from "the pacer mis-accounted". `age_ms` is wall since the last frame handed on
         # (-1 = never), `dropped_late` the total since open, `late_streak` the run that fired this rule.
         telemetry.event("tail", paused_at_edge=reason, dropped_late=int(self._dropped_late),
-                        late_streak=int(self._late_streak), age_ms=f"{age_ms:.1f}",
+                        age_ms=f"{age_ms:.1f}",
                         presented=int(self._presented),
                         anchor="-" if anchor is None else round(float(anchor[0]), 3),
                         edge=round(float(getattr(self._reader, "_edge_pts", 0.0) or 0.0), 3))
