@@ -1684,6 +1684,11 @@ def install(window) -> None:
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QWidget
 
+        # `click:<name>#right` presses the RIGHT button: the row menu is opened by it, and a probe that can only press
+        # the left one cannot photograph the menu the multi-select defect is about (measured 2026-12-08).
+        right = spec.strip().endswith("#right")
+        if right:
+            spec = spec.strip()[: -len("#right")]
         target, _, coords = spec.partition("@")
         target = target.strip()
         # Prefer the VISIBLE match: the queue's `queueRow0` is built by the tab's table and by the pane card's table from
@@ -1696,7 +1701,8 @@ def install(window) -> None:
                   # A press on a hidden twin is a no-op that LOOKS like a successful click (measured 2026-12-08:
                   # `click:frameReuse` answered point 50,16 with no error while the checkbox never changed). The flag
                   # makes the failure readable at the call site.
-                  "pressable": bool(widget.isVisible()) if widget is not None else False}
+                  "pressable": bool(widget.isVisible()) if widget is not None else False,
+                  "button": "right" if right else "left"}
         if widget is None:
             report["error"] = "widget not found"
             _finish(report)
@@ -1797,8 +1803,9 @@ def install(window) -> None:
                         QApplication.processEvents()
                     window_point = widget.mapTo(window, point)
                     report["scrolled"] = {"area": ancestor.objectName(), "value": bar.value()}
-            QTest.mouseClick(target_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
-                             window_point)
+            QTest.mouseClick(target_window,
+                             Qt.MouseButton.RightButton if right else Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.NoModifier, window_point)
             for _ in range(6):
                 QApplication.processEvents()
         finally:
