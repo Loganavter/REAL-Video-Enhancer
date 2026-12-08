@@ -283,6 +283,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_control_channel_encoding.py": "control",
     "test_control_channel_optin.py": "control",
     "test_control_combo_verb.py": "control",
+    "test_context_menu_surfaces.py": "ui",
     "test_control_focus_verb.py": "control",
     "test_control_input_verb.py": "control",
     "test_control_job_verb.py": "control",
