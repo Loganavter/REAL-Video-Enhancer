@@ -880,6 +880,15 @@ class PreviewControls(QWidget):
             self.top_bar.raise_()
             self.bottom_bar.raise_()
         if changed:
+            # TRACE, same shape as the top bar's: one line per CHANGE with the numbers that decided it, so "why is the
+            # sentence up over an empty pane" is answerable from log.txt (2026-12-09).
+            from .timeline import not_ready as _nr
+
+            state = getattr(self, "_state", None)
+            _log(f"preview unprocessed -> {'shown' if shown else 'hidden'} "
+                 f"(not_ready={int(bool(_nr(state)))}, picture={int(bool(getattr(state, 'picture', False)))}, "
+                 f"duration={getattr(state, 'duration', 0.0)}, produced={getattr(state, 'produced', 0.0)}, "
+                 f"playhead={getattr(state, 'playhead', 0.0)})")
             self._place()
         elif screen is not None and screen.geometry() != QRect(0, 0, self.width(), self.height()):
             self._place()

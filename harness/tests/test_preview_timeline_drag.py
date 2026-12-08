@@ -349,6 +349,9 @@ def test_a_state_pass_does_not_reshape_the_overlay_under_the_pointer():
     QTest.qWaitForWindowExposed(pane)
     controls = PreviewControls(pane, pane=pane)
     control = _state(playhead=CLIP * PICTURE_AT_PRESS)
+    # ONE priming pass: the top bar is built hidden and arrives with the first state that can be clicked, so that pass
+    # legitimately reshapes the overlay once. Everything after it must be silent - that is what this test is about.
+    controls.set_state(control)
 
     shaped: list[object] = []
     original = controls.setMask
