@@ -7,7 +7,8 @@ fill on the column body, the row (`widget_13`) wears the rounded plate itself, i
 is GONE, not hidden: the run card already states those numbers (measured 2026-11-28).
 
 **2026-12-02 - the row IS the run card.** The owner merged the card and the transport (mockup
-`design/mockups/panel-2026-12-02/panel.html`): the plate now holds the frame counter and the remaining-time caption on
+(mockup `projects/rve/docs/design/mockups/panel-2026-12-02/panel.html`): the plate now holds the frame counter and
+remaining-time caption on
 one row, the ONE progress bar on the next, and the transport's play/kill buttons beside fps/status/elapsed on the third.
 The plate's own look did not change (same `dialog.background` token, same design radius, same column anchor); its height
 is still its content's, which is now three rows instead of one. The numbers below are measured on the real shell: the

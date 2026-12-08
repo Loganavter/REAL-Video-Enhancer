@@ -287,8 +287,9 @@ SPIN_ALIGNMENT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 #: The deck's faces carry one procedural preview each. The app calls the second stage "Decompress" while
 #: `TilePreview` calls that picture "compression" (the 8x8 before/after wipe); this map is the seam between
 #: the two catalogues. It is data, not a second copy of the stage state.
-#: The mockup's per-stage accents (`--accent` on each tile in design/mockups/tiles/tiles(1).html). They give the
-#: five stages their colour identity in the face wash and the stage header; the strings are turned into QColor
+#: The mockup's per-stage accents (`--accent` on each tile in
+#: projects/rve/docs/design/mockups/tiles/tiles(1).html). They give the five stages their colour identity in the face
+#: wash and the stage header; the strings are turned into QColor
 #: inside `build()` - a QColor built at import is what the toolkit's `theme-read-at-build` gate forbids.
 STAGE_ACCENTS = {
     "interpolate": "#f59e0b",
@@ -1747,7 +1748,8 @@ class GeneralSettingsPage:
 
         # Block 1 + 2 share one card: the headline, a hairline, then two columns x three rows of facts.
         # The facts are the BOTTOM HALF of the plan card, not a plate of their own: one card states the result, the
-        # stage path and the clip's own facts (owner, 2026-12-02, `design/mockups/panel-2026-12-02/panel.html`).
+        # stage path and the clip's own facts (measured 2026-12-02; mockup
+        # projects/rve/docs/design/mockups/panel-2026-12-02/panel.html).
         # `infoFilled` IS that half - no second widget stands between it and the rows, so the bare-wrapper ratchet
         # (`test_no_new_bare_wrapper_widgets`) does not grow for a container that already exists.
         self.infoFactsCard = self.infoFilled
@@ -1842,7 +1844,7 @@ class GeneralSettingsPage:
 
         # Block 3: the run card - the counters, the toolkit bar, then the transport itself with fps/status/elapsed.
         #
-        # ONE card (owner, 2026-12-02, mockup `design/mockups/panel-2026-12-02/panel.html`): this block used to be a card
+        # ONE card (owner, 2026-12-02, mockup `projects/rve/docs/design/mockups/panel-2026-12-02/panel.html`): this block used to be a card
         # of its own inside `infoFilled`, while the play/kill buttons and a second bar stood in the transport row at the
         # column's bottom. Two plates said the same thing and two bars could disagree about the same render. The host
         # now hands its plate in (`_run_card_host`, `proc_page.widget_13`) and this page fills it with the three rows

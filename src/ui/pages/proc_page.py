@@ -734,7 +734,8 @@ class ProcPagePage:
         self.processSettingsContainer.setMinimumSize(QSize(0, 0))
         self.processSettingsContainer.setMaximumSize(QSize(16777215, 16777215))
         # The run card and the transport are ONE card (owner, 2026-12-02, mockup
-        # `design/mockups/panel-2026-12-02/panel.html`). Its plate is built HERE, before the General page, because that
+        # projects/rve/docs/design/mockups/panel-2026-12-02/panel.html). Its plate is built HERE, before the General page,
+        # because that
         # page fills it - the counters, the ONE bar and the fps/status/elapsed readouts - while the transport's two
         # buttons stand on its last row (`GeneralSettingsPage.infoRunActions`). The split of ownership is the page's
         # docstring: the page owns the CONTENT, this page owns the PLATE and the controls.
