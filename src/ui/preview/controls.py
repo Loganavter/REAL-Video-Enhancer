@@ -2,12 +2,11 @@
 
 Layout E (owner-approved mockup, 2026-11-25; produced pill removed 2026-11-26):
 
-* **top** - no common backing bar. The three view modes and the zoom row (`-` Fit `1:1` `+`) are each a CAPSULE (one
-  SurfacePanel behind the group's ghost Buttons), and fullscreen is a standalone Button. The three mode buttons wear
-  the SAME rounded outline (one recipe for the group, owner 2026-11-28), while the zoom row keeps the nested one: its
-  first/last buttons round their outer corners by the plate's radius minus its inset, so the capsule's corners share
-  one shape. The checked view mode also wears an accent ring, so the current mode reads as a ring, not only as a fill.
-  The compare is NOT a button: holding LMB on the picture is the gesture.
+* **top** - the three view modes are ONE capsule (a SurfacePanel behind the group's ghost Buttons). The zoom row is
+  BARE (- and + glyphs over the picture, no plate, no stroke, no Fit/1:1 caption; owner 2026-12-08). The three mode
+  buttons wear the SAME rounded outline (one recipe for the group, owner 2026-11-28), while the checked view mode
+  wears its wash, so the current mode reads as a mark, not only as a fill. The compare is NOT a button: holding LMB
+  on the picture is the gesture.
 * **bottom** - video transport only: play/pause, step, content time `m:ss.mmm / m:ss.mmm`, and the scrubber - all on
   ONE plate (`SurfacePanel`), so nothing in the row paints on the picture (owner, 2026-12-07: *"нужно у контролов снизу
   превью сделать подложку"*). The members are the app's normal FILLED buttons, not ghosts (owner, same day, with a
@@ -50,7 +49,7 @@ from .actions import (
     visible_for,
 )
 from .state import PreviewCommand, PreviewState
-from .timeline import PreviewTimeline, format_content_time, output_missing, position_unprocessed
+from .timeline import PreviewTimeline, format_content_time, not_ready, output_missing
 from src.ui.layout_metrics import scale_layout
 from src.ui.preview.actions import BAR_MEMBER_VARIANT
 
@@ -366,6 +365,44 @@ class MemberCheckedWash(Layer):
             painter.restore()
 
 
+class UnprocessedScreen(QWidget):
+    """The DARK SCREEN of an unprocessed moment - the other half of the "video is not processed yet" plate.
+
+    The plate and the dark screen used to be two independent painters: the page cleared the pane in
+    `ProcessTab._show_unprocessed`, while the bars toggled the caption from `position_unprocessed(state)`. Either could
+    be up alone - the caption over the item's INPUT picture, or a cleared pane with no caption after a stop. They are
+    one state now (`PreviewControls._show_unprocessed`): this widget paints the pane's own picture-surface matte over
+    the picture whenever the caption is up, so the sentence never stands over a picture and the picture never stands
+    where the sentence claims nothing was produced.
+
+    A widget instead of `pane.set_result(None)` on purpose: the overlay is the finest owner of the picture's VISIBLE
+    state, and clearing the pane from here would fight the sink's source gate on every 100 ms tick.
+    """
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName("previewUnprocessedScreen")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setVisible(False)
+        try:
+            from sli_ui_toolkit.theme import ThemeManager
+
+            ThemeManager.get_instance().theme_changed.connect(self.update)
+        except Exception:
+            pass
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt spelling
+        from src.ui.toolkit_theme import picture_surface_colour
+
+        painter = QPainter(self)
+        if not painter.isActive():
+            return
+        try:
+            painter.fillRect(self.rect(), QColor(picture_surface_colour()))
+        finally:
+            painter.end()
+
+
 class PreviewControls(QWidget):
     """Both bars, built from the catalog and driven by `set_state`."""
 
@@ -399,6 +436,9 @@ class PreviewControls(QWidget):
         #: not see. `_place` is still the only writer; it just says nothing when the answer is the same one.
         self._mask = QRegion()
 
+        # THE DARK SCREEN and the caption are ONE state (see `UnprocessedScreen` and `_apply_unprocessed`). Created
+        # before the bars so the bars and the caption always paint above it.
+        self.dark_screen = UnprocessedScreen(self)
         self.top_bar = self._make_bar()
         self.bottom_bar = self._make_bar(plate=True)
         self.top_bar.setObjectName("preview_top_bar")
@@ -539,8 +579,13 @@ class PreviewControls(QWidget):
         return button
 
     def _add_group(self, layout: QHBoxLayout, name: str, spec_ids: tuple[str, ...], *,
-                   corner_recipe: str = CORNER_NESTED, outline_checked: bool = False) -> SurfacePanel:
+                   corner_recipe: str = CORNER_NESTED, outline_checked: bool = False,
+                   plate: bool = True) -> SurfacePanel:
         """A group capsule: one toolkit surface behind ghost buttons - the backing the owner asked for.
+
+        `plate=False` builds a BARE group: the same container and spacing, but no fill and no stroke, with its members
+        left as the catalog's ghosts. That is the zoom row's shape (measured 2026-12-08: only the visible glyphs are
+        wanted there, and the Fit/1:1 caption is gone), while the mode row keeps its capsule.
 
         The group is ONE unit for the overflow too: a capsule with half its buttons in a menu and half on the bar is
         not a control a person can read. The corners come from `group_corner_radii`, so the shape of every member is
@@ -563,15 +608,17 @@ class PreviewControls(QWidget):
         # (`BAR_PLATE_TOKEN`) and the members read as controls on it (owner, 2026-12-07: they were "с голубой обводкой и
         # невидимой заливкой" - a ghost inside a plate of its own colour).
         panel = SurfacePanel(self.top_bar,
-                             background_token=BAR_PLATE_TOKEN,
-                             border_token=BAR_PLATE_BORDER_TOKEN,
-                             radius=scaled_px(GROUP_RADIUS))
+                             background_token=BAR_PLATE_TOKEN if plate else None,
+                             border_token=BAR_PLATE_BORDER_TOKEN if plate else None,
+                             radius=scaled_px(GROUP_RADIUS) if plate else 0)
         row = QHBoxLayout(panel)
-        pad = scaled_px(CAPSULE_PAD)
+        pad = scaled_px(CAPSULE_PAD) if plate else 0
         row.setContentsMargins(pad, pad, pad, pad)
         row.setSpacing(scaled_px(GROUP_INSET))
-        for spec_id, radii in zip(spec_ids, group_corner_radii(len(spec_ids), corner_recipe)):
-            member = self._prepare_button(self._presented(self._specs[spec_id]), panel, corner_radii=radii,
+        radii = group_corner_radii(len(spec_ids), corner_recipe) if plate else [None] * len(spec_ids)
+        for spec_id, radii_for_member in zip(spec_ids, radii):
+            spec = self._presented(self._specs[spec_id]) if plate else self._specs[spec_id]
+            member = self._prepare_button(spec, panel, corner_radii=radii_for_member,
                                           outline_when_checked=outline_checked)
             row.addWidget(member)
             # The top bar's own membership, for `_top_bar_wanted`: the groups leave the pane together when none of
@@ -612,7 +659,9 @@ class PreviewControls(QWidget):
         # the outline was what the owner read as "голубая обводка" around a button that had no fill at all.
         self._add_group(layout, "view_mode", ("mode_single", "mode_sbs", "mode_split"),
                         corner_recipe=CORNER_UNIFORM)
-        self._add_group(layout, "zoom", ("zoom_out", "zoom_fit", "zoom_one", "zoom_in"))
+        # BARE zoom: two glyphs over the picture, no plate, no stroke and no Fit/1:1 caption (measured 2026-12-08).
+        # The fit and 1:1 verbs keep their keyboard routes below; only the visible controls and their notice are gone.
+        self._add_group(layout, "zoom", ("zoom_out", "zoom_in"), plate=False)
 
         # The overflow affordance for a narrow pane: the lowest-priority tools collapse here instead of shrinking.
         self.overflow_button = Button(text="\u2026", variant="surface", size=(scaled_px(30), scaled_px(30)),
@@ -682,6 +731,10 @@ class PreviewControls(QWidget):
             # The unshifted key next to Backspace: on a US layout "+" is Shift+=, so a viewer who presses the key the
             # cap shows must get the same zoom as one who presses "=".
             ("=", lambda: self.commandRequested.emit(PreviewCommand.ZOOM_IN, None)),
+            # Fit and 1:1 have no control in the bar any more (the caption left with it); their keys stay, because
+            # they are the only way back from a stepped zoom without a wheel.
+            ("0", lambda: self.commandRequested.emit(PreviewCommand.ZOOM_FIT, None)),
+            ("9", lambda: self.commandRequested.emit(PreviewCommand.ZOOM_ONE, None)),
             ("F11", lambda: self.commandRequested.emit(PreviewCommand.TOGGLE_FULLSCREEN, None)),
         ):
             shortcut = QShortcut(QKeySequence(keys), self._pane)
@@ -757,17 +810,35 @@ class PreviewControls(QWidget):
         return True
 
     def _show_unprocessed(self, shown: bool) -> None:
-        """Show or hide the "not processed yet" plate and re-shape the overlay's mask around it."""
+        """THE one writer of the "not processed" state: the dark screen AND the caption together, or neither.
+
+        Measured 2026-12-08: the two were painted by separate paths and could appear alone. A caller states one
+        boolean (`not_ready` of the state it is painting); this method is the only place the two widgets
+        are toggled, and it re-asserts both on every pass so a widget whose visibility was changed elsewhere cannot
+        drift from the other one.
+        """
         shown = bool(shown)
         note = getattr(self, "unprocessed_note", None)
+        screen = getattr(self, "dark_screen", None)
         if note is None:
             return
-        if shown != self._unprocessed_shown:
-            self._unprocessed_shown = shown
+        changed = shown != self._unprocessed_shown
+        self._unprocessed_shown = shown
+        if note.isVisible() != shown:
             note.setVisible(shown)
+        if screen is not None and screen.isVisible() != shown:
+            screen.setVisible(shown)
+        if shown:
+            # Order matters: the screen covers the picture, the caption stands on the screen, the bars on both.
+            if screen is not None:
+                screen.raise_()
+            note.raise_()
+            self.top_bar.raise_()
+            self.bottom_bar.raise_()
+        if changed:
             self._place()
-        elif note.isVisible() != shown:
-            note.setVisible(shown)
+        elif screen is not None and screen.geometry() != QRect(0, 0, self.width(), self.height()):
+            self._place()
 
     def _top_bar_wanted(self, state: PreviewState) -> bool:
         """Whether the TOP-RIGHT groups belong on screen: only while one of them can be CLICKED.
@@ -809,6 +880,13 @@ class PreviewControls(QWidget):
             self.top_bar.setGeometry(top_rect)
         if bottom_rect != self.bottom_bar.geometry():
             self.bottom_bar.setGeometry(bottom_rect)
+        screen = getattr(self, "dark_screen", None)
+        if screen is not None:
+            # The dark screen is the whole pane: it is the matte the "not processed" sentence describes, so it must
+            # cover the picture (and the letterbox) rather than sit in a corner.
+            full = QRect(0, 0, width, height)
+            if screen.geometry() != full:
+                screen.setGeometry(full)
         self.top_bar.raise_()
         self.bottom_bar.raise_()
         # The note sits in the picture's middle (it is only up while the pane's output does not exist); `_place` is the
@@ -826,10 +904,12 @@ class PreviewControls(QWidget):
         # Only the VISIBLE bars take the mouse; the rest of the overlay is a hole the pane's compare/pan sees through.
         # A hidden top bar leaves no rect in the mask, so a click over where it would have been reaches the picture.
         mask = QRegion(bottom_rect)
-        if self.top_bar.isVisible():
+        if getattr(self, "_unprocessed_shown", False):
+            # The plate and the dark screen are ONE state: while the screen covers the pane, the whole overlay is its
+            # surface, so the sentence is visible where it stands and the picture beneath is not clickable through it.
+            mask = QRegion(QRect(0, 0, width, height))
+        elif self.top_bar.isVisible():
             mask = mask | QRegion(top_rect)
-        if getattr(self, "_unprocessed_shown", False) and not note_rect.isEmpty():
-            mask = mask | QRegion(note_rect)
         if mask == self._mask:
             return
         self._mask = mask
@@ -930,7 +1010,7 @@ class PreviewControls(QWidget):
         wanted = self._top_bar_wanted(state)
         if self.top_bar.isVisible() != wanted:
             self.top_bar.setVisible(wanted)
-        self._show_unprocessed(position_unprocessed(state))
+        self._show_unprocessed(not_ready(state))
         if output_missing(state):
             for spec_id in ("play", "step_back", "step_forward"):
                 button = self._buttons.get(spec_id)
