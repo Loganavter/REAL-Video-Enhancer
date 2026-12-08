@@ -660,7 +660,7 @@ class FFmpegWrite(Buffer):
             # steps: the pane that follows it moves like a slideshow, and its first picture waits for the first
             # cluster. 250 ms of content costs a few hundred bytes per cluster and keeps the file fully seekable.
             # This is not a preview-only flag any more: a plain render is followed too, and an export that a user can
-            # watch benefits from the same granularity (owner, 2026-11-24: "видео куда-то пропало").
+            # watch benefits from the same granularity (2026-11-24, the video disappeared).
             if str(getattr(self, "outputFileExtension", "") or "").lower() in ("mkv", "mka", "mks", "webm"):
                 command += ["-cluster_time_limit", "250"]
             if self.preview:

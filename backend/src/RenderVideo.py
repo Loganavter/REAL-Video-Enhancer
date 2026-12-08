@@ -1273,7 +1273,7 @@ class Render:
         read every reuse as a hole (`missing = round(delta*fps)-1`) and insert a held duplicate: measured on a
         493-frame CFR source with temporal reuse on - 630 output frames, 142 reuses, 137 extra, and a `.srcpts` that
         stepped BACKWARD 107 times. A queue item then ran to 26.276 s in its container while its content ended at
-        20.395 s, and every seek past the real content had no frame to answer with (owner, 2026-12-03). The picture
+        20.395 s, and every seek past the real content had no frame to answer with (2026-12-03). The picture
         stands FOR this source moment, so this is its name.
         """
         from .utils.ReuseTime import stamp_reuse
@@ -1759,7 +1759,7 @@ class Render:
         frames_rendered = 0
         # The engines are built and the reader/writer are up: this thread only moves frames now.
         self._write_status(0, phase=PHASE_RENDERING)
-        # GPU air (owner, 2026-12-07): no per-process GPU quota exists, so a continuous render starves the desktop.
+        # GPU air (2026-12-07): no per-process GPU quota exists, so a continuous render starves the desktop.
         # Off unless RVE_GPU_YIELD_PERCENT is set; the share of each frame's own time is slept AFTER the frame is
         # written, so no picture or timestamp can move. See `utils/GpuPacing.py`.
         from .utils.GpuPacing import pace as pace_gpu, yield_percent
@@ -1895,7 +1895,7 @@ class Render:
                         # held duplicate for it: 493 source frames -> 630 output frames, 142 reuses -> 137 extra, a
                         # `.srcpts` that stepped BACKWARD 107 times, and a queue item whose container ran to 26.276 s
                         # while its content ended at 20.395 s - so every seek past the real content was unanswerable
-                        # (owner, 2026-12-03: "сик вообще не работает"). One name fixes the count, the sidecar and
+                        # (2026-12-03, seeking did not work at all). One name fixes the count, the sidecar and
                         # the seek at once.
                         frame = self._reuse_picture(frame, frame_tensor)
                     else:
@@ -1961,13 +1961,13 @@ class Render:
                 # raw pipe bytes, and the display channel speaks RGB888 only. The media time is DERIVED from the
                 # export's own frame counter (`frames_rendered` counts output frames, so the interpolation factor
                 # divides it out): an unnamed picture cannot be checked against a seek, and leaving it unnamed hid
-                # which frame the render actually drew (owner, 2026-11-24).
+                # which frame the render actually drew (2026-11-24).
                 source_pts = getattr(frame, "pts", None)
                 named = float(source_pts) if (self.stamped_frames and source_pts is not None) else \
                     self._stream_media_time(frames_rendered)
                 # The identity the pane will show, in the numbers the compare can be checked against: the source time the
                 # picture carries AND the pipe index it came from. A "one frame behind" claim is only decidable when both
-                # sides print their index, so the publish says what it just drew (owner, 2026-11-25).
+                # sides print their index, so the publish says what it just drew (2026-11-25).
                 if self._displayCounter % 24 == 1:
                     log(f"display: drew source frame {frames_rendered} named {named:.3f}s"
                         f"{'' if source_pts is None else f' (pts {source_pts:.3f}s)'}")
