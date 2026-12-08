@@ -746,6 +746,36 @@ def test_a_render_slower_than_realtime_still_reaches_the_pane():
     assert tail._dropped_late == 0
 
 
+def test_the_stop_line_carries_what_the_per_second_line_never_reached(monkeypatch):
+    """Measured 2026-12-08 (research cell, `preview-log.txt:279407`): the pause event said only its reason.
+
+    Both stop branches leave the loop before its per-second telemetry, so the last `tail paused=...` row can be a
+    second stale, and the line that DOES land could not tell "the source could not keep the rate" from "the pacer
+    mis-accounted". The stop must carry the drop total, the streak that fired, and the age of the picture it froze on.
+    """
+    from src.ui.video.tail import LiveTailThread
+    from src.ui.video import tail as tail_module
+
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(tail_module.telemetry, "event", lambda kind, **kw: events.append((kind, kw)))
+
+    tail, clock, emitted, frame = _presenter(edge=10.0)
+    tail._present(frame(1.0))                                  # one picture on the pane, the clock anchored at it
+    for step in range(LiveTailThread.MAX_LATE_STREAK):
+        clock.now += 0.2
+        tail._present(frame(1.05 + step / 24.0))
+
+    stops = [kw for _kind, kw in events if "paused_at_edge" in kw]
+    assert len(stops) == 1, f"one stop, one line: {stops}"
+    stop = stops[0]
+    assert stop["late_streak"] == LiveTailThread.MAX_LATE_STREAK, "the streak that fired this rule"
+    assert stop["dropped_late"] >= LiveTailThread.MAX_LATE_STREAK, "the total since open, not just the streak"
+    assert float(stop["age_ms"]) >= 0.0, f"the age of the frozen picture must be a number: {stop['age_ms']}"
+    assert stop["presented"] == 1, "and how many frames the pane ever got"
+    assert stop["anchor"] == pytest.approx(1.0), "the media clock's anchor, as the per-second line prints it"
+    assert stop["edge"] == pytest.approx(10.0), "the reader's published edge at the stop"
+
+
 def test_a_backlog_still_plays_the_timeline_and_skips_what_it_cannot_show():
     """A resume (or a scrub back) has a backlog: the media clock owns it, and a slow decode must not slow the timeline."""
     from src.ui.video.tail import LiveTailThread
