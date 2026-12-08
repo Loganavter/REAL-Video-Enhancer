@@ -1,0 +1,65 @@
+{
+ "bytes_written_per_frame": 132710400,
+ "block_m": 128,
+ "rounds": 3,
+ "iters": 10,
+ "arms": {
+  "full frame (132.7 MB out of a 32 MB L2)": {
+   "ms": 0.5231,
+   "GB_per_s": 253.7,
+   "rounds": [
+    0.5292,
+    0.517,
+    0.5292
+   ],
+   "launches": 1
+  },
+  "band 32 rows x 33 (3.8 MB, L2-resident)": {
+   "ms": 0.2906,
+   "GB_per_s": 456.7,
+   "rounds": [
+    0.4138,
+    0.2688,
+    0.3123
+   ],
+   "launches": 33
+  },
+  "band 64 rows x 16 (7.5 MB, L2-resident)": {
+   "ms": 0.1558,
+   "GB_per_s": 852.1,
+   "rounds": [
+    0.1558,
+    0.1546,
+    0.1569
+   ],
+   "launches": 16
+  },
+  "band 128 rows x 8 (15.0 MB, L2-resident)": {
+   "ms": 0.134,
+   "GB_per_s": 990.4,
+   "rounds": [
+    0.1447,
+    0.136,
+    0.132
+   ],
+   "launches": 8
+  },
+  "band 256 rows x 4 (30.0 MB, L2-resident)": {
+   "ms": 0.4968,
+   "GB_per_s": 267.1,
+   "rounds": [
+    0.4944,
+    0.5008,
+    0.4929
+   ],
+   "launches": 4
+  }
+ },
+ "speedup_vs_full_frame": {
+  "band 32 rows x 33 (3.8 MB, L2-resident)": 1.8,
+  "band 64 rows x 16 (7.5 MB, L2-resident)": 3.36,
+  "band 128 rows x 8 (15.0 MB, L2-resident)": 3.9,
+  "band 256 rows x 4 (30.0 MB, L2-resident)": 1.05
+ },
+ "note": "store-only, no arithmetic: the question is whether a band that fits in L2 writes faster than the full frame that does not. A ratio near 1.0 kills the band-major schedule idea before it is built."
+}
