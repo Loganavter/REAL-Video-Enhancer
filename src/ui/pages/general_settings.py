@@ -2818,7 +2818,9 @@ class GeneralSettingsPage:
                 percent = 100.0 * state.percent()
         self.infoProgress.setRange(0, max(1, total))
         self.infoProgress.setValue(frame if total else 0)
-        self.infoRemainingLine.setText(f"{percent:g}% · {eta}" + i18n.translate(" left", language))
+        # Whole percent: the frame counter beside it carries the precision, and `%g` printed five decimals
+        # ("7.39336%") where a reader only needs to see that the bar moves (measured 2026-12-09).
+        self.infoRemainingLine.setText(f"{percent:.0f}% · {eta}" + i18n.translate(" left", language))
         # Label left, number right: the word is catalogue text set once, the value never carries it.
         self.infoFpsLabel.setText(i18n.translate("fps", language))
         self.infoFps.setText(str(fps))
