@@ -969,6 +969,85 @@ def test_the_bar_shows_hover_and_the_active_control_as_a_darkening(controls, rve
     assert checked_fill.lightness() < idle_fill.lightness(), "the active control darkens, never lightens"
 
 
+def test_the_checked_wash_is_a_light_step_not_a_black_plate(controls, rve_look, monkeypatch):
+    """(2026-12-08) the active member's wash was too heavy: at alpha 34 over the member's own fill the checked control
+    painted a near-black plate beside beige neighbours.
+
+    The weight now lives in ONE constant pair (`CHECKED_WASH_ALPHA` / `CHECKED_WASH_ALPHA_HOVER`), and this pin reads
+    the pair instead of repeating a number: the checked fill must be lighter than the same widget painted with the old
+    34/52 weight (so the constant is what the layer honours), and still darker than an idle neighbour (so the mark
+    still says "this one is active"). The hover weight stays relative - still a deeper step under the pointer.
+    """
+    from src.ui.preview import controls as controls_module
+
+    idle_alpha, hover_alpha = controls_module.CHECKED_WASH_ALPHA, controls_module.CHECKED_WASH_ALPHA_HOVER
+    assert {idle_alpha, hover_alpha} != {34, 52}, "the old 34/52 pair survived in the constants"
+    assert idle_alpha < 34 and hover_alpha < 52, (idle_alpha, hover_alpha)
+    assert hover_alpha > idle_alpha, "the pointer must still deepen the active member"
+    assert 1.3 <= hover_alpha / idle_alpha <= 1.8, (
+        f"the pair lost its relative shape: {idle_alpha}/{hover_alpha}")
+
+    app = QApplication.instance() or QApplication([])
+    rve_look.set_theme("light", app, await_ripples=False)
+    app.processEvents()
+
+    bar = controls.top_bar
+    checked, idle = controls.button("mode_single"), controls.button("mode_split")
+    assert checked.isChecked() and not idle.isChecked()
+    for button in (checked, idle):
+        button.setHoverActive(False)
+    app.processEvents()
+
+    def fill(button) -> QColor:
+        image = bar.grab().toImage()
+        origin = button.mapTo(bar, QPoint(0, 0))
+        return image.pixelColor(origin.x() + 3, origin.y() + button.height() // 2)
+
+    light = fill(checked)
+    idle_fill = fill(idle)
+
+    monkeypatch.setattr(controls_module, "CHECKED_WASH_ALPHA", 34)
+    monkeypatch.setattr(controls_module, "CHECKED_WASH_ALPHA_HOVER", 52)
+    app.processEvents()
+    heavy = fill(checked)
+
+    assert light.lightness() > heavy.lightness(), (
+        f"the wash ignores the constant: {light.name()} at {idle_alpha} vs {heavy.name()} at 34")
+    assert _contrast(light, idle_fill) >= 1.05, (
+        f"the active member stopped reading against its neighbour: {light.name()} vs idle {idle_fill.name()}")
+    assert light.lightness() < idle_fill.lightness(), "the active mark is a darkening, but a light one"
+
+
+def test_the_checked_wash_applies_to_a_checked_member_only_when_enabled():
+    """The mark belongs to the CHECKED state, and a disabled member is not claiming anything - the truth table, all
+    four combinations, so a future `or HOVERED` cannot slip in and paint the whole bar."""
+    from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
+    from src.ui.preview.controls import MemberCheckedWash
+
+    layer = MemberCheckedWash()
+
+    def applies(*states: ButtonState) -> bool:
+        return layer.applies(types.SimpleNamespace(states=frozenset(states), widget=None))
+
+    assert applies(ButtonState.CHECKED) is True
+    assert applies() is False
+    assert applies(ButtonState.HOVERED) is False
+    assert applies(ButtonState.CHECKED, ButtonState.HOVERED) is True
+    assert applies(ButtonState.CHECKED, ButtonState.DISABLED) is False
+
+
+def test_the_scrubber_has_no_hover_bubble_but_keeps_its_description_for_a_screen_reader():
+    """(2026-12-08) the transport strip carried a hover bubble repeating its edit keys, and it covered the picture on
+    every pass of the pointer. The bubble is gone; the accessible description - the same facts, for a screen reader -
+    stays, and so do the keys themselves (the toolkit's edit state is untouched)."""
+    timeline = _timeline_widget()
+
+    assert timeline.toolTip() == "", f"the scrubber still shows a hover bubble: {timeline.toolTip()!r}"
+    description = timeline.accessibleDescription().lower()
+    for word in ("enter", "arrow", "esc"):
+        assert word in description, f"the description lost {word!r}: {description!r}"
+
+
 def test_no_transport_control_is_a_ghost(controls):
     """(2026-12-07).
 

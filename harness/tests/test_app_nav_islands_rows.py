@@ -231,10 +231,16 @@ def test_the_pane_keeps_space_and_arrows_when_it_has_focus(controls):
 # -- Scrubber: idle arrows yield, Enter is the explicit edit --------------------------------------
 
 
-def test_the_scrubber_states_its_edit_keys_in_the_tooltip_and_description(controls):
-    tip = controls.timeline.toolTip().lower()
+def test_the_scrubber_states_its_edit_keys_in_its_description(controls):
+    """(2026-12-08) the edit keys are stated for a screen reader only.
+
+    The strip used to carry a hover bubble with the same sentences; it covered the picture on every pass of the
+    pointer, so it was removed and the removal is pinned here. The description keeps naming Enter/arrows/Esc, which is
+    the discoverable channel that survived.
+    """
+    assert controls.timeline.toolTip() == "", (
+        f"the scrubber shows a hover bubble again: {controls.timeline.toolTip()!r}")
     description = controls.timeline.accessibleDescription().lower()
-    assert "enter" in tip and "edit" in tip
     assert "enter" in description and "edit" in description
     assert "esc" in description
 
