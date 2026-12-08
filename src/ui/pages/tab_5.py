@@ -61,7 +61,10 @@ class Tab5Page:
         # itself pinned to the bottom while the user has not scrolled away (owner, 2026-11-22). Both live in the console:
         # the fade is one painted gradient, the follow is the console's own scroll state.
         self.renderOutput.set_edge_fade_enabled(True)
-        self.renderOutput.set_max_lines(4000)
+        # The same number the page's model keeps (`ProcessTab.LOG_LINES_KEPT`): a console that trims below the
+        # model would answer a scroll into rows the model still holds, and a console above it would hold rows the
+        # model already dropped. 10 000 lines is hours of a render (measured 2026-12-08).
+        self.renderOutput.set_max_lines(10_000)
         self.horizontalLayout_10.addWidget(self.renderOutput)
         self._handles = LogsHandles(renderOutput=self.renderOutput)
         # The page pass needs a QObject to walk; the relay is that object and forwards

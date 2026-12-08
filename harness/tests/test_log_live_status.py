@@ -330,3 +330,37 @@ def test_a_line_that_is_not_a_build_line_is_untouched(tmp_path):
     history = BuildHistory.load(tmp_path / "engine-build-times.json")
     line = "BACKEND: Rendering"
     assert annotate_build_line(line, history, now=0.0) == line
+
+def test_the_log_model_keeps_the_newest_lines_and_answers_the_trim():
+    """The model does not grow with the run: past `LOG_LINES_KEPT` the OLDEST lines leave, and the sent cache is dropped
+    with them (a trim breaks the prefix the incremental path checks, so it must cost ONE rebuild per window)."""
+    from src.ui.ProcessTab import ProcessTab
+    from src.ui.render_log import LogLine
+
+    cap = ProcessTab.LOG_LINES_KEPT
+    assert isinstance(cap, int) and cap >= 1000, f"a log keeps hours, not a screenful: {cap}"
+
+    tab = ProcessTab.__new__(ProcessTab)
+    tab.renderLogLines = [LogLine(f"row {i}", "info") for i in range(cap + 7)]
+    tab._console_sent_entries = list(tab.renderLogLines)
+
+    entries = tab._trim_log_model()
+
+    assert len(entries) == cap, "the model kept growing past the window"
+    assert entries[0].text == "row 7" and entries[-1].text == f"row {cap + 6}", "the NEWEST lines must survive"
+    assert tab._console_sent_entries == [], "the prefix was broken by the trim: the cache must go with it"
+
+
+def test_a_model_under_the_cap_is_left_alone():
+    from src.ui.ProcessTab import ProcessTab
+    from src.ui.render_log import LogLine
+
+    tab = ProcessTab.__new__(ProcessTab)
+    tab.renderLogLines = [LogLine("row 0", "info"), LogLine("row 1", "info")]
+    sent = list(tab.renderLogLines)
+    tab._console_sent_entries = sent
+
+    entries = tab._trim_log_model()
+
+    assert len(entries) == 2, "a short log must not be trimmed"
+    assert tab._console_sent_entries is sent, "and the incremental prefix must stay valid"
