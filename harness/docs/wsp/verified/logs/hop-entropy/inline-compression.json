@@ -1,0 +1,14 @@
+{
+ "device": "NVIDIA GeForce RTX 4060 Ti (sm_89)",
+ "CU_DEVICE_ATTRIBUTE_GENERIC_COMPRESSION_SUPPORTED": 1,
+ "allocation": "cuMemCreate + allocFlags.compressionType = CU_MEM_ALLOCATION_COMP_GENERIC, granted (1 = GENERIC)",
+ "buffer_bytes": 132710400,
+ "bench": "comp_bench.cu (write/read/copy on the same buffer, real codes for read/copy, zeros for write)",
+ "arms_gb_per_s": {"write_zeros": {"plain": 256.6, "compressible": 293.4, "ratio": 1.143},
+                   "read": {"plain": 213.4, "compressible": 310.2, "ratio": 1.453},
+                   "copy": {"plain": 187.7, "compressible": 231.5, "ratio": 1.233}},
+ "hop_pattern": {"bench": "tap_store_bench.cu: nine int8 gathers + one store per pixel, real codes",
+                 "plain_ms": 10.645, "compressible_ms": 10.214, "ratio": 1.042,
+                 "fill_0x11_ratio": 1.123},
+ "note": "inline compression is granted and helps DRAM-bound access (read 1.45x). The hop's own pattern gains 4% because its nine taps are served from L1/L2, not DRAM - which is the same reason the corpus finds it co-limited at 77% L1/TEX and 56% DRAM."
+}

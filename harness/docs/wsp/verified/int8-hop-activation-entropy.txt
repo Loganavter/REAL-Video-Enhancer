@@ -58,6 +58,39 @@ The staging experiments moved *where* the nine gathers read from (L1/L2/smem) an
 never changed the number of bytes. This changes the bytes: 133 MB -> 24-33 MB per hop. Those are different levers, and
 the second one has a measured headroom of 0.4 ms/hop that the first never had.
 
+## The hardware can do it for free - and it is worth 4% here
+
+CUDA has a third path the software measurements above did not consider: **inline compression**. A buffer allocated through
+`cuMemCreate` with `allocFlags.compressionType = CU_MEM_ALLOCATION_COMP_GENERIC` is compressed and decompressed *by the
+memory system*, with no kernel change and no decode cost. This card supports it
+(`CU_DEVICE_ATTRIBUTE_GENERIC_COMPRESSION_SUPPORTED = 1`, and the driver grants `GENERIC` for the handle).
+
+| arm, same kernel, same data | plain | compressible | ratio |
+|---|---|---|---|
+| read the real codes | 213.4 GB/s | **310.2 GB/s** | **1.453x** |
+| copy (read + write), real codes | 187.7 GB/s | 231.5 GB/s | 1.233x |
+| write zeros (best case for the hardware) | 256.6 GB/s | 293.4 GB/s | 1.143x |
+| **the hop's own pattern**: nine gathers + one store per pixel, real codes | 10.645 ms | 10.214 ms | **1.042x** |
+
+So the mechanism works and it is free - **and the hop gets 4%**, because its nine gathers are served from L1/L2 rather
+than DRAM (the same fact ncu reports: 77% L1/TEX against 56% DRAM). A DRAM-bound consumer would get ~1.45x; ours is not
+one. It is still the only lever in this lane that costs nothing: 4% of the hop is ~0.06 ms/hop, ~1 ms of the frame, for
+an allocation change - worth recording, not worth a rewrite until something else moves the DRAM share.
+
+## What the literature adds
+
+* **Fused tile decompression inside a compiled GPU kernel** (Boffa et al., PVLDB 20(2), arXiv:2610.32695) decompresses
+  cooperatively into shared memory inside the consuming kernel and avoids materialising decoded columns in HBM. Their
+  measured aggregate decode throughput: **FLBP 559-729 GB/s**, RFOR 271-315 GB/s, nvCOMP 125-160 GB/s, at ratios
+  1.5-3.5x. That is the one number that matters for us: our budget of 0.28 ms per 132.7 MB needs **474 GB/s** of decoded
+  output, so the best published fused decoder is only just above the line - on a data-centre GPU, against a consumer part
+  with a third of the SMs. And their own conclusion is "competitive query times": even where the bandwidth saving is 6x,
+  the *time* is neutral outside a bandwidth-bound consumer.
+* **Hardware compression next to memory** is the ancestor of what CUDA exposes as inline compression: cDMA (Rhu et al.,
+  HPCA 2018) reports 2.6x average / 13.8x maximum on activation maps, lossless, exploiting zeros.
+* **Accelerator-side formats** (EBPC, arXiv:1908.11645; learned GF(2) representation, arXiv:1808.05285; interlayer feature
+  map compression, arXiv:2110.06155) all assume the decoder is a hardware block inside the accelerator, not a GPU kernel.
+
 ## And a decompress PASS cannot pay for it - measured
 
 If the codes were unpacked into a buffer and read as today, the pass would read the compressed stream and write all
@@ -101,3 +134,7 @@ flock -n /var/tmp/opencode/gpu.lock <install-python> harness/scripts/int8_activa
 @claim EN06 0.8132 ms "buffers [eb1816cc807b7e83] n=1" measured
 @claim EN07 0.7468 ms "buffers [eb1816cc807b7e83] n=1" measured
 @claim EN08 3.4034 count "buffers [87f753645bb3dc04] n=16" measured
+@claim EN09 1.453 x "buffers [c52ead8e5bfb80db] n=1" measured
+@claim EN10 1.233 x "buffers [c52ead8e5bfb80db] n=1" measured
+@claim EN11 1.143 x "buffers [c52ead8e5bfb80db] n=1" measured
+@claim EN12 1.042 x "buffers [c52ead8e5bfb80db] n=1" measured
