@@ -95,10 +95,10 @@ frame/body call; **250f** = every 250 rendered frames.
 | 231/323/328/346 | calibration cache / layout notes | job | info |
 | 474/478/486 | calibration/grid notes | job | info |
 | 628/637 | non-contiguous input, `RVE_DEBUG_INPUT` dump | once, env-gated | info |
-| 661 | `int8 body GPU: N ms/frame (last 8), frame N` | 8f | **debug** |
-| 679 | `int8 phases: head ... quantise ... hops ... tail ... SUM ... BODY-TOTAL ...` | 8f | **debug** |
-| 690 | `int8 tail: dequant ... conv ... shuffle ... residual ... SUM ... ms` | 8f (per tail call) | **debug** |
-| 707 | `int8 head FUSED: ...` | once | info |
+| 751 | `int8 body GPU: N ms/frame (last 8), frame N` | 8f | **debug** |
+| 770 | `int8 phases: head ... quantise ... hops ... tail ... SUM ... BODY-TOTAL ...` | 8f | **debug** |
+| 781 | `int8 tail: dequant ... conv ... shuffle ... residual ... SUM ... ms` | 8f (per tail call) | **debug** |
+| 798 | `int8 head FUSED: ...` | once | info |
 | 723/776/818/826/843/851 | branch notes / certification / refusals | job | info |
 
 ### `backend/src/pytorch/TensorRTHandler.py`
@@ -124,7 +124,7 @@ without the `BACKEND: ` prefix the pane's phase colouring and any prefix-keyed r
 |---|---|---|---|---|
 | 563 | `fp16 INPUT shape/dtype/mean...` | once, `RVE_DEBUG_INPUT=1` | not dropped | debug-only already |
 | 597 | `fp16 engine GPU: N ms/frame (last 8); alloc_retries N` | 8f | dropped (`_PER_FRAME`) | candidate for `debug` |
-| 646 | `host timeline: upload ... model-call ... total ... ms` | first 3 + 8f | dropped (`_PER_FRAME`) | candidate for `debug` |
+| 653 | `host timeline: upload ... model-call ... total ... ms` | first 3 + 8f | dropped (`_PER_FRAME`) | candidate for `debug` |
 | 662-767 | `int8: start/built/refused/calibration/grid/sanity` | job | not dropped | info |
 
 These per-frame rows never reach the block today because the pane filter drops them. They are the remaining
