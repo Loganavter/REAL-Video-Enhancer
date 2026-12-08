@@ -209,6 +209,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-head-conv.jsonl` | 5 | `int8-head-conv.txt` | — |
 | `records/int8-head-fusion-pair.jsonl` | 4 | — | — |
 | `records/int8-head-fusion.jsonl` | 16 | `int8-head-fusion.txt` | — |
+| `records/int8-hop-band-schedule.jsonl` | 6 | `int8-hop-band-schedule.txt` | — |
 | `records/int8-hop-batch.jsonl` | 3 | `int8-hop-batch.txt` | — |
 | `records/int8-hop-cache.jsonl` | 5 | `int8-hop-smem.txt` | — |
 | `records/int8-hop-constant.jsonl` | 6 | `int8-hop-constant.txt` | — |
@@ -228,6 +229,7 @@ A page "reads" a record file when the page text names that `.jsonl` file. A verd
 | `records/int8-hop-row-reuse.jsonl` | 4 | `int8-hop-row-reuse.txt` | — |
 | `records/int8-hop-sensitivity.jsonl` | 16 | `int8-hop-sensitivity.txt` | — |
 | `records/int8-hop-separability.jsonl` | 4 | — | — |
+| `records/int8-hop-staging-async.jsonl` | 4 | `int8-hop-staging-async.txt` | — |
 | `records/int8-hop-store-residency.jsonl` | 5 | `int8-hop-store-residency.txt` | — |
 | `records/int8-hop-tapreuse.jsonl` | 3 | `int8-hop-tapreuse.txt` | — |
 | `records/int8-hop-tile-sweep.jsonl` | 6 | — | — |

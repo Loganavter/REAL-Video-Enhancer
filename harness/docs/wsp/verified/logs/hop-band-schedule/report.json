@@ -1,0 +1,147 @@
+{
+ "frame": 169,
+ "hops": 16,
+ "width": 1920,
+ "height": 1080,
+ "channels": 64,
+ "shipped_ms": 27.455,
+ "arms": {
+  "band 60": {
+   "vs_body_codes_differ": 0,
+   "vs_body_rows_differ": 0,
+   "ms_per_frame": 43.651,
+   "rounds": [
+    42.455,
+    43.132,
+    44.17
+   ],
+   "launches": 288,
+   "vs_shipped": 1.59,
+   "codes_differ": 0,
+   "codes": 132710400,
+   "rows_with_any_diff": 0,
+   "row_index_range": [],
+   "band_boundaries": [
+    60,
+    120,
+    180,
+    240,
+    300,
+    360,
+    420,
+    480,
+    540,
+    600,
+    660,
+    720,
+    780,
+    840,
+    900,
+    960,
+    1020
+   ],
+   "computed_rows_share": 0.6522,
+   "halo_inflated_estimate_ms": 66.932,
+   "halo_inflated_vs_shipped": 2.438
+  },
+  "band 108": {
+   "vs_body_codes_differ": 0,
+   "vs_body_rows_differ": 0,
+   "ms_per_frame": 36.41,
+   "rounds": [
+    37.009,
+    36.29,
+    36.53
+   ],
+   "launches": 160,
+   "vs_shipped": 1.326,
+   "codes_differ": 0,
+   "codes": 132710400,
+   "rows_with_any_diff": 0,
+   "row_index_range": [],
+   "band_boundaries": [
+    108,
+    216,
+    324,
+    432,
+    540,
+    648,
+    756,
+    864,
+    972
+   ],
+   "computed_rows_share": 0.7714,
+   "halo_inflated_estimate_ms": 47.198,
+   "halo_inflated_vs_shipped": 1.719
+  },
+  "band 180": {
+   "vs_body_codes_differ": 0,
+   "vs_body_rows_differ": 0,
+   "ms_per_frame": 33.961,
+   "rounds": [
+    33.292,
+    33.699,
+    34.224
+   ],
+   "launches": 96,
+   "vs_shipped": 1.237,
+   "codes_differ": 0,
+   "codes": 132710400,
+   "rows_with_any_diff": 0,
+   "row_index_range": [],
+   "band_boundaries": [
+    180,
+    360,
+    540,
+    720,
+    900
+   ],
+   "computed_rows_share": 0.8491,
+   "halo_inflated_estimate_ms": 39.999,
+   "halo_inflated_vs_shipped": 1.457
+  },
+  "band 540": {
+   "vs_body_codes_differ": 0,
+   "vs_body_rows_differ": 0,
+   "ms_per_frame": 29.751,
+   "rounds": [
+    28.897,
+    30.324,
+    29.178
+   ],
+   "launches": 32,
+   "vs_shipped": 1.084,
+   "codes_differ": 0,
+   "codes": 132710400,
+   "rows_with_any_diff": 0,
+   "row_index_range": [],
+   "band_boundaries": [
+    540
+   ],
+   "computed_rows_share": 0.9441,
+   "halo_inflated_estimate_ms": 31.514,
+   "halo_inflated_vs_shipped": 1.148
+  },
+  "band 1080": {
+   "vs_body_codes_differ": 0,
+   "vs_body_rows_differ": 0,
+   "ms_per_frame": 28.952,
+   "rounds": [
+    28.934,
+    28.469,
+    29.434
+   ],
+   "launches": 16,
+   "vs_shipped": 1.055,
+   "codes_differ": 0,
+   "codes": 132710400,
+   "rows_with_any_diff": 0,
+   "row_index_range": [],
+   "band_boundaries": [],
+   "computed_rows_share": 0.9712,
+   "halo_inflated_estimate_ms": 29.809,
+   "halo_inflated_vs_shipped": 1.086
+  }
+ },
+ "note": "band arm computes R+32 rows per band (the halo is included in the timing) and keeps the out-of-frame padding rows zero at every hop; every arm must be 0 differing against the body"
+}

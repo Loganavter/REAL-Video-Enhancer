@@ -1,0 +1,1105 @@
+BACKEND: Getting Input Video Properties
+==============
+RVE Backend Version: 2.4.1-dev16
+==============
+CLI Arguments: 
+['rve-backend.py', '--ffmpeg_path', '/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '--backend', 'tensorrt', '--upscale_model', '/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth', '--overwrite', '--no_temporal_reuse', '--input', '/tmp/opencode/bd_violet20s.mkv', '--int8_fit', 'int8', '--output', 'null', '--video_encoder_preset', 'ffv1', '--video_pixel_format', 'yuv444p']
+==============
+BACKEND: No Working Directory specified, using current directory: /home/jorj/Загрузки/projects/REAL-Video-Enhancer/backend
+BACKEND: Getting Input Video Properties
+BACKEND: phase: video probe 197 ms (1920x1080, 495 frames, 23.976 fps)
+BACKEND: 8-bit pipe: packing yuv420p on the GPU - 1.5 bytes/px instead of rgb24's 3, and no ffmpeg scale filter (RVE_YUV8=0 reverts)
+BORDERS w=1920 h=1080 x=0 y=0
+BACKEND: Using backend: tensorrt
+BACKEND: Setting up Upscale
+BACKEND: vram: total=15.62G free=13.69G reserve=1.50G (vram before engine)
+BACKEND: Handling device: auto, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Handling precision: auto
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: head convolution body.0: 3 input channels -> 8 (zeros, padded inside the head so the model's own residual keeps its 3 channels), so the engine can fuse it with its PReLU
+BACKEND: model scale: 2x (descriptor and the model's own forward pass agree)
+BACKEND: Loading TensorRT engine from /home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0.36_torch_tensorrt-2.9.0+cu130_opt-5_tiling-full_headpad5_1920x1080.engine_2.4.1-dev16.engine.
+WARNING: [Torch-TensorRT] - Using an engine plan file across different models of devices is not supported and is likely to affect performance or even cause errors or deadlock.
+BACKEND: TensorRT engine loaded in 0.15 seconds (2x-Futsuu-Anime(1).pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0.36_torch_tensorrt-2.9.0+cu130_opt-5_tiling-full_headpad5_1920x1080.engine_2.4.1-dev16.engine).
+[vost#0:0/rawvideo @ 0x55e9c7580bc0] Error submitting a packet to the muxer: Broken pipe
+    Last message repeated 1 times
+[out#0/rawvideo @ 0x55e9c74d5a00] Error muxing a packet
+[out#0/rawvideo @ 0x55e9c74d5a00] Task finished with error: Broken pipe
+[out#0/rawvideo @ 0x55e9c74d5a00] Terminating thread with error: Broken pipe
+[out#0/rawvideo @ 0x55e9c74d5a00] Error writing trailer: Broken pipe
+[out#0/rawvideo @ 0x55e9c74d5a00] Error closing file: Broken pipe
+BACKEND: int8 probe: calibration only, 16 frames (certification withdrawn 2026-11-19: its pair set moved with the configuration, so its percentages are not comparable across runs)
+BACKEND: int8 calibration frames handed to the body: 24 (forced verdict: int8)
+BACKEND: int8 fit FORCED to int8; the probe calibrated only
+BACKEND: debug: after assign option=140629610948768 int8Fit=int8
+BACKEND: phase: model load upscale '2x-Futsuu-Anime(1).pth' 4672 ms
+BACKEND: Using Upscaling Model: /home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth
+BACKEND: head convolution body.0: 3 input channels -> 8 (zeros, padded inside the head so the model's own residual keeps its 3 channels), so the engine can fuse it with its PReLU
+BACKEND: model scale: 2x (descriptor and the model's own forward pass agree)
+BACKEND: TensorRT engine already loaded in this process: 2x-Futsuu-Anime(1).pth_fp16_NVIDIA GeForce RTX 4060 Ti_trt-10.12.0.36_torch_tensorrt-2.9.0+cu130_opt-5_tiling-full_headpad5_1920x1080.engine_2.4.1-dev16.engine
+BACKEND: debug: after hotReload option=140629610948768 int8Fit=int8
+BACKEND: Upscale Times: 2
+BACKEND: Interpolate Factor: 1
+BACKEND: Total Output Frames: 495
+BACKEND: Model Scale: 2
+BACKEND: HDR Mode: False
+BACKEND: FFMPEG READ COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-t', '20.645625', '-i', '/tmp/opencode/bd_violet20s.mkv', '-vf', 'crop=1920:1080:0:0,scale=w=iw*sar:h=ih:in_range=tv:out_range=tv,showinfo', '-f', 'image2pipe', '-pix_fmt', 'yuv420p', '-vcodec', 'rawvideo', '-s', '1920x1080', '-fps_mode', 'passthrough', '-']
+BACKEND: FFMPEG READ COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-t', '20.645625', '-i', '/tmp/opencode/bd_violet20s.mkv', '-vf', 'crop=1920:1080:0:0,scale=w=iw*sar:h=ih:in_range=tv:out_range=tv,showinfo', '-f', 'image2pipe', '-pix_fmt', 'yuv420p', '-vcodec', 'rawvideo', '-s', '1920x1080', '-fps_mode', 'passthrough', '-']
+BACKEND: FFMPEG READ COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-t', '20.645625', '-i', '/tmp/opencode/bd_violet20s.mkv', '-vf', 'crop=1920:1080:0:0,scale=w=iw*sar:h=ih:in_range=tv:out_range=tv,showinfo', '-f', 'image2pipe', '-pix_fmt', 'yuv420p', '-vcodec', 'rawvideo', '-s', '1920x1080', '-fps_mode', 'passthrough', '-']
+BACKEND: phase: reader open 1 ms
+BACKEND: 
+FFMPEG WRITE COMMAND: ['/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/bin/ffmpeg', '-loglevel', 'error', '-framerate', '23.976023976023978', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_range', 'tv', '-vcodec', 'rawvideo', '-s', '3840x2160', '-i', '-', '-r', '23.976023976023978', '-fflags', '+genpts', '-t', '20.645625', '-i', '/tmp/opencode/bd_violet20s.mkv', '-map', '0:v', '-map', '1:a?', '-map', '1:s?', '-avoid_negative_ts', 'make_zero', '-max_interleave_delta', '0', '-muxpreload', '0', '-muxdelay', '0', '-c:v', 'ffv1', '-crf', '18', '-c:a', 'copy', '-c:s', 'copy', '-pix_fmt', 'yuv444p', '-c:v', 'rawvideo', '-f', 'null', '-', '-y']
+
+BACKEND: phase: writer/encoder init 0 ms
+BACKEND: pack ring: ON (RVE_PACK_RING=True, temporal reuse False, source PTS gaps False)
+BACKEND: upload overlap: ON (the next frame is converted on a prefetch thread, off the render thread)
+
+
+Duration: 20.645625 seconds
+Total Frames: 495
+Resolution: 1920x1080
+FPS: 23.976023976023978
+Color Space: None
+Color Transfer: None
+Color Primaries: None
+Pixel Format: yuv420p
+Video Codec: h264
+Video Bitrate: 36735 kbps
+Is HDR: False
+Bit Depth: 8
+FPS: 10 Current Frame: 1 ETA: 0:00:50
+BACKEND: Rendering
+BACKEND: phase: backend init 5001 ms (backend tensorrt, device auto, precision auto); 6.15 s since process start (Util import)
+BACKEND: Initializing stream for device cuda (GPU ID: 0)
+BACKEND: Handling device: cuda, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Handling device: auto, GPU ID: 0
+Using Device: NVIDIA GeForce RTX 4060 Ti
+BACKEND: Handling precision: auto
+Initialized Frame PyTorch utils
+int8: start (tilesize=0, tile_upscaler=False, int8Fit=int8)
+int8: wrapper=UpscaleModelWrapper model=SRVGGNetCompact
+int8 tail output: yuv420p payload (RVE_TAIL_YUV=1 -> tail_yuv=True, yuv8_output=True, pipe=yuv420p)
+int8: built (supports=True)
+int8 calibration frames: 24 x shape (1, 3, 1080, 1920) dtype torch.float16 device cuda:0 | render frame shape (1, 3, 1080, 1920) dtype torch.float16 device cuda:0
+int8 calibration: CACHE HIT 9b9c5ccb98643c73-201bbf8d957e62cc-1-c4.pt (24 frames not measured)
+int8 grid: clamp K=2 (RVE_INT8_GRID_K=default, auto=False) - s[c] = max(s_in[c], s_t/K)
+                                     FPS: 2 Current Frame: 1 ETA: 0:04:57
+int8 head FUSED: one kernel writes the codes (K=32 from a 8-channel head, no separate quantise pass)
+int8 tail FUSED with shuffle+residual: one kernel, scale 2
+int8 body first-frame sanity: 0.06702% of pixels >8 levels against the fp16 model (n=1, gross gate 1.0%; NOT an acceptance number - the picture is judged on renders)
+int8 tail writes the payload: yuv420p 11.87 MB directly from the epilogue (no fp16 RGB intermediate, pack copies instead of converting)
+host timeline: upload 2.85  upload_sync 0.02  model-call 772.29  frame-ctor 0.02  final-sync 0.96  | total 776.14 ms | last_inference_ms 773.27 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x None bytes per frame (no per-frame tobytes)
+BACKEND: startup: first frame enqueued 6.94 s after process start (Util import; interpreter, engine, ffmpeg/NVENC init)
+host timeline: upload 6.04  upload_sync 0.11  model-call 58.76  frame-ctor 0.02  final-sync 68.56  | total 133.48 ms | last_inference_ms 127.34 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                    FPS: 1 Current Frame: 1 ETA: 0:09:04
+host timeline: upload 0.07  upload_sync 0.02  model-call 59.97  frame-ctor 0.01  final-sync 67.50  | total 127.56 ms | last_inference_ms 127.48 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                    FPS: 3 Current Frame: 5 ETA: 0:02:37
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.54 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 156.71 ms/frame (last 8), frame 8
+int8 phases: head 0.7  quantise 0.0  hops 124.7  tail 1.1  SUM 126.4  BODY-TOTAL 126.4 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.05  shuffle 0.00  residual 0.00  SUM 1.05 ms
+host timeline: upload 0.05  upload_sync 0.01  model-call 61.28  frame-ctor 0.01  final-sync 66.73  | total 128.08 ms | last_inference_ms 128.01 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.19 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                    FPS: 4 Current Frame: 9 ETA: 0:01:53
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                    FPS: 5 Current Frame: 13 ETA: 0:01:36
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 60.32 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 126.80 ms/frame (last 8), frame 16
+int8 phases: head 0.8  quantise 0.0  hops 125.6  tail 1.0  SUM 127.4  BODY-TOTAL 127.4 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.05  upload_sync 0.02  model-call 60.15  frame-ctor 0.01  final-sync 68.14  | total 128.36 ms | last_inference_ms 128.29 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.84 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 5 Current Frame: 16 ETA: 0:01:32
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 6 Current Frame: 20 ETA: 0:01:25
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.70 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.37 ms/frame (last 8), frame 24
+int8 phases: head 0.8  quantise 0.0  hops 124.6  tail 1.0  SUM 126.4  BODY-TOTAL 126.4 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.04  upload_sync 0.02  model-call 62.96  frame-ctor 0.01  final-sync 66.26  | total 129.29 ms | last_inference_ms 129.23 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.49 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 6 Current Frame: 24 ETA: 0:01:20
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 6 Current Frame: 28 ETA: 0:01:16
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.79 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.08 ms/frame (last 8), frame 32
+int8 phases: head 0.7  quantise 0.0  hops 123.9  tail 1.0  SUM 125.7  BODY-TOTAL 125.7 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.03 ms
+host timeline: upload 0.05  upload_sync 0.02  model-call 61.60  frame-ctor 0.01  final-sync 66.81  | total 128.49 ms | last_inference_ms 128.42 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.99 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 6 Current Frame: 32 ETA: 0:01:13
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 6 Current Frame: 36 ETA: 0:01:11
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.76 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.03 ms/frame (last 8), frame 40
+int8 phases: head 0.8  quantise 0.0  hops 120.9  tail 1.0  SUM 122.7  BODY-TOTAL 122.7 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.05  upload_sync 0.02  model-call 65.12  frame-ctor 0.01  final-sync 66.76  | total 131.96 ms | last_inference_ms 131.88 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.35 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 7 Current Frame: 40 ETA: 0:01:09
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 7 Current Frame: 43 ETA: 0:01:09
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.28 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.51 ms/frame (last 8), frame 48
+int8 phases: head 0.8  quantise 0.0  hops 125.0  tail 1.0  SUM 126.8  BODY-TOTAL 126.8 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.13  upload_sync 0.03  model-call 63.79  frame-ctor 0.01  final-sync 65.44  | total 129.40 ms | last_inference_ms 129.24 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.33 ms/frame (last 8); alloc_retries 0
+                                     FPS: 7 Current Frame: 47 ETA: 0:01:07
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 7 Current Frame: 51 ETA: 0:01:06
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.76 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 126.75 ms/frame (last 8), frame 56
+int8 phases: head 0.9  quantise 0.0  hops 124.8  tail 1.0  SUM 126.7  BODY-TOTAL 126.7 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.03 ms
+host timeline: upload 0.05  upload_sync 0.01  model-call 60.24  frame-ctor 0.01  final-sync 69.91  | total 130.23 ms | last_inference_ms 130.16 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.86 ms/frame (last 8); alloc_retries 0
+                                     FPS: 7 Current Frame: 55 ETA: 0:01:04
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 7 Current Frame: 59 ETA: 0:01:03
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.52 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.32 ms/frame (last 8), frame 64
+int8 phases: head 0.7  quantise 0.0  hops 124.9  tail 1.0  SUM 126.7  BODY-TOTAL 126.7 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.06  upload_sync 0.02  model-call 65.39  frame-ctor 0.01  final-sync 63.48  | total 128.96 ms | last_inference_ms 128.89 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.16 ms/frame (last 8); alloc_retries 0
+                                     FPS: 7 Current Frame: 63 ETA: 0:01:02
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 7 Current Frame: 67 ETA: 0:01:01
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.85 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 126.20 ms/frame (last 8), frame 72
+int8 phases: head 1.2  quantise 0.0  hops 128.2  tail 1.2  SUM 130.6  BODY-TOTAL 130.6 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.21  shuffle 0.00  residual 0.00  SUM 1.22 ms
+                                     FPS: 7 Current Frame: 70 ETA: 0:01:01
+host timeline: upload 0.05  upload_sync 0.02  model-call 62.14  frame-ctor 0.02  final-sync 67.96  | total 130.18 ms | last_inference_ms 130.12 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.36 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 7 Current Frame: 74 ETA: 0:01:00
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.68 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.64 ms/frame (last 8), frame 80
+int8 phases: head 1.2  quantise 0.0  hops 129.6  tail 1.2  SUM 132.0  BODY-TOTAL 132.0 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.19  shuffle 0.00  residual 0.00  SUM 1.19 ms
+                                     FPS: 7 Current Frame: 78 ETA: 0:00:59
+host timeline: upload 0.05  upload_sync 0.02  model-call 60.34  frame-ctor 0.01  final-sync 68.14  | total 128.57 ms | last_inference_ms 128.49 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.44 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 7 Current Frame: 82 ETA: 0:00:58
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 67.58 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 126.29 ms/frame (last 8), frame 88
+int8 phases: head 0.7  quantise 0.0  hops 129.5  tail 2.3  SUM 132.4  BODY-TOTAL 132.4 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 2.25  shuffle 0.00  residual 0.00  SUM 2.25 ms
+                                     FPS: 7 Current Frame: 86 ETA: 0:00:57
+host timeline: upload 0.05  upload_sync 0.02  model-call 63.10  frame-ctor 0.01  final-sync 67.87  | total 131.05 ms | last_inference_ms 130.98 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.44 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 7 Current Frame: 90 ETA: 0:00:56
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 68.70 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 128.24 ms/frame (last 8), frame 96
+int8 phases: head 1.1  quantise 0.0  hops 133.4  tail 1.0  SUM 135.6  BODY-TOTAL 135.6 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.03 ms
+                                     FPS: 7 Current Frame: 94 ETA: 0:00:55
+host timeline: upload 0.05  upload_sync 0.02  model-call 60.58  frame-ctor 0.01  final-sync 67.95  | total 128.61 ms | last_inference_ms 128.54 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 128.10 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                     FPS: 7 Current Frame: 97 ETA: 0:00:55
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.90 ms
+                                     FPS: 7 Current Frame: 101 ETA: 0:00:55
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.76 ms/frame (last 8), frame 104
+int8 phases: head 0.9  quantise 0.0  hops 128.2  tail 1.2  SUM 130.2  BODY-TOTAL 130.2 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.20  shuffle 0.00  residual 0.00  SUM 1.20 ms
+host timeline: upload 0.06  upload_sync 0.02  model-call 60.40  frame-ctor 0.01  final-sync 67.91  | total 128.40 ms | last_inference_ms 128.32 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.73 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 105 ETA: 0:00:54
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 55.71 ms
+                                      FPS: 7 Current Frame: 109 ETA: 0:00:53
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 125.88 ms/frame (last 8), frame 112
+int8 phases: head 0.7  quantise 0.0  hops 117.4  tail 1.0  SUM 119.1  BODY-TOTAL 119.1 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.05  upload_sync 0.02  model-call 64.50  frame-ctor 0.01  final-sync 67.20  | total 131.78 ms | last_inference_ms 131.71 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.31 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 113 ETA: 0:00:52
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 117 ETA: 0:00:52
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.15 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.70 ms/frame (last 8), frame 120
+int8 phases: head 0.8  quantise 0.0  hops 125.0  tail 1.0  SUM 126.9  BODY-TOTAL 126.9 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.05  upload_sync 0.01  model-call 55.01  frame-ctor 0.01  final-sync 66.84  | total 121.93 ms | last_inference_ms 121.86 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.59 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 121 ETA: 0:00:51
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 124 ETA: 0:00:51
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 62.10 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 126.62 ms/frame (last 8), frame 128
+int8 phases: head 0.8  quantise 0.0  hops 124.3  tail 1.0  SUM 126.1  BODY-TOTAL 126.1 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.10  upload_sync 0.03  model-call 64.79  frame-ctor 0.01  final-sync 64.86  | total 129.80 ms | last_inference_ms 129.67 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.50 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 128 ETA: 0:00:50
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 132 ETA: 0:00:49
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 62.40 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.83 ms/frame (last 8), frame 136
+int8 phases: head 1.1  quantise 0.0  hops 120.5  tail 1.0  SUM 122.6  BODY-TOTAL 122.6 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.03 ms
+host timeline: upload 0.04  upload_sync 0.02  model-call 65.06  frame-ctor 0.01  final-sync 66.53  | total 131.67 ms | last_inference_ms 131.61 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 128.06 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 136 ETA: 0:00:49
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 140 ETA: 0:00:48
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 58.99 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.52 ms/frame (last 8), frame 144
+int8 phases: head 0.7  quantise 0.0  hops 124.6  tail 1.0  SUM 126.3  BODY-TOTAL 126.3 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 0.99  shuffle 0.00  residual 0.00  SUM 1.00 ms
+host timeline: upload 0.07  upload_sync 0.02  model-call 64.44  frame-ctor 0.01  final-sync 64.13  | total 128.67 ms | last_inference_ms 128.58 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.14 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 144 ETA: 0:00:47
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 148 ETA: 0:00:47
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.61 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 126.97 ms/frame (last 8), frame 152
+int8 phases: head 0.7  quantise 0.0  hops 128.6  tail 1.0  SUM 130.3  BODY-TOTAL 130.3 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.00 ms
+host timeline: upload 0.10  upload_sync 0.05  model-call 64.11  frame-ctor 0.01  final-sync 63.71  | total 127.99 ms | last_inference_ms 127.83 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.91 ms/frame (last 8); alloc_retries 0
+                                      FPS: 7 Current Frame: 151 ETA: 0:00:46
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 155 ETA: 0:00:46
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.23 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 126.76 ms/frame (last 8), frame 160
+int8 phases: head 0.9  quantise 0.0  hops 124.6  tail 1.0  SUM 126.4  BODY-TOTAL 126.4 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.00 ms
+host timeline: upload 0.05  upload_sync 0.01  model-call 60.73  frame-ctor 0.01  final-sync 67.55  | total 128.36 ms | last_inference_ms 128.29 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.79 ms/frame (last 8); alloc_retries 0
+                                      FPS: 7 Current Frame: 159 ETA: 0:00:45
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 163 ETA: 0:00:45
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.35 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.54 ms/frame (last 8), frame 168
+int8 phases: head 0.8  quantise 0.0  hops 128.0  tail 1.0  SUM 129.8  BODY-TOTAL 129.8 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.06  upload_sync 0.02  model-call 64.64  frame-ctor 0.01  final-sync 64.02  | total 128.76 ms | last_inference_ms 128.67 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.60 ms/frame (last 8); alloc_retries 0
+                                      FPS: 7 Current Frame: 167 ETA: 0:00:44
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 171 ETA: 0:00:43
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.22 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.44 ms/frame (last 8), frame 176
+int8 phases: head 0.7  quantise 0.0  hops 124.5  tail 1.0  SUM 126.2  BODY-TOTAL 126.2 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.00 ms
+host timeline: upload 0.05  upload_sync 0.02  model-call 64.43  frame-ctor 0.01  final-sync 63.64  | total 128.15 ms | last_inference_ms 128.08 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.36 ms/frame (last 8); alloc_retries 0
+                                      FPS: 7 Current Frame: 175 ETA: 0:00:43
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 178 ETA: 0:00:42
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 60.46 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.40 ms/frame (last 8), frame 184
+int8 phases: head 0.7  quantise 0.0  hops 124.6  tail 1.0  SUM 126.3  BODY-TOTAL 126.3 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.01 ms
+                                      FPS: 7 Current Frame: 182 ETA: 0:00:42
+host timeline: upload 0.08  upload_sync 0.03  model-call 64.33  frame-ctor 0.01  final-sync 63.90  | total 128.36 ms | last_inference_ms 128.24 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.45 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 186 ETA: 0:00:41
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 62.00 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.61 ms/frame (last 8), frame 192
+int8 phases: head 0.9  quantise 0.0  hops 124.7  tail 1.0  SUM 126.6  BODY-TOTAL 126.6 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.01 ms
+                                      FPS: 7 Current Frame: 190 ETA: 0:00:41
+host timeline: upload 0.07  upload_sync 0.03  model-call 65.36  frame-ctor 0.01  final-sync 64.81  | total 130.28 ms | last_inference_ms 130.18 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.85 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 194 ETA: 0:00:40
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.67 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.13 ms/frame (last 8), frame 200
+int8 phases: head 0.7  quantise 0.0  hops 124.8  tail 1.0  SUM 126.5  BODY-TOTAL 126.5 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.01 ms
+                                      FPS: 7 Current Frame: 198 ETA: 0:00:39
+host timeline: upload 0.08  upload_sync 0.02  model-call 64.45  frame-ctor 0.01  final-sync 63.74  | total 128.30 ms | last_inference_ms 128.20 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.88 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 201 ETA: 0:00:39
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 60.41 ms
+                                      FPS: 7 Current Frame: 205 ETA: 0:00:39
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.08 ms/frame (last 8), frame 208
+int8 phases: head 0.8  quantise 0.0  hops 124.6  tail 1.0  SUM 126.4  BODY-TOTAL 126.4 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.05  shuffle 0.00  residual 0.00  SUM 1.05 ms
+host timeline: upload 0.07  upload_sync 0.02  model-call 64.78  frame-ctor 0.01  final-sync 63.85  | total 128.73 ms | last_inference_ms 128.64 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.13 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 209 ETA: 0:00:38
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 213 ETA: 0:00:37
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 60.65 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.41 ms/frame (last 8), frame 216
+int8 phases: head 0.7  quantise 0.0  hops 124.9  tail 1.0  SUM 126.6  BODY-TOTAL 126.6 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.06  upload_sync 0.02  model-call 64.63  frame-ctor 0.01  final-sync 63.61  | total 128.34 ms | last_inference_ms 128.25 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.37 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 217 ETA: 0:00:37
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 221 ETA: 0:00:36
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.38 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.23 ms/frame (last 8), frame 224
+int8 phases: head 0.7  quantise 0.0  hops 124.8  tail 1.0  SUM 126.6  BODY-TOTAL 126.6 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.06  upload_sync 0.02  model-call 60.29  frame-ctor 0.01  final-sync 67.88  | total 128.26 ms | last_inference_ms 128.19 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.23 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 224 ETA: 0:00:36
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 228 ETA: 0:00:35
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.38 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 128.22 ms/frame (last 8), frame 232
+int8 phases: head 0.7  quantise 0.0  hops 124.5  tail 1.0  SUM 126.2  BODY-TOTAL 126.2 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.05  upload_sync 0.03  model-call 65.08  frame-ctor 0.01  final-sync 66.68  | total 131.85 ms | last_inference_ms 131.77 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 128.67 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 232 ETA: 0:00:35
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 236 ETA: 0:00:34
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.64 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.65 ms/frame (last 8), frame 240
+int8 phases: head 0.7  quantise 0.0  hops 124.5  tail 1.0  SUM 126.3  BODY-TOTAL 126.3 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.05  upload_sync 0.04  model-call 61.54  frame-ctor 0.01  final-sync 67.05  | total 128.68 ms | last_inference_ms 128.60 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.25 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 240 ETA: 0:00:34
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 244 ETA: 0:00:33
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 58.43 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.49 ms/frame (last 8), frame 248
+int8 phases: head 0.7  quantise 0.0  hops 125.1  tail 1.0  SUM 126.8  BODY-TOTAL 126.8 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.03  shuffle 0.00  residual 0.00  SUM 1.03 ms
+host timeline: upload 0.05  upload_sync 0.02  model-call 65.37  frame-ctor 0.01  final-sync 63.88  | total 129.33 ms | last_inference_ms 129.26 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.58 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 248 ETA: 0:00:32
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 251 ETA: 0:00:32
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 61.76 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.13 ms/frame (last 8), frame 256
+int8 phases: head 0.8  quantise 0.0  hops 124.7  tail 1.0  SUM 126.5  BODY-TOTAL 126.5 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.05  upload_sync 0.02  model-call 65.36  frame-ctor 0.01  final-sync 69.17  | total 134.61 ms | last_inference_ms 134.54 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.80 ms/frame (last 8); alloc_retries 0
+                                      FPS: 7 Current Frame: 255 ETA: 0:00:32
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 259 ETA: 0:00:31
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 60.68 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.35 ms/frame (last 8), frame 264
+int8 phases: head 0.9  quantise 0.0  hops 124.9  tail 1.0  SUM 126.8  BODY-TOTAL 126.8 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.05  upload_sync 0.03  model-call 64.79  frame-ctor 0.01  final-sync 69.67  | total 134.56 ms | last_inference_ms 134.47 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.35 ms/frame (last 8); alloc_retries 0
+                                      FPS: 7 Current Frame: 263 ETA: 0:00:30
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 267 ETA: 0:00:30
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 65.83 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 128.06 ms/frame (last 8), frame 272
+int8 phases: head 0.8  quantise 0.0  hops 125.8  tail 1.0  SUM 127.6  BODY-TOTAL 127.6 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.05  upload_sync 0.01  model-call 66.69  frame-ctor 0.01  final-sync 68.26  | total 135.03 ms | last_inference_ms 134.97 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 128.10 ms/frame (last 8); alloc_retries 0
+                                      FPS: 8 Current Frame: 271 ETA: 0:00:29
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 274 ETA: 0:00:29
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 64.17 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 128.71 ms/frame (last 8), frame 280
+int8 phases: head 1.1  quantise 0.0  hops 128.6  tail 2.3  SUM 131.9  BODY-TOTAL 131.9 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 2.28  shuffle 0.00  residual 0.00  SUM 2.29 ms
+                                      FPS: 7 Current Frame: 278 ETA: 0:00:28
+host timeline: upload 0.05  upload_sync 0.02  model-call 60.93  frame-ctor 0.01  final-sync 68.26  | total 129.26 ms | last_inference_ms 129.20 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.98 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 282 ETA: 0:00:28
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.84 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 126.62 ms/frame (last 8), frame 288
+int8 phases: head 1.0  quantise 0.0  hops 125.9  tail 1.0  SUM 128.0  BODY-TOTAL 128.0 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.03 ms
+                                      FPS: 8 Current Frame: 286 ETA: 0:00:27
+host timeline: upload 0.08  upload_sync 0.04  model-call 64.71  frame-ctor 0.01  final-sync 67.97  | total 132.81 ms | last_inference_ms 132.69 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.94 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 290 ETA: 0:00:27
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 65.68 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.81 ms/frame (last 8), frame 296
+int8 phases: head 1.0  quantise 0.0  hops 128.4  tail 1.0  SUM 130.4  BODY-TOTAL 130.4 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.03  shuffle 0.00  residual 0.00  SUM 1.04 ms
+                                      FPS: 8 Current Frame: 294 ETA: 0:00:26
+host timeline: upload 0.06  upload_sync 0.02  model-call 62.14  frame-ctor 0.01  final-sync 68.10  | total 130.33 ms | last_inference_ms 130.25 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.54 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 7 Current Frame: 297 ETA: 0:00:26
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 64.18 ms
+                                      FPS: 8 Current Frame: 301 ETA: 0:00:25
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.86 ms/frame (last 8), frame 304
+int8 phases: head 0.8  quantise 0.0  hops 128.1  tail 2.5  SUM 131.4  BODY-TOTAL 131.4 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 2.50  shuffle 0.00  residual 0.00  SUM 2.50 ms
+host timeline: upload 0.05  upload_sync 0.02  model-call 61.70  frame-ctor 0.01  final-sync 63.32  | total 125.10 ms | last_inference_ms 125.04 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.33 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 305 ETA: 0:00:25
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 64.74 ms
+                                      FPS: 8 Current Frame: 309 ETA: 0:00:24
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 128.07 ms/frame (last 8), frame 312
+int8 phases: head 1.1  quantise 0.0  hops 128.7  tail 1.2  SUM 131.0  BODY-TOTAL 131.0 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.20  shuffle 0.00  residual 0.00  SUM 1.20 ms
+host timeline: upload 0.07  upload_sync 0.02  model-call 60.31  frame-ctor 0.01  final-sync 68.32  | total 128.74 ms | last_inference_ms 128.64 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 128.53 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 313 ETA: 0:00:24
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 317 ETA: 0:00:23
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 60.87 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.61 ms/frame (last 8), frame 320
+int8 phases: head 0.7  quantise 0.0  hops 125.9  tail 1.0  SUM 127.7  BODY-TOTAL 127.7 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.03 ms
+host timeline: upload 0.05  upload_sync 0.01  model-call 60.30  frame-ctor 0.02  final-sync 68.06  | total 128.44 ms | last_inference_ms 128.37 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.57 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 321 ETA: 0:00:23
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 324 ETA: 0:00:22
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.43 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 126.44 ms/frame (last 8), frame 328
+int8 phases: head 1.1  quantise 0.0  hops 123.2  tail 1.0  SUM 125.4  BODY-TOTAL 125.4 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.05  upload_sync 0.02  model-call 60.90  frame-ctor 0.01  final-sync 72.33  | total 133.32 ms | last_inference_ms 133.24 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.06 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 328 ETA: 0:00:22
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 332 ETA: 0:00:21
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 60.27 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 128.36 ms/frame (last 8), frame 336
+int8 phases: head 0.7  quantise 0.0  hops 126.0  tail 1.0  SUM 127.7  BODY-TOTAL 127.7 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.00 ms
+host timeline: upload 0.06  upload_sync 0.02  model-call 60.17  frame-ctor 0.01  final-sync 68.14  | total 128.40 ms | last_inference_ms 128.32 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.74 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 336 ETA: 0:00:21
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 340 ETA: 0:00:20
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 60.20 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.76 ms/frame (last 8), frame 344
+int8 phases: head 0.7  quantise 0.0  hops 125.2  tail 1.0  SUM 126.9  BODY-TOTAL 126.9 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.06  upload_sync 0.02  model-call 60.28  frame-ctor 0.01  final-sync 67.97  | total 128.36 ms | last_inference_ms 128.27 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.76 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 344 ETA: 0:00:20
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 347 ETA: 0:00:19
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.72 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.71 ms/frame (last 8), frame 352
+int8 phases: head 0.7  quantise 0.0  hops 129.3  tail 1.0  SUM 131.0  BODY-TOTAL 131.0 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.06  upload_sync 0.02  model-call 60.08  frame-ctor 0.02  final-sync 67.80  | total 127.97 ms | last_inference_ms 127.90 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.67 ms/frame (last 8); alloc_retries 0
+                                      FPS: 8 Current Frame: 351 ETA: 0:00:19
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 355 ETA: 0:00:18
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.88 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.81 ms/frame (last 8), frame 360
+int8 phases: head 1.1  quantise 0.0  hops 124.8  tail 1.0  SUM 126.9  BODY-TOTAL 126.9 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.05  upload_sync 0.02  model-call 63.07  frame-ctor 0.01  final-sync 65.24  | total 128.38 ms | last_inference_ms 128.32 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.86 ms/frame (last 8); alloc_retries 0
+                                      FPS: 8 Current Frame: 359 ETA: 0:00:18
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 363 ETA: 0:00:17
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.95 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.50 ms/frame (last 8), frame 368
+int8 phases: head 1.0  quantise 0.0  hops 125.2  tail 1.0  SUM 127.3  BODY-TOTAL 127.3 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.04  upload_sync 0.02  model-call 64.62  frame-ctor 0.01  final-sync 63.96  | total 128.65 ms | last_inference_ms 128.59 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.54 ms/frame (last 8); alloc_retries 0
+                                      FPS: 8 Current Frame: 367 ETA: 0:00:16
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 370 ETA: 0:00:16
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.40 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.83 ms/frame (last 8), frame 376
+int8 phases: head 0.8  quantise 0.0  hops 124.6  tail 1.0  SUM 126.5  BODY-TOTAL 126.5 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.02 ms
+                                      FPS: 8 Current Frame: 374 ETA: 0:00:16
+host timeline: upload 0.05  upload_sync 0.02  model-call 64.67  frame-ctor 0.01  final-sync 63.75  | total 128.50 ms | last_inference_ms 128.43 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.81 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 378 ETA: 0:00:15
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.62 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 128.83 ms/frame (last 8), frame 384
+int8 phases: head 0.7  quantise 0.0  hops 124.8  tail 1.0  SUM 126.5  BODY-TOTAL 126.5 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.01 ms
+                                      FPS: 8 Current Frame: 382 ETA: 0:00:14
+host timeline: upload 0.06  upload_sync 0.03  model-call 64.62  frame-ctor 0.01  final-sync 68.00  | total 132.72 ms | last_inference_ms 132.63 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 129.18 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 386 ETA: 0:00:14
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.51 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.67 ms/frame (last 8), frame 392
+int8 phases: head 0.8  quantise 0.0  hops 126.1  tail 1.0  SUM 127.9  BODY-TOTAL 127.9 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.02 ms
+                                      FPS: 8 Current Frame: 390 ETA: 0:00:13
+host timeline: upload 0.05  upload_sync 0.02  model-call 63.34  frame-ctor 0.01  final-sync 68.19  | total 131.62 ms | last_inference_ms 131.54 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.54 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 393 ETA: 0:00:13
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.64 ms
+                                      FPS: 8 Current Frame: 397 ETA: 0:00:12
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 126.33 ms/frame (last 8), frame 400
+int8 phases: head 0.7  quantise 0.0  hops 124.6  tail 1.0  SUM 126.3  BODY-TOTAL 126.3 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.05  upload_sync 0.03  model-call 65.42  frame-ctor 0.01  final-sync 68.34  | total 133.85 ms | last_inference_ms 133.77 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.80 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 401 ETA: 0:00:12
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 405 ETA: 0:00:11
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.81 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.55 ms/frame (last 8), frame 408
+int8 phases: head 0.7  quantise 0.0  hops 125.1  tail 1.0  SUM 126.9  BODY-TOTAL 126.9 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.06  upload_sync 0.03  model-call 65.06  frame-ctor 0.01  final-sync 64.44  | total 129.61 ms | last_inference_ms 129.50 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.03 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 409 ETA: 0:00:11
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 413 ETA: 0:00:10
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.47 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.92 ms/frame (last 8), frame 416
+int8 phases: head 0.8  quantise 0.0  hops 124.9  tail 1.0  SUM 126.8  BODY-TOTAL 126.8 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.07  upload_sync 0.03  model-call 64.08  frame-ctor 0.01  final-sync 69.06  | total 133.26 ms | last_inference_ms 133.16 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 128.04 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 416 ETA: 0:00:10
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 420 ETA: 0:00:09
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.73 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.72 ms/frame (last 8), frame 424
+int8 phases: head 1.1  quantise 0.0  hops 125.7  tail 1.0  SUM 127.9  BODY-TOTAL 127.9 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.07  upload_sync 0.02  model-call 62.86  frame-ctor 0.01  final-sync 67.73  | total 130.70 ms | last_inference_ms 130.61 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.57 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 424 ETA: 0:00:09
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 428 ETA: 0:00:08
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.42 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.75 ms/frame (last 8), frame 432
+int8 phases: head 0.9  quantise 0.0  hops 125.1  tail 1.0  SUM 127.0  BODY-TOTAL 127.0 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.07  upload_sync 0.02  model-call 64.58  frame-ctor 0.01  final-sync 67.82  | total 132.50 ms | last_inference_ms 132.41 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 128.15 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 432 ETA: 0:00:08
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 436 ETA: 0:00:07
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.55 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.94 ms/frame (last 8), frame 440
+int8 phases: head 1.0  quantise 0.0  hops 129.0  tail 1.0  SUM 131.0  BODY-TOTAL 131.0 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.07  upload_sync 0.03  model-call 61.36  frame-ctor 0.02  final-sync 68.60  | total 130.06 ms | last_inference_ms 129.97 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.64 ms/frame (last 8); alloc_retries 0
+                                      FPS: 8 Current Frame: 439 ETA: 0:00:07
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 443 ETA: 0:00:06
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.92 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 128.64 ms/frame (last 8), frame 448
+int8 phases: head 0.8  quantise 0.0  hops 125.1  tail 1.0  SUM 126.9  BODY-TOTAL 126.9 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.00  shuffle 0.00  residual 0.00  SUM 1.01 ms
+host timeline: upload 0.06  upload_sync 0.04  model-call 60.33  frame-ctor 0.02  final-sync 69.58  | total 130.03 ms | last_inference_ms 129.92 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 128.64 ms/frame (last 8); alloc_retries 0
+                                      FPS: 8 Current Frame: 447 ETA: 0:00:06
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 451 ETA: 0:00:05
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 63.48 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.90 ms/frame (last 8), frame 456
+int8 phases: head 0.7  quantise 0.0  hops 128.9  tail 1.0  SUM 130.6  BODY-TOTAL 130.6 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.05  upload_sync 0.01  model-call 64.47  frame-ctor 0.01  final-sync 65.17  | total 129.71 ms | last_inference_ms 129.65 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.87 ms/frame (last 8); alloc_retries 0
+                                      FPS: 8 Current Frame: 455 ETA: 0:00:05
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 459 ETA: 0:00:04
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 60.28 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 126.46 ms/frame (last 8), frame 464
+int8 phases: head 0.9  quantise 0.0  hops 124.6  tail 1.0  SUM 126.5  BODY-TOTAL 126.5 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.02 ms
+host timeline: upload 0.06  upload_sync 0.02  model-call 62.28  frame-ctor 0.01  final-sync 68.01  | total 130.38 ms | last_inference_ms 130.30 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 126.55 ms/frame (last 8); alloc_retries 0
+                                      FPS: 8 Current Frame: 463 ETA: 0:00:04
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 466 ETA: 0:00:03
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 60.33 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.32 ms/frame (last 8), frame 472
+int8 phases: head 0.7  quantise 0.0  hops 126.5  tail 1.0  SUM 128.2  BODY-TOTAL 128.2 ms (gap -0.0)
+int8 tail: dequant 0.00  conv 1.01  shuffle 0.00  residual 0.00  SUM 1.02 ms
+                                      FPS: 8 Current Frame: 470 ETA: 0:00:03
+host timeline: upload 0.05  upload_sync 0.02  model-call 61.23  frame-ctor 0.02  final-sync 68.24  | total 129.56 ms | last_inference_ms 129.48 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.22 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 474 ETA: 0:00:02
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 61.21 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 128.14 ms/frame (last 8), frame 480
+int8 phases: head 0.7  quantise 0.0  hops 126.3  tail 1.0  SUM 128.1  BODY-TOTAL 128.1 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.03  shuffle 0.00  residual 0.00  SUM 1.03 ms
+                                      FPS: 8 Current Frame: 478 ETA: 0:00:02
+host timeline: upload 0.06  upload_sync 0.02  model-call 64.26  frame-ctor 0.02  final-sync 63.97  | total 128.32 ms | last_inference_ms 128.24 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.98 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 482 ETA: 0:00:01
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 61.63 ms
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 body GPU: 127.56 ms/frame (last 8), frame 488
+int8 phases: head 0.7  quantise 0.0  hops 126.8  tail 1.0  SUM 128.5  BODY-TOTAL 128.5 ms (gap 0.0)
+int8 tail: dequant 0.00  conv 1.02  shuffle 0.00  residual 0.00  SUM 1.02 ms
+                                      FPS: 8 Current Frame: 486 ETA: 0:00:01
+host timeline: upload 0.06  upload_sync 0.02  model-call 64.44  frame-ctor 0.01  final-sync 63.68  | total 128.22 ms | last_inference_ms 128.14 | out dtype torch.uint8 shape (12441600,) contig True stride (1,)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+fp16 engine GPU: 127.56 ms/frame (last 8); alloc_retries 0
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+                                      FPS: 8 Current Frame: 489 ETA: 0:00:00
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+int8 host: 16 launches cost 0.00 ms of HOST (0.000 ms each); whole hop loop 59.70 ms
+                                      FPS: 8 Current Frame: 493 ETA: 0:00:00
+pack: PINNED RING in use - 4 slots x 12441600 bytes per frame (no per-frame tobytes)
+BACKEND: render loop: 65.06 s for 495 frames (131.43 ms/frame), total 71.21 s since process start (Util import)
+BACKEND: upload overlap stats: conversions 495 over 495 frames, prefetch hits 493
+BACKEND: profile over 495 frames: gate 0.00 ms (input to tensor 0.00), model wall 130.85 ms (self-reported 130.67, engine 64.19, frame handover 0.01), input convert 0.00 ms, pack+queue 0.37 ms, pack copy 0.27 ms, queue wait 0.10 ms, read wait 0.12 ms, named 131.42 of frame total 131.30 ms, loop wall 65.057 s over 495 iterations = 131.43 ms/iteration, unaccounted -0.12 ms, status write 0.00 ms, between model and pack 0.01 ms, wait for the previous payload copy 0.07 ms, reuse correction 0.00 ms, tuner 0.00 ms, pre-gate 0.00 ms, tail after pack 0.01 ms
+BACKEND: frame names: 495 pictures named by their source time -> null.srcpts
+BACKEND: 
+Time to complete render: 65.08
+BACKEND: writer: 495 frames, write 5.55 ms/frame (max 8.5), wait for frames 123.59 ms/frame, 6159 MB total, busy 2.75 s of 65.08 s, queue max 1

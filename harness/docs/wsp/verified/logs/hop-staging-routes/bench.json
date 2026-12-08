@@ -1,0 +1,59 @@
+{
+ "H": 1080,
+ "W": 1920,
+ "C": 64,
+ "rounds": 3,
+ "iters": 10,
+ "arms": {
+  "gather9": {
+   "ms": 6.963,
+   "vs_gather9_pct": 0.0,
+   "sums_ok": null,
+   "rounds": [
+    7.466,
+    6.748,
+    7.178
+   ]
+  },
+  "smem9 BM128": {
+   "ms": 9.036,
+   "vs_gather9_pct": -29.8,
+   "sums_ok": true,
+   "rounds": [
+    9.504,
+    8.949,
+    9.124
+   ]
+  },
+  "async BM128 ctas136": {
+   "ms": 7.18,
+   "vs_gather9_pct": -3.1,
+   "sums_ok": true,
+   "rounds": [
+    7.952,
+    7.368,
+    6.992
+   ]
+  },
+  "async BM128 ctas544": {
+   "ms": 7.386,
+   "vs_gather9_pct": -6.1,
+   "sums_ok": true,
+   "rounds": [
+    6.931,
+    7.317,
+    7.455
+   ]
+  },
+  "async BM256 ctas136": {
+   "ms": 7.608,
+   "vs_gather9_pct": -9.3,
+   "sums_ok": false,
+   "rounds": [
+    7.263,
+    7.63,
+    7.585
+   ]
+  }
+ }
+}
