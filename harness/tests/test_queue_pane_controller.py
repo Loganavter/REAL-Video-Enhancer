@@ -96,19 +96,34 @@ class _Decoder:
         self.closed = True
 
 
+class _Tail:
+    """The live tail as the hand-back reads it: seek, pause and its produced head."""
+
+    def __init__(self) -> None:
+        self.seeks: list[tuple[float, bool]] = []
+        self.paused = []
+
+    def seek(self, seconds: float, *, attempt_past_edge: bool = False) -> None:
+        self.seeks.append((float(seconds), bool(attempt_past_edge)))
+
+    def set_paused(self, paused: bool) -> None:
+        self.paused.append(bool(paused))
+
+
 class _Host:
     """The controller's host: declares the six public methods and records what the controller asks for.
 
     `__setattr__` records any write to the five input names on the host - exactly the second writer test (a) forbids.
     """
 
-    def __init__(self, *, jobs=None, released: str | None = None) -> None:
+    def __init__(self, *, jobs=None, released: str | None = None, playhead: float = 0.0) -> None:
         object.__setattr__(self, "jobs", list(jobs or []))
         object.__setattr__(self, "pauses", [])
         object.__setattr__(self, "pictures", [])
         object.__setattr__(self, "playbacks", [])
         object.__setattr__(self, "writes", [])
         object.__setattr__(self, "released", released)
+        object.__setattr__(self, "playhead", float(playhead))
         object.__setattr__(self, "live_tail", None)
         object.__setattr__(self, "preview_decoder", None)
         object.__setattr__(self, "painted", [])
@@ -147,7 +162,7 @@ class _Host:
         return SimpleNamespace(
             has_queue=True, has_sink=False, sink_source=None,
             live_tail=self.live_tail, preview_decoder=self.preview_decoder,
-            preview_playhead=0.0, playback_path=None, playback_tail=False,
+            preview_playhead=self.playhead, playback_path=None, playback_tail=False,
             source_decoder=None, source_decoder_path=None, rendering=False,
             form_input="", form_output="", display_attached=False,
         )
@@ -219,10 +234,10 @@ class _Host:
         pass
 
     def render_head(self, tail) -> float:
-        return 0.0
+        return 8.0
 
     def clip_duration(self) -> float:
-        return 0.0
+        return 20.0
 
     def produced_fraction(self) -> float:
         return 0.0
@@ -290,6 +305,37 @@ def test_enter_and_leave_pause_once_and_move_the_pane_source(decoder):
         f"the pane's source must go item -> render file, got {host.pictures}")
     assert host.playbacks == [("/out/render.mkv", pytest.approx(0.0))], (
         "the hand-back re-opens the render file the queue tab set aside")
+
+
+def test_the_hand_back_restores_the_pane_moment_not_the_render_head():
+    """Measured 2026-12-08: leaving the queue tab on a live render jumped the picture to the render head.
+
+    `repaint_render_owner` asked `render_head(tail)` (the produced edge) while the pane's own moment - untouched by
+    the queue item - stood elsewhere, so a switch with nothing to do with the previewer looked like a restart. The
+    hand-back now seeks where the pane stood; the head is only the fallback for a pane with no moment yet.
+    """
+    host = _Host(playhead=3.0)
+    host.live_tail = _Tail()
+    controller = QueuePaneController(host)
+    host.controller = controller
+
+    controller.repaint_render_owner()
+
+    assert host.live_tail.seeks == [(3.0, False)], (
+        f"the hand-back must keep the pane's moment 3.0s (the render head is 8.0s), got {host.live_tail.seeks}")
+    assert host.live_tail.paused == [True], "the hand-back holds, it never plays"
+
+
+def test_the_hand_back_falls_back_to_the_render_head_when_the_pane_has_no_moment():
+    """A pane that has never painted has no moment to keep; the produced head is then the honest landing."""
+    host = _Host(playhead=0.0)
+    host.live_tail = _Tail()
+    controller = QueuePaneController(host)
+    host.controller = controller
+
+    controller.repaint_render_owner()
+
+    assert host.live_tail.seeks == [(8.0, True)], host.live_tail.seeks
 
 
 def test_a_frame_after_the_handover_is_refused():

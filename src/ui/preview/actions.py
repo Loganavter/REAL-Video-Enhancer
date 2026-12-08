@@ -104,17 +104,6 @@ ACTIONS: tuple[ActionSpec, ...] = (
         enabled_when=_picture, shortcut="-",
     ),
     ActionSpec(
-        id="zoom_fit", command=PreviewCommand.ZOOM_FIT, text="Fit", tip="Fit the picture to the pane (0)",
-        checkable=True, group="zoom", variant="ghost", bar=TOP, size=(0, 30), priority=40,
-        enabled_when=_picture, checked_when=lambda s: s.zoom_fit, shortcut="0",
-    ),
-    ActionSpec(
-        id="zoom_one", command=PreviewCommand.ZOOM_ONE, text="1:1", tip="One source pixel per screen pixel (9)",
-        checkable=True, group="zoom", variant="ghost", bar=TOP, size=(0, 30), priority=40,
-        enabled_when=_picture, shortcut="9",
-        checked_when=lambda s: (not s.zoom_fit) and abs(float(s.zoom) - 1.0) < 1e-3,
-    ),
-    ActionSpec(
         id="zoom_in", command=PreviewCommand.ZOOM_IN, tip="Zoom in (+)", icon=icon("zoom-in"),
         variant="ghost", group="zoom", bar=TOP, size=(28, 30), priority=30,
         enabled_when=_picture, shortcut="Shift+=",   # the "+" key on a US layout; the pane also takes bare "="

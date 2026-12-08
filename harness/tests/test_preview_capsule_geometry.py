@@ -63,7 +63,7 @@ from src.ui.preview.controls import (  # noqa: E402
 from src.ui.preview.state import PreviewPhase, PreviewState  # noqa: E402
 
 MODE_IDS = ("mode_single", "mode_sbs", "mode_split")
-ZOOM_IDS = ("zoom_out", "zoom_fit", "zoom_one", "zoom_in")
+ZOOM_IDS = ("zoom_out", "zoom_in")
 PANE_SIZE = (900, 721)
 
 
@@ -133,15 +133,17 @@ def test_every_mode_button_wears_the_same_four_corner_radii(controls):
         assert len(set(button._corner_radii_px)) == 1, spec_id
 
 
-def test_the_zoom_row_keeps_the_nested_recipe_as_an_explicit_parameter(controls):
-    """The zoom row is deliberately NOT uniform: its outer corners make it one capsule. Explicit, not a loop branch."""
-    outer = NESTED_RADIUS
-    first = controls.button(ZOOM_IDS[0])
-    last = controls.button(ZOOM_IDS[-1])
-    assert first._design_corner_radii == (outer, 0, 0, outer)
-    assert last._design_corner_radii == (0, outer, outer, 0)
-    for spec_id in ZOOM_IDS[1:-1]:
-        assert controls.button(spec_id)._design_corner_radii == (0, 0, 0, 0), spec_id
+def test_the_zoom_row_is_bare_and_keeps_the_toolkit_radius(controls):
+    """Measured 2026-12-08: the zoom row has no plate and no stroke, so there is no capsule corner to nest into.
+
+    Its two glyphs therefore keep the toolkit's own radius; the nested recipe stays the mode capsule's property.
+    """
+    zoom = controls._group_panels["zoom"]
+    assert zoom.background_token() is None and zoom.border_token() is None
+    for spec_id in ZOOM_IDS:
+        button = controls.button(spec_id)
+        assert button._design_corner_radii is None, f"{spec_id} still nests into a plate that is not painted"
+        assert button.property("variant") == "ghost"
 
 
 def test_only_the_checked_mode_is_MARKED_and_nothing_wears_a_ring(controls):
@@ -213,7 +215,7 @@ def test_both_plates_keep_a_reserve_around_their_buttons():
     assert CAPSULE_PAD >= 5, "the reserve the owner asked for: at least five design px per side"
     assert pad > gutter, "the plate's padding is not the gutter"
 
-    for name in ("view_mode", "zoom"):
+    for name in ("view_mode",):
         panel = controls._group_panels[name]
         margins = panel.layout().contentsMargins()
         assert (margins.left(), margins.top(), margins.right(), margins.bottom()) == ((pad,) * 4), name
@@ -234,6 +236,11 @@ def test_both_plates_keep_a_reserve_around_their_buttons():
             assert abs(top_gap - (panel.height() - button.height()) / 2) <= 2, (
                 f"{name}: {button.objectName() or 'button'} sits at y={top_gap} in a {panel.height()} px plate")
 
+    # The bare zoom row has no plate to pad: its container is the row itself, so it keeps no reserve.
+    zoom = controls._group_panels["zoom"]
+    assert zoom.layout().contentsMargins().left() == 0
+    assert zoom.width() == _composed_width(controls, "zoom", 0)
+
 
 def test_the_reserve_is_resolved_at_call_time(double_scale):
     """At a 2.0 interface factor the same design reserve is two device px per design px: read, never baked."""
@@ -241,7 +248,7 @@ def test_the_reserve_is_resolved_at_call_time(double_scale):
     pad = scaled_px(CAPSULE_PAD)
     assert scaled_px(1) == 2, "a 2.0 factor makes one design point two device px"
 
-    for name in ("view_mode", "zoom"):
+    for name in ("view_mode",):
         panel = controls._group_panels[name]
         assert panel.isVisible(), f"the {name} capsule collapsed (the pane is too narrow for this test)"
         assert panel.width() == _composed_width(controls, name, pad), name
@@ -250,6 +257,10 @@ def test_the_reserve_is_resolved_at_call_time(double_scale):
         assert len(heights) == 1, f"{name} stretched one member and not its siblings: {heights}"
         tallest = heights.pop()
         assert scaled_px(TOP_HEIGHT) >= tallest + 2 * pad, name
+
+    # The bare zoom row has no plate, so its reserve is zero at every factor.
+    zoom = controls._group_panels["zoom"]
+    assert zoom.layout().contentsMargins().left() == 0
 
     # The outline scales with the interface: the design tuple is unchanged, the painted one doubles.
     for spec_id in MODE_IDS:
