@@ -243,12 +243,14 @@ def _deck_trace_enabled() -> bool:
     """Is the deck's diagnostic trace wanted?
 
     The trace (one `deck-open`/`-settled`/`-closed` line per gesture, carrying the card's box, the alpha ramp, the
-    per-tick record and the whole tick journal) exists for the LIVE harness: `harness/scripts/deck_motion_probe.py`
-    joins its recorded frames to those ticks by the machine-wide monotonic clock. It is therefore OFF unless the host
-    says so explicitly with `RVE_DECK_TRACE=1` - the control channel does NOT switch it on by itself any more: the
-    owner runs the app with that channel available and kept finding `deck-open ... ticklog=[...]` wall-sized lines in
-    `log.txt` (owner, 2026-12-07, twice: "нужно заглушить отладочные логи"). `boot_live.sh` and the harness runbook set
-    the variable; nothing else does.
+    per-tick record and the whole tick journal) exists for a live measurement of the deck's motion: whoever reads a
+    recording can join its frames to these ticks by the machine-wide monotonic clock. The probe that used to do that
+    join (`harness/scripts/deck_motion_probe.py`, with its 12 reference frames under `harness/fixtures/`) was removed
+    on 2026-12-08 - it cited no record, page, verdict or test - so the trace has no consumer in the tree today and
+    stays self-describing for the next one. It is OFF unless the host says so explicitly with `RVE_DECK_TRACE=1` - the
+    control channel does NOT switch it on by itself any more: measured 2026-12-07 (twice), a run with the channel
+    available wrote wall-sized `deck-open ... ticklog=[...]` lines into `log.txt`. `boot_live.sh` sets the variable;
+    nothing else does.
     """
     flag = os.environ.get("RVE_DECK_TRACE")
     if flag is None:
@@ -3063,8 +3065,8 @@ class GeneralSettingsPage:
 
         The card's content looked misplaced only in the owner's window, so the deck states the facts it cannot argue
         with: the tile's box, the body the panel is placed in, the scroller, the panel itself, whether the fade's effect
-        is still installed, and the per-tick record a recorded frame is judged against (owner, 2026-12-05). Written only
-        where a control server is attached - see `_deck_trace_enabled`; a normal run stays silent.
+        is still installed, and the per-tick record a recorded frame can be judged against (measured 2026-12-05).
+        Written only where a control server is attached - see `_deck_trace_enabled`; a normal run stays silent.
         """
         if not _deck_trace_enabled():
             return
