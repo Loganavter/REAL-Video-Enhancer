@@ -3509,6 +3509,13 @@ class ProcessTab:
         if (getattr(self, "_live_tail", None) is not None
                 or getattr(self, "_preview_decoder", None) is not None) and playhead > 0.0:
             return playhead
+        # A HELD pane never stands at the produced edge. The fallback below is the render's share, and it exists for a
+        # pane with no picture of its own - but while the transport is paused that number is the render HEAD, so the
+        # readout claimed "we are at the newest rendered frame" over a picture that never moved (reported 2026-12-08:
+        # "Paused, а оно играет и постоянно показывает будто бы мы прямо на последних отрендеренных кадрах";
+        # measured in the preview log as `thumb == produced` with `fill = 0.0`). The held moment is the honest one.
+        if bool(getattr(self, "_preview_paused", True)):
+            return playhead
         total = float(self.max_value or 0)
         if total > 0.0:
             produced = max(0.0, min(1.0, float(self.currentFrame or 0) / total))
