@@ -219,6 +219,76 @@ def _video_info_text(window) -> str:
         return ""
 
 
+def combo_overlay_answer(window, spec: str) -> dict:
+    """What a ComboBox's dropdown is doing: the answer behind `combo:<objectName>[@open]`.
+
+    Why this exists (2026-12-08). "The list does not open" has two very different causes that look identical on
+    screen: the widget never opened it, or it opened it and the card is invisible (clipped, behind a sibling, or on a
+    surface the compositor never shows). `state:` reports the FIELD only - the card is a separate widget owned by the
+    toolkit - and a screenshot can only say "I see nothing", which is both of them. This splits them in one read.
+
+    `@open` calls `showDropdown()` directly, so "the widget can open" is separate from "the press opened it": press the
+    control, then ask WITHOUT `@open`, and `expanded` says which path ran. The occlusion datum is
+    `QApplication.widgetAt()` at the card's own centre: when the card is shown but covered, that names what is on top.
+    """
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    name, _, action = spec.partition("@")
+    matches = window.findChildren(QWidget, name.strip())
+    target = next((candidate for candidate in matches if candidate.isVisible()),
+                  matches[0] if matches else None)
+    report = {"stamp": _stamp(), "kind": "combo", "target": name.strip(), "error": None,
+              "opened_by": "request" if action.strip() == "open" else "nobody (read only)"}
+    if target is None:
+        report["error"] = "widget not found"
+        return report
+    report["class"] = type(target).__name__
+    report["count"] = target.count() if hasattr(target, "count") else None
+    report["enabled"] = bool(target.isEnabled())
+    report["expanded_before"] = bool(getattr(target, "_expanded", False))
+    if action.strip() == "open":
+        opener = getattr(target, "showDropdown", None)
+        if not callable(opener):
+            report["error"] = "not a combo (no showDropdown)"
+        else:
+            opener()
+            for _ in range(6):
+                QApplication.processEvents()
+    report["expanded"] = bool(getattr(target, "_expanded", False))
+    overlay = getattr(target, "_overlay", None)
+    if overlay is None:
+        report["overlay"] = None
+        return report
+    parent = overlay.parentWidget()
+    geometry = overlay.geometry()
+    window_of_card = overlay.window()
+    centre_global = overlay.mapToGlobal(overlay.rect().center())
+    top = QApplication.widgetAt(centre_global)
+    report["overlay"] = {
+        "id": int(id(overlay)),
+        "visible": bool(overlay.isVisible()),
+        "hidden": bool(overlay.isHidden()),
+        "geometry": list(geometry.getRect()),
+        "parent": type(parent).__name__ if parent is not None else None,
+        "parent_name": parent.objectName() if parent is not None else None,
+        "parent_visible": bool(parent.isVisible()) if parent is not None else None,
+        "inside_parent": bool(parent.rect().contains(geometry)) if parent is not None else None,
+        # Where the card's middle lands on screen, and what Qt says is drawn there. An empty region means the card is
+        # fully clipped by an ancestor; a different widget at its centre means it is occluded.
+        "centre_global": [centre_global.x(), centre_global.y()],
+        "visible_region_empty": bool(overlay.visibleRegion().isEmpty()),
+        "at_centre": ({"class": type(top).__name__, "name": top.objectName() or None,
+                       "visible": bool(top.isVisible())} if top is not None else None),
+        "window": type(window_of_card).__name__ if window_of_card is not None else None,
+        "window_active": bool(window_of_card.isActiveWindow()) if window_of_card is not None else None,
+        # Stacking inside the parent: `raise_()` should leave the card last, i.e. the highest sibling.
+        "sibling_index": (parent.children().index(overlay) if parent is not None
+                          and overlay in parent.children() else None),
+        "sibling_count": len(parent.children()) if parent is not None else None,
+    }
+    return report
+
+
 def page_request_error(wanted: str, known_pages) -> str | None:
     """The sentence `handle()`'s fallthrough must answer with, or None when `wanted` IS a page request.
 
@@ -1881,6 +1951,14 @@ def install(window) -> None:
         _finish(report)
         print(f"capture-server: tail {report}", flush=True)
 
+    def combo_overlay(spec: str) -> None:
+        """`combo:<objectName>[@open]` - dispatch only; the answer is `combo_overlay_answer`."""
+        report = combo_overlay_answer(window, spec)
+        _finish(report)
+        overlay = report.get("overlay") or {}
+        print(f"capture-server: combo {report.get('target')!r} -> expanded={report.get('expanded')} "
+              f"overlay_visible={overlay.get('visible')} at_centre={overlay.get('at_centre')}", flush=True)
+
     def widget_state(name: str) -> None:
         """The interactive state of one named widget: `state:<objectName>`.
 
@@ -2158,6 +2236,9 @@ def install(window) -> None:
             return
         if wanted.startswith("tail:"):
             tail_state()
+            return
+        if wanted.startswith("combo:"):
+            combo_overlay(wanted[len("combo:"):])
             return
         if wanted.startswith("tab:"):
             tab(wanted[len("tab:"):])
