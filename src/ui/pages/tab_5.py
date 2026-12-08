@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy)
 import resources_rc
 
 from sli_ui_toolkit.widgets import SurfacePanel, ConsoleView
+from src.ui.widgets.in_window_menus import InWindowConsoleView
 import resources_rc
 from src.ui.typography import apply, SMALL_PT
 from src.ui.pages.handles import LogsHandles
@@ -41,7 +42,7 @@ class Tab5Page:
         # Layer B: a log pane is the toolkit's painted console. ConsoleView carries the three QTextEdit calls the glue
         # makes - setPlainText, setHtml (its plain text) and verticalScrollBar().setValue(maximum()) - which is why this
         # widget could finally leave stock (src/ui/ProcessTab.py:481-485).
-        self.renderOutput = ConsoleView(self.tab_5)
+        self.renderOutput = InWindowConsoleView(self.tab_5)
         self.renderOutput.setObjectName(u"renderOutput")
         # An empty document at build time (never in `retranslate`, which used to wipe the user's log on a switch).
         self.renderOutput.setHtml("")

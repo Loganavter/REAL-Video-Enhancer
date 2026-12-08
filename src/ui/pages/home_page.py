@@ -25,6 +25,7 @@ from src.ui.typography import apply, BODY_PT, DISPLAY_PT, GROUP_TITLE_PT, label_
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `Button` where it had a
 # `QPushButton`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.widgets import Button, ImageLabel, RichTextView, SurfacePanel, Text
+from src.ui.widgets.in_window_menus import InWindowRichTextView
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
 from src.ui.scale_follower import ScaleFollower
@@ -175,7 +176,7 @@ class HomePagePage:
         self.gridLayout_2.addWidget(self.widget_8, 1, 0, 1, 1)
         self.horizontalLayout_30 = QHBoxLayout()
         self.horizontalLayout_30.setObjectName(u"horizontalLayout_30")
-        self.changeLogText = RichTextView(self.homePage, link_token="link")
+        self.changeLogText = InWindowRichTextView(self.homePage, link_token="link")
         self.changeLogText.setObjectName(u"changeLogText")
         # The body's face comes from the toolkit's metrics bus (family + interface scale); only the SIZE is the host's
         # to state, and BOTH panes state the SAME one. Owner, 2026-11-28: the left pane did not follow the app's
@@ -191,7 +192,7 @@ class HomePagePage:
         # same exits (the log console in tab_5 uses the same class; see its wave's wiring).
         self._changelog_keys = ReadOnlyScrollKeys(self.changeLogText, self.homePage)
         self.horizontalLayout_30.addWidget(self.changeLogText)
-        self.systemInfoText = RichTextView(self.homePage, link_token="link")
+        self.systemInfoText = InWindowRichTextView(self.homePage, link_token="link")
         self.systemInfoText.setObjectName(u"systemInfoText")
         # Running text, not a heading: the same body size as the pane beside it (`GROUP_TITLE_PT` here was why the two
         # panes disagreed - and `apply` never reached the body anyway).
