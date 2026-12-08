@@ -251,9 +251,34 @@ def combo_overlay_answer(window, spec: str) -> dict:
         if not callable(opener):
             report["error"] = "not a combo (no showDropdown)"
         else:
-            opener()
-            for _ in range(6):
-                QApplication.processEvents()
+            # TRACE THE CLOSE, not just the state: "it opened and something closed it" is the report this verb exists
+            # for, and the caller of the close is the whole answer. `hideDropdown` is wrapped on the INSTANCE for the
+            # duration, so every path that ends the list (the field's own toggle, the overlay's outside-press/focus-out
+            # handler, a repopulate that calls `clear()`, a language/scale pass) is recorded with its stack.
+            import traceback as _traceback
+
+            hide_calls: list[dict] = []
+            original_hide = getattr(target, "hideDropdown", None)
+            if callable(original_hide):
+                def _traced_hide(*_args, **_kwargs):
+                    frame_stack = _traceback.extract_stack()[:-1][-7:]
+                    hide_calls.append({"while": "open" if getattr(target, "_expanded", False) else "already closed",
+                                       "stack": [f"{frame.name}:{frame.lineno}" for frame in frame_stack]})
+                    return original_hide(*_args, **_kwargs)
+
+                target.hideDropdown = _traced_hide
+            try:
+                opener()
+                report["expanded_immediate"] = bool(getattr(target, "_expanded", False))
+                for _ in range(6):
+                    QApplication.processEvents()
+            finally:
+                if callable(original_hide):
+                    try:
+                        del target.hideDropdown
+                    except AttributeError:
+                        pass
+            report["hide_calls"] = hide_calls
     report["expanded"] = bool(getattr(target, "_expanded", False))
     overlay = getattr(target, "_overlay", None)
     if overlay is None:
