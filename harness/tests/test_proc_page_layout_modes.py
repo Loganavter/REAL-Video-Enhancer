@@ -111,7 +111,7 @@ WINDOW_MIN_HEIGHT = 700
 
 @pytest.mark.parametrize("factor", [1.0, 1.5])
 def test_the_bottom_strip_stays_visible_at_the_minimum_window_height(qapp, process_state, factor):
-    """Owner, 2026-11-24: the render row and the status line must never slide under the window's bottom edge.
+    """(2026-11-24) the render row and the status line must never slide under the window's bottom edge.
 
     The column's vertical policy is `Preferred` in `side` and `Minimum` in `stack`. With `Minimum` everywhere,
     `qSmartMinSize` took the column's size hint (685 px) as its floor: at the 700 px window the page body needed 703 px

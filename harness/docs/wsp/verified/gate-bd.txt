@@ -1,6 +1,6 @@
 # The gate lane on BD: it fails where it engages, and it is off by default now
 
-> **CLOSED BY THE OWNER, 2026-11-18.** Frame reuse is shelved, off by default, and **any further
+> **CLOSED 2026-11-18.** Frame reuse is shelved, off by default, and **any further
 > investigation of it is forbidden** (`rve-reuse-gate-forbidden-2026-11-18`). This file is the record of
 > what was measured before that order, not an open question: do not re-run these cells, do not extend
 > them, and do not treat the rows below as a road map.

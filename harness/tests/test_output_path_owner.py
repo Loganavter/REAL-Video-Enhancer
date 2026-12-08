@@ -12,7 +12,7 @@ hidden one always wipes the choice made in the previous session.* Measured on th
 What this file pins, in the order the acceptance names them:
 
 1. a non-empty user path survives an option change (the reported bug) - and a path the app derived, or one chosen for
-   another input, does not: the name follows the options (owner, 2026-12-02: a `drunet` tag with Denoise off, and the
+   another input, does not: the name follows the options (2026-12-02: a `drunet` tag with Denoise off, and the
    folder's existing file shown as the default);
 2. an empty field is filled from the directory default - and only an empty one;
 3. the path persists and restores across a settings round-trip, while an OLD `settings.txt` (no path key) still feeds
@@ -297,7 +297,7 @@ def test_a_batch_add_derives_per_file_instead_of_reusing_the_field(tmp_path):
 
 
 def test_a_path_chosen_for_another_input_does_not_name_this_one(tmp_path):
-    """Owner, 2026-12-02: *the name is always the one that already exists in the folder*.
+    """(2026-12-02) *the name is always the one that already exists in the folder*.
 
     A path recorded for `/videos/old.mkv` names THAT video's render. Loading `clip.mkv` derives its own name -
     carrying this input's stage tags and this input's size - instead of showing the other video's file (which is
@@ -595,7 +595,7 @@ def test_only_the_owner_module_writes_the_path_field():
 
 
 def test_the_suffix_continues_past_the_highest_number_not_into_a_gap(tmp_path):
-    """Owner, 2026-11-28: the counter must move on, not restart.
+    """(2026-11-28) the counter must move on, not restart.
 
     A second run of the same job found `_(2)` on disk and wrote `_(0)` (the loop filled the first gap), while asking
     about an overwrite when the FIELD still carried the old name - both read as "the app forgot its own counter".

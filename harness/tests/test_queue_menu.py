@@ -1,4 +1,4 @@
-"""The queue's right-click menu: Pause and Cancel for every row that is not done (owner, 2026-12-02).
+"""The queue's right-click menu: Pause and Cancel for every row that is not done (2026-12-02).
 
 "добавить паузу и отмену для любого элемента из очереди кроме уже выполненого" - so the two rows follow the SELECTED
 row's status, not the render lock alone: a finished row is history (inspect/remove only), a pending row can be
@@ -125,7 +125,7 @@ def test_put_back_to_work_follows_the_render_lock_like_every_mutation():
 
 
 def test_no_entry_is_painted_red():
-    """The queue's rows carry no `danger` (owner, 2026-12-03: *"убрать выделение красным"*).
+    """The queue's rows carry no `danger` ((2026-12-03) ).
 
     The toolkit paints a danger row's text in its own hardcoded red, so three red rows made the whole menu read as a
     red list. The words and the enabled states still say what each row does; the colour cue is gone from this menu.

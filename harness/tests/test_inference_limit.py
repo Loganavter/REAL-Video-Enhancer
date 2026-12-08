@@ -1,7 +1,6 @@
 """The backend's leash: inference may not take every core away from the UI.
 
-Owner, 2026-12-07: "можно ли ограничить нагрузку аппы до например 95%? ... главное что инференс моделей
-подограничить (то есть бэкенд) ... нужно что-то что будет работать и на винде и на линухе".
+(2026-12-07).
 
 These rows pin the three levers `ui/inference_limit.py` applies to the render process: the thread pools every math
 library on both systems reads from the environment, the below-normal priority, and the one-core-free CPU mask. The

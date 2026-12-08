@@ -1,6 +1,6 @@
 """An empty pane promises nothing: no pan, no hand cursor, no request for an original it cannot show.
 
-Owner, 2026-11-26: "при пустом экране можно зажать пустое место и курсор реально сменится - это неверно". The compare
+(2026-11-26) The compare
 press armed a pan and set `ClosedHandCursor` regardless of whether the pane held a picture, and `pan_by` then clamped
 to zero - a gesture that claims something the pane cannot do, the same class as the checked ring on an empty pane.
 
@@ -60,7 +60,7 @@ def test_an_empty_compare_pane_arms_no_pan_and_shows_no_hand(pane):
 
 
 def test_the_source_decision_is_logged_once_per_change(pane):
-    """Permanent logging (owner, 2026-12-02): the pane names its source gate in the file, one line per CHANGE.
+    """Permanent logging (2026-12-02): the pane names its source gate in the file, one line per CHANGE.
 
     The three numbers that decide an LMB flash - the moment on screen, the pane's generation, the producer's offer -
     are in `preview-log.txt` by default, so "the flash did nothing" is answered from the file.

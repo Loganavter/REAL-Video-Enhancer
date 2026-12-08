@@ -1,7 +1,6 @@
 """A stage's `on` switch says whether that stage RUNS - it never gates what the user can see or touch.
 
-Owner, 2026-12-04: "убери у любых контроллов отключение при невключенной стадии. Вот этот on должен только означать что
-апскейл/денойз и т.д. вообще применяется в обработке, а не то будут ли контроллы показаны".
+(2026-12-04).
 
 Live measurement that prompted it: with `Upscale` off, the entry point hid five of the seven stage cards and disabled
 the upscale reuse block, so a stage looked absent and a disabled zone had no visible reason. The flag is already

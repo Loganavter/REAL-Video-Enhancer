@@ -1,6 +1,6 @@
 """A disabled line edit draws its OWN grey line, never the button family's white one.
 
-History, because the file has changed sides once already. Owner, 2026-11-24: the disabled output-path field kept a
+History, because the file has changed sides once already. (2026-11-24) the disabled output-path field kept a
 bright white bottom edge, so "not editable" was invisible. Then the underline had one shared token at one alpha
 (`button.default.bottom.edge`, white, 60) for every state, and no mid-grey key existed to reach for.
 

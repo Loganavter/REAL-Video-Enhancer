@@ -1,4 +1,4 @@
-"""The draggable boundary between the preview and the tab column (owner, 2026-11-28).
+"""The draggable boundary between the preview and the tab column (2026-11-28).
 
 *"а и было бы неплохо добавить передвигаемый сплиттер между превью и вкладками"* - a splitter between the preview and
 the tabs. Before this wave the boundary was a grid: `gridLayout_3` held `processInfoContainer` (the preview) and
@@ -263,7 +263,7 @@ def test_a_drag_moves_the_boundary_and_never_changes_the_mode(qapp, process_stat
         assert page.processInfoContainer.width() == body - PANE_GAP_PX - 520
         # The column's two inner strips follow the column: one number, stated at every site.
         assert page.bottomMenuSubContainer.width() == 520
-        # The transport plate keeps one scaled pad clear of the splitter (owner, 2026-12-01).
+        # The transport plate keeps one scaled pad clear of the splitter (2026-12-01).
         assert page.renderRow.width() == 520 - page._transport_plate_pad_px()
     finally:
         window.close()
@@ -519,7 +519,7 @@ def test_switching_modes_keeps_each_modes_own_split(qapp, process_state, tmp_pat
 def test_the_column_never_clips_its_settings_at_any_split(qapp):
     """A DRAGGED split must not make the General tab overflow its viewport - the "splitter over the content" look.
 
-    Owner, 2026-11-28: "если влево максимально прижать, то снова перекрывает сплиттер". The gate that existed
+(2026-11-28) The gate that existed
     (`test_general_tab_fit`) measured the default split only; a column at its floor or at the far right is a different
     measurement, and the settings scroll area hides horizontal overflow (`ScrollBarAlwaysOff`), so an overflow there is
     silently clipped at the splitter's edge.

@@ -1,6 +1,6 @@
 """The report's speed curve must plot the frames the run PRODUCED, not the pipe slots it wrote.
 
-Owner, 2026-12-02, reading the Properties chart of his own 2880x2160 Drunet 2x run: "не может блять модель выдать ни
+(2026-12-02) reading the Properties chart of his own 2880x2160 Drunet 2x run: "не может блять модель выдать ни
 50, ни тем более 135фпс ни в один момент времени - данные это очевидная ложь". His report agrees with him: `run.frames`
 is 493, while `fps_series` ended at frame 628 over 22.17 s - 1.274x the run. The old series was keyed on the render
 loop's `frames_rendered`, the WRITER'S SLOT counter: it advances by `ceilInterpolateFactor` per delivered frame and

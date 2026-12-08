@@ -1,6 +1,6 @@
 """A page may not contain a control that needs more width than the page can give it.
 
-The defect this gate exists for (owner, 2026-11-24): the encoder-command field on the Encoder Options page was drawn
+The defect this gate exists for (2026-11-24): the encoder-command field on the Encoder Options page was drawn
 ~900 px wide inside a ~480 px column and painted under the preview pane. Two independent decisions made it: the page
 gave the field a 900 px minimum, and the glue re-set the field's width on every keystroke to the width of its text.
 Neither is visible in any other gate - the page built, the suite was green, and the control simply left its box.

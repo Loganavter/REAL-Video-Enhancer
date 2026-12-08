@@ -1,6 +1,6 @@
 """A tab strip either fits its labels or exposes the overflow - never clips them.
 
-Owner, 2026-11-21: "the tab labels do not fit: the Log label is clipped and scroller arrows appear". The toolkit's
+(2026-11-21) The toolkit's
 ``TopTabBar`` fixes each tab to its own ``sizeHint`` and the strip to their sum, so a bar narrower than that sum draws
 its last tabs past its own edge; the overflow bar it grows is a hover-only affordance, so a user who does not already
 know it is there cannot reach the tabs. The host's half of the answer lives in ``src/ui/pages/proc_page.py``
@@ -244,7 +244,7 @@ def _centre_colour(button) -> tuple[int, int, int]:
 def test_the_selected_tab_keeps_its_plate_under_the_pointer(qapp):
     """Hovering the ACTIVE tab must not paint the variant's hover layer over its plate.
 
-    Owner, 2026-12-02, two screenshots of the strip: the active tab is a light plate at rest and turns dark - "hover
+    (2026-12-02) two screenshots of the strip: the active tab is a light plate at rest and turns dark - "hover
     removes the activation effect" - the moment the pointer is over it. The strip is a `surface` button whose selected
     plate is an exact override, and `resolve_button_background` appends the hover layer on top of an override; the fix
     is `bg_locked` on the selected tab only (the toolkit's own `top_tab` variant composes checked+hover in its resolver,

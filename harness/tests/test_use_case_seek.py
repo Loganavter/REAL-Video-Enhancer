@@ -387,7 +387,7 @@ def test_on_job_finished_hands_a_finished_export_to_the_pane(tmp_path):
 
 
 def test_on_job_finished_opens_an_export_where_the_render_stopped(tmp_path):
-    """The export hand-over's POSITION is the render's own produced edge, not the hold's 0 (owner, 2026-11-25).
+    """The export hand-over's POSITION is the render's own produced edge, not the hold's 0 (2026-11-25).
 
     Measured live (2026-12-02): the start's hold leaves `_preview_playhead` at 0, so a 60 s export opened its
     finished file at frame 0 - the "held where the render stopped" line was true only when the feed happened to
@@ -497,7 +497,7 @@ def test_the_decoder_route_answers_an_acceptance_and_watches_the_asked_time():
 
 
 def test_a_press_asks_the_compare_source_half_at_press_time_not_three_seconds_later():
-    """Owner, 2026-11-27: after a render, a seek on the strip dropped the pair for ~3.5 s.
+    """(2026-11-27) after a render, a seek on the strip dropped the pair for ~3.5 s.
 
     The finished-file decoder takes 2.9-3.1 s for that press (a GOP of 2880x2160 10-bit HEVC), and the compare's source
     half was only asked for the new moment AFTER the result landed - so the pane held the old pair, the valve expired,

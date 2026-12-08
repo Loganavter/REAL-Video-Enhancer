@@ -1,7 +1,6 @@
 """Give the desktop a slice of the GPU time back, one frame at a time.
 
-Owner, 2026-12-07: "Проверяй всё" after the VRAM budget proved the card was never tight (peak 1.9 GiB of 16, ~13 GiB
-free). There is no per-process GPU quota on Windows or Linux, so the only portable way to cap a CONTINUOUS inference
+The VRAM budget proved the card was never tight (peak 1.9 GiB of 16, ~13 GiB free) - 2026-12-07. There is no per-process GPU quota on Windows or Linux, so the only portable way to cap a CONTINUOUS inference
 load is to leave a gap between frames: after a frame, sleep a percentage of the time that frame's own PROCESSING
 took (after the read, the part that keeps the GPU busy). The desktop's compositor then gets scheduled between
 kernels instead of starving for the whole render. A read-bound render (the reader is the slow half) already idles

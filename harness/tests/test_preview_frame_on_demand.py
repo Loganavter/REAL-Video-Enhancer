@@ -282,7 +282,7 @@ def test_a_preview_press_past_the_produced_band_asks_for_exactly_one_frame():
 
 
 def test_a_held_press_arms_the_want_before_it_writes_the_generation():
-    """THE ORDER IS THE FIX for "the first seek does nothing, the second works" (owner, 2026-12-07).
+    """THE ORDER IS THE FIX for "the first seek does nothing, the second works" (2026-12-07).
 
     A held pane has `wanted` 0, and the renderer publishes an on-demand frame only while that byte is set, while the
     channel consumes the generation when it takes the ask. Writing the generation first therefore spends it on a channel

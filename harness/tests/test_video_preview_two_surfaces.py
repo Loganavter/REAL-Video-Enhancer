@@ -151,7 +151,7 @@ def test_the_pane_has_no_seek_surface_and_the_picture_takes_every_press(surface)
         if mode == "single":
             assert surface._showing_original is True, "single's press is the LMB compare, exactly as above the band"
         else:
-            # The gesture zone is the PICTURE (owner, 2026-11-27: zoom and pan answered over the empty pane too): a press
+            # The gesture zone is the PICTURE - zoom and pan answered over the empty pane too (2026-11-27): a press
             # on the letterbox band is not a pan, and a press on the picture still is.
             assert surface._panning is False, "a press on the empty band is not the picture's gesture"
             _release(surface, bottom)
@@ -165,7 +165,7 @@ def test_the_pane_has_no_seek_surface_and_the_picture_takes_every_press(surface)
 
 
 def test_the_empty_pane_is_not_a_gesture_zone(surface):
-    """Owner, 2026-11-27: "зум и панорамирование работает даже на частях виджета, где нет картинки".
+    """A wheel or a press outside the picture must not reach it (2026-11-27).
 
     The pane letterboxes its picture (and each `sbs` half letterboxes its own), so a wheel over the empty area zoomed a
     picture the pointer was not on. The zone is the picture: outside it the wheel is ignored and a press does not pan.
@@ -570,8 +570,8 @@ def test_a_middle_drag_pans_the_result_in_sbs_even_from_the_original_half(surfac
 
 
 def test_an_lmb_drag_pans_a_compare_mode_and_shows_a_hand(surface):
-    """Owner, 2026-11-26: "во всех режимах сравнения должна быть одинаковая политика взаимодействия - лкм - оригинал
-    (если один кадр), лкм+зажатие - панарамирование со сменой курсора на руку". In `sbs` the source already stands, so
+    """Every comparison mode answers the pointer the same way: LMB is the original, LMB+drag pans and shows the hand
+    (2026-11-26). In `sbs` the source already stands, so
     the LMB is the drag: no flash to consume, and the hand says so while it runs."""
     surface.set_original(_picture(*FRAME_SIZE, colour="#402060"))
     surface.set_view_mode("sbs")
@@ -583,7 +583,7 @@ def test_an_lmb_drag_pans_a_compare_mode_and_shows_a_hand(surface):
         QEvent.Type.MouseMove, start, start, Qt.MouseButton.NoButton,
         Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
     assert surface.cursor().shape() != Qt.CursorShape.OpenHandCursor, (
-        "no hover cursor on the picture: the hand is the DRAG's, not a promise made before it (owner, 2026-11-26)")
+        "no hover cursor on the picture: the hand is the DRAG's, not a promise made before it (2026-11-26)")
 
     _press(surface, start)
     assert surface.cursor().shape() == Qt.CursorShape.ClosedHandCursor, "the drag shows the hand"
@@ -800,7 +800,7 @@ def test_a_half_painted_pair_is_not_a_pair(surface):
 
 
 def test_an_empty_publication_does_not_clear_the_painted_pair(surface):
-    """Owner, 2026-11-27: after a seek the pair broke - the original painted with an EMPTY right half.
+    """After a seek the pair broke: the original painted with an EMPTY right half (2026-11-27).
 
     A decoder publishes an empty frame while it seeks (`preview: frame gui_ms=-` with no index and no moment), and the
     pane treated that as "clear": the painted pair was dropped, the compare had no result to pair with, and the source

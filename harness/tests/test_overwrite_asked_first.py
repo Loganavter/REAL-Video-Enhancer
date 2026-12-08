@@ -1,6 +1,6 @@
 """The overwrite question is asked BEFORE the window changes anything.
 
-Owner, 2026-11-28: the overwrite notice "жестко ебашит интерфейс что тот подвисает". The cause was an ordering one:
+(2026-11-28) the overwrite notice "жестко ебашит интерфейс что тот подвисает". The cause was an ordering one:
 `MainWindow.startRender` disabled the page, hid the QRhi preview and told the transport "running" and only THEN called
 `ProcessTab.run`, whose first interesting act was the modal. So the person watched the UI switch to a render state and
 stall (hiding a `QRhiWidget` rebuilds its surface - on Wayland that is where `eglSwapBuffers failed` comes from) and was
@@ -80,7 +80,7 @@ def _function(name: str, source: Path = Path("src/ui/ProcessTab.py")) -> ast.Fun
 def test_a_no_changes_nothing_so_there_is_nothing_to_restore():
     """"No" must not call the completion/restore pair: with the question first, nothing was changed to undo.
 
-    Owner, 2026-11-28: "ещё лучше сам путь изменить - убрать лишние вызовы на случай No или же Yes". The pair existed
+(2026-11-28) The pair existed
     because the old order had already locked the page and switched the transport to "running" before asking; keeping it
     would be a restore path with no state to restore.
     """

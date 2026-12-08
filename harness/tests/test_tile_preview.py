@@ -8,7 +8,7 @@ contract. Two of the guards are deliberate tripwires rather than behaviour check
   though the page's clock never ticked.
 * ``cost`` catches a return to per-frame re-encoding of the artwork or a paint path that scales the
   full-size frame without the one contained draw; the plan bar is 0.4-1.0 ms/frame for all five.
-* the slot gates assert the FILL from the paint rect (owner, 2026-12-07: 13 px of plate on each side of
+* the slot gates assert the FILL from the paint rect (2026-12-07: 13 px of plate on each side of
   the deck's face) and that the two host slots at the shipped renders' own ratios crop nothing, and the
   language gates pin ``<stem>.<lang>.webp`` first / bare fallback, phase
   continuity across a switch and a byte-identical still.
@@ -116,7 +116,7 @@ def test_every_effect_paints_a_non_uniform_picture(qapp, effect):
 @pytest.mark.parametrize("effect", TILE_EFFECTS)
 def test_advance_changes_the_render(qapp, effect):
     tile = _tile(effect)
-    tile.set_hovered(True)          # playback is gated on hover (owner, 2026-12-04)
+    tile.set_hovered(True)          # playback is gated on hover (2026-12-04)
     first = _bytes(_render(tile))
     before_frame = _frame(tile)
     for _ in range(3):
@@ -195,7 +195,7 @@ def test_missing_asset_paints_the_plate_without_raising(qapp, monkeypatch, tmp_p
     assert not image.isNull()
     assert image.pixelColor(20, 20) == QColor("#161922"), "the neutral plate must be painted"
     # The plate is a ROUNDED plate: its corner must stay untouched, or the square corner shows over the tile's
-    # rounded slot (owner, 2026-12-04).
+    # rounded slot (2026-12-04).
     assert image.pixelColor(0, 0).alpha() == 0, "the plate's corner must be cut, not squared"
     inside = [image.pixelColor(x, y) for x in range(18, tile.width() - 18, 9)
               for y in range(18, tile.height() - 18, 9)]
@@ -300,7 +300,7 @@ def test_a_movie_whose_first_frame_is_in_flight_is_kept_and_fills_in(qapp, monke
 
 
 def test_a_resting_card_shows_the_first_frame_and_plays_only_on_hover(qapp):
-    """Owner, 2026-12-04: five tiles animating at once is noise - play on hover, from the beginning, rest on frame 0."""
+    """(2026-12-04) five tiles animating at once is noise - play on hover, from the beginning, rest on frame 0."""
     tile = _tile("denoise")
     resting = _bytes(_render(tile))
     for _ in range(8):
@@ -322,7 +322,7 @@ def test_a_resting_card_shows_the_first_frame_and_plays_only_on_hover(qapp):
 
 @pytest.mark.parametrize("effect", TILE_EFFECTS)
 def test_face_paints_the_authored_square_with_no_bars_and_no_side_crop(qapp, effect):
-    """Owner, 2026-12-05: the near-square face must be a REAL square render, not the wide loop letterboxed.
+    """(2026-12-05) the near-square face must be a REAL square render, not the wide loop letterboxed.
 
     The face (174x174) asks for ``<effect>_square.webp`` (240x240), which is authored at its own width - the
     scene reaches all four edges. It is drawn to COVER: full width in the slot (no side crop, the old wide
@@ -441,7 +441,7 @@ def test_hover_leave_cycle_changes_no_face_geometry(qapp):
 @pytest.mark.parametrize("effect", TILE_EFFECTS)
 @pytest.mark.parametrize("slot", WIDE_SLOTS)
 def test_a_wide_slot_is_filled_edge_to_edge(qapp, effect, slot):
-    """Owner, 2026-12-07: the box under the clip was never the clip's size.
+    """(2026-12-07) the box under the clip was never the clip's size.
 
     CONTAIN turned the 240x160 loop into a letterbox with plate on each side of the deck's earlier face; the
     slot asks for the wide family and the family FILLS it: the paint rect covers the slot, is tight in the
@@ -498,7 +498,7 @@ def test_a_wide_slot_is_filled_edge_to_edge(qapp, effect, slot):
 def test_the_header_slot_shows_the_whole_wide_clip(qapp):
     """The header is 3:2, the 240x160 loop's own ratio: the covering fit must be the identity rect.
 
-    Owner, 2026-12-07: "в шапке высоты не хватает" - at the old 128x80 (1.6) a cover scaled to the width and
+(2026-12-07) at the old 128x80 (1.6) a cover scaled to the width and
     threw 5 px of the clip's height away. The slot is read from the deck (`HEADER_PICTURE_W/H`), so a drift on
     either side fails here instead of showing up as a cropped header.
     """
@@ -552,7 +552,7 @@ def _language_dir(monkeypatch, tmp_path, *, translated: bool, name: str = "inter
 
 def test_set_language_prefers_the_translated_file_and_falls_back_to_the_bare_name(
         qapp, monkeypatch, tmp_path):
-    """Owner, 2026-12-07: only a Russian set of clips existed.
+    """(2026-12-07) only a Russian set of clips existed.
 
     ``<stem>.<lang>.webp`` wins the moment it exists; a language without a file keeps today's bare render up
     (a half-translated pack is supported, and a missing file must never blank the tile).

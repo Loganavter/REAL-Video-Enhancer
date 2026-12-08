@@ -14,7 +14,7 @@ hosts build `RenderQueueTable` now. What this file pins:
 * **one plate per row.** Selection is ONE full-row region behind the content - not one capsule per column (the
   owner's "а нахер оно всё выделяется когда контекстное меню открыто?") - and the way out of a selection is the
   list's own `clearSelection()`, reached by a press below the rows. The POINTER paints nothing on the cell: the row's
-  only hover plates are the folder glyph and the "...", each on its own region (owner, 2026-12-02, reversing the
+  only hover plates are the folder glyph and the "...", each on its own region (2026-12-02, reversing the
   previous wave's common row hover);
 * **selecting a row reaches the MODEL.** `queue.selectedRows()` answers for a click on the tab's row (that is what the
   context menu's Properties/Pause/Cancel/Remove read), and extended mode takes Ctrl and Shift;
@@ -284,7 +284,7 @@ def test_a_live_row_restates_progress_without_rebuilding(qapp):
 
 
 def test_a_cancelled_row_states_itself_and_has_no_chip(qapp):
-    """A cancelled job keeps its row (owner, 2026-12-03) and says so: the status column reads "Cancelled", the
+    """A cancelled job keeps its row (2026-12-03) and says so: the status column reads "Cancelled", the
     percentage chip is gone - a stopped bar is not a measurement of anything current."""
     tab_page, table, queue = _wired_tab(qapp)
     job = _job()
@@ -302,7 +302,7 @@ def test_a_cancelled_row_states_itself_and_has_no_chip(qapp):
 def test_a_right_click_opens_the_menu_for_the_row_under_the_cursor(qapp):
     """The menu's Pause/Cancel/Remove act on the SELECTION, so a right click must select its own row first.
 
-    Owner, 2026-12-03: the pause/cancel rows looked missing from the queue's menu. They were there and DISABLED - a
+    (2026-12-03) the pause/cancel rows looked missing from the queue's menu. They were there and DISABLED - a
     right click on an unselected row left `selectedRows()` empty (and aimed every action at somebody else's row). The
     card's `open_menu` always selected first; this pins the tab's half of that rule.
     """
@@ -523,7 +523,7 @@ def _edge_run(row):
 
 
 def test_a_press_on_the_row_starts_no_wash(qapp):
-    """The row's own regions refuse the press ripple (owner, 2026-12-03).
+    """The row's own regions refuse the press ripple (2026-12-03).
 
     The toolkit draws a ripple over the region GROUP's united rect, so a press anywhere on the row washed the WHOLE
     row - the percentage chip's plate included - and on fast clicks the chip's backdrop read as a flicker. The row
@@ -562,7 +562,7 @@ def test_a_press_on_the_row_starts_no_wash(qapp):
 def test_a_hover_anywhere_in_the_row_paints_nothing(qapp):
     """The pointer over the CELL paints no plate - the row's hover was reversed on 2026-12-02.
 
-    Owner, 2026-12-02: *"нужно сделать чтобы ховер на ячейки очереди не отрисовывался."* The regions still share one
+(2026-12-02) The regions still share one
     `group`, so the toolkit mirrors HOVERED across the cell (that is why moving title -> status is not a flicker), but
     `QUEUE_REGION_PLATE` carries no `hover_color` and no other content region does either. Red before: the plate
     resolved `[hover]` and the bottom edge of the hovered row was the hover wash.
@@ -619,8 +619,7 @@ def test_a_hover_anywhere_in_the_row_paints_nothing(qapp):
 def test_each_region_states_its_own_fact_in_its_tooltip(qapp, monkeypatch):
     """One row, five facts: the name, the resolution, the path, the folder glyph's job and the "..."'s job.
 
-    Owner, 2026-12-02: *"на кнопке где мы пишем локацию - тултип показывает полный путь ... На кнопке с разрешением -
-    разрешение"*. The cell used to answer the job's state line for every point of itself (`queue_tooltip`). Red
+    (2026-12-02). The cell used to answer the job's state line for every point of itself (`queue_tooltip`). Red
     before: every region's tooltip was that one line, so the path showed a status.
     """
     from PySide6.QtCore import QEvent, QPointF
@@ -673,7 +672,7 @@ def test_each_region_states_its_own_fact_in_its_tooltip(qapp, monkeypatch):
 
     """The "..." and the folder glyph own one hover plate each - and nothing else in the row paints on hover.
 
-    Owner, 2026-12-02: *"нужно чтобы были ховеры на кнопке папки и троеточии."* Both keep their jobs (queue menu /
+(2026-12-02) Both keep their jobs (queue menu /
     reveal the file) and each is its OWN region group, so a pointer on the title never lights them and a pointer on
     one never lights the other. Red before: both carried no `hover_color` at all (the common row plate covered them).
     """
@@ -767,7 +766,7 @@ def test_an_idle_row_paints_no_plate_at_all(qapp):
 def test_the_folder_glyph_reveals_the_videos_folder(qapp, tmp_path, monkeypatch):
     """A press on the folder glyph opens the DIRECTORY of the queued file - the row's second sub-control.
 
-    Owner, 2026-12-02: *"кнопку папки (её надо будет настроить чтобы по клику отправляло в папку с видео)"*. The opener
+(2026-12-02) The opener
     is the app's own `Util.open_folder` behind `queue_rows._reveal_folder`, and a directory that is gone is a no-op: a
     queue points at files on disks that get unmounted.
     """
@@ -819,7 +818,7 @@ def test_the_other_regions_still_select_and_open_the_menu(qapp, monkeypatch):
 def test_a_selected_row_paints_exactly_one_plate_the_size_of_the_row(qapp):
     """Selection is ONE rect: the row's full box, in the exact colour - not one capsule per region.
 
-    Owner, 2026-12-02, with the context menu open: *"а нахер оно всё выделяется когда контекстное меню открыто?"* The
+    (2026-12-02) with the context menu open: *"а нахер оно всё выделяется когда контекстное меню открыто?"* The
     row stated its selection with `set_override_bg_color`, and a BUTTON-level override is inherited by EVERY region
     (`DrawContext.effective_override_bg`), so the thumb, title, props, path, status, badge and "..." each painted a
     rounded capsule and the gaps between them read as "everything is highlighted".
@@ -899,7 +898,7 @@ def test_a_press_between_the_columns_selects_the_row(qapp):
 def test_a_press_below_the_rows_clears_the_selection(qapp):
     """The selection is the MODEL's fact; the way out of it is the list's own `clearSelection()`.
 
-    Owner, 2026-12-02: *"также есть проблема что это голубое выделение не пропадает никогда."* A selected row stays
+(2026-12-02) A selected row stays
     selected after the context menu closes (that is the model, not paint), so the question is what MOVES it: a press on
     the empty area below the rows does, exactly like the list this table replaced. Red before: the press fell through
     the event filter and the plate stayed.
@@ -963,7 +962,7 @@ def test_remove_and_clear_leave_no_plate_behind(qapp):
 def test_the_menu_opens_from_the_pressed_region_not_the_rows_centre(qapp):
     """A press on the "..." must emit the signal AT that region, so the menu opens to its right.
 
-    Owner, 2026-12-02, third report: "нужно таки разобраться почему контесктное меню не хочет открываться вправо поверх
+    (2026-12-02) third report: "нужно таки разобраться почему контесктное меню не хочет открываться вправо поверх
     превью". Measured live: a press on the "..." at global (572,136) emitted (356,135) - the ROW's centre - and the menu
     landed at (358,137), inside the 500 px column. The toolkit placed it correctly; the anchor was wrong. The region's
     centre is right of the row's centre and, mapped through the list, puts the menu's left edge at/after the press.
@@ -1027,7 +1026,7 @@ def _painted_chip(row):
 
 
 def test_a_job_already_at_40_percent_shows_the_badge_plate_on_its_first_row(qapp):
-    """Owner, 2026-12-02: *"почему не красится подложка у процентов пока не выбрать весь элемент целиком выделением"*.
+    """(2026-12-02) 
 
     A row is built for a job that is ALREADY at 40 %: the chip must be there with the text, with no selection and no
     percent change to wait for. Red before the fix in two ways at once: the region's effective override resolved to
@@ -1134,7 +1133,7 @@ def test_the_tab_and_the_card_resolve_the_same_badge_chip_above_their_surface(qa
 def test_the_tables_plate_is_the_cards_rounded_one_and_the_body_paints_none(qapp):
     """The table owns the plate (rounded at the card's radius); the body is transparent, the card keeps its own.
 
-    Owner, 2026-12-02 (a tall crop of the tab's table): the frame is square. It was the BODY's - a `SurfaceScrollArea`
+    2026-12-02 (a tall crop of the tab's table): the frame is square. It was the BODY's - a `SurfaceScrollArea`
     stylesheet fill, which a `QAbstractScrollArea` cannot paint any other way, and a stylesheet fill cannot be rounded.
     The table paints it now, at `INFO_CARD_RADIUS_PX` scaled like every card on the page, and hands the body
     `surface_token=None` so one plate shows instead of two. The card already passed `surface_token=None` (its
@@ -1189,7 +1188,7 @@ def test_the_frame_is_painted_rounded_not_square(qapp):
 def test_the_rows_sit_inside_the_frame_and_the_band_shares_the_inset(qapp):
     """The row box is narrowed by the frame's air on BOTH sides, and the band is narrowed with it.
 
-    Owner, 2026-12-02 (the same crop): the thumbnail starts at the frame's edge and the "..." ends at it. The air is
+    2026-12-02 (the same crop): the thumbnail starts at the frame's edge and the "..." ends at it. The air is
     `metrics.inset` (the row's own), applied by the table's layout, so the band above the rows is narrowed by the same
     amount and both still compute `queue_row_columns()` from the width they are given - the caption stays on the column
     it names (that is `test_queue_header_strip`'s assertion, which now runs over an inset band).
@@ -1219,8 +1218,7 @@ def test_the_rows_sit_inside_the_frame_and_the_band_shares_the_inset(qapp):
 def test_the_selection_band_never_paints_outside_the_lists_viewport(qapp):
     """A drag that leaves the viewport is CLIPPED to it - and still selects every row it passed.
 
-    Owner, 2026-12-02: *"исправить квадрат выделения по примерам blink table - сейчас у нас оконтовка при драге
-    выделения умеет выходить за пределы видимой области"*. The band widget's rect used to be the drag's own rect in
+    (2026-12-02). The band widget's rect used to be the drag's own rect in
     viewport coordinates, so a drag off the list asked it to cover the page around the list. The band's GEOMETRY is the
     drag intersected with the viewport now; the hit-test still uses the raw drag rect, which is why the last row is
     still selected.

@@ -1,6 +1,6 @@
 """`RenderQueue` behaviour: selection, block moves, and the render lock.
 
-The queue page lost its three buttons (owner, 2026-11-22): actions come from the right-click menu and apply to the whole
+The queue page lost its three buttons (2026-11-22): actions come from the right-click menu and apply to the whole
 selection, so the model has to remove and reorder several rows at once and keep the three parallel lists (options,
 names, visible rows) in step. It also must refuse those mutations while a render walks the queue - but stay usable for
 scrolling, which is why the lock is here and not `setEnabled(False)` on the page.
@@ -151,7 +151,7 @@ def test_clear_resets_all_three_lists():
 
 
 def test_cancel_keeps_the_row_and_requeue_puts_it_back():
-    """Cancel STOPS a job; the row stays and can be put back to work (owner, 2026-12-03).
+    """Cancel STOPS a job; the row stays and can be put back to work (2026-12-03).
 
     It used to delete a pending row and let a running one end as `done`, so neither could be rendered again - the
     owner's rule is "отмену можно потом вернуть в работу заново".

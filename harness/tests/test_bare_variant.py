@@ -1,6 +1,6 @@
 """RVE's own `bare` button variant: no background plate in ANY state.
 
-Owner, 2026-12-02: "займись вопросом того как у госта сделать ховеры тоже прозрачными" and then "а нельзя сделать свою
+(2026-12-02) and then "а нельзя сделать свою
 кастомную версию режима?" - the ghost's idle fill is transparent but its hover/pressed tint is not, and a cell that is
 already drawn on a card must not get a plate painted under the pointer.
 

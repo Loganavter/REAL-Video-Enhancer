@@ -1,7 +1,6 @@
 """Gutters follow the UI scale — both the ones a page states and the ones it leaves to Qt.
 
-Owner, 2026-12-04: "нормально что у нас расстояние между контроллами не скейлится? Вррде у blinktable нигде подобной
-проблемы нет." It was not normal, and it was measurable on the running app: at 160 % the RVE Settings rows grew
+(2026-12-04) It was not normal, and it was measurable on the running app: at 160 % the RVE Settings rows grew
 33 -> 53 px while the gap between them stayed 6 px, because a layout that never states a spacing asks the STYLE for one
 and a style metric is a constant.
 

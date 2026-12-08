@@ -1,4 +1,4 @@
-"""The queue accepts new rows while a pass runs (owner, 2026-11-26).
+"""The queue accepts new rows while a pass runs (2026-11-26).
 
 *"добавить возможность пополнять очередь во время работы"* - a row added mid-run is rendered in the same pass, in
 order, without restarting.

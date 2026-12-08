@@ -1,7 +1,6 @@
 """An app icon is a VECTOR at the requested size, painted in the theme's ink.
 
-Owner, 2026-12-05: "Все иконки почему-то не влазят в размеры контролов. Кто-то сделал иконки для белой темы по
-совершенно иным характеристикам". The measured cause is not a second icon set: the app ships ONE flat set drawn white for
+(2026-12-05). The measured cause is not a second icon set: the app ships ONE flat set drawn white for
 the dark theme, and a `QIcon` built straight from a path answers every request with its own raster size, so a glyph asked
 for at 32 px comes back at 24 and sits small inside its control - and in the light theme it is white on a beige plate.
 """
@@ -153,7 +152,7 @@ def test_the_apps_glyph_set_is_never_a_raw_qicon():
     """No control may carry the bundled (white) artwork unthemed.
 
     A raw `QIcon(":/icons/...")` paints the file's own white stroke, which is invisible on every light-theme plate -
-    the home page's two link buttons rendered as empty white boxes (owner, 2026-12-05). The one exception is the brand
+    the home page's two link buttons rendered as empty white boxes (2026-12-05). The one exception is the brand
     logo, which is artwork rather than a glyph. `themed_icon` / `themed_lazy` keep the ink a palette token.
     """
     root = Path(__file__).resolve().parents[2]

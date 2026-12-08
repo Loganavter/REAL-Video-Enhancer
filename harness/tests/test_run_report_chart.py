@@ -1,4 +1,4 @@
-"""The RVE tab's processing curve: the per-phase averages become a painted chart (owner, 2026-11-28).
+"""The RVE tab's processing curve: the per-phase averages become a painted chart (2026-11-28).
 
 The owner, looking at the Properties window: *"а в чем великий смысл тут у колонки Phases? Показали бы уж лучше
 какой-нибудь график обработки"* - and sent an fps-over-time curve. The old row concatenated per-phase AVERAGES

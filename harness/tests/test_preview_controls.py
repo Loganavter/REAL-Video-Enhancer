@@ -417,8 +417,7 @@ def controls(pane):
 
 
 def test_the_top_groups_leave_with_the_picture(controls):
-    """Owner, 2026-12-07: "скрывай контролы сверху-справа у превью, пока не идет инференс или видео которое
-    просматривается - ещё не обработано".
+    """(2026-12-07).
 
     A mode or a zoom is a choice about a picture, so the top-right groups are on screen only while there IS one: an
     empty pane hides them, a queue item whose job has written nothing (`output_missing`) hides them, a running render and
@@ -575,7 +574,7 @@ def test_a_narrow_pane_collapses_the_zoom_row_into_the_overflow(controls, pane):
 
 
 def test_each_group_has_its_own_capsule(controls):
-    """Owner, 2026-11-25: "ты забыл делать подложки у групп кнопок".
+    """(2026-11-25) 
 
     The produced pill was the only surface; the mode row and the zoom row are groups, so each owns one capsule
     (`SurfacePanel`) behind ghost buttons. The capsule is the backing; the buttons inside it are transparent until
@@ -615,7 +614,7 @@ def test_the_produced_pill_is_gone_from_the_overlay(controls):
 
 
 def test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring(controls):
-    """Owner, 2026-12-07: the top capsules were "с голубой обводкой и невидимой заливкой" - a ghost inside a plate of
+    """(2026-12-07) the top capsules were "с голубой обводкой и невидимой заливкой" - a ghost inside a plate of
     its own colour, marked by an accent OUTLINE because a ghost has no fill to mark it with.
 
     Now every bar member is the toolkit's standard `surface` button (the group's plate is the page ground it reads on),
@@ -645,7 +644,7 @@ def test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring(controls):
 
 
 def test_the_group_buttons_nest_their_corners_into_the_plate(controls):
-    """Owner, 2026-11-28: one identical outline for the three modes, and a taller/wider plate.
+    """(2026-11-28) one identical outline for the three modes, and a taller/wider plate.
 
     The corner recipe belongs to the CAPSULE, so all three mode buttons carry the same four radii and no index is
     special-cased; the zoom row is the other recipe (outer corners only). The plate's pad is `CAPSULE_PAD` - one design
@@ -663,8 +662,7 @@ def test_the_group_buttons_nest_their_corners_into_the_plate(controls):
     assert row.spacing() == gutter, "the pad grew, the gutter between the buttons did not"
 
     # One recipe, four equal radii per button, the same value on every mode.
-    # The pad is a RESERVE inside the plate, not the gutter: owner, 2026-11-28 - "подложка ... лишь идеально вмещает
-    # кнопки, а не сохраняет резервное место (нужно немного увеличить подложку)". It stays strictly larger than the
+    # The pad is a RESERVE inside the plate, not the gutter: (2026-11-28). It stays strictly larger than the
     # gutter, so a plate never reads as a button-sized box.
     assert CAPSULE_PAD > GROUP_INSET, "the plate must keep a reserve around its buttons"
     mode_ids = ("mode_single", "mode_sbs", "mode_split")
@@ -753,7 +751,7 @@ def test_a_mode_toggle_emits_set_mode_and_keeps_one_checked(controls):
 
 
 def test_the_transport_carries_no_frame_counter(controls):
-    """The run card owns the frame number; the transport row must not repeat it (owner, 2026-11-26).
+    """The run card owns the frame number; the transport row must not repeat it (2026-11-26).
 
     A hidden widget still owns its stretch in the row, so the check is structural: no `frame_text` attribute, no
     toolkit `Text` in the transport other than the content time, and the row is still exactly step-back / play /
@@ -825,7 +823,7 @@ def _contrast(first: QColor, second: QColor) -> float:
 
 
 def test_the_transport_row_sits_on_a_plate_of_its_own(controls):
-    """Owner, 2026-12-07: *"нужно у контролов снизу превью сделать подложку"*.
+    """(2026-12-07) 
 
     The bottom bar IS the toolkit's `SurfacePanel` (not a plain translucent widget), painted from the app's page
     ground with the capsules' radius and hairline, and its row lives in the plate's CONTENT box: every member - the
@@ -932,8 +930,7 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
 
 
 def test_the_bar_shows_hover_and_the_active_control_as_a_darkening(controls, rve_look):
-    """Owner, 2026-12-07: "Сделай чтобы ховер был виден на этих кнопках. И активированная кнопка тоже отображалась
-    нормально - то есть затемнение как и предполагалось".
+    """(2026-12-07).
 
     Measured on the bar's own pixels: the idle member is the page ground, the HOVERED one is visibly darker, and the
     CHECKED one is darker still (a checked member under the pointer doubles the darkening). The old pair used a 6 % wash,
@@ -973,8 +970,7 @@ def test_the_bar_shows_hover_and_the_active_control_as_a_darkening(controls, rve
 
 
 def test_no_transport_control_is_a_ghost(controls):
-    """Owner, 2026-12-07: *"нужно сделать чтобы кнопки на этих контролах были не ghost, а обычного режима с
-    заливкой"*.
+    """(2026-12-07).
 
     A ghost was right inside a capsule while the capsule WAS the backing; the owner then ruled the same for the top
     row ("почему кнопки ты так и не сделал не гост режима сверху-справа ... самый стандартный из тулкита"), so a capsule
@@ -1095,7 +1091,7 @@ def test_the_played_fill_is_the_picture_and_the_thumb_is_the_host(controls):
     """Two facts, two fractions: a press moves the thumb at once, the fill follows the frame that is actually shown.
 
     Painting both from the playhead made a seek invisible until it landed and made the fill jump back with every
-    stale frame the decoder delivered after the press (owner, 2026-11-26).
+    stale frame the decoder delivered after the press (2026-11-26).
     """
     state = controls.controller.state() if hasattr(controls, "controller") else None
     if state is None:
@@ -1421,7 +1417,7 @@ def test_every_owner_seeks_through_the_page_not_behind_its_back(kind):
 
 
 def test_the_strip_is_one_bar_blue_for_produced_grey_for_not(controls):
-    """Blue = upscaled. Grey = not upscaled yet. The pointer does not decide either (owner, 2026-11-26).
+    """Blue = upscaled. Grey = not upscaled yet. The pointer does not decide either (2026-11-26).
 
     Two annotated screenshots settled it: with produced=100 % the bar must be one blue line to the end, and while the
     clip is still being upscaled the rest is grey - not a tint, not a second "played" colour whose boundary sits under

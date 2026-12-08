@@ -126,7 +126,7 @@ def _text(widget) -> str:
 def _rail(page, key: str):
     """The stage cell's on/off line as painted: the `rail` region's exact colour.
 
-    The rail is a REGION of the stage's one Button now (owner, 2026-12-02: the whole cell is one control), so it
+    The rail is a REGION of the stage's one Button now (2026-12-02: the whole cell is one control), so it
     carries a QColor rather than a `SurfacePanel`'s token - `_render_pipeline` re-resolves it from the theme.
     """
     return page.infoStages[key]["button"].region("rail").override_bg_color
@@ -201,7 +201,7 @@ def test_switching_a_stage_off_drops_its_parameter(language, qapp):
     assert _rail(page, "Upscale") == _token("separator.color")
 
 
-# --- 2. one card: plan + result + facts, and no second backend line (owner, 2026-12-02) -------------
+# --- 2. one card: plan + result + facts, and no second backend line (2026-12-02) -------------
 
 
 def test_the_plan_and_the_facts_are_one_card_with_no_footer(language, qapp):
@@ -229,7 +229,7 @@ def test_the_plan_and_the_facts_are_one_card_with_no_footer(language, qapp):
 def test_the_idle_pane_shows_the_plan_and_no_sentence_about_it(language, qapp):
     """No clip loaded: the plan card is the whole answer, and none of the three filled blocks.
 
-    Owner, 2026-12-04 (screenshot of the empty pipeline card): *"убери пояснение для дебилов"* - the muted sentence
+    2026-12-04 (screenshot of the empty pipeline card): *"убери пояснение для дебилов"* - the muted sentence
     under the plan (`No video loaded. Nothing will run until a stage is on and an input file is chosen.`) is gone, and
     so is the row it painted in: the pane stays exactly the plan.
     """

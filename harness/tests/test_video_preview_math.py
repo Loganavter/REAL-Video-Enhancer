@@ -151,7 +151,7 @@ def test_magnified_views_sample_nearest_and_fitted_ones_do_not(surface):
 
 
 def test_a_left_drag_pans_and_KEEPS_the_compare_on(surface):
-    """Panning is on the LEFT button, and the compare stays on while it runs (owner, 2026-11-25).
+    """Panning is on the LEFT button, and the compare stays on while it runs (2026-11-25).
 
     A drag moves the view over the same picture, so what the eye wants there is the ORIGINAL, not the upscale; the
     release ends the compare like any hold.
@@ -324,7 +324,7 @@ def _split_at(surface, fraction: float) -> float:
 
 
 def test_the_split_divider_drags_and_does_not_pan_the_picture(surface):
-    """The divider is the one control inside a compare mode: pressing it must move it, not pan (owner, 2026-11-26)."""
+    """The divider is the one control inside a compare mode: pressing it must move it, not pan (2026-11-26)."""
     x = _split_at(surface, 0.5)
     picture = surface._frame_rect()
     y = picture.top() + picture.height() / 2.0
@@ -361,7 +361,7 @@ def test_the_divider_only_exists_in_split(surface):
 
 
 def test_the_divider_fades_over_a_second_and_leaves_the_grip_at_twenty_percent(surface):
-    """Owner, 2026-11-26: a rule that follows the pointer, then a 1 s fade that ends with only the grip at 20 %.
+    """(2026-11-26) a rule that follows the pointer, then a 1 s fade that ends with only the grip at 20 %.
 
     The curve is a pure function of a timestamp (`divider_alpha(now)`), so the test drives it without a timer.
     """
@@ -417,7 +417,7 @@ def test_the_fade_stops_repainting_once_it_reaches_the_rest_alpha(surface):
 
 
 def test_the_divider_is_a_seam_not_a_highlight(surface):
-    """Owner, 2026-11-26: "линия крайне яркая". The light edges stay under 0.45 and the dark core does the reading.
+    """(2026-11-26) The light edges stay under 0.45 and the dark core does the reading.
 
     A pin on the numbers, not on taste: the peak alpha of the light side is the thing that glared, and the grip must be
     softer than the rule so the line reads as a seam with a handle rather than a bright bar.
@@ -442,7 +442,7 @@ def test_the_divider_is_a_seam_not_a_highlight(surface):
 
 
 def test_a_compare_mode_paints_only_when_the_two_halves_are_one_moment(surface):
-    """Owner, 2026-11-26: "нам бы как-нибудь синхронить сик когда отображается одновременно два кадра ... прямо мерцание".
+    """(2026-11-26) 
 
     Each half used to repaint on its own arrival, so a fast GPU showed the result at T+1 beside the source at T for ~40 ms
     and then both at T+1. The pair writer holds the newer half until its partner lands (`preview/pair.py`), and its one
@@ -504,7 +504,7 @@ class _Clock:
 
 
 def test_one_wheel_nudge_steps_from_the_fitted_scale_not_from_one_to_one(surface):
-    """Owner, 2026-11-26: "включить режим разделения линией и затем плей - картинка то ли кропается, то ли зумится в 2 раза".
+    """(2026-11-26) 
 
     The first wheel step multiplied the STORED factor (1.0) instead of the scale the picture is drawn at: a 1920x1440
     payload in a 504-wide pane is fitted at ~0.26, so ONE 16-unit nudge from a trackpad - 1.3 % of a notch - jumped the
@@ -574,7 +574,7 @@ def test_an_empty_publication_does_not_clear_the_result_half(surface):
 
     The null picture was queued as a RESULT entry with no image and no planes, and `_commit_pair` then handed the
     renderer `set_frame(None)`: the job's finished picture disappeared from the result half while the source half stayed
-    (owner, 2026-11-26, sbs after a finished render). A clear is a `None` WITHOUT a name.
+    (2026-11-26, sbs after a finished render). A clear is a `None` WITHOUT a name.
     """
     picture = QImage(320, 180, QImage.Format.Format_RGBA8888)
     picture.fill(QColor("#204060"))

@@ -1,6 +1,6 @@
 """The renderer's picture names: `<output>.srcpts`, one SOURCE time per OUTPUT frame.
 
-Why this exists (owner, 2026-11-27): the export is CFR, so a source gap is filled with copies of the previous picture
+Why this exists (2026-11-27): the export is CFR, so a source gap is filled with copies of the previous picture
 (493 source pictures -> 495 output pictures on the owner's clip). The file's own PTS is then the muxer's 24 fps grid,
 not the source moment the picture carries, and the compare's source half is named by the source's PTS - at the gap the
 two names drifted two frames apart and the pair was refused, which read as "the last frame has no source".

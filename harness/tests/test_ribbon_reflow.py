@@ -13,10 +13,10 @@ The contracts pinned here, and why each is a behaviour rather than a shape:
 * **a narrow column takes another row.** At 380 px the five stages become 3+2 (`INFO_STAGE_MIN_PX` per stage), every
   stage is still painted, and the ribbon's HEIGHT grows by the second band - the numbers below, not "looks wrapped".
 * **one stage is ONE widget, and the whole cell hovers.** The rail, the three rows and the chevron are REGIONS of the
-  stage's Button (owner, 2026-12-02: *"в кнопку надо было всю раскладку внести, включая горизонтальную линию и
+  stage's Button (2026-12-02: *"в кнопку надо было всю раскладку внести, включая горизонтальную линию и
   стрелки"*), so a band is one grid row and the pointer lights the cell - the gap under the rail and the chevron column
   included - not just the three rows the old ghost plate covered. The cell itself wears `bare` (no variant fill in any
-  state), so the plate under the pointer is the PAGE's, stated on Enter and cleared on Leave (owner, 2026-12-04:
+  state), so the plate under the pointer is the PAGE's, stated on Enter and cleared on Leave (2026-12-04:
   *"нужно у этих 5ти кнопко вернуть ховер"*; `test_ribbon_stage_actions.py` owns that contract). Asserted on the
   button's own painted pixels (`QWidget.grab()` renders offscreen through the painter pipeline; only the QRhi preview
   does not).
@@ -524,7 +524,7 @@ def test_a_hover_plates_the_cell_under_the_pointer_only(language, qapp):
       pieces of furniture next to a button;
     * the second cut made the cell ONE `Button` whose regions are the rail, the rows and the chevron, and had the ghost
       variant wash a plate over all three - but a ghost hover on the shared parent washed ALL FIVE cells at once
-      (owner, 2026-12-02: *"вот тут 5 кнопок - нужно прозрачный сделать ховер"*);
+      ((2026-12-02) );
     * the cell therefore wears RVE's `bare` variant (`toolkit_theme.BARE_VARIANT`, `test_bare_variant.py`), which paints
       no fill in ANY state - and the owner's correction of 2026-12-04 (*"нужно у этих 5ти кнопко вернуть ховер"*) is
       that the pointer must still SEE a plate, just on the one cell it is on.
@@ -636,7 +636,7 @@ def test_the_column_arithmetic_reflows_at_the_stated_minimum():
 
 
 def test_the_card_has_no_footer(language, qapp):
-    """The Backend line under the ribbon repeated the Backend control two rows above it (owner, 2026-12-02)."""
+    """The Backend line under the ribbon repeated the Backend control two rows above it (2026-12-02)."""
     page = _page(qapp)
     assert not hasattr(page, "infoFooterValues"), "the footer is gone, not merely empty"
     assert page.infoPipelineCard.isAncestorOf(page.infoFactsCard)

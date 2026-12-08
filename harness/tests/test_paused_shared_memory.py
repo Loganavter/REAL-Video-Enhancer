@@ -92,7 +92,7 @@ def test_the_old_shape_is_what_printed_the_warning():
 
 
 def test_releasing_a_block_whose_segment_is_already_gone_does_not_talk_to_the_tracker(monkeypatch):
-    """Owner, 2026-11-26: the terminal printed `KeyError: '//status_state<pid>'` from the resource tracker at exit.
+    """(2026-11-26) the terminal printed `KeyError: '//status_state<pid>'` from the resource tracker at exit.
 
     Every block here is created with `track=False` on a modern interpreter - it was never registered - and `release`'s
     "already gone" path unregistered it anyway. The tracker answers that with a KeyError in its own process, which is the

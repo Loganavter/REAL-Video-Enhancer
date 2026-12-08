@@ -168,7 +168,7 @@ def test_up_down_walk_the_four_rail_buttons_in_visual_order(qapp, qtbot, clean_n
 
 
 def test_right_enters_near_the_rail_button_and_left_returns_to_that_button(qapp, qtbot, clean_nav):
-    """Owner, 2026-12-07: Right always went to the page's TOP row and Left always to Home.
+    """(2026-12-07) Right always went to the page's TOP row and Left always to Home.
 
     "он почему-то при клике вправо всегда перемещает на самую верхнюю строку содержания справа, и аналогично в
     обратную сторону". The rail is a column and the page is a column: Right lands on the page row nearest the button

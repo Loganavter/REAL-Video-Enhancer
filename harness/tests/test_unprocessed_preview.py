@@ -1,4 +1,4 @@
-"""An upscaled frame that does not exist yet: a white track and "not processed yet" (owner, 2026-12-04).
+"""An upscaled frame that does not exist yet: a white track and "not processed yet" (2026-12-04).
 
 Two messages from one owner session: *"у ещё не апскейленного видео в queue при выборе его для проигрывания, полоса
 на превьювере должна быть белой и на любой позиции должно писаться что мол 'видео ещё не обработано'"* and *"Точно

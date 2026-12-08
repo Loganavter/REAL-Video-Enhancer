@@ -30,7 +30,7 @@ The pointer is delivered as a real `QEvent.Type.Enter` / `Leave` sent to the but
 widget on the offscreen platform - the same note `test_ribbon_reflow.py` records). That is the entry the event filter
 watches, so this exercises the production path, not a private helper.
 
-The CLICK is delivered the same way (owner, 2026-12-05, screenshot: none of the five cells opened its card although the
+The CLICK is delivered the same way (2026-12-05, screenshot: none of the five cells opened its card although the
 previous fix was green). The cells are three-REGION buttons, and on that shape the toolkit routes a real pointer
 press/release through the region (`regionClicked(id)`) and never emits the widget-level `clicked` that `.click()` calls
 directly - so the old `.click()` test proved a signal no pointer produces. `_click` is a `QTest.mouseClick` at the
@@ -374,7 +374,7 @@ def test_the_keyboard_activation_the_cell_also_states_opens_its_card(language, q
 
 
 def test_a_click_on_another_cell_swaps_and_the_rails_control_adds(language, qapp):
-    """Owner, 2026-12-07: a click SWAPS the open stage; the rail card's own control ADDS one under it.
+    """(2026-12-07) a click SWAPS the open stage; the rail card's own control ADDS one under it.
 
     "клик по ней это добавление карточки вместо свопа последней открытой ... Клик мимо неё - своп". The cell and the
     card both deliver the swap; the rail's top-right control is the one stacking path.
@@ -448,13 +448,12 @@ def test_the_ribbons_bottom_rule_is_gone_with_its_height(language, qapp):
 def test_the_rail_card_states_its_name_and_its_cells_facts(language, qapp):
     """The closed mini card on the rail explains itself: its NAME first, then the cell's own facts.
 
-    Owner, 2026-12-04: *"нужно добавить у карточек слева тултипы при наведении"*. Owner, 2026-12-07: *"наводишь и
-    пишется «интерполяция/денойз»"* - the rail card paints the `mini` form, which has NO name block, so the name is the
+(2026-12-04) (2026-12-07) - the rail card paints the `mini` form, which has NO name block, so the name is the
     one thing the card cannot show. The facts stay the cell's, written by the one writer (`_render_pipeline`), never a
     second copy; a stage whose only parameter is its painted model still states nothing BEYOND the name, which is why
     the cell's hover is empty for it while the card's is not.
 
-    Owner, 2026-12-07 (later the same day): *"убрать тултипы с обычного режима сетки когда карточки не открыты"* - a
+    2026-12-07 (later the same day): *"убрать тултипы с обычного режима сетки когда карточки не открыты"* - a
     GRID card paints its own name under the artwork, so it states nothing at all; only the rail's mini needs a hover.
     """
     page = _page(qapp, language)
@@ -506,7 +505,7 @@ def test_an_open_card_states_nothing_and_the_rail_keeps_the_new_facts(language, 
     """The hover is for the RAIL: a grid card is silent, an open stage is silent, and a card that lands in the rail
     states the facts as of NOW.
 
-    Owner, 2026-12-07: the name surfaced over the close button of an open card ("с кнопки закрытия можно убрать
+    (2026-12-07) the name surfaced over the close button of an open card ("с кнопки закрытия можно убрать
     тултип") and the grid should carry none at all ("убрать тултипы с обычного режима сетки когда карточки не
     открыты"). Facts can move while a stage is OPEN (`_render_pipeline` leaves an open card alone), so the card has to
     pick up the new text when it becomes a rail mini again.
@@ -555,8 +554,7 @@ def test_an_open_card_states_nothing_and_the_rail_keeps_the_new_facts(language, 
 def test_the_header_picture_keeps_playing_when_the_pointer_leaves(language, qapp):
     """The pointer rule is the FACE's: the open stage's header is never rewound or paused by it.
 
-    Owner, 2026-12-04: *"анимацию сверху нельзя прерывать даже когда курсор убран или направление на кнопку другой
-    карточки"*. `_set_tile_hovered` used to hand the state to both pictures, and `TilePreview.set_hovered(False)` rewinds
+    (2026-12-04). `_set_tile_hovered` used to hand the state to both pictures, and `TilePreview.set_hovered(False)` rewinds
     to frame 0 - so the header stopped the moment the pointer moved.
     """
     page = _page(qapp, language)

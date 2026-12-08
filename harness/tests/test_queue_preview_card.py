@@ -388,7 +388,7 @@ def test_the_card_text_follows_the_language_and_keeps_its_rows(qapp, language):
     assert page.infoQueueEmpty.text() == i18n.translate(INFO_QUEUE_EMPTY, "en")
 
 
-# --- 6. the map-pin became a normal "all" button (owner, 2026-12-01) --------------------------------
+# --- 6. the map-pin became a normal "all" button (2026-12-01) --------------------------------
 # ... and it now lives in the card's column band, which owns its position (the band is the row's own width).
 
 
@@ -520,7 +520,7 @@ def _edge_run(row):
 def test_the_card_row_paints_one_full_row_plate(qapp, language):
     """The card's selected row is ONE rounded plate over the whole cell - the same renderer as the tab.
 
-    Owner, 2026-12-02, on the card with the context menu open: *"а нахер оно всё выделяется когда контекстное меню
+    (2026-12-02) on the card with the context menu open: *"а нахер оно всё выделяется когда контекстное меню
     открыто?"* - the selection override sat on the BUTTON, so every region inherited it and the row painted one capsule
     per column. The plate is a full-row region now, and it is the only region that carries the selection colour.
     Red before: this row had no plate region at all, and `_override_bg_color` was set on the button.
@@ -563,7 +563,7 @@ def test_a_press_below_the_rows_clears_the_model_selection(qapp, language):
     the plate on screen - the "голубое выделение не пропадает никогда" complaint in its other form. The press goes
     through the same `clearSelection()` the tab's Escape uses; this is not a second selection mechanism.
 
-    The card now ends at its last row (owner, 2026-12-04), so there is no plate below it to press: the gesture lives
+    The card now ends at its last row (2026-12-04), so there is no plate below it to press: the gesture lives
     in the full tab list, whose box is still handed its height by the layout. The card's plate is checked to be
     gone, and its row still follows the model's cleared selection.
     """

@@ -205,7 +205,7 @@ def _build_pane(app: QApplication, mode: str) -> tuple[QWidget, VideoPreviewSurf
 def _grab_frame(app: QApplication, surface: VideoPreviewSurface) -> QImage:
     """Sample the COMPOSITED pane, not the QRhi texture's raw pixel buffer.
 
-    The preview pins its color buffer to the PICTURE's size (owner, 2026-12-01), so `grabFramebuffer()` no longer
+    The preview pins its color buffer to the PICTURE's size (2026-12-01), so `grabFramebuffer()` no longer
     returns a pane-sized image: mapping a widget-space sample onto it needs a per-axis scale, and that scale changes
     whenever the renderer's output size changes. `QWidget.grab()` is the instrument that answers the question this
     file actually asks - what the user sees in each half - in widget coordinates at every buffer size. It is a

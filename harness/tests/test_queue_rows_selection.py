@@ -1,4 +1,4 @@
-"""A second plain press on the compact card's selected row CLEARS the selection (owner, 2026-12-07).
+"""A second plain press on the compact card's selected row CLEARS the selection (2026-12-07).
 
 Owner, verbatim: *"нужно сделать чтобы клик по выделенной карточке queue - убирал выделение"*. The card mirrors the
 model's selection (`QueueRowSource.selected()` -> `RenderQueue.selectedRows()`), so the toggle has to land where the

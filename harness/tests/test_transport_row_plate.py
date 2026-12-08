@@ -1,6 +1,6 @@
 """The transport row is its own rounded plate, sized to its controls - not a square band with dead space.
 
-Owner, 2026-11-28: "сделай подложку скругленной и убери снизу лишний пад". Before: the visible backing was the
+(2026-11-28) Before: the visible backing was the
 COLUMN BODY's `dialog.background` (`bottomMenuSubContainer`), a full-height square panel that showed a band under the
 row, plus an empty `progressDetail` caption line that reserved a whole line of height while the app was idle. After: no
 fill on the column body, the row (`widget_13`) wears the rounded plate itself, it cannot stretch - and the caption line
@@ -153,7 +153,7 @@ def test_the_row_cannot_stretch_to_swallow_the_columns_leftover_height(qapp):
 def test_the_row_stays_anchored_to_the_columns_bottom(qapp):
     """The row is the LAST item of the column, with the leftover space above it.
 
-    Owner, 2026-11-28: "привязка вниз уехала у виджета управления запуском" - the first cut of the plate wave put the
+(2026-11-28) the first cut of the plate wave put the
     stretch AFTER the row, so the row rode up under the info card and the column's empty space sat below it. The
     anchor is a layout fact, so it is pinned as one: the row's index is the last, and a stretch precedes it.
     """
@@ -172,7 +172,7 @@ def test_the_row_stays_anchored_to_the_columns_bottom(qapp):
         last = layout.itemAt(layout.count() - 1)
         assert last is not None and last.layout() is page.renderRowBox, (
             "the transport row must be the column's last item, not a middle one")
-        # The leftover height belongs to the SETTINGS BLOCK (owner, 2026-11-28: the content area did not stretch down
+        # The leftover height belongs to the SETTINGS BLOCK (2026-11-28: the content area did not stretch down
         # to the row), so the layout states it on that widget; a spacer would leave the content at its hint and put
         # the empty band between the settings and the row.
         assert not [i for i in range(layout.count()) if layout.itemAt(i).spacerItem() is not None], (

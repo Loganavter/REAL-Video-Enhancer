@@ -229,7 +229,7 @@ def test_the_pane_does_not_vote_on_the_columns_width(qapp, factor_state):
 
 
 def test_the_run_card_stays_with_the_transport_when_no_clip_is_loaded(qapp, factor_state):
-    """The merged card is the transport's PLATE, so it survives the state that hides the facts (owner, 2026-12-02).
+    """The merged card is the transport's PLATE, so it survives the state that hides the facts (2026-12-02).
 
     Play/kill are the only way to start a render, and `infoFilled` hides with no clip loaded (`_render_video_info`'s
     early return, unchanged). A card built inside that pane would take the controls off screen exactly when the user

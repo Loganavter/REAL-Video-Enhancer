@@ -332,7 +332,7 @@ def test_a_paused_playhead_is_never_asked_for_a_lead_but_a_moving_one_is():
 
     Pins `PREVIEWER_RULES.md` §5: the paused pane used to be walked a lead ahead every tick, and because eviction was
     "oldest first" the walk dropped exactly the picture on screen - the original blinked a couple of times with playback
-    never started (owner, 2026-11-27). The same fill must still lead a MOVING playhead, or the pair arrives late.
+    never started (2026-11-27). The same fill must still lead a MOVING playhead, or the pair arrives late.
     """
     register = _register_with({5.0: "P5.0"})
     owner = _owner(pane=_Pane(moment=5.0, mode="sbs"), register=register, paused=True)

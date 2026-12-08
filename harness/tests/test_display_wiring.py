@@ -534,7 +534,7 @@ def _tab(*, pane=None, preview=False, paused=False, alive=True, reader=None) -> 
 
 
 def test_wanted_follows_a_visible_playing_pane_and_stops_when_paused():
-    """A held pane costs the renderer nothing: the pause is what the request byte exists for (owner, 2026-12-02)."""
+    """A held pane costs the renderer nothing: the pause is what the request byte exists for (2026-12-02)."""
     reader = _Reader()
     pane = _Pane(visible=True)
     tab = _tab(pane=pane, preview=False, paused=False, alive=True, reader=reader)
@@ -938,7 +938,7 @@ def test_a_plain_exports_completion_stops_its_tail_before_releasing_the_block(mo
 
 
 def test_a_failed_render_says_what_happened_in_the_popup(monkeypatch):
-    """Owner, 2026-11-27: a render killed by the system's memory killer read as `Rendering failed! Check the logs tab!`.
+    """(2026-11-27) a render killed by the system's memory killer read as `Rendering failed! Check the logs tab!`.
 
     The popup has to name the signal and its usual cause (and carry the backend's own last error line when there is
     one), because the fact lived in `journalctl` and nobody looks there for a diagnosis.
@@ -1639,7 +1639,7 @@ def test_a_press_inside_the_band_but_past_the_tails_flushed_edge_goes_on_demand(
 
 
 def test_a_backward_seek_shows_a_gap_instead_of_the_frame_it_left():
-    """Owner, 2026-11-26: "в original застрял на одном кадре и не следит за сиком".
+    """(2026-11-26) 
 
     The old pool stayed in the FUTURE of the new playhead and the fill read its newest entry as "the lead is full"; the
     pane then held the old picture. Here the register is a set of moments: a playhead it does not hold is a gap, and the

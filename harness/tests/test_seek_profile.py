@@ -1,6 +1,6 @@
 """The seek profile's join: five stages from two processes, and a one-sided generation is never silently dropped.
 
-Why these pins exist (owner, 2026-11-25): "seeking is extremely slow" could not be answered because each log held one
+Why these pins exist (2026-11-25): "seeking is extremely slow" could not be answered because each log held one
 end of the measurement. The pane's `turnaround_ms` is a sum; the backend's `backend_total` starts when the renderer
 already acted. Between them sit the wait for the renderer's loop and the wait for the pane's poll, and neither process
 can see the other's clock monothonically - so both stamp `time.time()` and the join is arithmetic on the generation.

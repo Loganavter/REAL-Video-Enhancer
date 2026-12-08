@@ -1,6 +1,6 @@
-"""The queue's kebab closes its own menu instead of spawning another one (owner, 2026-12-04).
+"""The queue's kebab closes its own menu instead of spawning another one (2026-12-04).
 
-Owner, 2026-12-04, with the open row menu in the screenshot: *"клик по троеточию почему-то не умеет закрывать
+(2026-12-04) with the open row menu in the screenshot: *"клик по троеточию почему-то не умеет закрывать
 собственное контекстное меню, а сразу спавнит новое"*.
 
 The menu is an in-window toolkit surface (`popup_at`, not `exec`), and the toolkit's flyout manager dismisses it on
@@ -227,7 +227,7 @@ def test_a_press_delivered_twice_still_closes_the_menu(qapp, menu_tab):
 
 
 def test_a_press_on_the_cards_kebab_closes_the_menu_it_opened(qapp, menu_tab):
-    """Owner, 2026-12-07: the COMPACT CARD's "..." could not close its menu (the tab's already could).
+    """(2026-12-07) the COMPACT CARD's "..." could not close its menu (the tab's already could).
 
     The context-menu signal is emitted on the MODEL's list for both hosts (`QueueRowSource.list_widget()`), so "the row
     that opened it" resolved by index named the TAB's row while the press was on the CARD's - the press guard looked

@@ -1,7 +1,6 @@
 """After a render STARTS the pane holds frame 0; a finished job opens HELD; the single-mode flash paints.
 
-Owner, 2026-12-02: "нужно ещё исправить логику включения превью после старта инференса - не включать автоматическое
-воспроизведение. Просто сик на 0 секунде." Two autoplay paths died here and one picture path was settled:
+(2026-12-02) Two autoplay paths died here and one picture path was settled:
 
 * **the start** (`ProcessTab._hold_pane_at_the_start`): the transport is PAUSED at 0 s for BOTH job kinds. An EXPORT
   used to turn itself to "playing" so its pane followed the display feed at the render's pace; a PREVIEW's tail used to
@@ -589,7 +588,7 @@ def test_each_hold_re_hands_the_renderers_texture(qapp):
     """Two holds in a row, no seek between: BOTH must put the source in the renderer's shared texture.
 
     `single` draws the flash from a flag over one texture, so the second hold (same moment, nothing "changed") used to
-    flip the flag without an upload: the screen kept the result and the log said `half=original` (owner, 2026-12-04).
+    flip the flag without an upload: the screen kept the result and the log said `half=original` (2026-12-04).
     The pane forces the hand-over at both flips - the press and the release.
     """
     from PySide6.QtCore import QPoint, Qt
@@ -619,7 +618,7 @@ def test_each_hold_re_hands_the_renderers_texture(qapp):
 def test_a_middle_button_pan_takes_the_hand_and_gives_it_back(qapp):
     """The hand belongs to the GESTURE, not to one button: a middle-button pan kept the arrow.
 
-    Owner, 2026-12-04: "курсор на руку то не меняется". Breaks it: a pan armed without `_set_pan_cursor(True)`.
+(2026-12-04) Breaks it: a pan armed without `_set_pan_cursor(True)`.
     """
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest

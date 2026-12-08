@@ -1,6 +1,6 @@
 """One height for every combobox in the shipped shell, at every UI factor.
 
-Owner, 2026-11-28: *"make every combobox's open button one height in the app"*. Measured on the built shell at 1.0
+(2026-11-28) Measured on the built shell at 1.0
 before this fix: twenty comboboxes, TWO heights - fourteen at 33 px and six at 30 px. The six were the General tab's
 model/backend fields, which that page capped with its settings-row literal (30), and `ComboBox.BASE_HEIGHT` is 33 for
 all of them: they rendered 3 px BELOW their own `minimumSizeHint().height()` and their chevron read squashed.

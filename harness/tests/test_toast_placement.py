@@ -1,6 +1,6 @@
 """The transient toast sits in the middle of the window and reads three points above the body step.
 
-Owner, 2026-12-04: "НУжно тосты переместить в центр экрана по высоте, а также текст сделать крупнее на 3".
+(2026-12-04) 
 
 Both are the host's own pass over the toolkit's toast: `_ToastManager` re-places the stack after the toolkit has laid
 it out (the toolkit anchors a corner and exposes no "centred" anchor), and re-applies the message face after the

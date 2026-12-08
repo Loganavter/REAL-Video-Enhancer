@@ -143,7 +143,7 @@ def test_a_payload_whose_length_disagrees_with_its_geometry_is_refused():
 def test_a_publish_can_name_the_picture_it_sends():
     """The seek path knows the media time of the frame it decoded; that is what makes the landing checkable.
 
-    A sequence number proves a NEW publication, not WHICH picture (owner, 2026-11-24).
+    A sequence number proves a NEW publication, not WHICH picture (2026-11-24).
     """
     channel = _channel(box=(2, 2))
     try:

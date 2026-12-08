@@ -1,6 +1,6 @@
 """The Properties window's speed chart: a crosshair instead of a tooltip, and a y axis that ignores a lone spike.
 
-Owner, 2026-12-02, looking at the RVE tab: *"тут нужно тултип убрать и вместо него сделать нормальное отображение
+(2026-12-02) looking at the RVE tab: *"тут нужно тултип убрать и вместо него сделать нормальное отображение
 курсора на графе как во всех графах по индустриальному дизайну. И ещё что это за 135фпс? Откуда эти цифры бреда
 берутся?"* The curve is ``delta_frames / delta_seconds`` between sparse samples, so one short window - the first
 sample after the synthetic start, a sub-frame delta, or the final drain - can read far above the run's cadence. On a
@@ -16,7 +16,7 @@ Pinned here, offscreen, on the REAL ``FpsChart`` and the REAL dialog:
 (d) leaving the widget clears the crosshair, so the next paint draws none;
 (e) the widget carries NO tooltip, and the per-phase averages it used to hide there are document content (the first
     RVE section, directly under the chart, also present in Copy all);
-(f) a sample ABOVE that axis top (owner, 2026-12-02: *"а что за прикол что у нас график сверху обрезан?"* - the
+(f) a sample ABOVE that axis top ((2026-12-02) the
     curve ran into the top edge and was cut flat there) is painted on a marked ceiling band under the border: no
     vertex leaves the box and none paints over the top border, the clamped spans are dashed, and the crosshair over
     a clamped peak still reports the sample's own rate. A series with nothing above its top paints on the same
@@ -465,7 +465,7 @@ def test_the_chart_has_no_tooltip_and_the_phase_averages_are_document_content(tm
 def test_the_document_states_the_rate_the_series_reports_and_its_own_frame_count():
     """The chart's caption: what the curve IS, in numbers a reader can check against the run.
 
-    Owner, 2026-12-02: the axis read 135 fps on a run whose own report says 493 frames over 22.17 s (22.2 fps), and
+    (2026-12-02) the axis read 135 fps on a run whose own report says 493 frames over 22.17 s (22.2 fps), and
     asked where such a number comes from. The curve is a WINDOW rate and - until the sampler counter is fixed - the
     series can count more frames than the run produced (628 vs 493 in his report). The document must print the series'
     own numbers and name the discrepancy, so a peak reads as a window, not as the model's throughput.

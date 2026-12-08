@@ -1,6 +1,6 @@
 """The evidence gate: a record's artifact is a file in this tree, and its digest still matches.
 
-Why this exists (owner, 2026-11-24): the records used to cite `~/rve-scratch/...`, a 21 GB directory on one machine -
+Why this exists (2026-11-24): the records used to cite `~/rve-scratch/...`, a 21 GB directory on one machine -
 "что это за реестр доказательств на чьём-то диске". A record that points outside the repository stops being evidence
 the moment that directory is cleaned. The gate makes the next outside path, missing file or changed-file-since-the-record
 loud, and the baseline is the accepted debt it may only shrink from.

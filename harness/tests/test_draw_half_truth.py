@@ -1,6 +1,6 @@
 """The draw line's `half=` is a claim about the two pictures, and it must be derived from them.
 
-Owner, 2026-11-27, after seeing the upscale vanish: "затерся, а апскейл справа больше не появлялся". The log for that
+(2026-11-27) after seeing the upscale vanish: "затерся, а апскейл справа больше не появлялся". The log for that
 minute said `half=pair` on every compare paint - including two whose `result_fp` was `-`, i.e. paints with no right
 half at all. The instrument asserted a pair it did not have, which is how a real defect reads as "nothing happened".
 """
@@ -76,7 +76,7 @@ def test_a_picture_with_no_committed_pair_is_named_held(pane, draws):
 
     Calling that retained picture "lone:result" reported a defect the user cannot see (the pane is still showing a
     whole picture, just not yet a pair of this mode) - and the blank alternative made "ни одного кадра нет"
-    (owner, 2026-11-27). The line says `half=held`.
+    (2026-11-27). The line says `half=held`.
     """
     pane.set_view_mode("sbs")
     pane._log_draw_two(_image(), _image(Qt.GlobalColor.blue), present=True, held=True)

@@ -1,6 +1,6 @@
 """The two rules around reading a video's metadata, pinned where a traceback used to be.
 
-Owner, 2026-11-22, on every encoder-settings change while a folder was loaded:
+(2026-11-22) on every encoder-settings change while a folder was loaded:
 
     SettingsTab.updateFFMpegCommand -> VideoLoader.getData -> total_frames / fps -> ZeroDivisionError
 

@@ -1,4 +1,4 @@
-"""The preview splitter is LIVE: nothing is frozen or pinned for a gesture (owner, 2026-12-01).
+"""The preview splitter is LIVE: nothing is frozen or pinned for a gesture (2026-12-01).
 
 *"нужно убрать подход фриза и обновлять постоянно"* - the freeze approach goes away. Every pane keeps painting, the
 two column strips follow the splitter's pane on each pixel, and the General tab and its ribbon reflow from the Resize
@@ -214,7 +214,7 @@ def _drag(page, qapp, start: int, end: int, steps: int, wait_ms: int = 0) -> Non
 def test_the_gesture_pins_nothing_and_states_no_width(qapp, process_state):
     """Press, moves and release: no size pin, no width statement, no second reflow trigger anywhere in it.
 
-    Owner, 2026-12-02: the four mechanisms are the defect, not the splitter call - (1) the strips pinned with
+    (2026-12-02) the four mechanisms are the defect, not the splitter call - (1) the strips pinned with
     `setFixedWidth`, (2) a debounce deciding WHEN the width is stated, (3) `reflow_ribbon()` called by hand, (4) the
     page width derived by walking the ancestor chain. This test names the first three by their API, so a
     re-introduction is a red line here instead of a silent second path, and it measures the property they were there

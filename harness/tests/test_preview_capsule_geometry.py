@@ -1,7 +1,6 @@
 """The preview's group capsules: one identical outline for the three modes, and both plates one design point bigger.
 
-Owner, 2026-11-28: "нужно в превью у выбора сравнения кнопок 3х сделать идентичные скругленную обводку, а не каждую
-по отдельности настраивать + сделать обе подложки (справа тоже группа контролов) на 1 пункт больше по размеру".
+(2026-11-28).
 
 What is pinned here, offscreen and on the real `PreviewControls` (no window, no GPU):
 
@@ -146,7 +145,7 @@ def test_the_zoom_row_keeps_the_nested_recipe_as_an_explicit_parameter(controls)
 
 
 def test_only_the_checked_mode_is_MARKED_and_nothing_wears_a_ring(controls):
-    """Owner, 2026-12-07: the accent ring was the ghost look's mark and had to go ("голубая обводка"); the active mode is
+    """(2026-12-07) the accent ring was the ghost look's mark and had to go ("голубая обводка"); the active mode is
     marked by its FILL now (`MemberCheckedWash` over the member's own plate).
 
     So this gate moved with the decision: no mode member carries a `CheckedOutlineLayer`, exactly one mode is CHECKED at
@@ -203,7 +202,7 @@ def _assert_buttons_keep_their_size(controls: PreviewControls, name: str) -> Non
 def test_both_plates_keep_a_reserve_around_their_buttons():
     """The plate is bigger than "buttons + a hair": the reserve is stated and the bar can hold it.
 
-    Owner, 2026-11-28: the plates were "лишь идеально вмещая" the buttons - a 30 px button inside a 34 px bar left
+    (2026-11-28) the plates were "лишь идеально вмещая" the buttons - a 30 px button inside a 34 px bar left
     ONE device px of plate on each side, which reads as the buttons touching the edge. The reserve is `CAPSULE_PAD`
     (strictly larger than the gutter) and `TOP_HEIGHT` must be able to hold button + 2*pad, or the plate is clipped
     instead of padded - which is also what made the buttons look off-centre.

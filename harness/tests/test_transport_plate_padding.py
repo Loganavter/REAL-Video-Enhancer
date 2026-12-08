@@ -1,4 +1,4 @@
-"""The bottom transport plate's gap to the splitter (owner, 2026-12-01).
+"""The bottom transport plate's gap to the splitter (2026-12-01).
 
     *"подложка у этого виджета почему-то вплотную прилегают к сплитеру - нужен пад"*
 

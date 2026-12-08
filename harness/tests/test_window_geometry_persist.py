@@ -1,6 +1,6 @@
 """The window remembers its size, position and state across restarts.
 
-Owner, 2026-11-28: "надо добавить запоминание размера и состояния окна при перезапуске". The behaviours are
+(2026-11-28) The behaviours are
 BlinkTable's (`src/utils/geometry.py`), not its code:
 
 * the NORMAL rect is what persists - closing maximized writes only the flag, so the size the user chose is not

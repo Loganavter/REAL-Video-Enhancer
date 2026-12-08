@@ -129,7 +129,7 @@ def test_the_inference_page_still_maps_every_remaining_tab_to_a_builder(shell):
 
 
 def test_the_rail_buttons_name_their_pages_in_tooltips(shell):
-    """Owner, 2026-12-04: the four rail buttons carry a one-word tooltip naming their page."""
+    """(2026-12-04) the four rail buttons carry a one-word tooltip naming their page."""
     from src.ui import i18n
 
     expected = {

@@ -1,6 +1,6 @@
 """The interface-scale control: BlinkTable's slider, in RVE's Settings.
 
-Owner, 2026-12-04: "добавь контрол изменения масштабирования аппы в настройках" and then "лучше сделать контрол этого
+(2026-12-04) and then "лучше сделать контрол этого
 как у blinktable". BlinkTable's control is a FREE slider over the factor (range 50..250 hundredths, the same
 0.50..2.50 `UiScale.set_factor` clamps to) with a persistent readout of the factor beside the track — not a preset
 list. This file pins the same shape here: the row, the readout, the apply path, the drag/release split, and the

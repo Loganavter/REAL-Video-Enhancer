@@ -1,6 +1,6 @@
 """The Exports card sizes to its ROWS, and the glue gives each row a real decoded frame.
 
-Owner, 2026-12-04: with one queued file the card still stood as tall as four rows - a one-row list on a
+(2026-12-04) with one queued file the card still stood as tall as four rows - a one-row list on a
 large empty plate. The row box and the card's own fixed height must be ``min(items, visible_rows)`` rows:
 grown by the items, capped by the host, never padded out to the cap. The second report is that no row
 ever got a thumbnail: ``set_thumb_provider`` existed but nothing in the app called it, so every row
@@ -302,7 +302,7 @@ def test_a_queue_that_changes_under_the_pool_thread_answers_a_plate(qapp, monkey
 
 
 def test_a_second_press_on_the_same_rows_menu_closes_it(qapp):
-    """Owner, 2026-12-04: pressing the row's "..." again did not close its context menu.
+    """(2026-12-04) pressing the row's "..." again did not close its context menu.
 
     The menu is an in-window surface (`popup_at`, not `exec`), so the press reaches the button while the menu is up.
     The host tracks WHICH row's menu is open: the same row's second press closes it instead of building another.
@@ -342,7 +342,7 @@ def test_a_second_press_on_the_same_rows_menu_closes_it(qapp):
 
 
 def test_the_compact_card_opens_the_same_queue_menu(qapp):
-    """Owner, 2026-12-04: the mini queue card "cannot even be clicked" - its "..." and right-click emitted into
+    """(2026-12-04) the mini queue card "cannot even be clicked" - its "..." and right-click emitted into
     nothing because only the tab's table was connected. One handler, both hosts."""
     from PySide6.QtCore import QPoint
 

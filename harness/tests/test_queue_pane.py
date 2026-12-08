@@ -1,9 +1,6 @@
 """The process page's preview pane follows the INNER TAB, and the Render Queue tab gets its own video.
 
-Owner, 2026-11-24: "Add the same video pane to the Render Queue tab. There a click on a queue row shows the video on
-the right ... switching to the inference tab shows the current video with the right seeker position; switching to the
-queue tab shows that field EMPTY - unless a queue video was selected before, then it shows that video at its
-remembered seeker position. On ANY switch between tabs, playback pauses automatically."
+(2026-11-24)
 
 What is pinned here, offscreen and with fakes (no GPU, no `av`, no window):
 

@@ -1,6 +1,6 @@
 """The control channel is opt-in: an ordinary launch must not create files or walk the pages.
 
-Owner, 2026-11-24: "why does this thing switch itself on - it walks every page". The channel is a supervisor
+(2026-11-24) The channel is a supervisor
 instrument (`src/ui/capture_server.py`), and it used to be ON when `RVE_UI_CAPTURE_SERVER` was absent; worse, an
 EMPTY-but-exported value (a leftover from a copied recipe) was read as "an explicit directory", so the app walked all
 13 pages into the repo's `.rve-control` and printed `walk restored to page 2` - the app doing work nobody asked for.

@@ -1,6 +1,6 @@
 """The window's one exit path joins the QThreads it owns.
 
-Owner, 2026-11-28: `QThread: Destroyed while thread is still running`. The notes fetch is a 10 s network request in a
+(2026-11-28) `QThread: Destroyed while thread is still running`. The notes fetch is a 10 s network request in a
 `QThread` that nothing waited for, so closing the window while the request was in flight let the Python object die under
 its own thread. `ProcessTab`'s 100 ms clock, live tail and compare decoder had the same shape on their own paths.
 

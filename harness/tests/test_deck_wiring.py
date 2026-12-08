@@ -172,7 +172,7 @@ def test_preview_clock_starts_on_show_and_stops_on_hide(qapp, monkeypatch):
     page.generalSettings.show()
     _settle(qapp)
     assert clock.isActive() is True
-    # A resting card does not animate (owner, 2026-12-04): playback is gated on the pointer being over the card.
+    # A resting card does not animate (2026-12-04): playback is gated on the pointer being over the card.
     resting = [preview._phase for preview in page._tile_previews.values()]
     clock.timeout.emit()
     _settle(qapp)
@@ -231,7 +231,7 @@ def test_open_scrolls_the_deck_to_the_top(qapp):
     page._ensure_deck_visible = lambda: (ensure_calls.append(1), original())[1]
 
     page.pipelineDeck.open("upscale")
-    # The scroll decision is `ensureWidgetVisible(deck)`, twice: immediately and after the morph (owner, 2026-12-04:
+    # The scroll decision is `ensureWidgetVisible(deck)`, twice: immediately and after the morph (2026-12-04:
     # the old `setValue(0)` jumped to the PAGE top and left the opened card below the fold on a narrow window).
     _settle(qapp)
     assert ensure_calls, "the ensureWidgetVisible half never ran"
@@ -330,7 +330,7 @@ def test_no_panel_repeats_the_stage_name(qapp):
 def test_each_panel_holds_its_cards(qapp):
     """One enable card (new "On" label + the checkbox) and one parameter card - plus, for upscale, the REUSE card.
 
-    The quality preset and the two reuse switches belong to the stage that uses them (owner, 2026-12-04: they were
+    The quality preset and the two reuse switches belong to the stage that uses them (2026-12-04: they were
     thrown out of the upscale card); every other stage keeps exactly two cards.
     """
     page = _build(qapp)
@@ -350,7 +350,7 @@ def test_each_panel_holds_its_cards(qapp):
 
 
 def test_header_preview_is_parented_to_the_tile_and_visible_only_when_open(qapp):
-    """Ownership, not motion: the header ARRIVES at the end of the flight (owner, 2026-12-05), so the visibility
+    """Ownership, not motion: the header ARRIVES at the end of the flight (2026-12-05), so the visibility
     assertions need a settled deck - `set_animated(False)` settles in one pass, and the swap timing itself is pinned
     in the toolkit's `test_the_picture_and_the_body_swap_at_the_end_of_the_flight`."""
     page = _build(qapp)
@@ -413,7 +413,7 @@ def test_panel_hint_fits_inside_the_open_stage_at_the_page_width(qapp):
 
 
 def test_the_card_pointer_gates_the_face_only(qapp):
-    """Owner, 2026-12-04: the FACE plays while its card is pointed at; the open stage's HEADER never pauses.
+    """(2026-12-04) the FACE plays while its card is pointed at; the open stage's HEADER never pauses.
 
     The header followed the same pointer rule until 2026-12-04, and `TilePreview.set_hovered(False)` rewinds to frame 0
     - so leaving the card (or pointing at another one) froze the animation above the open stage. The owner's report:
@@ -434,7 +434,7 @@ def test_the_card_pointer_gates_the_face_only(qapp):
 
 
 def test_the_open_stage_survives_a_width_sweep(qapp):
-    """Owner, 2026-12-04: "will the cards break when the tab's width changes?" - the page width is a splitter away.
+    """(2026-12-04) the page width is a splitter away.
 
     Sweeps the page from wide to narrow with the interpolate stage open and asserts the invariants that would read as
     broken: the deck's cards stay inside it, the stage's controls keep a real height (the 106-vs-232 px class of
@@ -487,7 +487,7 @@ def test_the_row_under_the_deck_moves_with_it_in_the_same_turn(qapp):
 
     The deck takes the destination height before the flight's clock; `setFixedHeight` only posts a LayoutRequest, so
     without an activation the row stayed at the old position while the deck's box had already changed - it painted
-    OVER the travelling cards and cropped them (owner, 2026-12-05). Asserted synchronously, with no event turn in
+    OVER the travelling cards and cropped them (2026-12-05). Asserted synchronously, with no event turn in
     between: that is exactly what the host's layout must do on its own.
     """
     page = _build(qapp)
@@ -511,7 +511,7 @@ def test_the_row_under_the_deck_moves_with_it_in_the_same_turn(qapp):
 def test_the_deck_trace_speaks_only_where_a_harness_is_attached(monkeypatch):
     """The per-tick trace is the harness's join key, and a normal run must not pay for it in `log.txt`.
 
-    Owner, 2026-12-07: "заглуши отладочные логи". The line itself stays the instrument's input (`deck-open/-settled/
+(2026-12-07) The line itself stays the instrument's input (`deck-open/-settled/
     -closed` with the tick journal a recorded frame is judged against), so the switch is the control server: an
     agent's private stand sets `RVE_UI_CAPTURE_SERVER`, the owner's window sets nothing, and `RVE_DECK_TRACE` overrides
     both ways.
@@ -521,7 +521,7 @@ def test_the_deck_trace_speaks_only_where_a_harness_is_attached(monkeypatch):
     assert gs._deck_trace_enabled() is False, "a normal run is silent"
 
     # The control channel does NOT switch it on: the owner runs the app with that channel available and still had
-    # wall-sized `ticklog=[...]` lines in his log (owner, 2026-12-07, twice: "нужно заглушить отладочные логи").
+    # wall-sized `ticklog=[...]` lines in his log (2026-12-07, twice: "нужно заглушить отладочные логи").
     monkeypatch.setenv("RVE_UI_CAPTURE_SERVER", "/tmp/ctl")
     assert gs._deck_trace_enabled() is False, "an attached channel alone is not a request for the trace"
 

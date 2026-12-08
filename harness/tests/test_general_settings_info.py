@@ -275,7 +275,7 @@ def test_the_tick_feeds_the_run_card_and_idle_returns_it_to_the_placeholder(lang
     assert page.infoProgress.value() == 44
     assert page.infoFps.text() == "19"
     assert page.infoFpsLabel.text() == "fps", "the label stays in the plate, the number alone moves"
-    # The number's column reserves THREE digits from the first paint (owner, 2026-12-02), so a render climbing into
+    # The number's column reserves THREE digits from the first paint (2026-12-02), so a render climbing into
     # three digits cannot widen the plate or shift the status beside it.
     from PySide6.QtGui import QFontMetrics
 
@@ -412,7 +412,7 @@ def unit_factor():
 def test_the_queue_row_columns_drop_the_properties_column_before_the_title(language, qapp, unit_factor):
     """The title takes its share of the middle and the properties column takes the REST - the drops are the only cap.
 
-    Owner, 2026-12-02: the properties column is FLEXIBLE now. The old rule gave it a fixed share capped at 120 px, so a
+    (2026-12-02) the properties column is FLEXIBLE now. The old rule gave it a fixed share capped at 120 px, so a
     wide row left a hole between the path and the status; the new one states the title's half (never below `title_min`)
     and hands the properties column everything else. This test restates the arithmetic that follows - it does NOT bend
     the row back to the old share: at 480 px the column is 125 px, already past the old 120 px cap.
@@ -573,7 +573,7 @@ def test_the_queue_card_states_its_own_radius_and_top_inset(language, qapp, unit
 def test_the_fps_plate_is_as_wide_as_its_label_and_three_digits(language, qapp):
     """The plate is TIGHT - label + gap + three reserved digits + insets - not the row's leftover width.
 
-    Owner, 2026-12-02: "почему подложка для фпс расчитана под этак тыщ 10 фпс?" The plate was a `Preferred` panel in
+(2026-12-02) The plate was a `Preferred` panel in
     the run row and absorbed its spare width, so the label sat at one end, "32" at the other and the gap between them
     read like a huge reserve. The width is now computed from the pieces it holds and restated with the label.
     """
@@ -595,7 +595,7 @@ def test_the_fps_plate_is_as_wide_as_its_label_and_three_digits(language, qapp):
 
 
 def test_the_pipeline_is_a_deck_of_five_stages(qapp):
-    """The inference stages are TILES, not ten stacked rows (owner, 2026-12-03).
+    """The inference stages are TILES, not ten stacked rows (2026-12-03).
 
     Each tile owns the SAME widgets the form had - its row (the checkbox) and its parameter container - so every
     handle, signal and connection the app already made keeps working. Red before: the five stages were
@@ -633,7 +633,7 @@ def test_opening_a_stage_shows_its_controls_and_closing_hides_them(qapp):
     assert [tile.state() for tile in deck.tiles()].count("mini") == 4
 
     deck.close()
-    # The body is hidden at the END of the close (owner, 2026-12-05: a closing card keeps its content until it has
+    # The body is hidden at the END of the close (2026-12-05: a closing card keeps its content until it has
     # almost arrived), so a settled deck is what "closed" means; `_settle` only pumps a few event turns.
     while deck.isAnimating():
         qapp.processEvents()

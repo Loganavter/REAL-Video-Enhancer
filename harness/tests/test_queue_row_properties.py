@@ -140,7 +140,7 @@ def _row_rects(row, region_id: str) -> list[QRect]:
 def test_the_pipeline_line_prints_the_override_the_render_will_use(qapp):
     """2x override on a 4x-native model prints 2x - the number `render_command` passes as `--override_upscale_scale`.
 
-    Owner, 2026-12-02: *"proprietis отображение - оно сейчас нагло врет. Например апскейл 2x, а пишет что мол 4x."*
+    (2026-12-02) The properties text lied: an upscale of 2x was reported as 4x.
     """
     queued_at_2x = _job(overrideUpscaleScale=2)
     assert queue_row_properties(queued_at_2x) == "Interpolate 2x, Upscale 2x, MKV", (
@@ -248,8 +248,7 @@ def test_the_meta_line_wraps_to_two_rows_at_the_cards_narrow_column(qapp):
 def test_the_regions_keep_the_stated_air_between_each_other(qapp):
     """Every neighbouring pair keeps `region_gap` or more, and the "..." keeps it from the row's right edge.
 
-    Owner, 2026-12-02 (crop of the card's row): *"почему здесь нет пада между виджетами? Ячейка в притык к контроллам
-    расположена"*. The numbers are `queue_row_columns()`'s: `inset` (6) at both edges, `gap` (8) around the flexible
+    (2026-12-02) The row had no padding between its widgets: the cell sat flush against the controls. The numbers are `queue_row_columns()`'s: `inset` (6) at both edges, `gap` (8) around the flexible
     columns, `status_gap`/`badge_gap` (6) inside the fixed block - all >= `QUEUE_REGION_GAP_PX` - and the controls are
     inset vertically by `QUEUE_REGION_PAD_PX` so their plates have air top and bottom.
     """
@@ -386,7 +385,7 @@ def test_a_missing_frame_keeps_the_plate_and_is_asked_once(qapp):
 def test_the_badge_exists_once_inside_its_own_row(qapp):
     """One badge region per row, inside the row's box - and no second one painted over the row.
 
-    Owner, 2026-12-02 (same crop): a SECOND "100%" pill appeared bottom-right, off the plate, beside the row's own
+    (2026-12-02) A SECOND "100%" pill appeared bottom-right, off the plate, beside the row's own
     badge. A region whose rect was laid out beyond the row (a narrow column puts the fixed block past the row's right
     edge) is exactly that shape, so `queue_row_columns` now clamps every rect to the cell - and this test counts the
     badge regions the widget tree actually reports, in the row's own coordinates, after a refresh.
@@ -442,7 +441,7 @@ def test_the_badge_exists_once_inside_its_own_row(qapp):
 def test_a_finished_count_states_no_rate_while_the_backend_finalises():
     """At 100 % no frame is produced, so no rate is measured - the row states the elapsed time instead.
 
-    Owner, 2026-12-02: "а из чего там считается фпс уже после 100%? где-то секунд 5 ещё он что-то там себе считает".
+    (2026-12-02) The rate stayed on screen after 100 % and kept counting.
     The row divided a FROZEN frame count by a clock that kept running, so `progress * frames / elapsed` decayed for the
     whole finalise. It now states the elapsed time and no rate - the shape a finished row already uses.
     """
@@ -467,7 +466,7 @@ def test_a_finished_count_states_no_rate_while_the_backend_finalises():
 def test_no_rate_is_stated_before_the_first_frame():
     """A row at 0 % must not state a rate: the engine is still building and no frame exists to measure.
 
-    Owner, 2026-12-02, a row at "frame 0 / 493, Building engine..." with `99.9fps`: the row divided the job's WHOLE frame
+    (2026-12-02) A row at "frame 0 / 493, Building engine..." with `99.9fps`: the row divided the job's WHOLE frame
     count by the few seconds since the start. A rate is a measurement of produced frames.
     """
     import types

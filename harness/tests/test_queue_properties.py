@@ -1,7 +1,6 @@
 """The queue's **Properties…** row and the two-tab window it opens, pinned offscreen with a fake probe.
 
-Owner, 2026-11-24: *"Also we could steal the properties window from BlinkTable for a function -- properties in the
-render queue via the context menu (so you can see the video's properties)."* Then, while the first cell was not reading
+(2026-11-24) Then, while the first cell was not reading
 its mail: *"MediaInfo is the preferred probe"*, *"TWO tabs"* (MediaInfo / RVE), and the RVE tab's own facts
 (queue position, timestamps, models, coefficients, the run report's numbers).
 

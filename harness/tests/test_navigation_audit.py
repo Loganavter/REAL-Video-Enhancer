@@ -1,7 +1,6 @@
 """The keyboard audit as a GATE: no new trap, and the known list may only shrink.
 
-Owner, 2026-12-04: "я с ходу нашел кучу ловушек где можно куда-нибудь зайти просто стрелками ... и затем невозможно
-вернуться". `harness/scripts/nav_audit.py` presses every arrow on every focusable control of the real window and reports
+(2026-12-04). `harness/scripts/nav_audit.py` presses every arrow on every focusable control of the real window and reports
 four kinds of violation (dead_end, no_return, hidden_target, island). This test runs it and compares the result with
 `KNOWN_TRAPS`: a violation that is not listed fails the test, and a listed one that no longer happens fails too - the
 list is a ratchet, not permission.

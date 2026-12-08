@@ -1,6 +1,6 @@
 """The Render Queue tab's preview has a compare, and its source is the SELECTED JOB's input.
 
-Owner, 2026-12-02: "а почему в вкладке рендера превью видео только одно без сравнения с оригом?" - the Render Queue
+(2026-12-02) the Render Queue
 tab's preview offered no compare while the Process tab did. The refusal was explicit (`_on_original_requested` and
 `supply.supply_compare_source` both returned while the queue owned the pane) and its rationale named the FORM's
 `currentRenderOptions.inputFile`: decoding that over a queue item would show a different video. True - and beside the
@@ -17,7 +17,7 @@ What is pinned here, offscreen with fakes (no GPU, no `av`, no window):
 6. the crop accessor answers the last render's `BORDERS` box only for the file whose render reported it, and `None`
    for any other row (a stranger's rectangle must never crop the source);
 7. an arrival that does not answer the pane's moment is re-asked in EVERY mode - the `single` flash included, whose
-   cold decoder publishes the file's first frame before the seek lands (owner, 2026-12-02) - and the retry is bounded
+   cold decoder publishes the file's first frame before the seek lands (2026-12-02) - and the retry is bounded
    per target, so a decoder that keeps answering the wrong moment stops being asked.
 
 The tab is built with `object.__new__` (the house style of `test_queue_pane.py` / `test_display_wiring.py`), so the

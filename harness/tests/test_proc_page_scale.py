@@ -122,7 +122,7 @@ def test_the_column_follows_the_layout_policy_at_each_factor(qapp, process_state
                 assert abs(container.width() - expected) <= 1, (
                     f"at factor {factor} {container.objectName()} is {container.width()} px, not {expected}: "
                     "the column must be one number, stated at every site, not capped twice")
-            # The transport plate stops one scaled pad short of the splitter (owner, 2026-12-01); it is the
+            # The transport plate stops one scaled pad short of the splitter (2026-12-01); it is the
             # only member of the column that is NOT the full column width.
             pad = page._transport_plate_pad_px()
             assert pad > 0
@@ -218,7 +218,7 @@ def test_the_body_scrolls_to_its_content_at_a_raised_factor(qapp, process_state,
     """Taller than the viewport, and a real wheel over it moves the viewport to the far end.
 
     Only the STACKED factor is a page-scroll case now. 1.5 used to be one of these two: since the column yields its
-    vertical slack in `side` mode (owner, 2026-11-24: the render row and the status line must stay visible at the
+    vertical slack in `side` mode (2026-11-24: the render row and the status line must stay visible at the
     700 px window floor), the page at 1.5/1163x700 fits exactly and the tab pane is what scrolls inside itself -
     `test_the_bottom_strip_stays_visible_at_the_minimum_window_height` pins that side of the same rule. In `stack`
     the preview band above the column is a fixed 16:9 box, so the body is genuinely taller than the window and the

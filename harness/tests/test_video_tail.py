@@ -489,7 +489,7 @@ def _wait_for(qapp, predicate, seconds: float = 5.0) -> bool:
 def test_a_paused_tail_reads_the_first_frame_then_holds_the_picture(qapp, scratch_dir):
     """The preview stands paused by default: one frame on screen, and then no polling at all.
 
-    "Из начально на ней и стояло" (owner, 2026-11-23) - but paused on a black pane would be paused on nothing, so the
+    "Из начально на ней и стояло" (2026-11-23) - but paused on a black pane would be paused on nothing, so the
     loop reads until the first frame exists. After that the renderer may write as much as it likes: the picture, the
     playhead and the reader's position do not move until the transport is pressed.
     """
@@ -574,7 +574,7 @@ def test_a_reader_built_without_a_factory_has_the_real_demuxer(qapp):
 
 
 def test_the_tail_presents_at_the_media_rate_not_at_the_production_rate(qapp):
-    """A frame is handed on when its PTS is due, so a 23.976 source plays at 23.976 fps (owner, 2026-11-25).
+    """A frame is handed on when its PTS is due, so a 23.976 source plays at 23.976 fps (2026-11-25).
 
     Without pacing the reader's `poll` hands over whatever the file grew to and the picture advances at the renderer's
     production rate - which is what "play is not at the original fps" means. The clock is injected here: the assertion is
@@ -628,7 +628,7 @@ def test_a_seek_re_anchors_the_media_clock(qapp):
 def test_a_slow_decoder_drops_frames_instead_of_playing_at_its_own_speed(qapp):
     """Playback holds the FILE's rate: a frame already behind the media clock is skipped, not shown late.
 
-    Owner, 2026-11-25: "воспроизведение ... едет на скорости ??? вместо оригинального для файла фпс". The pacing alone
+(2026-11-25) The pacing alone
     is not enough: when the decoder needs longer per frame than the frame's own interval (a 2880x2160 upscale does), a
     presenter that emits every frame advances the picture at the DECODE rate. The clock here is injected, so the
     assertion is the drop itself.
@@ -733,7 +733,7 @@ def _presenter(*, paused=False, edge=None, interval=1.0 / 24.0):
 
 
 def test_a_render_slower_than_realtime_still_reaches_the_pane():
-    """Owner, 2026-11-26: "во время инференса ... частота воспроизведения обычно довольно ниже".
+    """(2026-11-26) 
 
     Under inference the file grows at ~13 fps against a 24 fps media clock, so EVERY frame is "late" against it and the
     lateness rule dropped all of them (measured live: `frames=12..16 dropped_late=12..15` and not one picture). At the

@@ -195,7 +195,7 @@ def _plate_share(pixels: list[tuple[int, int, int]]) -> float:
 
 @pytest.mark.parametrize("effect", SCENE_EFFECTS)
 def test_every_square_scene_loop_fills_its_edges_with_scene(effect: str):
-    """Owner, 2026-12-05: the square render must be authored square, not the wide loop contained in a square.
+    """(2026-12-05) the square render must be authored square, not the wide loop contained in a square.
 
     A contained 240x160 loop leaves 40 px of plate above and below. Three frames per effect, four edges each:
     the band's mean must be far from the plate, most of its pixels must not be the plate, and it must carry

@@ -1,4 +1,4 @@
-"""The stacked preview band and the sticky render row (owner, 2026-11-24).
+"""The stacked preview band and the sticky render row (2026-11-24).
 
 The owner's three decisions, pinned on the real shell:
 

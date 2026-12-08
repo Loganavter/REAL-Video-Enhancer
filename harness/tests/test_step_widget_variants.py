@@ -222,7 +222,7 @@ def test_one_wheel_notch_steps_like_the_replaced_widget(pages, name):
     field = getattr(render, name)
     reference = _previous_widget(field)
     # The app's window policy makes every value-stepping control ignore the wheel until it has focus (`showing a page`
-    # scrolls it instead - owner, 2026-11-22). That gate lives on the widget, so it is switched off here to measure the
+    # scrolls it instead - 2026-11-22). That gate lives on the widget, so it is switched off here to measure the
     # STEP the toolkit contract states; `harness/tests/test_window_policies.py` owns the policy itself.
     field.setWheelRequiresFocus(False)
     reference.setWheelRequiresFocus(False)

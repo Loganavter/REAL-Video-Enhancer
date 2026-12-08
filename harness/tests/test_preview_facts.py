@@ -191,7 +191,7 @@ def test_a_finished_export_is_re_shown_on_the_queue_pane(tmp_path):
     """After a finished export on the queue tab the pane must show the PRODUCED OUTPUT, not the pre-render picture.
 
     The stale picture kept the pane's result generation behind the tab's (probe: pane_gen=1, snap_gen=3), so every
-    LMB flash was refused as "another generation" and the held source never cleared (owner, 2026-12-03).
+    LMB flash was refused as "another generation" and the held source never cleared (2026-12-03).
     """
     import sys
     import types

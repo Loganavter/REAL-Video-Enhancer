@@ -1,6 +1,6 @@
 """The press ticket: one decision and one outcome per press, and silence is not a state it can be in.
 
-Why these pins exist (owner, 2026-11-24): the preview log could name where a seek was asked to go and - on the happy
+Why these pins exist (2026-11-24): the preview log could name where a seek was asked to go and - on the happy
 path - where it landed, but three of his own sessions left NO line about the result at all while the pane did change.
 A press could end in silence, so the log could not answer "which frame did we draw". The ticket is the object that
 makes that impossible: it is created per press, it states its route and whether that route can answer, and every

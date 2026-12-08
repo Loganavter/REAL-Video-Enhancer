@@ -1,6 +1,6 @@
 """The arrow-navigation readout the user sees: what each key did, and whether the landing is on screen.
 
-Owner, 2026-12-04: "да не инспектор, там буквально показывает что происходит по стрелочной навигации". The HUD is the
+(2026-12-04) The HUD is the
 in-app half of the harness: the same `off_screen` rule the generator flags with, read out live per key press.
 
 Runs offscreen only - no Xvfb (a HUD is a plain widget; the supervisor runs the live proof).

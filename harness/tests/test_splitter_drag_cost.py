@@ -1,4 +1,4 @@
-"""What one LIVE drag of the preview splitter costs (owner, 2026-12-01).
+"""What one LIVE drag of the preview splitter costs (2026-12-01).
 
 The owner saw the freeze build and decided: "нужно убрать подход фриза и обновлять постоянно" - remove the freeze
 approach and update constantly. The old cut froze the preview's updates and pinned the tab host and ribbon for the
@@ -225,7 +225,7 @@ def test_a_live_gesture_records_its_cost_and_follows_the_handle(qapp, process_st
             page.preview_splitter.moveSplitter(int(round(lo + (hi - lo) * (step + 1) / STEPS)), 1)
             qapp.processEvents()
         assert page.processSettingsContainer.updatesEnabled() is True, (
-            "the tab host must stay PAINTED during a drag: freezing its updates blanks the column (owner, 2026-11-28: "
+            "the tab host must stay PAINTED during a drag: freezing its updates blanks the column (2026-11-28: "
             "\"при движении сплиттера весь контент таба скрывается\")")
         mid = (page.processContainer.width(), page.bottomMenuSubContainer.width())
         assert mid == (hi, hi), (
