@@ -547,6 +547,11 @@ class Render:
             else:
                 sleep(1)
         self.writeBuffer.writeQueue.put(None)
+        # The gate counts what it served; without this line a reviewer can see that reuse was ENABLED
+        # and certified, and cannot see whether a single frame came from the cache (a 0.00000% pair is
+        # equally consistent with "reuse worked" and "reuse never fired").
+        if getattr(self, "temporalReuse", None) is not None:
+            log(self.temporalReuse.stats())
         """
         tracer.stop()
         tracer.save()
