@@ -66,23 +66,24 @@ class HandleApplication:
                     try:
                         info = OpenCVInfo(path, ffmpeg_path=self.ffmpeg_path)
                         width, height = info.get_width_x_height()
-                        # The EXACT count, because a folder-added row's `videoFrameCount` is the render's progress
-                        # denominator: a PTS-gap clip's container says 495 while it carries 493 packets, and the row
-                        # would then end at 493/495. `count_video_packets` demuxes without decoding - measured 8.9 ms
-                        # on a 2880x2160 clip - so exactness costs little once the metadata read itself is fast (the
-                        # 134 ms it used to cost was ffmpeg's output pipeline, not this pass).
-                        frames = int(info.get_total_frames() or 0)
+                        # ONE read for the count and ONE for the length, each naming the reading that answered (the
+                        # order lives in `MediaCount.source_frame_count`). A folder row's `videoFrameCount` is the
+                        # render's progress denominator, and it used to be re-derived here after the probe had
+                        # already answered - a second answer to one question, and the reason a row could disagree
+                        # with the pane (measured 2026-12-09).
+                        count = info.frame_count()
+                        frames = int(count)
                         fps = float(info.ffmpeg_info.get_fps() or info.get_fps() or 0.0)
-                        duration = float(info.ffmpeg_info.get_duration_seconds() or 0.0)
-                        if frames <= 1:
-                            frames = int(info.cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+                        length = info.source_duration()
                         record.update({
                             "valid": bool(frames > 1 and width > 0 and height > 0),
                             "width": int(width),
                             "height": int(height),
                             "fps": fps,
                             "total_frames": frames,
-                            "duration": duration if duration > 0.0 else ((frames / fps) if fps else 0.0),
+                            "frame_count_measured": count.measured,
+                            "duration": float(length),
+                            "duration_measured": length.measured,
                             "codec": info.get_codec(),
                             "bitrate": info.get_bitrate(),
                             "color_space": info.get_color_space(),

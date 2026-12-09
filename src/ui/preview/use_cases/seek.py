@@ -129,12 +129,10 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # whether the picture is the one asked for (owner, 2026-11-24: "write where the seek went and what is shown").
     total_frames = float(getattr(tab, "max_value", 0) or 0)
     if total_frames <= 0:
-        fps = float(getattr(getattr(tab, "_preview_decoder", None), "fps", 0) or 0)
-        duration = float(getattr(tab, "_preview_duration", 0.0) or 0.0)
-        total_frames = round(duration * fps)
-    if total_frames <= 0:
         # The render publishes its total late; the CLIP's own frame count is known from the probe at load time and
-        # is the right denominator for a share -> frame conversion in the meantime.
+        # is the right denominator for a share -> frame conversion in the meantime. It is read, never re-derived: a
+        # `duration x fps` here named a different number for the same file whenever the container has a PTS gap
+        # (493 packets against 495 slots, measured 2026-11-25).
         total_frames = float(getattr(tab, "videoFrameCount", 0) or 0)
     target_frame = int(round(fraction * total_frames)) if total_frames > 0 else None
     tab._seek_target_frame = target_frame

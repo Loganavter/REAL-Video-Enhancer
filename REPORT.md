@@ -39,38 +39,38 @@ frame/body call; **250f** = every 250 rendered frames.
 |---|---|---|---|
 | 119/131 | `borders: ...` / machine `BORDERS ...` record | job | info |
 | 278/281/285 | working directory, invalid input | job | info |
-| 353 | **new** `phase: video probe N ms (WxH, frames, fps)` | job | info |
+| 357 | **new** `phase: video probe N ms (WxH, frames, fps)` | job | info |
 | 326/348/351 | 10-bit / 8-bit pipe decisions | job | info |
-| 424 | `Detecting borders` | job | info |
-| 436 | `Detected borders: ...` | job | info |
-| 446 | `Using backend: ...` | job | info |
-| 455 | **new** `phase: model load upscale '<name>' N ms` | job | info |
-| 457 | `Using Upscaling Model: ...` | job | info |
-| 469/472 | `Using Extra Restoration Model` + **new** `phase: model load restoration '<name>' N ms` | job, per model | info |
-| 479/481 | **new** `phase: model load interpolation '<name>' N ms` + `Using Interpolation Model` | job | info |
-| 485 | `debug: after hotReload ...` (was `DEBUG after hotReload`) | job | **debug** |
+| 429 | `Detecting borders` | job | info |
+| 441 | `Detected borders: ...` | job | info |
+| 451 | `Using backend: ...` | job | info |
+| 460 | **new** `phase: model load upscale '<name>' N ms` | job | info |
+| 462 | `Using Upscaling Model: ...` | job | info |
+| 474/477 | `Using Extra Restoration Model` + **new** `phase: model load restoration '<name>' N ms` | job, per model | info |
+| 484/486 | **new** `phase: model load interpolation '<name>' N ms` + `Using Interpolation Model` | job | info |
+| 490 | `debug: after hotReload ...` (was `DEBUG after hotReload`) | job | **debug** |
 | 423-430 | override/model scale/config lines | job | info |
-| 543 | **new** `phase: reader open N ms` | job | info |
-| 583 | **new** `phase: writer/encoder init N ms` | job | info |
+| 548 | **new** `phase: reader open N ms` | job | info |
+| 588 | **new** `phase: writer/encoder init N ms` | job | info |
 | 519-545 | display / seek channel setup | job | info |
 | 573-635 | reuse gate, auto-gate and correction config | job | info |
-| 831 | **new** `phase: backend init N ms (backend, device, precision); N s since process start` | job | info |
+| 836 | **new** `phase: backend init N ms (backend, device, precision); N s since process start` | job | info |
 | 725-730 | tile probe stats / reason / failure | job | info |
 | 764-779 | int8 probe stats / verdict / failure | job | info |
 | 839/976/987/1001/1010/1021 | auto-gate calibration and tuner summaries | job | info |
 | 1042/1046/1374/1382 | reuse/correction/calibration failures | job (on failure) | info |
 | 1115/1117 | run report written / failed | job | info |
 | 1165/1226/1232/1252/1254 | seek request/preview lines | req | info |
-| 2089 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
-| 2097 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
-| 2142 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
+| 2094 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
+| 2102 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
+| 2147 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
 | 1465/1467/1487/1503 | temporal-reuse, tuner, tile and seek-reader summaries | job | info |
-| 2162 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
+| 2167 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
 | 1512 | pyinstrument dump (inside a `"""` block, dead) | never | - |
-| 2354/2362/2485 | `Setting up ...` | job | info |
+| 2359/2367/2490 | `Setting up ...` | job | info |
 | 1611/1617 | int8 calibration frames / forced fit | job | info |
 | 1637/1648/1651 | determinism diagnostics (`RVE_DIAG_*`) | job, env-gated | info |
-| 2458 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
+| 2463 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
 | 1692/1695 | scene detection on/off | job | info |
 
 ### `backend/src/utils/util.py`
