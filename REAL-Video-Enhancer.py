@@ -24,6 +24,7 @@ from PySide6.QtGui import QIcon
 from PySide6 import QtSvg  # Import the QtSvg module so svg icons can be used on windows
 from src.version import version
 from src.ModelHandler import getModels, getModelDisplayName
+from src.video_probe import hdr_mode_wanted
 
 # other imports
 from src.Util import (
@@ -781,7 +782,9 @@ class MainWindow(QMainWindow):
         """if "gmfss" in interpolateDownloadFile.lower():
             log("GMFSS model detected, enabling rgb48 proc to have correct colors.")
             hdrmode = True"""
-        if self.settings.settings["auto_hdr_mode"] == "True" and (self.videoHDR or self.videoBitDepth > 8):
+        # The SIGNAL decides the HDR pipeline, the bit depth only the delivery: a 10-bit bt709 clip queued as HDR runs
+        # the stage through a bt2020 pipe that the encoder converts back on the CPU (measured 2026-12-09: 14 vs 25 fps).
+        if hdr_mode_wanted(self.settings.settings["auto_hdr_mode"], self.videoHDR, self.videoBitDepth):
             hdrmode = True
         return RenderOptions(
             inputFile=input_file,
