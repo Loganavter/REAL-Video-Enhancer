@@ -85,6 +85,25 @@ def _escape() -> QKeyEvent:
     return QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
 
 
+def test_a_grid_card_shows_its_face_and_not_the_stage_header(qapp):
+    """First display: each card carries ONE picture. The stage header's copy waits for the open.
+
+    (2026-12-09) The deck hid the header's preview at build time with a hide gated on `isVisible()`, which is False for
+    every child of a window that is not up yet - so the hide never ran and every card showed its artwork twice until a
+    card was opened and closed. The toolkit now hides by the widget's own flag; this pin is the owner's exact state:
+    the grid, as first displayed.
+    """
+    page = _build(qapp)
+    _show(page, qapp)
+    deck = page.pipelineDeck
+    for tile_id in IDS:
+        tile = deck.tile(tile_id)
+        assert tile.state() == "grid"
+        assert tile.face_picture().isVisible(), f"{tile_id}: the grid card's own preview is not painted"
+        assert not tile.header_picture().isVisible(), (
+            f"{tile_id}: the stage header's preview is on the grid card - the card shows two pictures")
+
+
 # --- the five tiles and their faces --------------------------------------------------------------------
 
 
