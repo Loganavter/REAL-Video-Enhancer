@@ -48,7 +48,7 @@ class _Surface:
                 handler()
 
 
-def test_the_failure_is_named_once_and_the_pane_stands_down(qapp, capsys):
+def test_the_failure_is_named_once_and_the_host_is_asked_to_stand_down(qapp, capsys):
     from src.ui import rhi_surface
 
     surface = _Surface()
@@ -57,11 +57,12 @@ def test_the_failure_is_named_once_and_the_pane_stands_down(qapp, capsys):
 
     out = capsys.readouterr().out
     named = [line for line in out.splitlines() if "renderFailed" in line]
-    stood = [line for line in out.splitlines() if "stood down" in line]
+    stood = [line for line in out.splitlines() if "may stand the pane down" in line]
     assert len(named) == 1, f"the failure was named {len(named)} times:\n{out}"
     assert rhi_surface.RHI_BACKEND_ENV in named[0], "the one line must carry the remediation"
-    assert len(stood) == 1, f"the stand-down was reported {len(stood)} times:\n{out}"
-    assert surface.hidden, "a pane that cannot paint must stop being painted"
+    assert len(stood) == 1, f"the stand-down request was reported {len(stood)} times:\n{out}"
+    assert surface.rhi_standdown_requested(), "after the threshold the surface must ASK to be stood down"
+    assert not surface.hidden, "the SURFACE does not hide itself - the host with a fallback decides"
 
 
 def test_a_pane_below_the_threshold_keeps_trying(qapp, capsys):
@@ -72,5 +73,5 @@ def test_a_pane_below_the_threshold_keeps_trying(qapp, capsys):
     surface.emit(rhi_surface.RHI_STANDDOWN_FAILURES - 1)
 
     out = capsys.readouterr().out
-    assert "stood down" not in out
-    assert not surface.hidden, "one or two failures are not enough to give the pane up"
+    assert "may stand the pane down" not in out
+    assert not surface.rhi_standdown_requested(), "one or two failures are not enough to ask for a stand-down"
