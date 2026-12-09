@@ -1847,15 +1847,14 @@ class GeneralSettingsPage:
                     # one fits - the facts card never widens. The caption stays `Encoder` - WHICH of the two encoder
                     # facts it reports is stated by the cell's tooltip, not by a painted suffix.
                     #
-                    # NO SPACER IN THIS CELL, and a PERSISTENT bar (measured 2026-12-09): the other cells push their
-                    # value to the right edge, but this one is the longest text on the page, so the stretch left the
-                    # scroller 35 px wide - the command was invisible and the bar had nothing to drag. The scroller
-                    # takes every pixel after the caption (the value then starts next to `Encoder`, as the owner
-                    # asked) and its bar stays visible instead of auto-hiding after 1.2 s, because a scroll nobody
-                    # can see is the same defect as no scroll.
+                    # NO SPACER IN THIS CELL (measured 2026-12-09): the other cells push their value to the right
+                    # edge, but this one is the longest text on the page, so the stretch left the scroller 35-177 px
+                    # wide - the command was invisible and the bar had nothing to drag. The scroller takes every
+                    # pixel after the caption, so the value starts next to `Encoder` and the viewport is most of the
+                    # cell. The bar keeps the toolkit's default behaviour (hide 1.2 s after scrolling, back on
+                    # hover): a deviation here would be one scroll area behaving unlike every other in the app.
                     encoder_scroll = OverlayScrollArea(cell, content_inset=0, reserve_scrollbar_space=False,
-                                                      corner_radius=0, scrollbar_auto_hide=None,
-                                                      scrollbar_width=6)
+                                                      corner_radius=0)
                     encoder_scroll.setObjectName("encoderFactScroll")
                     encoder_scroll.setWidgetResizable(True)
                     encoder_content = QWidget(encoder_scroll)
