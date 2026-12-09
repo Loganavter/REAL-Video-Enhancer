@@ -80,7 +80,8 @@ class DownloadPagePage:
         # Layer C: the page body is the toolkit's token-painted container. Every rule this page carried styled a widget
         # that is now a toolkit control (QLineEdit/QPushButton/QComboBox ignore QSS) or the background itself, so the
         # whole sheet is gone and the colour comes from `surface.page` (#16191d).
-        self.downloadPage = SurfacePanel(background_token="surface.page")
+        # The page paints nothing: the shell's one rounded `surface.page` plate under the stack is the shared ground.
+        self.downloadPage = SurfacePanel(background_token=None)
         self.downloadPage.setObjectName(u"downloadPage")
         self.gridLayout_5 = QGridLayout(self.downloadPage)
         self.gridLayout_5.setObjectName(u"gridLayout_5")

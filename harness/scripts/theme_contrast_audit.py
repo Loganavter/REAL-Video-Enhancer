@@ -769,16 +769,26 @@ def _measure_rail(app, shell, add_ink) -> None:
         add_ink(button, f"rail_{name[:-3].lower()}", "glyph", always=True, region="inner")
 
 
-def _measure_chrome(app, add_ink) -> None:
+def _measure_chrome(app, add_ink, shell) -> None:
     """The transport's phase word, the queue's caption band and the ribbon's five cells, on the page that owns them.
 
-    These are a PAGE's controls (the run card, the queue's table, the ribbon's grid), so the page is built the way every
-    other page in this audit is - the shell walk above is for what the shell PLACES (the strips and the rail). Two
-    states are stated rather than assumed: the ribbon is shown with a plan (it is hidden with none - an empty card is
-    not a control) and the queue's caption band with its captions on (it is hidden while the queue is empty).
+    These are a PAGE's controls (the run card, the queue's table, the ribbon's grid). The phase word is measured on the
+    page INSIDE the shell, because its ground is the shell's one rounded `surface.page` plate: a bare top-level page
+    has no plate and the crop would read the light default window instead of the rendered app. The queue and ribbon
+    still use a built page - they sit on cards that paint their own plates, so their population is the card, not the
+    page. Two states are stated rather than assumed: the ribbon is shown with a plan (it is hidden with none - an empty
+    card is not a control) and the queue's caption band with its captions on (it is hidden while the queue is empty).
     """
     from src.ui.pages.general_settings import PipelineFacts, PipelineStage
     from src.ui.pages.proc_page import ProcPagePage
+
+    # The phase word's plate is the SHELL's page plate. Measure it where the shell puts the page, never as a bare
+    # window: an instrument that measures a page in isolation is measuring a different app from the one the owner sees.
+    shell.page_handles.menu.pages.show("proc")
+    _settle(app, 12)
+    shell_phase = getattr(shell.procPage_page.generalSettings_page, "infoStatus", None)
+    if shell_phase is not None and shell_phase.isVisible():
+        add_ink(shell_phase, "proc_phase_word", "text", always=True, enforced=True)
 
     page = ProcPagePage()
     root = page.build()
@@ -790,13 +800,6 @@ def _measure_chrome(app, add_ink) -> None:
     _settle(app, 12)
     try:
         general = page.generalSettings_page
-        # -- the transport's phase word: the run card's own sentence, from `label.text.muted` -----------------
-        phase = getattr(general, "infoStatus", None)
-        if phase is not None and phase.isVisible():
-            # A `Text` on a PAGE is normally advisory (its colour is the page's rich text). This one is NOT page-authored:
-            # its colour token is the theme's, so it is gated like any other themed control.
-            add_ink(phase, "proc_phase_word", "text", always=True, enforced=True)
-
         # -- the queue's caption band (Exports / Properties / Status) ----------------------------------------
         queue_page = page.renderQueueTab_page
         table = getattr(queue_page, "renderQueueListWidget", None)
@@ -863,7 +866,7 @@ def shell_cases(theme: str = "light", *, artifacts: Path | None = None, prepare=
             _settle(app, 8)
         _measure_strips(app, shell, add_ink, add_edge)
         _measure_rail(app, shell, add_ink)
-        _measure_chrome(app, add_ink)
+        _measure_chrome(app, add_ink, shell)
     finally:
         window.close()
         _settle(app, 4)

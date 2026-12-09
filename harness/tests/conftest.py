@@ -369,6 +369,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_page_geometry_pins.py": "layout",
     "test_page_handles.py": "contracts",
     "test_page_overflow.py": "layout",
+    "test_page_plate.py": "gate",
     "test_pair_commit_counter.py": "preview",
     "test_pair_distance_cadence.py": "preview",
     "test_pair_writer.py": "preview",
