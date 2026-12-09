@@ -9,7 +9,7 @@ from ..Util import currentDirectory, open_folder, log
 from .settings_store import Settings
 from ..GenerateFFMpegCommand import FFMpegCommand
 from ..VideoInfo import VideoLoader
-from ..video_probe import is_probeable_input
+from ..video_probe import is_hdr_signal, is_probeable_input, source_bit_depth
 from .pages.handles import WindowHandles
 from .pages.tab_6 import populate_video_encoder_speed
 from .. import VideoEncoderCatalog as catalog
@@ -366,14 +366,22 @@ class SettingsTab:
         # One place reads the facts, whichever probe produced them: a second copy for the branch that reuses the
         # window's loader is how the two would drift (the colour tags would silently go missing on that path).
         if probed:
-            self.hdr_mode = (self.ffmpegInfoWrapper.is_hdr) and self.settings.settings['auto_hdr_mode'] == "True"
+            # HDR is the TRANSFER/primaries signal, never the bit depth: a 10-bit bt709 clip is SDR, and declaring
+            # it HDR made the pipe bt2020 while the encoder was told bt709 - a CPU matrix conversion per frame
+            # (measured 2026-12-09: 14 against 25 fps).
+            self.hdr_mode = (
+                is_hdr_signal(self.ffmpegInfoWrapper.color_transfer, self.ffmpegInfoWrapper.color_primaries)
+                and self.settings.settings['auto_hdr_mode'] == "True"
+            )
             self.color_space = self.ffmpegInfoWrapper.color_space
             self.color_primaries = self.ffmpegInfoWrapper.color_primaries
             self.color_transfer = self.ffmpegInfoWrapper.color_transfer
             self.in_pix_fmt = self.ffmpegInfoWrapper.pixel_format
 
 
-        if self.hdr_mode or ("10" in self.in_pix_fmt and self.settings.settings['auto_hdr_mode'] == "True"):
+        # The DELIVERY depth follows the source, not the HDR flag: a 10-bit source keeps 10 bits in the encoder
+        # line even when auto HDR is off, and the backend's pipe keeps 16-bit for the same reason.
+        if self.hdr_mode or source_bit_depth(self.in_pix_fmt) >= 10:
             pxfmtDict = {
                         "yuv420p": "yuv420p10le",
                         "yuv422p": "yuv422p10le",
