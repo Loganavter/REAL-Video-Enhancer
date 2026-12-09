@@ -87,7 +87,8 @@ class SettingsPagePage:
         # Layer C: no stylesheet. The page body is the toolkit's token-painted container; every rule this sheet carried
         # (the page colour, QLineEdit/QSpinBox and its arrow buttons/QTextEdit/QPushButton/QScrollArea, and the QTabBar
         # block) styled a widget that is now a toolkit control painting from tokens, or the background itself.
-        self.settingsPage = SurfacePanel(background_token="surface.page")
+        # The page paints nothing: the shell's one rounded `surface.page` plate under the stack is the shared ground.
+        self.settingsPage = SurfacePanel(background_token=None)
         self.settingsPage.setObjectName(u"settingsPage")
         self.verticalLayout_14 = QVBoxLayout(self.settingsPage)
         self.verticalLayout_14.setObjectName(u"verticalLayout_14")
