@@ -1839,7 +1839,6 @@ class GeneralSettingsPage:
                 value = Text(parent=cell, alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 apply(value, CAPTION_PT, family=INFO_MONO_FAMILY)
                 cell_layout.addWidget(label)
-                cell_layout.addStretch(1)
                 if key == "Encoder:":
                     # A user command can be far wider than this column (F5). The value scrolls in its own HORIZONTAL
                     # OverlayScrollArea, and `reserve_scrollbar_space=False` keeps the overlay bar off the row's
@@ -1847,8 +1846,15 @@ class GeneralSettingsPage:
                     # command keeps it wider than the viewport and the native horizontal axis grows, while a short
                     # one fits - the facts card never widens. The caption stays `Encoder` - WHICH of the two encoder
                     # facts it reports is stated by the cell's tooltip, not by a painted suffix.
+                    #
+                    # NO SPACER IN THIS CELL, and a PERSISTENT bar (measured 2026-12-09): the other cells push their
+                    # value to the right edge, but this one is the longest text on the page, so the stretch left the
+                    # scroller 35 px wide - the command was invisible and the bar had nothing to drag. The scroller
+                    # takes every pixel after the caption (the value then starts next to `Encoder`, as the owner
+                    # asked) and its bar stays visible instead of auto-hiding after 1.2 s, because a scroll nobody
+                    # can see is the same defect as no scroll.
                     encoder_scroll = OverlayScrollArea(cell, content_inset=0, reserve_scrollbar_space=False,
-                                                      corner_radius=0)
+                                                      corner_radius=0, scrollbar_auto_hide=None)
                     encoder_scroll.setObjectName("encoderFactScroll")
                     encoder_scroll.setWidgetResizable(True)
                     encoder_content = QWidget(encoder_scroll)
@@ -1867,6 +1873,7 @@ class GeneralSettingsPage:
                     self.encoderFactScroll = encoder_scroll
                     cell_layout.addWidget(encoder_scroll, 1)
                 else:
+                    cell_layout.addStretch(1)
                     cell_layout.addWidget(value)
                 self.infoCellLayouts.append(cell_layout)
                 self.infoFactLabels[key] = label

@@ -198,3 +198,14 @@ def test_the_encoder_overflows_into_a_horizontal_overlay_scroller(scale_factor, 
     sibling = page.infoFactValues["Color Space:"].parentWidget()
     assert cell.height() == sibling.height(), (
         f"the Encoder row is {cell.height()} px against a sibling fact row's {sibling.height()} px")
+    # ...and the command has the cell's width, not a leftover sliver. A spacer before the scroller left it 35 px of
+    # a 438 px cell (measured 2026-12-09): the command was invisible and the bar had nothing to drag, which is the
+    # "no scroll appeared" the owner saw. The caption is ~52 px, so the value must own most of what is left.
+    viewport_w = scroll.viewport().width()
+    caption_w = page.infoFactLabels["Encoder:"].width()
+    # The bar, not a percentage: the value must own the width the caption leaves. 55 "%%" is the floor the two
+    # scales share (81 % at 1.0, 61 % at 2.0 where the caption doubles and the card does not); the defect was 8 %.
+    assert viewport_w >= 0.55 * cell.width() and viewport_w > 2 * caption_w, (
+        f"the scroller shows {viewport_w} px of a {cell.width()} px cell (caption {caption_w} px)")
+    # A scroll bar nobody can see is the same defect: the bar stays (no 1.2 s auto-hide) while it overflows.
+    assert scroll.custom_h_scrollbar.isVisible(), "the overlay bar is hidden although the command overflows"
