@@ -4419,6 +4419,10 @@ class ProcessTab:
         flips; a switch that does not involve the queue tab asks the host here.
         """
         queue_index = getattr(self, "_queue_tab_index", None)
+        # TRACE the moment the owner reports as "the pane re-seeks itself to the last rendered frame when I switch
+        # tabs" (2026-12-09). One line per switch, with the playhead BEFORE and AFTER the hand-over this switch performs:
+        # a number that moves here names the switch as the cause, and a number that does not points at the tick.
+        before = float(getattr(self, "_preview_playhead", 0.0) or 0.0)
         entering = queue_index is not None and int(index) == int(queue_index)
         leaving = (not entering) and self._queue_owns_pane()
         if entering:
@@ -4427,6 +4431,8 @@ class ProcessTab:
             self._ensure_queue().leave()
         else:
             self.pause()
+        log(f"preview tabs: switch -> index={int(index)} entering_queue={int(entering)} leaving_queue={int(leaving)} "
+            f"playhead {before:.3f}s -> {float(getattr(self, '_preview_playhead', 0.0) or 0.0):.3f}s")
         # Plan P3d: the OWNERSHIP event is observed where the ownership flips, not here - the controller's enter/leave
         # name the painter before their hand-over can publish (or refuse) a single picture.
 
