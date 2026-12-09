@@ -7,10 +7,9 @@ from ..Util import currentDirectory, open_folder, log
 # `settings.txt` has its own owner since P3 of the seam plan (`src/ui/settings_store.py`). Re-exported because the
 # window's entry point and `ProcessTab` import `Settings` from this module, and that edge is not this move's subject.
 from .settings_store import Settings
-from ..GenerateFFMpegCommand import FFMpegCommand
 from ..VideoInfo import VideoLoader
 from ..encode_plan import EncodeFacts, EncodePlan, SourceFacts, describe_encode, resolve_encode_plan
-from ..video_probe import hdr_mode_wanted, is_hdr_signal, is_probeable_input, source_bit_depth
+from ..video_probe import is_probeable_input
 from .pages.handles import WindowHandles
 from .pages.tab_6 import populate_video_encoder_speed
 from .. import VideoEncoderCatalog as catalog
@@ -403,9 +402,14 @@ class SettingsTab:
         if self.encode_facts.known:
             self.out_pixel_fmt = self.encode_facts.pixel_format
             self.hdr_mode = self.encode_facts.hdr
-            self.color_space = self.encode_facts.color_space
-            self.color_primaries = self.encode_facts.color_primaries
-            self.color_transfer = self.encode_facts.color_transfer
+            # The FORMAT and the depth come from the line; the TAGS do not. An SDR line carries no
+            # `-colorspace`/`-color_primaries` at all (only an HDR delivery declares them), so overwriting the
+            # source tags with the line's empties made the card report `None` for a bt709 clip - the two reds
+            # in test_input_probe_async. The source's tags are a fact about the FILE; the line's are a choice
+            # about the delivery, and only its presence may speak.
+            self.color_space = self.encode_facts.color_space or self.color_space
+            self.color_primaries = self.encode_facts.color_primaries or self.color_primaries
+            self.color_transfer = self.encode_facts.color_transfer or self.color_transfer
         self.publishEncoderSource()
         self.parent.updateVideoGUIText()
 
