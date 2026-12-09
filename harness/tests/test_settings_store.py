@@ -82,7 +82,8 @@ SETTINGS_BYTES = ('precision,auto\n'
  'window_was_maximized,False\n'
  'font_family,\n'
  'preview_split_side,\n'
- 'preview_split_stack,\n')
+ 'preview_split_stack,\n'
+ 'preview_split_side_share,\n')
 
 
 def make(tmp_path):

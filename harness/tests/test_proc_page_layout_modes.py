@@ -109,6 +109,77 @@ def _shell(qapp, factor: float, width: int, height: int = WINDOW_HEIGHT):
 WINDOW_MIN_HEIGHT = 700
 
 
+def test_the_side_split_can_be_a_share_of_the_body(qapp, process_state):
+    """(2026-12-09) a split saved in PIXELS jumps when the body's width changes; a SHARE does not.
+
+    The owner's log: a drag saved at 794 px on a 2425 px body read as 619 px while the body was still 945 px (clamped
+    by the preview's floor), so the column jumped 175 px the moment the window restored to its saved geometry. A share
+    of the extent asks for the same FRACTION at any body width, and the floors stay the only clamp.
+    """
+    shell, win = _shell(qapp, 1.0, 1366)
+    try:
+        page = shell.procPage_page
+
+        class _Store:
+            """The two things the split code reads/writes: the values and the writer (`writeSetting`)."""
+
+            def __init__(self):
+                self.settings: dict[str, str] = {}
+                self.written: dict[str, str] = {}
+
+            def writeSetting(self, key, value):
+                self.written[key] = value
+                self.settings[key] = value
+
+        settings = _Store()
+        page._settings = settings
+        extent = page.pageScroll.viewport().width() - int(round(BODY_INSET_PX))
+        gap = page._split.handleWidth()
+        settings.settings["preview_split_side"] = ""
+        settings.settings["preview_split_side_share"] = "0.60"
+
+        applied = page._apply_split_sizes(SIDE, 500)
+        expected = int(round(extent * 0.60))
+        ceiling = extent - gap - PANE_FLOOR_PX
+        assert applied == max(page._column_floor_px(), min(expected, ceiling)), (
+            f"the share 0.60 of a {extent} px body asked for {expected}, the page applied {applied}")
+
+        # The SAME share at a narrower body asks for the same fraction; a pixel value of `applied` would not move.
+        win.resize(1163, WINDOW_HEIGHT)
+        _settle(qapp)
+        page._pending_split.clear()
+        settings.settings["preview_split_side"] = ""
+        settings.settings["preview_split_side_share"] = "0.60"
+        extent_small = page.pageScroll.viewport().width() - int(round(BODY_INSET_PX))
+        applied_small = page._apply_split_sizes(SIDE, 500)
+        expected_small = int(round(extent_small * 0.60))
+        ceiling_small = extent_small - gap - PANE_FLOOR_PX
+        assert applied_small == max(page._column_floor_px(), min(expected_small, ceiling_small)), (
+            f"the share must follow the body: {extent_small} px asked for {expected_small}, got {applied_small}")
+        assert extent_small < extent, "the narrower window must actually be narrower, or this proves nothing"
+        assert applied_small != applied or expected_small == applied, (
+            "the column must follow the body, not keep the previous physical width")
+
+        # A legacy value (pixels, the shipped key) migrates ONCE to the share of the body it was measured on.
+        page._pending_split.clear()
+        settings.written.clear()
+        settings.settings["preview_split_side_share"] = ""
+        settings.settings["preview_split_side"] = str(applied_small)
+        page._apply_split_sizes(SIDE, 500)
+        _settle(qapp)
+        # The write is DEBOUNCED (one write per drag), so the decision is read from the pending value the flush will
+        # carry; `settings.written` is checked first because a quick timer may already have flushed it.
+        migrated = (settings.written.get("preview_split_side_share")
+                    or page._pending_split.get("preview_split_side_share")
+                    or settings.settings.get("preview_split_side_share", ""))
+        assert migrated, "a legacy pixel split must be rewritten as a share"
+        assert abs(float(migrated) - applied_small / float(extent_small)) < 0.01, (
+            f"the migration must be the share of THIS body: wrote {migrated} for "
+            f"{applied_small} of {extent_small}")
+    finally:
+        win.close()
+
+
 @pytest.mark.parametrize("factor", [1.0, 1.5])
 def test_the_bottom_strip_stays_visible_at_the_minimum_window_height(qapp, process_state, factor):
     """(2026-11-24) the render row and the status line must never slide under the window's bottom edge.
