@@ -19,8 +19,45 @@ third control cannot invent a third resolution.
 
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import QByteArray, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QIconEngine, QPainter, QPixmap
+
+#: The glyph's stroke weight, in the set's own 24-unit viewBox.
+#:
+#: Every file in `icons/` shipped with `stroke-width="2"`; the original 2.4.x set is the same feathers at `1`, which is
+#: why our glyphs read bolder at every control size (owner, 2026-12-09: "почему у нас все иконки жирнее"). Qt's SVG
+#: renderer has no knob for it, so the engine rewrites the attribute on the way in - one place, every icon.
+#: `None` keeps whatever the file says.
+ICON_STROKE_WIDTH: float | None = 1.0
+
+_STROKE = re.compile(r'stroke-width="[0-9.]+"')
+
+
+def _with_stroke_weight(source: str | QByteArray) -> QByteArray:
+    """`source` as SVG bytes, with every `stroke-width` set to :data:`ICON_STROKE_WIDTH`.
+
+    A path is read through `QFile` so resource paths (`:/icons/...`) and disk paths behave the same; an unreadable
+    source answers an EMPTY array, which the caller's `QSvgRenderer` rejects - the same "no icon" the stub resource blob
+    produces in the suite.
+    """
+    if isinstance(source, QByteArray):
+        data = bytes(source)
+    else:
+        from PySide6.QtCore import QFile, QIODevice
+
+        handle = QFile(str(source))
+        if not handle.open(QIODevice.OpenModeFlag.ReadOnly):
+            return QByteArray()
+        data = bytes(handle.readAll())
+        handle.close()
+    if not data:
+        return QByteArray()
+    if ICON_STROKE_WIDTH is None:
+        return QByteArray(data)
+    text = _STROKE.sub(f'stroke-width="{ICON_STROKE_WIDTH:g}"', data.decode("utf-8", "replace"))
+    return QByteArray(text.encode("utf-8"))
 
 
 class GlyphEngine(QIconEngine):
@@ -37,9 +74,7 @@ class GlyphEngine(QIconEngine):
     def _renderer(self):
         from PySide6.QtSvg import QSvgRenderer
 
-        if isinstance(self._source, QByteArray):
-            return QSvgRenderer(self._source)
-        return QSvgRenderer(str(self._source))
+        return QSvgRenderer(_with_stroke_weight(self._source))
 
     def pixmap(self, size: QSize, mode, state) -> QPixmap:  # noqa: N802 - Qt API
         renderer = self._renderer()
@@ -96,7 +131,7 @@ def themed_icon(source: str | QByteArray, ink: QColor | None = None) -> QIcon:
     try:
         from PySide6.QtSvg import QSvgRenderer
 
-        probe = QSvgRenderer(source) if isinstance(source, QByteArray) else QSvgRenderer(str(source))
+        probe = QSvgRenderer(_with_stroke_weight(source))
         if not probe.isValid():
             blank = QIcon(str(source)) if not isinstance(source, QByteArray) else QIcon()
             _ICON_CACHE[key] = blank     # cached too: `ThemedIconHandle.__bool__` asks this on every size hint

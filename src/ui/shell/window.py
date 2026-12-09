@@ -240,7 +240,7 @@ def _themed_icon(path: str):
 
 
 def _restate_shell_surfaces(window, gutter) -> bool:
-    """State the CURRENT theme's `surface.page` on the window backdrop and the page-stack gutter.
+    """State the CURRENT theme's window-body colour on the window backdrop and the page-stack gutter.
 
     These are the two surfaces the shell resolves for itself, and it cannot leave them to the application palette:
     a widget-level `setPalette()` wins over the palette `ThemeManager` writes, so a copy taken at build framed every
@@ -248,7 +248,13 @@ def _restate_shell_surfaces(window, gutter) -> bool:
     `theme_changed` relay - so the first frame and every switch cannot disagree. `window._backdrop_colour` is the
     value `MainWindow.paintEvent` fills with.
 
-    Returns `False` when the palette has no `surface.page` token; the build path treats that as a broken startup order.
+    The colour is the WINDOW BODY (`dialog.background`), not the page: the original puts `#centralwidget` at #1f232a
+    around a page of #16191d, so the rearmost surface is one step LIGHTER than the pages it frames (measured on the
+    owner's 2.4.x screenshot: the 9 px band left of the rail is #1f232a while the rail and the column are #16191d).
+    Painting `surface.page` here made the window edge and the page the same colour, which is a look the original never
+    has (owner, 2026-12-09: "не прописали правильный самый задний фон").
+
+    Returns `False` when the palette has neither token; the build path treats that as a broken startup order.
     """
     # A shell surface can be a PySide wrapper whose C++ object is already gone: `build()` is re-entered by tests that
     # create and drop windows in one process, and `setPalette` on a dead wrapper is a segfault inside Qt
@@ -260,7 +266,7 @@ def _restate_shell_surfaces(window, gutter) -> bool:
         shiboken6 = None
     if shiboken6 is not None and not shiboken6.isValid(window):
         return False
-    colour = toolkit_theme.token_color("surface.page")
+    colour = toolkit_theme.token_color("dialog.background") or toolkit_theme.token_color("surface.page")
     if colour is None:
         return False
     window._backdrop_colour = QColor(colour)
