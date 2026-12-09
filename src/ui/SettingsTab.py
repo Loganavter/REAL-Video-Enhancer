@@ -9,7 +9,8 @@ from ..Util import currentDirectory, open_folder, log
 from .settings_store import Settings
 from ..GenerateFFMpegCommand import FFMpegCommand
 from ..VideoInfo import VideoLoader
-from ..video_probe import is_hdr_signal, is_probeable_input, source_bit_depth
+from ..encode_plan import EncodeFacts, EncodePlan, SourceFacts, describe_encode, resolve_encode_plan
+from ..video_probe import hdr_mode_wanted, is_hdr_signal, is_probeable_input, source_bit_depth
 from .pages.handles import WindowHandles
 from .pages.tab_6 import populate_video_encoder_speed
 from .. import VideoEncoderCatalog as catalog
@@ -197,6 +198,12 @@ class SettingsTab:
         self.color_transfer = None
         self.in_pix_fmt = ""
         self.hdr_mode = False
+        #: What the probe found and what will therefore be encoded (`src/encode_plan.py`). Empty before a
+        #: clip is read, so every reader starts from a plan rather than a half-set of attributes.
+        self._source_facts = SourceFacts()
+        self.encode_plan: EncodePlan | None = None
+        #: What the effective encoder LINE encodes - the single source the pane and the queue read.
+        self.encode_facts: EncodeFacts | None = None
         # Audio and subtitles are ALWAYS copied (owner, 2026-11-24: "аудио и сабы то нахуя настраивать? выкинуть
         # контролы - просто copy делать"), so they are no longer controls this glue mirrors. The settings keys stay in
         # `settings_store` for file compatibility; nothing reads them for the command any more.
@@ -366,44 +373,39 @@ class SettingsTab:
         # One place reads the facts, whichever probe produced them: a second copy for the branch that reuses the
         # window's loader is how the two would drift (the colour tags would silently go missing on that path).
         if probed:
-            # HDR is the TRANSFER/primaries signal, never the bit depth: a 10-bit bt709 clip is SDR, and declaring
-            # it HDR made the pipe bt2020 while the encoder was told bt709 - a CPU matrix conversion per frame
-            # (measured 2026-12-09: 14 against 25 fps).
-            self.hdr_mode = (
-                is_hdr_signal(self.ffmpegInfoWrapper.color_transfer, self.ffmpegInfoWrapper.color_primaries)
-                and self.settings.settings['auto_hdr_mode'] == "True"
-            )
-            self.color_space = self.ffmpegInfoWrapper.color_space
-            self.color_primaries = self.ffmpegInfoWrapper.color_primaries
-            self.color_transfer = self.ffmpegInfoWrapper.color_transfer
             self.in_pix_fmt = self.ffmpegInfoWrapper.pixel_format
+            self._source_facts = SourceFacts(
+                pixel_format=self.ffmpegInfoWrapper.pixel_format,
+                color_space=self.ffmpegInfoWrapper.color_space or "",
+                color_primaries=self.ffmpegInfoWrapper.color_primaries or "",
+                color_transfer=self.ffmpegInfoWrapper.color_transfer or "",
+            )
 
+        # ONE RESOLVER for what will be encoded: the depth upgrade, the HDR rule and the tags used to be
+        # spread between this method and `MainWindow.updateVideoGUIText`, and the card recomputed the depth
+        # from the HDR flag while the command got it from the source (owner, 2026-12-09: the card said
+        # `8 bit` next to an encoder line reading `-pix_fmt yuv420p10le`).
+        self.encode_plan = resolve_encode_plan(self.settings, self._source_facts)
+        self.hdr_mode = self.encode_plan.hdr
+        self.out_pixel_fmt = self.encode_plan.pixel_format
+        self.color_space = self.encode_plan.color_space
+        self.color_primaries = self.encode_plan.color_primaries
+        self.color_transfer = self.encode_plan.color_transfer
 
-        # The DELIVERY depth follows the source, not the HDR flag: a 10-bit source keeps 10 bits in the encoder
-        # line even when auto HDR is off, and the backend's pipe keeps 16-bit for the same reason.
-        if self.hdr_mode or source_bit_depth(self.in_pix_fmt) >= 10:
-            pxfmtDict = {
-                        "yuv420p": "yuv420p10le",
-                        "yuv422p": "yuv422p10le",
-                        "yuv444p": "yuv444p10le",
-                    }
-
-            if self.out_pixel_fmt in pxfmtDict:
-                self.out_pixel_fmt = pxfmtDict[self.out_pixel_fmt]
-
-
-        command = FFMpegCommand(
-            self.settings.settings['encoder'].replace(' (experimental)', '').replace(' (40 series and up)', ''),
-            self.settings.settings['video_encoder_speed'],
-            self.settings.settings['video_quality'],
-            self.out_pixel_fmt,
-            self.hdr_mode,
-            self.color_space if self.in_pix_fmt != "yuv420p" else None,
-            self.color_primaries,
-            self.color_transfer,  
-        ).build_command()
+        command = self.encode_plan.command()
         if not self.encoder_command_user:
             self.page_handles.encoder.EncoderCommand.setText(" ".join(command))
+        # The LINE is the source of truth: it may be the one we just wrote or the user's own, and a hardware
+        # encoder names its format its own way (`p010le`, `format=420p10le`). Everything that reports what
+        # will be encoded reads THIS, not a second recomputation (owner, 2026-12-09).
+        effective = (self.page_handles.encoder.EncoderCommand.text() or " ".join(command)).strip()
+        self.encode_facts = describe_encode(effective)
+        if self.encode_facts.known:
+            self.out_pixel_fmt = self.encode_facts.pixel_format
+            self.hdr_mode = self.encode_facts.hdr
+            self.color_space = self.encode_facts.color_space
+            self.color_primaries = self.encode_facts.color_primaries
+            self.color_transfer = self.encode_facts.color_transfer
         self.publishEncoderSource()
         self.parent.updateVideoGUIText()
 

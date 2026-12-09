@@ -24,7 +24,7 @@ from PySide6.QtGui import QIcon
 from PySide6 import QtSvg  # Import the QtSvg module so svg icons can be used on windows
 from src.version import version
 from src.ModelHandler import getModels, getModelDisplayName
-from src.video_probe import hdr_mode_wanted
+from src.video_probe import hdr_mode_wanted, source_bit_depth
 
 # other imports
 from src.Util import (
@@ -503,7 +503,16 @@ class MainWindow(QMainWindow):
             interpolateModelName = self.page_handles.general.interpolateModelComboBox.currentText()
             interpolateTimes = self.getInterpolationMultiplier(interpolateModelName)
             scale = self.getUpscaleModelScale(upscaleModelName)
-            new_bitrate = 8 if "10" not in self.settingsTab.in_pix_fmt else 10
+            # The card reads the SAME plan the encoder line is built from (`src/encode_plan.py`), so the
+            # two cannot disagree: it used to recompute the depth from the HDR flag and say `8 bit` next to
+            # a command carrying `-pix_fmt yuv420p10le` (owner, 2026-12-09).
+            facts = getattr(self.settingsTab, "encode_facts", None)
+            plan = getattr(self.settingsTab, "encode_plan", None)
+            out_pix_fmt = (facts.pixel_format if facts and facts.known else
+                           (plan.pixel_format if plan is not None else self.settingsTab.out_pixel_fmt))
+            out_depth = (facts.bit_depth if facts and facts.known else
+                         (plan.bit_depth if plan is not None else source_bit_depth(self.settingsTab.out_pixel_fmt)))
+            out_hdr = facts.hdr if facts and facts.known else (plan.hdr if plan is not None else self.videoHDR)
             slo_mo = self.page_handles.general.sloMoModeCheckBox.isChecked()
             auto_hdr = self.settings.settings['auto_hdr_mode'] == 'True'
             # The pane owns the layout; this method owns the VALUES (and their formatting, unchanged). Keyed by the
@@ -518,9 +527,9 @@ class MainWindow(QMainWindow):
                 "Encoder:": (f"{self.videoEncoder}", f"{self.settings.settings['encoder']}"),
                 "Container:": (f"{self.videoContainer}", f"{self.settings.settings['video_container']}"),
                 "Color Space:": (f"{self.colorSpace}", f"{self.colorSpace}"),
-                "Pixel Format:": (f"{self.settingsTab.in_pix_fmt}", f"{self.settingsTab.out_pixel_fmt}"),
-                "Is HDR:": (f"{self.videoHDR}", f"{self.videoHDR if auto_hdr else 'False'}"),
-                "Bit Depth:": (f"{self.videoBitDepth} bit", f"{new_bitrate if auto_hdr else 8} bit"),
+                "Pixel Format:": (f"{self.settingsTab.in_pix_fmt}", f"{out_pix_fmt}"),
+                "Is HDR:": (f"{self.videoHDR}", f"{out_hdr if auto_hdr else 'False'}"),
+                "Bit Depth:": (f"{self.videoBitDepth} bit", f"{out_depth} bit"),
             })
 
     def getInterpolationMultiplier(self, interpolateModelName):
