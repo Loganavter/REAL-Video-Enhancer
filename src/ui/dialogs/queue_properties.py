@@ -847,11 +847,19 @@ def parse_backend_info(text: str) -> dict:
         key = _BACKEND_KEYS.get(label)
         if key is None:
             continue
-        if key in ("fps", "frames", "bit_depth"):
+        if key == "fps":
+            # The pane shows the FLOAT the probe printed (`23.976`), not its integer prefix: matching only `\d+`
+            # turned every fractional rate into `23` here while the pane showed `23.976` (measured 2026-12-09).
+            number = re.match(r"\d+(?:\.\d+)?", value)
+            if not number or float(number.group(0)) <= 0.0:
+                continue
+            fields[key] = float(number.group(0))
+            continue
+        if key in ("frames", "bit_depth"):
             number = re.match(r"\d+", value)
             if not number or int(number.group(0)) <= 0:
                 continue
-            fields[key] = float(number.group(0)) if key == "fps" else int(number.group(0))
+            fields[key] = int(number.group(0))
             continue
         if value and value.lower() not in _UNSET_COLOUR_VALUES and value.lower() != "none":
             fields[key] = value

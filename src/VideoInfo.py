@@ -85,11 +85,25 @@ class RVEBackendWrapper:
         return 0, 0
     
     def get_fps(self) -> float:
-        """Get frames per second"""
+        """Get frames per second (the display form)"""
         fps_str = self._extract_value("FPS")
         if fps_str:
             return float(fps_str)
         return 0.0
+
+    def get_fps_rational(self):
+        """The rate's exact form (`24000/1001`) when the container stated one, else None.
+
+        The backend prints it beside `FPS:` because the two forms answer different questions: the ratio is what the
+        frame count and the length are computed with, the float is what the pane shows.
+        """
+        text = self._extract_value("FPS Rational").strip()
+        match = re.fullmatch(r"(\d+)\s*/\s*(\d+)", text)
+        if match:
+            numerator, denominator = int(match.group(1)), int(match.group(2))
+            if numerator > 0 and denominator > 0:
+                return numerator, denominator
+        return None
     
     def get_color_space(self) -> str:
         """Get color space"""
@@ -158,6 +172,9 @@ class VideoLoader:
         self.codec_str = self.ffmpeg_info.get_codec()
        
         self.fps = self.ffmpeg_info.get_fps()
+        # The rate's other form, carried beside the float: the count/duration arithmetic uses the ratio
+        # (`duration_seconds` below); the pane and the queue show the float.
+        self.fps_rational = self.ffmpeg_info.get_fps_rational()
         # ONE count and ONE length, both from the backend's single read, each carrying the reading that answered it.
         # `duration` used to be re-derived here as `total_frames / fps` while the batch record and the properties
         # dialog read the container's own `Duration`, so one file had two lengths depending on the path that read it
@@ -167,7 +184,9 @@ class VideoLoader:
         # `duration_seconds` owns the zero-fps rule: a probe that reports no frame rate is a 0-duration video, not a
         # crash (src/video_probe.py explains the traceback this replaces).
         declared_duration = self.ffmpeg_info.get_duration_seconds()
-        self.duration = declared_duration or duration_seconds(self.total_frames, self.fps)
+        self.duration = declared_duration or duration_seconds(
+            self.total_frames, self.fps, self.fps_rational
+        )
         self.duration_measured = self.ffmpeg_info.get_duration_measured() or (
             "container" if declared_duration > 0.0 else "frames_over_fps"
         )
