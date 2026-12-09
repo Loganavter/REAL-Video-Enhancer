@@ -17,7 +17,7 @@ harness/
     verdicts.py   the verdict registry loader
     scripts/      114 shared instruments: probes, sweeps, benches and the record emitters
     model/esrgan-compact/  the model lane: 78 pages, 97 record files, 144 instruments, its logs and docs
-    tests/        the suite: 273 files (two moved to sli-ui-toolkit with the tools they pin; one added for the task-state provider,
+    tests/        the suite: 274 files (two moved to sli-ui-toolkit with the tools they pin; one added for the task-state provider,
                    one for the shipped reuse truth, one for the encoder fact row, one for the tab plates,
                    one for the output colour metadata bsf, one for the two-path output record, one for the reuse seed's shape)
 ```
@@ -25,11 +25,7 @@ harness/
 ## The tests are ours too
 
 At the same base commit `backend/tests/` held one file - `unit_tests/test_frame.py`, the only test in the
-<<<<<<< HEAD
-repository - and no workflow ran pytest. The 272 files that exist today were written between 2026-11-15 and
-=======
-repository - and no workflow ran pytest. The 270 files that exist today were written between 2026-11-15 and
->>>>>>> agent/rve-reuse-payload-seed-fix-2026-12-09/work
+repository - and no workflow ran pytest. The 273 files that exist today were written between 2026-11-15 and
 2026-11-20 for the same measurements the harness records, so they live here and `backend/tests/unit_tests/` keeps
 the upstream one. `harness/tests/conftest.py` puts the repository root and `backend/` on `sys.path`, which used to
 be every caller's private `PYTHONPATH`.
