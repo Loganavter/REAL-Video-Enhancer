@@ -133,7 +133,7 @@ def main(argv=None) -> int:
             if s:
                 ladder[row["file"]] = min(s, key=s.get)
 
-    from src.pytorch.TorchUtils import TorchUtils
+    from src.pytorch.torch_utils import TorchUtils
     from tail_int8_emulation import CALIB, H, W, decode_yuv10
 
     tu = TorchUtils(width=W, height=H, device_type="cuda", hdr_mode=True, gpu_id=0, high_bitdepth=True)

@@ -363,8 +363,8 @@ from src import ui
 def test_the_backend_importing_its_own_tree_is_left_alone(tmp_path: Path) -> None:
     """`backend/src` is the `src` package on the backend's path: its own imports and a relative one are not the UI."""
     findings = _backend_ui(tmp_path, """
-from src.utils.Util import log
-import src.RenderVideo
+from src.utils.util import log
+import src.render_video
 from src.utils import GetFFMpeg
 from .ui import helpers
 """)

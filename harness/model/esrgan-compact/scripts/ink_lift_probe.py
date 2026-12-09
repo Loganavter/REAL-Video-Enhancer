@@ -36,7 +36,7 @@ for _p in (_ROOT, _HERE):
 
 from cut_channels_naive import load  # noqa: E402
 from src.pytorch.Int8Body import Int8Body  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 
 MODEL = "/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/2x-Futsuu-Anime(1).pth"
 

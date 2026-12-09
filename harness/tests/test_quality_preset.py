@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 # RenderVideo pulls torch/tensorrt; the resolver itself is plain python, so import it lazily and skip when
 # the interpreter cannot load the module at all (a bare CPU python without torch).
-RV = pytest.importorskip("src.RenderVideo")
+RV = pytest.importorskip("src.render_video")
 
 
 def test_best_runs_the_fp16_engine():

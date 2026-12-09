@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(REPO, "backend")); sys.path.insert(0, os.path.jo
 from cut_channels_naive import load  # noqa: E402
 from src.pytorch.Int8Body import Int8Body, QB  # noqa: E402
 from src.pytorch.Int8Kernels import quantise_nchw_to_nhwc_prelu, tail_int8_shuffle_kernel, tail_int8_yuv_kernel  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 from tail_int8_emulation import CALIB, CLIP, H, W, body_codes, decode_yuv10  # noqa: E402
 
 APP = "/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2"

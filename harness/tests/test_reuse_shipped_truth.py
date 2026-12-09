@@ -30,7 +30,7 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 
-# `src.RenderVideo` imports torch at module scope and `utils.VideoInfo` imports cv2; this interpreter carries
+# `src.render_video` imports torch at module scope and `utils.VideoInfo` imports cv2; this interpreter carries
 # neither, and the code under test never touches them. Stub only when absent, and remove the stubs afterwards so a
 # later test that genuinely needs the real libraries skips instead of inheriting a fake.
 _stubbed = []
@@ -41,11 +41,11 @@ for _name in ("torch", "cv2"):
         sys.modules[_name] = types.ModuleType(_name)
         _stubbed.append(_name)
 
-RV = pytest.importorskip("src.RenderVideo")
+RV = pytest.importorskip("src.render_video")
 
 for _name in _stubbed:
     sys.modules.pop(_name, None)
-sys.modules.pop("src.RenderVideo", None)
+sys.modules.pop("src.render_video", None)
 
 
 class _Recorder:

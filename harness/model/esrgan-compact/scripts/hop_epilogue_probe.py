@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "backend")); sys.path.insert(0, os.
 from cut_channels_naive import load
 from src.pytorch.Int8Body import Int8Body, QB, SHIFT
 from src.pytorch.Int8Kernels import quantise_nchw_to_nhwc_prelu
-from src.pytorch.TorchUtils import TorchUtils
+from src.pytorch.torch_utils import TorchUtils
 from tail_int8_emulation import CALIB, H, W, decode_yuv10
 
 @triton.jit

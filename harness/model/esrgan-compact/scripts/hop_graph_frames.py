@@ -31,7 +31,7 @@ from cut_channels_naive import load  # noqa: E402
 from tail_int8_emulation import CALIB, H, W, decode_yuv10  # noqa: E402
 
 from src.pytorch.Int8Body import Int8Body  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 
 
 def main(argv=None) -> int:

@@ -30,7 +30,7 @@ from cut_channels_naive import load  # noqa: E402
 from hop_epilogue_probe import CALIB, MODEL, decode_yuv10  # noqa: E402
 from src.pytorch.Int8Body import Int8Body, QB, SHIFT  # noqa: E402
 from src.pytorch import Int8Kernels as cur  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 
 HEAD = "/tmp/opencode/epilogue-head/Int8Kernels_head.py"
 

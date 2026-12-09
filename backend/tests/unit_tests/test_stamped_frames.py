@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[3]
 if str(ROOT / "backend") not in sys.path:
     sys.path.insert(0, str(ROOT / "backend"))
 
-from src.FFmpegBuffers import FFmpegRead  # noqa: E402
+from src.io.ffmpeg_read import FFmpegRead
 
 
 def _reader(**kwargs) -> FFmpegRead:

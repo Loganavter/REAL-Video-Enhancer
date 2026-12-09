@@ -87,11 +87,11 @@ except ImportError:
 
 from backend.src.utils.TemporalCorrection import ReferenceFrameCorrector  # noqa: E402
 
-RV = pytest.importorskip("backend.src.RenderVideo")
+RV = pytest.importorskip("backend.src.render_video")
 
 for _name in _stubbed:
     sys.modules.pop(_name, None)
-sys.modules.pop("backend.src.RenderVideo", None)
+sys.modules.pop("backend.src.render_video", None)
 
 
 def _tensor(*shape):

@@ -18,7 +18,7 @@ APP="/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2"
 sys.path.insert(0, f"{APP}/backend/src/pytorch")
 from model_loader import load_compact
 from src.pytorch.Int8Body import Int8Body
-from src.pytorch.TorchUtils import TorchUtils
+from src.pytorch.torch_utils import TorchUtils
 from tail_int8_emulation import CALIB, H, W, decode_yuv10
 
 ap = argparse.ArgumentParser()

@@ -36,12 +36,7 @@ BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-from src.utils.Frame import (  # noqa: E402
-    PINNED_POOL_SLOTS,
-    Frame,
-    PinnedSlotPool,
-    _as_byte_view,
-)
+from src.utils.frame import PINNED_POOL_SLOTS, Frame, PinnedSlotPool, _as_byte_view
 
 # 4320x7680 is the geometry the task is written against (8K 16:9)
 W8K, H8K = 7680, 4320
@@ -660,7 +655,7 @@ def _torch_env(high_bitdepth: bool = False, width: int = 8, height: int = 6):
     probing, which needs an accelerator host and is irrelevant on CPU."""
     torch = pytest.importorskip("torch")
     try:
-        from src.pytorch.TorchUtils import TorchUtils
+        from src.pytorch.torch_utils import TorchUtils
     except Exception as error:  # pragma: no cover - host without an accelerator stack
         pytest.skip(f"TorchUtils unavailable: {error}")
 

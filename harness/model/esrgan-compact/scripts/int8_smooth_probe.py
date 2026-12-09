@@ -29,7 +29,7 @@ from cut_channels_naive import load  # noqa: E402
 from tail_int8_emulation import CALIB, CLIP, H, W, decode_yuv10  # noqa: E402
 
 from src.pytorch.Int8Body import Int8Body  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 
 APP = "/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2"
 MODEL = f"{APP}/custom_models/2x-Futsuu-Anime(1).pth"

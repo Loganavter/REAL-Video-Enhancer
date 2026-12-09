@@ -45,7 +45,7 @@ def test_falsey_debug_values_keep_debug_off(monkeypatch, value):
 
 
 def test_backend_log_gates_debug_at_the_emitter(monkeypatch, capsys):
-    from backend.src.utils.Util import log
+    from backend.src.utils.util import log
 
     monkeypatch.delenv(LogPolicy.DEBUG_ENV, raising=False)
     log("per-frame detail: int8 tail", level=LogPolicy.LEVEL_DEBUG)

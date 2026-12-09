@@ -147,7 +147,7 @@ def _seed(torch, H: int, W: int, frame: int):
     from tail_int8_emulation import CALIB, decode_yuv10  # noqa: E402
     from src.pytorch.Int8Body import Int8Body, QB, SHIFT  # noqa: E402
     from src.pytorch.Int8Kernels import hop_padded_kernel, quantise_nchw_to_nhwc_prelu  # noqa: E402
-    from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+    from src.pytorch.torch_utils import TorchUtils
 
     dev = torch.device("cuda", 0)
     tu = TorchUtils(width=W, height=H, device_type="cuda", hdr_mode=True, gpu_id=0, high_bitdepth=True)

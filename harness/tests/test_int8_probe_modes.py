@@ -49,7 +49,7 @@ def test_certification_is_opt_in_in_the_probe_signature():
 def test_the_body_serves_only_the_whole_frame_path():
     """With a gate created the render is tiled and the body is not wired in; that is the only case in
     which the 'fp16 engine runs' message is true."""
-    rv = pytest.importorskip("src.RenderVideo")
+    rv = pytest.importorskip("src.render_video")
     assert rv.Render._int8_body_serves_this_render(SimpleNamespace(temporalReuse=None)) is True
     assert rv.Render._int8_body_serves_this_render(SimpleNamespace(temporalReuse=object())) is False
 

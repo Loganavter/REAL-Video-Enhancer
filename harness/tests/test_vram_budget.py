@@ -71,11 +71,11 @@ for _name in ("torch", "cv2"):
         sys.modules[_name] = types.ModuleType(_name)
         _stubbed.append(_name)
 
-RV = pytest.importorskip("src.RenderVideo")
+RV = pytest.importorskip("src.render_video")
 
 for _name in _stubbed:
     sys.modules.pop(_name, None)
-sys.modules.pop("src.RenderVideo", None)
+sys.modules.pop("src.render_video", None)
 
 
 @pytest.fixture
@@ -298,7 +298,7 @@ def test_ncnn_engine_is_not_capped(monkeypatch, wired):
     events, _lines = wired
     cuda = FakeCuda()
     _install_fake_torch(monkeypatch, cuda)
-    monkeypatch.setitem(sys.modules, "src.ncnn.UpscaleNCNN",
+    monkeypatch.setitem(sys.modules, "src.ncnn.upscale_ncnn",
                         types.SimpleNamespace(getNCNNScale=lambda modelPath: 2))
     monkeypatch.setattr(RV.Render, "upscaleNCNNObject",
                         lambda self, scale=None, modelPath=None: types.SimpleNamespace())

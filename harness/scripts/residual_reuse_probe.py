@@ -52,7 +52,7 @@ def read_frames(path, width, height, count, start=0):
 
 
 def load_model():
-    from src.pytorch.spandrel.architectures.Compact.__arch.SRVGG import SRVGGNetCompact
+    from src.pytorch.spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
     state = torch.load(MODEL, map_location="cpu", weights_only=False)
     sd = state.get("params", state.get("state_dict", state)) if isinstance(state, dict) else state
     num_feat = int(sd["body.0.weight"].shape[0])

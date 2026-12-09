@@ -25,7 +25,7 @@ for _path in (_ROOT, os.path.join(_ROOT, "backend")):
         sys.path.insert(0, _path)
 
 from src import FFmpegBuffers as FB  # noqa: E402
-from src.utils.Encoders import EncoderSettings  # noqa: E402
+from src.utils.encoders import EncoderSettings
 
 
 def _writer(custom_encoder, *, color_space="bt709", color_primaries="bt709",

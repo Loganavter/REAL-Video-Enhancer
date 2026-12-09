@@ -1,7 +1,7 @@
 import torch
 import gc
 import sys
-from ...TorchUtils import TorchUtils
+from ...torch_utils import TorchUtils
 class TemporalSPANInferenceHelper:
     def __init__(self, model, scale):
         self.scale = scale

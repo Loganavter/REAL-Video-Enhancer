@@ -40,7 +40,7 @@ for _p in (_ROOT, os.path.join(_ROOT, "backend"), _HERE):
 from cut_channels_naive import load  # noqa: E402
 from tail_int8_emulation import H, W, decode_yuv10  # noqa: E402
 
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 
 BAR = 0.1                     # the project's acceptance bar, percent of pixels
 

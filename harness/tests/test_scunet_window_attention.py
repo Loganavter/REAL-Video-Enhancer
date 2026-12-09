@@ -96,7 +96,7 @@ def window_attention():
     backend = str(_ROOT / "backend")
     if backend not in sys.path:
         sys.path.insert(0, backend)
-    from src.pytorch.spandrel.architectures.SCUNet.__arch.SCUNet import WMSA  # noqa: E402
+    from src.pytorch.spandrel.architectures.SCUNet.__arch.scu_net import WMSA
 
     return WMSA
 

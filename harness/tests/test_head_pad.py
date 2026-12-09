@@ -16,7 +16,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.pytorch.UpscaleModelWrapper import PadInputConv, pad_head_channels  # noqa: E402
+from src.pytorch.upscale_model_wrapper import PadInputConv, pad_head_channels  # noqa: E402
 
 
 class Tiny(torch.nn.Module):

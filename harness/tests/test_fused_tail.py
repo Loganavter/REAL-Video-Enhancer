@@ -623,9 +623,7 @@ def test_apply_tail_identity_runs_through_the_torch_path(monkeypatch):
 def _compact_class():
     torch = pytest.importorskip("torch")
     try:
-        from src.pytorch.spandrel.architectures.Compact.__arch.SRVGG import (
-            SRVGGNetCompact,
-        )
+        from src.pytorch.spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
     except Exception as e:  # pragma: no cover - only when spandrel's import breaks
         pytest.skip(f"spandrel Compact unavailable: {e}")
     return torch, SRVGGNetCompact

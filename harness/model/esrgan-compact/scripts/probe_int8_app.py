@@ -65,7 +65,7 @@ def main() -> int:
         kw["max_chain"] = args.max_chain
         if args.engine:
             sys.path.insert(0, os.path.join(HERE, "backend"))
-            from src.pytorch.UpscaleTorch import UpscalePytorch
+            from src.pytorch.upscale_torch import UpscalePytorch
             kw["engine_ref"] = UpscalePytorch(args.engine, device="cuda", precision="auto", width=1920,
                                           height=1080, backend="tensorrt", tilesize=0, gpu_id=0)
         r = probe(clip, args.model, args.width, args.height, frames=args.frames, bar=args.bar, **kw)

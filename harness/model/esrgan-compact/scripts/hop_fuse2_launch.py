@@ -109,7 +109,7 @@ def main(argv=None) -> int:
 
     from src.pytorch.Int8Body import Int8Body, QB, SHIFT
     from src.pytorch.Int8Kernels import hop_padded_kernel, quantise_nchw_to_nhwc_prelu
-    from src.pytorch.TorchUtils import TorchUtils
+    from src.pytorch.torch_utils import TorchUtils
 
     dev = torch.device("cuda", 0)
     tu = TorchUtils(width=W, height=args.rows, device_type="cuda", hdr_mode=True, gpu_id=0,

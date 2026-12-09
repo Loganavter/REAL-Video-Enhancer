@@ -30,7 +30,7 @@ import time
 
 import pytest
 
-from src.FFmpegBuffers import FFmpegRead
+from src.io.ffmpeg_read import FFmpegRead
 from src.utils.SeekReader import SeekReader, probe_frame_grid
 
 #: Scratch lives OUTSIDE the checkout. It used to be `./scratch`, a tracked folder with 21 MB of generated clips

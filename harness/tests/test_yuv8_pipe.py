@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 torch = pytest.importorskip("torch")
 
 from src import FFmpegBuffers as FB  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 
 
 class _Encoder:
@@ -127,7 +127,7 @@ def test_the_default_8bit_pipe_is_still_rgb24():
 def test_the_packer_emits_what_the_writer_reads():
     """The invariant, over every combination the app can produce: the packer emits yuv420p exactly when
     the writer was told yuv420p - no combination may disagree, for any bit depth and any pipe format."""
-    from src.pytorch.UpscaleTorch import pipe_is_yuv8
+    from src.pytorch.upscale_torch import pipe_is_yuv8
 
     # the combinations the app can actually produce (a 10-bit frame is never given the "yuv420p" pipe:
     # RenderVideo only picks it for `not high_bitdepth`)
@@ -149,7 +149,7 @@ def test_the_packer_emits_what_the_writer_reads():
 def test_an_8bit_source_declaring_another_matrix_does_not_pack_yuv():
     """The case that motivated the invariant: RenderVideo keeps rgb24 for a non-bt709 declaration, so the
     packer must not pack. (Before the fix this read True - the packer followed the bit depth only.)"""
-    from src.pytorch.UpscaleTorch import pipe_is_yuv8
+    from src.pytorch.upscale_torch import pipe_is_yuv8
 
     assert pipe_is_yuv8(False, "yuv420p"), "the bt709 8-bit pipe is the one that packs"
     assert not pipe_is_yuv8(False, "yuv420p10le"), \

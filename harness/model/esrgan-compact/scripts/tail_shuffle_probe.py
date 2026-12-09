@@ -35,7 +35,7 @@ for _p in (_ROOT, _HERE):
 from cut_channels_naive import load  # noqa: E402
 from src.pytorch.Int8Body import Int8Body, QB  # noqa: E402
 from src.pytorch.Int8Kernels import tail_int8_kernel, tail_int8_shuffle_kernel  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 from tail_int8_emulation import CALIB, CLIP, H, W, body_codes, decode_yuv10  # noqa: E402
 from tail_hop_probe import COUT, COUT_PAD, CIN  # noqa: E402
 

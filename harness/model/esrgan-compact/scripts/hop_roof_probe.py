@@ -47,7 +47,7 @@ for _p in (_ROOT, _HERE):
 from cut_channels_naive import load  # noqa: E402
 from src.pytorch.Int8Body import Int8Body, QB, SHIFT  # noqa: E402
 from src.pytorch.Int8Kernels import quantise_nchw_to_nhwc_prelu  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 from tail_int8_emulation import CALIB, CLIP, H, W, decode_yuv10  # noqa: E402
 
 APP = "/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2"

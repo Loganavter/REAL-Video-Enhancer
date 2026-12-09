@@ -15,7 +15,7 @@ import types
 
 import pytest
 
-# `src.RenderVideo` imports torch at module scope and `utils.VideoInfo` imports cv2; the harness
+# `src.render_video` imports torch at module scope and `utils.VideoInfo` imports cv2; the harness
 # interpreter carries neither. The code under test never touches either library, so a bare module stub
 # is enough to import the real class. The stubs are removed again below so a later test that genuinely
 # needs them still skips instead of importing a fake.
@@ -27,13 +27,13 @@ for _name in ("torch", "cv2"):
         sys.modules[_name] = types.ModuleType(_name)
         _stubbed.append(_name)
 
-RV = pytest.importorskip("src.RenderVideo")
+RV = pytest.importorskip("src.render_video")
 from src.utils import DisplayChannel as DC  # noqa: E402
 
 for _name in _stubbed:
     sys.modules.pop(_name, None)
-# A later `pytest.importorskip("src.RenderVideo")` must re-check the real dependency, not inherit ours.
-sys.modules.pop("src.RenderVideo", None)
+# A later `pytest.importorskip("src.render_video")` must re-check the real dependency, not inherit ours.
+sys.modules.pop("src.render_video", None)
 
 
 class _Recorder:

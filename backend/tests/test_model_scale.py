@@ -18,7 +18,7 @@ What this file pins:
 
 This interpreter has no torch (the backend's venv has it), so the wrapper module - whose *classes* are
 torch modules - is loaded with a minimal torch stand-in. Nothing is registered under the module's real
-name, so a later `import src.pytorch.UpscaleModelWrapper` in the app's interpreter still constructs the
+name, so a later `import src.pytorch.upscale_model_wrapper` in the app's interpreter still constructs the
 real thing; the functions under test touch none of it.
 """
 
@@ -98,8 +98,8 @@ def _fake_modules():
         "torch.nn": nn,
         "torch.nn.functional": functional,
         # every one of these imports torch itself; none of their symbols is under test
-        "src.utils.Util": types.SimpleNamespace(log=lambda *a, **k: None),
-        "src.pytorch.TorchUtils": SimpleNamespace(TorchUtils=object),
+        "src.utils.util": types.SimpleNamespace(log=lambda *a, **k: None),
+        "src.pytorch.torch_utils": SimpleNamespace(TorchUtils=object),
         "src.pytorch.VSRArchs.AnimeSR.vsr_inference_helper":
             SimpleNamespace(AnimeSRInferenceHelper=object),
         "src.pytorch.VSRArchs.AnimeSR.animesr_arch": SimpleNamespace(AnimeSR=object),

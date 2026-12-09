@@ -8,6 +8,6 @@ needs, and it keeps the ownership boundary visible - ours is `int8_body`, `int8_
 from __future__ import annotations
 
 from ..spandrel.architectures.Compact import CompactArch
-from ..spandrel.architectures.Compact.__arch.SRVGG import SRVGGNetCompact
+from ..spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
 
 __all__ = ["CompactArch", "SRVGGNetCompact"]

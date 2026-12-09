@@ -14,21 +14,7 @@ import os
 
 import pytest
 
-from src.utils.BorderDetect import (
-    BorderDetect,
-    cache_enabled,
-    cache_key,
-    cache_location,
-    decide,
-    decide_probes,
-    format_decision,
-    parse_crop_line,
-    parse_header,
-    probe_positions,
-    sample_valid,
-    sampling_enabled,
-    sides_from_crop,
-)
+from src.utils.border_detect import BorderDetect, cache_enabled, cache_key, cache_location, decide, decide_probes, format_decision, parse_crop_line, parse_header, probe_positions, sample_valid, sampling_enabled, sides_from_crop
 
 #: A cropdetect line exactly as ffmpeg n9.1 printed it for a one-frame probe (`skip=0`) of a letterboxed clip.
 REAL_CROP_LINE = (

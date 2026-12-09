@@ -68,7 +68,7 @@ def _frame_count(clip: str) -> int:
 
 
 def load_model(path: str, scale: int):
-    from src.pytorch.spandrel.architectures.Compact.__arch.SRVGG import SRVGGNetCompact
+    from src.pytorch.spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
     state = torch.load(path, map_location="cpu", weights_only=True)
     state = state.get("params", state)
     model = SRVGGNetCompact(num_in_ch=3, num_out_ch=3, num_feat=64, num_conv=16, upscale=scale)

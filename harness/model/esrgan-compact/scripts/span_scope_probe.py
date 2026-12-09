@@ -33,7 +33,7 @@ for _p in (_ROOT, _HERE):
         _bsys.path.insert(0, _p)
 
 from model_loader import read_shape  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 from tail_int8_emulation import CALIB, H, W, decode_yuv10  # noqa: E402
 
 ROOT = "/home/jorj/Загрузки/Upscaling"

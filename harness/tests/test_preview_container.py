@@ -24,8 +24,8 @@ for _path in (_ROOT, os.path.join(_ROOT, "backend")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from src.FFmpegBuffers import FFmpegWrite, resolve_movflags  # noqa: E402
-from src.utils.Encoders import EncoderSettings  # noqa: E402
+from src.io.ffmpeg_write import FFmpegWrite, resolve_movflags
+from src.utils.encoders import EncoderSettings
 
 FRAGMENTED = "+frag_keyframe+empty_moov"
 FASTSTART = "+faststart"

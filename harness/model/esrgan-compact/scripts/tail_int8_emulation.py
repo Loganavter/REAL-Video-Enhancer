@@ -44,7 +44,7 @@ for _p in (_ROOT, _HERE):
 
 from cut_channels_naive import load  # noqa: E402
 from src.pytorch.Int8Body import Int8Body, SHIFT  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 
 APP = "/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2"
 FFMPEG = f"{APP}/bin/ffmpeg"

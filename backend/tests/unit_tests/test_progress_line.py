@@ -15,7 +15,7 @@ PROGRESS = "FPS: 29 Current Frame: 120 ETA: 0:03:19"
 
 @pytest.fixture()
 def util():
-	module = pytest.importorskip("src.utils.Util")
+	module = pytest.importorskip("src.utils.util")
 	yield module
 	module.set_inplace_line(False)
 

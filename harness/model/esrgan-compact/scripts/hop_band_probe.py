@@ -47,7 +47,7 @@ from tail_int8_emulation import CALIB, H, W, decode_yuv10  # noqa: E402
 
 from src.pytorch.Int8Body import Int8Body, SHIFT  # noqa: E402
 from src.pytorch.Int8Kernels import head_int8_kernel, hop_padded_kernel  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 
 RECEPTIVE_FIELD = 16          # sixteen 3x3 hops = 16 rows of context per band edge
 

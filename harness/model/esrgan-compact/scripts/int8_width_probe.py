@@ -37,7 +37,7 @@ for _p in (_ROOT, _HERE):
 
 from model_loader import load_compact, read_shape  # noqa: E402
 from src.pytorch.Int8Body import Int8Body  # noqa: E402
-from src.pytorch.TorchUtils import TorchUtils  # noqa: E402
+from src.pytorch.torch_utils import TorchUtils
 from tail_int8_emulation import CALIB, H, W, decode_yuv10  # noqa: E402
 
 ROOT = "/home/jorj/Загрузки/Upscaling"

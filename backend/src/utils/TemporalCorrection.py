@@ -51,7 +51,7 @@ from __future__ import annotations
 import torch
 import torch.nn.functional as F
 
-from .Util import log
+from .util import log
 
 
 class ReferenceFrameCorrector:
