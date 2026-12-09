@@ -67,18 +67,8 @@ def hdr_mode_wanted(auto_hdr: str, is_hdr, bit_depth) -> bool:
 
 #: The two transfer functions a consumer display cannot show without tone mapping. Everything else (`bt709`,
 #: `bt2020-10`, `smpte170m`, `iec61966-2-1`) is SDR, however many bits the samples take.
-HDR_TRANSFERS = ("smpte2084", "arib-std-b67")
+from backend.src.utils.color_signal import HDR_TRANSFERS, is_hdr_signal  # noqa: E402,F401  (one definition)
 
-
-def is_hdr_signal(color_transfer, color_primaries) -> bool:
-    """PQ (`smpte2084`) or HLG (`arib-std-b67`) with bt2020 primaries - the only declaration that means HDR.
-
-    A bt2020 clip with an SDR transfer is wide-gamut SDR and stays in the SDR pipeline; a 10-bit bt709 clip is SDR
-    too. Both were read as HDR while the check was a substring search, and the second one cost half the frame rate.
-    """
-    transfer = str(color_transfer or "").strip().lower()
-    primaries = str(color_primaries or "").strip().lower()
-    return transfer in HDR_TRANSFERS and primaries.startswith("bt2020")
 
 
 def source_bit_depth(pixel_format) -> int:
