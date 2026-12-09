@@ -157,11 +157,33 @@ def test_the_right_plate_margin_is_the_smaller_column_margin(shell):
     assert (body.width() - rect.right() - 1, body.height() - rect.bottom() - 1) == (margin, margin), (
         f"the plate's bottom-right inset is not {margin}: plate {rect} in body {body.rect()}")
 
-    # One surface, not two cards: the preview column and the launch block show the page plate through.
+    # The preview shows the page plate through; the inference controls' block is its own rounded card on it.
     assert plate.background_token() == "dialog.background"
     assert plate.radius() == scaled_px(COLUMN_PLATE_RADIUS_PX) > 0
     for name, widget in (("preview pane", page.processInfoContainer),
-                         ("preview surface", page.previewSubContainer),
-                         ("launch block", page.widget_13)):
+                         ("preview surface", page.previewSubContainer)):
         assert widget.background_token() is None, (
-            f"the {name} still paints its own plate - the column plate and the launch block would read as two surfaces")
+            f"the {name} still paints its own plate - the column plate and the preview would read as two surfaces")
+    assert page.widget_13.background_token() is not None, (
+        "the inference controls' block must stand on a plate of its own, not on the column plate alone")
+    assert page.widget_13.radius() > 0, "that plate is rounded, not a square band"
+
+
+def test_the_tab_strip_keeps_air_above_it(shell):
+    """The four tab chips are the column's first row, and their rounded plates need a gap above them.
+
+    The host hardcodes its top margin to 0, so without the page's own inset the first row of chips sits against the
+    column edge and its top corners are cut (owner, 2026-12-09: "у кнопок табов сверху нужен отступ").
+    """
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+    from src.ui.pages.proc_page import TAB_STRIP_TOP_INSET_PX
+
+    main, _window = shell
+    host = main.procPage_page.processSettingsContainer
+    margins = host.layout().contentsMargins()
+    assert margins.top() == scaled_px(TAB_STRIP_TOP_INSET_PX) > 0, (
+        f"the tab strip's top margin is {margins.top()}, so the chips still touch the column's edge")
+    bar = host.tab_bar
+    assert bar.geometry().top() >= margins.top(), (
+        f"the bar starts at {bar.geometry().top()}, inside the {margins.top()} px the layout reserved above it")

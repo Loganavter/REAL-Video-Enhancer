@@ -101,8 +101,13 @@ def _shell(qapp, *, show: bool = True):
     return shell, window
 
 
-def test_the_row_shows_the_page_plate_and_the_column_body_paints_nothing(qapp):
-    """One plate for the whole right side: the row is transparent, the page's column plate is the surface."""
+def test_the_row_is_its_own_rounded_card_on_the_column_body(qapp):
+    """The column body paints nothing; the run card is a rounded card of its own on top of it.
+
+    The row was transparent until 2026-12-09 so it merged with the column plate. The owner then asked for a plate under
+    the inference controls, rounded like the tab chips: the row wears the card token again while the body keeps painting
+    nothing, so the square band the owner asked to remove never comes back.
+    """
     from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
     shell, window = _shell(qapp)
@@ -113,9 +118,9 @@ def test_the_row_shows_the_page_plate_and_the_column_body_paints_nothing(qapp):
 
         assert body.background_token() is None, (
             "the column body must not paint: a square fill under the row was the band the owner asked to remove")
-        assert row.background_token() is None, (
-            "the row wears the page's column plate now; painting its own dialog.background is the second card "
-            "the 2026-12-09 merge removed")
+        assert row.background_token() == "dialog.background", (
+            "the inference controls' card must be painted: a transparent row showed the column plate as a square band")
+        assert row.radius() > 0, "the card's corners round like every other plate of the family"
         assert page.processPlate.background_token() == "dialog.background", "the page plate is the one surface"
         assert row.radius() == scaled_px(TRANSPORT_PLATE_RADIUS_PX) == scaled_px(10), (
             f"the plate family's radius must stay the design 10 resolved through UiScale, got {row.radius()}")
