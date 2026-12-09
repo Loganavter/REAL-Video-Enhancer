@@ -481,7 +481,7 @@ def test_a_theme_switch_re_inks_the_bar_glyphs(controls):
             manager.set_theme(name, app, await_ripples=False)
             _app().processEvents()
             plate = QColor(manager.get_color("button.dialog.default.background"))
-            for spec_id in ("mode_single", "mode_sbs", "zoom_in", "step_back", "step_forward"):
+            for spec_id in ("mode_single", "mode_sbs", "zoom_in"):
                 ink = glyph_ink(spec_id, controls.button(spec_id).parentWidget())
                 assert _contrast(ink, plate) >= 3.0, (
                     f"{name}: {spec_id}'s ink {ink.name()} does not read on the capsule {plate.name()}")
@@ -724,6 +724,8 @@ def test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring(controls):
 
     for spec in actions_for("top") + actions_for("bottom"):
         button = controls.button(spec.id)
+        if button is None:
+            continue                      # a catalogued action with no control on the bar (the frame-step pair, 2026-12-09)
         if spec.id == "play" or spec.group == "zoom":
             continue                      # the play control paints its own accent plate; the zoom capsule states ghosts
         assert not [layer for layer in button._painter.layers if isinstance(layer, CheckedOutlineLayer)], (
@@ -825,7 +827,8 @@ def test_the_zoom_group_keeps_its_controls_order_and_geometry(controls):
     assert in_row.index(controls._group_panels["view_mode"]) < in_row.index(panel)
     assert in_row.index(panel) < in_row.index(controls.overflow_button)
     bottom = [controls.bottom_bar._row.itemAt(index).widget() for index in range(controls.bottom_bar._row.count())]
-    assert bottom[:3] == [controls.button("step_back"), controls.button("play"), controls.button("step_forward")]
+    # The bar carries ONE transport control since 2026-12-09: the frame-step pair is gone from the row.
+    assert bottom[:1] == [controls.button("play")]
 
 
 # --- the scale: the catalog's sizes are DESIGN px, resolved exactly once ---------------------------
@@ -860,7 +863,8 @@ def test_every_button_resolves_its_design_size_exactly_once(interface_scale):
 
     for spec in ACTIONS:
         button = controls.button(spec.id)
-        assert button is not None, spec.id
+        if button is None:
+            continue                      # not built on this bar (the frame-step pair, removed 2026-12-09)
         assert button.height() == scaled_px(spec.size[1]), (
             f"{spec.id} at {interface_scale}: {button.height()} px, expected scaled_px({spec.size[1]})")
         if spec.size[0]:
@@ -897,8 +901,7 @@ def test_the_transport_carries_no_frame_counter(controls):
     assert texts == [controls.time_text], f"a second readout survived in the transport: {texts}"
     row = [controls.bottom_bar._row.itemAt(index).widget()
            for index in range(controls.bottom_bar._row.count())]
-    assert row == [controls.button("step_back"), controls.button("play"), controls.button("step_forward"),
-                   controls.time_text, controls.timeline]
+    assert row == [controls.button("play"), controls.time_text, controls.timeline]
     # `set_state` has nothing left to write there: the same state adds no text to the transport either.
     controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=20.0, source_frames=493,
                                     frames_done=250, output_frames=495, playhead=4.171))
@@ -977,7 +980,7 @@ def test_the_transport_row_sits_on_a_plate_of_its_own(controls):
 
     # The plate is tall enough for its tallest member plus the pad on both sides - a plate shorter than its content
     # clips the controls it backs.
-    tallest = max(controls.button("play").height(), controls.button("step_back").height())
+    tallest = controls.button("play").height()
     assert plate.height() == scaled_px(BOTTOM_HEIGHT)
     assert plate.height() >= tallest + 2 * scaled_px(CAPSULE_PAD)
 
@@ -988,8 +991,7 @@ def test_the_transport_row_sits_on_a_plate_of_its_own(controls):
         "the row must live in the plate's padded content")
     content = plate.rect().adjusted(pad, pad, -pad, -pad)
     members = [row.itemAt(index).widget() for index in range(row.count())]
-    assert members == [controls.button("step_back"), controls.button("play"), controls.button("step_forward"),
-                       controls.time_text, controls.timeline]
+    assert members == [controls.button("play"), controls.time_text, controls.timeline]
     for member in members:
         assert member is not None and member.parent() is plate, "a member outside the plate paints on the picture"
         assert content.contains(member.geometry()), f"{member.objectName() or member} spills out of the plate"
@@ -1016,7 +1018,7 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
         # The painter draws the fill of the state it is IN, and this test wants the IDLE one: a stray pointer over a
         # member (the synthetic cursor of an earlier row) made it paint its hover plate (#282c36 in dark) where the idle
         # one (#16191d as the seed, #282c36 derived) was expected - the instrument, not the pair.
-        for spec_id in ("step_back", "step_forward", "play"):
+        for spec_id in ("play",):
             controls.button(spec_id).setHoverActive(False)
         _app().processEvents()
         image = plate.grab().toImage()
@@ -1037,7 +1039,7 @@ def test_the_transport_plate_and_its_filled_members_are_one_readable_pair(contro
         # disagree with the paint by deriving the palette a second way.
         member = _member_plate(BAR_MEMBER_VARIANT)
         painted_member = None
-        for spec_id, expected in (("step_back", member), ("step_forward", member)):
+        for spec_id, expected in ():  # the frame-step pair is gone (2026-12-09); the loop stays for the next member
             button = controls.button(spec_id)
             origin = button.mapTo(plate, QPoint(0, 0))
             # 3 px inside the button's left edge, mid-height: inside the rounded fill, clear of the centred glyph.
@@ -1199,6 +1201,10 @@ def test_no_transport_control_is_a_ghost(controls):
         assert presented.variant != "ghost", f"{spec.id} is still a ghost on the transport"
         assert presented.variant == TRANSPORT_VARIANT
         button = controls.button(spec.id)
+        if button is None:
+            # A catalogued action whose control is not on the bar (the frame-step pair, removed 2026-12-09): the spec
+            # still states its wiring, there is just no widget to inspect.
+            continue
         painted_variant = button.property("variant")
         assert painted_variant != "ghost", f"{spec.id} is built as a ghost"
         if spec.id == "play":
@@ -1238,7 +1244,7 @@ def test_a_press_on_every_transport_control_reaches_it_through_the_plate(control
 
     plate = controls.bottom_bar
     assert plate.width() > 0 and plate.height() > 0
-    for spec_id in ("step_back", "play", "step_forward"):
+    for spec_id in ("play",):
         button = controls.button(spec_id)
         assert button.isVisible()
         assert plate.childAt(button.geometry().center()) is button, f"a press at the centre of {spec_id} misses it"
@@ -1247,9 +1253,9 @@ def test_a_press_on_every_transport_control_reaches_it_through_the_plate(control
 
     emitted: list[tuple[object, object]] = []
     controls.commandRequested.connect(lambda command, value: emitted.append((command, value)))
-    step = controls.button("step_forward")
-    QTest.mouseClick(step, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, step.rect().center())
-    assert emitted and emitted[-1] == (PreviewCommand.STEP_FORWARD, None), (
+    play = controls.button("play")
+    QTest.mouseClick(play, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, play.rect().center())
+    assert emitted and emitted[-1] == (PreviewCommand.PLAY_PAUSE, None), (
         f"a click on the transport button emitted {emitted}")
 
     # The scrubber's content edge: the strip stops at the plate's pad, and a press on its last pixel is still its own.

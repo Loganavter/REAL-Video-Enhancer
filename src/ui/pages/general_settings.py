@@ -1794,15 +1794,10 @@ class GeneralSettingsPage:
                 apply(self.infoArrow, GROUP_TITLE_PT, family=INFO_MONO_FAMILY)
                 self.infoTransitionLayout.addWidget(self.infoArrow, 0,
                                                     Qt.AlignmentFlag.AlignVCenter)
-        self.infoTagPlate = SurfacePanel(transition, background_token="list_item.background.focused",
-                                         radius=scaled_px(INFO_TAG_RADIUS_PX))
-        self.infoTagPlate.setObjectName("videoInfoTagPlate")
-        self.infoTagLayout = QHBoxLayout(self.infoTagPlate)
-        scale_layout(self.infoTagLayout, spacing=0)
-        self.infoTag = Text(parent=self.infoTagPlate, color_token="accent")
-        apply(self.infoTag, CAPTION_PT, family=INFO_MONO_FAMILY)
-        self.infoTagLayout.addWidget(self.infoTag)
-        self.infoTransitionLayout.addWidget(self.infoTagPlate, 0, Qt.AlignmentFlag.AlignVCenter)
+        # No tag: the "Nx upscale" plate was a second statement of the two resolutions in the same row (owner,
+        # 2026-12-09). The names stay as None so a caller asking for them reads "there is no tag".
+        self.infoTagPlate = None
+        self.infoTag = None
         facts_card_layout.addWidget(transition)
 
         self.infoHairlines: list[SurfacePanel] = []
@@ -2356,9 +2351,7 @@ class GeneralSettingsPage:
             encoder_cell.setToolTip(
                 f"{source_key}: {encoder_value}" if encoder_value else source_key)
 
-        factor = _upscale_tag(resolution_in, resolution_out)
-        self.infoTag.setText(f"{factor}x {i18n.translate('upscale', language)}" if factor else "")
-        self.infoTagPlate.setVisible(bool(factor))
+        # No tag to update: the resolution row states both sizes (see the build site).
 
     def _stage_regions(self) -> list[ButtonRegion]:
         """The three regions one stage's Button is made of, in paint order.
@@ -2928,8 +2921,6 @@ class GeneralSettingsPage:
             self.infoRunCard.set_radius(radius)
         self.infoTransitionLayout.setContentsMargins(inset, inset, inset, inset)
         self.infoTransitionLayout.setSpacing(scaled_px(INFO_COLUMN_GAP_PX))
-        self.infoTagLayout.setContentsMargins(tag_x, tag_y, tag_x, tag_y)
-        self.infoTagPlate.set_radius(scaled_px(INFO_TAG_RADIUS_PX))
         self.infoFpsLayout.setContentsMargins(tag_x, tag_y, tag_x, tag_y)
         self.infoFpsPlate.set_radius(scaled_px(INFO_PILL_RADIUS_PX))
         # Three digits wide from the first paint, measured in the face the number is painted in at this factor; the
