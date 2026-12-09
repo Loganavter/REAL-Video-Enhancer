@@ -356,6 +356,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_nav_debug_hud.py": "nav",
     "test_nav_suppressions.py": "gate",
     "test_navigation_audit.py": "gate",
+    "test_output_colour_bsf.py": "render",
     "test_output_name_tags.py": "render",
     "test_output_path_owner.py": "render",
     "test_overwrite_asked_first.py": "contracts",

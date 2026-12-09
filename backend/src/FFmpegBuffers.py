@@ -744,7 +744,7 @@ class FFmpegWrite(Buffer):
                     command.append(i)
                 # The line names the encoder, not the stream: whatever it does not say is read from the source.
                 command += self._output_colour_args()
-                command += self._output_pixel_format_args()
+                command += self._output_pixel_format_args() + self._output_metadata_bsf_args(self.custom_encoder)
             else:
                 if not self.audio_encoder.getPresetTag() == "copy_audio":
                     command += [
@@ -800,7 +800,7 @@ class FFmpegWrite(Buffer):
                         already_declared.add("-color_range")
 
                 command += self._color_convert_args()
-                command += self._output_colour_args(skip=tuple(already_declared))
+                command += self._output_colour_args(skip=tuple(already_declared)) + self._output_metadata_bsf_args(self.video_encoder.getPostInputSettings())
                 command += [
                     "-pix_fmt",
                     self._output_pixel_format(),
@@ -996,6 +996,29 @@ class FFmpegWrite(Buffer):
     def __del__(self):
         self.ffmpeg_log.close()
 
+    def _output_metadata_bsf_args(self, encoder_line: str | None) -> list[str]:
+        """`-bsf:v` stamping the SOURCE colour description into the encoded stream's VUI.
+
+        The raw pipe cannot carry the container tags and the NVENC encoders write only the matrix
+        from the `-color_*` options (measured 2026-12-09). This writes all three codes - the same
+        description `_output_colour_args` resolves from the source - into the bitstream itself. A
+        `-bsf:v` already in the encoder line belongs to the user: it is respected, not doubled.
+        """
+        if names_bitstream_filter(encoder_line):
+            return []
+        bsf = metadata_bsf_name(encoder_line)
+        if bsf is None:
+            return []
+        tags = self._source_colour_tags()
+        parts = []
+        for option, key in (("-color_primaries", "colour_primaries"),
+                            ("-color_trc", "transfer_characteristics"),
+                            ("-colorspace", "matrix_coefficients")):
+            code = colour_tag_code(option, tags[option])
+            if code is not None:
+                parts.append(f"{key}={code}")
+        return ["-bsf:v", f"{bsf}={':'.join(parts)}"] if parts else []
+
 class MPVOutput:
     def __init__(self, FFMpegWrite: FFmpegWrite, width, height,fps, outputFrameChunkSize):
         self.proc = None
@@ -1045,3 +1068,39 @@ class MPVOutput:
         if self.proc:
             self.proc.terminate()
             self.proc.wait()
+
+
+#: Stream-VUI integer codes for the colour names the output options use. The metadata bsfs
+#: (`hevc_metadata`, `h264_metadata`) take codes, not ffmpeg's option values.
+_COLOUR_TAG_CODES = {
+    "-colorspace": {"bt709": 1, "bt2020nc": 9},
+    "-color_primaries": {"bt709": 1, "bt2020": 9},
+    "-color_trc": {"bt709": 1, "smpte2084": 16, "arib-std-b67": 18},
+}
+
+
+def colour_tag_code(option: str, value: str | None) -> int | None:
+    """One translation from an ffmpeg colour tag value to its VUI integer code.
+
+    A raw pipe carries no container tags, and hevc_nvenc/h264_nvenc write only the matrix into the
+    stream VUI (measured 2026-12-09: `yuv420p10le(tv, bt709/unknown/unknown)` despite the write
+    command naming `-color_primaries bt709 -color_trc bt709`). The bsfs need codes while
+    `_output_colour_args` needs the names; this single lookup keeps the two from drifting apart.
+    """
+    return _COLOUR_TAG_CODES.get(option, {}).get(str(value or "").strip().lower())
+
+
+def names_bitstream_filter(encoder_line: str | None) -> bool:
+    """True when a custom encoder line already names `-bsf:v`, in either spelling."""
+    tokens = (encoder_line or "").split()
+    return any(token == "-bsf:v" or token.startswith("-bsf:v=") for token in tokens)
+
+
+def metadata_bsf_name(encoder_line: str | None) -> str | None:
+    """The encoder's metadata bsf, or None when the codec has none on this write path."""
+    text = str(encoder_line or "").lower()
+    if "hevc" in text or "265" in text:
+        return "hevc_metadata"
+    if "h264" in text or "264" in text:
+        return "h264_metadata"
+    return None
