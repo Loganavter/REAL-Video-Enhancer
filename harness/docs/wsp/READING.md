@@ -327,7 +327,7 @@ The corpus describes measurements; production is what the program executes. This
 
 | technique / claim | verdict | page | records n | production status | code evidence |
 |---|---|---|---|---|---|
-| `int8-window` | `int8-window-measured` | `int8-window.txt` | 5 | shipped-opt-in-default-off | `backend/rve-backend.py:605` :: default="best", |
+| `int8-window` | `int8-window-measured` | `int8-window.txt` | 5 | shipped-opt-in-default-off | `backend/rve-backend.py:629` :: default="best", |
 | `int8-triton-block` | `int8-triton-block` | `int8-block.txt` | 2 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:890` :: hop_padded_kernel[grid](src_h, |
 | `int8-tail-shuffle` | `int8-tail-epilogue` | `int8-tail-epilogue.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:967` :: tail_int8_shuffle_kernel[grid]( |
 | `int8-head-fusion` | `int8-head-fusion` | `int8-head-fusion.txt` | 16 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:188` :: self.head_fused = ( |
@@ -343,7 +343,7 @@ The corpus describes measurements; production is what the program executes. This
 | `int8-tail-csc` | — | `int8-tail-csc.txt` | 20 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:219` :: self.tail_yuv = bool(str(os.environ.get("RVE_TAIL_YUV", "1")) |
 | `int8-grid-k-predict` | — | `int8-grid-k-predict.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/compact/int8_body.py:146` :: self.grid_auto = str(_k_env or "").lower() in ("auto", "pick") |
 | `int8-body-vs-model` | `int8-body-vs-model` | `int8-scales-bd.txt` | 9 | lab-only | `harness/scripts/gate_sweep.py:190` :: ap.add_argument("--reference-kind", default="undeclared", |
-| `reuse-ships-on-with-correction` | `reuse-ships-on-with-correction` | `reuse-decision-statistic.txt` | 42 | shipped-on | `backend/rve-backend.py:567` :: default=True, |
+| `reuse-ships-on-with-correction` | `reuse-ships-on-with-correction` | `reuse-decision-statistic.txt` | 42 | shipped-on | `backend/rve-backend.py:591` :: default=True, |
 | `reuse-correction-limit` | `reuse-correction-limit` | `reuse-mv-reference.txt` | 8 | shipped-on | `backend/src/RenderVideo.py:676` :: self.temporalCorrection = ReferenceFrameCorrector() |
 | `reuse-residual-imperceptible` | `reuse-residual-imperceptible` | `reuse-motion-content.txt` | 5 | shipped-on | `backend/src/RenderVideo.py:655` :: self.temporalReuseCorrection = bool(temporal_reuse_correction) |
 | `gate-exceeds-bar-on-bd` | `gate-exceeds-bar-on-bd` | `gate-bd.txt` | 76 | shipped-on | `backend/src/RenderVideo.py:727` :: noise_floor_refuse=(None if str(temporal_reuse_statistic) == "coarse" else 1.5), |
@@ -368,9 +368,9 @@ These cannot be settled from a static read; they are not claimed here:
 
 **Corpus says adopted, production does not do it (or only behind a default-off knob)**
 
-- `int8-window-measured`, `int8-triton-block`, `int8-tail-epilogue`, `int8-head-fusion`, `int8-hop-halo-chain`: the pages call the chain "the shipped int8 default", but `backend/rve-backend.py:603` sets `default="best"` and `backend/src/RenderVideo.py:100` resolves that to `fp16`. The body ships; it is opt-in.
+- `int8-window-measured`, `int8-triton-block`, `int8-tail-epilogue`, `int8-head-fusion`, `int8-hop-halo-chain`: the pages call the chain "the shipped int8 default", but `backend/rve-backend.py:627` sets `default="best"` and `backend/src/RenderVideo.py:100` resolves that to `fp16`. The body ships; it is opt-in.
 - `int8-epilogue-fold.txt` says `fold=1` is "one environment variable away"; on the default halo path `hop_padded_kernel` (`int8_kernels.py:34`) has no `FOLD` parameter, so `RVE_INT8_EPILOGUE_FOLD=1` does not reach a kernel call while `RVE_HOP_HALO` stays at its default 1.
-- `reuse-correction-limit`'s scope says "the gate ships off by default"; `backend/rve-backend.py:565` sets `--temporal_reuse` `default=True`, and `reuse-ships-on-with-correction` is the newer product verdict.
+- `reuse-correction-limit`'s scope says "the gate ships off by default"; `backend/rve-backend.py:589` sets `--temporal_reuse` `default=True`, and `reuse-ships-on-with-correction` is the newer product verdict.
 
 **Production does it, no page/verdict records it**
 
@@ -381,7 +381,7 @@ These cannot be settled from a static read; they are not claimed here:
 **Page and code disagree on a number or a default**
 
 - `int8-epilogue-fold.txt:80` ("one environment variable away") vs `backend/src/pytorch/compact/int8_body.py:787` (default halo kernel has no `FOLD` argument).
-- `reuse-correction-limit` scope ("ships off by default") vs `backend/rve-backend.py:565` (`default=True`). The corpus itself contradicts its own newer verdict; the executable line wins.
+- `reuse-correction-limit` scope ("ships off by default") vs `backend/rve-backend.py:589` (`default=True`). The corpus itself contradicts its own newer verdict; the executable line wins.
 - `int8-hop-halo-chain.txt` reports a negative frame delta while an adjacent *comment* in `int8_body.py:165` still reads `+0.61 ms/frame net (+2.3%)`; the executable default at line 170 and the record file, not the comment, decide the shipped state. Comments are never code evidence here.
 
 ## 8. Worked example: "did we measure/build X for ESRGAN compact?"

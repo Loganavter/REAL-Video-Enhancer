@@ -217,14 +217,17 @@ def test_the_card_band_keeps_its_all_pin_at_the_right_edge(qapp):
     assert band.captions_visible(), "the card's band hid its names while the card has rows"
     assert pin.parentWidget() is band, "the pin left the band"
     assert pin.isVisible(), "the pin is not shown on a card with a queue"
-    # the band places the pin on the row's own MENU column, whose right edge is the band's width minus its inset;
-    # `QRect.right()` is inclusive, which is the -1 (measured 846 at 852 px, factor 1.0)
-    menu = queue_row_columns(band.width(), band.height(), metrics).menu
+    # the band places the pin on the ROW's own MENU column - the rows are narrowed by the scrollbar's strip, so the
+    # band asks the rows for their width instead of using its own (measured 2026-12-09: a band-width answer put the pin
+    # ten pixels right of the "..." it sits above). `QRect.right()` is inclusive, hence the -1.
+    rows = band._row_width_source() if callable(getattr(band, "_row_width_source", None)) else band.width()
+    row_width = int(rows or band.width())
+    menu = queue_row_columns(row_width, band.height(), metrics).menu
     assert pin.geometry().right() == int(menu.right()) - 1, (
-        f"the pin ends at {pin.geometry().right()} px, the band's menu column ends at {int(menu.right())} px")
+        f"the pin ends at {pin.geometry().right()} px, the row's menu column ends at {int(menu.right())} px")
     assert pin.y() >= 0 and pin.geometry().bottom() <= band.height(), "the pin hangs outside the band"
 
-    columns = queue_row_columns(band.width(), band.height(), metrics)
+    columns = queue_row_columns(row_width, band.height(), metrics)
     assert pin.x() > int(columns.status.right()), (
         "the pin bites into the last caption's column")
     for key, label in band.caption_labels().items():

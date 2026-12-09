@@ -299,6 +299,36 @@ def test_a_cancelled_row_states_itself_and_has_no_chip(qapp):
     assert text.percent == "", "a cancelled row must not carry a progress chip"
 
 
+def test_shift_extends_ctrl_toggles_and_a_wobble_is_not_a_band(qapp):
+    """(2026-12-09) the owner's report: shift "sometimes extends, sometimes collapses", and several rows could be
+    selected with no modifier at all.
+
+    Three behaviours, each its own failure: a plain press collapses to one row and becomes the anchor; a Shift press
+    extends from that anchor; a Ctrl press toggles one row. The press's MODIFIERS travel from the row to the model's
+    list, which is what makes the same gesture work on the compact card (a mirrored table).
+    """
+    from PySide6.QtCore import Qt
+
+    page = _tab_page(qapp)
+    table = page.renderQueueListWidget
+    _wired = table.set_rows([f"D:/videos/c{i}.mkv" for i in range(5)])
+    _settle(qapp)
+
+    table.select(1)
+    assert table.selectedRows() == [1], "a plain press must collapse to one row"
+    table.select(3, modifiers=Qt.KeyboardModifier.ShiftModifier)
+    assert table.selectedRows() == [1, 2, 3], "shift must extend from the row the plain press landed on"
+
+    table.select(0)
+    table.select(2, modifiers=Qt.KeyboardModifier.ShiftModifier)
+    assert table.selectedRows() == [0, 1, 2], "the anchor is the LAST plain press, not the first"
+
+    table.select(4, modifiers=Qt.KeyboardModifier.ControlModifier)
+    assert table.selectedRows() == [0, 1, 2, 4], "ctrl adds the row without dropping the rest"
+    table.select(4, modifiers=Qt.KeyboardModifier.ControlModifier)
+    assert table.selectedRows() == [0, 1, 2], "ctrl on a selected row takes it out"
+
+
 def test_a_right_click_opens_the_menu_for_the_row_under_the_cursor(qapp):
     """The menu's Pause/Cancel/Remove act on the SELECTION, so a right click must select its own row first.
 
