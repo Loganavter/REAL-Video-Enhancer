@@ -106,18 +106,16 @@ class FFMpegInfoWrapper(VideoInfo):
         self._get_ffmpeg_info()
 
     def _get_ffmpeg_info(self):
+        # NO OUTPUT SPEC. `-t 00:00:00 -f null /dev/null` ran ffmpeg's whole output pipeline (open the muxer, analyse
+        # the input for it) for text it prints anyway: measured 2026-12-09 on a 2880x2160 clip, 134.5 ms per file
+        # against 7.6 ms for the same stderr from a plain `-i`. A folder read pays that per file, which is what made a
+        # batch listing feel slow; the parser below reads Duration/Stream/bitrate lines and needs no output at all
+        # (ffmpeg exits 1 with "At least one output file must be specified", and only stderr is read).
         command = [
                 self.ffmpeg_path,
+                "-hide_banner",
                 "-i",
                 self.input_file,
-                "-t",
-                "00:00:00",
-                "-f",
-                "null",
-                "/dev/null",
-                "-hide_banner",
-                
-                
         ]
 
         self.ffmpeg_output_raw:str = subprocess_popen_without_terminal(command,  stderr=subprocess.PIPE, errors="replace").stderr.read()
