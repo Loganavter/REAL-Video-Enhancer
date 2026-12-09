@@ -768,6 +768,7 @@ def _display_commit(page, source: str, moment, image) -> None:
             # 0.0 and Play then started the file at its beginning instead of where the render stood (measured
             # 2026-11-25: an export at 21 % and a Play that replayed from 0.000 s).
             page._preview_playhead = float(media_time)
+            page._pane_moment_known = True
         # The pair paints together: the source for this moment is already in the pool, so it is handed over in the
         # same repaint instead of letting the source's own arrival repaint the picture a moment later - which is
         # the "one drawn, then the other" the owner sees (2026-11-26). A publication that carried its own original
@@ -1344,6 +1345,10 @@ class ProcessTab:
         #: The media time of the last frame the pane was given, so a paused hand-over to the finished file stands
         #: where the picture already is instead of jumping to 0.
         self._preview_playhead = 0.0
+        #: Whether the pane has a MOMENT at all - not whether that moment is past zero. A render that just started
+        #: stands on frame 0, and treating that as "no moment yet" made the hand-back seek to the produced edge when a
+        #: person left the queue tab (measured 2026-12-09: `playhead 0.000s -> 4.963s` on the switch out).
+        self._pane_moment_known = False
         #: The finished file's path is owned by `FileBridge`; the queue tab closes that playback to take an empty
         #: pane and the hand-back re-opens THIS file at the render's head - the path survives in
         #: `_queue_pane_released_playback` while the decoder does not.
@@ -3708,6 +3713,7 @@ class ProcessTab:
         asked for, which is where the marker already stands.
         """
         self._preview_playhead = float(moment)
+        self._pane_moment_known = True
         pane = self.pane() if callable(getattr(self, "pane", None)) else None
         setter = getattr(pane, "set_frame", None)
         if callable(setter):
@@ -3742,6 +3748,7 @@ class ProcessTab:
         # No result, no moment: a pane that holds nothing stands on nothing. The playhead is the one field a clear
         # deliberately leaves alone for the QUEUE hand-back (`_clear_pane`), so it is reset here where the job is over.
         self._preview_playhead = 0.0
+        self._pane_moment_known = False
         self._sync_preview_transport()
         log("preview: the pane is emptied - the pass stopped before its clip was complete")
 
@@ -4759,6 +4766,7 @@ class ProcessTab:
             live_tail=getattr(self, "_live_tail", None),
             preview_decoder=getattr(self, "_preview_decoder", None),
             preview_playhead=getattr(self, "_preview_playhead", 0.0),
+            pane_moment_known=bool(getattr(self, "_pane_moment_known", False)),
             playback_path=getattr(self, "_preview_playback_path", None),
             playback_tail=bool(getattr(self, "_playback_tail", False)),
             source_decoder=getattr(self, "_source_decoder", None),
