@@ -605,7 +605,12 @@ class ProcPagePage:
         sizePolicy1.setVerticalStretch(0)
         # splitter: skipped 'sizePolicy1.setHeightForWidth(self.mainWindowContainer.sizePolicy().hasHeightForWidth())' (['mainWindowContainer'] live outside this page)
         # splitter: skipped 'sizePolicy1.setHeightForWidth(self.renderQueueTab.sizePolicy().hasHeightForWidth())' (['renderQueueTab'] live outside this page)
-        self.procPage = SurfacePanel(background_token="surface.page")
+        # The page is the WINDOW BODY (`dialog.background`, the original's `#centralwidget` #1f232a), and the column
+        # plate inside it carries the page colour (`surface.column` #16191d): that is the original's structure - a page
+        # framed by the body - and it is the only way the plate's rounded corners can be seen at all, since a #16191d
+        # plate on a #16191d page is a rounding nobody can look at (owner, 2026-12-09: "кто-то перекрывает общую
+        # подложку из-за чего слева у неё нет скруглений" - nothing covered it; it was the same colour).
+        self.procPage = SurfacePanel(background_token="dialog.background")
         self.procPage.setObjectName(u"procPage")
         # The page body scrolls (owner, 2026-11-24). At a raised factor the content is taller than the window and the
         # process column wider than the page, so the alternative to a scroll surface is squeezing (which is what the
