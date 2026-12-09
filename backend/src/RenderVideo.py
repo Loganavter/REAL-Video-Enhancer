@@ -1952,12 +1952,12 @@ class Render:
                         _t_opt = _perf_counter()
                         if self.temporalCorrection is not None and frame_tensor is not None:
                             try:
-                                # the model output is the pair a later reuse starts from; the
-                                # tensor it holds is not copied, the corrector only reads it
+                                # the model output is the pair a later reuse starts from; not copied
                                 seed_hr = getattr(frame, "_tensor", None)
                                 if seed_hr is None:
                                     seed_hr = frame.get_frame_tensor()
-                                self.temporalCorrection.seed(seed_hr, frame_tensor)
+                                if not self.temporalCorrection.seed(seed_hr, frame_tensor):
+                                    self.temporalCorrection = None  # packed yuv payload: not a pair, it said why
                             except Exception as _corr_exc:      # never let the correction break a render
                                 log(f"reuse correction: seeding failed ({_corr_exc}); reuses emit verbatim")
                                 self.temporalCorrection = None
