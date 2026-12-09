@@ -13,7 +13,10 @@ session.* Measured on the tree before this module:
 The rules this module enforces:
 
 1. **One string.** The path the field shows and the path a render writes to are the same value - the field's text.
-   `show_path` is the only function in the tree that writes that field.
+   `show_path` is the only function in the tree that writes that field. The value is either a FILE or a FOLDER, and
+   `directory_for` decides which ONCE: a folder names the directory itself, a file names its own `dirname`, a bare
+   name names neither (the fallback does). It used to apply `dirname` to everything, so a folder value sent the next
+   name one level UP (out of the folder the user picked).
 2. **A choice wins for the input it was made for, and only for that input.** Owner report (2026-12-02): *no
    restoration stage is ticked and the field still says `drunet`; and the name is always the one that already exists
    in the folder.* Measured cause: `output_file_path` carried a path the app had DERIVED in a session whose stages
@@ -30,15 +33,25 @@ The rules this module enforces:
    trusts as a name (rule 6) - so an upgraded installation keeps its folder while its file NAME is derived again.
 5. **An existing file never renames anything.** `derive` answers the collision with its own `_(n)` suffix, MONOTONIC
    past the highest one on disk; a path the app derived is re-derived before it is queued rather than shown again.
-6. **The value records WHO the choice was made for.** A stored path is trusted only when it names the input it was
-   chosen for: `store_user_path` writes `<input>\x1f<path>`, an untied choice (a caller that does not name an input)
-   writes `\x1f<path>`, and a value with no record at all is a path from a build that stored DERIVED names here -
-   source unknown, so not a choice, so the name is derived. The record lives in this key's own value because the key
-   is the ONE thing this module owns (`allowedSettings["output_file_path"] = "ANY"`): the store treats it as an opaque
-   string, a hand-edited bare path degrades to rule 6's third case, and no second key is needed.
+6. **The value records WHO the choice was made for - and NEVER holds two paths.** A stored path is trusted only when
+   it names the input it was chosen for. The record is `<token>\x1f<path>`, where the token is `rve-in:` + the input
+   path PERCENT-ENCODED: the path the user chose is the only path-shaped thing in the value. The previous form stored
+   the input path verbatim, so the value was two paths side by side. Measured 2026-12-08: `settings.txt` read
+   `/tmp/opencode/bd_violet20s.mkv/tmp/opencode/live-queue-out/verb-queue.mkv` (the input's path and the old output's
+   path, the `\x1f` between them invisible to every reader that does not print a repr), the old output was taken for a
+   choice the user made, so the name stopped following the options (no `_(n)` on an existing file) and every Add/Start
+   asked the overwrite question about a name nobody chose - which parks a headless GUI behind the modal.
+7. **A value that is two paths is garbage, not a choice.** `is_single_path` decides what a path value is: a value with
+   the record separator inside it, or with a FILE name in a non-final component (`a.mkv/b.mkv` - a file cannot contain
+   anything), is not a path at all. `_read_record` then answers "nothing stored": the name is re-derived from the
+   input and the options (rule 5's `_(n)` included), and the value contributes neither a choice nor a directory (rule
+   4's last export folder does). This is also how a `settings.txt` written by the pre-2026-12-09 build is read - its
+   record is exactly that two-path shape - so an installation upgraded from it gets its name back instead of keeping
+   a name it never chose. `store_user_path` refuses such a value on the way in, so the writer cannot recreate one.
 
 The keys are `output_file_path` (the choice record; empty means "derive one") and `output_folder_location` (the
-LAST EXPORT FOLDER - the directory fallback, maintained by `record_export`, never edited by a control). `harness/tests/test_output_path_owner.py` pins each rule above, red before the change.
+LAST EXPORT FOLDER - the directory fallback, maintained by `record_export`, never edited by a control). `harness/tests/test_output_path_owner.py` pins each rule above, red before the change; `harness/tests/test_output_path_concat.py`
+pins rule 7 and the folder/file arithmetic of rule 1.
 
 Qt-free on purpose: the rules are string arithmetic over a settings dict, so they are testable without a window, and
 the window, the settings tab and the field all read the same functions.
@@ -47,17 +60,31 @@ the window, the settings tab and the field all read the same functions.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Sequence
+from urllib.parse import quote, unquote
 
 #: The path the user chose, persisted. Empty is the honest "nothing chosen yet": the default is then derived from the
-#: input file and the options, and is never written here. The value is a RECORD - `[<input>]<US><path>` - see
+#: input file and the options, and is never written here. The value is a RECORD - `<token>\x1f<path>` - see
 #: `_read_record`; a path alone is a value from a build that did not record its source.
 KEY_PATH = "output_file_path"
 
 #: ASCII `US` (unit separator). It cannot occur in a file name on any platform, so it is the one unambiguous boundary
 #: between the record's two facts - and a hand-edited bare path simply does not carry it.
 RECORD_SEPARATOR = "\x1f"
+
+#: The tie's own marker inside the record: `rve-in:` + the input path with every character a path can be built from
+#: percent-encoded. Measured 2026-12-08: the tie used to be the input path VERBATIM, so the value held two paths side
+#: by side and read as one glued path. A token is not a path: `is_single_path` sees no folder and no file in it, and
+#: `_read_record` can tell a token from a path (a value that is not `rve-in:` is a record from the old build).
+RECORD_INPUT_PREFIX = "rve-in:"
+
+#: What makes a path component a FILE. A component that carries one of these and is NOT the last component means the
+#: value glues a file name to more path - a file cannot contain anything, so the value is two paths, not one.
+FILE_SUFFIXES = frozenset({
+    ".mkv", ".mp4", ".mov", ".avi", ".webm", ".m4v", ".flv", ".wmv", ".mpg", ".mpeg", ".m2ts", ".mts", ".ts",
+    ".mxf", ".vob", ".ogv", ".gif", ".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff",
+})
 
 #: The directory, persisted since before this change. Now a FALLBACK for a user with no stored path - it is what keeps
 #: an existing installation's output folder after the upgrade.
@@ -90,26 +117,83 @@ def is_multi_file(input_file: str) -> bool:
     return (input_file or "").strip().replace(" ", "") == "{MULTIPLE_FILES}"
 
 
-def _read_record(settings) -> tuple[str | None, str]:
-    """`(the input the value was written for, the path it carries)`.
+def is_single_path(value: str) -> bool:
+    """Whether `value` is ONE path - a file or a folder - and not two paths glued into one string.
 
-    `None` for the input means the value carries NO record - a path written before 2026-12-02, when a derived name was
-    stored here as if it were a choice. The path is still returned (its directory is the user's folder, rule 4), but it
-    cannot answer "chosen for this input", so rule 2 derives.
+    The reported shape (measured 2026-12-08) is an input's path followed by an output's path, with no boundary a path
+    reader can see: `...bd_violet20s.mkv/tmp/opencode/live-queue-out/verb-queue.mkv`. A file name is a LEAF, so a
+    component that carries a file suffix and is followed by more path is the signature of that glue; the record
+    separator inside the value is the signature of the pre-2026-12-09 record (also two paths in one value). Either way
+    the value is not a path, and every caller treats it as "nothing stored" (`_read_record`).
+    """
+    text = str(value or "").strip()
+    if not text or RECORD_SEPARATOR in text or "\n" in text or "\x00" in text:
+        return False
+    parts = [part for part in text.replace("\\", "/").split("/") if part not in ("", ".", "..")]
+    return not any(os.path.splitext(part)[1].lower() in FILE_SUFFIXES for part in parts[:-1])
+
+
+def _encode_input(input_file: str) -> str:
+    """The record's tie: `rve-in:` + the input path percent-encoded, so the value carries no second PATH."""
+    text = (input_file or "").strip()
+    return f"{RECORD_INPUT_PREFIX}{quote(text, safe='')}" if text else ""
+
+
+def _decode_input(token: str) -> str | None:
+    """The input path `token` names, or `None` when it is not this build's token (the old record, or garbage)."""
+    text = (token or "").strip()
+    if not text:
+        return ""
+    if not text.startswith(RECORD_INPUT_PREFIX):
+        return None
+    try:
+        decoded = unquote(text[len(RECORD_INPUT_PREFIX):], errors="strict")
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return decoded if decoded and is_single_path(decoded) else None
+
+
+def _read_record(settings) -> tuple[str | None, str]:
+    """`(the input the value was written for, the path it carries)` - `(None, "")` when it is not a choice at all.
+
+    Three answers, in rule order: a bare path (no separator) carries no record - `stored_path` still returns it, since
+    its directory is the user's folder (rule 4), but it cannot answer "chosen for this input", so rule 2 derives; a
+    `<token>\\x1f<path>` record names its input through the token; and anything else - two paths glued, the old
+    record that stored the input verbatim, a path that is not one path - is GARBAGE (rule 7): nothing stored, its
+    name re-derived, its directory ignored.
     """
     raw = str(settings.settings.get(KEY_PATH, "") or "")
+    if not raw.strip():
+        return None, ""
     if RECORD_SEPARATOR not in raw:
-        return None, raw.strip()
-    source, _, path = raw.partition(RECORD_SEPARATOR)
-    return source.strip(), path.strip()
+        text = raw.strip()
+        return None, text if is_single_path(text) else ""
+    if raw.count(RECORD_SEPARATOR) != 1:
+        return None, ""
+    token, _, path = raw.partition(RECORD_SEPARATOR)
+    text = path.strip()
+    if text and not is_single_path(text):
+        return None, ""
+    source = _decode_input(token)
+    if source is None:
+        # The pre-2026-12-09 record is the input path verbatim: two paths in one value, the reported corruption.
+        return None, ""
+    return source, text
 
 
-def _write_record(settings, input_file: str, path: str) -> None:
-    """Store `path` as a choice made for `input_file` ("" = the caller named no input: an untied choice)."""
+def _write_record(settings, input_file: str, path: str) -> str:
+    """Store `path` as a choice made for `input_file` ("" = the caller named no input: an untied choice).
+
+    A path that is not ONE path is refused (rule 7): the value is cleared instead of carrying two paths, so a caller
+    that hands over `input + output` cannot put the glue back into `settings.txt`. Returns the path actually stored.
+    """
     text = (path or "").strip()
+    if text and not is_single_path(text):
+        text = ""
     settings.writeSetting(
-        KEY_PATH, f"{(input_file or '').strip()}{RECORD_SEPARATOR}{text}" if text else ""
+        KEY_PATH, f"{_encode_input(input_file)}{RECORD_SEPARATOR}{text}" if text else ""
     )
+    return text
 
 
 def _same_input(left: str, right: str) -> bool:
@@ -163,11 +247,10 @@ def store_user_path(settings, path: str, input_file: str = "") -> str:
     """Persist a path the user chose (an empty string hands the name back to the derivation).
 
     `input_file` is the input the choice belongs to. A caller that cannot name one (the control channel's queue hook,
-    a test) leaves it empty: an untied choice is still a choice, and `apply_default` shows it for any input.
+    a test) leaves it empty: an untied choice is still a choice, and `apply_default` shows it for any input. A value
+    that is two paths glued, or otherwise not ONE path, is refused (rule 7) and the returned/stored value is `""`.
     """
-    text = (path or "").strip()
-    _write_record(settings, input_file, text)
-    return text
+    return _write_record(settings, input_file, (path or "").strip())
 
 
 def adopt_choice_input(settings, input_file: str, field: str = "") -> str | None:
@@ -218,7 +301,7 @@ def stored_directory(settings, home: str | None = None) -> str:
     the migration: a `settings.txt` written before `output_file_path` existed carries its folder there, so a
     returning user's folder does not vanish.
     """
-    folder = os.path.dirname(stored_path(settings))
+    folder = directory_for(stored_path(settings), "")
     if folder:
         return folder
     legacy = str(settings.settings.get(KEY_DIRECTORY, "") or "").strip()
@@ -226,8 +309,19 @@ def stored_directory(settings, home: str | None = None) -> str:
 
 
 def directory_for(path: str, fallback: str) -> str:
-    """The directory `path` writes into; `fallback` when it does not name one (an empty field, a bare name)."""
-    return os.path.dirname((path or "").strip()) or fallback
+    """The directory `path` writes into, deciding ONCE whether the value is a folder or a file.
+
+    A FOLDER names the directory itself (it used to get its `dirname`, which put a picked folder's exports one level
+    UP, next to it). A FILE names its own `dirname`. A bare name, an empty field, or a value that is not one path
+    (rule 7: two paths glued) names no directory - `fallback` answers, and the caller never joins a name onto a
+    garbage string.
+    """
+    text = (path or "").strip()
+    if not text or not is_single_path(text):
+        return fallback
+    if text.endswith(("/", "\\")) or os.path.isdir(text):
+        return text
+    return os.path.dirname(text) or fallback
 
 
 def derive(derivation: Derivation, exists: Callable[[str], bool] = os.path.isfile) -> str:
@@ -288,9 +382,15 @@ def apply_default(general, derivation: Derivation, settings) -> str:
     derived, and a hand-chosen path survives while it is that choice FOR THIS INPUT. A stored path with no record, or
     one recorded for another input, is refused (`chosen_for`) - which is what makes the name stop encoding a stage set
     from a previous session and stop being the file already in the folder (its collision answer is `_(n)`, in `derive`).
+
+    A stored FOLDER is a directory choice, not a file name (rule 1): the name is derived INSIDE it, which is the one
+    place the old "apply `dirname` to whatever the value is" arithmetic went wrong for a folder value.
     """
     field = str(general.outputFileText.text() or "").strip()
     chosen = chosen_for(settings, derivation.input_file)
+    if chosen and os.path.isdir(chosen):
+        derivation = replace(derivation, directory=chosen)
+        chosen = ""
     if chosen:
         if chosen != field:
             show_path(general, chosen)
