@@ -1,0 +1,13 @@
+# Files that may spawn ffmpeg/ffprobe, and how many spawn sites each has.
+# Ratchet: a new file fails, a grown count fails, a lowered count must be recorded here.
+# The two legitimate kinds: the PROBE (one read of the source) and the WRITER/DECODER (the pipe).
+# Regenerate DOWN with: python3 harness/scripts/regen_ffmpeg_call_sites.py
+backend/src/pytorch/DRBA/models/utils/tools.py	1
+backend/src/utils/Int8Probe.py	4
+backend/src/utils/MediaCount.py	2
+backend/src/utils/TileProbe.py	1
+src/DownloadDeps.py	2
+src/ui/ProcessTab.py	3
+src/ui/dialogs/queue_properties.py	4
+src/ui/preview/render_job.py	1
+src/ui/video_scan.py	1
