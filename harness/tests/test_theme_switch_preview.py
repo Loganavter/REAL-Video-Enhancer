@@ -297,7 +297,7 @@ def test_the_pane_plate_follows_the_theme_and_leaves_the_picture_untouched(qapp,
         assert _rgb(pane._opaque_clear()) == _rgb(expected[name]), f"{name}: the RHI pass clears another colour"
 
         # A standalone transport glyph sits on the pane's surface; the play glyph sits on the accent tint over it.
-        for spec_id in ("step_back", "step_forward"):
+        for spec_id in ("play",):
             button = controls.button(spec_id)
             assert button is not None
             ink = glyph_ink(spec_id, button.parentWidget())

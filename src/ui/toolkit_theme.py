@@ -168,7 +168,7 @@ LOOK: dict[str, tuple[str, str]] = {
     # A row's SELECTION is its own surface, and its own token: `list_item.background.focused` is the toolkit's list-focus
     # colour read by the fps chip as well, so using it here repainted an unrelated widget blue (owner, 2026-12-09:
     # "этим токеном почему-то пользуются несколько совсем разных виджетов"). A quiet step above the row, not a hue.
-    "Queue row selection{background-color}": ("queue.row.selected", "#343b47"),
+    "Queue row selection{background-color}": ("queue.row.selected", "#2c313c"),
     # The run card's fps chip: a chip on the card, one step above it. Its own name too - it used to borrow the list token.
     "Run card fps chip{background-color}": ("card.chip.background", "#343b47"),
     "list_item.background.focused (toolkit token)": ("list_item.background.focused", "#676e7b"),
@@ -418,7 +418,7 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     # the toolkit's OWN field token (combos, line edits)
     "input.background (toolkit token)": ("input.background", "#ffffff"),
     # queue row with keyboard focus
-    "Queue row selection{background-color}": ("queue.row.selected", "#f7f4ed"),
+    "Queue row selection{background-color}": ("queue.row.selected", "#e8e3d8"),
     "Run card fps chip{background-color}": ("card.chip.background", "#f7f4ed"),
     "list_item.background.focused (toolkit token)": ("list_item.background.focused", "#ddd5c4"),
     # menu row text

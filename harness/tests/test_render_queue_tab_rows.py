@@ -1318,28 +1318,27 @@ def test_the_next_rows_first_paint_is_zero_not_the_finished_jobs_hundred(qapp):
 
 
 def test_the_selected_row_carries_white_text_on_the_highlight():
-    """A selected row's text is white, so its plate must be a step white reads on.
+    """A selected row's plate is its OWN surface, and the pair has to read.
 
-    The palette wave set `list_item.background.focused` to the light checked step (#676e7b) and the row became white on
-    white; the first fix never landed because a bad replace left the old value and only the log said otherwise
-    (2026-12-09). This pin reads the TOKEN VALUE, so a value that does not land fails here.
+    Two widgets used to share `list_item.background.focused` (the row and the fps chip) - a change for one repainted the
+    other - so the row's plate is `queue.row.selected` now (2026-12-09). Whatever the plate, the row's ink is the theme's
+    own text colour and the pair must clear the text bar: white on light grey is what the owner kept seeing.
     """
     from src.ui import toolkit_theme
 
     def _lum(colour):
-        """WCAG relative luminance from the channel values (QColor's own `lightness` is HSL, not this)."""
         def channel(value):
             c = value / 255.0
             return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
         return 0.2126 * channel(colour.red()) + 0.7152 * channel(colour.green()) + 0.0722 * channel(colour.blue())
 
-    for theme, expected in (("dark", "#2368b4"), ("light", "#ddd5c4")):
+    for theme, expected in (("dark", "#2c313c"), ("light", "#e8e3d8")):
         palette = toolkit_theme.palette(theme)
-        plate = palette["list_item.background.focused"]
+        plate = palette["queue.row.selected"]
         value = plate.name().lower()
         assert value == expected, f"{theme}: the selected row paints {value}, not the expected {expected}"
-        # The row's ink is the theme's own text colour: white in the dark look, near-black in the paper one. Whichever
-        # it is, the pair must clear the text bar - a selected row is where a table is READ (owner: "белое по белому").
+        assert value != palette["card.chip.background"].name().lower(), (
+            f"{theme}: the row selection and the run card's chip are the same surface - two roles, one token again")
         ink = palette["dialog.text"]
         lighter, darker = max(_lum(ink), _lum(plate)), min(_lum(ink), _lum(plate))
         ratio = (lighter + 0.05) / (darker + 0.05)

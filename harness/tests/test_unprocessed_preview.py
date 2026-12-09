@@ -171,8 +171,8 @@ def test_a_queue_item_without_an_output_has_no_timeline_to_play(qapp, controls):
     """The transport cannot start a timeline of produced frames that do not exist; the bar cannot seek either."""
     controls.set_state(_state(produced=0.0, playhead=CLIP / 2.0))
     assert controls.button("play").isEnabled() is False, "play must not start an unproduced item"
-    assert controls.button("step_back").isEnabled() is False
-    assert controls.button("step_forward").isEnabled() is False
+    # The frame-step pair is gone (2026-12-09); the one transport control is the play button.
+    assert controls.button("play").isEnabled() is False
     assert controls.timeline.isEnabled() is False, "the scrubber has nothing to seek on"
     assert output_missing(_state()) is True
 
