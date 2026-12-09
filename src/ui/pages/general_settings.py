@@ -26,7 +26,7 @@ import resources_rc
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent
 from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, ComboBox, CustomLineEdit, DoubleSpinBox,
-    ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
+    OverlayScrollArea, ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
 from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.widgets.tile_preview import TilePreview
@@ -1840,7 +1840,27 @@ class GeneralSettingsPage:
                 apply(value, CAPTION_PT, family=INFO_MONO_FAMILY)
                 cell_layout.addWidget(label)
                 cell_layout.addStretch(1)
-                cell_layout.addWidget(value)
+                if key == "Encoder:":
+                    # A user command can be far wider than this column (F5). The value scrolls in its own HORIZONTAL
+                    # OverlayScrollArea, and `reserve_scrollbar_space=False` keeps the overlay bar off the row's
+                    # height. The content is resizable but its minimum width IS the value's whole text, so a long
+                    # command keeps it wider than the viewport and the native horizontal axis grows, while a short
+                    # one fits - the facts card never widens. The caption stays `Encoder` - WHICH of the two encoder
+                    # facts it reports is stated by the cell's tooltip, not by a painted suffix.
+                    encoder_scroll = OverlayScrollArea(cell, content_inset=0, reserve_scrollbar_space=False,
+                                                      corner_radius=0)
+                    encoder_scroll.setObjectName("encoderFactScroll")
+                    encoder_scroll.setWidgetResizable(True)
+                    encoder_content = QWidget(encoder_scroll)
+                    encoder_content_layout = QHBoxLayout(encoder_content)
+                    scale_layout(encoder_content_layout, margins=(0, 0, 0, 0), spacing=0)
+                    encoder_content_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+                    encoder_content_layout.addWidget(value)
+                    encoder_scroll.setWidget(encoder_content)
+                    self.encoderFactScroll = encoder_scroll
+                    cell_layout.addWidget(encoder_scroll, 1)
+                else:
+                    cell_layout.addWidget(value)
                 self.infoCellLayouts.append(cell_layout)
                 self.infoFactLabels[key] = label
                 self.infoFactValues[key] = value
@@ -2302,10 +2322,8 @@ class GeneralSettingsPage:
         source_key, encoder_value = self.encoder_source()
         for key, widget in self.infoFactLabels.items():
             name = self._fact_name(key, language)
-            if key == "Encoder:" and source_key == ENCODER_SOURCE_COMMAND:
-                # Name the setting the cell read, so the pane says WHICH of the two encoder facts it reports: the
-                # user's command line, not the row above it (F5).
-                name = f"{name} ({ENCODER_SOURCE_COMMAND})"
+            # The caption is the catalogue name ALONE - never a `(encoder_command)` suffix. WHICH fact the cell
+            # reports is carried by its tooltip below, so a long source name cannot deform the facts grid.
             widget.setText(name)
         for key, widget in self.infoFactValues.items():
             if key == "Encoder:":
