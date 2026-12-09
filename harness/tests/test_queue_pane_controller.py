@@ -326,6 +326,26 @@ def test_the_hand_back_restores_the_pane_moment_not_the_render_head():
     assert host.live_tail.paused == [True], "the hand-back holds, it never plays"
 
 
+def test_a_pane_standing_on_frame_zero_keeps_zero_instead_of_jumping_to_the_head():
+    """(2026-12-09, the owner's log) `playhead 0.000s -> 4.963s` on leaving the queue tab.
+
+    A render that has just started stands on frame 0, and 0 was read as "no moment yet", so the hand-back seeked the
+    picture forward to the produced edge. The flag says a moment EXISTS; a known 0 is a position like any other.
+    """
+    host = _Host(playhead=0.0)
+    host.live_tail = _Tail()
+    host.facts = lambda: SimpleNamespace(
+        live_tail=host.live_tail, preview_decoder=None, display_attached=False,
+        preview_playhead=0.0, pane_moment_known=True, playback_path=None)
+    controller = QueuePaneController(host)
+    host.controller = controller
+
+    controller.repaint_render_owner()
+
+    assert host.live_tail.seeks == [], f"a known 0 must not become a seek, got {host.live_tail.seeks}"
+    assert host.live_tail.paused == [True], "the hand-back still holds the tail"
+
+
 def test_the_hand_back_falls_back_to_the_render_head_when_the_pane_has_no_moment():
     """A pane that has never painted has no moment to keep; the produced head is then the honest landing."""
     host = _Host(playhead=0.0)

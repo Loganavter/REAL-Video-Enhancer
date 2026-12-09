@@ -217,7 +217,12 @@ class QueuePaneController(QObject):
         released = str(getattr(self, "_queue_pane_released_playback", None) or "")
         self._queue_pane_released_playback = None
         if tail is not None:
-            trying_head = standing <= 0.0
+            # Follow the live edge only when the pane has NO moment of its own. `standing <= 0` treated "the render
+            # stands on frame 0" as "no moment yet" and seeked the pane forward to the produced edge on the way out of
+            # the queue tab (measured 2026-12-09 from the owner's log: `playhead 0.000s -> 4.963s`, leaving_queue=1).
+            # A non-zero standing IS a moment (the old rule, and a host that does not report the flag at all keeps
+            # it); the flag adds the case a number cannot express - the pane stood on frame 0 on purpose.
+            trying_head = not (bool(getattr(facts, "pane_moment_known", False)) or standing > 0.0)
             target = self._host.render_head(tail) if trying_head else standing
             try:
                 if target > 0.0:
