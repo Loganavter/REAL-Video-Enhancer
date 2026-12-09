@@ -56,14 +56,16 @@ def shell(qapp):
 def test_both_tabs_start_and_end_at_the_same_place(shell):
     main, window = shell
     table = window.findChild(QWidget, "renderQueueListWidget")
-    console = window.findChild(QWidget, "renderOutput")
+    # The Logs tab's FRAME is the plate: the console itself is the content INSIDE that frame's pad (2026-12-09: the
+    # plate is one surface and the text is inset from it, exactly as the queue's rows are inset from the table).
+    console = window.findChild(QWidget, "consoleFrame")
     assert table is not None and console is not None
 
     table_tl = table.mapToGlobal(QPoint(0, 0))
     console_tl = console.mapToGlobal(QPoint(0, 0))
     assert (table_tl.x(), table_tl.y()) == (console_tl.x(), console_tl.y()), (
         f"the frame moves between tabs: table at {table_tl.x()},{table_tl.y()} "
-        f"and console at {console_tl.x()},{console_tl.y()}")
+        f"and console frame at {console_tl.x()},{console_tl.y()}")
     assert (table.width(), table.height()) == (console.width(), console.height()), (
         "the two pages' plates are different sizes")
 
@@ -80,18 +82,18 @@ def test_the_two_tabs_wear_one_plate_token(shell):
     main, window = shell
     manager = ThemeManager.get_instance()
     tokens = {}
-    for name in ("renderQueueListWidget", "renderOutput"):
+    for name in ("renderQueueListWidget", "consoleFrame"):
         widget = window.findChild(QWidget, name)
         assert widget is not None, f"{name} is gone"
         image = widget.grab().toImage()
         tokens[name] = image.pixelColor(widget.width() // 2, widget.height() // 2).name().lower()
 
-    assert tokens["renderQueueListWidget"] == tokens["renderOutput"], (
+    assert tokens["renderQueueListWidget"] == tokens["consoleFrame"], (
         f"the two tabs paint different plates: {tokens} - one page, one frame")
 
     backdrop = manager.try_get_color("dialog.background")
     assert backdrop is not None
-    assert tokens["renderOutput"] == backdrop.name().lower(), (
-        f"the console plate is {tokens['renderOutput']}, not the family's `dialog.background` ({backdrop.name()})")
+    assert tokens["consoleFrame"] == backdrop.name().lower(), (
+        f"the console frame is {tokens['consoleFrame']}, not the family's `dialog.background` ({backdrop.name()})")
     page = manager.get_color("surface.page")
-    assert tokens["renderOutput"] != page.name().lower(), "a plate the same colour as the page hides the tab"
+    assert tokens["consoleFrame"] != page.name().lower(), "a plate the same colour as the page hides the tab"

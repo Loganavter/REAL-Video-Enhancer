@@ -1962,7 +1962,7 @@ class GeneralSettingsPage:
         # not with the status and the clock at the far right: it describes the render the two buttons drive. Inside it the
         # LABEL sits left and the NUMBER right, and the number's own column reserves three digits from the start, so a
         # render that climbs 9 -> 10 -> 100 fps never resizes the plate or shifts what is beside it.
-        self.infoFpsPlate = SurfacePanel(self.infoRunFoot, background_token="list_item.background.focused",
+        self.infoFpsPlate = SurfacePanel(self.infoRunFoot, background_token="card.chip.background",
                                          radius=scaled_px(INFO_PILL_RADIUS_PX))
         self.infoFpsPlate.setObjectName("videoInfoFpsPlate")
         self.infoFpsLayout = QHBoxLayout(self.infoFpsPlate)

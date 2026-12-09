@@ -1064,7 +1064,9 @@ def queue_row_colors() -> "QueueRowColors":
         label=token("dialog.text"),
         muted=token("label.text.muted"),
         accent=token("accent"),
-        selected=token("list_item.background.focused") or token("button.toggle.background.checked"),
+        # The row's OWN selection surface: one token, one meaning. Two widgets painted this before and a change for
+        # one repainted the other (owner, 2026-12-09).
+        selected=token("queue.row.selected") or token("list_item.background.focused"),
         thumb_bg=token("dialog.background"),
         # The badge's own chip: one step above the row surface and NOT the selection colour (see the docstring).
         badge_bg=(token("dialog.button.hover") or token("list_item.background.hover")
