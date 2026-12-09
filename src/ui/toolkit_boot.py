@@ -83,14 +83,18 @@ def ensure() -> str | None:
     next to the files that ship it; `register_role` validates it (exact match, fixed pitch) and warns once if the host
     cannot answer it.
     """
+    source_dir = source()
     # The GLYPH WEIGHT, stated once for the whole process (owner, 2026-12-09: "половина у нас почему-то тоньше, а половина
     # толще"). The app's own set is drawn at 1.0 by `src/ui/icons.py`; the toolkit's 42 glyphs ship at four different
     # weights (38x2, 4x2.6, 2x1.8, 2x1), so a window built from both reads as two families. One number here covers every
     # SVG the toolkit renders, and it is the same number the app's engine uses.
+    #
+    # AFTER `source()`: that call is what puts the toolkit on `sys.path`, and importing it first imported a stale copy
+    # (or nothing), which surfaced far away as `class _ToastManager(ToastManager)` with ToastManager None
+    # (measured 2026-12-09 on the owner's start-up).
     from sli_ui_toolkit.ui.services import set_icon_stroke_width
 
     set_icon_stroke_width(1.0)
-    source_dir = source()
     from . import bundled_fonts
 
     families = bundled_fonts.ensure()
