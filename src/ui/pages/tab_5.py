@@ -47,7 +47,11 @@ class Tab5Page:
         # Layer B: a log pane is the toolkit's painted console. ConsoleView carries the three QTextEdit calls the glue
         # makes - setPlainText, setHtml (its plain text) and verticalScrollBar().setValue(maximum()) - which is why this
         # widget could finally leave stock (src/ui/ProcessTab.py:481-485).
-        self.renderOutput = InWindowConsoleView(self.tab_5)
+        # SAME PLATE AS THE RENDER QUEUE TAB (owner, 2026-12-09: the two tabs are one page and read as two
+        # surfaces when empty). The console used to fill with `surface.background` at its own radius while the
+        # queue's table fills `dialog.background` at the page's card radius, so an empty tab showed the
+        # difference plainly.
+        self.renderOutput = InWindowConsoleView(self.tab_5, surface_token="dialog.background")
         self.renderOutput.setObjectName(u"renderOutput")
         # An empty document at build time (never in `retranslate`, which used to wipe the user's log on a switch).
         self.renderOutput.setHtml("")
