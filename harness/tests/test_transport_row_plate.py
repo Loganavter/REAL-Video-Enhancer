@@ -62,6 +62,7 @@ if "resources_rc" not in sys.modules:
 
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
 from src.ui.layout_policy import COLUMN_PLATE_TOKEN  # noqa: E402
+from src.ui.pages.proc_page import CONTENT_PLATE_TOKEN  # noqa: E402
 from src.ui.pages.proc_page import TRANSPORT_PLATE_RADIUS_PX  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
@@ -117,9 +118,9 @@ def test_the_row_sits_on_the_column_one_content_plate(qapp):
         row = page.widget_13
         body = page.bottomMenuSubContainer
 
-        assert body.background_token() == "surface.page", (
-            "the column's container carries the one content plate; a transparent body brought back the square band")
-        assert body.radius() > 0, "that plate is rounded at the top and the bottom, not a square band"
+        assert body.background_token() == CONTENT_PLATE_TOKEN, (
+            "the column's container wears the content plate token, which is switched off for now (owner, 2026-12-09)")
+        assert body.radius() > 0, "the radius stays so the plate can be switched back on without a second edit"
         assert row.background_token() is None, (
             "the row sits ON that plate: painting its own card is the second surface the owner asked to remove")
         assert page.widget_2.background_token() is None, (

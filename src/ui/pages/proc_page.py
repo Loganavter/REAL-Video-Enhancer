@@ -93,6 +93,13 @@ TAB_STRIP_TOP_INSET_PX = 9
 #: inference controls, rounded top and bottom like the deck's own cards; the column plate stays the frame around it.
 CONTENT_PLATE_RADIUS_PX = 10
 
+#: The content plate's TOKEN - switched OFF on purpose (owner, 2026-12-09: "а лучше временно заглуши ту подложку").
+#: With `None` the column paints nothing and the tab strip, the tab's content and the inference controls sit straight on
+#: the column plate (`surface.column`), which is then the column's only surface. The radius above stays, so restoring
+#: the plate is this one line: put `"surface.page"` back. The host's top inset stays either way, so the chips keep their
+#: air above.
+CONTENT_PLATE_TOKEN: str | None = None
+
 #: The column plate's corner radius: the same 10 the run card and the transport plate wear, so the three read as one
 #: family of surfaces rather than a card plus a square band.
 COLUMN_PLATE_RADIUS_PX = 10
@@ -382,9 +389,11 @@ class TabStripHost(QObject):
         """
         from PySide6.QtGui import QColor
 
-        from src.ui.widgets.tab_strip import TAB_INK_TOKEN, TAB_SELECTED_INK_TOKEN, readable_ink
+        from src.ui.widgets.tab_strip import (TAB_INK_TOKEN, TAB_RESTING_PLATE_TOKEN, TAB_SELECTED_INK_TOKEN,
+                                              readable_ink)
 
         plate_colour = None
+        resting_plate = None
         resting_ink = None
         selected_ink = None
         try:
@@ -392,16 +401,24 @@ class TabStripHost(QObject):
 
             manager = ThemeManager.get_instance()
             plate_colour = manager.try_get_color(self._style.selected_token)
+            resting_plate = manager.try_get_color(TAB_RESTING_PLATE_TOKEN)
             resting_ink = manager.try_get_color(TAB_INK_TOKEN)
             selected_ink = manager.try_get_color(TAB_SELECTED_INK_TOKEN)
         except Exception:
-            plate_colour = resting_ink = selected_ink = None
+            plate_colour = resting_plate = resting_ink = selected_ink = None
         current = self._host.currentIndex()
         for index, button in enumerate(self._factory.live()):
             selected = index == current
             # `set_override_bg_color` is the toolkit's exact-base-fill spelling: the selected tab's plate is the host's
             # token, read now rather than frozen at build time.
-            button.set_override_bg_color(QColor(plate_colour) if (selected and plate_colour is not None) else None)
+            # The SELECTED chip wears the host's plate token; a resting one wears the resting plate (the original's
+            # `QTabBar::tab` colour), so the strip keeps its dark chip on a lighter column in both looks.
+            if selected and plate_colour is not None:
+                button.set_override_bg_color(QColor(plate_colour))
+            elif not selected and resting_plate is not None:
+                button.set_override_bg_color(QColor(resting_plate))
+            else:
+                button.set_override_bg_color(None)
             # ... and the plate is the tab's STATE, not a hover target: without this the variant's hover layer is
             # appended ON TOP of the override and the active tab loses its plate under the pointer (owner, 2026-12-02:
             # "у активированной кнопки ховер снимал эффект активации"). `bg_locked` returns the base only, so the
@@ -761,14 +778,11 @@ class ProcPagePage:
         # (owner, 2026-11-28: "сделай подложку скругленной и убери снизу лишний пад"). The row carries its own rounded
         # plate now (`widget_13`), so a full-height `dialog.background` under it would paint a square band with dead
         # space below the controls.
-        # The column's ONE content plate (owner, 2026-12-09): the tab strip, the tab's content and the inference controls
-        # are a single surface, rounded at the top and the bottom, sitting inside the column plate. It used to be a
-        # transparent body with a separate rounded card at the bottom, which read as a card floating in a well; the
-        # owner asked for the block to be a continuation of the content's plate, so the plate moved UP to this container
-        # and the children paint nothing. The container's own top margin (10 px below the column's top) is the air the
-        # tab chips need, and the radius is what rounds the plate above them.
+        # The column's content plate, currently OFF (`CONTENT_PLATE_TOKEN`): the tab strip, the tab's content and the
+        # inference controls sit straight on the column plate, which is the column's one surface. The radius stays so the
+        # plate can be switched back on with one line; the container's 10 px top margin is the air the tab chips need.
         self.bottomMenuSubContainer = SurfacePanel(self.processContainer,
-                                                   background_token="surface.page",
+                                                   background_token=CONTENT_PLATE_TOKEN,
                                                    radius=scaled_px(CONTENT_PLATE_RADIUS_PX))
         self.bottomMenuSubContainer.setObjectName(u"bottomMenuSubContainer")
         #: HORIZONTAL `Ignored`: the strip takes the width the column's layout gives it and never votes on it. Its own

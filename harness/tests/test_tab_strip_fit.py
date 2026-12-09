@@ -226,7 +226,10 @@ def test_the_selected_plate_is_the_strips_own_token(qapp):
         assert default_plate == theme.try_get_color(default_style.selected_token).name()
         assert accent_plate == theme.try_get_color("accent").name()
         assert default_plate != accent_plate, "two different tokens must paint two different plates"
-        assert _plate(first[2].buttons[1]) is None, "only the selected tab carries the plate"
+        from src.ui.widgets.tab_strip import TAB_RESTING_PLATE_TOKEN
+
+        assert _plate(first[2].buttons[1]) == theme.try_get_color(TAB_RESTING_PLATE_TOKEN).name(), (
+            "a resting tab wears the resting plate - the original's darker chip on the column")
     finally:
         first[3].close()
         second[3].close()

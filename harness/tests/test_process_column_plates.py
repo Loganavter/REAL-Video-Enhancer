@@ -47,6 +47,7 @@ from src.ui.pages.proc_page import (  # noqa: E402
     COLUMN_PLATE_MARGIN_PX,
     COLUMN_PLATE_RADIUS_PX,
     CONTENT_PLATE_RADIUS_PX,
+    CONTENT_PLATE_TOKEN,
 )
 from src.ui.shell.window import NAV_RAIL_PLATE_TOKEN  # noqa: E402
 
@@ -168,10 +169,10 @@ def test_the_right_plate_margin_is_the_smaller_column_margin(shell):
         assert widget.background_token() is None, (
             f"the {name} still paints its own plate - the column plate and the preview would read as two surfaces")
     content = page.bottomMenuSubContainer
-    assert content.background_token() == "surface.page", (
-        "the column's content plate must be painted: a transparent body showed the column plate as a square band")
+    assert content.background_token() == CONTENT_PLATE_TOKEN, (
+        "the column's content plate is switched off for now, so the column plate is the column's only surface")
     assert content.radius() == scaled_px(CONTENT_PLATE_RADIUS_PX) > 0, (
-        "the content plate is rounded at the top and the bottom (owner, 2026-12-09)")
+        "the radius stays so the plate can be switched back on with one line")
     for name, widget in (("the tab content", page.widget_2),
                          ("the inference controls' block", page.widget_13)):
         assert widget.background_token() is None, (
@@ -198,23 +199,34 @@ def test_the_tab_strip_keeps_air_above_it(shell):
         f"the bar starts at {bar.geometry().top()}, inside the {margins.top()} px the layout reserved above it")
 
 
-def test_the_two_column_plates_name_one_token(shell):
-    """The rail and the area right of it are the same kind of surface, so they must not be two colours.
+def test_the_rail_sits_one_step_below_the_column(shell):
+    """The rail and the area right of it are both column grounds, and the original places them one step apart.
 
-    `surface.column` is the palette's own name for that role. The light card tokens (`dialog.background`, `surface.list`,
-    `surface.background`) are the button fill there, so a plate wearing one of them loses the four rail buttons;
-    `surface.page` is the page and the window backdrop, so it hides the plate.
+    Measured against RVE 2.4.2's own stylesheet: `#leftMenuSubContainer` is the page (#16191d) and
+    `#bottomMenuSubContainer` is the second accent (#2c313c). A rail wearing the column's token made the rail read as
+    the workspace; a rail wearing the page colour disappears. So: rail < column in the dark look, equal in the paper one.
     """
     from src.ui import toolkit_theme
 
     main, _window = shell
-    rail = main.leftMenuSubContainer.background_token()
-    plate = main.procPage_page.processPlate.background_token()
-    assert rail == plate == COLUMN_PLATE_TOKEN, f"rail {rail!r} and plate {plate!r} are not the column token"
+    rail_token = main.leftMenuSubContainer.background_token()
+    column_token = main.procPage_page.processPlate.background_token()
+    assert rail_token == "surface.rail", f"the rail wears {rail_token!r}"
+    assert column_token == COLUMN_PLATE_TOKEN, f"the column wears {column_token!r}"
 
     for theme in ("dark", "light"):
         palette = toolkit_theme.palette(theme)
-        column = palette[COLUMN_PLATE_TOKEN].name().lower()
-        assert column != palette["surface.page"].name().lower(), f"{theme}: the plate is the page"
-        assert column != palette["button.dialog.default.background"].name().lower(), (
-            f"{theme}: the plate is the button fill, so a button on it has no plate")
+        rail = palette[rail_token].name().lower()
+        column = palette[column_token].name().lower()
+        page = palette["surface.page"].name().lower()
+        button = palette["button.dialog.default.background"].name().lower()
+        for name, value in (("rail", rail), ("column", column)):
+            assert value != page, f"{theme}: the {name} plate is the page, so it disappears"
+        # The RAIL must not be the button fill - the four nav buttons stand on it. The column MAY be: the original's
+        # `#bottomMenuSubContainer` is #2c313c, the same as `QPushButton`, and its controls are told apart by strokes;
+        # the chips that stand on it wear their own resting plate instead (see `TAB_RESTING_PLATE_TOKEN`).
+        assert rail != button, f"{theme}: the rail plate is the button fill, so the nav buttons lose their plate"
+        if theme == "dark":
+            assert rail != column, "the rail must not read as the workspace"
+            assert palette[rail_token].lightness() < palette[column_token].lightness(), (
+                "in the dark look the rail sits BELOW the column, as in the original")

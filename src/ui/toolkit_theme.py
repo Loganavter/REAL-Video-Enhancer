@@ -59,7 +59,15 @@ LOOK: dict[str, tuple[str, str]] = {
     # The page's COLUMN plates - the nav rail and the working column beside it - are one surface, so they name one token.
     # Light: a warm recess one step under the paper; dark: a raised step above it. Neither can wear a card token: in the
     # light look every card token IS the button fill, so a plate wearing one would lose the four rail buttons.
-    "Page column plates{background-color}": ("surface.column", "#343b47"),
+    # The workspace column, exactly the original 2.4.2 `#bottomMenuSubContainer` (#2c313c, the second accent).
+    "Page column plates{background-color}": ("surface.column", "#2c313c"),
+    # A plate sunk into the page. The original states it twice and both are the third accent: `#renderOutput` (the log
+    # console) and `#previewLabel` (the picture's own mat). Ours were `dialog.background` (#1f232a) and the picture
+    # matte `#14161a`, i.e. two different colours where the original has one.
+    "Inset plates{background-color}": ("surface.inset", "#343b47"),
+    # The nav rail sits one step BELOW the column and ABOVE the page (`#leftMenuSubContainer` is the page in the
+    # original; a plate was asked for, so it takes the first accent instead of disappearing).
+    "Nav rail plate{background-color}": ("surface.rail", "#1f232a"),
     "QPushButton{background-color}": ("dialog.button.background", "#2c313c"),
     # The toolkit button paints its plate from `button.dialog.default.*` (variant "surface"), so RVE's rule is stated
     # on those tokens; mapping only `dialog.button.background` left the plate at FLUENT's #3c3c3c (measured: the
@@ -236,6 +244,8 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
 
     # One surface for both column plates: a warm recess under the paper, the same relation the dark look states upward.
     "Page column plates{background-color}": ("surface.column", "#e5dfd2"),
+    "Inset plates{background-color}": ("surface.inset", "#ffffff"),
+    "Nav rail plate{background-color}": ("surface.rail", "#e5dfd2"),
     "QPushButton{background-color}": ("dialog.button.background", "#ffffff"),
     "QPushButton{background-color} (surface variant)": ("button.dialog.default.background", "#ffffff"),
     "QPushButton:hover{background-color} (surface variant)": ("button.dialog.default.background.hover", "#f7f4ed"),
@@ -258,10 +268,13 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     # --- text ----------------------------------------------------------------------------------------------
     "QLabel / QLineEdit / QPushButton{color}": ("dialog.text", "#1b1d21"),
     # The MUTED caption (the run card's phase word, the queue's Exports/Properties/Status band) asks for
+    # One step darker than the first answer (#5f5a51, measured 2026-12-09): the phase word now sits on the COLUMN plate
+    # (#e5dfd2), not on a white card, and the rendered ink blended to 4.46:1 - under AA. The token carries the margin
+    # (#575147 -> 5.19:1 on that plate, 7.86:1 on white), because a caption that cannot be read is not a caption.
     # `label.text.muted`, a token this table never named - so it painted FLUENT_LIGHT's 50 % grey (#7f7f7f) on a white
     # card: 3.49:1 measured on the phase word, below AA for a 12 pt label, which reads as "a caption that is not there"
     # on paper. Both tables name the token; this is the warm half of it.
-    "muted caption{color}": ("label.text.muted", "#5f5a51"),
+    "muted caption{color}": ("label.text.muted", "#575147"),
     # --- controls -----------------------------------------------------------------------------------------
     # The toolkit checkbox paints its OUTLINE from `checkbox.border` and its tick from `checkbox.check`; the old rule
     # named `dialog.border` (a token the painter never reads) and copied the dark tick, so the checked box was a white
@@ -286,7 +299,7 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
 #: The LIGHT look does NOT use it. A dark matte inside a paper app was the owner's report of 2026-12-05 ("сделай
 #: превьюверу светлую тему") - the whole previewer still read dark inside a light window. In light the pane follows the
 #: theme's own page surface (see :func:`picture_surface_colour`); only the picture's own pixels are theme-independent.
-PICTURE_MATTE = "#14161a"
+PICTURE_MATTE = "#343b47"
 
 
 def _look_tokens(look: dict[str, tuple[str, str]]) -> dict[str, str]:
