@@ -148,6 +148,12 @@ def window_was_maximized(settings) -> bool:
 #: the top edge). Storing screen px would make one drag mean a different split at the next UI factor; every read goes
 #: through `scaled_px`, like the column's own 500 design px.
 PREVIEW_SPLIT_SIDE_KEY: str = "preview_split_side"
+
+#: The SIDE split as a SHARE of the splitter's extent (0..1), preferred over the pixel key above when present. A share
+#: is what keeps the column the same FRACTION of the window: a pixel width dragged on a wide window reads as a
+#: different layout on a narrow one (measured 2026-12-09). It must be declared HERE, not merely written into the file:
+#: `readSettings` keeps only the keys the store knows, so an undeclared key is ignored on the next launch.
+PREVIEW_SPLIT_SIDE_SHARE_KEY: str = "preview_split_side_share"
 PREVIEW_SPLIT_STACK_KEY: str = "preview_split_stack"
 PREVIEW_SPLIT_KEYS: tuple[str, str] = (PREVIEW_SPLIT_SIDE_KEY, PREVIEW_SPLIT_STACK_KEY)
 
@@ -299,6 +305,8 @@ class Settings:
             # window block so an existing `settings.txt` gains them at the end and no line the user hand-edited moves.
             PREVIEW_SPLIT_SIDE_KEY: "",
             PREVIEW_SPLIT_STACK_KEY: "",
+
+            PREVIEW_SPLIT_SIDE_SHARE_KEY: "",
         }
         self.allowedSettings = {
             "encoder_command": "ANY",
@@ -374,6 +382,9 @@ class Settings:
             # string here and never blocks a split the user chose.
             PREVIEW_SPLIT_SIDE_KEY: "ANY",
             PREVIEW_SPLIT_STACK_KEY: "ANY",
+            # A share is a fraction (0..1) written by the page; the file accepts any string and the page ignores what it
+            # cannot parse, exactly like the lengths above.
+            PREVIEW_SPLIT_SIDE_SHARE_KEY: "ANY",
         }
         self.settings = self.defaultSettings.copy()
         #: Keys the file carries that this build does not know (a newer build's line, a hand edit). A diagnostic, never

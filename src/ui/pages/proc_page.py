@@ -24,6 +24,13 @@ import resources_rc
 from src.ui.layout_policy import (BODY_INSET_PX, COLUMN_DESIGN_PX, PANE_FLOOR_PX, PANE_GAP_PX,
     SIDE, STACK, column_floor_for_factor, layout_decision)
 from src.ui.settings_store import PREVIEW_SPLIT_SIDE_KEY, PREVIEW_SPLIT_STACK_KEY, preview_split
+
+#: The SIDE split as a SHARE of the splitter's extent (0..1). A second key on purpose: `preview_split_side` is a length
+#: in design px and its own validator rejects a fraction, and a share is what keeps the column the same FRACTION of the
+#: window instead of a fixed number of pixels whose meaning changes with the window's width (measured 2026-12-09: a drag
+#: saved at 794 px on a 2425 px body read as 619 px while the body was still 945 px, so the column jumped 175 px the
+#: moment the window restored to its saved geometry - with nothing on the page having changed).
+PREVIEW_SPLIT_SIDE_SHARE_KEY = "preview_split_side_share"
 from src.ui.pages.general_settings import GeneralSettingsPage
 from src.ui.pages.tab_6 import Tab6Page
 from src.ui.pages.render_queue_tab import RenderQueueTabPage
@@ -1302,8 +1309,18 @@ class ProcPagePage:
         """The column's width in `side`: the policy's answer (or the saved split), clamped by both panes' floors."""
         floor = self._column_floor_px()
         ceiling = max(floor, extent - gap - PANE_FLOOR_PX)
-        saved = self._saved_split(SIDE)
-        wanted = policy_column if saved is None else scaled_px(saved)
+        share = self._saved_split_share()
+        if share is not None:
+            wanted = extent * share
+        else:
+            legacy = self._saved_split(SIDE)
+            wanted = policy_column if legacy is None else scaled_px(legacy)
+            # ONE-TIME migration: a width dragged in PIXELS belongs to the window it was dragged on, so it becomes the
+            # share of THAT extent. Only a VISIBLE pass with a usable extent may migrate - a pre-layout pass reports a
+            # placeholder width and would turn 794 px into a share of the wrong body - and the legacy value still
+            # states the column until then.
+            if legacy is not None and self._page_visible() and extent > floor:
+                self._remember_split_share(scaled_px(legacy) / float(extent))
         return max(floor, min(int(wanted), ceiling))
 
     def _stack_preview_height(self, extent: int) -> int:
@@ -1351,9 +1368,9 @@ class ProcPagePage:
                     try:
                         from src.Util import log
 
-                        saved = self._saved_split(SIDE)
                         log(f"preview split: side applied={applied} policy={column} floor={self._column_floor_px()} "
-                            f"saved={saved} extent={extent} visible={int(bool(self.isVisible()))}")
+                            f"share={self._saved_split_share()} legacy={self._saved_split(SIDE)} extent={extent} "
+                            f"visible={int(self._page_visible())}")
                     except Exception:
                         pass
                 return applied
@@ -1425,6 +1442,49 @@ class ProcPagePage:
 
     # -- the split's persistence ------------------------------------------------------------------------------
 
+    def _page_visible(self) -> bool:
+        """Whether the page's scroll body is on screen. `ProcPagePage` is a BUILDER, not a widget: it has no
+        `isVisible()` of its own - asking it raised inside the resize/event-filter chain and left the splitter at
+        whatever the last pass had written (measured 2026-12-09: the column read 377 px and the preview 82 px)."""
+        split = getattr(self, "_split", None)
+        try:
+            window = split.window() if split is not None else None
+            if window is not None and window.isVisible():
+                # The SPLITTER's top-level window is the honest signal: the page's own body can sit on a hidden stack
+                # page while the window is up, and the window is what decides whether the extent is real.
+                return True
+        except Exception:
+            pass
+        scroll = getattr(self, "pageScroll", None)
+        try:
+            return bool(scroll is not None and scroll.isVisible())
+        except Exception:
+            return False
+
+    def _saved_split_share(self) -> float | None:
+        """The SIDE split as a share of the extent, or None while only a legacy length (or nothing) is stored."""
+        key = PREVIEW_SPLIT_SIDE_SHARE_KEY
+        raw = self._pending_split.get(key)
+        if raw is None:
+            values = getattr(self._settings, "settings", None) if self._settings is not None else None
+            raw = "" if not values else str(values.get(key, "") or "")
+        try:
+            value = float(str(raw).strip().replace(",", "."))
+        except (TypeError, ValueError):
+            return None
+        return value if 0.0 < value < 1.0 else None
+
+    def _remember_split_share(self, share: float) -> None:
+        """Store the side split as a share of the extent; the file write coalesces with the rest of the drag."""
+        try:
+            share = float(share)
+        except (TypeError, ValueError):
+            return
+        if not 0.0 < share < 1.0:
+            return
+        self._pending_split[PREVIEW_SPLIT_SIDE_SHARE_KEY] = f"{share:.4f}"
+        self._split_flush.start()
+
     def _saved_split(self, mode: str) -> int | None:
         """The saved split for `mode` in DESIGN px, or `None` when nothing usable is stored (the default split).
 
@@ -1476,7 +1536,16 @@ class ProcPagePage:
                 # The property states the width IN FORCE, and a drag is the one writer that can move it off the policy's
                 # answer without a new policy pass.
                 self._policy_column = column
+                splitter = self._split
+                try:
+                    share = column / float(max(1, splitter.width()))
+                except Exception:
+                    share = 0.0
+                # BOTH are written: the share is what this page prefers (it survives a window resize), and the pixel
+                # length stays for a build that does not know the share yet - the two describe the drag made NOW.
                 self._remember_split(PREVIEW_SPLIT_SIDE_KEY, column)
+                if 0.0 < share < 1.0:
+                    self._remember_split_share(share)
                 return
             self._remember_split(PREVIEW_SPLIT_STACK_KEY, self.processInfoContainer.height())
         finally:
