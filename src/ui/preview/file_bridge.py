@@ -158,6 +158,10 @@ class _FileFollower(QObject):
             self.commit_planes(frame, source, (time.perf_counter() - path_started) * 1000.0,
                                pane=pane, planes_frame=planes_frame)
             self._host_set("_preview_playhead", float(getattr(frame, "pts", 0.0) or 0.0))
+            # ... and a painted frame IS a moment - frame 0 included. Without this the flag stayed False for a
+            # preview render (only the feed path set it) and the queue tab's hand-back seeked the pane to the
+            # produced edge on the way out (measured 2026-12-09: the owner's log, `playhead 0.000s -> 4.963s`).
+            self._host_set("_pane_moment_known", True)
             stats = getattr(self._host, "_pane_frame_stats", None)
             if stats is not None:
                 stats["painted"] += 1
