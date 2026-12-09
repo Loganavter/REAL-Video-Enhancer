@@ -121,7 +121,10 @@ QUEUE_META_MAX_LINES = 2
 #: huge - the owner asked for "полный путь с разумной обрезкой", not for the same 100 px budget twice.
 QUEUE_TOOLTIP_PATH_PX = 620
 #: The card's own scrollbar: thin, and RESERVED (an overlay bar would float over the row's "..." button).
-QUEUE_SCROLLBAR_W_PX = 6
+#: The bar's DRAWN thickness in its widest state (drag; idle is 4, hover 6 - `MinimalistScrollBar`). The reserve is
+#: the strip the rows keep clear of, so reserving the IDLE width let a hovered or dragged bar sit on the "..." column
+#: (owner's report, 2026-12-09: no room kept for the scrollbar).
+QUEUE_SCROLLBAR_W_PX = 10
 #: The radius of the two small hover plates (the "..." and the folder glyph). Half the row's own 6 px: a
 #: 3 px box on a 16 px glyph reads as a pressed-key, not as a second card.
 QUEUE_ICON_PLATE_RADIUS_PX = 3
@@ -815,7 +818,7 @@ class QueueRowSource:
     def list_widget(self):
         return getattr(self.queue, "qlistwidget", None)
 
-    def select(self, row: int, *, toggle: bool = False) -> None:
+    def select(self, row: int, *, toggle: bool = False, modifiers=None) -> None:
         """Select `row` in the MODEL's own list, which is what every context-menu action reads.
 
         The list is a `RenderQueueTable`, whose `select()` takes the modifiers of the press that caused it (Ctrl
@@ -827,6 +830,10 @@ class QueueRowSource:
         cleared instead of re-selected. It is off by default on purpose - `open_menu` selects the row its menu acts on
         through this same call, and clearing there would remove the menu's own subject; the Render Queue tab never
         passes it either, because its extended selection keeps plain/Ctrl/Shift.
+
+        `modifiers` are the press's own. They used to be DROPPED here, so a Shift press on the compact card reached the
+        tab's list as a plain click and the range depended on whatever modifiers the tab's last press carried - "shift
+        sometimes extends, sometimes collapses" (owner's report, 2026-12-09).
         """
         try:
             index = int(row)
@@ -841,7 +848,10 @@ class QueueRowSource:
         selector = getattr(widget, "select", None)
         try:
             if callable(selector):
-                selector(index)
+                try:
+                    selector(index, modifiers=modifiers)
+                except TypeError:      # a list double whose select() takes only the index
+                    selector(index)
             else:
                 widget.setCurrentRow(index)
         except Exception:  # pragma: no cover - a list double without selection
@@ -1697,6 +1707,13 @@ class QueueRowButton(Button):
         collapsing the selection to one row.
         """
         owner = getattr(self, "_key_owner", None)
+        if owner is None:
+            return False
+        # A MODIFIED press is a range/toggle gesture, never the card's clear-on-second-click: with Shift held the
+        # press must extend, and Ctrl must toggle one row (measured 2026-12-09: a shift-click on the card cleared it).
+        mods = getattr(owner, "_press_modifiers", Qt.KeyboardModifier.NoModifier)
+        if mods & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier):
+            return False
         try:
             return owner is not None and owner.selectionMode() == "single"
         except Exception:  # pragma: no cover - an owner double without the selection mode
@@ -1724,8 +1741,12 @@ class QueueRowButton(Button):
         elif region_id == QUEUE_REGION_PATH_ICON:
             self._source.open_folder(self._index)
         else:
-            # The plate and every content region: the row is one selectable cell.
-            self._source.select(self._index, toggle=self._toggles_selection())
+            # The plate and every content region: the row is one selectable cell. The press's MODIFIERS travel with it
+            # (Shift extends, Ctrl toggles) - a press that reaches the model's list without them is a plain click.
+            owner = getattr(self, "_key_owner", None)
+            mods = Qt.KeyboardModifier.NoModifier if owner is None else getattr(
+                owner, "_press_modifiers", Qt.KeyboardModifier.NoModifier)
+            self._source.select(self._index, toggle=self._toggles_selection(), modifiers=mods)
 
 
 class QueueRowsView(SurfaceScrollArea):
@@ -2043,6 +2064,24 @@ class QueueHeaderStrip(QWidget):
         self.setFixedHeight(self.heightHint())
         self._place()
 
+    def set_reserve(self, width: int) -> None:
+        """Keep `width` px of the band clear on the right - the fallback used while no row exists yet."""
+        width = max(0, int(width))
+        if width == getattr(self, "_reserve", None):
+            return
+        self._reserve = width
+        self._place()
+
+    def set_row_width_source(self, source) -> None:
+        """Ask the ROWS for their width instead of deriving it: the caption must land on the row's own column.
+
+        The body keeps the scrollbar's strip clear on its right, and how much that is belongs to the body (its frame,
+        its reserve, its gap). A number copied here drifted the moment either changed - the first version of this used
+        `scrollbar_width() + scrollbar_gap()` and put every caption five pixels right of its column (measured 2026-12-09).
+        """
+        self._row_width_source = source
+        self._place()
+
     def set_action(self, action: QWidget | None) -> None:
         """Hand the band its action (the page's "all" button): it is placed at the right edge, above the menu column."""
         self._action = action
@@ -2098,7 +2137,21 @@ class QueueHeaderStrip(QWidget):
 
     def _place(self) -> None:
         height = max(1, self.height())
-        columns = queue_row_columns(self.width(), height, self._metrics)
+        # The ROWS live in a body that keeps the scrollbar's strip clear on its right; the band spans the table, so it
+        # must give up the same strip or every caption sits that many pixels right of its own column (owner's report,
+        # 2026-12-09).
+        width = None
+        source = getattr(self, "_row_width_source", None)
+        if callable(source):
+            try:
+                width = source()
+            except Exception:
+                width = None
+        if not width:
+            # NO row to ask (an empty queue): the band's own width, which is what it always used. Subtracting a
+            # reserve here collapsed the captions before the first layout and they were never measured again.
+            width = max(1, self.width())
+        columns = queue_row_columns(int(width), height, self._metrics)
         exported = self._captions[QUEUE_CAPTION_EXPORTS]
         self._place_label(exported, columns.title)
         self._place_label(self._captions[QUEUE_CAPTION_PROPERTIES], columns.props)
@@ -2238,6 +2291,14 @@ class RenderQueueTable(QWidget):
         # behind the band and the rows instead of the body's own square one.
         self._surface_token = surface_token
         self._body = QueueRowsView(self, metrics=self._metrics, surface_token=None)
+        if self._header is not None:
+            # The band reads the ROWS' width (the body owns the scrollbar strip), so a caption stands over its own
+            # column by construction; the reserve is only the fallback while no row exists.
+            try:
+                self._header.set_reserve(self._body.scrollbar_width() + self._body.scrollbar_gap())
+                self._header.set_row_width_source(self._row_width)
+            except Exception:
+                pass
         # A QObject receiver: the connection is dropped with the widget, so a test that builds tables in a loop does not
         # accumulate callbacks on the theme singleton. A theme switch re-resolves the tokens the rows took as QColors.
         try:
@@ -2272,6 +2333,21 @@ class RenderQueueTable(QWidget):
         self.set_visible_rows(visible_rows)
 
     # -- the two parts a host may reach for -------------------------------------------------------------
+
+    def _row_width(self) -> int:
+        """The width a row is built at (the body's content width), or 0 while there is no row yet."""
+        try:
+            rows = self._body.rows()
+        except Exception:
+            rows = []
+        for row in rows:
+            width = int(row.width())
+            if width > 1:
+                return width
+        # NO row to ask (an empty queue): 0, and the band places its captions on its own width. `body.width()` and the
+        # viewport were both tried and both lie before the first layout (100 px and 90 px against a 966 px band), which
+        # left the captions zero-width and unmeasurable (2026-12-09).
+        return 0
 
     def header(self) -> "QueueHeaderStrip | None":
         """The captions band - the card puts its "all" pin on it (`set_action`)."""
@@ -2457,8 +2533,10 @@ class RenderQueueTable(QWidget):
         names = [str(name) for name in (names or ())]
         if names == self._items:
             self._body.set_names(names)
+            self._place_band()
             return
         self._replace_items(names, announce=False)
+        self._place_band()
 
     def refresh(self) -> None:
         """Restate every row's live state (progress, ETA, status) WITHOUT rebuilding the rows.
@@ -2467,6 +2545,24 @@ class RenderQueueTable(QWidget):
         worker (the old painted list only needed `update()`, which was thread-safe by construction).
         """
         self._body.refresh()
+
+    def _place_band(self) -> None:
+        """Re-place the captions on the rows' CURRENT width (the body owns the scrollbar strip).
+
+        The band reads the row width rather than a copy of it, and the width changes when rows are rebuilt, when the
+        table resizes or when the queue grows past the visible box - every one of those ends with a content write, so
+        the band is re-placed from the same three places (measured 2026-12-09: the "all" pin stood six pixels right of
+        the column it sits above until a rebuild happened to follow).
+        """
+        band = getattr(self, "_header", None)
+        if band is None:
+            return
+        placer = getattr(band, "set_row_width_source", None)
+        if callable(placer):
+            try:
+                placer(self._row_width)
+            except Exception:
+                pass
 
     def count(self) -> int:
         return len(self._items)
@@ -2837,11 +2933,21 @@ class RenderQueueTable(QWidget):
                 pass
         # A row is new, so its path has no frame yet: ask the cache (one decode per path, off the GUI thread).
         self._apply_thumbnails()
+        # ... and a new row has a new WIDTH: the captions band reads the rows' width, so it must re-place after a
+        # rebuild or it keeps the width of the row that is gone (measured 2026-12-09: the "all" pin stood six pixels
+        # right of the column it sits above).
+        band = getattr(self, "_header", None)
+        if band is not None and callable(getattr(band, "set_row_width_source", None)):
+            band.set_row_width_source(self._row_width)
 
     # -- the gestures (press / band / context menu / keyboard) ----------------------------------------
 
     def eventFilter(self, watched, event) -> bool:
         etype = event.type()
+        if etype == QEvent.Type.Resize:
+            # The body owns the scrollbar strip, so its width is the row's width: a resize re-places the captions.
+            self._place_band()
+            return False
         if etype == QEvent.Type.MouseButtonPress:
             self._press_modifiers = event.modifiers()
             self._suppress_click = False
@@ -2961,8 +3067,13 @@ class RenderQueueTable(QWidget):
     def _on_band_update(self, rect: QRect) -> None:
         self._show_band(rect)
         # A press alone must not touch the selection: the click logic already decided it (a Ctrl+click toggles a row
-        # OFF, and re-applying the one-pixel band would put it back).
-        if rect.width() < 3 and rect.height() < 3:
+        # OFF, and re-applying the one-pixel band would put it back). The threshold is the PLATFORM's drag distance, not
+        # three pixels: a click that wobbled by four selected a whole range, which is how "several rows got selected
+        # without shift" (owner's report, 2026-12-09).
+        from PySide6.QtWidgets import QApplication as _QA
+
+        minimum = int(_QA.startDragDistance())
+        if rect.width() < minimum and rect.height() < minimum:
             return
         touched = set(self._band_base) if self._band_additive else set()
         touched.update(self._rows_touched_by(rect))
@@ -2970,7 +3081,10 @@ class RenderQueueTable(QWidget):
 
     def _on_band_finish(self, rect: QRect) -> None:
         """Commit the band; a tiny drag is a CLICK and leaves the press-time selection alone."""
-        if not rect.isEmpty() and rect.isValid():
+        from PySide6.QtWidgets import QApplication as _QA
+
+        minimum = int(_QA.startDragDistance())
+        if rect.width() >= minimum or rect.height() >= minimum:
             touched = set(self._band_base) if self._band_additive else set()
             touched.update(self._rows_touched_by(rect))
             self._set_selected(touched)
