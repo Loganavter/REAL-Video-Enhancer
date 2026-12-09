@@ -60,6 +60,12 @@ def tab_button(text: str, tab_height: int, style) -> Button:
 # theme), so the selected chip's word is `accent` only while it still reads against the chip, and the theme's text ink
 # otherwise. No colour literal lives here; both are token names.
 
+#: A resting tab's PLATE. The original 2.4.2 look states `QTabBar::tab { background: #1f232a }` on a column of
+#: `#2c313c`, i.e. an unselected chip is DARKER than the column it sits on; the toolkit's `surface` button would paint
+#: `button.dialog.default.background` (#2c313c), which makes the chip the same colour as the column and the strip read
+#: inverted against the original (measured 2026-12-09). In the light look the token is the paper white - the same plate
+#: the chips already had there.
+TAB_RESTING_PLATE_TOKEN = "dialog.background"
 #: A resting tab's word - the theme's own text ink.
 TAB_INK_TOKEN = "dialog.text"
 #: A selected tab's word - the design's accent, kept only when it clears the bar against the selected plate.

@@ -88,8 +88,10 @@ UNBOUNDED_PX = 16777215
 #: The rail's plate token (measured 2026-12-09). It used to be `surface.page`, which is also the page and the window
 #: backdrop, so the plate was invisible and the four buttons read as lying on the page. It is the SAME token the page's
 #: own column plate wears (`layout_policy.COLUMN_PLATE_TOKEN`): the rail and the area right of it are the same kind of
-#: surface, so they cannot be two different colours. See that constant for why a card token cannot be shared here.
-NAV_RAIL_PLATE_TOKEN = COLUMN_PLATE_TOKEN
+#: surface - but not the SAME one: the original 2.4.2 look puts the rail on the page itself (`#leftMenuSubContainer`
+#: #16191d) and the settings column on the second accent (`#bottomMenuSubContainer` #2c313c), so a rail wearing the
+#: column's token reads as the workspace and the column as nothing in particular. One step apart, measured 2026-12-09.
+NAV_RAIL_PLATE_TOKEN = "surface.rail"
 
 
 def window_default_size() -> QSize:
