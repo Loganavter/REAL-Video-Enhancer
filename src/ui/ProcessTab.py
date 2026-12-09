@@ -250,8 +250,9 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         ContextMenuSeparator(),
         ContextMenuAction("queue.up", "Move Up", enabled=has_selection and not locked),
         ContextMenuAction("queue.down", "Move Down", enabled=has_selection and not locked),
-        ContextMenuSeparator(),
-        ContextMenuAction("queue.clear", "Clear queue", enabled=bool(queue.getQueue()) and not locked),
+        # "Clear queue" is GONE (owner, 2026-12-09): one click that empties the whole queue sat at the end of the menu
+        # under the move actions, and every row can already be removed one at a time - a destructive action with no
+        # undo does not earn a one-line entry next to "Move Down".
     )
 
 
@@ -2575,8 +2576,6 @@ class ProcessTab:
                 queue.moveSelected("up")
             elif action_id == "queue.down":
                 queue.moveSelected("down")
-            elif action_id == "queue.clear":
-                queue.clear()
             elif action_id == "queue.properties":
                 self.openQueueProperties()
             elif action_id == "queue.pause":
