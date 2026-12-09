@@ -313,7 +313,12 @@ def test_each_tab_renders_its_own_document(tmp_path):
 
 def test_mediainfo_json_fills_the_video_rows_and_names_the_source(tmp_path):
     result = properties_module.probe_video_file(
-        str(tmp_path / "hdr.mkv"), mediainfo_reader=lambda _path, _binary: (MI_DOCUMENT, "26.10", "")
+        str(tmp_path / "hdr.mkv"),
+        mediainfo_reader=lambda _path, _binary: (MI_DOCUMENT, "26.10", ""),
+        # MediaInfo's own `FrameCount` (50 in the fixture) is not a reading this window takes: the app's probe answers
+        # the count and names the reading it used. 49 vs the fixture's 50 is deliberate - the row must follow the
+        # probe, because the pane's number is the probe's.
+        backend_probe=lambda _path: {"frames": 49, "frame_count_measured": "nb_frames"},
     )
     assert result.source == "mediainfo 26.10"
     assert result.fields["container"] == "Matroska"
@@ -322,7 +327,7 @@ def test_mediainfo_json_fills_the_video_rows_and_names_the_source(tmp_path):
     assert result.fields["bit_depth"] == 10
     assert result.fields["chroma_subsampling"] == "4:2:0"
     assert result.fields["fps"] == 25
-    assert result.fields["frames"] == 50
+    assert result.fields["frames"] == 49, "the app's one read answers the count, not MediaInfo's FrameCount"
     assert result.fields["duration"] == 2.0
     assert result.fields["color_space"] == "BT.2020 non-constant"
     assert result.fields["color_primaries"] == "BT.2020"
@@ -345,8 +350,18 @@ def test_mediainfo_json_fills_the_video_rows_and_names_the_source(tmp_path):
     assert rows["Bit depth"].value == "10 bit"
     assert rows["Chroma subsampling"].value == "4:2:0"
     assert rows["Frame rate"].value == "25 fps"
-    assert rows["Frames"].value == "50"
+    assert rows["Frames"].value == "49 (nb_frames)"
     assert rows["Colour range"].value == "Limited"
+
+
+def test_a_mediainfo_file_whose_probe_stayed_silent_says_why_the_frames_row_is_empty(tmp_path):
+    result = properties_module.probe_video_file(
+        str(tmp_path / "hdr.mkv"),
+        mediainfo_reader=lambda _path, _binary: (MI_DOCUMENT, "26.10", ""),
+        backend_probe=lambda _path: {},
+    )
+    assert "frames" not in result.fields, "MediaInfo's FrameCount may be its own duration estimate, not a count"
+    assert "MediaInfo" in result.reasons["frames"]
 
 
 def test_the_ffmpeg_fallback_fills_the_same_rows_and_names_itself(tmp_path):

@@ -131,6 +131,12 @@ DEFAULT_REASONS = {
 #: What MediaInfo leaves unanswered on purpose: it names the chroma layout and bit depth, never ffmpeg's pixel format.
 MEDIAINFO_PIXEL_FORMAT_REASON = "mediainfo names the chroma layout and bit depth, not ffmpeg's pixel-format name"
 
+#: MediaInfo's own `FrameCount` is not a reading this window uses, so a MediaInfo-answered file whose app probe stayed
+#: silent states why the row is empty instead of borrowing the number.
+MEDIAINFO_FRAME_COUNT_REASON = (
+    "the app's own probe did not answer the frame count, and MediaInfo's FrameCount may be its own duration estimate"
+)
+
 #: ffmpeg prints these inside the pixel format's parentheses when the stream leaves the field unset. They are not
 #: measurements, so they must not become one (`bt2020nc/unknown/unknown` is a colour space with two empty fields).
 _UNSET_COLOUR_VALUES = frozenset({"unknown", "unspecified", "reserved"})
@@ -277,6 +283,19 @@ def format_duration(seconds: float) -> str:
 
 def format_fps(fps: float) -> str:
     return f"{float(fps):g} fps"
+
+
+def format_frame_count(frames, measured: str = "") -> str:
+    """``495 (nb_frames)``: the count and the reading that answered it.
+
+    The number alone cannot say whether it is the container's declaration, a demux count or `duration x fps`, and for
+    one file those were three different numbers (493/495, measured 2026-11-25). A probe that reports no reading keeps
+    the bare count, so an older backend still answers the row.
+    """
+    if not frames:
+        return ""
+    count = str(int(frames))
+    return f"{count} ({measured})" if measured else count
 
 
 def format_resolution(width: int, height: int) -> str:
@@ -481,10 +500,13 @@ def _mediainfo_video_fields(track: dict) -> dict:
     width, height = _whole(track.get("Width")), _whole(track.get("Height"))
     if width and height:
         fields["width"], fields["height"] = width, height
-    for key, source in (("bit_depth", "BitDepth"), ("frames", "FrameCount")):
-        number = _whole(track.get(source))
-        if number is not None:
-            fields[key] = number
+    depth = _whole(track.get("BitDepth"))
+    if depth is not None:
+        fields["bit_depth"] = depth
+    # `FrameCount` is deliberately NOT read here. MediaInfo reports the container's declaration when it has one and
+    # computes `Duration x FrameRate` when it does not, so taking it would put a THIRD reading of the frame count
+    # beside the demux count - the 493/495 class in the dialog. The count comes from the app's own probe, which is
+    # the one read, and names the reading that answered it.
     fps = _number(track.get("FrameRate"))
     if fps is not None:
         fields["fps"] = fps
@@ -792,6 +814,10 @@ def parse_backend_info(text: str) -> dict:
     The backend prints one ``Label: value`` line per field and its getters answer ``""``/``0``/``None`` when they could
     not measure; all three read as "not measured" here. ``Resolution`` arrives as ``1920x1080`` and
     ``Duration`` as ``12.5 seconds``.
+
+    ``Frame Count Measured`` and ``Duration Measured`` name the reading that answered (``nb_frames``, ``packets``,
+    ``duration_x_fps``, ``container``): the dialog shows it beside the number because a header count and an estimate
+    are different claims about one file, and the pane and this dialog must not have to guess which one they hold.
     """
     fields: dict = {}
     if not text:
@@ -812,6 +838,11 @@ def parse_backend_info(text: str) -> dict:
             number = re.match(r"[\d.]+", value)
             if number and float(number.group(0)) > 0:
                 fields["duration"] = float(number.group(0))
+            continue
+        if label in ("Frame Count Measured", "Duration Measured"):
+            key = "frame_count_measured" if label.startswith("Frame") else "duration_measured"
+            if value:
+                fields[key] = value.lower()
             continue
         key = _BACKEND_KEYS.get(label)
         if key is None:
@@ -912,6 +943,16 @@ def probe_video_file(
         reasons = {}
         if "pixel_format" not in fields:
             reasons["pixel_format"] = MEDIAINFO_PIXEL_FORMAT_REASON
+        # The frame count has ONE source even here: the app's own probe. MediaInfo wins every other field, but its
+        # `FrameCount` is the container's declaration when the file carries one and MediaInfo's own duration x rate
+        # estimate when it does not - a reading this dialog may not choose, because the pane's number is the probe's.
+        backend = dict((backend_probe or read_backend_info)(str(path)) or {})
+        if backend.get("frames") not in (None, "", 0, 0.0):
+            fields["frames"] = backend["frames"]
+            if backend.get("frame_count_measured"):
+                fields["frame_count_measured"] = backend["frame_count_measured"]
+        else:
+            reasons["frames"] = MEDIAINFO_FRAME_COUNT_REASON
         return _probe_result(fields, reasons, "", f"mediainfo {version}".strip(), audio, text)
 
     reader = header_reader or read_input_header
@@ -921,9 +962,11 @@ def probe_video_file(
     backend = dict((backend_probe or read_backend_info)(str(path)) or {})
 
     # The header wins where both answered (it read the file's own declaration); the backend fills the gaps, and its
-    # frame count is the only answer to the frames row.
+    # frame count - with the reading that answered it - is the only answer to the frames row.
     for key, value in backend.items():
         if key in fields or value in (None, "", 0, 0.0):
+            continue
+        if key not in VIDEO_FIELDS and key != "frame_count_measured":
             continue
         fields[key] = value
 
@@ -1069,7 +1112,7 @@ def _video_section(probe: ProbeResult) -> PropertySection:
     fps = fields.get("fps")
     add("Frame rate", format_fps(fps) if fps else "", "fps")
     frames = fields.get("frames")
-    add("Frames", str(int(frames)) if frames else "", "frames")
+    add("Frames", format_frame_count(frames, fields.get("frame_count_measured")), "frames")
     duration = fields.get("duration")
     add("Duration", format_duration(duration) if duration else "", "duration")
     add("Colour space", fields.get("color_space", ""), "color_space")

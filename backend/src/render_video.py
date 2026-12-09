@@ -345,13 +345,18 @@ class Render:
         input_pix_fmt = videoInfo.get_pixel_format()
         self.borderX = 0
         self.borderY = 0  # set borders for cropping automatically to 0, will be overwritten if borders are detected
-        self.totalInputFrames = videoInfo.get_total_frames()
+        # The renderer's progress denominator is the probe's ONE frame count, and the log names the reading that
+        # answered it (a container declaration, a demux count or the slots estimate): the progress bar and the
+        # window must not be able to disagree about how many source frames a file has.
+        source_count = videoInfo.frame_count()
+        self.totalInputFrames = int(source_count)
         self.totalOutputFrames = int(
             self.totalInputFrames * self.ceilInterpolateFactor
         )
         self.fps = videoInfo.get_fps()
         log(f"phase: video probe {(_perf_counter() - _t_probe) * 1000.0:.0f} ms "
-            f"({self.width}x{self.height}, {self.totalInputFrames} frames, {self.fps:.3f} fps)")
+            f"({self.width}x{self.height}, {self.totalInputFrames} frames [{source_count.measured}], "
+            f"{self.fps:.3f} fps)")
 
         # The render-status block (its own pid-scoped segment, see utils/DisplayChannel.py): the numbers the
         # pane used to scrape out of this process's stdout. Created BEFORE the engines are built so the
