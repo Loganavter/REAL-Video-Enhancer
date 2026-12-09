@@ -1854,7 +1854,8 @@ class GeneralSettingsPage:
                     # asked) and its bar stays visible instead of auto-hiding after 1.2 s, because a scroll nobody
                     # can see is the same defect as no scroll.
                     encoder_scroll = OverlayScrollArea(cell, content_inset=0, reserve_scrollbar_space=False,
-                                                      corner_radius=0, scrollbar_auto_hide=None)
+                                                      corner_radius=0, scrollbar_auto_hide=None,
+                                                      scrollbar_width=6)
                     encoder_scroll.setObjectName("encoderFactScroll")
                     encoder_scroll.setWidgetResizable(True)
                     encoder_content = QWidget(encoder_scroll)
