@@ -89,6 +89,10 @@ COLUMN_PLATE_MARGIN_PX = 6
 #: edge and read as a band rather than as chips. One page margin (9) is the same distance the rows below already keep.
 TAB_STRIP_TOP_INSET_PX = 9
 
+#: The column CONTENT plate's radius (owner, 2026-12-09). One surface for the tab strip, the tab's content and the
+#: inference controls, rounded top and bottom like the deck's own cards; the column plate stays the frame around it.
+CONTENT_PLATE_RADIUS_PX = 10
+
 #: The column plate's corner radius: the same 10 the run card and the transport plate wear, so the three read as one
 #: family of surfaces rather than a card plus a square band.
 COLUMN_PLATE_RADIUS_PX = 10
@@ -757,7 +761,15 @@ class ProcPagePage:
         # (owner, 2026-11-28: "сделай подложку скругленной и убери снизу лишний пад"). The row carries its own rounded
         # plate now (`widget_13`), so a full-height `dialog.background` under it would paint a square band with dead
         # space below the controls.
-        self.bottomMenuSubContainer = SurfacePanel(self.processContainer, background_token=None)
+        # The column's ONE content plate (owner, 2026-12-09): the tab strip, the tab's content and the inference controls
+        # are a single surface, rounded at the top and the bottom, sitting inside the column plate. It used to be a
+        # transparent body with a separate rounded card at the bottom, which read as a card floating in a well; the
+        # owner asked for the block to be a continuation of the content's plate, so the plate moved UP to this container
+        # and the children paint nothing. The container's own top margin (10 px below the column's top) is the air the
+        # tab chips need, and the radius is what rounds the plate above them.
+        self.bottomMenuSubContainer = SurfacePanel(self.processContainer,
+                                                   background_token="surface.page",
+                                                   radius=scaled_px(CONTENT_PLATE_RADIUS_PX))
         self.bottomMenuSubContainer.setObjectName(u"bottomMenuSubContainer")
         #: HORIZONTAL `Ignored`: the strip takes the width the column's layout gives it and never votes on it. Its own
         #: hint is the five tab labels (measured 668 px at 1.0 against a 500 px column), so `MinimumExpanding` made the
@@ -777,7 +789,7 @@ class ProcPagePage:
         # Margins stay zero: the gap belongs to the plate alone (its fixed width is one pad short of the strip), not
         # to the tab host above it, which must keep the strip's full column width for the ribbon's reflow arithmetic.
         scale_layout(self.verticalLayout_21, margins=(0, 0, 0, 0))
-        self.widget_2 = SurfacePanel(self.bottomMenuSubContainer, background_token="surface.page")
+        self.widget_2 = SurfacePanel(self.bottomMenuSubContainer, background_token=None)
         self.widget_2.setObjectName(u"widget_2")
         self.verticalLayout_24 = QVBoxLayout(self.widget_2)
         scale_layout(self.verticalLayout_24, spacing=0)
@@ -810,11 +822,10 @@ class ProcPagePage:
         # buttons stand on its last row (`GeneralSettingsPage.infoRunActions`). The split of ownership is the page's
         # docstring: the page owns the CONTENT, this page owns the PLATE and the controls.
         #
-        # The plate is the page's column plate now (measured 2026-12-09): the run card paints nothing and shows it
-        # through, so the launch block and the previewer are one continuous surface instead of two cards. Its geometry
-        # and radius are unchanged (the radius only matters while a token is set); the content is still laid out to the
-        # same box and the row still stops one pane-gap short of the splitter.
-        self.widget_13 = SurfacePanel(self.bottomMenuSubContainer, background_token="dialog.background",
+        # The block paints nothing: it stands on the column's content plate (`bottomMenuSubContainer`), so the tab's
+        # content and the inference controls are one surface rather than a card floating in a well. Its radius is kept
+        # for the day it needs a plate of its own again; with no token it paints nothing.
+        self.widget_13 = SurfacePanel(self.bottomMenuSubContainer, background_token=None,
                                       radius=scaled_px(TRANSPORT_PLATE_RADIUS_PX))
         #: The plate's width is the row's cell, never a number: `Ignored` horizontally says "take what the layout gives
         #: you, my controls' hint does not vote", `Fixed` vertically keeps its three-row height. The pane gap is the

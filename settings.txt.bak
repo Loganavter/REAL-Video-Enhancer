@@ -1,0 +1,44 @@
+precision,auto
+tensorrt_optimization_level,5
+dynamic_tensorrt_engine,False
+encoder,x265_nvenc
+video_encoder_speed,placebo
+audio_encoder,copy_audio
+subtitle_encoder,copy_subtitle
+audio_bitrate,192k
+preview_enabled,True
+last_upscale_model,2x-Futsuu-Anime(1).pth
+scene_change_detection_method,sudo_scene_detect
+scene_change_detection_enabled,True
+scene_change_detection_threshold,3.6
+discord_rich_presence,True
+ui_scale,1.00
+theme,dark
+video_quality,Very_High
+output_folder_location,/home/jorj
+last_input_folder_location,/home/jorj/Shinda/Users/Джорж/Videos/batch1
+uhd_mode,True
+ncnn_gpu_id,0
+pytorch_gpu_id,0
+auto_border_cropping,False
+video_container,mkv
+video_pixel_format,yuv420p
+pytorch_version,2.9.0
+pytorch_backend,CUDA
+auto_hdr_mode,True
+quality_preset,fast
+gpu_yield_percent,0
+encoder_command,-c:v hevc_nvenc -cq:v 10 -preset p1 -pix_fmt yuv420p10le -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a copy -c:s copy
+temporal_reuse,True
+temporal_reuse_statistic,coarse
+language,en
+output_file_path,/tmp/opencode/bd_violet20s.mkv/tmp/opencode/live-queue-out/verb-queue.mkv
+window_x,1080
+window_y,215
+window_width,1080
+window_height,700
+window_was_maximized,True
+font_family,DejaVu Sans
+preview_split_side,865
+preview_split_stack,
+preview_split_side_share,0.3567

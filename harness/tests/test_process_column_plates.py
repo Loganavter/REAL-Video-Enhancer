@@ -46,6 +46,7 @@ from src.ui.layout_policy import COLUMN_PLATE_TOKEN  # noqa: E402
 from src.ui.pages.proc_page import (  # noqa: E402
     COLUMN_PLATE_MARGIN_PX,
     COLUMN_PLATE_RADIUS_PX,
+    CONTENT_PLATE_RADIUS_PX,
 )
 from src.ui.shell.window import NAV_RAIL_PLATE_TOKEN  # noqa: E402
 
@@ -159,16 +160,22 @@ def test_the_right_plate_margin_is_the_smaller_column_margin(shell):
     assert (body.width() - rect.right() - 1, body.height() - rect.bottom() - 1) == (margin, margin), (
         f"the plate's bottom-right inset is not {margin}: plate {rect} in body {body.rect()}")
 
-    # The preview shows the page plate through; the inference controls' block is its own rounded card on it.
+    # The preview shows the page plate through; the settings column has ONE rounded content plate of its own.
     assert plate.background_token() == COLUMN_PLATE_TOKEN
     assert plate.radius() == scaled_px(COLUMN_PLATE_RADIUS_PX) > 0
     for name, widget in (("preview pane", page.processInfoContainer),
                          ("preview surface", page.previewSubContainer)):
         assert widget.background_token() is None, (
             f"the {name} still paints its own plate - the column plate and the preview would read as two surfaces")
-    assert page.widget_13.background_token() is not None, (
-        "the inference controls' block must stand on a plate of its own, not on the column plate alone")
-    assert page.widget_13.radius() > 0, "that plate is rounded, not a square band"
+    content = page.bottomMenuSubContainer
+    assert content.background_token() == "surface.page", (
+        "the column's content plate must be painted: a transparent body showed the column plate as a square band")
+    assert content.radius() == scaled_px(CONTENT_PLATE_RADIUS_PX) > 0, (
+        "the content plate is rounded at the top and the bottom (owner, 2026-12-09)")
+    for name, widget in (("the tab content", page.widget_2),
+                         ("the inference controls' block", page.widget_13)):
+        assert widget.background_token() is None, (
+            f"{name} must sit ON the content plate, not paint a second surface")
 
 
 def test_the_tab_strip_keeps_air_above_it(shell):

@@ -102,12 +102,12 @@ def _shell(qapp, *, show: bool = True):
     return shell, window
 
 
-def test_the_row_is_its_own_rounded_card_on_the_column_body(qapp):
-    """The column body paints nothing; the run card is a rounded card of its own on top of it.
+def test_the_row_sits_on_the_column_one_content_plate(qapp):
+    """One rounded content plate carries the tab strip, the tab's content and the inference controls.
 
-    The row was transparent until 2026-12-09 so it merged with the column plate. The owner then asked for a plate under
-    the inference controls, rounded like the tab chips: the row wears the card token again while the body keeps painting
-    nothing, so the square band the owner asked to remove never comes back.
+    The plate lives on the column's container (`bottomMenuSubContainer`), not on the row: the owner asked for the block
+    to be a continuation of the content's plate rather than a card of its own, so the row paints nothing and the plate
+    above it is rounded at both ends.
     """
     from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
@@ -117,11 +117,13 @@ def test_the_row_is_its_own_rounded_card_on_the_column_body(qapp):
         row = page.widget_13
         body = page.bottomMenuSubContainer
 
-        assert body.background_token() is None, (
-            "the column body must not paint: a square fill under the row was the band the owner asked to remove")
-        assert row.background_token() == "dialog.background", (
-            "the inference controls' card must be painted: a transparent row showed the column plate as a square band")
-        assert row.radius() > 0, "the card's corners round like every other plate of the family"
+        assert body.background_token() == "surface.page", (
+            "the column's container carries the one content plate; a transparent body brought back the square band")
+        assert body.radius() > 0, "that plate is rounded at the top and the bottom, not a square band"
+        assert row.background_token() is None, (
+            "the row sits ON that plate: painting its own card is the second surface the owner asked to remove")
+        assert page.widget_2.background_token() is None, (
+            "the tab content is on the same plate, so it must not paint its own")
         assert page.processPlate.background_token() == COLUMN_PLATE_TOKEN, "the page plate is the one surface"
         assert row.radius() == scaled_px(TRANSPORT_PLATE_RADIUS_PX) == scaled_px(10), (
             f"the plate family's radius must stay the design 10 resolved through UiScale, got {row.radius()}")
