@@ -57,3 +57,20 @@ def test_the_normal_case_still_computes_a_duration():
 def test_nonsense_values_do_not_raise():
     assert duration_seconds(None, None) == 0.0
     assert duration_seconds("not a number", 24) == 0.0
+
+
+def test_hdr_mode_follows_the_signal_not_the_bit_depth():
+    """A 10-bit bt709 clip is not HDR; queuing it as HDR cost half the frame rate (2026-12-09).
+
+    The queue passed `--hdr_mode` for `videoBitDepth > 8`, so `Untitled1.mov` (10-bit, MediaInfo: bt709) ran a
+    bt2020 pipe that the bt709 encoder converted back on the CPU: 14 fps against 25 with the flag off, frame 93.0 vs
+    40.1 ms per frame. The bit depth still decides the DELIVERY (10-bit output); it must not decide this.
+    """
+    from src.video_probe import hdr_mode_wanted
+
+    assert hdr_mode_wanted("True", False, 10) is False, "a 10-bit SDR clip must not take the HDR pipeline"
+    assert hdr_mode_wanted("True", False, 12) is False
+    assert hdr_mode_wanted("True", True, 10) is True, "a real HDR signal still does"
+    assert hdr_mode_wanted("False", True, 10) is False, "auto HDR off keeps the SDR pipeline"
+    assert hdr_mode_wanted("True", False, None) is False, "an unknown bit depth is not a signal either"
+    assert hdr_mode_wanted("True", False, "Multi File") is False, "a batch sentinel must not raise or mean HDR"
