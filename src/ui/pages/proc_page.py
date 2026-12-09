@@ -1375,14 +1375,11 @@ class ProcPagePage:
                 # by the log instead of by two screenshots.
                 if applied != getattr(self, "_split_logged_px", None):
                     self._split_logged_px = applied
-                    try:
-                        from src.Util import log
+                    from src.Util import log
 
-                        log(f"preview split: side applied={applied} policy={column} floor={self._column_floor_px()} "
-                            f"share={self._saved_split_share()} legacy={self._saved_split(SIDE)} extent={extent} "
-                            f"visible={int(self._page_visible())}")
-                    except Exception:
-                        pass
+                    log(f"preview split: side applied={applied} policy={column} floor={self._column_floor_px()} "
+                        f"share={self._saved_split_share()} legacy={self._saved_split(SIDE)} extent={extent} "
+                        f"visible={int(self._page_visible())}")
                 return applied
             natural_preview, natural_column = self._stack_natural_split()
             # A collapsed band is not part of the page's height: it is hidden, its handle is hidden with it, and the
@@ -1457,19 +1454,15 @@ class ProcPagePage:
         `isVisible()` of its own - asking it raised inside the resize/event-filter chain and left the splitter at
         whatever the last pass had written (measured 2026-12-09: the column read 377 px and the preview 82 px)."""
         split = getattr(self, "_split", None)
-        try:
-            window = split.window() if split is not None else None
-            if window is not None and window.isVisible():
-                # The SPLITTER's top-level window is the honest signal: the page's own body can sit on a hidden stack
-                # page while the window is up, and the window is what decides whether the extent is real.
-                return True
-        except Exception:
-            pass
+        window = split.window() if split is not None else None
+        if window is not None and window.isVisible():
+            # The SPLITTER's top-level window is the honest signal: the page's own body can sit on a hidden stack page
+            # while the window is up, and the window is what decides whether the extent is real.
+            return True
         scroll = getattr(self, "pageScroll", None)
-        try:
-            return bool(scroll is not None and scroll.isVisible())
-        except Exception:
-            return False
+        # `isVisible` on a half-built widget is a plain C++ call: no exception to swallow here (the UI gate counts
+        # `except Exception: pass` on purpose - a silent swallow is where a bug goes to hide).
+        return bool(scroll is not None and scroll.isVisible())
 
     def _saved_split_share(self) -> float | None:
         """The SIDE split as a share of the extent, or None while only a legacy length (or nothing) is stored."""
