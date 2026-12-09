@@ -175,6 +175,16 @@ class HandleApplication:
             dynamic_scaled_optical_flow=self.args.dynamic_scaled_optical_flow,
             ensemble=self.args.ensemble,
             output_to_mpv=self.args.output_to_mpv,
+            temporal_reuse=bool(self.args.temporal_reuse and not self.args.no_temporal_reuse),
+            temporal_reuse_correction=not self.args.no_temporal_reuse_correction,
+            temporal_reuse_threshold=self.args.temporal_reuse_threshold,
+            temporal_reuse_statistic=self.args.temporal_reuse_statistic,
+            temporal_reuse_max_block_mean=self.args.temporal_reuse_max_block_mean,
+            temporal_reuse_max_chain=self.args.temporal_reuse_max_chain,
+            temporal_reuse_warp=not self.args.no_temporal_reuse_warp,
+            temporal_reuse_pixel_veto=self.args.temporal_reuse_pixel_veto,
+            temporal_reuse_auto=not self.args.no_temporal_reuse_auto,
+            quality_preset=self.args.quality_preset,
         )
         
 
@@ -462,6 +472,100 @@ class HandleApplication:
             help="Outputs to mpv instead of an output file (requires mpv to be installed)",
             action="store_true",
             default=False,
+        )
+        parser.add_argument(
+            "--temporal_reuse",
+            help="Reuse the cached upscale when the frame is structurally unchanged, corrected by "
+                 "the frequency-split residual so the picture still follows the source. ON by "
+                 "default: 0/130 frames over the 0.1%% bar on the calibration cut, 1.87x on the "
+                 "render loop, and the auto gate refuses material it cannot certify (it refused "
+                 "dense moving line art outright). --no_temporal_reuse opts out; "
+                 "--no_temporal_reuse_correction keeps the gate but emits the reference verbatim, "
+                 "which loses what changed and is not recommended.",
+            action="store_true",
+            default=True,
+        )
+        parser.add_argument(
+            "--no_temporal_reuse",
+            help="Turn the reuse gate off: every frame runs the model.",
+            action="store_true",
+            default=False,
+        )
+        parser.add_argument(
+            "--no_temporal_reuse_correction",
+            help="Keep the gate but emit the cached frame verbatim (no correction). Measurement "
+                 "only: verbatim reuse is what loses the changed part of the frame (37/130 over "
+                 "the bar on the calibration cut).",
+            action="store_true",
+            default=False,
+        )
+        parser.add_argument(
+            "--temporal_reuse_threshold",
+            help="Max 32px-block mean |delta| (0-255) under which a frame counts as a duplicate "
+                 "of the last KEPT frame. Default 5.0 (TheAnimeScripter: sens 35 / 7).",
+            default=5.0,
+            type=float,
+        )
+        parser.add_argument(
+            "--temporal_reuse_statistic",
+            help="What the gate measures. mean_abs (default): the worst 32px block mean of |luma "
+                 "delta|, threshold in 8-bit levels. channel_max_share: the percentage of pixels "
+                 "whose worst CHANNEL moved by more than 8 levels - the quantity the acceptance "
+                 "bar counts - threshold in percent (this mode ignores the auto tuner, which works "
+                 "in levels). coarse: the same block statistic taken on a 3 px low-pass with the "
+                 "estimated translation compensated, then the minimum of the warped and un-warped "
+                 "comparison - the same threshold unit as mean_abs, and the mode that measures the "
+                 "drawing instead of the scan's registration. It also moves the reused frame by "
+                 "the estimate.",
+            choices=("mean_abs", "channel_max_share", "coarse"),
+            default="mean_abs",
+        )
+        parser.add_argument(
+            "--no_temporal_reuse_warp",
+            help="Keep the reused frame's geometry as it is: do not move the cached picture by the "
+                 "gate's translation estimate before the residual correction. Without it a reuse "
+                 "leaves the drawing where the previous frame put it, which is the scan's wobble "
+                 "(0.1-0.5 px in the measured material).",
+            action="store_true",
+            default=False,
+        )
+        parser.add_argument(
+            "--temporal_reuse_max_block_mean",
+            help="second condition for channel_max_share: a would-be duplicate whose worst 32 px "
+                 "block mean (channel-max, 8-bit levels) exceeds this is a miss, whatever its area. "
+                 "None = off.",
+            default=None,
+            type=float,
+        )
+        parser.add_argument(
+            "--temporal_reuse_max_chain",
+            help="Maximum number of consecutive frames taken from the cache. Default 4; 0 = "
+                 "unbounded.",
+            default=4,
+            type=int,
+        )
+        parser.add_argument(
+            "--temporal_reuse_pixel_veto",
+            help="Full-res max |delta| (0-255) above which a would-be duplicate is kept anyway. "
+                 "0 = off (default). Use 40 for clean anime (catches mouth flaps/blinks); on "
+                 "grainy film it rejects nearly every duplicate (measured 1.1%% reuse vs 46.8%%).",
+            default=0.0,
+            type=float,
+        )
+        parser.add_argument(
+            "--no_temporal_reuse_auto",
+            help="Disable automatic threshold/veto tuning (it is chosen from the first ~12 "
+                 "rendered frames, where both the LR delta and the real HR delta are known).",
+            action="store_true",
+            default=False,
+        )
+        parser.add_argument(
+            "--quality_preset",
+            help="best (default): the auto gate refuses to reuse material it cannot certify; "
+                 "fast: it falls back to the strictest threshold in range instead of disabling "
+                 "the gate. Only the reuse tuner reads this switch.",
+            choices=("best", "fast"),
+            default="best",
         )
         parser.add_argument(
             "--list_backends",

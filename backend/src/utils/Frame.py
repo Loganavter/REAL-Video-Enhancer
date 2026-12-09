@@ -66,13 +66,19 @@ class Frame:
         self._bytes = frame
         return self
     
-    def set_frame_tensor(self, frame: Any) -> "Frame":
+    def set_frame_tensor(self, frame: Any, copy: bool = True, sync: bool = True) -> "Frame":
         # might need to sync streams here
         if _torch is not None and not isinstance(frame, _torch.Tensor):
             raise TypeError(f"Expected torch.Tensor, got {type(frame).__name__}")
         self._invalidate_cache("tensor")
-        self._tensor = frame.clone()
-        _torch_utils.sync_all_streams()
+        # `copy=True` is the historic one-argument behaviour (the caller may keep writing into
+        # the buffer it handed over). `copy=False` hands the tensor over as-is, for callers that
+        # just allocated it and will not touch it again.
+        self._tensor = frame.clone() if copy else frame
+        if sync:
+            # device-wide barrier; callers that already ordered their work on their own stream
+            # pass sync=False (a full synchronize per frame costs 2-4 ms of lost overlap)
+            _torch_utils.sync_all_streams()
         return self
 
     def set_frame_np(self, frame: Any) -> "Frame":
