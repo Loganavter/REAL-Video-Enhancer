@@ -76,6 +76,40 @@ _UNSET_WORDS = frozenset({"unknown", "reserved", "reserved0", ""})
 _SITING_WORDS = ("progressive", "interlaced")
 #: Every parenthesised group on the stream line; the colour block is one of them.
 _PARENTHESISED = re.compile(r"\(([^()]*)\)")
+#: The rate as a ratio, when the source states it that way: `24000/1001 fps`, `25/1 fps` (and `tbr`, which ffmpeg
+#: prints beside the rate and which some lines carry instead of it).
+_FPS_RATIONAL = re.compile(r"(?<![\w/.])(\d+)\s*/\s*(\d+)\s*(?:fps|tbr)\b", re.IGNORECASE)
+#: A bare ratio on the line (`24000/1001` - e.g. a `r_frame_rate` field): accepted only when the line holds exactly
+#: one, so a time base (`1/24000`) beside a rate cannot be mistaken for it. The word boundaries keep a codec tag
+#: (`avc1 / 0x31637661`) from reading as a fraction.
+_RATE_RATIO = re.compile(r"(?<![\w/.])(\d+)\s*/\s*(\d+)(?![\w/.])")
+#: The rate as a decimal: `23.98 fps`. ffmpeg's `-i` stream line prints this form even for a 24000/1001 source.
+_FPS_DECIMAL = re.compile(r"(\d+(?:\.\d+)?)\s*(?:fps|tbr)\b", re.IGNORECASE)
+
+
+def parse_frame_rate(stream_line: str | None) -> tuple[tuple[int, int] | None, float]:
+    """One line's frame rate in BOTH forms: `(rational, float)`.
+
+    The rational is what a container and a muxer named (`24000/1001`, `25/1`) and what `duration x rate` must
+    multiply by to land on the container's own count; the float is what the pane shows. When the line prints only
+    `23.98 fps` the rational is None and the float is all there is - the caller may not invent a ratio from a decimal
+    (23.98 is not 24000/1001). An unreadable line answers `(None, 0.0)`, the same "no rate" the old `get_fps` gave.
+    """
+    text = stream_line or ""
+    numerator = denominator = 0
+    match = _FPS_RATIONAL.search(text)
+    if match is not None:
+        numerator, denominator = int(match.group(1)), int(match.group(2))
+    else:
+        ratios = _RATE_RATIO.findall(text)
+        if len(ratios) == 1:
+            numerator, denominator = int(ratios[0][0]), int(ratios[0][1])
+    if numerator > 0 and denominator > 0:
+        return (numerator, denominator), numerator / denominator
+    match = _FPS_DECIMAL.search(text)
+    if match:
+        return None, float(match.group(1))
+    return None, 0.0
 
 
 @dataclass(frozen=True)
@@ -165,6 +199,7 @@ if not __name__ == "__main__":
         MEASURED_DURATION_X_FPS,
         MEASURED_SEGMENT,
         SourceFact,
+        slots_from_duration as _slots_from_duration,
         source_duration as _source_duration,
         source_frame_count as _source_frame_count,
     )
@@ -180,6 +215,7 @@ else:
         MEASURED_DURATION_X_FPS,
         MEASURED_SEGMENT,
         SourceFact,
+        slots_from_duration as _slots_from_duration,
         source_duration as _source_duration,
         source_frame_count as _source_frame_count,
     )
@@ -193,6 +229,13 @@ class VideoInfo(ABC):
     def get_width_x_height(self) -> List[int]: ...
     @abstractmethod
     def get_fps(self) -> float: ...
+    def get_fps_rational(self) -> tuple[int, int] | None:
+        """The rate's exact form (`24000/1001`) when the source stated one, else None.
+
+        A concrete default because a reader that knows only the float is not wrong, it is less exact: the arithmetic
+        falls back to `get_fps()` (see `MediaCount.slots_from_duration`).
+        """
+        return None
     @abstractmethod
     def get_color_space(self) -> str: ...
     @abstractmethod
@@ -216,9 +259,13 @@ class VideoInfo(ABC):
         """The frame count this reader can answer, and the reading that answered it.
 
         A header-only reader (`FFMpegInfoWrapper`) can only estimate from `duration x fps`; `OpenCVInfo` overrides this
-        with the one read (`MediaCount.source_frame_count`). Every consumer asks THIS, never its own idea.
+        with the one read (`MediaCount.source_frame_count`). Every consumer asks THIS, never its own idea. The
+        estimate multiplies the RATIONAL rate when the line stated one (`slots_from_duration`).
         """
-        return SourceFact(int(self.get_duration_seconds() * self.get_fps()), MEASURED_DURATION_X_FPS)
+        return SourceFact(
+            _slots_from_duration(self.get_duration_seconds(), self.get_fps(), self.get_fps_rational()),
+            MEASURED_DURATION_X_FPS,
+        )
 
     def source_duration(self) -> SourceFact:
         """The file's length, and the reading that answered it."""
@@ -230,6 +277,8 @@ class FFMpegInfoWrapper(VideoInfo):
         self.ffmpeg_path = ffmpeg_path
         self.stream_line = None
         self.stream_line_2 = None
+        #: `(rational, float)` read ONCE from the stream line by `frame_rate()`; the two names below are its faces.
+        self._frame_rate = None
         self._get_ffmpeg_info()
 
     def _get_ffmpeg_info(self):
@@ -278,17 +327,39 @@ class FFMpegInfoWrapper(VideoInfo):
 
     def get_total_frames(self) -> int:
         """`duration x fps` - the SLOTS estimate. `frame_count()` is the answer; this is the estimate it may carry."""
-        return int(self.get_duration_seconds() * self.get_fps())
+        return _slots_from_duration(
+            self.get_duration_seconds(), self.get_fps(), self.get_fps_rational()
+        )
 
     def get_width_x_height(self) -> List[int]:
         width, height = re.search(r"video:.* (\d+)x(\d+)",self.ffmpeg_output_stripped).groups()[:2]
         return [int(width), int(height)]
 
+    def frame_rate(self) -> tuple[tuple[int, int] | None, float]:
+        """The stream's ONE frame rate, as `(rational, float)`, parsed once and cached.
+
+        The stream line is the only place this reader looks: its first video stream states the rate, and a second
+        video line is only a fallback for a file whose first stream printed none. Everything that needs the rate asks
+        here or through `get_fps`/`get_fps_rational`, so one file cannot answer two rates.
+        """
+        cached = getattr(self, "_frame_rate", None)
+        if cached is None:
+            cached = parse_frame_rate(getattr(self, "stream_line", None))
+            if cached[1] <= 0.0:
+                cached = parse_frame_rate(getattr(self, "stream_line_2", None))
+            if cached[1] <= 0.0:
+                # Last resort for a synthetic/old wrapper that kept only the whole text: never a second media read.
+                cached = parse_frame_rate(getattr(self, "ffmpeg_output_stripped", None))
+            self._frame_rate = cached
+        return cached
+
     def get_fps(self) -> float:
-        # An unreadable file has no "N fps" line: answer 0.0 instead of raising out of the probe. Every caller already
-        # treats a zero fps as "unknown" (`get_duration_seconds` returns 0.0, the output count falls back).
-        match = re.search(r"(\d+\.?\d*) fps", self.ffmpeg_output_stripped or "")
-        return float(match.group(1)) if match else 0.0
+        """The rate as the pane displays it. An unreadable file answers 0.0, not an exception."""
+        return self.frame_rate()[1]
+
+    def get_fps_rational(self) -> tuple[int, int] | None:
+        """The rate as the container stated it (`24000/1001`), or None when ffmpeg printed only a decimal."""
+        return self.frame_rate()[0]
     
     def colour_block(self) -> ColourBlock:
         """The stream's declared colour facts, parsed once from its single `(...)` colour block.
@@ -433,6 +504,7 @@ class OpenCVInfo(VideoInfo):
             start_time=self.start_time,
             end_time=self.end_time,
             fps=self.get_fps(),
+            fps_rational=self.get_fps_rational(),
             duration=self.get_duration_seconds(),
         )
         self._frame_count = fact
@@ -448,7 +520,10 @@ class OpenCVInfo(VideoInfo):
         if self.start_time or self.end_time:
             return SourceFact(float(self.get_duration_seconds()), MEASURED_SEGMENT)
         return _source_duration(
-            self.ffmpeg_info.get_duration_seconds(), self.frame_count(), self.get_fps()
+            self.ffmpeg_info.get_duration_seconds(),
+            self.frame_count(),
+            self.get_fps(),
+            self.get_fps_rational(),
         )
 
     def get_total_frames(self) -> int:
@@ -460,9 +535,16 @@ class OpenCVInfo(VideoInfo):
 
 
     def get_fps(self) -> float:
-        fps = self.cap.get(cv2.CAP_PROP_FPS)
-        return fps
-    
+        """The ONE rate this file has: the stream line's, not OpenCV's second opinion.
+
+        `cv2.CAP_PROP_FPS` read the same container a second time and could disagree with the line the backend already
+        parsed (and it carried no rational at all). One file, one rate - the probe's (`FFMpegInfoWrapper.frame_rate`).
+        """
+        return self.ffmpeg_info.get_fps()
+
+    def get_fps_rational(self) -> tuple[int, int] | None:
+        return self.ffmpeg_info.get_fps_rational()
+
     def get_color_space(self) -> str:
         return self.ffmpeg_info.get_color_space()
     
@@ -505,6 +587,10 @@ def print_video_info(video_info: VideoInfo):
     print(f"Frame Count Measured: {frames.measured}")
     print(f"Resolution: {video_info.get_width_x_height()[0]}x{video_info.get_width_x_height()[1]}")
     print(f"FPS: {video_info.get_fps()}")
+    # The two forms travel together across the process boundary: the app's arithmetic uses the ratio, its pane shows
+    # the float. `None` means the source printed only `N fps` and the float is all there is.
+    rational = video_info.get_fps_rational()
+    print(f"FPS Rational: {rational[0]}/{rational[1]}" if rational else "FPS Rational: None")
     print(f"Color Space: {video_info.get_color_space()}")
     print(f"Color Transfer: {video_info.get_color_transfer()}")
     print(f"Color Primaries: {video_info.get_color_primaries()}")
@@ -514,7 +600,14 @@ def print_video_info(video_info: VideoInfo):
     print(f"Is HDR: {video_info.is_hdr()}")
     print(f"Bit Depth: {video_info.get_bit_depth()}")
 
-__all__ = ["ColourBlock", "FFMpegInfoWrapper", "OpenCVInfo", "parse_colour_block", "print_video_info"]
+__all__ = [
+    "ColourBlock",
+    "FFMpegInfoWrapper",
+    "OpenCVInfo",
+    "parse_colour_block",
+    "parse_frame_rate",
+    "print_video_info",
+]
 
 if __name__ == "__main__":
     video_path = "/home/pax/Downloads/ffv1_youtube_test2.mkv"
