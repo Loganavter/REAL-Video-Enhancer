@@ -121,6 +121,90 @@ LOOK: dict[str, tuple[str, str]] = {
     "#progressBar{background-color}": ("progress.track.background", "#343b47"),
     "QPushButton::toolTip / menus{background-color}": ("tooltip.background", "#676e7b"),
     "QToolTip{color}": ("tooltip.text", "#ffffff"),
+# --- toolkit tokens RVE did not name (measured 2026-12-09, research cell rve-token-gap) --------------------------
+#
+# The toolkit ships 137 palette tokens; this table named 39 of them and every other one fell back to FLUENT's default.
+# Two of those defaults were measurably on screen: `#2b2b2b` (up to 3.14% of the Process page) and `#263844`. A token
+# nobody states is not "the toolkit's business" - it is a colour in the app that no one chose.
+#
+# The rows below are the tokens that a widget RVE actually BUILDS reads (46 survive the intersection; 12 of them were
+# FLUENT pins that change nothing, so they are not listed). Everything not listed paints no RVE widget: 23 tokens belong
+# to widgets this app never constructs (Switch, TextListWidget, SidebarNavList, flyouts, the colour dialog, the custom
+# title bar) and 29 have no paint read at all (the dead `button.default`/`button.primary` families and the menu/flyout
+# literals).
+#
+# Roles are the original 2.4.x ladder: controls `#2c313c`, page `#16191d`, window body `#1f232a`, hover `#343b47`,
+# checked/selected `#676e7b`, ink `#ffffff`; a toolkit-only affordance (focus ring, caret selection) keeps FLUENT.
+
+    # hairline inside cards/lists (the page's own HLine rule stays white)
+    "separator.color (toolkit token)": ("separator.color", "#343b47"),
+    # row hover
+    "list_item.background.hover (toolkit token)": ("list_item.background.hover", "#343b47"),
+    # control hairline
+    "input.border.thin (toolkit token)": ("input.border.thin", "#676e7b"),
+    # toggle hover
+    "button.toggle.background.hover (toolkit token)": ("button.toggle.background.hover", "#343b47"),
+    # field text
+    "input.text (toolkit token)": ("input.text", "#ffffff"),
+    # disabled field text
+    "input.text.disabled (toolkit token)": ("input.text.disabled", "#cccccc"),
+    # toggled (checked)
+    "button.toggle.background.pressed (toolkit token)": ("button.toggle.background.pressed", "#676e7b"),
+    # checkbox hover
+    "checkbox.background.hover (toolkit token)": ("checkbox.background.hover", "#343b47"),
+    # checkbox checked
+    "checkbox.background.pressed (toolkit token)": ("checkbox.background.pressed", "#676e7b"),
+    # checkbox label
+    "checkbox.text (toolkit token)": ("checkbox.text", "#ffffff"),
+    # disabled checkbox label
+    "checkbox.text.disabled (toolkit token)": ("checkbox.text.disabled", "#cccccc"),
+    # the toolkit's OWN field token (combos, line edits)
+    "input.background (toolkit token)": ("input.background", "#2c313c"),
+    # queue row with keyboard focus
+    "list_item.background.focused (toolkit token)": ("list_item.background.focused", "#676e7b"),
+    # menu row text
+    "menu.text (toolkit token)": ("menu.text", "#ffffff"),
+    # toast text
+    "toast.text (toolkit token)": ("toast.text", "#ffffff"),
+    # button hairline
+    "button.dialog.default.border (toolkit token)": ("button.dialog.default.border", "#343b47"),
+    # checked + hover
+    "button.toggle.background.checked.hover (toolkit token)": ("button.toggle.background.checked.hover", "#676e7b"),
+    # disabled toggle
+    "button.toggle.background.disabled (toolkit token)": ("button.toggle.background.disabled", "#676e7b"),
+    # rich-text table hairline
+    "help.separator (toolkit token)": ("help.separator", "#343b47"),
+    # disabled field plate
+    "input.background.disabled (toolkit token)": ("input.background.disabled", "#2c313c"),
+    # field hover
+    "input.background.hover (toolkit token)": ("input.background.hover", "#343b47"),
+    # disabled control hairline
+    "input.border.thin.disabled (toolkit token)": ("input.border.thin.disabled", "#676e7b"),
+    # text engine ink
+    "label.text (toolkit token)": ("label.text", "#ffffff"),
+    # menu row hover
+    "menu.background.hover (toolkit token)": ("menu.background.hover", "#343b47"),
+    # disabled menu row
+    "menu.text.disabled (toolkit token)": ("menu.text.disabled", "#cccccc"),
+    # progress chunk (the original's QProgressBar::chunk is white)
+    "progress.fill (toolkit token)": ("progress.fill", "#ffffff"),
+    # progress caption
+    "progress.text (toolkit token)": ("progress.text", "#ffffff"),
+    # disabled slider thumb
+    "slider.thumb.disabled (toolkit token)": ("slider.thumb.disabled", "#676e7b"),
+    # slider thumb
+    "slider.thumb.outer (toolkit token)": ("slider.thumb.outer", "#2c313c"),
+    # disabled slider track
+    "slider.track.disabled (toolkit token)": ("slider.track.disabled", "#676e7b"),
+    # filled slider track
+    "slider.track.filled (toolkit token)": ("slider.track.filled", "#676e7b"),
+    # slider hover
+    "slider.track.hover (toolkit token)": ("slider.track.hover", "#343b47"),
+    # slider trough
+    "slider.track.unfilled (toolkit token)": ("slider.track.unfilled", "#2c313c"),
+    # tooltip plate edge
+    "tooltip.border (toolkit token)": ("tooltip.border", "#676e7b"),
+
 }
 
 
@@ -296,6 +380,90 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     "QPushButton::toolTip / menus{background-color}": ("tooltip.background", "#ffffff"),
     "QToolTip{color}": ("tooltip.text", "#1b1d21"),
     "QToolTip{border}": ("tooltip.border", "#cfc7b7"),
+# --- toolkit tokens RVE did not name (measured 2026-12-09, research cell rve-token-gap) --------------------------
+#
+# The toolkit ships 137 palette tokens; this table named 39 of them and every other one fell back to FLUENT's default.
+# Two of those defaults were measurably on screen: `#2b2b2b` (up to 3.14% of the Process page) and `#263844`. A token
+# nobody states is not "the toolkit's business" - it is a colour in the app that no one chose.
+#
+# The rows below are the tokens that a widget RVE actually BUILDS reads (46 survive the intersection; 12 of them were
+# FLUENT pins that change nothing, so they are not listed). Everything not listed paints no RVE widget: 23 tokens belong
+# to widgets this app never constructs (Switch, TextListWidget, SidebarNavList, flyouts, the colour dialog, the custom
+# title bar) and 29 have no paint read at all (the dead `button.default`/`button.primary` families and the menu/flyout
+# literals).
+#
+# Roles are the original 2.4.x ladder: controls `#2c313c`, page `#16191d`, window body `#1f232a`, hover `#343b47`,
+# checked/selected `#676e7b`, ink `#ffffff`; a toolkit-only affordance (focus ring, caret selection) keeps FLUENT.
+
+    # hairline inside cards/lists (the page's own HLine rule stays white)
+    "separator.color (toolkit token)": ("separator.color", "#cfc7b7"),
+    # row hover
+    "list_item.background.hover (toolkit token)": ("list_item.background.hover", "#f7f4ed"),
+    # control hairline
+    "input.border.thin (toolkit token)": ("input.border.thin", "#bdb5a6"),
+    # toggle hover
+    "button.toggle.background.hover (toolkit token)": ("button.toggle.background.hover", "#f7f4ed"),
+    # field text
+    "input.text (toolkit token)": ("input.text", "#1b1d21"),
+    # disabled field text
+    "input.text.disabled (toolkit token)": ("input.text.disabled", "#a9a49b"),
+    # toggled (checked)
+    "button.toggle.background.pressed (toolkit token)": ("button.toggle.background.pressed", "#ddd5c4"),
+    # checkbox hover
+    "checkbox.background.hover (toolkit token)": ("checkbox.background.hover", "#f7f4ed"),
+    # checkbox checked
+    "checkbox.background.pressed (toolkit token)": ("checkbox.background.pressed", "#ddd5c4"),
+    # checkbox label
+    "checkbox.text (toolkit token)": ("checkbox.text", "#1b1d21"),
+    # disabled checkbox label
+    "checkbox.text.disabled (toolkit token)": ("checkbox.text.disabled", "#a9a49b"),
+    # the toolkit's OWN field token (combos, line edits)
+    "input.background (toolkit token)": ("input.background", "#ffffff"),
+    # queue row with keyboard focus
+    "list_item.background.focused (toolkit token)": ("list_item.background.focused", "#ddd5c4"),
+    # menu row text
+    "menu.text (toolkit token)": ("menu.text", "#1b1d21"),
+    # toast text
+    "toast.text (toolkit token)": ("toast.text", "#1b1d21"),
+    # button hairline
+    "button.dialog.default.border (toolkit token)": ("button.dialog.default.border", "#cfc7b7"),
+    # checked + hover
+    "button.toggle.background.checked.hover (toolkit token)": ("button.toggle.background.checked.hover", "#ddd5c4"),
+    # disabled toggle
+    "button.toggle.background.disabled (toolkit token)": ("button.toggle.background.disabled", "#e8e2d6"),
+    # rich-text table hairline
+    "help.separator (toolkit token)": ("help.separator", "#cfc7b7"),
+    # disabled field plate
+    "input.background.disabled (toolkit token)": ("input.background.disabled", "#efece5"),
+    # field hover
+    "input.background.hover (toolkit token)": ("input.background.hover", "#f7f4ed"),
+    # disabled control hairline
+    "input.border.thin.disabled (toolkit token)": ("input.border.thin.disabled", "#cfc7b7"),
+    # text engine ink
+    "label.text (toolkit token)": ("label.text", "#1b1d21"),
+    # menu row hover
+    "menu.background.hover (toolkit token)": ("menu.background.hover", "#f7f4ed"),
+    # disabled menu row
+    "menu.text.disabled (toolkit token)": ("menu.text.disabled", "#a9a49b"),
+    # progress chunk (the original's QProgressBar::chunk is white)
+    "progress.fill (toolkit token)": ("progress.fill", "#134b8f"),
+    # progress caption
+    "progress.text (toolkit token)": ("progress.text", "#1b1d21"),
+    # disabled slider thumb
+    "slider.thumb.disabled (toolkit token)": ("slider.thumb.disabled", "#efece5"),
+    # slider thumb
+    "slider.thumb.outer (toolkit token)": ("slider.thumb.outer", "#ffffff"),
+    # disabled slider track
+    "slider.track.disabled (toolkit token)": ("slider.track.disabled", "#efece5"),
+    # filled slider track
+    "slider.track.filled (toolkit token)": ("slider.track.filled", "#ddd5c4"),
+    # slider hover
+    "slider.track.hover (toolkit token)": ("slider.track.hover", "#f7f4ed"),
+    # slider trough
+    "slider.track.unfilled (toolkit token)": ("slider.track.unfilled", "#e8e3d8"),
+    # tooltip plate edge
+    "tooltip.border (toolkit token)": ("tooltip.border", "#cfc7b7"),
+
 }
 
 #: The colour the DARK look puts behind a picture: the preview pane's own dark plate, one step below the page it sits on
