@@ -1326,6 +1326,7 @@ class ProcPagePage:
         splitter = self._split
         if splitter is None:                     # the page has not been laid out yet: nothing to size
             return column
+
         self._applying_split = True
         try:
             if mode == SIDE:
@@ -1352,7 +1353,7 @@ class ProcPagePage:
 
                         saved = self._saved_split(SIDE)
                         log(f"preview split: side applied={applied} policy={column} floor={self._column_floor_px()} "
-                            f"saved={saved} extent={extent}")
+                            f"saved={saved} extent={extent} visible={int(bool(self.isVisible()))}")
                     except Exception:
                         pass
                 return applied
