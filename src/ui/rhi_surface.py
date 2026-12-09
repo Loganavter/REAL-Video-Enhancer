@@ -78,17 +78,20 @@ def configure_rhi_widget(widget: QRhiWidget) -> None:
         if state["stood_down"] or state["failures"] < RHI_STANDDOWN_FAILURES:
             return
         state["stood_down"] = True
-        try:
-            widget.hide()
-        except Exception:
-            pass
-        print(f"[preview] {type(widget).__name__} stood down after {state['failures']} failed paints "
-              f"(requested={name}): the pane is hidden rather than repainting without an RHI", flush=True)
+        # The SURFACE does not hide itself: it has no fallback to put in its place, and a hidden pane inside a layout
+        # that was built around it removes rows the rest of the page navigates through (measured 2026-12-09: four
+        # preview-column navigation tests lost every row when the offscreen stand's panes stood down). It reports the
+        # request instead - `standdown_requested()` - and the HOST that owns a raster fallback decides (the process
+        # page builds one when `gpu_preview_available()` is false; a runtime loss there is that page's call).
+        print(f"[preview] {type(widget).__name__} has failed {state['failures']} paints without an RHI "
+              f"(requested={name}); the host may stand the pane down", flush=True)
 
     try:
         widget.renderFailed.connect(_on_render_failed)
     except Exception:
         pass
+    widget.rhi_standdown_requested = lambda: bool(state["stood_down"])   # the host's signal, not a private hide
+    widget.rhi_failures = lambda: int(state["failures"])
 
 
 class _RhiSurfacePrimer(QRhiWidget):

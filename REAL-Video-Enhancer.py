@@ -933,6 +933,16 @@ class MainWindow(QMainWindow):
             self.processTab.refreshQueueRows()
             return
 
+        # A value that is two paths glued (measured 2026-12-08: an input's path followed by an old output's path, with
+        # no boundary a path reader can see) is not a path: neither its name nor its folder can be read off it, and a
+        # row queued under it would write nowhere. Replace it with the derivation into the last export's folder BEFORE
+        # the choice guard below asks anything about it.
+        if output_path and not output_path_io.is_single_path(output_path):
+            refreshed = self.setDefaultOutputFile(
+                input_file, output_path_io.stored_directory(self.settings, self.homeDir)
+            )
+            output_path = refreshed or output_path
+
         # A path this app DERIVED that now exists is stale, not a choice: re-derive it, which is what bumps the
         # `_(n)` suffix past the files already on disk. Without this the field kept the name a previous run wrote, so
         # queueing the same job again asked "overwrite?" instead of picking the next free name (owner, 2026-11-28:
