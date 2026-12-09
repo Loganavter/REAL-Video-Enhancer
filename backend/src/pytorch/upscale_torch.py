@@ -3,7 +3,7 @@ import math
 
 import gc
 from .torch_utils import TorchUtils
-from .UpscaleModelWrapper import UpscaleModelWrapper
+from .upscale_model_wrapper import UpscaleModelWrapper
 import torch as torch
 import torch.nn.functional as F
 import sys

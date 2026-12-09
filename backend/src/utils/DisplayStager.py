@@ -25,7 +25,7 @@ Frame), and `submit` refuses to work when it is not there.
 
 from __future__ import annotations
 
-from . import Frame as frame_module
+from . import frame as frame_module
 
 
 def fit_box(in_width: int, in_height: int, box_width: int, box_height: int) -> tuple[int, int]:

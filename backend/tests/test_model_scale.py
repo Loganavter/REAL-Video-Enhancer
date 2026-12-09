@@ -36,7 +36,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-WRAPPER_PATH = BACKEND_DIR / "src" / "pytorch" / "UpscaleModelWrapper.py"
+WRAPPER_PATH = BACKEND_DIR / "src" / "pytorch" / "upscale_model_wrapper.py"
 MODEL = "models/4xNomos8k_span_otf_weak_no_update_params.pth"
 
 
@@ -322,7 +322,7 @@ def test_the_render_path_refuses_a_tensor_that_disagrees_with_the_scale():
     """`UpscaleTorch` cannot be imported here (it imports torch at module scope), so this pins the
     guard in its source: the frame is built at `videoWidth * scale`, and a model that returns another
     geometry must raise before that Frame exists rather than become a crop or a reshape error."""
-    source = (BACKEND_DIR / "src" / "pytorch" / "UpscaleTorch.py").read_text()
+    source = (BACKEND_DIR / "src" / "pytorch" / "upscale_torch.py").read_text()
 
     assert "def _assert_model_geometry" in source
     assert source.count("self._assert_model_geometry(") == 2, (
