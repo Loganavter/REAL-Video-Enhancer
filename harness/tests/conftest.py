@@ -276,6 +276,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_check_report_locators.py": "gate",  # also slow
     "test_check_translations.py": "gate",
     "test_color_pipe.py": "render",
+    "test_colour_tags.py": "render",
     "test_combo_heights.py": "ui",
     "test_compare_controller.py": "preview",
     "test_compare_presentation.py": "preview",

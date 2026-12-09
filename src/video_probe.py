@@ -57,6 +57,42 @@ def hdr_mode_wanted(auto_hdr: str, is_hdr, bit_depth) -> bool:
 
     `bit_depth` stays in the signature because the callers read it for the DELIVERY decision (10-bit output); this
     rule deliberately ignores it.
+
+    The `is_hdr` argument must be the transfer/primaries SIGNAL, not a substring search over the probe text:
+    `is_hdr_signal()` below is what a caller that has the tags should pass.
     """
     del bit_depth
     return str(auto_hdr) == "True" and bool(is_hdr)
+
+
+#: The two transfer functions a consumer display cannot show without tone mapping. Everything else (`bt709`,
+#: `bt2020-10`, `smpte170m`, `iec61966-2-1`) is SDR, however many bits the samples take.
+HDR_TRANSFERS = ("smpte2084", "arib-std-b67")
+
+
+def is_hdr_signal(color_transfer, color_primaries) -> bool:
+    """PQ (`smpte2084`) or HLG (`arib-std-b67`) with bt2020 primaries - the only declaration that means HDR.
+
+    A bt2020 clip with an SDR transfer is wide-gamut SDR and stays in the SDR pipeline; a 10-bit bt709 clip is SDR
+    too. Both were read as HDR while the check was a substring search, and the second one cost half the frame rate.
+    """
+    transfer = str(color_transfer or "").strip().lower()
+    primaries = str(color_primaries or "").strip().lower()
+    return transfer in HDR_TRANSFERS and primaries.startswith("bt2020")
+
+
+def source_bit_depth(pixel_format) -> int:
+    """The depth a pixel-format name carries, for the DELIVERY decision: 10/12/16-bit names, else 8.
+
+    Reads the name rather than `get_bit_depth()`, which only recognises `p10le` (a 12-bit clip would be called
+    8-bit). `nv12` stays 8-bit: the marker is `p12`/`12le`, not the digits anywhere in the name.
+    """
+    text = str(pixel_format or "").strip().lower()
+    if not text:
+        return 8
+    for depth in (16, 12, 10):
+        if f"p{depth:02d}" in text or f"{depth}le" in text or f"{depth}be" in text:
+            return depth
+    if text in ("rgb48le", "rgb48be"):
+        return 16
+    return 8

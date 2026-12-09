@@ -271,6 +271,115 @@ def resolve_output_pixel_format(requested: str | None, high_bitdepth: bool,
     return "yuv420p10le" if (high_bitdepth and not interpolating) else "yuv420p"
 
 
+#: The four ffmpeg output options that describe the encoded stream, and the attribute each is read from.
+OUTPUT_COLOUR_OPTIONS = (
+    ("-colorspace", "color_space"),
+    ("-color_primaries", "color_primaries"),
+    ("-color_trc", "color_transfer"),
+    ("-color_range", "color_range"),
+)
+
+#: Transfers that mean HDR, mirroring `src/video_probe.py` (the backend cannot import the GUI module).
+_HDR_TRANSFERS = ("smpte2084", "arib-std-b67")
+
+#: The output description a renderer falls back to when the source declares nothing. HDR appears here only when the
+#: caller asked for the HDR pipeline, which is a signal decision made from the probe (`hdr_mode_wanted`).
+SDR_OUTPUT_COLOUR = {"-colorspace": "bt709", "-color_primaries": "bt709",
+                     "-color_trc": "bt709", "-color_range": "tv"}
+HDR_OUTPUT_COLOUR = {"-colorspace": "bt2020nc", "-color_primaries": "bt2020",
+                     "-color_trc": "smpte2084", "-color_range": "tv"}
+
+
+def is_hdr_signal(color_transfer, color_primaries) -> bool:
+    """PQ or HLG with bt2020 primaries; a bit depth is not a signal. See `src/video_probe.is_hdr_signal`."""
+    transfer = str(color_transfer or "").strip().lower()
+    primaries = str(color_primaries or "").strip().lower()
+    return transfer in _HDR_TRANSFERS and primaries.startswith("bt2020")
+
+
+def option_value(encoder_line: str | None, option: str) -> str | None:
+    """The value `encoder_line` gives `option`, in either `-opt value` or `-opt=value` spelling."""
+    tokens = (encoder_line or "").split()
+    for index, token in enumerate(tokens):
+        if token == option and index + 1 < len(tokens):
+            return tokens[index + 1]
+        if token.startswith(option + "="):
+            return token.split("=", 1)[1]
+    return None
+
+
+def named_colour_options(encoder_line: str | None) -> dict[str, str]:
+    """The colour options the encoder line already names, keyed by the ffmpeg option."""
+    named = {}
+    for option, _attribute in OUTPUT_COLOUR_OPTIONS:
+        value = option_value(encoder_line, option)
+        if value is not None:
+            named[option] = value
+    return named
+
+
+def source_colour_description(color_space, color_primaries, color_transfer, color_range,
+                              hdr_mode: bool) -> dict[str, str]:
+    """The colour description the OUTPUT must carry: the source's own tags, else the pipeline defaults.
+
+    This is the write-side half of the rule `src/video_probe.hdr_mode_wanted` states for the pipeline: the tags
+    describe the PIXELS, so they come from the source; a flag or a hard-coded encoder string cannot describe them.
+    An untouched source (`None` from the probe) is not "bt709": it is undeclared, and only then do the defaults
+    apply - bt709 for SDR, bt2020/PQ for a render the caller has already classified as HDR.
+    """
+    declared = {}
+    for option, value in (("-colorspace", color_space), ("-color_primaries", color_primaries),
+                          ("-color_trc", color_transfer), ("-color_range", color_range)):
+        text = str(value or "").strip()
+        if text:
+            declared[option] = text
+    transfer = declared.get("-color_trc", "").lower()
+    primaries = declared.get("-color_primaries", "").lower()
+    # PQ/HLG with bt2020 primaries is the signal. A missing primaries field beside PQ is still an HDR delivery
+    # (every real PQ stream is bt2020), but a declared bt709 beside PQ is a contradiction we do not "fix" here.
+    signal = transfer in _HDR_TRANSFERS and (not primaries or primaries.startswith("bt2020"))
+    # The range says nothing about HDR (`tv` is the default of most SDR files), so only the three description
+    # fields decide whether the source "declared" itself. An SDR description wins even over a stale HDR flag.
+    described = any(declared.get(option) for option in ("-colorspace", "-color_primaries", "-color_trc"))
+    hdr_description = signal or (bool(hdr_mode) and not described)
+    defaults = HDR_OUTPUT_COLOUR if hdr_description else SDR_OUTPUT_COLOUR
+    return {option: declared.get(option) or default for option, default in defaults.items()}
+
+
+def resolve_output_colour_args(source: dict[str, str], named: dict[str, str],
+                               source_is_hdr: bool) -> tuple[list[str], str | None]:
+    """The output colour options this command still needs, and the ONE log line a disagreement earns.
+
+    A tag the encoder line already names is left alone when it agrees (no duplicate flag). When it disagrees the
+    SOURCE wins for a real HDR signal - a bt709 label on PQ/bt2020 pixels is the mislabelled-HDR class of bug - and
+    the line wins for SDR, because the line is a deliberate user decision; either way the cost is named once:
+    after the input, ffmpeg treats the output tag as a conversion request and pays it on the CPU every frame.
+    """
+    args: list[str] = []
+    disagreements: list[tuple[str, str, str]] = []
+    for option, value in source.items():
+        line_value = named.get(option)
+        if line_value is None:
+            args += [option, value]
+            continue
+        if line_value.strip().lower() == value.lower():
+            continue
+        disagreements.append((option, line_value, value))
+        if source_is_hdr:
+            args += [option, value]
+    if not disagreements:
+        return args, None
+    line_text = ", ".join(f"{option} {value}" for option, value, _source in disagreements)
+    source_text = ", ".join(f"{option} {source}" for option, _line, source in disagreements)
+    if source_is_hdr:
+        notice = (f"colour tags: the source is HDR ({source_text}) but the encoder line says {line_text}; "
+                  f"the source wins - a bt709/SDR label on PQ/HLG pixels misdescribes the file")
+    else:
+        notice = (f"colour tags: the encoder line overrides the source ({line_text} against {source_text}); "
+                  f"ffmpeg inserts a CPU colour conversion for every frame")
+    return args, notice
+
+
 class FFmpegWrite(Buffer):
     def __init__(
         self,
@@ -453,6 +562,56 @@ class FFmpegWrite(Buffer):
         args = ["-vf", f"scale=in_range=pc:out_color_matrix={cs}:out_range={rng}"]
         return args
 
+    # -- the OUTPUT description ---------------------------------------------------------------------
+
+    def _source_colour_tags(self) -> dict[str, str]:
+        """What the encoded stream is, taken from the SOURCE probe (see `source_colour_description`)."""
+        return source_colour_description(
+            self.color_space, self.color_primaries, self.color_transfer, self.color_range,
+            bool(self.hdr_mode),
+        )
+
+    def _source_is_hdr(self) -> bool:
+        return is_hdr_signal(self.color_transfer, self.color_primaries)
+
+    def _output_colour_args(self, skip: tuple[str, ...] = ()) -> list[str]:
+        """Colour tags for the OUTPUT side, and one log line when the encoder line disagrees with the source.
+
+        These are output options on purpose: the container's tags come from the encoder's stream, and a raw pipe
+        cannot carry them itself. When the value equals the pipe's input tag ffmpeg sees no conversion to insert -
+        the filter appears only when the two disagree (measured 2026-12-08: a `-colorspace` after `-i` that
+        conflicts with the input added `auto_scale_0`, 79.0 against 16.6 ms/frame at 2880x2160 10-bit).
+
+        `skip` names options this branch has already emitted itself (the prores full-range declaration).
+        """
+        source = {option: value for option, value in self._source_colour_tags().items() if option not in skip}
+        args, notice = resolve_output_colour_args(
+            source, named_colour_options(self.custom_encoder), self._source_is_hdr())
+        if notice:
+            log(notice)
+        return args
+
+    def _output_pixel_format(self) -> str:
+        """The encoder's `-pix_fmt`, derived from the source DEPTH when the encoder line names none.
+
+        A 10-bit source with no explicit pixel format used to reach the encoder's own default (8-bit). The
+        delivery follows the source depth, the same fact `RenderVideo` uses to keep the pipe at 16 bit; an
+        explicit `-pix_fmt` in the encoder line is a user request and is never overridden.
+        """
+        fmt = str(self.pixelFormat or "").strip()
+        if not self.high_bitdepth:
+            return fmt or "yuv420p"
+        if fmt in ("", "yuv420p", "yuv422p", "yuv444p"):
+            return {"yuv422p": "yuv422p10le", "yuv444p": "yuv444p10le"}.get(fmt, "yuv420p10le")
+        return fmt
+
+    def _output_pixel_format_args(self) -> list[str]:
+        """`-pix_fmt` for the encoder, omitted when the encoder line already names one."""
+        if option_value(self.custom_encoder, "-pix_fmt") is not None:
+            return []
+        return ["-pix_fmt", self._output_pixel_format()]
+
+
 
     def command(self):
         if self.mpv_output:
@@ -583,6 +742,9 @@ class FFmpegWrite(Buffer):
 
                 for i in self.custom_encoder.split():
                     command.append(i)
+                # The line names the encoder, not the stream: whatever it does not say is read from the source.
+                command += self._output_colour_args()
+                command += self._output_pixel_format_args()
             else:
                 if not self.audio_encoder.getPresetTag() == "copy_audio":
                     command += [
@@ -604,10 +766,9 @@ class FFmpegWrite(Buffer):
                 command += self.audio_encoder.getPostInputSettings().split()
                 command += self.subtitle_encoder.getPostInputSettings().split()
 
+                already_declared: set[str] = set()
                 if self.hdr_mode:
                     
-                    
-
                     # override pixel format
                     pxfmtdict = {
                         "yuv420p": "yuv420p10le",
@@ -619,9 +780,13 @@ class FFmpegWrite(Buffer):
                         self.pixelFormat = pxfmtdict[self.pixelFormat]
 
                     if self.video_encoder.getPresetTag() == "libx265" or self.video_encoder.getPresetTag() == "x265_nvenc":
+                        # The encoder's own SEI, built from the SOURCE's description: a hard-coded bt2020/PQ
+                        # string mislabels an HLG stream and contradicts an SDR source carried by a stale flag.
+                        tags = self._source_colour_tags()
                         command += [
                             "-x265-params",
-                                "hdr-opt=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc",
+                            (f"hdr-opt=1:colorprim={tags['-color_primaries']}"
+                             f":transfer={tags['-color_trc']}:colormatrix={tags['-colorspace']}"),
                         ]
                     elif self.video_encoder.getPresetTag() == "prores":
                         command += [
@@ -632,11 +797,13 @@ class FFmpegWrite(Buffer):
                             "-color_range",
                             "full",
                         ]
+                        already_declared.add("-color_range")
 
                 command += self._color_convert_args()
+                command += self._output_colour_args(skip=tuple(already_declared))
                 command += [
                     "-pix_fmt",
-                    self.pixelFormat,
+                    self._output_pixel_format(),
 
                 ]
 
