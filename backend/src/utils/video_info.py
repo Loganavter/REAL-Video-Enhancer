@@ -96,19 +96,21 @@ def parse_frame_rate(stream_line: str | None) -> tuple[tuple[int, int] | None, f
     (23.98 is not 24000/1001). An unreadable line answers `(None, 0.0)`, the same "no rate" the old `get_fps` gave.
     """
     text = stream_line or ""
-    numerator = denominator = 0
     match = _FPS_RATIONAL.search(text)
     if match is not None:
         numerator, denominator = int(match.group(1)), int(match.group(2))
-    else:
-        ratios = _RATE_RATIO.findall(text)
-        if len(ratios) == 1:
-            numerator, denominator = int(ratios[0][0]), int(ratios[0][1])
-    if numerator > 0 and denominator > 0:
-        return (numerator, denominator), numerator / denominator
+        if numerator > 0 and denominator > 0:
+            return (numerator, denominator), numerator / denominator
     match = _FPS_DECIMAL.search(text)
-    if match:
+    if match is not None:
         return None, float(match.group(1))
+    # A ratio without the `fps`/`tbr` word (`r_frame_rate=24000/1001`) is accepted only when it is the line's ONLY
+    # ratio: the decimal form wins when the line states one, and a sample-aspect (`SAR 1/1`) must not become a rate.
+    ratios = _RATE_RATIO.findall(text)
+    if len(ratios) == 1:
+        numerator, denominator = int(ratios[0][0]), int(ratios[0][1])
+        if numerator > 0 and denominator > 0:
+            return (numerator, denominator), numerator / denominator
     return None, 0.0
 
 
