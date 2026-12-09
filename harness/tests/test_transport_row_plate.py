@@ -14,10 +14,10 @@ The plate's own look did not change (same `dialog.background` token, same design
 is still its content's, which is now three rows instead of one. The numbers below are measured on the real shell: the
 plate radius is the same 10 design px the video-info card uses, and the height is the card's own composition -
 `2 * inset + counters + gap + bar + gap + foot` (115 px at 1.0, where it was 9 + 55 + 9 = 73 before the merge).
-**2026-12-09 - the row shows the PAGE's column plate.** The launch block stopped wearing a plate of its own: the
-page's one `processPlate` (`dialog.background`, the same surface the preview column wears) is under everything right
-of the rail, and the row shows it through. Its geometry, radius and three-row composition are unchanged - only the
-token moved up, so the launch block and the previewer read as one continuous surface instead of two cards.
+**2026-12-09 - the row shows the shell's page plate.** The launch block stopped wearing a plate of its own, and the
+page-level `processPlate` was retired: one rounded `surface.page` plate in the shell now sits under the page stack,
+and every page (including Process) paints nothing. The row shows that one plate through; its geometry, radius and
+three-row composition are unchanged.
 """
 
 from __future__ import annotations
@@ -61,7 +61,6 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
-from src.ui.layout_policy import COLUMN_PLATE_TOKEN  # noqa: E402
 from src.ui.pages.proc_page import CONTENT_PLATE_TOKEN  # noqa: E402
 from src.ui.pages.proc_page import TRANSPORT_PLATE_RADIUS_PX  # noqa: E402
 
@@ -125,7 +124,8 @@ def test_the_row_sits_on_the_column_one_content_plate(qapp):
             "the original's transport sits ON the column (#16191d); a card here is a surface it does not have")
         assert page.widget_2.background_token() is None, (
             "the tab content is on the same plate, so it must not paint its own")
-        assert page.processPlate.background_token() == COLUMN_PLATE_TOKEN, "the page plate is the one surface"
+        assert shell.page_plate.background_token() == "surface.page", "the shell's page plate is the one surface"
+        assert page.procPage.background_token() is None, "the page paints nothing; the shell plate shows through"
         assert row.radius() == scaled_px(TRANSPORT_PLATE_RADIUS_PX) == scaled_px(10), (
             f"the plate family's radius must stay the design 10 resolved through UiScale, got {row.radius()}")
     finally:

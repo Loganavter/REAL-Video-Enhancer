@@ -1,12 +1,12 @@
 """The shell's own surfaces follow a live theme switch - and the border sweep runs once per switch, not per polish.
 
 `ThemeManager.set_theme` swaps the application palette and emits `theme_changed`; it does NOT restate a palette a host
-copied for itself (`_reference/THEME_SWITCH_REPORT.md` §0, §2 item 1). The shell copies `surface.page` into two
-widget-level palettes - the page stack's gutter and the window backdrop `MainWindow.paintEvent` fills with - and a
-widget-level `setPalette()` wins over the application one, so before this pin a dark band framed a paper page after
-dark->light until restart (report rank 1). This file builds the REAL shell and drives the real signal twice each way,
-asserting the resolved palette AND the painted gutter band, because a palette that agrees while the painter uses a
-frozen colour would pass a palette-only pin.
+copied for itself (`_reference/THEME_SWITCH_REPORT.md` §0, §2 item 1). The shell states its own surfaces in one writer:
+the window backdrop `MainWindow.paintEvent` fills, the page-stack gutter, and (since 2026-12-09) the ONE rounded
+`surface.page` plate under the stack that all four nav pages share. A widget-level `setPalette()` wins over the
+application one, so before this pin a dark band framed a paper page after dark->light until restart (report rank 1).
+This file builds the REAL shell and drives the real signal twice each way, asserting the resolved palettes AND the
+painted bands, because a palette that agrees while the painter uses a frozen colour would pass a palette-only pin.
 
 Two more host duties of the same pass are pinned here:
 
@@ -125,12 +125,15 @@ def test_the_gutter_and_the_backdrop_follow_a_live_switch_without_a_resize(shell
     """Two full round trips, asserted on the resolved palette AND on the painted band."""
     app, window, shell_obj = shell
     stack = shell_obj.stackedWidget
-    sizes = (window.size(), stack.size())
+    plate = shell_obj.page_plate
+    sizes = (window.size(), stack.size(), plate.size())
     tokens: dict[str, str] = {}
 
     for theme in THEME_SEQUENCE:
         _switch(app, theme)
         from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
+
+        from src.ui import toolkit_theme
 
         assert ThemeManager.get_instance().get_current_theme() == theme
         token = _backdrop_token()
@@ -142,13 +145,21 @@ def test_the_gutter_and_the_backdrop_follow_a_live_switch_without_a_resize(shell
                 f"{token.name()} - the previous look's palette copy outlived the switch")
         assert window._backdrop_colour.name() == token.name(), (  # noqa: SLF001 - the value paintEvent fills with
             "MainWindow.paintEvent would fill the window with the previous theme's colour")
-        assert (window.size(), stack.size()) == sizes, (
+        assert (window.size(), stack.size(), plate.size()) == sizes, (
             "a surface was restated by a resize (or the switch changed the geometry), not by the theme hook")
-        # The pixels, not only the palette: the stack's own inset band and the window corner.
+        # The pixels, not only the palette: the stack's own inset band and the window corner both show the body.
         assert _grab_colour(window, stack, GUTTER_POINT) == token.name(), (
             f"the gutter band painted the old theme after switching to {theme!r}")
         assert _grab_colour(window, window, CORNER_POINT) == token.name(), (
             f"the window corner painted the old theme after switching to {theme!r}")
+        # The shared page plate is the third shell surface: its inside follows `surface.page` and its rounded
+        # corner still reveals the body, on every flip.
+        page_colour = toolkit_theme.token_color("surface.page").name().lower()
+        assert plate.background_token() == "surface.page", "the page plate lost its token on a switch"
+        assert _grab_colour(window, plate, QPoint(20, 20)) == page_colour, (
+            f"the page plate painted the previous look's page inside after switching to {theme!r}")
+        assert _grab_colour(window, plate, QPoint(0, 0)) == token.name(), (
+            f"the page plate's corner stopped showing the body after switching to {theme!r}")
 
     assert tokens["light"] != tokens["dark"], "the two looks resolve `surface.page` to one colour - nothing to pin"
 
