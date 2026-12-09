@@ -7,7 +7,8 @@ two separate cards - the preview column's plate and the launch block's - which s
 Both are now COLUMN plates resolved through `ThemeManager` tokens:
 * the rail's (`leftMenuSubContainer`) is `NAV_RAIL_PLATE_TOKEN`, a recessed track surface between the page and the
   button plate, with its original 30 px radius;
-* the page's one plate (`processPlate`) is `dialog.background`, a single surface under the settings column, the preview
+* the page's one plate (`processPlate`) is `COLUMN_PLATE_TOKEN`, the SAME token the rail wears, a single surface
+  under the settings column, the preview
   column and the launch block, inset by `COLUMN_PLATE_MARGIN_PX` - smaller than a card's page margin - while every
   control keeps its own geometry (the preview and the launch block only stop painting plates of their own).
 
@@ -41,6 +42,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
         sys.modules[_name] = _module
 
 from src.ui.layout_policy import BODY_INSET_PX  # noqa: E402
+from src.ui.layout_policy import COLUMN_PLATE_TOKEN  # noqa: E402
 from src.ui.pages.proc_page import (  # noqa: E402
     COLUMN_PLATE_MARGIN_PX,
     COLUMN_PLATE_RADIUS_PX,
@@ -158,7 +160,7 @@ def test_the_right_plate_margin_is_the_smaller_column_margin(shell):
         f"the plate's bottom-right inset is not {margin}: plate {rect} in body {body.rect()}")
 
     # The preview shows the page plate through; the inference controls' block is its own rounded card on it.
-    assert plate.background_token() == "dialog.background"
+    assert plate.background_token() == COLUMN_PLATE_TOKEN
     assert plate.radius() == scaled_px(COLUMN_PLATE_RADIUS_PX) > 0
     for name, widget in (("preview pane", page.processInfoContainer),
                          ("preview surface", page.previewSubContainer)):
@@ -187,3 +189,25 @@ def test_the_tab_strip_keeps_air_above_it(shell):
     bar = host.tab_bar
     assert bar.geometry().top() >= margins.top(), (
         f"the bar starts at {bar.geometry().top()}, inside the {margins.top()} px the layout reserved above it")
+
+
+def test_the_two_column_plates_name_one_token(shell):
+    """The rail and the area right of it are the same kind of surface, so they must not be two colours.
+
+    `surface.column` is the palette's own name for that role. The light card tokens (`dialog.background`, `surface.list`,
+    `surface.background`) are the button fill there, so a plate wearing one of them loses the four rail buttons;
+    `surface.page` is the page and the window backdrop, so it hides the plate.
+    """
+    from src.ui import toolkit_theme
+
+    main, _window = shell
+    rail = main.leftMenuSubContainer.background_token()
+    plate = main.procPage_page.processPlate.background_token()
+    assert rail == plate == COLUMN_PLATE_TOKEN, f"rail {rail!r} and plate {plate!r} are not the column token"
+
+    for theme in ("dark", "light"):
+        palette = toolkit_theme.palette(theme)
+        column = palette[COLUMN_PLATE_TOKEN].name().lower()
+        assert column != palette["surface.page"].name().lower(), f"{theme}: the plate is the page"
+        assert column != palette["button.dialog.default.background"].name().lower(), (
+            f"{theme}: the plate is the button fill, so a button on it has no plate")

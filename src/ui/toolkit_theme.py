@@ -55,6 +55,11 @@ LOOK: dict[str, tuple[str, str]] = {
     # The page/nav body. It was QSS-owned ("stock until W6") until the toolkit gained a container that paints a token
     # (`SurfacePanel`); now a page is that container and the colour is a token with one meaning.
     "QStackedWidget page surfaces{background-color}": ("surface.page", "#16191d"),
+
+    # The page's COLUMN plates - the nav rail and the working column beside it - are one surface, so they name one token.
+    # Light: a warm recess one step under the paper; dark: a raised step above it. Neither can wear a card token: in the
+    # light look every card token IS the button fill, so a plate wearing one would lose the four rail buttons.
+    "Page column plates{background-color}": ("surface.column", "#343b47"),
     "QPushButton{background-color}": ("dialog.button.background", "#2c313c"),
     # The toolkit button paints its plate from `button.dialog.default.*` (variant "surface"), so RVE's rule is stated
     # on those tokens; mapping only `dialog.button.background` left the plate at FLUENT's #3c3c3c (measured: the
@@ -228,6 +233,9 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     # every plate within 1.06:1 of its ground, which is the owner's "контрол plate on a plate of the same colour".
     "MainWindow / #centralwidget{background-color}": ("dialog.background", "#ffffff"),
     "QStackedWidget page surfaces{background-color}": ("surface.page", "#ece7db"),
+
+    # One surface for both column plates: a warm recess under the paper, the same relation the dark look states upward.
+    "Page column plates{background-color}": ("surface.column", "#e5dfd2"),
     "QPushButton{background-color}": ("dialog.button.background", "#ffffff"),
     "QPushButton{background-color} (surface variant)": ("button.dialog.default.background", "#ffffff"),
     "QPushButton:hover{background-color} (surface variant)": ("button.dialog.default.background.hover", "#f7f4ed"),

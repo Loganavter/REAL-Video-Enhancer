@@ -61,6 +61,7 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.layout_policy import COLUMN_PLATE_TOKEN  # noqa: E402
 from src.ui.pages.proc_page import TRANSPORT_PLATE_RADIUS_PX  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
@@ -121,7 +122,7 @@ def test_the_row_is_its_own_rounded_card_on_the_column_body(qapp):
         assert row.background_token() == "dialog.background", (
             "the inference controls' card must be painted: a transparent row showed the column plate as a square band")
         assert row.radius() > 0, "the card's corners round like every other plate of the family"
-        assert page.processPlate.background_token() == "dialog.background", "the page plate is the one surface"
+        assert page.processPlate.background_token() == COLUMN_PLATE_TOKEN, "the page plate is the one surface"
         assert row.radius() == scaled_px(TRANSPORT_PLATE_RADIUS_PX) == scaled_px(10), (
             f"the plate family's radius must stay the design 10 resolved through UiScale, got {row.radius()}")
     finally:

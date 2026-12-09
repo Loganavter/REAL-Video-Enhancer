@@ -21,7 +21,8 @@ from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QSizePoli
     QWidget)
 import resources_rc
 import resources_rc
-from src.ui.layout_policy import (BODY_INSET_PX, COLUMN_DESIGN_PX, PANE_FLOOR_PX, PANE_GAP_PX,
+from src.ui.layout_policy import (BODY_INSET_PX, COLUMN_DESIGN_PX, COLUMN_PLATE_TOKEN, PANE_FLOOR_PX,
+                                  PANE_GAP_PX,
     SIDE, STACK, column_floor_for_factor, layout_decision)
 from src.ui.settings_store import PREVIEW_SPLIT_SIDE_KEY, PREVIEW_SPLIT_STACK_KEY, preview_split
 
@@ -73,7 +74,7 @@ TRANSPORT_PLATE_RADIUS_PX = 10
 #: onto the plate, so a narrow pane shrinks the plate with it and nothing has to be re-stated after a gesture.
 TRANSPORT_PLATE_PAD_PX = PANE_GAP_PX
 
-#: The page's ONE column plate (measured 2026-12-09): a single `dialog.background` surface under everything to the
+#: The page's ONE column plate (measured 2026-12-09): a single `COLUMN_PLATE_TOKEN` surface under everything to the
 #: right of the four-button rail - the settings column, the preview column and the launch (Start/progress) block. The
 #: previewer and the launch block stop wearing plates of their own and show this one through, so they merge into one
 #: continuous fill instead of reading as two cards.
@@ -573,7 +574,7 @@ class ProcPagePage:
         # side would have to move the panes to get there. Placed by `_place_process_plate` instead, it grows outward
         # while every control keeps its own geometry. `lower()` keeps it under the splitter; transparent to the mouse so
         # it can never eat a press on the 3 px strip it adds.
-        self.processPlate = SurfacePanel(self.pageScrollBody, background_token="dialog.background",
+        self.processPlate = SurfacePanel(self.pageScrollBody, background_token=COLUMN_PLATE_TOKEN,
                                          radius=scaled_px(COLUMN_PLATE_RADIUS_PX))
         self.processPlate.setObjectName(u"processPlate")
         self.processPlate.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
