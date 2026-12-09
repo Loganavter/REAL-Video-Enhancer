@@ -56,18 +56,21 @@ LOOK: dict[str, tuple[str, str]] = {
     # (`SurfacePanel`); now a page is that container and the colour is a token with one meaning.
     "QStackedWidget page surfaces{background-color}": ("surface.page", "#16191d"),
 
-    # The page's COLUMN plates - the nav rail and the working column beside it - are one surface, so they name one token.
-    # Light: a warm recess one step under the paper; dark: a raised step above it. Neither can wear a card token: in the
-    # light look every card token IS the button fill, so a plate wearing one would lose the four rail buttons.
-    # The workspace column, exactly the original 2.4.2 `#bottomMenuSubContainer` (#2c313c, the second accent).
-    "Page column plates{background-color}": ("surface.column", "#2c313c"),
+    # The page's COLUMN plates - the nav rail and the working column beside it.
+    #
+    # In the DARK look both are the PAGE colour, because that is what the original does: measured on the owner's 2.4.x
+    # screenshots the rail (`#leftMenuSubContainer`) and the settings column body are both #16191d, and #2c313c appears
+    # only on the CONTROLS and on the bottom block. Reading `#bottomMenuSubContainer: #2c313c` as "the column" is what
+    # put the column one accent too high. In the LIGHT look the plates keep their paper recess - there is no original
+    # to match there. A research cell re-derives the whole map; these values are what the screenshots show (2026-12-09).
+    "Page column plates{background-color}": ("surface.column", "#16191d"),
     # A plate sunk into the page. The original states it twice and both are the third accent: `#renderOutput` (the log
     # console) and `#previewLabel` (the picture's own mat). Ours were `dialog.background` (#1f232a) and the picture
     # matte `#14161a`, i.e. two different colours where the original has one.
     "Inset plates{background-color}": ("surface.inset", "#343b47"),
-    # The nav rail sits one step BELOW the column and ABOVE the page (`#leftMenuSubContainer` is the page in the
-    # original; a plate was asked for, so it takes the first accent instead of disappearing).
-    "Nav rail plate{background-color}": ("surface.rail", "#1f232a"),
+    # The rail is the page colour too - the original's `#leftMenuSubContainer` is #16191d, i.e. the rail has no plate of
+    # its own and the four buttons stand on the page.
+    "Nav rail plate{background-color}": ("surface.rail", "#16191d"),
     "QPushButton{background-color}": ("dialog.button.background", "#2c313c"),
     # The toolkit button paints its plate from `button.dialog.default.*` (variant "surface"), so RVE's rule is stated
     # on those tokens; mapping only `dialog.button.background` left the plate at FLUENT's #3c3c3c (measured: the
@@ -152,11 +155,13 @@ FALLBACK_ROLES: dict[str, str] = {
 DISABLED_ROLES: dict[str, dict[str, str]] = {
     "dark": {
         "Base": "#313131",
-        "Text": "#5a5a5a",
+        # The original's own disabled rule is `*:disabled { color: gray }` (mainwindow.py:694, :2883), i.e. #808080; the
+        # QTstyle palette's #5a5a5a is the palette row, not the ink the stylesheet paints.
+        "Text": "#808080",
         "Button": "#2a2a2a",
-        "ButtonText": "#5a5a5a",
+        "ButtonText": "#808080",
         "Window": "#313131",
-        "WindowText": "#5a5a5a",
+        "WindowText": "#808080",
     },
     "light": {
         "Base": "#f4f1ea",
@@ -299,7 +304,7 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
 #: The LIGHT look does NOT use it. A dark matte inside a paper app was the owner's report of 2026-12-05 ("сделай
 #: превьюверу светлую тему") - the whole previewer still read dark inside a light window. In light the pane follows the
 #: theme's own page surface (see :func:`picture_surface_colour`); only the picture's own pixels are theme-independent.
-PICTURE_MATTE = "#343b47"
+PICTURE_MATTE = "#1f232a"
 
 
 def _look_tokens(look: dict[str, tuple[str, str]]) -> dict[str, str]:
