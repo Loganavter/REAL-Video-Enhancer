@@ -103,10 +103,12 @@ def _viewport_bottom_in_page(page) -> int:
 
 
 def test_the_stacked_band_is_sixteen_by_nine_of_its_width(qapp, factor_state):
-    """At 2.0 in the design window the band is 937x527 - 16:9 of its own width, not a window share.
+    """At 2.0 in the design window the band is 927x521 - 16:9 of its own width, not a window share.
 
     The width is the stacked body less its scaled frame and the splitter's own chrome, so it moved with the gutter
-    wave (2026-12-04: 973x547 before the frame scaled).
+    wave (2026-12-04: 973x547 before the frame scaled) and again when the page's scrollbar strip became permanently
+    reserved (2026-12-09: 937x527 before the 10 design px reserve, which the sheet pixel measurements required -
+    opening a stage card used to narrow every field by the bar's width).
     """
     shell, window = _shell(qapp, 2.0)
     try:
@@ -114,8 +116,8 @@ def test_the_stacked_band_is_sixteen_by_nine_of_its_width(qapp, factor_state):
         assert page.layout_mode == STACK, "this pin needs the stacked layout at 2.0"
         band = page.previewBand
         assert band.isVisible()
-        assert (band.width(), band.height()) == (937, 527), (
-            f"the band is {band.width()}x{band.height()}, not the measured 937x527")
+        assert (band.width(), band.height()) == (927, 521), (
+            f"the band is {band.width()}x{band.height()}, not the measured 927x521")
         assert band.height() == round(band.width() * 9 / 16), (
             "the band's height must be 16:9 of its own width at every stacked cell")
         # The band is above the column: its bottom edge is at or above the column's top edge.
