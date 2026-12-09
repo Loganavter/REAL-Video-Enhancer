@@ -299,8 +299,9 @@ def test_the_menu_still_states_the_same_actions(qapp, menu_tab):
     assert opened is not None and opened.isVisible()
 
     wanted = [entry.action_id for entry in queue_menu_entries(queue) if getattr(entry, "action_id", None)]
+    # "queue.clear" left the menu on 2026-12-09 (owner: one click empties the queue, no undo).
     assert wanted == ["queue.properties", "queue.pause", "queue.cancel", "queue.requeue",
-                      "queue.remove", "queue.up", "queue.down", "queue.clear"]
+                      "queue.remove", "queue.up", "queue.down"]
     shown = [getattr(entry, "action_id", None) for entry in opened._rows if getattr(entry, "_spec", None)]
     assert shown == wanted, f"the menu must show the queue's rows unchanged, got {shown}"
     for action_id in wanted:

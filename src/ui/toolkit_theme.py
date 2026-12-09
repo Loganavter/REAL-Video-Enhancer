@@ -165,7 +165,7 @@ LOOK: dict[str, tuple[str, str]] = {
     # the toolkit's OWN field token (combos, line edits)
     "input.background (toolkit token)": ("input.background", "#2c313c"),
     # queue row with keyboard focus
-    "list_item.background.focused (toolkit token)": ("list_item.background.focused", "#676e7b"),
+    "list_item.background.focused (toolkit token)": ("list_item.background.focused", "#2368b4"),
     # menu row text
     "menu.text (toolkit token)": ("menu.text", "#ffffff"),
     # toast text
