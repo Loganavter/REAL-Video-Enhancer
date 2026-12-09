@@ -14,7 +14,7 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
-from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QPoint, QSize, Qt,
+from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QPoint, QRect, QSize, Qt,
     QTimer, Signal)
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout,
@@ -1690,6 +1690,11 @@ class ProcPagePage:
         The plate is the body's unmanaged background child: the grid owns every control and states their margins, so
         the plate derives its rect from the body alone and no control moves. Its inset is resolved through
         `scaled_px()` at every call (build, body resize, policy pass), never stored, so a scale change re-resolves it.
+
+        The two panes are UNIONED in, not merely assumed inside: the grid's BOTTOM margin is a design 9 px that the
+        policy restates unscaled (`_base_grid_bottom`) while the plate's inset scales, so above 1.5 the scaled inset
+        is larger than the bottom margin and the panes would otherwise overhang the plate by a few pixels. The union
+        keeps the plate under them at every factor and leaves the designed inset untouched at 1.0.
         """
         plate = getattr(self, "processPlate", None)
         if plate is None:
@@ -1697,6 +1702,10 @@ class ProcPagePage:
         margin = scaled_px(COLUMN_PLATE_MARGIN_PX)
         body = self.pageScrollBody.rect()
         rect = body.adjusted(margin, margin, -margin, -margin)
+        for pane in (self.processContainer, self.processInfoContainer):
+            pane_rect = QRect(pane.mapTo(self.pageScrollBody, QPoint(0, 0)), pane.size())
+            rect = rect.united(pane_rect)
+        rect = rect.intersected(body)
         if rect.width() <= 0 or rect.height() <= 0:
             return
         plate.setGeometry(rect)
