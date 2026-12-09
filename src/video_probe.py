@@ -9,12 +9,18 @@ Both rules came from one traceback (owner, 2026-11-22):
 * `getData()` divided by that `fps` without asking whether it was there.
 
 Python-only on purpose: `src/constants.py` imports PySide6, so anything reachable from there cannot be exercised by the
-portable harness interpreter.
+portable harness interpreter. The one backend import below (`utils.pixel_depth`) is stdlib-only for the same reason.
 """
 
 from __future__ import annotations
 
 import os
+
+#: The bit-depth rule itself lives in the backend tree, where the renderer's pipe decision reads it
+#: (`backend/src/utils/video_info.py:get_bit_depth`); this module re-exports it so the app and the
+#: backend answer the same depth for the same name. See `backend/src/utils/pixel_depth.py` for why
+#: the direction is app -> backend and not the reverse.
+from backend.src.utils.pixel_depth import source_bit_depth as _source_bit_depth
 
 
 def is_probeable_input(path: str) -> bool:
@@ -71,18 +77,20 @@ from backend.src.utils.color_signal import HDR_TRANSFERS, is_hdr_signal  # noqa:
 
 
 
-def source_bit_depth(pixel_format) -> int:
-    """The depth a pixel-format name carries, for the DELIVERY decision: 10/12/16-bit names, else 8.
+#: The delivery depth, re-exported rather than re-implemented: `backend/src/utils/pixel_depth.py`
+#: holds the ONE rule and the renderer's pipe decision answers through the same function
+#: (`backend/src/utils/video_info.py:get_bit_depth`). The direction is app -> backend because the
+#: backend runs with `backend/` as `src` and cannot import this tree (see the module docstring
+#: there). One file must not be 8-bit in the pipe and 10-bit on the card (measured 2026-12-09:
+#: `p010le`, `yuv420p12le` and `rgb48le` all read 8 through the old `"p10le" in text` test).
+source_bit_depth = _source_bit_depth
 
-    Reads the name rather than `get_bit_depth()`, which only recognises `p10le` (a 12-bit clip would be called
-    8-bit). `nv12` stays 8-bit: the marker is `p12`/`12le`, not the digits anywhere in the name.
-    """
-    text = str(pixel_format or "").strip().lower()
-    if not text:
-        return 8
-    for depth in (16, 12, 10):
-        if f"p{depth:02d}" in text or f"{depth}le" in text or f"{depth}be" in text:
-            return depth
-    if text in ("rgb48le", "rgb48be"):
-        return 16
-    return 8
+
+__all__ = [
+    "HDR_TRANSFERS",
+    "duration_seconds",
+    "hdr_mode_wanted",
+    "is_hdr_signal",
+    "is_probeable_input",
+    "source_bit_depth",
+]
