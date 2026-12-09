@@ -10,7 +10,7 @@ counts that gate records.
 from __future__ import annotations
 
 from PySide6.QtCore import QCoreApplication
-from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy)
+from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QVBoxLayout)
 import resources_rc
 
 from sli_ui_toolkit.widgets import SurfacePanel, ConsoleView
@@ -28,6 +28,11 @@ try:
     from src.ui.pages.home_page import ReadOnlyScrollKeys
 except ImportError:  # pragma: no cover - the merged tree provides it
     ReadOnlyScrollKeys = None
+
+
+#: The console's content inset inside its frame, design px - the same pad the queue's table keeps from its plate, so the
+#: two tabs of one page hold their content the same distance from the same corner.
+CONSOLE_INSET_PX = 10
 
 
 class Tab5Page:
@@ -55,9 +60,23 @@ class Tab5Page:
         # ...and the same CORNER as the queue's table: the console's own default is the toolkit's 6, the page family's
         # cards are 10, so a Logs tab beside a Render Queue tab read as two different frames (owner, 2026-12-09: the body
         # was not clipped to the plate). `corner_radius` makes the plate and its clip follow the family value.
-        self.renderOutput = InWindowConsoleView(self.tab_5, surface_token="dialog.background",
+        # THE PLATE IS THE PANEL; THE CONSOLE GETS A CONTENT INSET. The console paints its own rounded plate and lays its
+        # text out from (0,0), so the first characters sat in the corner arc and were cut by it - the "everything is
+        # square" the owner kept seeing was a plate whose corners had text in them (2026-12-09). The queue's table does
+        # this the right way round: a plate, and content inset from it by the same pad everywhere. So: a SurfacePanel
+        # owns the frame, the console paints nothing and sits inside the pad. One pad constant for both tabs.
+        self.console_frame = SurfacePanel(self.tab_5, background_token="dialog.background",
+                                          radius=scaled_px(10))
+        self.console_frame.setObjectName(u"consoleFrame")
+        self.console_layout = QVBoxLayout(self.console_frame)
+        scale_layout(self.console_layout, margins=(CONSOLE_INSET_PX,) * 4)
+        # The console keeps its own plate token: with `None` it falls back to the widget palette's Base and paints a
+        # colour that is not the frame's (measured: #2c313c inside a #1f232a frame). Same token here means the frame and
+        # the console are one surface, and the pad is what keeps the text off the corners.
+        self.renderOutput = InWindowConsoleView(self.console_frame, surface_token="dialog.background",
                                                 corner_radius=scaled_px(10), border=False)
         self.renderOutput.setObjectName(u"renderOutput")
+        self.console_layout.addWidget(self.renderOutput)
         # An empty document at build time (never in `retranslate`, which used to wipe the user's log on a switch).
         self.renderOutput.setHtml("")
         # The console keeps PageUp/PageDown/Home/End for itself and leaves Up/Down/Tab to navigation. The helper is
@@ -79,7 +98,7 @@ class Tab5Page:
         # model would answer a scroll into rows the model still holds, and a console above it would hold rows the
         # model already dropped. 10 000 lines is hours of a render (measured 2026-12-08).
         self.renderOutput.set_max_lines(10_000)
-        self.horizontalLayout_10.addWidget(self.renderOutput)
+        self.horizontalLayout_10.addWidget(self.console_frame)
         self._handles = LogsHandles(renderOutput=self.renderOutput)
         # The page pass needs a QObject to walk; the relay is that object and forwards
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
