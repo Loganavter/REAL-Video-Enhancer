@@ -102,7 +102,8 @@ class HomePagePage:
         # The two icon buttons' box: width only (the height side is `QWIDGETSIZE_MAX` because the row decides it).
         home_icon_box = QSize(scaled_px(HOME_ICON_MAX_WIDTH_PX), 16777215)
         home_icon_size = QSize(HOME_ICON_PX, HOME_ICON_PX)
-        self.homePage = SurfacePanel(background_token="surface.page")
+        # The page paints nothing: the shell's one rounded `surface.page` plate under the stack is the shared ground.
+        self.homePage = SurfacePanel(background_token=None)
         self.homePage.setObjectName(u"homePage")
         # Layer C: the page body paints itself; its buttons are toolkit plates. The two read-only panes are the
         # toolkit's `RichTextView` (token plate, 10 px radius, padding 10/5) - the colour and padding the deleted

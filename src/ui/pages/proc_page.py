@@ -14,14 +14,14 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
-from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QPoint, QRect, QSize, Qt,
+from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QPoint, QSize, Qt,
     QTimer, Signal)
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout,
     QWidget)
 import resources_rc
 import resources_rc
-from src.ui.layout_policy import (BODY_INSET_PX, COLUMN_DESIGN_PX, COLUMN_PLATE_TOKEN, PANE_FLOOR_PX,
+from src.ui.layout_policy import (BODY_INSET_PX, COLUMN_DESIGN_PX, PANE_FLOOR_PX,
                                   PANE_GAP_PX,
     SIDE, STACK, column_floor_for_factor, layout_decision)
 from src.ui.settings_store import PREVIEW_SPLIT_SIDE_KEY, PREVIEW_SPLIT_STACK_KEY, preview_split
@@ -74,16 +74,6 @@ TRANSPORT_PLATE_RADIUS_PX = 10
 #: onto the plate, so a narrow pane shrinks the plate with it and nothing has to be re-stated after a gesture.
 TRANSPORT_PLATE_PAD_PX = PANE_GAP_PX
 
-#: The page's ONE column plate (measured 2026-12-09): a single `COLUMN_PLATE_TOKEN` surface under everything to the
-#: right of the four-button rail - the settings column, the preview column and the launch (Start/progress) block. The
-#: previewer and the launch block stop wearing plates of their own and show this one through, so they merge into one
-#: continuous fill instead of reading as two cards.
-#:
-#: Its edge margin is SMALLER than a card's: cards sit one page margin inside the body (`BODY_INSET_PX / 2` = 9 design
-#: px at 1.0), while this plate is a COLUMN and reaches 6 design px from the page body's edge. The plate is placed as
-#: the body's background - it never owns the margins of a control, and nothing inside moves.
-COLUMN_PLATE_MARGIN_PX = 6
-
 #: The air above the tab strip (owner, 2026-12-09: the four tab buttons needed a gap at the top). The strip is the
 #: first thing in the settings column, so with a zero top margin its buttons' rounded plates were cut by the column's
 #: edge and read as a band rather than as chips. One page margin (9) is the same distance the rows below already keep.
@@ -94,19 +84,15 @@ TAB_STRIP_TOP_INSET_PX = 9
 PREVIEW_PLATE_RADIUS_PX = 10
 
 #: The column CONTENT plate's radius (owner, 2026-12-09). One surface for the tab strip, the tab's content and the
-#: inference controls, rounded top and bottom like the deck's own cards; the column plate stays the frame around it.
+#: inference controls, rounded top and bottom like the deck's own cards; the shell's page plate is the ground behind it.
 CONTENT_PLATE_RADIUS_PX = 10
 
 #: The content plate's TOKEN - switched OFF on purpose (owner, 2026-12-09: "а лучше временно заглуши ту подложку").
 #: With `None` the column paints nothing and the tab strip, the tab's content and the inference controls sit straight on
-#: the column plate (`surface.column`), which is then the column's only surface. The radius above stays, so restoring
+#: the shell's page plate (`surface.page`), which is then the column's ground. The radius above stays, so restoring
 #: the plate is this one line: put `"surface.page"` back. The host's top inset stays either way, so the chips keep their
 #: air above.
 CONTENT_PLATE_TOKEN: str | None = None
-
-#: The column plate's corner radius: the same 10 the run card and the transport plate wear, so the three read as one
-#: family of surfaces rather than a card plus a square band.
-COLUMN_PLATE_RADIUS_PX = 10
 
 #: The floating collapse toggle's inset from the page viewport's top-right corner, in DESIGN px.
 OVERLAY_INSET_PX = 8
@@ -155,25 +141,6 @@ class PageLayoutState(QObject):
     #: construction changed the render row's hint (the idle state hides pause/kill), which is what sizes the footer.
     reapplyRequested = Signal()
     toggleRequested = Signal()
-
-
-class _PlateFit(QObject):
-    """Keep the page's column plate on the body's edge whenever the body resizes.
-
-    The plate is an unmanaged child (see `processPlate`): the grid owns the controls and never sees it, so its geometry
-    has to follow the one rect it is derived from - the body's own. A `Resize` on the body is the only event that can
-    change that rect (a window drag, a scale change, a tab whose content is taller than the viewport), and the plate is
-    placed without touching a single control.
-    """
-
-    def __init__(self, page: "ProcPagePage") -> None:
-        super().__init__(page.procPage)
-        self._page = page
-
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
-        if event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
-            self._page._place_process_plate()
-        return False
 
 
 class _PageLayoutFilter(QObject):
@@ -605,12 +572,9 @@ class ProcPagePage:
         sizePolicy1.setVerticalStretch(0)
         # splitter: skipped 'sizePolicy1.setHeightForWidth(self.mainWindowContainer.sizePolicy().hasHeightForWidth())' (['mainWindowContainer'] live outside this page)
         # splitter: skipped 'sizePolicy1.setHeightForWidth(self.renderQueueTab.sizePolicy().hasHeightForWidth())' (['renderQueueTab'] live outside this page)
-        # The page is the WINDOW BODY (`dialog.background`, the original's `#centralwidget` #1f232a), and the column
-        # plate inside it carries the page colour (`surface.column` #16191d): that is the original's structure - a page
-        # framed by the body - and it is the only way the plate's rounded corners can be seen at all, since a #16191d
-        # plate on a #16191d page is a rounding nobody can look at (owner, 2026-12-09: "кто-то перекрывает общую
-        # подложку из-за чего слева у неё нет скруглений" - nothing covered it; it was the same colour).
-        self.procPage = SurfacePanel(background_token="dialog.background")
+        # The page paints NOTHING: one rounded `surface.page` plate in the shell (under the page stack) is the single
+        # source all four nav pages show. A page-level fill here would cover that plate and square off its corners.
+        self.procPage = SurfacePanel(background_token=None)
         self.procPage.setObjectName(u"procPage")
         # The page body scrolls (owner, 2026-11-24). At a raised factor the content is taller than the window and the
         # process column wider than the page, so the alternative to a scroll surface is squeezing (which is what the
@@ -629,22 +593,11 @@ class ProcPagePage:
         self.pageScroll.setObjectName(u"procPageScroll")
         self.pageScroll.setWidgetResizable(True)
         # The content is a toolkit container, not a bare `QWidget` wrapper: it paints nothing (`background_token=None`)
-        # so the page's own `surface.page` and the column plate below show through, and the tree reads page -> scroll ->
-        # body -> columns.
+        # so the shell's page plate shows through, and the tree reads page -> scroll -> body -> columns.
         self.pageScrollBody = SurfacePanel(self.pageScroll, background_token=None)
         self.pageScrollBody.setObjectName(u"procPageScrollBody")
-        # The page's ONE column plate, behind everything to the right of the rail. It is an UNMANAGED child of the body
-        # on purpose: the grid's cells are inset by the page margin, and a plate that reached 3 px further out on every
-        # side would have to move the panes to get there. Placed by `_place_process_plate` instead, it grows outward
-        # while every control keeps its own geometry. `lower()` keeps it under the splitter; transparent to the mouse so
-        # it can never eat a press on the 3 px strip it adds.
-        self.processPlate = SurfacePanel(self.pageScrollBody, background_token=COLUMN_PLATE_TOKEN,
-                                         radius=scaled_px(COLUMN_PLATE_RADIUS_PX))
-        self.processPlate.setObjectName(u"processPlate")
-        self.processPlate.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.processPlate.lower()
-        # Layer C: the page body paints nothing at all - the page's `surface.page` shows in its margins and the
-        # column plate shows inside them. Every control rule this sheet carried styled a widget that is now a toolkit
+        # Layer C: the page body paints nothing at all - the shell's page plate shows through it and the preview
+        # card wears its own `dialog.background`. Every control rule this sheet carried styled a widget that is now a toolkit
         # control painting from tokens. The one rule kept is the read-only rich-text panel on the General tab, which is
         # still a stock `QTextEdit` (a toolkit row: no rich-text pane with a scroll host).
         # No page stylesheet: every control on this page (and its tabs) paints itself from tokens. The read-only
@@ -661,7 +614,7 @@ class ProcPagePage:
         #: The typed name for the RIGHT column as ONE navigable region. It contains the picture bar (transport/zoom/
         #: mode) and the time-code band; the page declares it as one row slot and walks its controls as a nested island,
         #: so Right from the queue enters it and Left returns (see `nav_rows` / `preview_nav_rows`). It paints nothing:
-        #: the page's column plate under it is the one surface this column wears (measured 2026-12-09 - the previewer
+        #: the shell's page plate is the ground under it; the preview card itself wears `dialog.background` (measured 2026-12-09 - the previewer
         #: and the launch block used to paint their own plates and read as two cards on one page).
         self.previewColumn = self.processInfoContainer
         sizePolicy3 = QSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Expanding)
@@ -670,7 +623,7 @@ class ProcPagePage:
         sizePolicy3.setHeightForWidth(self.processInfoContainer.sizePolicy().hasHeightForWidth())
         self.processInfoContainer.setSizePolicy(sizePolicy3)
         # The pane keeps the column's content margins (the preview and the transport keep their own geometry); the
-        # SURFACE comes from the page's column plate now, so this layout is geometry only.
+        # SURFACE comes from the preview card's own `dialog.background` plate now, so this layout is geometry only.
         self.verticalLayout_5 = QVBoxLayout(self.processInfoContainer)
         scale_layout(self.verticalLayout_5, spacing=9)
         self.verticalLayout_5.setObjectName(u"verticalLayout_5")
@@ -828,7 +781,7 @@ class ProcPagePage:
         # plate now (`widget_13`), so a full-height `dialog.background` under it would paint a square band with dead
         # space below the controls.
         # The column's content plate, currently OFF (`CONTENT_PLATE_TOKEN`): the tab strip, the tab's content and the
-        # inference controls sit straight on the column plate, which is the column's one surface. The radius stays so the
+        # inference controls sit straight on the shell's page plate, which is the column's ground. The radius stays so the
         # plate can be switched back on with one line; the container's 10 px top margin is the air the tab chips need.
         self.bottomMenuSubContainer = SurfacePanel(self.processContainer,
                                                    background_token=CONTENT_PLATE_TOKEN,
@@ -1070,11 +1023,6 @@ class ProcPagePage:
         self._layout_filter = _PageLayoutFilter(self)
         self.procPage.installEventFilter(self._layout_filter)
         self.pageScroll.viewport().installEventFilter(self._layout_filter)
-        # The column plate follows the BODY (the content the grid lays out), not the viewport: a tall tab grows the
-        # body without changing the viewport, and the plate has to grow with it.
-        self._plate_fit = _PlateFit(self)
-        self.pageScrollBody.installEventFilter(self._plate_fit)
-        self._place_process_plate()
         # The gesture's own two edges (press on the handle, release) are the only signal for "a drag is live"; it is
         # installed on the handle each time the splitter is built (`_split_for`).
         self._drag_filter = _SplitterDragFilter(self)
@@ -1337,9 +1285,6 @@ class ProcPagePage:
             self.previewBandToggle.setVisible(mode == STACK)
             self.layoutState.changed.emit(mode, column, self._preview_collapsed)
             self._position_overlays()
-            # The plate's margin resolves through the factor like every other design length; restate it after the
-            # panes have their box so a scale change cannot leave the last factor's inset on screen.
-            self._place_process_plate()
         finally:
             self._applying_layout = False
 
@@ -1380,7 +1325,7 @@ class ProcPagePage:
         splitter = Splitter(orientation, self.pageScrollBody,
                             handle_width=self._split_handle_design_px(), children_collapsible=False)
         splitter.setObjectName(u"previewSplitter")
-        # The two panes sit on ONE ground (the column plate and the preview plate are the same surface family), so the
+        # The two panes sit on ONE ground (the shell's page plate), so the
         # handle must not draw a bar between them - it still drags (owner, 2026-12-09: "сплиттер стоит сделать
         # невидимым"). `set_divider_visible` is the toolkit's spelling; the width stays, so the gesture keeps its grab
         # area.
@@ -1772,33 +1717,6 @@ class ProcPagePage:
             margins = self.gridLayout_3.contentsMargins()
             self.gridLayout_3.setContentsMargins(
                 margins.left(), margins.top(), margins.right(), self._base_grid_bottom)
-
-    def _place_process_plate(self) -> None:
-        """Place the page's column plate on the body's edge, `COLUMN_PLATE_MARGIN_PX` inside it.
-
-        The plate is the body's unmanaged background child: the grid owns every control and states their margins, so
-        the plate derives its rect from the body alone and no control moves. Its inset is resolved through
-        `scaled_px()` at every call (build, body resize, policy pass), never stored, so a scale change re-resolves it.
-
-        The two panes are UNIONED in, not merely assumed inside: the grid's BOTTOM margin is a design 9 px that the
-        policy restates unscaled (`_base_grid_bottom`) while the plate's inset scales, so above 1.5 the scaled inset
-        is larger than the bottom margin and the panes would otherwise overhang the plate by a few pixels. The union
-        keeps the plate under them at every factor and leaves the designed inset untouched at 1.0.
-        """
-        plate = getattr(self, "processPlate", None)
-        if plate is None:
-            return
-        margin = scaled_px(COLUMN_PLATE_MARGIN_PX)
-        body = self.pageScrollBody.rect()
-        rect = body.adjusted(margin, margin, -margin, -margin)
-        for pane in (self.processContainer, self.processInfoContainer):
-            pane_rect = QRect(pane.mapTo(self.pageScrollBody, QPoint(0, 0)), pane.size())
-            rect = rect.united(pane_rect)
-        rect = rect.intersected(body)
-        if rect.width() <= 0 or rect.height() <= 0:
-            return
-        plate.setGeometry(rect)
-        plate.lower()
 
     def _position_overlays(self) -> None:
         """Pin the sticky footer to the page viewport's bottom and the collapse toggle to its top-right."""

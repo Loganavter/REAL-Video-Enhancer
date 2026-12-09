@@ -93,6 +93,16 @@ UNBOUNDED_PX = 16777215
 #: column's token reads as the workspace and the column as nothing in particular. One step apart, measured 2026-12-09.
 NAV_RAIL_PLATE_TOKEN = "surface.rail"
 
+#: The shell's ONE page plate (measured 2026-12-09): a single rounded `SurfacePanel` UNDER the page stack, so the four
+#: nav pages share one source instead of each painting its own `surface.page`. The window body behind it is
+#: `dialog.background`, which shows through the four rounded corners; the plate itself is `surface.page`.
+PAGE_PLATE_TOKEN = "surface.page"
+
+#: The page plate's inset from the stack's rect and its corner radius, in DESIGN px. Both resolve through `scaled_px()`
+#: where the plate is created and placed, never at import (an import-time number would freeze the startup factor).
+PAGE_PLATE_MARGIN_PX = 6
+PAGE_PLATE_RADIUS_PX = 10
+
 
 def window_default_size() -> QSize:
     """The window's default size: the design size, NOT multiplied by the UI scale.
@@ -239,14 +249,15 @@ def _themed_icon(path: str):
     return themed_lazy(str(path))
 
 
-def _restate_shell_surfaces(window, gutter) -> bool:
-    """State the CURRENT theme's window-body colour on the window backdrop and the page-stack gutter.
+def _restate_shell_surfaces(window, gutter, plate) -> bool:
+    """State the CURRENT theme's surfaces on the window backdrop, the page-stack gutter and the page plate.
 
-    These are the two surfaces the shell resolves for itself, and it cannot leave them to the application palette:
-    a widget-level `setPalette()` wins over the palette `ThemeManager` writes, so a copy taken at build framed every
-    page in the PREVIOUS theme after a live switch (report rank 1). One writer for both call sites - `build()` and the
-    `theme_changed` relay - so the first frame and every switch cannot disagree. `window._backdrop_colour` is the
-    value `MainWindow.paintEvent` fills with.
+    These are the three surfaces the shell resolves for itself, and it cannot leave the first two to the application
+    palette: a widget-level `setPalette()` wins over the palette `ThemeManager` writes, so a copy taken at build framed
+    every page in the PREVIOUS theme after a live switch (report rank 1). One writer for all three call sites -
+    `build()` and the `theme_changed` relay - so the first frame and every switch cannot disagree.
+    `window._backdrop_colour` is the value `MainWindow.paintEvent` fills with. The plate is a `SurfacePanel` that
+    resolves its own token at paint; restating it here keeps the shell's surfaces under one writer.
 
     The colour is the WINDOW BODY (`dialog.background`), not the page: the original puts `#centralwidget` at #1f232a
     around a page of #16191d, so the rearmost surface is one step LIGHTER than the pages it frames (measured on the
@@ -286,6 +297,10 @@ def _restate_shell_surfaces(window, gutter) -> bool:
         toolkit_theme.apply_disabled_roles(gutter_palette)
         gutter.setPalette(gutter_palette)
         gutter.update()
+    if plate is not None and shiboken6 is not None and not shiboken6.isValid(plate):
+        plate = None                       # same rule: a deleted plate has nothing to restate
+    if plate is not None:
+        plate.set_background_token(PAGE_PLATE_TOKEN)
     return True
 
 
@@ -297,17 +312,19 @@ class _ShellThemeRelay(QObject):
     top-level's updates suspended, and geometry written inside it is a frame that is never repainted (report §2 item 5).
     """
 
-    def __init__(self, window, gutter):
+    def __init__(self, window, gutter, plate):
         super().__init__(window)
         self._window = window
         self._gutter = gutter
+        self._plate = plate
 
-    def retarget(self, gutter) -> None:
-        """Point the relay at a rebuilt shell's gutter; the window and the subscription stay."""
+    def retarget(self, gutter, plate) -> None:
+        """Point the relay at a rebuilt shell's gutter and plate; the window and the subscription stay."""
         self._gutter = gutter
+        self._plate = plate
 
     def restate(self, *_args) -> None:
-        if not _restate_shell_surfaces(self._window, self._gutter):
+        if not _restate_shell_surfaces(self._window, self._gutter, self._plate):
             return
         # The Disabled group is an application-palette fact, not a surface: `ThemeManager` rewrote it with the enabled
         # ink (`setColor(role, colour)` sets every group), so the host states it again after every apply (rank 9).
@@ -321,6 +338,24 @@ class _ShellThemeRelay(QObject):
 
 class MainWindowShell:
     """Builds the main window's chrome and the five nav pages into a `QMainWindow`."""
+
+    def _place_page_plate(self) -> None:
+        """Keep the shell's page plate on the stack's rect, inset by `PAGE_PLATE_MARGIN_PX` on every side.
+
+        The plate is an UNMANAGED child of the `QStackedWidget` (it is not in the stacked layout, so it is never laid
+        out with the pages): its one input is the stack's own rect, which changes on a window resize and a scale
+        change. It is re-placed from those events in the same turn, without touching a single page's geometry.
+        """
+        plate = getattr(self, "page_plate", None)
+        if plate is None:
+            return
+        margin = scaled_px(PAGE_PLATE_MARGIN_PX)
+        stack = self.stackedWidget
+        rect = stack.rect().adjusted(margin, margin, -margin, -margin)
+        if rect.width() <= 0 or rect.height() <= 0:
+            return
+        plate.setGeometry(rect)
+        plate.lower()
 
     def build(self, window, available=None):
         """Build the chrome and pages into `window`; `available` overrides the screen rect (tests)."""
@@ -433,6 +468,16 @@ class MainWindowShell:
         self.downloadPage_page = DownloadPagePage()
         self.downloadPage = self.downloadPage_page.build()
         self.stackedWidget.addWidget(self.downloadPage)
+        # The shell's ONE page plate. It is an unmanaged child of the stack, NOT a page: the stack paints
+        # `dialog.background` behind it, the four pages paint nothing, and this rounded `surface.page` surface
+        # is the single source they all show. `lower()` keeps it behind the pages; transparent to the mouse so
+        # the inset cannot swallow a press on the page underneath.
+        self.page_plate = SurfacePanel(self.stackedWidget, background_token=PAGE_PLATE_TOKEN,
+                                       radius=scaled_px(PAGE_PLATE_RADIUS_PX))
+        self.page_plate.setObjectName(u"pagePlate")
+        self.page_plate.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.page_plate.lower()
+        self._place_page_plate()
         self.horizontalLayout_3.addWidget(self.stackedWidget)
         self.verticalLayout_2.addWidget(self.mainWindowContainer)
         self.gridLayout.addWidget(self.centralWidget, 0, 1, 1, 1)
@@ -576,7 +621,7 @@ class MainWindowShell:
         # The window paints the page colour itself. Every surface inside is token-painted, and a surface that fails to
         # paint (a missing token, a widget built before the theme) then shows the DESKTOP through a compositing WM -
         # observed 2026-11-22 on the owner's screen as a ghost window. An opaque backdrop makes that impossible.
-        if not _restate_shell_surfaces(window, self.stackedWidget):
+        if not _restate_shell_surfaces(window, self.stackedWidget, self.page_plate):
             # Loud, not silent: with no backdrop the window is only opaque where its children happen to paint, and a
             # compositing WM shows whatever is behind through every surface that does not (a "ghost window" on the
             # owner's screen, 2026-11-22). The theme is mandatory before the window is built, so a missing token here
@@ -634,9 +679,14 @@ class MainWindowShell:
         _stack = self.stackedWidget
 
         class _PageStackFit(QObject):
+            def __init__(self, window, shell):
+                super().__init__(window)
+                self._shell = shell
+
             def eventFilter(self, watched, event):
                 if event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
                     self.fit()
+                    self._shell._place_page_plate()
                 return False
 
             def fit(self, only=None) -> None:
@@ -680,8 +730,9 @@ class MainWindowShell:
                     except Exception:
                         pass
 
-        _page_fit = _PageStackFit(window)
+        _page_fit = _PageStackFit(window, self)
         _page_fit.fit()
+        self._place_page_plate()
         _stack.installEventFilter(_page_fit)
         # A page switch is not a Resize/Show of the stack, so the filter above never sees it: the newly current page
         # would keep its children laid out for the box it had while hidden until the queued layout request ran. Settle
@@ -721,6 +772,7 @@ class MainWindowShell:
             fit = getattr(self, "_page_stack_fit", None)
             if fit is not None:
                 fit.fit()
+            self._place_page_plate()
 
         # The follower calls the statement once now and again on `UiScale.scale_changed`; parented to the window, so Qt
         # drops the connection when the window goes away (a process-wide signal would fire into deleted widgets).
@@ -812,12 +864,12 @@ class MainWindowShell:
         manager = ThemeManager.get_instance()
         relay = getattr(window, "_shell_theme_relay", None)
         if relay is None:
-            relay = _ShellThemeRelay(window, self.stackedWidget)
+            relay = _ShellThemeRelay(window, self.stackedWidget, getattr(self, "page_plate", None))
             window._shell_theme_relay = relay
             manager.theme_changed.connect(relay.restate)
         else:
-            # A shell rebuilt on the same window keeps ONE subscriber per window: only the gutter it targets moved.
-            relay.retarget(self.stackedWidget)
+            # A shell rebuilt on the same window keeps ONE subscriber per window: only the gutter and plate moved.
+            relay.retarget(self.stackedWidget, getattr(self, "page_plate", None))
 
     def _install_theme_row(self, window) -> None:
         """Point the Appearance row at the look in force; a pick applies and persists (index first, then the wire)."""
