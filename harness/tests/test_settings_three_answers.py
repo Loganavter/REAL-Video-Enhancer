@@ -245,25 +245,26 @@ def test_a_restore_that_lands_leaves_no_disagreement(qapp, tmp_path, monkeypatch
 
 # --- F5: the info pane says which encoder fact it reports ---------------------------------------------------------
 
-def test_a_user_command_is_what_the_pane_reports_and_the_caption_stays_encoder(qapp, tmp_path, monkeypatch):
-    """The pane painted the Encoder ROW (`libx264`) while the field's `libx265` command is what executes.
+def test_a_user_command_is_the_tooltip_and_the_caption_stays_encoder(qapp, tmp_path, monkeypatch):
+    """The pane used to paint the Encoder ROW (`libx264`) while the field's `libx265` command is what executes.
 
-    The caption is the owner's - a plain `Encoder`, never a `(encoder_command)` suffix. WHICH source the cell
-    reports is stated by the tooltip, so the facts grid keeps one width whether the command is long or short.
+    The cell now states the pair (`hevc -> libx264`) like every other fact row, the command is its tooltip, and the
+    caption stays a plain `Encoder` - the key that named the source (`encoder_command`) lives in `encoder_source()` for
+    the probe, not in anything a reader sees (measured 2026-12-09).
     """
     tab, _store, general = _glue(qapp, tmp_path, monkeypatch)
-    assert general.infoFactValues["Encoder:"].text() == "libx264", "the app-generated row is the fact before a user edit"
+    assert general.infoFactValues["Encoder:"].text() == "hevc \u2192 libx264"
 
     tab.page_handles.encoder.EncoderCommand.setText(USER_COMMAND)
     tab.onEncoderCommandEdited()  # the `textEdited` signal, fired by hand: `setText` does not emit it
 
-    cell = general.infoFactValues["Encoder:"].text()
-    assert USER_COMMAND in cell, f"the pane still reports the row: {cell!r}"
-    assert "libx264" not in cell, f"the pane shows the encoder the run will not use: {cell!r}"
+    assert general.infoFactValues["Encoder:"].toolTip() == USER_COMMAND, (
+        "the command the run will use must be readable, in full")
+    assert general.infoFactValues["Encoder:"].text() == "hevc \u2192 libx264", (
+        "the cell is the pair; a command elides mid-flag in a narrow column")
     assert general.infoFactLabels["Encoder:"].text() == "Encoder", "the caption carries no source suffix"
-    assert general.infoFactValues["Encoder:"].toolTip().startswith("encoder_command:")
-    assert USER_COMMAND in general.video_info_text(), "the probe's text disagrees with the pane"
-    assert general.encoder_source() == ("encoder_command", USER_COMMAND)
+    assert "encoder_command" not in general.infoFactValues["Encoder:"].toolTip(), (
+        "a tooltip names the command, not the settings row it came from")
 
 
 def test_clearing_the_command_hands_the_pane_back_to_the_row(qapp, tmp_path, monkeypatch):

@@ -1,12 +1,12 @@
-"""The General page's Encoder fact row: a plain caption and a horizontally scrollable value.
+"""The General page's Encoder fact row: a plain caption, a PAIR as the value, and the command in the tooltip.
 
-Two decisions are pinned here, both from the owner's review of the F5 fix:
+Measured 2026-12-09: the cell painted the user's command, which elided mid-flag in a narrow column, and its tooltip
+prefixed the command with the settings key it came from. The row now states the same kind of fact the Container row
+does - `<source codec> -> <encoder>` - and the command is readable in full in the tooltip:
 
-* the caption painted in the cell is the catalogue name ALONE - `Encoder`, never `Encoder (encoder_command)`.
-  WHICH of the two encoder facts the cell reports is carried by the cell's tooltip, so a long source name cannot
-  deform the facts grid;
-* the command the settings hold is the cell's value, and it can be far wider than the column. It therefore scrolls
-  in its OWN horizontal `OverlayScrollArea`, with NO reserved bar strip: a long command adds horizontal range
+* the caption is the catalogue name ALONE - `Encoder`, never `Encoder (encoder_command)`;
+* the value is the PAIR; a long command never lands in the cell, so the cell cannot overflow at any width;
+* the tooltip is the command itself, with no key prefix.
   instead of widening the card, and the row's height is the same whether the command fits or not.
 
 Runs offscreen only. A real-window look at the overlay thumb is `LIVE-PROOF WANTED` in `DONE.md`.
@@ -128,24 +128,27 @@ def test_the_caption_is_plain_encoder_with_a_user_command(language, qapp):
         caption = page.infoFactLabels["Encoder:"].text()
         assert caption == "Encoder", f"the caption picked up a source suffix: {caption!r}"
         assert "(" not in caption and "encoder_command" not in caption
-        # The tool tip, not the caption, is where the source is named.
-        assert page.infoFactValues["Encoder:"].toolTip().startswith("encoder_command:")
+        # The tooltip carries the command, and nothing names the settings row it came from.
+        assert page.infoFactValues["Encoder:"].toolTip() == command
 
 
-def test_the_value_is_the_command_the_settings_hold(language, qapp):
-    """The field reports the user's command while they own it, and the generated row once it is cleared."""
+def test_the_value_is_the_pair_and_the_tooltip_is_the_command(language, qapp):
+    """The cell states the pair; the command the settings hold is the tooltip, in full."""
     page = _page(qapp)
-    assert page.infoFactValues["Encoder:"].text() == "libx264", "the generated row is the fact before a user edit"
+    assert page.infoFactValues["Encoder:"].text() == "hevc \u2192 libx264", (
+        "the row states source -> encoder, as the Container row states mov -> mkv")
 
     page.set_encoder_command(LONG_COMMAND)
     _settle(qapp)
-    assert page.infoFactValues["Encoder:"].text() == LONG_COMMAND
+    assert page.infoFactValues["Encoder:"].text() == "hevc \u2192 libx264", (
+        "a user command must not land in the cell - that is what elided mid-flag")
+    assert page.infoFactValues["Encoder:"].toolTip() == LONG_COMMAND
     assert page.encoder_source() == ("encoder_command", LONG_COMMAND)
-    assert LONG_COMMAND in page.video_info_text(), "the probe's text disagrees with the pane"
+    assert LONG_COMMAND in page.video_info_text(), "the probe's text still reports the command the run will use"
 
     page.set_encoder_command("")
     _settle(qapp)
-    assert page.infoFactValues["Encoder:"].text() == "libx264"
+    assert page.infoFactValues["Encoder:"].text() == "hevc \u2192 libx264"
     assert page.encoder_source() == ("encoder", "libx264")
 
 
@@ -156,58 +159,34 @@ def test_a_language_switch_keeps_the_plain_caption_and_the_command(language, qap
     language.emit_language_changed("ru")
     _settle(qapp)
     assert page.infoFactLabels["Encoder:"].text() == "Кодировщик"
-    assert page.infoFactValues["Encoder:"].text() == LONG_COMMAND
+    assert page.infoFactValues["Encoder:"].text() == "hevc \u2192 libx264"
+    assert page.infoFactValues["Encoder:"].toolTip() == LONG_COMMAND
 
     language.emit_language_changed("en")
     _settle(qapp)
     assert page.infoFactLabels["Encoder:"].text() == "Encoder"
-    assert page.infoFactValues["Encoder:"].text() == LONG_COMMAND
+    assert page.infoFactValues["Encoder:"].text() == "hevc \u2192 libx264"
+    assert page.infoFactValues["Encoder:"].toolTip() == LONG_COMMAND
 
 
-def test_the_encoder_overflows_into_a_horizontal_overlay_scroller(scale_factor, language, qapp):
-    """A long command adds H range and an overlay bar; a short one fits. The row never changes height."""
+def test_the_encoder_row_never_needs_a_horizontal_scroller(scale_factor, language, qapp):
+    """The cell states a SHORT pair, so no command width can make the row overflow.
+
+    Archived design: the cell held the user's command and scrolled it horizontally. That is exactly the defect the pair
+    removes - a flag elided mid-word in a narrow column (measured 2026-12-09). The scroller still exists (the cell is a
+    generic fact cell), so the pin is that a long command adds NO range to it at either scale.
+    """
     page = _page(qapp)
     scroll = _encoder_scroll(page)
     native = scroll.horizontalScrollBar()
-    cell = scroll.parentWidget()  # the fact cell that holds the caption and the value
-    # The bar is an OVERLAY one: no strip is reserved for it, and the native bar is off.
     assert scroll.reserve_scrollbar_space() is False
     assert scroll.custom_h_scrollbar.objectName() == "overlayHScrollBar"
-    assert native.maximum() >= 0
 
-    page.set_encoder_command(FIT_COMMAND)
-    _settle(qapp)
-    fit_range, fit_scroll_h, fit_cell_h = native.maximum(), scroll.height(), cell.height()
-    assert fit_range == 0, f"a command that fits still carries {fit_range} px of horizontal range"
-
-    page.set_encoder_command(LONG_COMMAND)
-    _settle(qapp)
-    assert native.maximum() > fit_range, "a command wider than the column added no horizontal range to scroll"
-    assert native.pageStep() > 0
-    assert scroll.custom_h_scrollbar.scrub_report()["available"] is True
-    # The whole point: the bar floats over the value, so neither the scroller nor the row grew.
-    assert scroll.height() == fit_scroll_h, (
-        f"the scroller grew from {fit_scroll_h} to {scroll.height()} px for a long command")
-    assert cell.height() == fit_cell_h, (
-        f"the fact row grew from {fit_cell_h} to {cell.height()} px for a long command")
-    assert native.maximum() >= 0
-    # ...and the row is the height of EVERY OTHER fact row. Pinning only "long == fit" let this through once:
-    # the scroller's own `minimumSizeHint` reserved a bar's thickness (68 px against a 16 px line, measured
-    # 2026-12-09), so the Encoder/Container row stood twice as tall as the four below it while the test stayed
-    # green. A fact row that is taller than its neighbours is the defect the owner saw.
-    sibling = page.infoFactValues["Color Space:"].parentWidget()
-    assert cell.height() == sibling.height(), (
-        f"the Encoder row is {cell.height()} px against a sibling fact row's {sibling.height()} px")
-    # ...and the command has the cell's width, not a leftover sliver. A spacer before the scroller left it 35 px of
-    # a 438 px cell (measured 2026-12-09): the command was invisible and the bar had nothing to drag, which is the
-    # "no scroll appeared" the owner saw. The caption is ~52 px, so the value must own most of what is left.
-    viewport_w = scroll.viewport().width()
-    caption_w = page.infoFactLabels["Encoder:"].width()
-    # The bar, not a percentage: the value must own the width the caption leaves. 55 "%%" is the floor the two
-    # scales share (81 % at 1.0, 61 % at 2.0 where the caption doubles and the card does not); the defect was 8 %.
-    assert viewport_w >= 0.55 * cell.width() and viewport_w > 2 * caption_w, (
-        f"the scroller shows {viewport_w} px of a {cell.width()} px cell (caption {caption_w} px)")
-    # The bar itself keeps the toolkit's default: hidden until the person scrolls or hovers (`auto_hide_seconds`),
-    # which is how every other scroll area in the app behaves. What must hold is that the range is there to drag.
-    assert scroll.custom_h_scrollbar.scrub_report()["available"] is True, (
-        "the overlay bar reports no range although the command overflows")
+    for command in (FIT_COMMAND, LONG_COMMAND):
+        page.set_encoder_command(command)
+        _settle(qapp)
+        assert native.maximum() == 0, (
+            f"a {len(command)}-char command added {native.maximum()} px of horizontal range - the command is in the "
+            f"cell again instead of the tooltip")
+        assert page.infoFactValues["Encoder:"].toolTip() == command, (
+            "the full command must stay readable in the tooltip")
