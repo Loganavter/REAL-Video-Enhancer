@@ -67,7 +67,10 @@ OUTPUT_COLOUR_OPTIONS = (
 )
 
 #: Transfers that mean HDR, mirroring `src/video_probe.py` (the backend cannot import the GUI module).
-_HDR_TRANSFERS = ("smpte2084", "arib-std-b67")
+from ..utils.color_signal import HDR_TRANSFERS as _HDR_TRANSFERS
+
+#: The rule itself lives in `backend/src/utils/color_signal.py`; this module only used to restate it.
+
 
 #: The output description a renderer falls back to when the source declares nothing. HDR appears here only when the
 #: caller asked for the HDR pipeline, which is a signal decision made from the probe (`hdr_mode_wanted`).
@@ -77,11 +80,7 @@ HDR_OUTPUT_COLOUR = {"-colorspace": "bt2020nc", "-color_primaries": "bt2020",
                      "-color_trc": "smpte2084", "-color_range": "tv"}
 
 
-def is_hdr_signal(color_transfer, color_primaries) -> bool:
-    """PQ or HLG with bt2020 primaries; a bit depth is not a signal. See `src/video_probe.is_hdr_signal`."""
-    transfer = str(color_transfer or "").strip().lower()
-    primaries = str(color_primaries or "").strip().lower()
-    return transfer in _HDR_TRANSFERS and primaries.startswith("bt2020")
+from ..utils.color_signal import is_hdr_signal  # noqa: E402  (re-exported for the callers here)
 
 
 def option_value(encoder_line: str | None, option: str) -> str | None:

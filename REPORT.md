@@ -142,7 +142,7 @@ emitter-level debt: the same `debug` gate should be applied when that file is ne
 | file:line | what | frequency |
 |---|---|---|
 | `backend/src/utils/scene_detect.py:150` | `Transition Mismatch ... skipping` | per mismatch |
-| `backend/src/io/ffmpeg_write.py:777` | `Failed to read FFmpeg log file` | job failure |
+| `backend/src/io/ffmpeg_write.py:776` | `Failed to read FFmpeg log file` | job failure |
 | `backend/src/utils/frame.py:39` | `Initialized Frame PyTorch utils` | once |
 | `backend/src/utils/util.py:63` | `Failed to remove file!` | on failure |
 | `backend/src/utils/get_ffmpeg.py:18-30` | download progress | startup only |

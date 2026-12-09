@@ -64,9 +64,10 @@ FFMPEG_COLOR_TRC = [
 ]
 
 if not __name__ == "__main__":
+    from .color_signal import is_hdr_signal
     from .util import log, subprocess_popen_without_terminal
-
 else:
+    from color_signal import is_hdr_signal
     from util import log, subprocess_popen_without_terminal
 
 class VideoInfo(ABC):
@@ -240,11 +241,13 @@ class FFMpegInfoWrapper(VideoInfo):
         return None
     
     def is_hdr(self) -> bool:
-        hdr_indicators = ["bt2020", "pq", "hdr10", "dolby vision", "hlg"]
-        for indicator in hdr_indicators:
-            if indicator in self.ffmpeg_output_stripped:
-                return True
-        return False
+        """HDR is the transfer/primaries pair, never a substring (`utils/color_signal.py`).
+
+        The search for `bt2020` anywhere in the text answered True for a bt2020 clip with an SDR transfer, and
+        `getCurrentRenderOptions` fed that verdict to the pipeline decision - measured 2026-12-09: the clip ran
+        the HDR path while the facts card said SDR.
+        """
+        return is_hdr_signal(self.get_color_transfer(), self.get_color_primaries())
     
     def get_bitrate(self) -> int:
         bitrate = re.search(r"bitrate: (\d+)", self.ffmpeg_output_stripped)
