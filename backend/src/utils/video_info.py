@@ -171,7 +171,13 @@ class FFMpegInfoWrapper(VideoInfo):
             try:
                 match color_opt:
                     case "Space":
-                        color_opt_detected = self.stream_line_2.split(",")[1].split("(")[1].strip()
+                        # `stream_line_2` is the SECOND video-stream line and is None for the one-stream files
+                        # that are the normal case; dereferencing it raised, the whole parse returned None, and
+                        # the card read `Color Space: None` for a PQ clip whose ffprobe says bt2020nc (measured
+                        # 2026-12-09). The line the primaries and transfer already read answers this too.
+                        color_opt_detected = None
+                        if self.stream_line_2:
+                            color_opt_detected = self.stream_line_2.split(",")[1].split("(")[1].strip()
                         if color_opt_detected not in FFMPEG_COLORSPACES:
                             color_opt_detected = self.stream_line.split(string_pattern)[1].split(",")[1].split("/")[0].strip()
                             if color_opt_detected not in FFMPEG_COLORSPACES:
