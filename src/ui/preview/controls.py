@@ -730,7 +730,7 @@ class PreviewControls(QWidget):
         # The row lives in the plate's CONTENT box (`CAPSULE_PAD` on every side), and each member is a normal FILLED
         # button centred in that box: the plate is the ground, the buttons are controls on it, and nothing paints on the
         # picture. The play control keeps its accent plate (`build_button` gives it the paint-time variant).
-        for spec_id in ("step_back", "play", "step_forward"):
+        for spec_id in ("play",):
             self._add_button(layout, self._presented(self._specs[spec_id]),
                              alignment=Qt.AlignmentFlag.AlignVCenter)
 
@@ -1113,7 +1113,7 @@ class PreviewControls(QWidget):
             self.top_bar.setVisible(wanted)
         self._show_unprocessed(not_ready(state))
         if output_missing(state):
-            for spec_id in ("play", "step_back", "step_forward"):
+            for spec_id in ("play",):
                 button = self._buttons.get(spec_id)
                 if button is not None:
                     button.setEnabled(False)
