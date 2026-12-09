@@ -99,6 +99,29 @@ run is still the final word for the shipped platform.
    capture run that warms every page once (`capture-server: ready (13 pages)`) and restores the page it started on.
    `live.sh`/`ui_live.py` always pass a directory, so the harness is unaffected.
 
+## One drag step, measured inside the process
+
+`harness/scripts/live_drag_probe.py` answers "what does ONE drag step cost" — the gesture, not a handler. It exists
+because trap 8 below is absolute: a leased display delivers no pointer motion, so `xdotool mousemove` and
+`drag_from_to` cannot reproduce a selection drag at all. QTest drives the QPA layer inside the process, and the event
+takes the same parent-chain walk a real pointer does, so the probe can count deliveries and time the step.
+
+```
+PROBE_MODE=field PROBE_STEPS=20 PROBE_OUT=/tmp/opencode/probe.json \
+    "<runtime>/venv/bin/python" harness/scripts/live_drag_probe.py
+```
+
+`PROBE_MODE` is `widget` (deepest visible widget), `field` (the settings page's painted line field, pinned by object
+name so an A/B compares the SAME widget) or `idle` (no mouse at all). `PROBE_COORDINATOR=off` stubs the app-wide hover
+filter, `PROBE_PROFILE=1` adds cProfile's top frames by tottime. The JSON carries per-step deliveries, hover passes,
+milliseconds (median/p90/max) and — in field mode — the text the drag selected, so a "fix" that stops selecting is
+visible in the same record.
+
+Two numbers it produced on 2026-12-09 make the shape of a stall readable: **deliveries per step** (how many times Qt
+handed one physical move out; it equals the widget's path depth when nothing accepts it) and **passes per step** (how
+many times a per-event sweep ran). The same field went from 21 and 22 with ~26 ms median to 1 and 2 with ~7.7 ms; an
+`idle` run is the control — it shows the app's own background bursts, so a slow step is not automatically the drag.
+
 ## The preview pane has its own measurement file
 
 `src/ui/video/telemetry.py` writes the pane's numbers to `preview-log.txt` in the app's working directory (override with
