@@ -1341,6 +1341,20 @@ class ProcPagePage:
                 gap = splitter.handleWidth()
                 applied = self._side_column(column, extent, gap)
                 splitter.setSizes([applied, max(1, extent - gap - applied)])
+                # TRACE the width statement when it CHANGES: the owner reports the column growing (and the tab's
+                # content narrowing) when a stage card opens (2026-12-09). The line names every input this decision
+                # read - the policy's column, the floor, the saved split, the extent - so "who widened it" is answered
+                # by the log instead of by two screenshots.
+                if applied != getattr(self, "_split_logged_px", None):
+                    self._split_logged_px = applied
+                    try:
+                        from src.Util import log
+
+                        saved = self._saved_split(SIDE)
+                        log(f"preview split: side applied={applied} policy={column} floor={self._column_floor_px()} "
+                            f"saved={saved} extent={extent}")
+                    except Exception:
+                        pass
                 return applied
             natural_preview, natural_column = self._stack_natural_split()
             # A collapsed band is not part of the page's height: it is hidden, its handle is hidden with it, and the
