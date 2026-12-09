@@ -103,20 +103,27 @@ def test_the_rail_wears_a_visible_rounded_plate_behind_all_four_buttons(shell):
             f"{button.objectName()} falls outside the rail's plate")
 
 
-def test_the_rail_token_is_between_the_page_and_the_button_in_both_themes():
-    """The plate is visible in both looks: a palette token, never `surface.page`, and not the button's own fill."""
+def test_the_rail_token_is_the_page_dark_and_a_recess_in_the_paper_look():
+    """The rail's plate follows the original in the dark look and keeps the paper recess in the light one.
+
+    Archived design: the rail plate had to differ from the page and from the button fill in BOTH looks. The owner's
+    2.4.x screenshot says otherwise for the dark look - `#leftMenuSubContainer` is #16191d, the page itself - so the
+    rule is now stated per look instead of for both.
+    """
     from src.ui import toolkit_theme
 
     for theme in ("dark", "light"):
         palette = toolkit_theme.palette(theme)
         assert NAV_RAIL_PLATE_TOKEN in palette, f"{theme}: the rail token is not in the palette"
-        rail = palette[NAV_RAIL_PLATE_TOKEN].name()
-        page = palette["surface.page"].name()
-        button = palette["button.dialog.default.background"].name()
-        assert rail.lower() != page.lower(), (
-            f"{theme}: the rail plate paints the page colour ({page}), so it cannot read as a column")
-        assert rail.lower() != button.lower(), (
-            f"{theme}: the rail plate paints the button fill ({button}), so the buttons lose their own plate")
+        rail = palette[NAV_RAIL_PLATE_TOKEN].name().lower()
+        page = palette["surface.page"].name().lower()
+        button = palette["button.dialog.default.background"].name().lower()
+        assert rail != button, (
+            f"{theme}: the rail plate paints the button fill ({button}), so the four buttons lose their plate")
+        if theme == "dark":
+            assert rail == page, "the dark rail is the page colour, as in the original"
+        else:
+            assert rail != page, f"{theme}: the rail plate paints the page colour ({page})"
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -173,10 +180,10 @@ def test_the_right_plate_margin_is_the_smaller_column_margin(shell):
         "the column's content plate is switched off for now, so the column plate is the column's only surface")
     assert content.radius() == scaled_px(CONTENT_PLATE_RADIUS_PX) > 0, (
         "the radius stays so the plate can be switched back on with one line")
-    for name, widget in (("the tab content", page.widget_2),
-                         ("the inference controls' block", page.widget_13)):
-        assert widget.background_token() is None, (
-            f"{name} must sit ON the content plate, not paint a second surface")
+    assert page.widget_2.background_token() is None, (
+        "the tab content sits ON the column plate, not on a plate of its own")
+    assert page.widget_13.background_token() is None, (
+        "the inference controls sit on the column, as the original's transport does")
 
 
 def test_the_tab_strip_keeps_air_above_it(shell):
@@ -199,34 +206,27 @@ def test_the_tab_strip_keeps_air_above_it(shell):
         f"the bar starts at {bar.geometry().top()}, inside the {margins.top()} px the layout reserved above it")
 
 
-def test_the_rail_sits_one_step_below_the_column(shell):
-    """The rail and the area right of it are both column grounds, and the original places them one step apart.
+def test_the_two_column_plates_are_the_page_in_the_dark_look(shell):
+    """The dark look follows the owner's 2.4.x screenshots: the rail and the settings column are the PAGE colour.
 
-    Measured against RVE 2.4.2's own stylesheet: `#leftMenuSubContainer` is the page (#16191d) and
-    `#bottomMenuSubContainer` is the second accent (#2c313c). A rail wearing the column's token made the rail read as
-    the workspace; a rail wearing the page colour disappears. So: rail < column in the dark look, equal in the paper one.
+    Measured on the original: `#leftMenuSubContainer` and the column body are both #16191d, and #2c313c appears only on
+    the controls and on the bottom block. A plate that differs from the page there is a colour the original does not
+    have - the complaint that started this (2026-12-09). The paper look keeps its own recess: it has no original.
     """
     from src.ui import toolkit_theme
 
     main, _window = shell
     rail_token = main.leftMenuSubContainer.background_token()
     column_token = main.procPage_page.processPlate.background_token()
-    assert rail_token == "surface.rail", f"the rail wears {rail_token!r}"
-    assert column_token == COLUMN_PLATE_TOKEN, f"the column wears {column_token!r}"
+    assert (rail_token, column_token) == ("surface.rail", COLUMN_PLATE_TOKEN), (
+        f"the rail wears {rail_token!r} and the column {column_token!r}")
 
-    for theme in ("dark", "light"):
-        palette = toolkit_theme.palette(theme)
-        rail = palette[rail_token].name().lower()
-        column = palette[column_token].name().lower()
-        page = palette["surface.page"].name().lower()
-        button = palette["button.dialog.default.background"].name().lower()
-        for name, value in (("rail", rail), ("column", column)):
-            assert value != page, f"{theme}: the {name} plate is the page, so it disappears"
-        # The RAIL must not be the button fill - the four nav buttons stand on it. The column MAY be: the original's
-        # `#bottomMenuSubContainer` is #2c313c, the same as `QPushButton`, and its controls are told apart by strokes;
-        # the chips that stand on it wear their own resting plate instead (see `TAB_RESTING_PLATE_TOKEN`).
-        assert rail != button, f"{theme}: the rail plate is the button fill, so the nav buttons lose their plate"
-        if theme == "dark":
-            assert rail != column, "the rail must not read as the workspace"
-            assert palette[rail_token].lightness() < palette[column_token].lightness(), (
-                "in the dark look the rail sits BELOW the column, as in the original")
+    dark = toolkit_theme.palette("dark")
+    page = dark["surface.page"].name().lower()
+    assert dark[rail_token].name().lower() == page, "the rail plate is not the page in the dark look"
+    assert dark[column_token].name().lower() == page, "the column plate is not the page in the dark look"
+
+    light = toolkit_theme.palette("light")
+    for token in (rail_token, column_token):
+        assert light[token].name().lower() != light["surface.page"].name().lower(), (
+            "the paper look keeps a visible recess for both plates")

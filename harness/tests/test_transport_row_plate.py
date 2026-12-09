@@ -122,7 +122,7 @@ def test_the_row_sits_on_the_column_one_content_plate(qapp):
             "the column's container wears the content plate token, which is switched off for now (owner, 2026-12-09)")
         assert body.radius() > 0, "the radius stays so the plate can be switched back on without a second edit"
         assert row.background_token() is None, (
-            "the row sits ON that plate: painting its own card is the second surface the owner asked to remove")
+            "the original's transport sits ON the column (#16191d); a card here is a surface it does not have")
         assert page.widget_2.background_token() is None, (
             "the tab content is on the same plate, so it must not paint its own")
         assert page.processPlate.background_token() == COLUMN_PLATE_TOKEN, "the page plate is the one surface"
