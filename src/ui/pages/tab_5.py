@@ -18,6 +18,7 @@ from src.ui.widgets.in_window_menus import InWindowConsoleView
 from src.ui.layout_metrics import scale_layout
 import resources_rc
 from src.ui.typography import apply, SMALL_PT
+from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 from src.ui.pages.handles import LogsHandles
 from src.ui import i18n
 
@@ -51,8 +52,11 @@ class Tab5Page:
         # surfaces when empty). The console used to fill with `surface.background` at its own radius while the
         # queue's table fills `dialog.background` at the page's card radius, so an empty tab showed the
         # difference plainly.
+        # ...and the same CORNER as the queue's table: the console's own default is the toolkit's 6, the page family's
+        # cards are 10, so a Logs tab beside a Render Queue tab read as two different frames (owner, 2026-12-09: the body
+        # was not clipped to the plate). `corner_radius` makes the plate and its clip follow the family value.
         self.renderOutput = InWindowConsoleView(self.tab_5, surface_token="dialog.background",
-                                                border=False)
+                                                corner_radius=scaled_px(10), border=False)
         self.renderOutput.setObjectName(u"renderOutput")
         # An empty document at build time (never in `retranslate`, which used to wipe the user's log on a switch).
         self.renderOutput.setHtml("")
