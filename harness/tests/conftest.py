@@ -468,6 +468,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_settings_three_answers.py": "settings",
     "test_shutdown_threads.py": "app",
     "test_source_bit_depth.py": "video",
+    "test_source_fps.py": "video",
     "test_splitter_drag_cost.py": "splitter",  # also slow
     "test_splitter_fixed_buffer.py": "splitter",
     "test_splitter_live_preview.py": "splitter",  # also slow

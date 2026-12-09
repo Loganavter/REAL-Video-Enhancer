@@ -73,13 +73,18 @@ class HandleApplication:
                         # with the pane (measured 2026-12-09).
                         count = info.frame_count()
                         frames = int(count)
-                        fps = float(info.ffmpeg_info.get_fps() or info.get_fps() or 0.0)
+                        # ONE rate, in both forms: `OpenCVInfo.get_fps()` reads the probe's stream line (it no
+                        # longer asks OpenCV for a second opinion), and the ratio travels beside it so a consumer
+                        # that does arithmetic does not multiply by the float.
+                        fps_rational = info.get_fps_rational()
+                        fps = float(info.get_fps() or 0.0)
                         length = info.source_duration()
                         record.update({
                             "valid": bool(frames > 1 and width > 0 and height > 0),
                             "width": int(width),
                             "height": int(height),
                             "fps": fps,
+                            "fps_rational": list(fps_rational) if fps_rational else None,
                             "total_frames": frames,
                             "frame_count_measured": count.measured,
                             "duration": float(length),

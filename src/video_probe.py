@@ -37,14 +37,27 @@ def is_probeable_input(path: str) -> bool:
     return os.path.isfile(text)
 
 
-def duration_seconds(total_frames: int, fps: float) -> float:
+def duration_seconds(total_frames: int, fps: float, fps_rational=None) -> float:
     """`frames / fps`, or ``0.0`` when the probe reported no frame rate.
 
     Zero fps means "the backend could not tell us", not "an infinitely short video": the division raised
     ZeroDivisionError through the settings page and, on the single-file path, through `loadVideo`.
+
+    When the probe carries the rate's exact form (`24000/1001`) the division uses it - `frames x 1001 / 24000` - and
+    the decimal is only the display value. Same rule as the backend's `MediaCount.seconds_from_frames`.
     """
     try:
         frames = int(total_frames)
+    except (TypeError, ValueError):
+        return 0.0
+    if fps_rational:
+        try:
+            numerator, denominator = (int(part) for part in fps_rational)
+        except (TypeError, ValueError):
+            numerator = denominator = 0
+        if numerator > 0 and denominator > 0:
+            return frames * denominator / numerator
+    try:
         rate = float(fps)
     except (TypeError, ValueError):
         return 0.0
