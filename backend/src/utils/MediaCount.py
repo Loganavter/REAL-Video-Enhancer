@@ -198,6 +198,66 @@ def container_frame_count(ffmpeg_path: str, input_file: str) -> int | None:
     return declared_frame_count(out)
 
 
+def rate_pair(fps_rational) -> tuple[int, int] | None:
+    """`(numerator, denominator)` when the rate can answer arithmetic, else None.
+
+    A rate is TWO facts (`24000/1001` and `23.976...`) and this module does its arithmetic with the exact one when the
+    caller has it. A zero/negative/garbled pair is not a rate, so it answers None and the caller falls back to its
+    float - the same shape as every other "this fact was not printed" answer here.
+    """
+    try:
+        numerator, denominator = fps_rational
+        numerator, denominator = int(numerator), int(denominator)
+    except (TypeError, ValueError):
+        return None
+    if numerator <= 0 or denominator <= 0:
+        return None
+    return numerator, denominator
+
+
+def slots_from_duration(duration, fps, fps_rational=None) -> int:
+    """CFR slots: `duration x rate`, with the RATIONAL rate when the probe carries one.
+
+    The float form of `24000/1001` is not exact, so for a long file `duration x fps` lands on a different integer than
+    `duration x 24000 / 1001` - the 493/495 class. The rational wins whenever it is present; the float is only the
+    fallback for a source that printed `N fps` and no ratio (measured 2026-12-09).
+    """
+    try:
+        seconds = float(duration or 0.0)
+    except (TypeError, ValueError):
+        seconds = 0.0
+    if seconds <= 0.0:
+        return 0
+    pair = rate_pair(fps_rational)
+    if pair is not None:
+        return int(seconds * pair[0] / pair[1])
+    try:
+        rate = float(fps or 0.0)
+    except (TypeError, ValueError):
+        rate = 0.0
+    return int(seconds * rate)
+
+
+def seconds_from_frames(frames, fps, fps_rational=None) -> float:
+    """`frames / rate`, with the RATIONAL rate when the probe carries one.
+
+    Same rule as :func:`slots_from_duration` and the same reason: `495 / (24000/1001)` is `495 x 1001 / 24000`, and the
+    float division inherits the float rate's rounding. Zero/unknown rates answer 0.0, never a ZeroDivisionError.
+    """
+    try:
+        count = float(frames or 0)
+    except (TypeError, ValueError):
+        count = 0.0
+    pair = rate_pair(fps_rational)
+    if pair is not None:
+        return count * pair[1] / pair[0]
+    try:
+        rate = float(fps or 0.0)
+    except (TypeError, ValueError):
+        rate = 0.0
+    return count / rate if rate > 0.0 else 0.0
+
+
 def source_frame_count(
     ffmpeg_path: str,
     input_file: str,
@@ -205,6 +265,7 @@ def source_frame_count(
     start_time=None,
     end_time=None,
     fps=0.0,
+    fps_rational=None,
     duration=0.0,
     declared_reader=None,
     packet_reader=None,
@@ -221,9 +282,10 @@ def source_frame_count(
 
     A bounded read (`start_time`/`end_time`) is answered by the estimate on purpose: the declaration is the WHOLE
     file's count and the demux pass would include the keyframe pre-roll, so neither is the segment's own length.
-    `duration`/`fps` are the caller's - the probe's numbers for the range it will read.
+    `duration`/`fps` are the caller's - the probe's numbers for the range it will read. `fps_rational` is the exact
+    rate when the container stated one, and the estimate prefers it over the float (see `slots_from_duration`).
     """
-    estimate = int(float(duration or 0.0) * float(fps or 0.0)) if float(duration or 0.0) > 0.0 else 0
+    estimate = slots_from_duration(duration, fps, fps_rational)
     if not (start_time or end_time):
         declared = (declared_reader or container_frame_count)(ffmpeg_path, input_file)
         if declared and int(declared) > 1:
@@ -234,12 +296,13 @@ def source_frame_count(
     return SourceFact(estimate, MEASURED_DURATION_X_FPS)
 
 
-def source_duration(container_seconds, frames, fps) -> SourceFact:
+def source_duration(container_seconds, frames, fps, fps_rational=None) -> SourceFact:
     """THE length of one file: the container's own `Duration` when it states one, else frames / fps.
 
     Same rule as the frame count, and the same reason: the batch record and the properties dialog read the container's
     `Duration` while the window re-derived `frames / fps`, so one file had two lengths. `measured` says which one
-    answered, because `frames / fps` inherits every slot the count exaggerates.
+    answered, because `frames / fps` inherits every slot the count exaggerates. `frames / fps` itself uses the
+    RATIONAL rate when the probe carries one (`seconds_from_frames`).
     """
     try:
         seconds = float(container_seconds or 0.0)
@@ -247,10 +310,4 @@ def source_duration(container_seconds, frames, fps) -> SourceFact:
         seconds = 0.0
     if seconds > 0.0:
         return SourceFact(seconds, MEASURED_CONTAINER)
-    try:
-        rate = float(fps or 0.0)
-    except (TypeError, ValueError):
-        rate = 0.0
-    if rate <= 0.0:
-        return SourceFact(0.0, MEASURED_FRAMES_OVER_FPS)
-    return SourceFact(float(frames or 0) / rate, MEASURED_FRAMES_OVER_FPS)
+    return SourceFact(seconds_from_frames(frames, fps, fps_rational), MEASURED_FRAMES_OVER_FPS)
