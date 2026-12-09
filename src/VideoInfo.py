@@ -28,13 +28,11 @@ class RVEBackendWrapper:
         
         # Try both stdout and stderr
         self.rve_backend_output = stdout_output if stdout_output else stderr_output
-        # Named per instance: two probes can run at once (the window's own and the settings tab's), and a live
-        # measurement could not tell "this probe got nothing" from "another probe got the answer" (measured
-        # 2026-12-08: `loader says invalid (error=None, w=None, h=None)` while the log carried `Total Frames: 495`
-        # from a different instance).
-        print(f"probe backend: rc={result.returncode} stdout={len(stdout_output)}B stderr={len(stderr_output)}B "
-              f"input={self.input_file}\n--- stderr ---\n{stderr_output[:400]}", flush=True)
-        log(f"RVE Backend Output (rc={result.returncode}, {len(stdout_output)}B):\n{self.rve_backend_output}")
+        # A SUCCESSFUL probe says nothing: the per-file dump made every folder read write a block per file into the
+        # log (owner, 2026-12-09: "заглуши эти логи"). What stays is the case that needs a reader - a probe that got NO
+        # usable output - because that is the shape of "the backend would not start" and it must name its reason.
+        if not stdout_output:
+            log(f"RVE Backend Output (rc={result.returncode}, no stdout):\n{stderr_output[:400] or self.rve_backend_output}")
         
     def _extract_value(self, label: str) -> str:
         """Extract value from backend output for a given label"""

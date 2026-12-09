@@ -1153,14 +1153,10 @@ class MainWindow(QMainWindow):
 
     def _inputProbed(self, generation: int, path: str, loader) -> None:
         """Apply one finished probe - if the user has not picked another file in the meantime."""
-        # Named on entry: a live probe could not tell "the signal never arrived" from "it arrived and was dropped by the
-        # generation check" (measured 2026-12-08: the probe's own backend call returned 495 frames while the window
-        # cleared the field and kept isVideoLoaded false).
-        print(f"input probed: gen={generation} current={getattr(self, '_inputProbeGeneration', 0)} "
-              f"path={path} loader={'None' if loader is None else type(loader).__name__}", flush=True)
+        # A probe that arrives for a file the person has already replaced is dropped SILENTLY: the two prints that
+        # named the entry and the drop were diagnostics for the stale-tree bug, and every file selection wrote them
+        # (owner, 2026-12-09: "заглуши эти логи").
         if generation != getattr(self, "_inputProbeGeneration", 0):
-            print(f"input probed: DROPPED (generation {generation} != {getattr(self, '_inputProbeGeneration', 0)})",
-                  flush=True)
             return
         self.videoProbePending = None
         if loader is None:
