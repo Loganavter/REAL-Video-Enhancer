@@ -1,8 +1,12 @@
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import List
 import subprocess
 import re
-import cv2
+try:
+    import cv2
+except ImportError:  # `FFMpegInfoWrapper` is pure string work on ffmpeg's own output; only `OpenCVInfo` needs OpenCV.
+    cv2 = None       # Its probe keeps that dependency local, so a colour parse runs where OpenCV is not installed.
 from typing import Optional
 import sys
 
@@ -62,6 +66,98 @@ FFMPEG_COLOR_TRC = [
     "smpte428",
     "arib-std-b67"
 ]
+
+#: ffmpeg's two words for "limited range" and three for "full range", mapped to the pair swscale and the
+#: encoders take (`-color_range tv|pc`).
+_RANGE_ALIASES = {"tv": "tv", "limited": "tv", "pc": "pc", "full": "pc", "jpeg": "pc"}
+#: ffmpeg prints these placeholders exactly like a real tag; they must answer None, never a value.
+_UNSET_WORDS = frozenset({"unknown", "reserved", "reserved0", ""})
+#: The field-order words that close the colour block.
+_SITING_WORDS = ("progressive", "interlaced")
+#: Every parenthesised group on the stream line; the colour block is one of them.
+_PARENTHESISED = re.compile(r"\(([^()]*)\)")
+
+
+@dataclass(frozen=True)
+class ColourBlock:
+    """The colour facts ffmpeg states in ONE place: `(range, matrix/primaries/transfer, siting)`.
+
+    `ffmpeg -i` prints e.g. `yuv420p10le(tv, bt2020nc/bt2020/smpte2084, progressive)`. Every field is
+    optional: an untagged file prints `yuv420p(progressive)` and answers None for all four.
+    """
+
+    range: str | None = None
+    space: str | None = None
+    primaries: str | None = None
+    transfer: str | None = None
+    siting: str | None = None
+
+
+def _known_tag(value: str | None, catalogue: List[str]) -> str | None:
+    """`value` when ffmpeg named a real tag, None for a placeholder or a word this build does not know."""
+    if value is None:
+        return None
+    value = value.strip().lower()
+    if value in _UNSET_WORDS or value not in catalogue:
+        return None
+    return value
+
+
+def _read_colour_fields(fields: List[str]) -> ColourBlock | None:
+    """Turn the comma-separated fields of one parenthesised group into a `ColourBlock`.
+
+    None means "this group is not the colour block": a codec profile (`hevc (Main 10)`, `h264 (High)`,
+    `ffv1 (c)`) shares the parentheses but states no colour. The colour block itself is recognised by a
+    range word, a `matrix/primaries/transfer` trio, or a trailing siting word.
+    """
+    if not fields:
+        return None
+    first = fields[0].strip().lower()
+    range_value = _RANGE_ALIASES.get(first)
+    # A range field (declared or a placeholder for one) is always followed by the tag/siting fields.
+    rest = fields[1:] if (range_value is not None or first in _UNSET_WORDS) else fields
+
+    space = primaries = transfer = None
+    recognised = range_value is not None
+    if rest and "/" in rest[0]:
+        parts = [part.strip() for part in rest[0].split("/")]
+        if len(parts) >= 3:
+            space, primaries, transfer = parts[:3]
+            recognised = True
+            rest = rest[1:]
+    elif rest and rest[0].strip().lower() not in _UNSET_WORDS and _known_tag(rest[0], FFMPEG_COLORSPACES):
+        # A block without a range field: `yuv420p(bt709)` names the matrix and nothing else.
+        space = rest[0]
+        recognised = True
+        rest = rest[1:]
+
+    siting = rest[0].strip().lower() if rest else None
+    if not recognised and not (siting and siting.startswith(_SITING_WORDS)):
+        return None
+    return ColourBlock(
+        range=range_value,
+        space=_known_tag(space, FFMPEG_COLORSPACES),
+        primaries=_known_tag(primaries, FFMPEG_COLOR_PRIMARIES),
+        transfer=_known_tag(transfer, FFMPEG_COLOR_TRC),
+        siting=siting,
+    )
+
+
+def parse_colour_block(stream_line: str | None) -> ColourBlock | None:
+    """Read the stream's one colour block, or None when the line carries none.
+
+    The line is searched for its FIRST parenthesised group that reads as `(range, tags, siting)` - the
+    codec profile's own parentheses are skipped - so the answer does not depend on the shape around
+    the block (`hevc (Main 10),` and `ffv1 (c),` both reach it).
+    """
+    if not stream_line:
+        return None
+    for group in _PARENTHESISED.findall(stream_line):
+        block = _read_colour_fields([field.strip() for field in group.split(",")])
+        if block is not None:
+            return block
+    return None
+
 
 if not __name__ == "__main__":
     from .color_signal import is_hdr_signal
@@ -165,48 +261,33 @@ class FFMpegInfoWrapper(VideoInfo):
         match = re.search(r"(\d+\.?\d*) fps", self.ffmpeg_output_stripped or "")
         return float(match.group(1)) if match else 0.0
     
-    def check_color_opt(self, color_opt:str) -> str | None:
-        if self.stream_line:
-            if "ffv1" in self.get_codec():
-                string_pattern = "1,"
-            else:
-                string_pattern = "),"
-            try:
-                match color_opt:
-                    case "Space":
-                        # `stream_line_2` is the SECOND video-stream line and is None for the one-stream files
-                        # that are the normal case; dereferencing it raised, the whole parse returned None, and
-                        # the card read `Color Space: None` for a PQ clip whose ffprobe says bt2020nc (measured
-                        # 2026-12-09). The line the primaries and transfer already read answers this too.
-                        color_opt_detected = None
-                        if self.stream_line_2:
-                            color_opt_detected = self.stream_line_2.split(",")[1].split("(")[1].strip()
-                        if color_opt_detected not in FFMPEG_COLORSPACES:
-                            color_opt_detected = self.stream_line.split(string_pattern)[1].split(",")[1].split("/")[0].strip()
-                            if color_opt_detected not in FFMPEG_COLORSPACES:
-                                return None
+    def colour_block(self) -> ColourBlock:
+        """The stream's declared colour facts, parsed once from its single `(...)` colour block.
 
-                    case "Primaries":
-                        color_opt_detected = self.stream_line.split(string_pattern)[1].split("/")[1].strip()
-                        if color_opt_detected not in FFMPEG_COLOR_PRIMARIES:
-                            return None
-                    case "Transfer":
-                        color_opt_detected = self.stream_line.split(string_pattern)[1].split("/")[2].replace(")","").split(",")[0].strip()
-                        if color_opt_detected not in FFMPEG_COLOR_TRC:
-                            return None
+        The block - `yuv420p10le(tv, bt2020nc/bt2020/smpte2084, progressive)` - is the only place a
+        file declares what its samples mean, so range, space, primaries and transfer all read it here.
+        `stream_line_2` is only a fallback for a file whose first video line states no colour at all.
+        """
+        cached = getattr(self, "_colour_block_cache", None)
+        if cached is None:
+            cached = (parse_colour_block(self.stream_line)
+                      or parse_colour_block(self.stream_line_2)
+                      or ColourBlock())
+            self._colour_block_cache = cached
+        return cached
 
-                if "progressive" in color_opt_detected.lower():
-                    return None
-                if "unknown" in color_opt_detected.lower():
-                    return None
-                
-                if len(color_opt_detected.strip()) > 1:
-                    return color_opt_detected
-                
-            except Exception:
-                return None
+    def check_color_opt(self, color_opt: str) -> str | None:
+        """The named colour tag; kept as one door so the getters cannot drift apart again."""
+        block = self.colour_block()
+        match color_opt:
+            case "Space":
+                return block.space
+            case "Primaries":
+                return block.primaries
+            case "Transfer":
+                return block.transfer
         return None
-    
+
     def get_color_space(self) -> str:
         return self.check_color_opt("Space")
 
@@ -216,19 +297,14 @@ class FFMpegInfoWrapper(VideoInfo):
     def get_color_range(self) -> str | None:
         """ffmpeg prints e.g. 'yuv420p10le(tv, bt709, progressive)'; the first field is
         the range. Without it swscale falls back to its own defaults and the RGB<->YUV
-        round trip shifts colours (measured: |dU| ~6.6 levels on a bt709 source)."""
-        if not getattr(self, "stream_line", None):
-            return None
-        try:
-            inside = self.stream_line.split("(")[1].split(")")[0]
-            first = inside.split(",")[0].strip().lower()
-        except Exception:
-            return None
-        if first in ("tv", "limited"):
-            return "tv"
-        if first in ("pc", "full", "jpeg"):
-            return "pc"
-        return None
+        round trip shifts colours (measured: |dU| ~6.6 levels on a bt709 source).
+
+        The range is read from that colour block and NOWHERE else: splitting the line on its first
+        `(` answered the codec profile instead (`hevc (Main 10)` -> `main 10`), so a declared `tv`
+        was dropped and the caller fell back to its own default (measured 2026-12-09). None means the
+        file does not declare a range - the caller, not this parser, decides what to do about that.
+        """
+        return self.colour_block().range
 
     def get_color_transfer(self) -> str:
         return self.check_color_opt("Transfer")
@@ -389,7 +465,7 @@ def print_video_info(video_info: VideoInfo):
     print(f"Is HDR: {video_info.is_hdr()}")
     print(f"Bit Depth: {video_info.get_bit_depth()}")
 
-__all__ = ["FFMpegInfoWrapper", "OpenCVInfo", "print_video_info"]
+__all__ = ["ColourBlock", "FFMpegInfoWrapper", "OpenCVInfo", "parse_colour_block", "print_video_info"]
 
 if __name__ == "__main__":
     video_path = "/home/pax/Downloads/ffv1_youtube_test2.mkv"
