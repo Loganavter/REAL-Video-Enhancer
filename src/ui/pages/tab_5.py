@@ -76,6 +76,9 @@ class Tab5Page:
         self.renderOutput = InWindowConsoleView(self.console_frame, surface_token="dialog.background",
                                                 corner_radius=scaled_px(10), border=False)
         self.renderOutput.setObjectName(u"renderOutput")
+        # The bar fades out when nothing scrolls (measured 2026-12-09): a log is read, not scrubbed, so a permanent strip
+        # down the right edge is chrome the pane does not need. One number, the toolkit's own idle window.
+        self.renderOutput.set_scrollbar_auto_hide(1.2)
         self.console_layout.addWidget(self.renderOutput)
         # An empty document at build time (never in `retranslate`, which used to wipe the user's log on a switch).
         self.renderOutput.setHtml("")

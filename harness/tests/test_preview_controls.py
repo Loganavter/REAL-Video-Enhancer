@@ -90,6 +90,11 @@ class FakeSurface:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, object]] = []
+        #: What a real `QWidget` answers; a test that cares about HiDPI states it.
+        self.device_pixel_ratio = 1.0
+
+    def devicePixelRatioF(self) -> float:  # noqa: N802 - Qt's name
+        return float(self.device_pixel_ratio)
 
     def set_view_mode(self, mode: str) -> None:
         self.calls.append(("mode", mode))
@@ -276,12 +281,31 @@ def test_the_zoom_row():
     assert controller.state().zoom == pytest.approx(1.25)
     assert controller.state().zoom_fit is False
     controller.dispatch(PreviewCommand.ZOOM_ONE)
+    # The FakeSurface reports a device ratio of 1, so 1:1 is a factor of 1 here; the HiDPI case is the test below.
     assert controller.state().zoom == pytest.approx(1.0)
     controller.dispatch(PreviewCommand.ZOOM_FIT)
     assert controller.state().zoom_fit is True
     controller.dispatch(PreviewCommand.ZOOM_OUT)
     assert controller.state().zoom == pytest.approx(1.0 / 1.25)
     assert [name for name, _ in surface.calls] == ["zoom", "zoom", "zoom", "zoom"]
+
+
+
+def test_one_to_one_is_one_source_pixel_per_DEVICE_pixel():
+    """1:1 divides by the device ratio: the factor is applied in the widget's LOGICAL coordinates.
+
+    Measured 2026-12-09: pressing 1:1 on a 3840-wide frame in a ~600-wide pane changed nothing visible on a HiDPI screen,
+    as if the pane were 8K - one source pixel was landing on one LAYOUT pixel, i.e. twice the physical resolution at 2x.
+    """
+    surface = FakeSurface()
+    surface.device_pixel_ratio = 2.0
+    controller, _, _ = _controller(surface)
+    controller.dispatch(PreviewCommand.ZOOM_ONE)
+    assert controller.state().zoom == pytest.approx(0.5), (
+        "1:1 on a 2x display must draw one source pixel per physical pixel, i.e. a factor of 1/dpr")
+    surface.device_pixel_ratio = 1.5
+    controller.dispatch(PreviewCommand.ZOOM_ONE)
+    assert controller.state().zoom == pytest.approx(1.0 / 1.5)
 
 
 def test_compare_is_a_hold_and_only_exists_in_single():

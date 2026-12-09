@@ -2336,7 +2336,13 @@ class GeneralSettingsPage:
             widget.setText(name)
         for key, widget in self.infoFactValues.items():
             if key == "Encoder:":
-                widget.setText(encoder_value or u"\u2014")
+                # The cell states the PAIR (source codec -> encoder), exactly as Container states `mov -> mkv`; the full
+                # command is the tooltip below, not a cell that elides mid-flag (measured 2026-12-09).
+                value_in, value_out = get(key, ("", ""))
+                if value_in and value_out and value_in != value_out:
+                    widget.setText(f"{value_in} \u2192 {value_out}")
+                else:
+                    widget.setText(value_out or value_in or u"\u2014")
             else:
                 value_in, value_out = get(key, ("", ""))
                 # The pair is (source, plan) and the card used to paint the PLAN alone, so a 10-bit bt709 source
@@ -2348,8 +2354,11 @@ class GeneralSettingsPage:
                     widget.setText(value_out or u"\u2014")
         encoder_cell = self.infoFactValues.get("Encoder:")
         if encoder_cell is not None:
-            encoder_cell.setToolTip(
-                f"{source_key}: {encoder_value}" if encoder_value else source_key)
+            # The command alone. The key that used to prefix it named the SETTINGS ROW the value came from, which is
+            # provenance nobody reading a tooltip needs.
+            tooltip = self._encoder_command or encoder_value or ""
+            encoder_cell.setToolTip(tooltip)
+            encoder_cell.setStatusTip(tooltip)
 
         # No tag to update: the resolution row states both sizes (see the build site).
 

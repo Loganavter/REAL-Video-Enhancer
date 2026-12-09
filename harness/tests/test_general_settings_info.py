@@ -128,8 +128,9 @@ def test_set_video_info_fills_every_block_and_none_empties_the_pane(language, qa
     # The "Nx upscale" tag is gone (owner, 2026-12-09): the row states both resolutions and the tag restated one of
     # them. The two attributes stay None so a caller that asks gets "there is no tag", not an AttributeError.
     assert page.infoTag is None and page.infoTagPlate is None
-    # facts grid: the OUTPUT value of each row
-    assert page.infoFactValues["Encoder:"].text() == "libx264"
+    # facts grid: the Encoder row states the PAIR (source codec -> encoder) exactly as Container states `mov -> mkv`;
+    # the full command lives in its tooltip (measured 2026-12-09). The other rows keep the output value.
+    assert page.infoFactValues["Encoder:"].text() == "hevc \u2192 libx264"
     assert page.infoFactValues["Container:"].text() == "mkv"
     assert page.infoFactValues["Color Space:"].text() == "bt709"
     assert page.infoFactValues["Pixel Format:"].text() == "yuv420p10le"
@@ -193,7 +194,7 @@ def test_a_language_switch_changes_row_names_but_keeps_values(language, qapp):
     language.emit_language_changed("en")
     _settle(qapp)
     assert page.infoFactLabels["Encoder:"].text() == "Encoder"
-    assert page.infoFactValues["Encoder:"].text() == "libx264"
+    assert page.infoFactValues["Encoder:"].text() == "hevc \u2192 libx264"
 
     # with no video the pane is gone, and a language switch must not resurrect it
     page.set_video_info(None)
