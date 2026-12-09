@@ -57,10 +57,7 @@ EXPECTED = {
     (1.75, 1163): (SIDE, 660),
     (1.75, 1366): (SIDE, 863),
     (2.0, 1050): (STACK, 860),
-    # 963, not 973: the page's scrollbar now keeps a constant 10 px strip clear (2026-12-09, the owner's "the fields
-    # narrow when the card opens" - the bar used to take that width only while it was up), and a stacked column is the
-    # viewport minus the scaled body inset.
-    (2.0, 1163): (STACK, 963),
+    (2.0, 1163): (STACK, 973),
     (2.0, 1366): (SIDE, 808),
 }
 
@@ -179,6 +176,32 @@ def test_the_side_split_can_be_a_share_of_the_body(qapp, process_state):
         assert abs(float(migrated) - applied_small / float(extent_small)) < 0.01, (
             f"the migration must be the share of THIS body: wrote {migrated} for "
             f"{applied_small} of {extent_small}")
+    finally:
+        win.close()
+
+
+def test_no_scroll_area_takes_its_strip_from_the_content(qapp, process_state):
+    """The width of the tab's content must not depend on whether a bar is up (2026-12-09).
+
+    The owner's two screenshots put the General tab's content edge 16 px apart with a stage card closed and open - 8
+    logical px at the 2x capture, exactly `STOCK_SCROLLBAR_WIDTH`. The tab's own scroll area reserved the bar's strip
+    only while its rows overflowed, and opening a card is what makes them overflow. Both areas are overlays now, so
+    their viewport keeps the full width in EVERY state; a reserved strip would be a permanent gutter instead, which
+    the page does not pay for.
+    """
+    shell, win = _shell(qapp, 1.0, 1366)
+    try:
+        from PySide6.QtWidgets import QWidget
+
+        areas = [win.findChild(QWidget, "scrollArea_4"), win.findChild(QWidget, "procPageScroll")]
+        assert all(area is not None for area in areas), "both scroll areas must exist in the real shell"
+        for area in areas:
+            inset = 0 if area.objectName() == "procPageScroll" else 1
+            assert area.viewport().width() == area.width() - 2 * inset, (
+                f"{area.objectName()} reserves {area.width() - area.viewport().width() - 2 * inset} px for its bar: "
+                "the tab's content would change width when the bar appears")
+            assert area.reserve_scrollbar_space() is False, (
+                f"{area.objectName()} must float its bar, not take a strip from the content")
     finally:
         win.close()
 
@@ -314,8 +337,7 @@ def test_a_live_factor_change_reapplies_the_policy_without_a_restart(qapp, proce
         _settle(qapp)
         assert page.layout_mode == STACK
         # The body inset scales with the interface factor, so a stacked column takes the viewport minus the SCALED
-        # inset (the same arithmetic the sweep test states) - 963 at 2.0 in a 1163 px window, the reserved scrollbar
-        # strip included.
+        # inset (the same arithmetic the sweep test states) - 973 at 2.0 in a 1163 px window.
         assert page.processContainer.width() == EXPECTED[(2.0, 1163)][1]
         assert page.pageScroll.horizontalScrollBar().maximum() == 0
     finally:

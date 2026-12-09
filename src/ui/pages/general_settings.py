@@ -749,8 +749,14 @@ class GeneralSettingsPage:
         self.horizontalLayout_13 = QHBoxLayout(self.widget_5)
         self.horizontalLayout_13.setObjectName(u"horizontalLayout_13")
         scale_layout(self.horizontalLayout_13, margins=(0, 0, 0, 0))
+        # `reserve_scrollbar_space=False`: the tab's rows keep ONE width whether this area's bar is up or not. With the
+        # default reserve the bar took 8 design px from the rows the moment they outgrew the viewport - which is
+        # exactly what a stage card opening does (measured 2026-12-09: the owner's two screenshots put the General
+        # tab's content edge 16 px apart, 8 logical px at the 2x capture, and this area's scroll maximum goes 763 ->
+        # 637 when the card opens - it overflows in both states on a small window and in the open state only on a
+        # full-screen one, which is why it looked like "opening the card widens the content").
         self.scrollArea_4 = SurfaceScrollArea(self.widget_5, surface_token=None, content_inset=1,
-            scrollbar_width=STOCK_SCROLLBAR_WIDTH)
+            scrollbar_width=STOCK_SCROLLBAR_WIDTH, reserve_scrollbar_space=False)
         self.scrollArea_4.setObjectName(u"scrollArea_4")
         sizePolicy2.setHeightForWidth(self.scrollArea_4.sizePolicy().hasHeightForWidth())
         self.scrollArea_4.setSizePolicy(sizePolicy2)

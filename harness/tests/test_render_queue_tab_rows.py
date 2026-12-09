@@ -1238,8 +1238,11 @@ def test_the_rows_sit_inside_the_frame_and_the_band_shares_the_inset(qapp):
 
     assert row.mapTo(table, QPoint(0, 0)).x() == metrics.inset, (
         "the row still starts at the frame's edge")
-    assert row.mapTo(table, QPoint(row.width(), 0)).x() == table.width() - metrics.inset, (
-        "the row still ends at the frame's edge")
+    # The row ends at the VIEWPORT's edge: the body holds the scrollbar's strip in every state (2026-12-09), so the
+    # last 10 px of the frame belong to the bar rather than to the row.
+    strip = table.body().scrollbar_width()
+    assert row.mapTo(table, QPoint(row.width(), 0)).x() == table.width() - metrics.inset - strip, (
+        "the row ends at the viewport's edge, one strip short of the frame")
     band = table.header()
     assert band.width() == table.width() - 2 * metrics.inset, (
         "the band did not take the frame's air with the rows")

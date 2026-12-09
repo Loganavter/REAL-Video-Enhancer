@@ -484,12 +484,6 @@ class _SplitterDragFilter(QObject):
         return False
 
 
-#: The strip the page's scrollbar keeps clear, in design px. The widest the overlay bar paints is 10; the page's own
-#: columns then have ONE width with the bar up or down (measured 2026-12-09: 16 px of narrowing on a screenshot, ~11
-#: logical, when a stage card's opening brought the bar up).
-TABLE_SCROLLBAR_RESERVE_PX = 10
-
-
 class ProcPagePage:
     """`procPage` - placed by its parent with `addWidget`."""
 
@@ -519,15 +513,16 @@ class ProcPagePage:
         # process column wider than the page, so the alternative to a scroll surface is squeezing (which is what the
         # owner reported) or clipping. The surface is the toolkit's own `OverlayScrollArea`, not a stock `QScrollArea`:
         # this page paints from tokens and a stock area brings the widget style back. `content_inset=0` because there is
-        # no stock frame here to reproduce (any inset would move the 1.0 page by a pixel), and
-        # The bar's strip is RESERVED (owner, 2026-12-09: opening a stage card made every field and card 11 px
-        # narrower, because the taller deck brought the page's scrollbar up and the bar took that width from the
-        # columns). `reserve_scrollbar_space=False` was the first version's claim that an overlay bar never narrows
-        # anything - measured on two screenshots: the path field ended at 1894 px closed and 1878 px open. Reserving a
-        # constant strip means the columns have ONE width whether the bar is up or not; the page is a square rect
-        # (`corner_radius=0`) and the bar's corner follows it.
-        self.pageScroll = OverlayScrollArea(self.procPage, content_inset=0, reserve_scrollbar_space=True,
-                                            scrollbar_width=TABLE_SCROLLBAR_RESERVE_PX, corner_radius=0)
+        # no stock frame here to reproduce (any inset would move the 1.0 page by a pixel).
+        # `reserve_scrollbar_space=False`: the bar FLOATS over the content, so the columns keep one width whether the
+        # bar is up or not. The invariant is "the width never depends on the scroll position", and an overlay bar gets
+        # it for free while a reserved strip pays for it with a permanent gutter (measured 2026-12-09: a strip costs 10
+        # design px of every page, and this area's bar only comes up on the tallest ones).
+        # The 8 px the owner saw was NOT this area: it was the General tab's own scroll area (`scrollArea_4`), whose bar
+        # took its strip from the rows. This page's bar never came up in that session (`procPageScroll` max=0 in both
+        # the closed and the open state).
+        self.pageScroll = OverlayScrollArea(self.procPage, content_inset=0, reserve_scrollbar_space=False,
+                                            corner_radius=0)
         self.pageScroll.setObjectName(u"procPageScroll")
         self.pageScroll.setWidgetResizable(True)
         # The content is a toolkit container, not a bare `QWidget` wrapper: it paints nothing (`background_token=None`)

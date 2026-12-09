@@ -118,12 +118,13 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
     is held and after it is released.
 
     Red before the original fix: even once released a 3-column row gives "Decompress" 85 px for an 86 px name, so it is
-    painted "Decompre…". Red again if the fixed-width freeze returns: the card stays at 448 / four columns mid-drag.
+    painted "Decompre…". Red again if the fixed-width freeze returns: the card stays at 456 / four columns mid-drag.
 
     The column count is measured against the floor that charges every cell its OWN chevron (82 + 12 = 94 px, see
-    `INFO_STAGE_MIN_PX`): this 350 px column leaves a 298 px card, i.e. 274 px of usable row, which holds two cells -
-    the old separate-chevron model held three there, one chevron earlier. The gate's contract is unchanged: whatever
-    the count, the names are whole and the arrangement follows the card's own width.
+    `INFO_STAGE_MIN_PX`): this 350 px column leaves a 306 px card (the tab's area floats its bar since 2026-12-09, so
+    the card keeps the 8 px the strip used to take), i.e. 282 px of usable row, which holds three cells - the old
+    separate-chevron model held four there, one chevron earlier. The gate's contract is unchanged: whatever the
+    count, the names are whole and the arrangement follows the card's own width.
     """
     from PySide6.QtWidgets import QSizePolicy
 
@@ -139,7 +140,9 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
         general = page.generalSettings_page
         splitter = page.preview_splitter
         assert splitter is not None
-        assert general.infoPipelineCard.width() == 448
+        # 456, not 448: the tab's scroll area floats its bar (2026-12-09), so the card keeps the 8 px the strip used
+        # to take and its width no longer depends on whether the rows overflow.
+        assert general.infoPipelineCard.width() == 456
         assert general._ribbon_columns == 4       # shipped host: ~424 usable, 4+1 with whole names
 
         # The policy's 500 px floor is the General tab's content floor; this gate deliberately drives the splitter to
@@ -167,7 +170,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
         cell_px = INFO_STAGE_MIN_PX + INFO_ARROW_COLUMN_PX
         # The card's OWN width, not the column's: the column's insets are ~52 px, and the decision reads the card.
         expected = ribbon_columns_for(card_during - 24, cell_px, 0, len(INFO_STAGE_ORDER))
-        assert expected == 2
+        assert expected == 3, f"the policy answers {expected} columns for a {card_during - 24} px ribbon"
         assert general._ribbon_columns == expected, (
             f"the card is {card_during} px wide but the ribbon still lays out {general._ribbon_columns} stages per row")
         assert general.infoStages["Deblur"]["button"].parentWidget() is general.infoRibbonHost
