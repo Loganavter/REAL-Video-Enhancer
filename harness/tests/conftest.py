@@ -472,6 +472,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_splitter_live_preview.py": "splitter",  # also slow
     "test_splitter_profile.py": "splitter",
     "test_splitter_profile_logging.py": "splitter",
+    "test_source_frame_count.py": "video",
     "test_stage_cards_always_operable.py": "deck",
     "test_status_slot.py": "video",
     "test_step_widget_variants.py": "settings",

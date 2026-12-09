@@ -378,7 +378,7 @@ ROWS = [
      "lab-only", "harness/scripts/gate_sweep.py", 190,
      'ap.add_argument("--reference-kind", default="undeclared",'),
     ("reuse-ships-on-with-correction", "reuse-ships-on-with-correction", "reuse-decision-statistic.txt",
-     "reuse-decision-statistic.jsonl", "shipped-on", "backend/rve-backend.py", 590, "default=True,"),
+     "reuse-decision-statistic.jsonl", "shipped-on", "backend/rve-backend.py", 591, "default=True,"),
     ("reuse-correction-limit", "reuse-correction-limit", "reuse-mv-reference.txt", "reuse-mv-reference.jsonl",
      "shipped-on", "backend/src/render_video.py", 678,
      "self.temporalCorrection = ReferenceFrameCorrector()"),
@@ -451,7 +451,7 @@ A("- `int8-window-measured`, `int8-triton-block`, `int8-tail-epilogue`, `int8-he
 A("- `int8-epilogue-fold.txt` says `fold=1` is \"one environment variable away\"; on the default halo path "
   "`hop_padded_kernel` (`int8_kernels.py:34`) has no `FOLD` parameter, so `RVE_INT8_EPILOGUE_FOLD=1` does not "
   "reach a kernel call while `RVE_HOP_HALO` stays at its default 1.")
-A("- `reuse-correction-limit`'s scope says \"the gate ships off by default\"; `backend/rve-backend.py:590` sets "
+A("- `reuse-correction-limit`'s scope says \"the gate ships off by default\"; `backend/rve-backend.py:591` sets "
   "`--temporal_reuse` `default=True`, and `reuse-ships-on-with-correction` is the newer product verdict.")
 A("")
 A("**Production does it, no page/verdict records it**")
@@ -467,7 +467,7 @@ A("**Page and code disagree on a number or a default**")
 A("")
 A("- `int8-epilogue-fold.txt:80` (\"one environment variable away\") vs "
   "`backend/src/pytorch/compact/int8_body.py:787` (default halo kernel has no `FOLD` argument).")
-A("- `reuse-correction-limit` scope (\"ships off by default\") vs `backend/rve-backend.py:590` (`default=True`). "
+A("- `reuse-correction-limit` scope (\"ships off by default\") vs `backend/rve-backend.py:591` (`default=True`). "
   "The corpus itself contradicts its own newer verdict; the executable line wins.")
 A("- `int8-hop-halo-chain.txt` reports a negative frame delta while an adjacent *comment* in "
   "`int8_body.py:165` still reads `+0.61 ms/frame net (+2.3%)`; the executable default at line 170 and the "
