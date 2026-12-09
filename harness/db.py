@@ -313,17 +313,25 @@ def _anchor(path: str) -> str:
     return "evidence-" + re.sub(r"[^a-z0-9]+", "-", path.lower()).strip("-")
 
 
-def export_annotation() -> str:
+def export_annotation(embed_evidence: bool = True) -> str:
     """The export's header, emitted here so a rebuild reproduces it.
 
     It sits at the top like every other generated page. It carries no clock and no counts: the export is a
     snapshot of whatever corpus was current when it was rebuilt, so a date or a count here would be a claim
     that goes stale between rebuilds. The line the document opens with already states the counts.
+
+    The "What" line names the mode the page was actually written in: `--no-evidence` carries PATHS, not the files,
+    so a header that promised the evidence "in full" would be the one stale claim on the page (measured 2026-12-09:
+    the default export is 37k lines / 3.97 MB against 2972 lines / 292 KB with the paths only, and the committed
+    page uses the latter).
     """
+    body = ("           and the evidence files embedded in full so the document stands alone."
+            if embed_evidence else
+            "           and the path of every evidence file (no bodies: the page stays a reviewable size).")
     return "\n".join([
         "<!-- GENERATED FILE - do not edit by hand.",
         "     What: one markdown export of the evidence index - current verdicts, records, legacy claims,",
-        "           and the evidence files embedded in full so the document stands alone.",
+        body,
         "     Regenerate, from the repository root:",
         "       python3 -m harness.cli db build && python3 -m harness.cli db export-md",
         "       (the default target is harness/docs/wsp/ledger-export.md; --no-evidence keeps paths only)",
@@ -342,7 +350,7 @@ def export_markdown(con, embed_evidence: bool = True, embed_logs: bool = False) 
     which record each number came from.
     """
     s = summary(con)
-    out = [export_annotation(), "",
+    out = [export_annotation(embed_evidence), "",
            "# RVE evidence index - export", "",
            f"Generated from `harness/docs/wsp/ledger.db` ({s['records']} records, {s['claims']} claims, "
            f"{s['verdicts']} verdicts: {s['current']} current, {s['superseded']} superseded, "
