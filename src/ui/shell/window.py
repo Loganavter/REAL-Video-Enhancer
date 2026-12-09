@@ -39,6 +39,7 @@ from src.ui.scale_follower import ScaleFollower
 from src.ui.settings_store import window_rect, window_was_maximized
 from src.ui.pages.home_page import HomePagePage
 from src.ui.pages.more_page import MorePagePage
+from src.ui.layout_policy import COLUMN_PLATE_TOKEN
 from src.ui.pages.proc_page import ProcPagePage
 from src.ui.pages.settings_page import SettingsPagePage
 from src.ui.pages.download_page import DownloadPagePage
@@ -84,13 +85,11 @@ NAV_BUTTON_MIN_PX = 31
 #: `QWIDGETSIZE_MAX`: "this axis has no maximum", for the axis a `setMaximumSize` does not constrain.
 UNBOUNDED_PX = 16777215
 
-#: The rail's own plate token (measured 2026-12-09). It used to be `surface.page`, which is also the page and the window
-#: backdrop, so the plate was invisible and the four buttons read as lying on the page. `progress.track.background` is
-#: the recessed track surface the theme already owns: in both themes it sits between the page and the button plate, so
-#: the rail reads as one column behind the buttons while each button still stands on its own plate. A control's own
-#: hover/pressed token is not used (the rail is not a control state), and the card tokens collapse onto the button plate
-#: in one of the themes (`dialog.background`/`surface.list` are the button fill in the light look).
-NAV_RAIL_PLATE_TOKEN = "progress.track.background"
+#: The rail's plate token (measured 2026-12-09). It used to be `surface.page`, which is also the page and the window
+#: backdrop, so the plate was invisible and the four buttons read as lying on the page. It is the SAME token the page's
+#: own column plate wears (`layout_policy.COLUMN_PLATE_TOKEN`): the rail and the area right of it are the same kind of
+#: surface, so they cannot be two different colours. See that constant for why a card token cannot be shared here.
+NAV_RAIL_PLATE_TOKEN = COLUMN_PLATE_TOKEN
 
 
 def window_default_size() -> QSize:

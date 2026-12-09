@@ -26,6 +26,19 @@ from __future__ import annotations
 #: The process column's width in DESIGN px. The research and the owner both name 500 -> 750 -> 1000.
 COLUMN_DESIGN_PX = 500
 
+#: The one token BOTH column plates wear - the rail's and the page's (measured 2026-12-09).
+#:
+#: They are the same kind of surface: a column the controls stand ON, as wide as the column, behind everything in it.
+#: One token, so the two columns read as one app rather than as a recessed strip beside a raised card.
+#:
+#: The token is named for what it is, not borrowed from a neighbour: a column ground is its own surface kind, so the
+#: toolkit owns `surface.column` (both looks) and RVE states the paper value in its own look tables. Both constraints
+#: hold at once: it differs from the page (`surface.page`, which is also the window backdrop), and it differs from the
+#: button fill (`button.dialog.default.background`) - the second one is what rules out every card token in the light
+#: look, where `dialog.background`, `surface.list` and `surface.background` all collapse onto the button fill (#ffffff),
+#: so a plate wearing one of them would lose the four rail buttons on it.
+COLUMN_PLATE_TOKEN = "surface.column"
+
 #: The page body's own horizontal frame: `gridLayout_3`'s 9 px margins plus the 6 px gap between the two columns.
 #: The margin half is a constant of the page; the gap half is only paid in `side` mode.
 BODY_INSET_PX = 18
