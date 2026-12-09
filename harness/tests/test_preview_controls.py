@@ -768,23 +768,37 @@ def test_a_bar_member_is_a_standard_filled_button_and_wears_no_ring(controls):
     assert not controls.button("mode_single").isChecked(), "the previous mode must lose the check"
 
 
+def _distance(colour, plate) -> float:
+    """Lightness distance between an ink and the plate it sits on - the app's own measure of "softer"."""
+    return abs(colour.lightness() - plate.lightness())
+
+
 def test_the_mode_capsule_rests_softer_than_it_answers(controls):
     """(2026-12-09) the modes' REST colour sits between their own plate and the capsule's, and the marks keep the hard
     palette.
 
     "Мягче цвета в обычном состоянии" is a claim about the rest state only: hover, press and checked must still read as
     the answer they are, so the soft variant defers every interactive state to the hard resolver.
+
+    SOFTER IS LESS CONTRAST, NOT "LIGHTER" (measured 2026-12-09). This test installs no theme, so it ran on the
+    toolkit's default light palette alone (soft ink 107 against a hard 30) and on the app's dark look after any
+    earlier file had installed it (soft 182 against a hard 255) - the old `soft > hard` assertion was only true in
+    the light look, which made a theme assumption look like an order-dependent flake. Distance to the plate holds in
+    both looks, and that is what the design means.
     """
     from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
     from sli_ui_toolkit.ui.widgets.buttons.state import ButtonState
 
-    from src.ui.preview.actions import (BAR_MEMBER_VARIANT, SOFT_BAR_MEMBER_VARIANT, _bar_member_plate,
-                                        _soft_bar_member_plate, bar_member_palette)
+    from src.ui.preview.actions import (BAR_MEMBER_VARIANT, BAR_PLATE_TOKEN, SOFT_BAR_MEMBER_VARIANT,
+                                        _bar_member_plate, _soft_bar_member_plate, bar_member_palette)
 
     tm = ThemeManager.get_instance()
+    capsule_plate = tm.try_get_color(BAR_PLATE_TOKEN)
+    assert capsule_plate is not None and capsule_plate.isValid()
     hard = bar_member_palette(tm).normal
     soft = _soft_bar_member_plate(frozenset(), tm)
-    assert soft.lightness() > hard.lightness(), "the rest colour is not softer than the member's own plate"
+    assert _distance(soft, capsule_plate) < _distance(hard, capsule_plate), (
+        "the rest colour is not softer than the member's own plate")
     for state in (ButtonState.HOVERED, ButtonState.PRESSED, ButtonState.CHECKED):
         assert _soft_bar_member_plate(frozenset({state}), tm) == _bar_member_plate(frozenset({state}), tm), (
             f"{state} lost its contrast: an interaction is not a rest state")
@@ -793,11 +807,12 @@ def test_the_mode_capsule_rests_softer_than_it_answers(controls):
     for spec_id in ("mode_single", "mode_sbs", "mode_split"):
         assert controls.button(spec_id).property("variant") == SOFT_BAR_MEMBER_VARIANT
     panel = controls._group_panels["view_mode"]                 # noqa: SLF001
-    from src.ui.preview.controls import glyph_ink
+    from src.ui.preview.controls import _plate_behind, glyph_ink
 
+    plate = _plate_behind(panel)
     soft_ink = glyph_ink("mode_single", panel, variant=SOFT_BAR_MEMBER_VARIANT)
     hard_ink = glyph_ink("mode_single", panel, variant=BAR_MEMBER_VARIANT)
-    assert soft_ink.lightness() > hard_ink.lightness(), "the glyph is as hard as it was"
+    assert _distance(soft_ink, plate) < _distance(hard_ink, plate), "the glyph is as hard as it was"
 
 
 def test_the_group_buttons_nest_their_corners_into_the_plate(controls):
