@@ -91,12 +91,17 @@ def shell():
     window.close()
 
 
-def _surface_page() -> QColor:
-    """The colour the theme in force says a page surface is - never a literal this file could freeze."""
+def _backdrop_token() -> QColor:
+    """The colour the theme in force says the WINDOW BODY is - never a literal this file could freeze.
+
+    The shell frames the pages with `dialog.background` (the original's `#centralwidget`, #1f232a in the dark look),
+    not with `surface.page`: the pages are `#16191d` and the window edge one step lighter, which is what the owner's
+    2.4.x screenshot shows (2026-12-09).
+    """
     from src.ui import toolkit_theme
 
-    colour = toolkit_theme.token_color("surface.page")
-    assert colour is not None, "the installed palette has no `surface.page` token"
+    colour = toolkit_theme.token_color("dialog.background") or toolkit_theme.token_color("surface.page")
+    assert colour is not None, "the installed palette has neither `dialog.background` nor `surface.page`"
     return colour
 
 
@@ -128,12 +133,12 @@ def test_the_gutter_and_the_backdrop_follow_a_live_switch_without_a_resize(shell
         from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
 
         assert ThemeManager.get_instance().get_current_theme() == theme
-        token = _surface_page()
+        token = _backdrop_token()
         tokens[theme] = token.name()
         for name, palette in (("window backdrop", window.palette()), ("page gutter", stack.palette())):
             actual = palette.color(QPalette.ColorRole.Window).name()
             assert actual == token.name(), (
-                f"after switching to {theme!r} the {name} palette is {actual}, but `surface.page` is "
+                f"after switching to {theme!r} the {name} palette is {actual}, but the window body is "
                 f"{token.name()} - the previous look's palette copy outlived the switch")
         assert window._backdrop_colour.name() == token.name(), (  # noqa: SLF001 - the value paintEvent fills with
             "MainWindow.paintEvent would fill the window with the previous theme's colour")

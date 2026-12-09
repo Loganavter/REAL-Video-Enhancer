@@ -68,25 +68,30 @@ def test_both_tabs_start_and_end_at_the_same_place(shell):
         "the two pages' plates are different sizes")
 
 
-def test_the_plate_corner_shows_the_page_through_it(shell):
-    """A rounded plate is only rounded if the content inside stops at the corner."""
+def test_the_two_tabs_wear_one_plate_token(shell):
+    """The Logs console and the Render Queue table are one frame: the SAME token, not two surfaces.
+
+    Archived design (2026-12-09, first revision): each plate was rounded and the test asked the corner to show the page
+    through it. The owner then asked for one token across the two tabs, and the plates turned out to be square - so the
+    corner is the plate, not a hole. What still matters is the unity: two tabs of one page cannot be two colours.
+    """
     from sli_ui_toolkit.theme import ThemeManager
 
     main, window = shell
-    page = ThemeManager.get_instance().get_color("surface.page")
+    manager = ThemeManager.get_instance()
+    tokens = {}
     for name in ("renderQueueListWidget", "renderOutput"):
         widget = window.findChild(QWidget, name)
-        assert widget is not None
+        assert widget is not None, f"{name} is gone"
         image = widget.grab().toImage()
-        corner = image.pixelColor(1, 1)
-        centre = image.pixelColor(widget.width() // 2, widget.height() // 2)
-        # The corner is ANTIALIASED, so it is a blend of the page and the plate - the question is which side it is on.
-        to_page = sum(abs(a - b) for a, b, in ((corner.red(), page.red()), (corner.green(), page.green()),
-                                               (corner.blue(), page.blue())))
-        to_plate = sum(abs(a - b) for a, b, in ((corner.red(), centre.red()), (corner.green(), centre.green()),
-                                                (corner.blue(), centre.blue())))
-        assert to_page < to_plate, (
-            f"{name}: the corner paints {corner.name()} - nearer the plate ({centre.name()}) than the page "
-            f"({page.name()}): the rounded corner is being painted over")
-        assert corner.name().lower() != centre.name().lower(), (
-            f"{name}: the corner equals the plate's own fill - the rounded corner is being painted over")
+        tokens[name] = image.pixelColor(widget.width() // 2, widget.height() // 2).name().lower()
+
+    assert tokens["renderQueueListWidget"] == tokens["renderOutput"], (
+        f"the two tabs paint different plates: {tokens} - one page, one frame")
+
+    backdrop = manager.try_get_color("dialog.background")
+    assert backdrop is not None
+    assert tokens["renderOutput"] == backdrop.name().lower(), (
+        f"the console plate is {tokens['renderOutput']}, not the family's `dialog.background` ({backdrop.name()})")
+    page = manager.get_color("surface.page")
+    assert tokens["renderOutput"] != page.name().lower(), "a plate the same colour as the page hides the tab"

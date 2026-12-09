@@ -171,10 +171,13 @@ def test_the_right_plate_margin_is_the_smaller_column_margin(shell):
     # The preview shows the page plate through; the settings column has ONE rounded content plate of its own.
     assert plate.background_token() == COLUMN_PLATE_TOKEN
     assert plate.radius() == scaled_px(COLUMN_PLATE_RADIUS_PX) > 0
-    for name, widget in (("preview pane", page.processInfoContainer),
-                         ("preview surface", page.previewSubContainer)):
-        assert widget.background_token() is None, (
-            f"the {name} still paints its own plate - the column plate and the preview would read as two surfaces")
+    # The preview COLUMN is its own plate now (owner, 2026-12-09: rounded corners on the previewer); everything inside
+    # it stays transparent, so the plate is one surface rather than a stack of them.
+    assert page.processInfoContainer.background_token() == "dialog.background", (
+        "the preview column must wear the family's card token (the original's #previewSubContainer)")
+    assert page.processInfoContainer.radius() > 0, "the preview plate is rounded, like the column's cards"
+    assert page.previewSubContainer.background_token() is None, (
+        "the picture pane sits ON the preview plate and must not paint a second surface")
     content = page.bottomMenuSubContainer
     assert content.background_token() == CONTENT_PLATE_TOKEN, (
         "the column's content plate is switched off for now, so the column plate is the column's only surface")

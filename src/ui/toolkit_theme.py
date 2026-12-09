@@ -121,6 +121,10 @@ LOOK: dict[str, tuple[str, str]] = {
     "#progressBar{background-color}": ("progress.track.background", "#343b47"),
     "QPushButton::toolTip / menus{background-color}": ("tooltip.background", "#676e7b"),
     "QToolTip{color}": ("tooltip.text", "#ffffff"),
+# NOTE (owner, 2026-12-09): tokens for controls the ORIGINAL never had are not stated here at all. A slider, a toast and
+# a text caret do not exist in 2.4.x, so "match the original" says nothing about them and pinning them to the five-step
+# ladder is a repaint nobody asked for (the Interface Scale slider went from its blue to a grey). They keep the toolkit's
+# own value; when one of them needs a look, it gets a designed value with a reason, not a borrowed step.
 # --- toolkit tokens RVE did not name (measured 2026-12-09, research cell rve-token-gap) --------------------------
 #
 # The toolkit ships 137 palette tokens; this table named 39 of them and every other one fell back to FLUENT's default.
@@ -190,18 +194,6 @@ LOOK: dict[str, tuple[str, str]] = {
     "progress.fill (toolkit token)": ("progress.fill", "#ffffff"),
     # progress caption
     "progress.text (toolkit token)": ("progress.text", "#ffffff"),
-    # disabled slider thumb
-    "slider.thumb.disabled (toolkit token)": ("slider.thumb.disabled", "#676e7b"),
-    # slider thumb
-    "slider.thumb.outer (toolkit token)": ("slider.thumb.outer", "#2c313c"),
-    # disabled slider track
-    "slider.track.disabled (toolkit token)": ("slider.track.disabled", "#676e7b"),
-    # filled slider track
-    "slider.track.filled (toolkit token)": ("slider.track.filled", "#676e7b"),
-    # slider hover
-    "slider.track.hover (toolkit token)": ("slider.track.hover", "#343b47"),
-    # slider trough
-    "slider.track.unfilled (toolkit token)": ("slider.track.unfilled", "#2c313c"),
     # tooltip plate edge
     "tooltip.border (toolkit token)": ("tooltip.border", "#676e7b"),
 
@@ -449,18 +441,6 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     "progress.fill (toolkit token)": ("progress.fill", "#134b8f"),
     # progress caption
     "progress.text (toolkit token)": ("progress.text", "#1b1d21"),
-    # disabled slider thumb
-    "slider.thumb.disabled (toolkit token)": ("slider.thumb.disabled", "#efece5"),
-    # slider thumb
-    "slider.thumb.outer (toolkit token)": ("slider.thumb.outer", "#ffffff"),
-    # disabled slider track
-    "slider.track.disabled (toolkit token)": ("slider.track.disabled", "#efece5"),
-    # filled slider track
-    "slider.track.filled (toolkit token)": ("slider.track.filled", "#ddd5c4"),
-    # slider hover
-    "slider.track.hover (toolkit token)": ("slider.track.hover", "#f7f4ed"),
-    # slider trough
-    "slider.track.unfilled (toolkit token)": ("slider.track.unfilled", "#e8e3d8"),
     # tooltip plate edge
     "tooltip.border (toolkit token)": ("tooltip.border", "#cfc7b7"),
 

@@ -51,7 +51,7 @@ class Tab5Page:
         # surfaces when empty). The console used to fill with `surface.background` at its own radius while the
         # queue's table fills `dialog.background` at the page's card radius, so an empty tab showed the
         # difference plainly.
-        self.renderOutput = InWindowConsoleView(self.tab_5, surface_token="surface.inset",
+        self.renderOutput = InWindowConsoleView(self.tab_5, surface_token="dialog.background",
                                                 border=False)
         self.renderOutput.setObjectName(u"renderOutput")
         # An empty document at build time (never in `retranslate`, which used to wipe the user's log on a switch).

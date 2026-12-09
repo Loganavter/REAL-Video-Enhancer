@@ -89,6 +89,10 @@ COLUMN_PLATE_MARGIN_PX = 6
 #: edge and read as a band rather than as chips. One page margin (9) is the same distance the rows below already keep.
 TAB_STRIP_TOP_INSET_PX = 9
 
+#: The preview column's plate radius. The same family value as the column's card: a plate the picture sits in, with the
+#: picture surface clipped to it so the four corners are round rather than painted over (owner, 2026-12-09).
+PREVIEW_PLATE_RADIUS_PX = 10
+
 #: The column CONTENT plate's radius (owner, 2026-12-09). One surface for the tab strip, the tab's content and the
 #: inference controls, rounded top and bottom like the deck's own cards; the column plate stays the frame around it.
 CONTENT_PLATE_RADIUS_PX = 10
@@ -292,6 +296,40 @@ class TabButtonFactory:
                  if shiboken6.isValid(button) and button.parent() is not None]
         self.buttons = alive
         return list(alive)
+
+
+class _RoundedClip(QObject):
+    """Mask a container to its own rounded rect, so an opaque child cannot square the plate's corners.
+
+    A `QWidget::setMask` is a region, not an antialiased path, so the notch is one pixel of aliasing at 1.0 - visible
+    only when a child actually reaches the corner, which is exactly the case here: the picture surface paints its matte
+    edge to edge. The mask is re-applied on resize, which is the only time the path changes.
+    """
+
+    def __init__(self, widget, radius: int) -> None:
+        super().__init__(widget)
+        self._widget = widget
+        self._radius = max(0, int(radius))
+        widget.installEventFilter(self)
+        self._apply()
+
+    def _apply(self) -> None:
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QPainterPath, QRegion
+
+        if self._widget.width() <= 0 or self._widget.height() <= 0:
+            return
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(0, 0, self._widget.width(), self._widget.height()),
+                            self._radius, self._radius)
+        self._widget.setMask(QRegion(path.toFillPolygon().toPolygon()))
+
+    def eventFilter(self, watched, event):  # noqa: N802 - Qt API
+        from PySide6.QtCore import QEvent
+
+        if watched is self._widget and event.type() == QEvent.Type.Resize:
+            self._apply()
+        return False
 
 
 class TabStripHost(QObject):
@@ -608,7 +646,12 @@ class ProcPagePage:
         # rich-text panes are the toolkit's `RichTextView`, which carries its own plate.
         self.gridLayout_3 = QGridLayout(self.pageScrollBody)
         self.gridLayout_3.setObjectName(u"gridLayout_3")
-        self.processInfoContainer = SurfacePanel(self.pageScrollBody, background_token=None, radius=10)
+        # The preview column is a PLATE (owner, 2026-12-09: "подложку у превьювера тоже нужно сделать скруглённые
+        # углы"): `dialog.background` - the original's `#previewSubContainer` - with the family's 10 px radius. Its
+        # children are masked to that rounded rect (`_RoundedClip` below), because the picture surface paints an opaque
+        # matte and would otherwise square the corners off.
+        self.processInfoContainer = SurfacePanel(self.pageScrollBody, background_token="dialog.background",
+                                                 radius=scaled_px(PREVIEW_PLATE_RADIUS_PX))
         self.processInfoContainer.setObjectName(u"processInfoContainer")
         #: The typed name for the RIGHT column as ONE navigable region. It contains the picture bar (transport/zoom/
         #: mode) and the time-code band; the page declares it as one row slot and walks its controls as a nested island,
@@ -627,6 +670,7 @@ class ProcPagePage:
         scale_layout(self.verticalLayout_5, spacing=9)
         self.verticalLayout_5.setObjectName(u"verticalLayout_5")
         scale_layout(self.verticalLayout_5, margins=(9, 9, 9, 9))
+        _RoundedClip(self.processInfoContainer, scaled_px(PREVIEW_PLATE_RADIUS_PX))
         self.previewSubContainer = SurfacePanel(self.processInfoContainer, background_token=None)
         self.previewSubContainer.setObjectName(u"previewSubContainer")
         #: The typed name for the thing wave 3 treats as the stacked band (the preview's own container, not the whole
@@ -1331,6 +1375,11 @@ class ProcPagePage:
         splitter = Splitter(orientation, self.pageScrollBody,
                             handle_width=self._split_handle_design_px(), children_collapsible=False)
         splitter.setObjectName(u"previewSplitter")
+        # The two panes sit on ONE ground (the column plate and the preview plate are the same surface family), so the
+        # handle must not draw a bar between them - it still drags (owner, 2026-12-09: "сплиттер стоит сделать
+        # невидимым"). `set_divider_visible` is the toolkit's spelling; the width stays, so the gesture keeps its grab
+        # area.
+        splitter.set_divider_visible(False)
         # The child order IS the layout order. `side` keeps the column on the LEFT - the cell the grid gave it before
         # this wave - with the preview taking the remainder; `stack` puts the preview band above the column.
         panes = ((self.processContainer, self.processInfoContainer) if orientation == Qt.Orientation.Horizontal
