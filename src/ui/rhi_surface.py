@@ -45,8 +45,21 @@ def requested_backend() -> str:
     return name if name in _API_BY_NAME else "default"
 
 
+#: Failed paints after which the pane STANDS DOWN (hides) instead of retrying forever.
+RHI_STANDDOWN_FAILURES = 3
+
+
 def configure_rhi_widget(widget: QRhiWidget) -> None:
-    """Ask for the configured backend and make a failure name itself."""
+    """Ask for the configured backend, name the first failure, and stand the pane down if it keeps failing.
+
+    `renderFailed` is emitted per PAINT attempt, so the old one-line-per-failure handler printed the same sentence on
+    every repaint of a pane that has no RHI at all (owner's report 2026-12-08: `[preview] VideoPreviewSurface
+    renderFailed` and `QRhiWidget: No QRhi` alternating for the whole session). The first failure names the cause and
+    the remediation; after `RHI_STANDDOWN_FAILURES` the pane hides itself, which is the only thing that stops Qt from
+    asking again (a hidden QRhiWidget paints nothing), and says so once. The page's own raster fallback is the state a
+    host without a context would have been built in (see `src/ui/pages/proc_page.py`), so a hidden pane is not a new
+    layout.
+    """
     name = requested_backend()
     api = _API_BY_NAME[name]
     if api is not None:
@@ -54,11 +67,26 @@ def configure_rhi_widget(widget: QRhiWidget) -> None:
             widget.setApi(api)
         except Exception:
             pass
+    state = {"failures": 0, "named": False, "stood_down": False}
+
+    def _on_render_failed() -> None:
+        state["failures"] += 1
+        if not state["named"]:
+            state["named"] = True
+            print(f"[preview] {type(widget).__name__} renderFailed (requested={name}); "
+                  f"set {RHI_BACKEND_ENV}=opengl or vulkan and restart", flush=True)
+        if state["stood_down"] or state["failures"] < RHI_STANDDOWN_FAILURES:
+            return
+        state["stood_down"] = True
+        try:
+            widget.hide()
+        except Exception:
+            pass
+        print(f"[preview] {type(widget).__name__} stood down after {state['failures']} failed paints "
+              f"(requested={name}): the pane is hidden rather than repainting without an RHI", flush=True)
+
     try:
-        widget.renderFailed.connect(
-            lambda: print(
-                f"[preview] {type(widget).__name__} renderFailed (requested={name}); "
-                f"set {RHI_BACKEND_ENV}=opengl or vulkan and restart", flush=True))
+        widget.renderFailed.connect(_on_render_failed)
     except Exception:
         pass
 
