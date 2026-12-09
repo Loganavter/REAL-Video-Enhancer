@@ -83,6 +83,11 @@ TRANSPORT_PLATE_PAD_PX = PANE_GAP_PX
 #: the body's background - it never owns the margins of a control, and nothing inside moves.
 COLUMN_PLATE_MARGIN_PX = 6
 
+#: The air above the tab strip (owner, 2026-12-09: the four tab buttons needed a gap at the top). The strip is the
+#: first thing in the settings column, so with a zero top margin its buttons' rounded plates were cut by the column's
+#: edge and read as a band rather than as chips. One page margin (9) is the same distance the rows below already keep.
+TAB_STRIP_TOP_INSET_PX = 9
+
 #: The column plate's corner radius: the same 10 the run card and the transport plate wear, so the three read as one
 #: family of surfaces rather than a card plus a square band.
 COLUMN_PLATE_RADIUS_PX = 10
@@ -789,6 +794,10 @@ class ProcPagePage:
             tab_style=strip_style,
             chrome_inset=0, tab_radius=4, pane_fill_token=None)
         self.processSettingsContainer.setObjectName(u"processSettingsContainer")
+        # The chips are their own rounded plates (owner, 2026-12-09): the host's top margin was hardcoded to 0, which
+        # put the first row against the column's edge and cut its top corners. `chrome_inset` stays 0 (it also states
+        # the pane's side inset); only the air above is added.
+        self.processSettingsContainer.layout().setContentsMargins(0, scaled_px(TAB_STRIP_TOP_INSET_PX), 0, 0)
         sizePolicy3.setHeightForWidth(self.processSettingsContainer.sizePolicy().hasHeightForWidth())
         self.processSettingsContainer.setSizePolicy(sizePolicy3)
         self.processSettingsContainer.setMinimumSize(QSize(0, 0))
@@ -804,7 +813,7 @@ class ProcPagePage:
         # through, so the launch block and the previewer are one continuous surface instead of two cards. Its geometry
         # and radius are unchanged (the radius only matters while a token is set); the content is still laid out to the
         # same box and the row still stops one pane-gap short of the splitter.
-        self.widget_13 = SurfacePanel(self.bottomMenuSubContainer, background_token=None,
+        self.widget_13 = SurfacePanel(self.bottomMenuSubContainer, background_token="dialog.background",
                                       radius=scaled_px(TRANSPORT_PLATE_RADIUS_PX))
         #: The plate's width is the row's cell, never a number: `Ignored` horizontally says "take what the layout gives
         #: you, my controls' hint does not vote", `Fixed` vertically keeps its three-row height. The pane gap is the
