@@ -14,6 +14,10 @@ The plate's own look did not change (same `dialog.background` token, same design
 is still its content's, which is now three rows instead of one. The numbers below are measured on the real shell: the
 plate radius is the same 10 design px the video-info card uses, and the height is the card's own composition -
 `2 * inset + counters + gap + bar + gap + foot` (115 px at 1.0, where it was 9 + 55 + 9 = 73 before the merge).
+**2026-12-09 - the row shows the PAGE's column plate.** The launch block stopped wearing a plate of its own: the
+page's one `processPlate` (`dialog.background`, the same surface the preview column wears) is under everything right
+of the rail, and the row shows it through. Its geometry, radius and three-row composition are unchanged - only the
+token moved up, so the launch block and the previewer read as one continuous surface instead of two cards.
 """
 
 from __future__ import annotations
@@ -97,8 +101,8 @@ def _shell(qapp, *, show: bool = True):
     return shell, window
 
 
-def test_the_row_wears_the_rounded_plate_and_the_column_body_paints_nothing(qapp):
-    """One plate, on the row, with the card radius; the body behind it is transparent."""
+def test_the_row_shows_the_page_plate_and_the_column_body_paints_nothing(qapp):
+    """One plate for the whole right side: the row is transparent, the page's column plate is the surface."""
     from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
     shell, window = _shell(qapp)
@@ -109,9 +113,12 @@ def test_the_row_wears_the_rounded_plate_and_the_column_body_paints_nothing(qapp
 
         assert body.background_token() is None, (
             "the column body must not paint: a square fill under the row was the band the owner asked to remove")
-        assert row.background_token() == "dialog.background", "the row is the plate now"
+        assert row.background_token() is None, (
+            "the row wears the page's column plate now; painting its own dialog.background is the second card "
+            "the 2026-12-09 merge removed")
+        assert page.processPlate.background_token() == "dialog.background", "the page plate is the one surface"
         assert row.radius() == scaled_px(TRANSPORT_PLATE_RADIUS_PX) == scaled_px(10), (
-            f"the plate radius must be the design 10 resolved through UiScale, got {row.radius()}")
+            f"the plate family's radius must stay the design 10 resolved through UiScale, got {row.radius()}")
     finally:
         window.close()
 

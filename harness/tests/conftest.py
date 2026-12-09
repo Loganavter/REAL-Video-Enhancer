@@ -415,6 +415,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_proc_page_layout_modes.py": "layout",  # also slow
     "test_proc_page_scale.py": "layout",  # also slow
     "test_process_readouts_language.py": "settings",
+    "test_process_column_plates.py": "ui",
     "test_process_tab_queue_start.py": "queue",
     "test_psnr_report.py": "render",
     "test_quality_preset.py": "inference",

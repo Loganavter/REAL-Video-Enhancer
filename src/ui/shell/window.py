@@ -84,6 +84,14 @@ NAV_BUTTON_MIN_PX = 31
 #: `QWIDGETSIZE_MAX`: "this axis has no maximum", for the axis a `setMaximumSize` does not constrain.
 UNBOUNDED_PX = 16777215
 
+#: The rail's own plate token (measured 2026-12-09). It used to be `surface.page`, which is also the page and the window
+#: backdrop, so the plate was invisible and the four buttons read as lying on the page. `progress.track.background` is
+#: the recessed track surface the theme already owns: in both themes it sits between the page and the button plate, so
+#: the rail reads as one column behind the buttons while each button still stands on its own plate. A control's own
+#: hover/pressed token is not used (the rail is not a control state), and the card tokens collapse onto the button plate
+#: in one of the themes (`dialog.background`/`surface.list` are the button fill in the light look).
+NAV_RAIL_PLATE_TOKEN = "progress.track.background"
+
 
 def window_default_size() -> QSize:
     """The window's default size: the design size, NOT multiplied by the UI scale.
@@ -427,9 +435,11 @@ class MainWindowShell:
         self.verticalLayout.setObjectName(u"verticalLayout")
         self.verticalLayout.setContentsMargins(0, 0, 0, 0)
         # The rail's plate. `#leftMenuSubContainer{background-color:#16191d; border-radius:30px}` was the only rule that
-        # gave the nav its darker body, and a stock QWidget cannot paint a token - `SurfacePanel` can, and
-        # `surface.page` is the colour it names (#16191d).
-        self.leftMenuSubContainer = SurfacePanel(self.leftMenuContainer, background_token="surface.page", radius=30)
+        # gave the nav its darker body, and a stock QWidget cannot paint a token - `SurfacePanel` can. `surface.page`
+        # painted the plate in the page's own colour (and the window backdrop's), so it was invisible; the rail now
+        # wears `NAV_RAIL_PLATE_TOKEN`, the theme's recessed track surface, so it reads as one column behind the four
+        # buttons in both themes.
+        self.leftMenuSubContainer = SurfacePanel(self.leftMenuContainer, background_token=NAV_RAIL_PLATE_TOKEN, radius=30)
         self.leftMenuSubContainer.setObjectName(u"leftMenuSubContainer")
         self.verticalLayout_3 = QVBoxLayout(self.leftMenuSubContainer)
         self.verticalLayout_3.setObjectName(u"verticalLayout_3")
