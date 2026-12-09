@@ -72,6 +72,8 @@ def test_a_whole_rate_stated_as_a_ratio_is_still_a_ratio():
     assert parse_frame_rate("r_frame_rate=24000/1001") == ((24000, 1001), 24000 / 1001)
     assert parse_frame_rate("time_base=1/24000 r_frame_rate=24000/1001")[0] is None, \
         "two ratios on one line are a time base beside a rate; do not guess which is the rate"
+    assert parse_frame_rate("1920x1080 [SAR 1/1 DAR 16/9], 23.98 fps") == (None, 23.98), \
+        "a sample aspect next to the decimal rate is not a frame ratio"
 
 
 def test_a_decimal_only_line_has_no_ratio_to_invent():
