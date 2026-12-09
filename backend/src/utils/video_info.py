@@ -160,6 +160,14 @@ def parse_colour_block(stream_line: str | None) -> ColourBlock | None:
 
 
 if not __name__ == "__main__":
+    from .MediaCount import (
+        MEASURED_CONTAINER,
+        MEASURED_DURATION_X_FPS,
+        MEASURED_SEGMENT,
+        SourceFact,
+        source_duration as _source_duration,
+        source_frame_count as _source_frame_count,
+    )
     from .color_signal import is_hdr_signal
     from .pixel_depth import source_bit_depth
     from .util import log, subprocess_popen_without_terminal
@@ -167,6 +175,14 @@ else:
     from color_signal import is_hdr_signal
     from util import log, subprocess_popen_without_terminal
     from pixel_depth import source_bit_depth
+    from MediaCount import (
+        MEASURED_CONTAINER,
+        MEASURED_DURATION_X_FPS,
+        MEASURED_SEGMENT,
+        SourceFact,
+        source_duration as _source_duration,
+        source_frame_count as _source_frame_count,
+    )
 
 class VideoInfo(ABC):
     @abstractmethod
@@ -195,6 +211,18 @@ class VideoInfo(ABC):
     def is_hdr(self) -> bool: ...
     @abstractmethod
     def get_bit_depth(self) -> int: ...
+
+    def frame_count(self) -> SourceFact:
+        """The frame count this reader can answer, and the reading that answered it.
+
+        A header-only reader (`FFMpegInfoWrapper`) can only estimate from `duration x fps`; `OpenCVInfo` overrides this
+        with the one read (`MediaCount.source_frame_count`). Every consumer asks THIS, never its own idea.
+        """
+        return SourceFact(int(self.get_duration_seconds() * self.get_fps()), MEASURED_DURATION_X_FPS)
+
+    def source_duration(self) -> SourceFact:
+        """The file's length, and the reading that answered it."""
+        return SourceFact(float(self.get_duration_seconds()), MEASURED_CONTAINER)
 
 class FFMpegInfoWrapper(VideoInfo):
     def __init__(self, input_file: str, ffmpeg_path: str = "./bin/ffmpeg"):
@@ -249,6 +277,7 @@ class FFMpegInfoWrapper(VideoInfo):
         return round(total_duration, 2)
 
     def get_total_frames(self) -> int:
+        """`duration x fps` - the SLOTS estimate. `frame_count()` is the answer; this is the estimate it may carry."""
         return int(self.get_duration_seconds() * self.get_fps())
 
     def get_width_x_height(self) -> List[int]:
@@ -386,30 +415,44 @@ class OpenCVInfo(VideoInfo):
             duration = self.end_time
         return duration
 
-    def get_total_frames(self) -> int:
-        """The SOURCE frame count: exact for a whole file, an estimate only for a bounded segment.
+    def frame_count(self) -> SourceFact:
+        """The SOURCE frame count: ONE read per file, and the reading that answered it on the value.
 
-        `CAP_PROP_FRAME_COUNT` is a CFR-slot estimate (duration x fps): on the owner's clip it says 495 while the
-        container carries 493 packets across a PTS gap, and the UI then read `493/495` as two lost frames (measured
-        2026-11-25). A whole file is counted by demuxing it (`count_video_packets`, no decode); a segment keeps the
-        estimate because the exact count would need the same keyframe-refined walk the reader does, and the slot
-        estimate is the length that segment's timeline uses.
+        `MediaCount.source_frame_count` owns the order (the container's `nb_frames`, else an exact packet count, else
+        `duration x fps`); this method only supplies the estimate's inputs and remembers the answer, because one probe
+        must not be able to answer twice with different numbers. The count is exact for a whole file; a bounded segment
+        is answered by its own timeline length, because the exact count over `-ss` would include the keyframe pre-roll
+        (see `count_video_packets`).
+        """
+        cached = getattr(self, "_frame_count", None)
+        if cached is not None:
+            return cached
+        fact = _source_frame_count(
+            self.ffmpeg_path,
+            self.input_file,
+            start_time=self.start_time,
+            end_time=self.end_time,
+            fps=self.get_fps(),
+            duration=self.get_duration_seconds(),
+        )
+        self._frame_count = fact
+        return fact
+
+    def source_duration(self) -> SourceFact:
+        """The file's length, read once: the container's own `Duration`, else frames / fps.
+
+        `get_duration_seconds` stays what it is - the length THIS instance will read (a segment's own span, and the
+        slot estimate the writer's CFR timeline pads against). This is the file's declared length, which is what the
+        batch record, the printed info and the window report.
         """
         if self.start_time or self.end_time:
-            fc = int(self.get_duration_seconds() * self.get_fps())
-        else:
-            fc = None
-            try:
-                try:
-                    from .MediaCount import count_video_packets
-                except ImportError:
-                    from MediaCount import count_video_packets
-                fc = count_video_packets(self.ffmpeg_path, self.input_file)
-            except Exception:
-                fc = None
-            if fc is None or fc <= 1:
-                fc = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        return int(fc)
+            return SourceFact(float(self.get_duration_seconds()), MEASURED_SEGMENT)
+        return _source_duration(
+            self.ffmpeg_info.get_duration_seconds(), self.frame_count(), self.get_fps()
+        )
+
+    def get_total_frames(self) -> int:
+        return int(self.frame_count())
 
     def get_width_x_height(self) -> List[int]:
         res = [int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))]
@@ -452,8 +495,14 @@ class OpenCVInfo(VideoInfo):
         self.cap.release()
 
 def print_video_info(video_info: VideoInfo):
-    print(f"Duration: {video_info.get_duration_seconds()} seconds")
-    print(f"Total Frames: {video_info.get_total_frames()}")
+    # The count and the length come with the reading that answered them: a header count, a demux count and a slots
+    # estimate are different claims, and the app's consumers read this one answer (`Frame Count Measured:`).
+    length = video_info.source_duration()
+    frames = video_info.frame_count()
+    print(f"Duration: {float(length)} seconds")
+    print(f"Duration Measured: {length.measured}")
+    print(f"Total Frames: {int(frames)}")
+    print(f"Frame Count Measured: {frames.measured}")
     print(f"Resolution: {video_info.get_width_x_height()[0]}x{video_info.get_width_x_height()[1]}")
     print(f"FPS: {video_info.get_fps()}")
     print(f"Color Space: {video_info.get_color_space()}")

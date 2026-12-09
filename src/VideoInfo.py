@@ -60,13 +60,21 @@ class RVEBackendWrapper:
         if duration_str:
             return float(duration_str.replace(" seconds", ""))
         return 0.0
-    
+
+    def get_duration_measured(self) -> str:
+        """Which reading answered the length: the container's own `Duration`, or frames / fps."""
+        return self._extract_value("Duration Measured")
+
     def get_total_frames(self) -> int:
-        """Get total number of frames"""
+        """Get total number of frames - the backend's ONE read, not a second derivation"""
         frames_str = self._extract_value("Total Frames")
         if frames_str:
             return int(frames_str)
         return 0
+
+    def get_frame_count_measured(self) -> str:
+        """Which reading answered the count: a container declaration, a demux count, or the slots estimate."""
+        return self._extract_value("Frame Count Measured")
     
     def get_width_x_height(self) -> tuple[int, int]:
         """Get video resolution as (width, height)"""
@@ -150,10 +158,19 @@ class VideoLoader:
         self.codec_str = self.ffmpeg_info.get_codec()
        
         self.fps = self.ffmpeg_info.get_fps()
+        # ONE count and ONE length, both from the backend's single read, each carrying the reading that answered it.
+        # `duration` used to be re-derived here as `total_frames / fps` while the batch record and the properties
+        # dialog read the container's own `Duration`, so one file had two lengths depending on the path that read it
+        # (measured 2026-12-09). The frame count is never re-derived in this tree either.
         self.total_frames = int(self.ffmpeg_info.get_total_frames())
+        self.frame_count_measured = self.ffmpeg_info.get_frame_count_measured()
         # `duration_seconds` owns the zero-fps rule: a probe that reports no frame rate is a 0-duration video, not a
         # crash (src/video_probe.py explains the traceback this replaces).
-        self.duration = duration_seconds(self.total_frames, self.fps)
+        declared_duration = self.ffmpeg_info.get_duration_seconds()
+        self.duration = declared_duration or duration_seconds(self.total_frames, self.fps)
+        self.duration_measured = self.ffmpeg_info.get_duration_measured() or (
+            "container" if declared_duration > 0.0 else "frames_over_fps"
+        )
         self.color_space = self.ffmpeg_info.get_color_space()
         self.color_transfer = self.ffmpeg_info.get_color_transfer()
         self.color_primaries = self.ffmpeg_info.get_color_primaries()
