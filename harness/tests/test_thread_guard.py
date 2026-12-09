@@ -13,7 +13,7 @@ import pytest
 
 @pytest.fixture()
 def logged(monkeypatch):
-    from src.utils import Util
+    from src.utils import util as Util
 
     lines: list[str] = []
     monkeypatch.setattr(Util, "log", lambda message, *a, **k: lines.append(str(message)))

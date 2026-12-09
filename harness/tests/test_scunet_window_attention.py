@@ -1,6 +1,6 @@
 """SCUNet's local TensorRT patch: the window attention must stay einops-free and numerically identical.
 
-`backend/src/pytorch/spandrel/architectures/SCUNet/__arch/SCUNet.py` is **not** upstream: the 2.4.2
+`backend/src/pytorch/spandrel/architectures/SCUNet/__arch/scu_net.py` is **not** upstream: the 2.4.2
 baseline commit (`c27b5966`, "local TRT patches over v2-main") rewrote every `einops.rearrange` in
 `WMSA` as `view`/`permute`/`reshape` and replaced the negative mask indices `attn_mask[-1, ...]` with
 `attn_mask[h - 1, ...]`. The reason is in the code comment: TensorRT's dynamo decomposition of the
@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
-_MODULE = _ROOT / "backend/src/pytorch/spandrel/architectures/SCUNet/__arch/SCUNet.py"
+_MODULE = _ROOT / "backend/src/pytorch/spandrel/architectures/SCUNet/__arch/scu_net.py"
 
 
 # --- 1. the property the patch exists for (no torch needed) --------------------------------------

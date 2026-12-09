@@ -40,7 +40,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPORAL_CORRECTION = ROOT / "backend" / "src" / "utils" / "TemporalCorrection.py"
-RENDER_VIDEO = ROOT / "backend" / "src" / "RenderVideo.py"
+RENDER_VIDEO = ROOT / "backend" / "src" / "render_video.py"
 
 #: The measured payload of a 2880x2160 yuv420p 8-bit frame (12 441 600 bytes) - the shape the render
 #: actually seeded as the HR picture on the int8 path (2026-12-09).

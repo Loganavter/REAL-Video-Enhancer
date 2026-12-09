@@ -75,7 +75,7 @@ def test_the_probe_answers_zero_instead_of_dividing_by_a_zero_fps():
     import sys
 
     root = pathlib.Path(__file__).resolve().parents[2]
-    spec = importlib.util.spec_from_file_location("rve_videoinfo_probe", root / "backend/src/utils/VideoInfo.py")
+    spec = importlib.util.spec_from_file_location("rve_videoinfo_probe", root / "backend/src/utils/video_info.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules["rve_videoinfo_probe"] = module
     spec.loader.exec_module(module)

@@ -9,7 +9,7 @@ test files where the tree holds 142, and the ledger's generated head claimed 152
 What counts as a locator:
 
 * a table row whose first cell is a line spec (``83/85``, ``303``, ``423-430``) under a heading that names the file
-  (``### `backend/src/RenderVideo.py` ...``);
+  (``### `backend/src/render_video.py` ...``);
 * any backticked ``path:line`` in a table cell or in prose.
 
 The anchor is the quoted string in the same row (or sentence), not the number. Placeholders (``N``, ``M``, ``WxH``,

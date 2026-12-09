@@ -1,1 +1,1 @@
-__all__ = ['BorderDetect', 'Util', 'SSIM', 'SceneDetect']
+__all__ = ['border_detect', 'util', 'ssim', 'scene_detect']

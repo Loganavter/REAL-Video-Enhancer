@@ -677,8 +677,8 @@ out dtype=float16 contiguous=True
 | `backend/src/pytorch/Int8Kernels.py` | пять Triton-ядер: пролог, три конверсии, де-квантование |
 | `backend/src/pytorch/Int8Body.py` | clamp → голова fp16 → 16 int8-хопов → де-квантование → хвост модели → остаток |
 | `backend/src/utils/Int8Probe.py` | проба: решает по **композиции**, до первого кадра |
-| `backend/src/RenderVideo.py` | проба один раз в `setupUpscale`, вердикт пробрасывается в апскейлер |
-| `backend/src/pytorch/UpscaleTorch.py` | `_int8_body()`: строит, калибрует, сертифицирует, обслуживает или отказывает |
+| `backend/src/render_video.py` | проба один раз в `setupUpscale`, вердикт пробрасывается в апскейлер |
+| `backend/src/pytorch/upscale_torch.py` | `_int8_body()`: строит, калибрует, сертифицирует, обслуживает или отказывает |
 | `scripts/int8_{pipeline,timing,app_gate,graph}.py` | офлайн-конвейер, сегменты, ворота, CUDA-граф |
 | `harness/docs/claims-int8-stage{1,2,4,5}.txt` | утверждения, все проходят `claim_check.py` |
 

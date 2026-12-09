@@ -97,7 +97,7 @@ def test_the_block_name_is_pid_scoped_and_identical_on_both_sides():
 
 
 def test_the_pane_formats_an_eta_the_way_the_backend_prints_one():
-    # `convertTime` in backend/src/FFmpeg.py: hours unpadded, minutes and seconds two digits.
+    # `convertTime` in backend/src/ffmpeg.py: hours unpadded, minutes and seconds two digits.
     assert CH.format_eta(0) == "0:00:00"
     assert CH.format_eta(83) == "0:01:23"
     assert CH.format_eta(5023) == "1:23:43"

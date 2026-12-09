@@ -73,7 +73,7 @@ def main() -> int:
     # The stager resolves torch through the backend's own Frame module (`frame_module._torch`), which is None until the
     # renderer's import path fills it. Without this line `submit` answers False for EVERY size and the probe blames the
     # app for its own missing wiring - the control exists to catch exactly that.
-    from backend.src.utils import Frame as frame_module
+    from backend.src.utils import frame as frame_module
 
     if frame_module._torch is None:
         frame_module._torch = torch

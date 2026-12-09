@@ -5,8 +5,8 @@ torch CUDA events and a wall clock beside them, 10 rounds x 50 calls per arm, me
 Records: `input-path.jsonl`; raw draws: `harness/docs/wsp/verified/logs/input-path/probe.json`.
 
 Why this was measured: `Frame.get_frame_tensor` returns `self._tensor.clone()` on every call with a comment
-that says "have to test later" (`backend/src/utils/Frame.py:322`), and `yuv420p10_to_tensor` ends with an
-explicit `sync_stream` (`backend/src/pytorch/TorchUtils.py:243`). The frame accounting attributes ~2.4 ms to
+that says "have to test later" (`backend/src/utils/frame.py:322`), and `yuv420p10_to_tensor` ends with an
+explicit `sync_stream` (`backend/src/pytorch/torch_utils.py:243`). The frame accounting attributes ~2.4 ms to
 the wrapper around the body and could not name any of it (`int8-frame-accounting.txt`); these two were the
 cheapest unnamed items in that window (row `rve-input-clone-sync-2026-11-19`, researcher's C9, estimate
 0.2-0.5 ms).

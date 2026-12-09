@@ -99,7 +99,7 @@ residual in the epilogue.
 **What.** The head is 3->64, 3x3, fp16, 4.65 ms at **1.5 TFLOPS** - 4.8x its own 0.96 ms traffic floor.
 Its input is 8-bit-derived RGB, so an asymmetric int8 input grid (zero point 128, scale 1/255) is
 essentially lossless for 8-bit material; gate the feature on `not high_bitdepth` exactly as `yuv8_output`
-already is (`backend/src/pytorch/UpscaleTorch.py:167`). K = 27 padded to 32, per-output-channel weights,
+already is (`backend/src/pytorch/upscale_torch.py:167`). K = 27 padded to 32, per-output-channel weights,
 PReLU and requant in the epilogue as the body already does - and because the head then *writes int8 codes*,
 the separate 1.60 ms quantise pass disappears. Sources: the int8 tensor-core alignment rule (multiples of 16,
 NVIDIA's matrix-multiplication guide) and the repo's own reserve row.
@@ -280,8 +280,8 @@ probe, not a detail.
 ### C9. The input path synchronises and clones per frame
 
 **What.** `Frame.get_frame_tensor()` returns `self._tensor.clone()` on every call, with a comment that says
-it is there "so the frame won't be overwritten? have to test later" (`backend/src/utils/Frame.py:322`), and
-`yuv420p10_to_tensor` ends with an explicit `sync_stream` (`backend/src/pytorch/TorchUtils.py:243-244`).
+it is there "so the frame won't be overwritten? have to test later" (`backend/src/utils/frame.py:322`), and
+`yuv420p10_to_tensor` ends with an explicit `sync_stream` (`backend/src/pytorch/torch_utils.py:243-244`).
 Both are inside the "wrapper" the frame accounting could not attribute (2.3-2.4 ms with the body's phases
 named). Source: CUDA/PyTorch asynchronous-copy practice - a per-frame stream sync forfeits the overlap the
 rest of the pipeline is built for.

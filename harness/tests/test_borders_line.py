@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-BACKEND = ROOT / "backend" / "src" / "RenderVideo.py"
+BACKEND = ROOT / "backend" / "src" / "render_video.py"
 GLUE = ROOT / "src" / "ui" / "ProcessTab.py"
 
 

@@ -133,7 +133,7 @@ def tiling_from_engine_name(path: str) -> Optional[str]:
     """Tiling level recorded in an engine file name, or None.
 
     The plan itself does not carry the flag, which is why the app puts it in the file
-    name (``backend/src/pytorch/UpscaleTorch.py``, the ``_tiling-<level>`` suffix).
+    name (``backend/src/pytorch/upscale_torch.py``, the ``_tiling-<level>`` suffix).
     """
     name = Path(path).name
     for level in ("full", "moderate", "fast"):

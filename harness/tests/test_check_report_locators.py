@@ -60,7 +60,7 @@ def test_a_docstring_or_comment_is_not_an_emitter(checker):
     """`BORDERS` appears in `format_borders_line`'s docstring and in its return: only the return prints."""
     text = _report(checker)
     locator = next(loc for loc in checker.parse_locators(text)
-                   if loc.doc_line == 40 and "RenderVideo.py" in loc.path)
+                   if loc.doc_line == 40 and "render_video.py" in loc.path)
     result = checker.resolve(_ROOT, locator)
     assert result.status == "ok"
     source = (_ROOT / locator.path).read_text(encoding="utf-8").splitlines()
@@ -149,7 +149,7 @@ def test_a_missing_file_is_an_error_not_a_pass(checker, tmp_path):
 
 def test_a_string_quoted_nowhere_is_an_error(checker, tmp_path):
     doc = tmp_path / "doc.md"
-    doc.write_text("### `backend/src/RenderVideo.py`\n\n| line | what |\n|---|---|\n"
+    doc.write_text("### `backend/src/render_video.py`\n\n| line | what |\n|---|---|\n"
                    "| 325 | `this string is not in the file` |\n", encoding="utf-8")
     results = checker.check(_ROOT, doc.read_text(encoding="utf-8"))
     assert [r.status for r in results] == ["unmatched"]

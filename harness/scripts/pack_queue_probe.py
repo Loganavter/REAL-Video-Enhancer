@@ -5,10 +5,10 @@ floor for a 12.44 MB 4K yuv420p payload at the measured 6.55 GB/s link. Two null
 (`int8-pack-ring.txt`, `frame-pipeline.txt`: a pinned ring buys nothing, a dedicated copy stream buys nothing) but
 both were measured 2026-11-19, one day before the int8 tail started writing the payload itself
 (`RVE_TAIL_YUV=1`, `backend/src/pytorch/compact/int8_body.py:219`) - at which point the stage stopped being a GPU
-YCbCr conversion over 8.3 Mpx and became a plain copy (`backend/src/utils/Frame.py:377-379`).
+YCbCr conversion over 8.3 Mpx and became a plain copy (`backend/src/utils/frame.py:377-379`).
 
 The shipped default takes the pageable blocking path: `RVE_PACK_RING` defaults to "0"
-(`backend/src/RenderVideo.py:753`), so `_uses_pooled_output()` is false and `_raw_payload_bytes()` is
+(`backend/src/render_video.py:753`), so `_uses_pooled_output()` is false and `_raw_payload_bytes()` is
 `self._tensor.reshape(-1).cpu().numpy()` (`Frame.py:362`) - no pinned slot and no `non_blocking`, i.e. nothing the
 scheduler could overlap.
 

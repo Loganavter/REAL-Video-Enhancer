@@ -191,7 +191,7 @@ def test_the_dictionary_names_which_zero_each_since_number_used():
     opposite: the dictionary must say the numbers share `Util`'s mark, and must not still describe two origins.
     """
     doc = (_ROOT / "harness/docs/LIVE-TESTING.md").read_text(encoding="utf-8")
-    assert "Util.py" in doc, "the process zero is not named"
+    assert "util.py" in doc, "the process zero is not named"
     assert "SAME zero since 2026-11-27" in doc, "the dictionary does not say the lines share one zero"
     assert "can be subtracted now" in doc, "the dictionary does not say the numbers are comparable"
     assert "cannot be subtracted" not in doc, "the dictionary still describes the old, split clocks"

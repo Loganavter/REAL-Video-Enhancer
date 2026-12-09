@@ -1,4 +1,4 @@
-"""The pooled pinned output payload (``backend/src/utils/Frame.py`` + ``TorchUtils``).
+"""The pooled pinned output payload (``backend/src/utils/frame.py`` + ``TorchUtils``).
 
 What is being tested, and why at this level: the output path used to convert the tensor
 into a fresh host allocation and then copy it once more with ``.tobytes()`` because the
@@ -394,7 +394,7 @@ class _FakeTorchUtils:
 
 @pytest.fixture
 def fake_torch_env():
-    from src.utils import Frame as FrameModule
+    from src.utils import frame as FrameModule
 
     saved = (FrameModule._torch, FrameModule._torch_utils)
     utils = _FakeTorchUtils()
@@ -659,7 +659,7 @@ def _torch_env(high_bitdepth: bool = False, width: int = 8, height: int = 6):
     except Exception as error:  # pragma: no cover - host without an accelerator stack
         pytest.skip(f"TorchUtils unavailable: {error}")
 
-    from src.utils import Frame as FrameModule
+    from src.utils import frame as FrameModule
 
     FrameModule._torch = torch
     FrameModule._pytorch_device = torch.device("cpu")

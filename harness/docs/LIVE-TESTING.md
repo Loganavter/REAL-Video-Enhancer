@@ -237,14 +237,14 @@ preview: seek refused press=1 reason="queue-decode-failed: boom happened = exit 
 
 There are **two** zeros behind that one label today, and a reader must know which a number used:
 
-* `phase: backend init … s since process start` is measured from `backend/src/utils/Util.py`'s `PROCESS_START`, set when
+* `phase: backend init … s since process start` is measured from `backend/src/utils/util.py`'s `PROCESS_START`, set when
   the entry point imports `Util` (its first backend import) - the closest mark to "the process exists" that a phase line
   can use.
 * `startup: first frame enqueued … s after process start` and `render loop: … total … s since process start` are
   measured from the SAME zero since 2026-11-27: `RenderVideo` used to keep its own `_T0`, set at that module's import
   after torch/tensorrt, so the two labels named seconds from different origins and `startup:` could read SMALLER than
   `phase: backend init`. That clock is gone; every "since process start" line says `(Util import)` and is measured from
-  `utils/Util.py`'s mark.
+  `utils/util.py`'s mark.
 
 All three numbers can be subtracted now, because they share one zero. Do not carry a number across dates without
 checking which label it carries: a pre-2026-11-27 `startup:`/`render loop:` line is a RenderVideo-import measurement,

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -51,6 +52,13 @@ def module_exists(files: dict[str, bytes], parts: list[str]) -> bool:
         return True
     # namespace package: any file (or directory marker) below the path
     return any(name.startswith(base + "/") for name in files)
+
+
+def is_package_dir(files: dict[str, bytes], parts: list[str]) -> bool:
+    """A directory that can hold submodules (not a plain module file)."""
+    if not parts or "/".join(parts) + ".py" in files:
+        return False
+    return any(name.startswith("/".join(parts) + "/") for name in files)
 
 
 def resolve_relative(package_parts: list[str], level: int, module: str | None) -> list[str]:
@@ -80,14 +88,43 @@ def check_file(rel: str, text: str, files: dict[str, bytes]) -> list[tuple[int, 
 
     stale: list[tuple[int, str, list[str]]] = []
 
+    def candidates_for(module: str) -> list[list[str]]:
+        if module.split(".")[:2] == ["backend", "src"]:
+            return [BACKEND_SRC.split("/") + module.split(".")[2:]]
+        if module.split(".")[0] == "src":
+            target = module.split(".")[1:]
+            # `src` is a namespace package over both trees when the root and backend/
+            # are on sys.path (see harness/tests/conftest.py), so either root answers.
+            return [BACKEND_SRC.split("/") + target, APP_SRC.split("/") + target]
+        return []
+
+    def is_symbol(package: list[str], name: str) -> bool:
+        """Whether the package PROVIDES `name`: a def/class/assignment in its `__init__`, or `__all__`.
+
+        A substring test is not enough - it passes when the name is only mentioned in a comment or a
+        docstring, which is how a stale module import once certified itself. An attribute created at
+        runtime (a loop that assigns into globals()) is reported as stale; that is the accepted cost of
+        catching `from <package> import <stale module>` after a rename.
+        """
+        init = "/".join(package) + "/__init__.py"
+        blob = files.get(init)
+        if blob is None:
+            return False
+        text = blob.decode("utf-8", "replace")
+        return bool(
+            re.search(rf"^\s*(?:def|class)\s+{re.escape(name)}\b", text, re.M)
+            or re.search(rf"^\s*{re.escape(name)}\s*(?::[^=]*)?=", text, re.M)
+            or re.search(rf"['\"]{re.escape(name)}['\"]", text)
+        )
+
     def absolute(lineno: int, name: str) -> None:
         module = name.split(".")
         if module[:2] == ["backend", "src"]:
             candidates = [BACKEND_SRC.split("/") + module[2:]]
         elif module[0] == "src":
+            target = module[1:]
             # `src` is a namespace package over both trees when the root and backend/
             # are on sys.path (see harness/tests/conftest.py), so either root answers.
-            target = module[1:]
             candidates = [
                 BACKEND_SRC.split("/") + target,
                 APP_SRC.split("/") + target,
@@ -105,6 +142,18 @@ def check_file(rel: str, text: str, files: dict[str, bytes]) -> list[tuple[int, 
             if node.level == 0:
                 if node.module:
                     absolute(node.lineno, node.module)
+                    # `from <package> import Task` can name a module too (`from src import
+                    # FFmpegBuffers`): a CamelCase name that is neither a submodule of the
+                    # package nor a symbol its __init__ exports is a stale module name.
+                    packages = [p for p in candidates_for(node.module) if is_package_dir(files, p)]
+                    if not packages:
+                        continue
+                    for alias in node.names:
+                        if any(module_exists(files, p + [alias.name]) or is_symbol(p, alias.name)
+                               for p in packages):
+                            continue
+                        stale.append((node.lineno, f"{node.module}.{alias.name}",
+                                      packages[0] + [alias.name]))
             elif under_backend:
                 if not module_exists(files, package_parts):
                     continue
@@ -116,6 +165,15 @@ def check_file(rel: str, text: str, files: dict[str, bytes]) -> list[tuple[int, 
                         target = resolve_relative(package_parts, node.level, alias.name)
                         if not module_exists(files, target):
                             stale.append((node.lineno, "." * node.level + alias.name, target))
+                elif node.module is None:
+                    # `from . import Frame` names a submodule: same CamelCase rule as above.
+                    for alias in node.names:
+                        if not alias.name[:1].isupper():
+                            continue
+                        if module_exists(files, package + [alias.name]) or is_symbol(package, alias.name):
+                            continue
+                        stale.append((node.lineno, "." * node.level + alias.name,
+                                      package + [alias.name]))
     return stale
 
 

@@ -1,7 +1,7 @@
 """A frame built from another frame must carry the other frame's identity.
 
-The 2026-11-27 backend audit found the export's media time silently reverting to the pipe counter: `FFmpegBuffers.py:224`
-is the only writer of `Frame.pts`, and every upscaler built a fresh `Frame` without it, so `RenderVideo.py:1655` always
+The 2026-11-27 backend audit found the export's media time silently reverting to the pipe counter: `io/ffmpeg_read.py:224`
+is the only writer of `Frame.pts`, and every upscaler built a fresh `Frame` without it, so `render_video.py:1655` always
 took the `self._stream_media_time(frames_rendered)` fallback and the CFR rebuild below it never fired while the reader
 ran `-fps_mode passthrough`. A gapped source then exported short, and the pane's media time was a counter again.
 
@@ -32,7 +32,7 @@ WINDOW = 12
 
 
 def _frame(pts: float | None = None):
-    from src.utils import Frame as FrameModule
+    from src.utils import frame as FrameModule
 
     frame = FrameModule.Frame(
         backend="ncnn", width=4, height=4, device=None, gpu_id=0,
@@ -45,7 +45,7 @@ def _frame(pts: float | None = None):
 def _construction_sites():
     sites = []
     for path in sorted(BACKEND_SRC.rglob("*.py")):
-        if "spandrel" in path.parts or path.name == "Frame.py":
+        if "spandrel" in path.parts or path.name == "frame.py":
             continue
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         for index, line in enumerate(lines):
@@ -62,8 +62,8 @@ def test_the_scan_finds_the_construction_sites():
     """A scan that finds nothing would pass vacuously - pin that it sees the real derivations."""
     sites = _construction_sites()
     assert len(sites) >= 8, [(str(p), n) for p, n, _ in sites]
-    assert any(p.name == "UpscaleNCNN.py" for p, _, _ in sites)
-    assert any(p.name == "UpscaleTorch.py" for p, _, _ in sites)
+    assert any(p.name == "upscale_ncnn.py" for p, _, _ in sites)
+    assert any(p.name == "upscale_torch.py" for p, _, _ in sites)
 
 
 def test_every_derived_frame_carries_its_source_time():

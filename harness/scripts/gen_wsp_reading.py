@@ -325,7 +325,7 @@ A("The corpus describes measurements; production is what the program executes. T
   "a guard or a `raise`. A comment, a page or a verdict is never evidence in the last column. "
   "Statuses use exactly: `shipped-on`, `shipped-opt-in-default-off`, `lab-only`, `withdrawn`, `not-in-code`. "
   "Where int8 is marked opt-in, the reason is the CLI default `best` → fp16; `--quality_preset fast` or "
-  "`--int8_fit int8` selects the body (`backend/src/RenderVideo.py:100`).")
+  "`--int8_fit int8` selects the body (`backend/src/render_video.py:100`).")
 A("")
 A("| technique / claim | verdict | page | records n | production status | code evidence |")
 A("|---|---|---|---|---|---|")
@@ -333,7 +333,7 @@ A("|---|---|---|---|---|---|")
 ROWS = [
     # (name, verdict, page, records-file-or-None, status, path, line, token)
     ("int8-window", "int8-window-measured", "int8-window.txt", "int8-window.jsonl",
-     "shipped-opt-in-default-off", "backend/rve-backend.py", 605,
+     "shipped-opt-in-default-off", "backend/rve-backend.py", 628,
      'default="best",'),
     ("int8-triton-block", "int8-triton-block", "int8-block.txt", "int8-block.jsonl",
      "shipped-opt-in-default-off", "backend/src/pytorch/compact/int8_body.py", 890,
@@ -358,14 +358,14 @@ ROWS = [
     ("int8-graph-launcher", "int8-graph-launcher", "int8-block.txt", "int8-block.jsonl",
      "lab-only", "harness/model/esrgan-compact/scripts/int8_graph.py", 132, "g = torch.cuda.CUDAGraph()"),
     ("int8-certification-withdrawn", "int8-certification-withdrawn", "int8-probe-cost-2026-11-19.txt",
-     "int8-probe-cost.jsonl", "withdrawn", "backend/src/RenderVideo.py", 2412,
+     "int8-probe-cost.jsonl", "withdrawn", "backend/src/render_video.py", 2414,
      "_certify = _forced not in"),
     ("int8-body-built-before-calibration", "int8-body-built-before-calibration", "int8-calibration-ordering.txt",
      "int8-calibration-ordering.jsonl", "shipped-opt-in-default-off",
-     "backend/src/pytorch/UpscaleTorch.py", 721, 'if getattr(self, "int8Frames", None) is None:'),
+     "backend/src/pytorch/upscale_torch.py", 728, 'if getattr(self, "int8Frames", None) is None:'),
     ("int8-split-calibration", "int8-split-calibration", "int8-calibration-ordering.txt",
      "int8-calibration-ordering.jsonl", "shipped-opt-in-default-off",
-     "backend/src/pytorch/UpscaleTorch.py", 743, "body.calibrate(_frames)"),
+     "backend/src/pytorch/upscale_torch.py", 750, "body.calibrate(_frames)"),
     ("int8-asymmetric", "int8-asymmetric", "int8-block.txt", "int8-block.jsonl",
      "lab-only", "harness/model/esrgan-compact/scripts/int8_accuracy_sim.py", 136, "if asym:"),
     ("int8-tail-csc", None, "int8-tail-csc.txt", "int8-tail-csc.jsonl",
@@ -378,18 +378,18 @@ ROWS = [
      "lab-only", "harness/scripts/gate_sweep.py", 190,
      'ap.add_argument("--reference-kind", default="undeclared",'),
     ("reuse-ships-on-with-correction", "reuse-ships-on-with-correction", "reuse-decision-statistic.txt",
-     "reuse-decision-statistic.jsonl", "shipped-on", "backend/rve-backend.py", 567, "default=True,"),
+     "reuse-decision-statistic.jsonl", "shipped-on", "backend/rve-backend.py", 590, "default=True,"),
     ("reuse-correction-limit", "reuse-correction-limit", "reuse-mv-reference.txt", "reuse-mv-reference.jsonl",
-     "shipped-on", "backend/src/RenderVideo.py", 676,
+     "shipped-on", "backend/src/render_video.py", 678,
      "self.temporalCorrection = ReferenceFrameCorrector()"),
     ("reuse-residual-imperceptible", "reuse-residual-imperceptible", "reuse-motion-content.txt",
-     "reuse-motion-content.jsonl", "shipped-on", "backend/src/RenderVideo.py", 655,
+     "reuse-motion-content.jsonl", "shipped-on", "backend/src/render_video.py", 657,
      "self.temporalReuseCorrection = bool(temporal_reuse_correction)"),
     ("gate-exceeds-bar-on-bd", "gate-exceeds-bar-on-bd", "gate-bd.txt", "gate-bd.jsonl",
-     "shipped-on", "backend/src/RenderVideo.py", 727,
+     "shipped-on", "backend/src/render_video.py", 729,
      'noise_floor_refuse=(None if str(temporal_reuse_statistic) == "coarse" else 1.5),'),
     ("noise-floor-rises-on-bd", "noise-floor-rises-on-bd", "gate-bd.txt", "gate-bd.jsonl",
-     "shipped-on", "backend/src/RenderVideo.py", 965,
+     "shipped-on", "backend/src/render_video.py", 967,
      'gate_max_chain=int(getattr(self, "temporalReuseMaxChain", 4)),'
 ),
     ("trt-int8-rate-79", "trt-int8-rate-79", "int8-tactics.txt", "int8-tactics.jsonl",
@@ -446,12 +446,12 @@ A("")
 A("**Corpus says adopted, production does not do it (or only behind a default-off knob)**")
 A("")
 A("- `int8-window-measured`, `int8-triton-block`, `int8-tail-epilogue`, `int8-head-fusion`, `int8-hop-halo-chain`: the "
-  "pages call the chain \"the shipped int8 default\", but `backend/rve-backend.py:603` sets `default=\"best\"` "
-  "and `backend/src/RenderVideo.py:100` resolves that to `fp16`. The body ships; it is opt-in.")
+  "pages call the chain \"the shipped int8 default\", but `backend/rve-backend.py:628` sets `default=\"best\"` "
+  "and `backend/src/render_video.py:100` resolves that to `fp16`. The body ships; it is opt-in.")
 A("- `int8-epilogue-fold.txt` says `fold=1` is \"one environment variable away\"; on the default halo path "
   "`hop_padded_kernel` (`int8_kernels.py:34`) has no `FOLD` parameter, so `RVE_INT8_EPILOGUE_FOLD=1` does not "
   "reach a kernel call while `RVE_HOP_HALO` stays at its default 1.")
-A("- `reuse-correction-limit`'s scope says \"the gate ships off by default\"; `backend/rve-backend.py:565` sets "
+A("- `reuse-correction-limit`'s scope says \"the gate ships off by default\"; `backend/rve-backend.py:590` sets "
   "`--temporal_reuse` `default=True`, and `reuse-ships-on-with-correction` is the newer product verdict.")
 A("")
 A("**Production does it, no page/verdict records it**")
@@ -460,14 +460,14 @@ A("- `backend/src/pytorch/compact/int8_body.py:219-221` turns the tail's yuv420p
   "body runs (`int8-tail-csc.txt` has records but no verdict).")
 A("- `backend/src/pytorch/compact/int8_body.py:146` implements an automatic grid-K pick behind `RVE_INT8_GRID_K=auto` "
   "(off by default); `int8-grid-k-predict.txt` has no verdict.")
-A("- `backend/src/pytorch/UpscaleTorch.py:754` executes the first-frame sanity on every body build; no verdict "
+A("- `backend/src/pytorch/upscale_torch.py:754` executes the first-frame sanity on every body build; no verdict "
   "covers the guard as a shipped behaviour (the verdict withdrawn is the probe certificate, not this call).")
 A("")
 A("**Page and code disagree on a number or a default**")
 A("")
 A("- `int8-epilogue-fold.txt:80` (\"one environment variable away\") vs "
   "`backend/src/pytorch/compact/int8_body.py:787` (default halo kernel has no `FOLD` argument).")
-A("- `reuse-correction-limit` scope (\"ships off by default\") vs `backend/rve-backend.py:565` (`default=True`). "
+A("- `reuse-correction-limit` scope (\"ships off by default\") vs `backend/rve-backend.py:590` (`default=True`). "
   "The corpus itself contradicts its own newer verdict; the executable line wins.")
 A("- `int8-hop-halo-chain.txt` reports a negative frame delta while an adjacent *comment* in "
   "`int8_body.py:165` still reads `+0.61 ms/frame net (+2.3%)`; the executable default at line 170 and the "

@@ -14,7 +14,7 @@ Measured 2026-11-19. The int8 tail has written the yuv420p payload itself since 
 generated frame budget confirms the run resolves to it (`harness/docs/FRAME-BUDGET.md`, the `tail output` row, "tail_yuv=True,
 yuv8_output=True, pipe=yuv420p"). So the stage these two pages measured contained the GPU-side YCbCr conversion over
 8.3 Mpx; the stage that ships now does not - `Frame.get_frame_bytes` takes `_is_raw_payload()` and the payload is
-already packed (`backend/src/utils/Frame.py:377-379`).
+already packed (`backend/src/utils/frame.py:377-379`).
 
 What that changes: "the pack is arithmetic, not a copy" was true of that population and is not a claim about this
 one. The budget generated from its ring-off log reads **pack + queue 3.77 ms against a 1.9-2.4 ms copy floor**
@@ -24,7 +24,7 @@ that decided the default is `frame-pack-queue.txt` (the `ring on` row, PQ007-PQ0
 
 A second code fact that made the re-run non-trivial - and was overtaken on 2026-12-07 - was that the shipped
 default was a **pageable, blocking** transfer: `RVE_PACK_RING` then defaulted to `"0"`
-(`backend/src/RenderVideo.py:753`). The shipped default is `"1"` (`backend/src/RenderVideo.py:755`), ANDed with two
+(`backend/src/render_video.py:753`). The shipped default is `"1"` (`backend/src/render_video.py:755`), ANDed with two
 checks (no temporal reuse, no PTS gaps in the source), so `Frame._uses_pooled_output()` is true under those
 conditions and the pageable path (`self._tensor.reshape(-1).cpu().numpy()`, `Frame.py:362`) is what the others
 get. The ring's own null result above was measured while the stage was compute-bound.

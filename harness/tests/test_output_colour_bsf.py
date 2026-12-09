@@ -24,7 +24,7 @@ for _path in (_ROOT, os.path.join(_ROOT, "backend")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from src import FFmpegBuffers as FB  # noqa: E402
+from src.io import ffmpeg_write as FB  # noqa: E402
 from src.utils.encoders import EncoderSettings
 
 

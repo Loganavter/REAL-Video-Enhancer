@@ -46,7 +46,7 @@ nothing reads.
   frames, measures the scales, returns them, and does nothing else; `Int8ProbeResult.certified` records the
   difference, and `stats()` prints "calibration only" instead of a percentage - a withheld number must not
   come back as a figure. The certificate code stays: it is how the population defect above was found.
-- `backend/src/RenderVideo.py`: a forced `int8Fit` (which is what the Fast preset sets) asks for calibration
+- `backend/src/render_video.py`: a forced `int8Fit` (which is what the Fast preset sets) asks for calibration
   only; `auto` still certifies. The message that said "fp16 engine runs" now fires only when the render is
   actually tiled (`_int8_body_serves_this_render()`), and the "the probe said X" line is suppressed when no
   verdict was taken.
