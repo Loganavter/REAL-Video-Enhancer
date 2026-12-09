@@ -1296,6 +1296,11 @@ class ProcessTab:
         self.processed_frames = 0
         self.isPreview = False
         self.userKilled = False
+        #: The PASS latches the transport sets (owner, 2026-12-09): `_pass_paused` holds the QUEUE between jobs,
+        #: `_pass_cancelled` stops the pass after the job in flight. The backend's own pause flag only stops the job
+        #: that is running; without these, a pause did not hold the queue and a kill let the next row start.
+        self._pass_paused = False
+        self._pass_cancelled = False
         #: The queue row the live job came from belongs to the job controller now (`currentRenderOptions`, phase
         #: 5b-4), together with its process, its return codes and its generation; the page reads them through the
         #: properties below.
@@ -2869,6 +2874,10 @@ class ProcessTab:
         return False
 
     def killRenderProcess(self):
+        # The X is ABSOLUTE (owner, 2026-12-09): it cancels this job AND stops the pass, so the next row does not start
+        # on a queue whose person just said stop. The latch is set first: the worker reads it the moment this job's
+        # process ends, before it would take the next row.
+        self._pass_cancelled = True
         try:  # kills  render process if necessary
             self.userKilled = True
             self.renderProcess.terminate()
@@ -2876,6 +2885,9 @@ class ProcessTab:
             log("No render process!")
 
     def pauseRender(self):
+        # ABSOLUTE PAUSE (owner, 2026-12-09): the whole inference stops - the running job through the backend's paused
+        # flag, and the QUEUE through this latch, so the next row does not start while the person holds it.
+        self._pass_paused = True
         # No paused buffer means no job to pause: a press after a failed render used to raise AttributeError inside the
         # slot and leave the transport dead (measured live 2026-11-27). A refusal to pause is not a crash.
         shmbuf = getattr(getattr(self, "pausedSharedMemory", None), "buf", None)
@@ -2887,6 +2899,7 @@ class ProcessTab:
         self.setStatus("Paused")
 
     def resumeRender(self):
+        self._pass_paused = False
         shmbuf = getattr(getattr(self, "pausedSharedMemory", None), "buf", None)
         if shmbuf is None:
             log("resume ignored: no paused buffer")

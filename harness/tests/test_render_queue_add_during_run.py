@@ -121,6 +121,70 @@ def test_take_next_pending_returns_rows_in_order_and_marks_each_rendering():
     assert [job.inputFile for job in queue.pending_jobs()] == ["c"]
 
 
+# -- 1b. the transport's two latches hold or stop the PASS, not only the job in flight --------------------------------
+
+def test_a_cancelled_pass_takes_no_row_at_all():
+    """(2026-12-09) the X is absolute: cancel the job in flight AND stop the pass.
+
+    The pass used to take the next pending row as soon as the killed process ended, so "cancel" cancelled one job and
+    started the next one. The latch is read at the TOP of the loop, before anything is taken or marked.
+    """
+    from src.ui.preview.render_job import RenderJobController
+
+    queue, _rows = _queue("a", "b")
+    class _Host:
+        _pass_cancelled = True
+        _pass_paused = False
+
+        def __getattr__(self, name):        # every other host call in `finish` is a no-op
+            return lambda *args, **kwargs: None
+
+    RenderJobController(_Host()).worker(queue)
+
+    assert [job.inputFile for job in queue.pending_jobs()] == ["a", "b"], "a cancelled pass must not take a row"
+    assert all(job.state.status == "pending" for job in queue.getQueue()), "no row may be marked rendering"
+
+
+def test_a_paused_pass_holds_the_queue_until_it_is_resumed_or_cancelled():
+    """(2026-12-09) pause is absolute too: the next row waits for the person, not for the previous process.
+
+    The backend's paused flag stops the job that is RUNNING; between jobs the pass was free to start the next one, which
+    is what a pause looked like from the queue's side.
+    """
+    from src.ui.preview.render_job import RenderJobController
+
+    queue, _rows = _queue("a")
+    class _Host:
+        _pass_cancelled = False
+        _pass_paused = True
+
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+
+    host = _Host()
+    controller = RenderJobController(host)
+    finished = threading.Event()
+
+    def run():
+        try:
+            controller.worker(queue)
+        finally:
+            finished.set()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    try:
+        time.sleep(0.25)
+        assert [job.inputFile for job in queue.pending_jobs()] == ["a"], "a paused pass took the next row"
+        assert not finished.is_set(), "a paused pass ended instead of waiting"
+        host._pass_cancelled = True
+        assert finished.wait(2.0), "a cancel must release a paused pass"
+        assert [job.inputFile for job in queue.pending_jobs()] == ["a"]
+    finally:
+        host._pass_cancelled = True
+        thread.join(2.0)
+
+
 # -- 2. a row added from ANOTHER THREAD while a job renders is taken by the same pass ---------------------------------
 
 def test_a_row_added_from_another_thread_is_taken_by_the_same_pass():
@@ -289,8 +353,10 @@ def test_the_render_loop_takes_from_the_live_queue_not_a_snapshot():
 
     taking = [node for node in ast.walk(loop)
               if isinstance(node, ast.While)
-              and any(isinstance(sub, ast.NamedExpr) and _calls(sub.value, "take_next_pending")
-                      for sub in ast.walk(node.test))]
+              and (any(isinstance(sub, ast.NamedExpr) and _calls(sub.value, "take_next_pending")
+                       for sub in ast.walk(node.test))
+                   # ... or the loop body takes one per iteration (the pause/cancel latches sit above the take)
+                   or any(_calls(call, "take_next_pending") for call in ast.walk(node)))]
     assert taking, ("RenderJobController.worker no longer iterates `take_next_pending()` - a row added while the pass "
                     "runs is invisible to it again")
     assert not _calls(loop, "pending_jobs"), (

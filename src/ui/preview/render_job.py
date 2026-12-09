@@ -236,6 +236,9 @@ class RenderJobController(QObject):
 
         self.return_codes = [] # reset return codes
         self._set_host("userKilled", False) # reset userkilled
+        # A START clears both transport latches: the previous pass's pause or cancel must not hold this one.
+        self._set_host("_pass_cancelled", False)
+        self._set_host("_pass_paused", False)
         #: One sentence per FAILED job, built where the job dies (`describe_exit`), so the popup at the end of the pass
         #: can say WHAT happened instead of "check the logs" (owner, 2026-11-27: a render killed by the system's memory
         #: killer read as a plain "Rendering failed").
@@ -294,7 +297,20 @@ class RenderJobController(QObject):
         # `pending_jobs()` - a snapshot taken once - so a mid-run row was never seen by that pass. `take_next_pending`
         # also marks the row `rendering` (status + start time) in the same critical section as the scan. The pass
         # still ends when nothing is pending; a row added after it ended needs a start, as before.
-        while (renderOptions := renderQueue.take_next_pending()) is not None:
+        while True:
+            # THE PASS ITSELF obeys the two transport buttons (owner, 2026-12-09): pause holds the QUEUE, not only the
+            # job in flight, and cancel stops the pass instead of letting the next row start on a killed process.
+            if self._host_field("_pass_cancelled", False):
+                break
+            while self._host_field("_pass_paused", False) and not self._host_field("_pass_cancelled", False):
+                time.sleep(0.05)        # a QThread: a slice long enough not to spin, short enough to answer a press
+            if self._host_field("_pass_cancelled", False):
+                break
+            renderOptions = renderQueue.take_next_pending()
+            if renderOptions is None:
+                break
+            pass
+
 
             self._set_host("isPreview", renderOptions.isPreview)
             self.currentRenderOptions = renderOptions
