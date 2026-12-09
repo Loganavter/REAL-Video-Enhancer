@@ -311,6 +311,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_encoder_command_row.py": "layout",
     "test_encoder_command_takeover.py": "settings",
     "test_encode_plan.py": "settings",
+    "test_ffmpeg_call_sites.py": "gate",
     "test_encoder_row_label.py": "layout",
     "test_encoder_speed_row.py": "settings",
     "test_evidence_artifacts.py": "gate",
