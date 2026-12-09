@@ -57,7 +57,10 @@ EXPECTED = {
     (1.75, 1163): (SIDE, 660),
     (1.75, 1366): (SIDE, 863),
     (2.0, 1050): (STACK, 860),
-    (2.0, 1163): (STACK, 973),
+    # 963, not 973: the page's scrollbar now keeps a constant 10 px strip clear (2026-12-09, the owner's "the fields
+    # narrow when the card opens" - the bar used to take that width only while it was up), and a stacked column is the
+    # viewport minus the scaled body inset.
+    (2.0, 1163): (STACK, 963),
     (2.0, 1366): (SIDE, 808),
 }
 
@@ -311,7 +314,8 @@ def test_a_live_factor_change_reapplies_the_policy_without_a_restart(qapp, proce
         _settle(qapp)
         assert page.layout_mode == STACK
         # The body inset scales with the interface factor, so a stacked column takes the viewport minus the SCALED
-        # inset (the same arithmetic the sweep test states) - 973 at 2.0 in a 1163 px window.
+        # inset (the same arithmetic the sweep test states) - 963 at 2.0 in a 1163 px window, the reserved scrollbar
+        # strip included.
         assert page.processContainer.width() == EXPECTED[(2.0, 1163)][1]
         assert page.pageScroll.horizontalScrollBar().maximum() == 0
     finally:
