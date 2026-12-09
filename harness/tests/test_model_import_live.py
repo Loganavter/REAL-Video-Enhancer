@@ -250,6 +250,9 @@ def _render_window(page) -> SimpleNamespace:
 
     from src.ui.RenderQueue import RenderOptions
     from src.ui.use_cases import models as model_io
+    # The extracted method reads the module-level HDR rule (`src.video_probe.hdr_mode_wanted`); the fake namespace below
+    # is this test's stand-in for the module's globals, so every helper the method calls is provided here.
+    from src.video_probe import hdr_mode_wanted
 
     def _refuse(_message, _parent=None, timeout=0):  # a dialog must never open in this run
         raise AssertionError("getCurrentRenderOptions tried to open a dialog")
@@ -260,6 +263,7 @@ def _render_window(page) -> SimpleNamespace:
         "model_io": model_io,
         "NotificationOverlay": _refuse,
         "DownloadModel": object,
+        "hdr_mode_wanted": hdr_mode_wanted,
     }
     exec(compile(ast.Module(body=found, type_ignores=[]), "REAL-Video-Enhancer.py", "exec"), namespace)
 

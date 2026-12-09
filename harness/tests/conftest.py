@@ -468,6 +468,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_stage_cards_always_operable.py": "deck",
     "test_status_slot.py": "video",
     "test_step_widget_variants.py": "settings",
+    "test_tab_plates.py": "ui",
     "test_tab_strip_fit.py": "layout",
     "test_tail_pacing_thread.py": "video",
     "test_tail_plays_at_original_speed.py": "preview",

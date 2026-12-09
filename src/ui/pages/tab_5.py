@@ -15,6 +15,7 @@ import resources_rc
 
 from sli_ui_toolkit.widgets import SurfacePanel, ConsoleView
 from src.ui.widgets.in_window_menus import InWindowConsoleView
+from src.ui.layout_metrics import scale_layout
 import resources_rc
 from src.ui.typography import apply, SMALL_PT
 from src.ui.pages.handles import LogsHandles
@@ -39,6 +40,10 @@ class Tab5Page:
         self.tab_5.setObjectName(u"tab_5")
         self.horizontalLayout_10 = QHBoxLayout(self.tab_5)
         self.horizontalLayout_10.setObjectName(u"horizontalLayout_10")
+        # The page root already carries the page's inset: a layout margin ON TOP put the console 9 px further in than
+        # the Render Queue tab's table (measured 2026-12-09: 18,18 against 9,9), so the frame moved when the user
+        # switched tabs. ONE inset for both pages.
+        scale_layout(self.horizontalLayout_10, margins=(0, 0, 0, 0))
         # Layer B: a log pane is the toolkit's painted console. ConsoleView carries the three QTextEdit calls the glue
         # makes - setPlainText, setHtml (its plain text) and verticalScrollBar().setValue(maximum()) - which is why this
         # widget could finally leave stock (src/ui/ProcessTab.py:481-485).
