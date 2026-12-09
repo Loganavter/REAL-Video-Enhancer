@@ -263,7 +263,21 @@ class PreviewController(QObject):
         self._apply_zoom(state, state.zoom, fit=True)
 
     def _on_zoom_one(self, state: PreviewState, value: object) -> None:
-        self._apply_zoom(state, 1.0, fit=False)
+        """1:1 = one SOURCE pixel per SCREEN pixel, which is a device pixel, not a layout one.
+
+        The zoom factor is a source-pixel scale applied in the widget's own (logical) coordinates, so a factor of 1.0
+        draws one source pixel per LAYOUT pixel - on a 2x display that is twice the physical resolution, i.e. a 4K frame
+        in a small pane appeared to "already fit" at 1:1 (measured 2026-12-09: pressing 1:1 on a 3840-wide frame in a
+        ~600-wide pane changed nothing visible, as if the screen were 8K). Dividing by the device ratio is the whole fix.
+        """
+        dpr = 1.0
+        surface = self._surface
+        if surface is not None:
+            try:
+                dpr = float(surface.devicePixelRatioF() or 1.0)
+            except Exception:
+                dpr = 1.0
+        self._apply_zoom(state, 1.0 / max(1e-6, dpr), fit=False)
 
     def _apply_zoom(self, state: PreviewState, zoom: float, *, fit: bool) -> None:
         if self._surface is not None:
