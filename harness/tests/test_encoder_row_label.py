@@ -191,3 +191,10 @@ def test_the_encoder_overflows_into_a_horizontal_overlay_scroller(scale_factor, 
     assert cell.height() == fit_cell_h, (
         f"the fact row grew from {fit_cell_h} to {cell.height()} px for a long command")
     assert native.maximum() >= 0
+    # ...and the row is the height of EVERY OTHER fact row. Pinning only "long == fit" let this through once:
+    # the scroller's own `minimumSizeHint` reserved a bar's thickness (68 px against a 16 px line, measured
+    # 2026-12-09), so the Encoder/Container row stood twice as tall as the four below it while the test stayed
+    # green. A fact row that is taller than its neighbours is the defect the owner saw.
+    sibling = page.infoFactValues["Color Space:"].parentWidget()
+    assert cell.height() == sibling.height(), (
+        f"the Encoder row is {cell.height()} px against a sibling fact row's {sibling.height()} px")

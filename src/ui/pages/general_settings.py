@@ -1857,6 +1857,13 @@ class GeneralSettingsPage:
                     encoder_content_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
                     encoder_content_layout.addWidget(value)
                     encoder_scroll.setWidget(encoder_content)
+                    # NOTHING SCROLLS VERTICALLY HERE, and the widget must not say otherwise: an
+                    # `OverlayScrollArea` reserves a bar's thickness in `minimumSizeHint` (measured 2026-12-09:
+                    # 68 px against a 16 px line at scale 1.0), so a cell that only ever scrolls sideways made
+                    # its whole fact ROW twice as tall as its neighbours - the row pair shares one height, so
+                    # Container grew with it. Pinning the height to the value's own line keeps the row the
+                    # height of every other fact.
+                    encoder_scroll.setFixedHeight(max(1, value.sizeHint().height()))
                     self.encoderFactScroll = encoder_scroll
                     cell_layout.addWidget(encoder_scroll, 1)
                 else:
