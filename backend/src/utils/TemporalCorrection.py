@@ -24,6 +24,13 @@ Not covered: non-integer scales (1.5x) and anamorphic pairs whose horizontal and
 refused, so those renders keep the verbatim fallback. The algebra at 3x/4x is pinned by the unit tests only; no
 render has been measured at those scales.
 
+The seeded pair is an IMAGE pair, and :meth:`ReferenceFrameCorrector.seed` now checks that before storing it. The
+int8 tail can hand back the pipe payload itself (a flat 1-D uint8 yuv420p buffer, ``RVE_TAIL_YUV``); seeding that
+as the HR picture made ``align()``/``correct()`` index ``shape[-2]`` on a 1-D tensor - one ``tuple index out of
+range`` per reused frame, swallowed by the caller, so the reuse counter climbed while every reuse on the 8-bit
+int8 path emitted the cached picture verbatim (2026-12-09). A pair that is not an image pair is refused as ONE
+event with one log line, not as one exception per frame.
+
 Two alternatives are measured and refused, so they are not implemented here. Warping the cached frame by a motion
 field: the codec's own vectors reference a picture that is not the one the gate holds, and a DIS flow from the held
 frame fails on the same frames (`harness/docs/wsp/verified/reuse-mv-reference.txt`). Clamping the result into the local
@@ -44,6 +51,8 @@ from __future__ import annotations
 import torch
 import torch.nn.functional as F
 
+from .Util import log
+
 
 class ReferenceFrameCorrector:
     """Stateful: keeps the previous emitted frame and its LR frame, both on the GPU.
@@ -61,6 +70,9 @@ class ReferenceFrameCorrector:
         self.mask_grad = float(mask_grad) / 255.0
         self._lr = None
         self._hr = None
+        #: One line for the first refusal of a pair, then silence: a per-frame exception is what this
+        #: replaces, so a per-frame log line would be the same defect with a different name.
+        self._refusal_logged = False
         self.applied = 0
         self.aligned = 0
         self.refused = 0
@@ -69,11 +81,62 @@ class ReferenceFrameCorrector:
     def reset(self) -> None:
         self._lr = None
         self._hr = None
+        self._refusal_logged = False
 
-    def seed(self, hr_tensor: torch.Tensor, lr_tensor: torch.Tensor) -> None:
-        """After a frame that ran the model: this pair becomes the next reuse's base."""
+    def seed(self, hr_tensor: torch.Tensor, lr_tensor: torch.Tensor) -> bool:
+        """After a frame that ran the model: this pair becomes the next reuse's base.
+
+        The pair must be an IMAGE pair - two channels-first 4-D tensors, ``hr`` a whole multiple of ``lr`` on both
+        spatial axes. Returns False when it is not, having dropped the base and said why exactly once. The int8
+        tail's packed yuv420p payload is a flat 1-D uint8 buffer, and that is the shape this rejects: it used to
+        be stored as the HR picture, after which every reuse raised ``tuple index out of range`` and emitted the
+        cached frame verbatim while the reuse counter kept climbing.
+        """
+        problem = self._image_pair_problem(hr_tensor, lr_tensor)
+        if problem is not None:
+            self._refuse(problem)
+            return False
         self._hr = hr_tensor
         self._lr = lr_tensor
+        return True
+
+    @staticmethod
+    def _image_pair_problem(hr_tensor, lr_tensor) -> str | None:
+        """Why this pair cannot be an HR/LR image pair, or None when it can.
+
+        Shape alone: 4-D both (so ``shape[-2]``/``shape[-1]`` are the spatial axes and can be indexed at all),
+        the same batch and channel count, `hr` a whole multiple of `lr` on both axes. The scale being an integer
+        >= 2 is `correct()`'s own requirement - an anamorphic but divisible pair seeds and is then refused per
+        correction without a log line, which is the old behaviour.
+        """
+        for name, tensor in (("hr", hr_tensor), ("lr", lr_tensor)):
+            shape = tuple(getattr(tensor, "shape", ()) or ())
+            if len(shape) != 4:
+                return f"{name} is {len(shape)}-D {shape}, not a channels-first image (1, C, H, W)"
+        hr_shape, lr_shape = tuple(hr_tensor.shape), tuple(lr_tensor.shape)
+        if hr_shape[0] != lr_shape[0] or hr_shape[1] != lr_shape[1]:
+            return (f"hr {hr_shape} and lr {lr_shape} disagree on batch/channels - the pair is not one "
+                    f"picture at two scales")
+        if min(lr_shape[2], lr_shape[3]) <= 0:
+            return f"lr {lr_shape} has an empty spatial axis"
+        if hr_shape[2] % lr_shape[2] or hr_shape[3] % lr_shape[3]:
+            return f"hr {hr_shape} is not a whole multiple of lr {lr_shape} on both spatial axes"
+        return None
+
+    def _refuse(self, problem: str) -> None:
+        """Drop the base and report the refusal ONCE for this render (the caller then emits verbatim).
+
+        `refused` is not incremented here: it counts corrections that could not be made, and a seed
+        refusal simply means the next `correct()` finds no base (which is where that count belongs).
+        Keeping the two apart is also what the existing 1.5x / anamorphic tests read: they assert
+        `correct() is None` and `refused == 1`, which stays true when the pair is now refused earlier.
+        """
+        self._hr = None
+        self._lr = None
+        if not self._refusal_logged:
+            self._refusal_logged = True
+            log(f"reuse correction: pair refused ({problem}); reuses emit the reference frame verbatim "
+                f"for the rest of this render")
 
     # -- geometry ------------------------------------------------------------------------
     @torch.inference_mode()
@@ -88,6 +151,10 @@ class ReferenceFrameCorrector:
         and the reuse is un-moved, which is exactly what it did before this existed.
         """
         if self._hr is None or self._lr is None:
+            return False
+        problem = self._image_pair_problem(self._hr, self._lr)
+        if problem is not None:
+            self._refuse(problem)
             return False
         if abs(dx) + abs(dy) < 1e-4:
             return True
@@ -127,6 +194,10 @@ class ReferenceFrameCorrector:
         """
         if self._lr is None or self._hr is None:
             self.refused += 1
+            return None
+        problem = self._image_pair_problem(self._hr, self._lr)
+        if problem is not None:
+            self._refuse(problem)
             return None
         if tuple(lr_tensor.shape) != tuple(self._lr.shape):
             # resolution change, a seek, or a different input path: the pair is not comparable
