@@ -245,8 +245,12 @@ def test_a_restore_that_lands_leaves_no_disagreement(qapp, tmp_path, monkeypatch
 
 # --- F5: the info pane says which encoder fact it reports ---------------------------------------------------------
 
-def test_a_user_command_is_what_the_pane_reports_and_it_names_the_setting(qapp, tmp_path, monkeypatch):
-    """The pane painted the Encoder ROW (`libx264`) while the field's `libx265` command is what executes."""
+def test_a_user_command_is_what_the_pane_reports_and_the_caption_stays_encoder(qapp, tmp_path, monkeypatch):
+    """The pane painted the Encoder ROW (`libx264`) while the field's `libx265` command is what executes.
+
+    The caption is the owner's - a plain `Encoder`, never a `(encoder_command)` suffix. WHICH source the cell
+    reports is stated by the tooltip, so the facts grid keeps one width whether the command is long or short.
+    """
     tab, _store, general = _glue(qapp, tmp_path, monkeypatch)
     assert general.infoFactValues["Encoder:"].text() == "libx264", "the app-generated row is the fact before a user edit"
 
@@ -256,7 +260,7 @@ def test_a_user_command_is_what_the_pane_reports_and_it_names_the_setting(qapp, 
     cell = general.infoFactValues["Encoder:"].text()
     assert USER_COMMAND in cell, f"the pane still reports the row: {cell!r}"
     assert "libx264" not in cell, f"the pane shows the encoder the run will not use: {cell!r}"
-    assert "encoder_command" in general.infoFactLabels["Encoder:"].text()
+    assert general.infoFactLabels["Encoder:"].text() == "Encoder", "the caption carries no source suffix"
     assert general.infoFactValues["Encoder:"].toolTip().startswith("encoder_command:")
     assert USER_COMMAND in general.video_info_text(), "the probe's text disagrees with the pane"
     assert general.encoder_source() == ("encoder_command", USER_COMMAND)
