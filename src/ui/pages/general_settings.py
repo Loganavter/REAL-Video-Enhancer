@@ -2343,7 +2343,14 @@ class GeneralSettingsPage:
             if key == "Encoder:":
                 widget.setText(encoder_value or u"\u2014")
             else:
-                widget.setText(get(key, ("", ""))[1] or u"\u2014")
+                value_in, value_out = get(key, ("", ""))
+                # The pair is (source, plan) and the card used to paint the PLAN alone, so a 10-bit bt709 source
+                # read `8 bit` / `yuv420p` with auto-HDR off and nothing said which of the two it was (owner,
+                # 2026-12-09: "there is 10 bit and yuv420p10le, why 8?"). When they differ the cell states both.
+                if value_in and value_out and value_in != value_out:
+                    widget.setText(f"{value_in} \u2192 {value_out}")
+                else:
+                    widget.setText(value_out or u"\u2014")
         encoder_cell = self.infoFactValues.get("Encoder:")
         if encoder_cell is not None:
             encoder_cell.setToolTip(
