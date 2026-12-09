@@ -475,6 +475,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_tab_strip_fit.py": "layout",
     "test_tail_pacing_thread.py": "video",
     "test_tail_plays_at_original_speed.py": "preview",
+    "test_tail_resume_from_playhead.py": "video",
     "test_tail_seek_atomic.py": "video",
     "test_telemetry_meanings.py": "telemetry",
     "test_temporal_correction.py": "inference",

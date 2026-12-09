@@ -23,6 +23,11 @@ appended to at 4K, and a demuxer is not built for that. The rules this class exi
   pane stops polling, so "past the edge" only means "past what this reader last published" while the
   muxer may have flushed since the pause. Such a target is attempted, and the press is judged
   unreachable only by the read that answers it.
+* **A position asked for before the file opens is the start.** A resume builds a tail and asks for the
+  pane's moment in the same breath, while the reader has no path yet - no file clock to convert into and
+  no edge to clamp to. Such an ask is remembered (`begin_at`) and applied by the open, in the file's own
+  timeline, so the first picture a resumed tail publishes is the pane's moment rather than the file's
+  first frame (the ask used to be dropped, and a pause at 9.635 s resumed at 0.0, 2026-12-09).
 * **A seek that is not in the file publishes NOTHING.** When the container holds no frame at the
   target (the renderer is mid-fragment, or the press reached beyond what it flushed) the picture and
   its marker stay where they are and the refusal is reported. It is never answered by the published
@@ -30,8 +35,9 @@ appended to at 4K, and a demuxer is not built for that. The rules this class exi
   for - and once behind the standing frame (measured live 2026-11-24: a strip press at 30 % put the
   playhead on 0.79 s after it had stood at 3.88 s, which is the owner's "any attempt to move it puts
   me at the current end of the upscale").
-* **A held pane seeks ONE frame.** A press on a paused preview is answered by `poll(1)`: its target,
-  with no backlog behind it and no overshoot. A playing pane keeps the normal per-poll rate.
+* **A held pane seeks ONE frame.** A press on a paused preview, and the start position a held resume is
+  created on, are answered by `poll(1)`: the target, with no backlog behind it and no overshoot. A playing
+  pane keeps the normal per-poll rate.
 
 `import av` happens in the default container factory, not at module scope: the surface can import
 this module on an interpreter without PyAV and gets an `error` signal only if it actually tails a
@@ -148,6 +154,14 @@ class TailReader(QObject):
         #: target past everything published, whose reachability only the answering `poll` can decide. `None` = no such
         #: press outstanding.
         self._seek_attempt: tuple[float, float | None] | None = None
+        #: A position (CONTENT seconds) asked for BEFORE this reader had a container: "start here". `seek` cannot
+        #: serve that ask - it converts the pane's clock with the container's own origin and clamps to the published
+        #: edge, and before the first open there is neither - so `begin_at` remembers it and the open applies it
+        #: (`_apply_start`). Dropping it is how a resume played the file from its beginning (measured 2026-12-09).
+        self._start_at: float | None = None
+        #: Whether a container has opened for this file at least once: `seek` needs the file's own origin, a
+        #: position asked for before that is a `begin_at` (see `has_opened`).
+        self._opened_once = False
         self._open_failures = 0
         self._decode_failures = 0
         self._signature: tuple | None = None   # de-duplicates a repeated error
@@ -162,7 +176,11 @@ class TailReader(QObject):
         and it is deliberately silent - a preview that spams the log before the first byte is worse than one that waits
         (measured against a real preview render: ten "no such file" lines before the first fragment).
         """
+        # An ask made before the file existed belongs to the open that follows it, not to the file this call
+        # replaces: `close` below must not throw it away (the renderer writes its first byte a poll later).
+        start_at = self._start_at
         self.close()
+        self._start_at = start_at
         path = str(path)
         if not os.path.isfile(path):
             return False
@@ -182,6 +200,8 @@ class TailReader(QObject):
         self._exhausted = True
         self._backlog = False
         self._seek_attempt = None
+        self._start_at = None
+        self._opened_once = False
         self._open_failures = 0
         self._decode_failures = 0
         self._signature = None
@@ -197,8 +217,9 @@ class TailReader(QObject):
         finds buffered frames left over from a capped read continues them without waiting for growth.
 
         `max_frames` caps what THIS call may emit, for a poll that is not a read of the file but the
-        answer to one press: a seek on a held pane asks for a single frame, its target, and must not
-        drag the backlog behind it onto the surface (see `seek`). `None` is the reader's own cap.
+        answer to one ask: a press on a held pane and the start position a resume is created on both own
+        exactly one frame, and neither may drag the backlog behind it onto the surface (see `seek`,
+        `begin_at`). `None` is the reader's own cap.
         """
         if self._path is None:
             return 0
@@ -313,6 +334,10 @@ class TailReader(QObject):
         file at the target and emits its frames from there, which is what makes the picture follow
         the strip within one poll instead of at the renderer's next produced frame.
 
+        Before the first open there is no file clock to convert into and no edge to clamp to, so the ask becomes
+        `begin_at`'s start position instead of being dropped - a tail built for a resume is asked for the pane's
+        moment before it can have opened anything (see `begin_at`).
+
         A target past what has been PUBLISHED is only clamped to the published edge when nothing says
         the file may hold more (`attempt_past_edge` false and no buffered frames - i.e. a playing pane
         that read to the end of the demuxer, where the edge IS the file). A HELD pane passes
@@ -322,7 +347,9 @@ class TailReader(QObject):
         which would put the picture behind itself.
         """
         if self._path is None:
-            return 0.0
+            # No container yet: there is no clock to convert into and no edge to clamp to, so the ask is
+            # REMEMBERED for the open (`begin_at`) instead of dropped.
+            return self.begin_at(seconds)
         try:
             size = os.path.getsize(self._path)
         except OSError as exc:
@@ -353,6 +380,45 @@ class TailReader(QObject):
         self._drop_container()
         self._exhausted = False      # there is work at the new position even if the file has not grown
         return target
+
+    def begin_at(self, seconds: float) -> float:
+        """Start this reader AT `seconds` (CONTENT time) when it first opens, and return that position.
+
+        The resume's ask: the transport creates the tail for a Play and asks for the pane's moment in the SAME
+        breath, before the loop has opened anything (`TailBridge.ensure` seeks then `start`; the transport's
+        `_resume_tail_at_the_pane` seeks again). A `seek` cannot serve that moment - it converts the pane's clock
+        with the container's own origin and clamps to the published edge, and an unopened reader has neither - so
+        the ask used to land as `TailReader.seek`'s `path is None` early return and vanish: the tail then opened at
+        the file's first frame while the caption still named the held moment (measured 2026-12-09: `tail paused=0
+        opened=1 frames=0 anchor=- edge=0.0`, the picture decoding the file from 0.0 with the pane at 9.635 s).
+
+        Remembered, then applied by `_apply_start` at the first open, where the file's own origin and frame rate
+        are known - so the first picture published is the one AT the pane's moment, in CONTENT time. A position
+        the file has not written yet is not a refusal: it stays the de-duplication floor, so the reader skips
+        everything before it and publishes the moment itself as soon as the writer reaches it (never the file's
+        beginning). A press on an OPEN file still goes through `seek`, with its own edge rule.
+
+        `attempt_past_edge` has no counterpart here: before the first open NOTHING is published, so every ask is
+        equally "past what this reader knows".
+        """
+        target = max(0.0, float(seconds))
+        self._start_at = target
+        return target
+
+    @property
+    def start_pending(self) -> bool:
+        """Whether a `begin_at` position is still waiting for the open that applies it."""
+        return self._start_at is not None
+
+    @property
+    def has_opened(self) -> bool:
+        """Whether a container has EVER opened for this file.
+
+        The line between the two asks: before it, a position has no file clock to be converted with and no edge to
+        be clamped to (`begin_at`); after it, `seek` keeps its own rule even while the container is momentarily
+        dropped by a refused press or a failed read - the file's origin is already known.
+        """
+        return bool(self._opened_once)
 
     def _read(self, max_frames: int | None = None) -> int:
         """One decode pass at the current end of the file, with the failure policy in one place."""
@@ -485,9 +551,29 @@ class TailReader(QObject):
         if origin is not None and (self._media_origin is None or self._emitted == 0):
             self._media_origin = origin
         self._open_failures = 0
+        self._opened_once = True
+        self._apply_start()
         self._resume_at_last_frame()
         self._reset_stream()
         return True
+
+    def _apply_start(self) -> None:
+        """Stand on the position asked for before this open (`begin_at`), in the file's own timeline.
+
+        The floor is built exactly as `seek` builds it (half a frame under the target so the frame AT it is the
+        first emitted while the keyframe re-read behind it stays de-duplicated), converted from CONTENT to FILE
+        time with the origin just read - which is why it cannot happen earlier: the old file's `make_zero` shift
+        (measured 0.083 s) would put the first picture two frames before the pane's moment. `_resume_at_last_frame`,
+        the next line of the open, then places the fresh container on that floor before any frame is decoded.
+        """
+        start = self._start_at
+        if start is None:
+            return
+        self._start_at = None
+        target = max(0.0, float(start))
+        if target <= 0.0:
+            return
+        self._last_pts = target - self._interval() * 0.5 + self._origin()
 
     def _seek_back_to_last_frame(self) -> bool:
         """Seek the LIVE container back over the last published frame; False when there is nothing to seek to.
@@ -564,6 +650,8 @@ class TailReader(QObject):
         self._edge_pts = None
         self._media_origin = None
         self._seek_attempt = None
+        self._start_at = None
+        self._opened_once = False
         self._decode_failures = 0
         self._signature = None
 
@@ -591,7 +679,8 @@ class LiveTailThread(QThread):
 
     * `frame_ready` / `error` are signals, delivered to whoever the owner connected (the GUI thread);
     * a seek arrives as a *pending target* - `seek` only stores it, and the loop applies it between
-      polls. `TailReader`'s state is then touched by one thread only.
+      polls (as a `TailReader.seek` on an open file, or as `begin_at` for a reader that has not opened yet).
+      `TailReader`'s state is then touched by one thread only.
     """
 
     #: One `FrameRef`, in presentation order (re-emitted from the reader).
@@ -893,30 +982,45 @@ class LiveTailThread(QThread):
                     ask = self._pending_seek
                     self._pending_seek = None
                 pending, ask_past_edge = ask if ask is not None else (None, False)
-                #: A seek on a HELD pane publishes its target and nothing else: the pane stands on one frame,
-                #: so the poll that applies the press is capped at one frame. Without the cap it read a whole
-                #: per-poll burst (default 4) and left the picture and the marker that far past the press.
-                held_seek = pending is not None and self._paused
-                if pending is not None:
-                    # A held pane stopped polling at the pause, so its published edge is stale: the press is
-                    # attempted against the file rather than clamped to it (the answering poll publishes the
-                    # target, or nothing at all - see `TailReader.seek`). A playing seek keeps the old rule.
-                    reader.seek(pending, attempt_past_edge=held_seek or ask_past_edge)
-                elif self._paused and reader.published_frames > 0:
-                    # Held: no read, no decode, the pane keeps this frame. A seek above skips this branch exactly
-                    # once, so its target becomes visible.
-                    self.msleep(self._interval_ms)
-                    continue
                 if not opened:
                     # The container does not exist for the first moment of a render; the reader's own grace
-                    # period turns "not yet a container" into a wait.
+                    # period turns "not yet a container" into a wait. This is done BEFORE the ask below: a
+                    # position asked for at creation is applied by the open it precedes, not against a reader
+                    # that has no path (see `TailReader.begin_at`).
                     opened = bool(reader.open(self._path))
                     if opened:
                         try:
                             self._frame_interval = float(reader._interval())
                         except Exception:
                             pass
-                elif not self._stop_requested:
+                if pending is not None:
+                    # A reader that has opened a container keeps `seek`'s own edge rule - its origin is known even
+                    # while the container is momentarily dropped by a refused press. One that never has can only
+                    # REMEMBER the position for the open (`TailReader.begin_at`); calling `seek` there is exactly
+                    # the drop that made a resume decode the file from 0.
+                    if getattr(reader, "has_opened", True) or not callable(getattr(reader, "begin_at", None)):
+                        # A held pane's press is capped to one frame (`poll(1)` below) so the picture and the
+                        # marker land on the target, not past it.
+                        reader.seek(pending, attempt_past_edge=self._paused or ask_past_edge)
+                    elif opened:
+                        # The file is here but nothing has been opened yet: the ask belongs to the open.
+                        reader.begin_at(pending)
+                    else:
+                        # No file yet: keep the ask for the poll that opens it, unless a newer one replaced it.
+                        with self._seek_lock:
+                            if self._pending_seek is None:
+                                self._pending_seek = (pending, ask_past_edge)
+                elif self._paused and reader.published_frames > 0 \
+                        and not bool(getattr(reader, "start_pending", False)):
+                    # Held: no read, no decode, the pane keeps this frame. A seek above skips this branch exactly
+                    # once, so its target becomes visible.
+                    self.msleep(self._interval_ms)
+                    continue
+                if opened and not self._stop_requested:
+                    #: A held pane owns ONE frame - a press's target or the position a resume starts on - so the
+                    #: poll that applies the ask is capped. A playing pane keeps the normal per-poll rate.
+                    held_seek = self._paused and (pending is not None
+                                                  or bool(getattr(reader, "start_pending", False)))
                     produced = reader.poll(1 if held_seek else None) or 0
                     produced_since += int(produced or 0)
                     if produced:
