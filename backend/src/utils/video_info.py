@@ -65,9 +65,11 @@ FFMPEG_COLOR_TRC = [
 
 if not __name__ == "__main__":
     from .util import log, subprocess_popen_without_terminal
+    from .pixel_depth import source_bit_depth
 
 else:
     from util import log, subprocess_popen_without_terminal
+    from pixel_depth import source_bit_depth
 
 class VideoInfo(ABC):
     @abstractmethod
@@ -259,7 +261,14 @@ class FFMpegInfoWrapper(VideoInfo):
         return "unknown"
     
     def get_bit_depth(self) -> int:
-        return 10 if "p10le" in self.ffmpeg_output_stripped else 8
+        """The source depth, read from the format NAME - the same answer the GUI's card shows.
+
+        `10 if "p10le" in text else 8` answered 8 for `p010le` (what a hardware encoder writes),
+        `yuv420p12le` and `rgb48le`, so the renderer kept those sources on an 8-bit pipe while the
+        GUI said 10/12/16 for the same file (measured 2026-12-09). `pixel_depth.source_bit_depth` is
+        the single rule, shared with `src/video_probe.py`; this method only feeds it the name.
+        """
+        return source_bit_depth(self.get_pixel_format())
     
 
 
