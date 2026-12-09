@@ -30,8 +30,8 @@ import math
 import re
 import subprocess
 
-from ..FFmpegBuffers import FFmpegRead
-from .Util import log, subprocess_popen_without_terminal
+from ..io.ffmpeg_read import FFmpegRead
+from .util import log, subprocess_popen_without_terminal
 
 #: How many frames the grid probe decodes. Two would give a pitch; thirteen makes the *median* delta the
 #: pitch, so one odd first delta (an edit-list gap, a dropped frame at a cut) cannot poison the grid.

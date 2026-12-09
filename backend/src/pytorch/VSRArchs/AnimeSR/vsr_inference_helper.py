@@ -1,6 +1,6 @@
 import torch
 import gc
-from ...TorchUtils import TorchUtils
+from ...torch_utils import TorchUtils
 class AnimeSRInferenceHelper:
     def __init__(self, model, scale):
         self.scale = scale

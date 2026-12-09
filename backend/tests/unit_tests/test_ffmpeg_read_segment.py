@@ -78,7 +78,7 @@ def clip(tmp_path):
 def _reader(clip, start, end):
     cv2 = pytest.importorskip("cv2")
     pytest.importorskip("torch")
-    from src.FFmpegBuffers import FFmpegRead
+    from src.io.ffmpeg_read import FFmpegRead
     return FFmpegRead(
         inputFile=clip, width=160, height=120, start_time=start, end_time=end,
         borderX=0, borderY=0, hdr_mode=False, backend="pytorch", device="cuda", gpu_id=0,

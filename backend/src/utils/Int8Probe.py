@@ -297,7 +297,7 @@ def probe(clip: str, model_path: str, width: int, height: int, frames: int = 16,
     """
     try:
         import torch
-        from ..pytorch.spandrel.architectures.Compact.__arch.SRVGG import SRVGGNetCompact
+        from ..pytorch.spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
 
         # SEQUENTIAL instead of spread (2026-11-20): sixteen seeks cost 4.69 s and the samples per frame fell
         # 32x when calibration moved to crops, so the spread may no longer be buying anything. This reads the
@@ -398,7 +398,7 @@ def probe(clip: str, model_path: str, width: int, height: int, frames: int = 16,
             """
             if engine_ref is None:
                 return model(x).float()
-            from .Frame import Frame
+            from .frame import Frame
             frame = Frame("tensorrt", width, height, "cuda", 0, False, "float16",
                           high_bitdepth=False)
             # identity: a probe frame wraps a tensor for the engine; it is not a picture from the reader, so it has no

@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 import os
 
-from .Util import log
+from .util import log
 
 GIB = 1024 ** 3
 #: Keep at least this much for the desktop (ComfyUI's floor is smaller; the owner's

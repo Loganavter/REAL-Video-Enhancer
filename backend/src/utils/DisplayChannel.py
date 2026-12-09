@@ -333,7 +333,7 @@ class DisplayChannel:
             # Not even one picture fits: nothing to publish, and the pane's own box is the reason.
             if not self._size_warned:
                 self._size_warned = True
-                from .Util import log
+                from .util import log
                 log(f"display: {width}x{height} RGB888 is {needed} bytes but the block's slot is "
                     f"{self.slot_size} - not publishing (the pane's box is smaller than its own frame)")
             return False
@@ -350,7 +350,7 @@ class DisplayChannel:
             if needed * PICTURES_PER_SLOT > self.slot_size:
                 if not self._pair_warned:
                     self._pair_warned = True
-                    from .Util import log
+                    from .util import log
                     log(f"display: the slot holds {self.slot_size} bytes - one {width}x{height} picture but not its "
                         f"original (needs {needed * PICTURES_PER_SLOT}); publishing the result alone")
                 extra = None

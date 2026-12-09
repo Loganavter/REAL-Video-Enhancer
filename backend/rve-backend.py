@@ -4,7 +4,7 @@ import sys
 import threading
 import time
 from src.version import __version__
-from src.utils.Util import log
+from src.utils.util import log
 
 
 def parse_size(text: str | None) -> tuple[int, int] | None:
@@ -37,12 +37,12 @@ class HandleApplication:
             profiler = Profiler()
             profiler.start()"""
             if self.args.ffmpeg_path == None:
-                from src.utils.GetFFMpeg import download_ffmpeg
+                from src.utils.get_ffmpeg import download_ffmpeg
                 self.ffmpeg_path = download_ffmpeg()
             else:
                 self.ffmpeg_path = self.args.ffmpeg_path
 
-            from src.utils.VideoInfo import OpenCVInfo, print_video_info
+            from src.utils.video_info import OpenCVInfo, print_video_info
             
             if self.args.print_video_info:
                 video_info = OpenCVInfo(self.args.print_video_info, ffmpeg_path=self.ffmpeg_path)
@@ -149,7 +149,7 @@ class HandleApplication:
             return False
 
     def listBackends(self):
-        from src.utils.BackendDetect import (
+        from src.utils.backend_detect import (
             BackendDetect
         )
         half_prec_supp = False
@@ -200,7 +200,7 @@ class HandleApplication:
 
     def renderVideo(self):
         
-        from src.RenderVideo import Render
+        from src.render_video import Render
         
 
         Render(
@@ -249,7 +249,6 @@ class HandleApplication:
             trt_dynamic_shapes=self.args.tensorrt_dynamic_shapes,
             override_upscale_scale=self.args.override_upscale_scale,
             UHD_mode=self.args.UHD_mode,
-            drba=False,
             slomo_mode=self.args.slomo_mode,
             dynamic_scaled_optical_flow=self.args.dynamic_scaled_optical_flow,
             ensemble=self.args.ensemble,

@@ -44,12 +44,12 @@ _RVE_LOGGER = _logging.getLogger("RVE")
 _SAVED_HANDLERS = list(_RVE_LOGGER.handlers)
 _SAVED_PROPAGATE = _RVE_LOGGER.propagate
 
-_RENDER_VIDEO = pytest.importorskip("backend.src.RenderVideo")
+_RENDER_VIDEO = pytest.importorskip("backend.src.render_video")
 
 if _STUBBED:
     for _name in _STUBBED:
         sys.modules.pop(_name, None)
-    sys.modules.pop("backend.src.RenderVideo", None)
+    sys.modules.pop("backend.src.render_video", None)
 
 _RVE_LOGGER.handlers[:] = _SAVED_HANDLERS
 _RVE_LOGGER.propagate = _SAVED_PROPAGATE

@@ -14,7 +14,7 @@ import collections
 import torch
 import tensorrt as trt
 
-from ..utils.Util import log
+from ..utils.util import log
 
 _DTYPES = {
     trt.DataType.FLOAT: torch.float32,

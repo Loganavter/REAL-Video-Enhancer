@@ -42,7 +42,7 @@ np = pytest.importorskip("numpy")
 
 @pytest.fixture()
 def util():
-    return pytest.importorskip("src.utils.Util")
+    return pytest.importorskip("src.utils.util")
 
 
 class _FakeCv2:
