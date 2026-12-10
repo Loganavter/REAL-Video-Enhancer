@@ -28,6 +28,7 @@ from src.ui.preview.engine import (
     JobFinished,
     JobStarted,
     LoanAsked,
+    OwnerNamed,
     PauseToggled,
     Press,
     SerialMinted,
@@ -168,6 +169,12 @@ TABLE = (
         replace(EMPTY, source=Source.TAIL, paused=True, loan_pending=True),
         SerialMinted(serial=6),
         dict(serial=6), (), False,
+    ),
+    (
+        "the queue field FILLS after its tab was entered: the name holds and the emptiness clears",
+        replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE, queue_empty=True),
+        OwnerNamed(source=Source.QUEUE),
+        dict(source=Source.QUEUE, queue_empty=False), ("set_source",), False,
     ),
     (
         "rule 4: the queue tab takes the pane, holds it and asks the item's one frame",
@@ -715,3 +722,22 @@ def test_an_owner_change_without_a_tab_switch_is_carried_by_owner_named():
 
     same, none = step(next_state, OwnerNamed(source=Source.QUEUE))
     assert same is next_state and none == (), "the same painter is not a change"
+
+
+def test_the_field_filling_after_the_tab_was_entered_admits_the_items_first_picture():
+    """A tab entered with nothing selected says `queue_empty`; filling the field must clear it, or nothing paints.
+
+    Measured 2026-12-10 from the owner's level-2 log: the pane was entered on an empty field (`TabChanged` with
+    `queue_empty`), the item was shown, the decoder published - and the engine refused the picture while the pane
+    stayed blank; choosing ANOTHER row was the first thing that painted. The name never moved (queue -> queue), so
+    `OwnerNamed` fired for the FLAG, not for the painter.
+    """
+    state = replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE, queue_empty=True, serial=3, paused=True)
+    refused, _ = step(state, FrameArrived(source=Source.QUEUE, serial=3, moment=1.0))
+    assert refused is state, "an empty field admitted a picture"
+
+    filled, _ = step(state, OwnerNamed(source=Source.QUEUE))
+    assert filled.queue_empty is False
+    admitted, _ = step(filled, FrameArrived(source=Source.QUEUE, serial=3, moment=1.0))
+    assert admitted is not filled, "the field's first picture was refused after the field filled"
+    assert admitted.moment == pytest.approx(1.0)

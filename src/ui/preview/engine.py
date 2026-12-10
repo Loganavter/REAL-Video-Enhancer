@@ -262,9 +262,17 @@ class OwnerNamed:
     the tab already current; the pane's owner becomes `QUEUE_FILE` later, when a row fills the field, and no
     `TabChanged` is ever emitted. The engine heard nothing and kept `FILE` while the page painted the item
     (`source=file->queue`). This event carries the fact the page OBSERVED (the policy's own answer), not a guess.
+
+    `queue_empty` is the other half of the same hand-over, and it is why this event also fires when the NAME has not
+    moved: a tab entered with nothing selected tells the engine `queue_empty=True`, and the field filling afterwards
+    changes no name at all - so the engine kept refusing every picture of an item the pane was showing (measured
+    2026-12-10: the pane stayed empty over a selected queue item, and choosing ANOTHER row was the first thing that
+    painted, because that path re-enters the pane's owner).
     """
 
     source: Source = Source.NONE
+    #: The Render Queue field has NO item (nothing to paint there). Carried only when the source is `QUEUE`.
+    queue_empty: bool = False
 
 
 @dataclass(frozen=True)
@@ -489,10 +497,15 @@ def _owner_named(state: EngineState, event: OwnerNamed) -> tuple[EngineState, tu
     A tab switch is a hand-over with its own covered/restore rules; this is the plainer fact "the owner table answers
     differently now" (the queue field filled while its tab was already current). The first picture of the new painter
     is admitted by the ask/open the page emits (`SourceOpened`, `LoanAsked`), never by this event alone.
+
+    The QUEUE field's emptiness travels with it because that flag is what admits or refuses the painter's pictures: a
+    field that fills after the tab was entered changes no name, and `queue_empty` staying true refused every picture of
+    an item the pane was showing (measured 2026-12-10).
     """
-    if event.source is state.source:
+    empty = bool(event.queue_empty) if event.source is Source.QUEUE else state.queue_empty
+    if event.source is state.source and empty == state.queue_empty:
         return state, ()
-    return replace(state, source=event.source), (SetSource(event.source),)
+    return replace(state, source=event.source, queue_empty=empty), (SetSource(event.source),)
 
 
 def _pause_toggled(state: EngineState, event: PauseToggled) -> tuple[EngineState, tuple[Effect, ...]]:
