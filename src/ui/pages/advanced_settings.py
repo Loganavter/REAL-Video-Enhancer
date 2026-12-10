@@ -327,7 +327,7 @@ class AdvancedSettingsPage:
         self.label_18.setToolTip("")
         self.label_18.setStatusTip("")
         self.label_18.setText(QCoreApplication.translate("MainWindow", u"Benchmark Mode", None))
-        self.label_gpuYield.setText(QCoreApplication.translate("MainWindow", u"GPU yield (desktop air)", None))
+        self.label_gpuYield.setText(QCoreApplication.translate("MainWindow", u"GPU yield", None))
         self.gpuYieldComboBox.setItemText(0, QCoreApplication.translate("MainWindow", u"Off", None))
         self.gpuYieldComboBox.setItemText(1, QCoreApplication.translate("MainWindow", u"5 %", None))
         self.gpuYieldComboBox.setItemText(2, QCoreApplication.translate("MainWindow", u"10 %", None))

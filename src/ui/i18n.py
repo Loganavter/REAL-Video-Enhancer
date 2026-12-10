@@ -68,9 +68,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # turns the detail line back on.
         "On": "Вкл",
         "Off": "Выкл",
-        # The Advanced tab's GPU yield (owner, 2026-12-07): a share of each frame's processing time spent
-        # letting the desktop keep the GPU.
-        "GPU yield (desktop air)": "Нагрузка GPU (воздух для десктопа)",
+        # The Advanced tab's GPU yield: a share of each frame's processing time spent letting the desktop keep the
+        # GPU. The label states the setting only; the explanation lives in its tooltip.
+        "GPU yield": "Нагрузка GPU",
         "5 %": "5 %",
         "10 %": "10 %",
         "20 %": "20 %",
