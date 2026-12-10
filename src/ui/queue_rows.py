@@ -2581,30 +2581,38 @@ class QueueRowsView(SurfaceScrollArea):
         self._window = (first, last)
         changed: set[int] = set()
         wanted = set(range(first, last + 1)) if first >= 0 else set()
-        for index in [index for index in self._bound if index not in wanted]:
-            self._release(self._bound.pop(index))
-            changed.add(index)
+        # The phases the trace splits this pass into (`RVE_QUEUE_TRACE=1`): a released row, a bound row, the placement,
+        # the visibility sweep and the hooks each answer differently, and "the window pass costs 600 ms" is not an
+        # answer (measured 2026-12-10 on the owner's own flick).
+        with queue_trace.span("release"):
+            for index in [index for index in self._bound if index not in wanted]:
+                self._release(self._bound.pop(index))
+                changed.add(index)
         created = False
-        for index in sorted(wanted):
-            if index in self._bound:
-                continue
-            row, is_new = self._bind(index)
-            self._bound[index] = row
-            changed.add(index)
-            created = created or is_new
+        with queue_trace.span("bind"):
+            for index in sorted(wanted):
+                if index in self._bound:
+                    continue
+                row, is_new = self._bind(index)
+                self._bound[index] = row
+                changed.add(index)
+                created = created or is_new
         self._layout_rows()
-        for row in self._bound.values():
-            if self._painted:
-                # A renderer, never a composited widget: a shown row is exactly the repaint this path removes.
-                row.hide()
-            else:
-                row.show()
-        self._trim_pool()
-        if created and self.row_hook is not None:
-            # ONLY a new widget needs its filters and its `rightClicked`: a rebound one keeps both.
-            self.row_hook()
-        if self.window_hook is not None:
-            self.window_hook()
+        with queue_trace.span("show"):
+            for row in self._bound.values():
+                if self._painted:
+                    # A renderer, never a composited widget: a shown row is exactly the repaint this path removes.
+                    row.hide()
+                else:
+                    row.show()
+        with queue_trace.span("trim"):
+            self._trim_pool()
+        with queue_trace.span("hooks"):
+            if created and self.row_hook is not None:
+                # ONLY a new widget needs its filters and its `rightClicked`: a rebound one keeps both.
+                self.row_hook()
+            if self.window_hook is not None:
+                self.window_hook()
         if self._painted and changed:
             # A rebound row stands for another file: its canvas pixels are stale even where the strip did not move.
             self._dirty.update(changed)

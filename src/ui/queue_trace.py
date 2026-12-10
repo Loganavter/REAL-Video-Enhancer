@@ -18,9 +18,10 @@ three of the events changed the window and the pass cost 22.4 ms in total, the r
 back; `dropped` counts decodes whose row had already left the window - a fast flick earns those, and they are free
 because they never reach the decoder.
 
-`refresh` CONTAINS `restate` and `layouts` (a rebind restates the row inside the window pass); `paints` and `arrivals`
-are independent of it. Read the phases as a tree, not as a sum: a jump's "rebind cost" is `refresh` minus nothing -
-`restate` is its biggest child, and `paints` is what the pixels cost on top.
+`refresh` CONTAINS `release`, `bind`, `show`, `trim`, `hooks`, `restate` and `layouts` - it is the window pass, and
+those are its segments (a rebind restates the row inside it). `paints`, `thumbnails` and `arrivals` are independent.
+Read the phases as a tree, not as a sum: when `refresh` is the biggest number, its own children say which segment owns
+it - a released row and a bound row do not cost the same, and the visibility sweep is a third thing again.
 
 The line goes through the app's own `Util.log`, i.e. `log.txt` beside the code (or `RVE_LOG_FILE`), at `info` level -
 `RVE_LOG_DEBUG` is not needed.
@@ -44,7 +45,8 @@ ENABLE_ENV = "RVE_QUEUE_TRACE"
 QUIET_MS = 350
 
 #: The phase table's order: the shape of a pass, from the window to the pixels.
-_PHASES = ("refresh", "rebind", "restate", "set_row_text", "thumbnails", "arrivals", "paints", "layouts", "set_jobs")
+_PHASES = ("refresh", "release", "bind", "show", "trim", "hooks", "restate", "set_row_text", "thumbnails",
+           "arrivals", "paints", "layouts", "set_jobs")
 
 
 class _State:
