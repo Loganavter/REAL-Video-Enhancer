@@ -4176,12 +4176,34 @@ class ProcessTab:
             log(f"preview: announcing the zoomed box failed ({exc})")
         if not self._queue_owns_pane():
             return
+        if not self._queue_decoder_paints():
+            # The pane is fed by the RENDER (the tab owns it, but the item shown IS the live job): announcing the box
+            # above is the whole job - reopening the item's decoder would take the pane over and freeze it on the still
+            # that decoder publishes (measured 2026-12-10: after 1:1 the pane stood at 4.505 s with the render at
+            # 8.716 s and stopped drawing).
+            return
         reopen = getattr(self._ensure_queue(), "reopen_at_current", None)
         if callable(reopen):
             try:
                 reopen()
             except Exception as exc:
                 log(f"preview: reopening the queue decoder at the zoomed box failed ({exc})")
+
+    def _queue_decoder_paints(self) -> bool:
+        """Whether the QUEUE ITEM'S OWN DECODER is the pane's painter right now (not the render's feed/tail).
+
+        The owner table answers it, the same answer every frame route asks - the tab's ownership flag alone is not
+        enough: a tab that owns the pane while its item IS the live job is fed by the renderer, and the item's decoder
+        existing does not make it the painter.
+        """
+        try:
+            from .preview.inputs import inputs_of
+            from .preview.owner import owner_of
+            from .preview.state import PreviewBackendKind
+
+            return owner_of(inputs_of(self)).kind is PreviewBackendKind.QUEUE_FILE
+        except Exception:  # pragma: no cover - a hand-built tab with no inputs keeps the old behaviour
+            return bool(getattr(self, "_queue_pane_decoder", None) is not None)
 
     def _set_preview_paused(self, paused: bool) -> None:
         """The controller's play/pause entry: the shipped handler, which selects and moves the pane's owner.

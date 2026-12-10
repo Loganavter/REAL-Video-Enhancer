@@ -356,6 +356,8 @@ def test_a_fit_to_zoom_transition_reannounces_the_box_and_reopens_the_decoder():
     tab._preview_zoom = 1.0
     tab._preview_zoom_fit = True
     tab._pane_box_fit_applied = True
+    # The QUEUE ITEM'S DECODER is the pane's painter - the only case a reopen belongs to (see the freeze below).
+    tab._queue_decoder_paints = lambda: True
 
     pane.fitted = False
     tab._on_preview_zoom_changed(1.25)
@@ -368,3 +370,28 @@ def test_a_fit_to_zoom_transition_reannounces_the_box_and_reopens_the_decoder():
     pane.fitted = True
     tab._on_preview_zoom_changed(1.0)
     assert announced[-1] == (1570, 1286), "coming back to Fit did not restore the pane's box"
+
+
+def test_a_zoom_over_a_RENDER_fed_pane_reannounces_the_box_and_leaves_the_decoder_alone():
+    """When the RENDER is the painter, a zoom only announces the box: reopening the item's decoder would take the pane
+    over and freeze it on that decoder's still.
+
+    Measured 2026-12-10: after a 1:1 press the pane stood on 4.505 s with the render at 8.716 s and stopped drawing -
+    the decoder the reopen started owned the picture, and the feed's frames went nowhere.
+    """
+    pane = _ResizablePane(fitted=True)
+    announced: list = []
+    reopened: list = []
+    tab = _box_tab(pane, output="/out/clip.mkv", reopened=reopened)
+    tab._display_bridge = SimpleNamespace(announce_box=lambda box: announced.append(tuple(box)))
+    tab._preview_controller = None
+    tab._preview_zoom = 1.0
+    tab._preview_zoom_fit = True
+    tab._pane_box_fit_applied = True
+    tab._queue_decoder_paints = lambda: False          # the renderer feeds the pane (the item IS the job)
+
+    pane.fitted = False
+    tab._on_preview_zoom_changed(1.25)
+
+    assert announced == [(2880, 2160)], announced
+    assert reopened == [], "the pane's own decoder was restarted over a render-fed pane"
