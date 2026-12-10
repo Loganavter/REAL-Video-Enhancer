@@ -3129,6 +3129,26 @@ class ProcessTab:
         except Exception:  # pragma: no cover - a pane whose flag raises is treated as fitted
             return False
 
+    @staticmethod
+    def _size_from_output_name(path: str) -> tuple[int, int] | None:
+        """The ``WxH`` the output's own name states, or None when it states none.
+
+        `output_path.derived` builds the name as ``…_<fps>fps_<width>x<height>…``, so the size in the name is the one
+        the app itself tells the user the result has. It is the honest source for "how big is this picture": the
+        options' `modelScale` is a claim about the MODEL, and it disagreed with the name and with the model's own file
+        (measured 2026-12-10: a 2x model, a 2880x2160 output name, `modelScale` 4).
+        """
+        import os as _os
+        import re as _re
+
+        match = _re.search(r"(?<!\d)(\d{3,5})x(\d{3,5})(?!\d)", _os.path.basename(str(path or "")))
+        if match is None:
+            return None
+        width, height = int(match.group(1)), int(match.group(2))
+        if width < 16 or height < 16:
+            return None
+        return width - (width & 1), height - (height & 1)
+
     def _pane_picture_size(self) -> tuple[int, int] | None:
         """The size of the picture on the pane AT ITS OWN RESOLUTION: the job's file, not the box it was fitted into.
 
@@ -3148,18 +3168,27 @@ class ProcessTab:
             job = getattr(self, "currentRenderOptions", None)
         if job is None:
             return None
+        # A RESULT is the source times the model's scale; the pane shows the SOURCE itself when the item has no output
+        # (that is the source-preview rule), and then its own pixels are the file's.
+        shows_result = bool(str(getattr(self, "_queue_pane_output", "") or "")) or (
+            not self._queue_owns_pane() or self._queue_item_is_the_job())
+        # A RESULT'S SIZE IS IN ITS OWN NAME: `output_path.derived` writes the real result size into the file name
+        # (`…_24.0fps_2880x2160_(19).mkv`), so the number a person reads in the output field is the number this box
+        # must use. The options' `modelScale` is a claim about the MODEL, and it disagreed with both the name and the
+        # model's own file (a 2x model reported as 4 made the box 5760x4320 for a 2880x2160 output - measured
+        # 2026-12-10).
+        named = self._size_from_output_name(str(getattr(job, "outputPath", "") or ""))
+        if shows_result and named is not None:
+            return named
         try:
             width = int(getattr(job, "videoWidth", 0) or 0)
             height = int(getattr(job, "videoHeight", 0) or 0)
-            scale = max(1, int(getattr(job, "modelScale", 1) or 1))
+            applied = getattr(job, "overrideUpscaleScale", None)
+            scale = max(1, int(applied if applied else (getattr(job, "modelScale", 1) or 1)))
         except (TypeError, ValueError):
             return None
         if width <= 0 or height <= 0:
             return None
-        # A RESULT is the source times the model's scale; the pane shows the source itself when the item has no output
-        # (that is the source-preview rule), and then its own pixels are the file's.
-        shows_result = bool(str(getattr(self, "_queue_pane_output", "") or "")) or (
-            not self._queue_owns_pane() or self._queue_item_is_the_job())
         if shows_result:
             width, height = width * scale, height * scale
         # A deliberate ceiling: a zoom may ask for the file's pixels, not for an arbitrary poster.
@@ -4136,7 +4165,9 @@ class ProcessTab:
         try:
             log(f"preview: view box {box[0]}x{box[1]} (picture={own} "
                 f"job={getattr(job, 'videoWidth', '?')}x{getattr(job, 'videoHeight', '?')}"
-                f" x{getattr(job, 'modelScale', '?')})")
+                f" applied={getattr(job, 'overrideUpscaleScale', None) or getattr(job, 'modelScale', '?')}"
+                f" model={getattr(job, 'modelScale', '?')}"
+                f" out={self._size_from_output_name(str(getattr(job, 'outputPath', '') or ''))})")
         except Exception:
             pass
         try:
