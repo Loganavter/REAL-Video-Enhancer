@@ -321,3 +321,34 @@ def test_row_text_is_the_models_own_fields(qapp, unit_factor):
     text = queue_row_text(job)
     assert text.title == "plain"
     assert text.meta == "1920 × 1080px, 30 FPS"
+
+def test_a_burst_of_scroll_events_holds_the_paint_and_releases_it_once(qapp, unit_factor):
+    """A fast scroll paints ONCE when the events stop, not once per event.
+
+    Each scroll event repainted the whole viewport (14 rows: the rows are child widgets of a model-tall content widget
+    the area moves), which measured ~19.6-23 ms per event on a 300-row queue (2026-12-10). The window still follows
+    every event - a hit-test or a reader must see the position the bar points at - and only the PAINT is held, with a
+    ceiling so a continuous drag is still repainted.
+    """
+    table = _table(qapp)
+    table.set_rows(_names())
+    _settle(qapp)
+    body = table.body()
+    bar = body.verticalScrollBar()
+
+    bar.setValue(int(bar.value()) + 30 * table.row_height())   # far enough that the WINDOW moves, not just the offset
+    _settle(qapp)
+    assert not body.updatesEnabled(), "the first scroll event did not hold the paint"
+    assert sorted(_bound(table))[0] > 0, "the window did not follow the bar while the paint was held"
+
+    # the release the timer performs
+    body._release_scroll_paint()
+    assert body.updatesEnabled(), "the held frame was never released"
+
+    # the ceiling: a drag that keeps restarting the 16 ms hold still gets a frame within the cap
+    bar.setValue(int(bar.value()) + 30 * table.row_height())
+    _settle(qapp)
+    assert not body.updatesEnabled()
+    assert body._scroll_hold_cap.isActive(), "no ceiling was armed for a continuous drag"
+    body._release_scroll_paint()
+    assert body.updatesEnabled() and not body._scroll_hold_cap.isActive()
