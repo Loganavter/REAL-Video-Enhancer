@@ -2537,8 +2537,9 @@ class QueueRowsView(SurfaceScrollArea):
             row = self._pool.pop()
             row.rebind(index=index, text=text, source=self._source)
             return row, False
-        row = QueueRowButton(self._body, index=index, metrics=self._metrics, text=text, colors=self._colors,
-                             source=self._source)
+        with queue_trace.span("create"):
+            row = QueueRowButton(self._body, index=index, metrics=self._metrics, text=text, colors=self._colors,
+                                 source=self._source)
         return row, True
 
     def _layout_rows(self) -> None:
@@ -2611,11 +2612,12 @@ class QueueRowsView(SurfaceScrollArea):
                     row.show()
         with queue_trace.span("trim"):
             self._trim_pool()
-        with queue_trace.span("hooks"):
-            if created and self.row_hook is not None:
-                # ONLY a new widget needs its filters and its `rightClicked`: a rebound one keeps both.
+        if created and self.row_hook is not None:
+            # ONLY a new widget needs its filters and its `rightClicked`: a rebound one keeps both.
+            with queue_trace.span("row_hook"):
                 self.row_hook()
-            if self.window_hook is not None:
+        if self.window_hook is not None:
+            with queue_trace.span("window_hook"):
                 self.window_hook()
         if self._painted and changed:
             # A rebound row stands for another file: its canvas pixels are stale even where the strip did not move.
