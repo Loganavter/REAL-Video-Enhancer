@@ -1424,3 +1424,187 @@ def test_a_band_takes_only_the_rows_it_covers(qapp):
     middle_of_3 = body.row_top(3) + table.row_height() // 2
     band = QRect(4, top_of_2 + 2, 10, middle_of_3 - top_of_2)
     assert table._rows_touched_by(band) == {2, 3}, table._rows_touched_by(band)
+
+
+# --- 8. the air takes the selection off, and a card can be dragged to a new place -------------------
+
+
+def _press_events(kind, widget, local, *, buttons=None, button=Qt.MouseButton.LeftButton):
+    """One synthetic mouse event whose GLOBAL point is the widget's own mapping of `local`.
+
+    The table reads the press in CONTENT space (`_content_pos` maps the global through the body's content widget), so
+    an event must carry a truthful global position - a synthetic one with `local == global` lands nowhere.
+    """
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QMouseEvent
+
+    global_point = widget.mapToGlobal(local)
+    if buttons is None:
+        buttons = Qt.MouseButton.LeftButton if kind == QEvent.Type.MouseButtonPress else Qt.MouseButton.NoButton
+    return QMouseEvent(kind, QPointF(local), QPointF(global_point), button, buttons, Qt.KeyboardModifier.NoModifier)
+
+
+def _send_mouse(widget, kind, local, *, buttons=None):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.sendEvent(widget, _press_events(kind, widget, local, buttons=buttons))
+
+
+def test_a_press_in_the_gap_between_two_cards_takes_the_selection_off(qapp):
+    """The WHOLE air is "click nothing": a press between two cards clears the plate, not only the empty tail.
+
+    (reported 2026-12-10) Only the area below the last row cleared the selection, so a click in the gap between two
+    cards or in the cells' span left the selected row highlighted - the list answered a click on nothing with nothing.
+    """
+    from PySide6.QtCore import QEvent, QPoint
+
+    _tab_page, table, queue = _wired_tab(qapp)
+    for index in range(5):
+        queue.add(_job(f"D:/videos/gap_{index}.mkv"))
+    table.refresh()
+    table.resize(880, 300)
+    _settle(qapp)
+
+    table.select(1)
+    _settle(qapp)
+    assert table.selectedRows() == [1], table.selectedRows()
+
+    body = table.body()
+    content = body.widget()
+    gap_y = body.row_top(1) - max(1, body.row_gap() // 2)
+    _send_mouse(content, QEvent.Type.MouseButtonPress, QPoint(body.span() + 40, gap_y))
+    _settle(qapp)
+
+    assert table.selectedRows() == [], f"a click between two cards left {table.selectedRows()} selected"
+    assert queue.selectedRows() == [], "the model still holds a selection the list cleared"
+
+
+def test_a_drag_from_a_card_carries_a_ghost_and_a_landing_line(qapp):
+    """A drag states what travels (a plate under the cursor) and where it lands (a line in the gap).
+
+    The ghost is DRAWN - `queue_drag_ghost_pixmap` - because a snapshot of a toolkit row renders transparent (measured
+    2026-12-10). The line lives in the body's viewport, like the marquee band, so it floats above the cards.
+    """
+    from PySide6.QtCore import QEvent, QPoint
+
+    _tab_page, table, queue = _wired_tab(qapp)
+    for index in range(6):
+        queue.add(_job(f"D:/videos/drag_{index}.mkv"))
+    table.refresh()
+    table.resize(880, 340)
+    _settle(qapp)
+
+    body = table.body()
+    content = body.widget()
+    row = table.row_at(0)
+    start = QPoint(body.span() + 30, body.row_top(0) + table.row_height() // 2)
+    _send_mouse(row, QEvent.Type.MouseButtonPress, row.mapFrom(content, start))
+    _settle(qapp)
+
+    # past the platform's drag distance, onto the second half of row 2 -> the block lands in front of row 3
+    target = QPoint(body.span() + 30, body.row_top(2) + table.row_height() - 2)
+    _send_mouse(row, QEvent.Type.MouseMove, row.mapFrom(content, target),
+                buttons=Qt.MouseButton.LeftButton)
+    _settle(qapp)
+
+    assert table._dragging, "the pointer left the click distance and the drag did not start"
+    assert table._ghost is not None and table._ghost.isVisible(), "a drag carries no ghost"
+    assert not table._ghost._pixmap.isNull(), "the ghost is empty"
+    assert table._drop_line.isVisible(), "the landing has no line"
+    assert table._drag_landing == 3, table._drag_landing
+    line = table._drop_line.geometry()
+    gap_center = body.row_top(3) - max(1, body.row_gap() // 2)
+    assert abs(line.center().y() - gap_center) <= 2, (line, gap_center)
+
+
+def test_a_drop_lands_the_block_where_the_line_stood(qapp):
+    """Release commits the move through the MODEL's order - the view never reorders its own names."""
+    from PySide6.QtCore import QEvent, QPoint
+
+    _tab_page, table, queue = _wired_tab(qapp)
+    for index in range(5):
+        queue.add(_job(f"D:/videos/drop_{index}.mkv"))
+    table.refresh()
+    table.resize(880, 340)
+    _settle(qapp)
+    before = [row.inputFile for row in queue.getQueue()]
+
+    body = table.body()
+    content = body.widget()
+    row = table.row_at(0)
+    start = QPoint(body.span() + 30, body.row_top(0) + table.row_height() // 2)
+    _send_mouse(row, QEvent.Type.MouseButtonPress, row.mapFrom(content, start))
+    target = QPoint(body.span() + 30, body.row_top(3) + table.row_height() - 2)
+    _send_mouse(row, QEvent.Type.MouseMove, row.mapFrom(content, target), buttons=Qt.MouseButton.LeftButton)
+    _settle(qapp)
+    assert table._drag_landing == 4, table._drag_landing
+
+    _send_mouse(row, QEvent.Type.MouseButtonRelease, row.mapFrom(content, target))
+    _settle(qapp)
+
+    after = [row.inputFile for row in queue.getQueue()]
+    assert after == [before[1], before[2], before[3], before[0], before[4]], after
+    assert table.selectedRows() == [3], f"the dropped row is not the one selected: {table.selectedRows()}"
+    assert not table._drop_line.isVisible(), "the landing line stayed after the drop"
+    assert table._ghost is None, "the ghost stayed after the drop"
+
+
+def test_a_drag_inside_a_multi_selection_carries_the_whole_block(qapp):
+    """Pressing a row that is part of the selection drags ALL of it - the press does not collapse the block."""
+    from PySide6.QtCore import QEvent, QPoint
+
+    _tab_page, table, queue = _wired_tab(qapp)
+    for index in range(5):
+        queue.add(_job(f"D:/videos/block_{index}.mkv"))
+    table.refresh()
+    table.resize(880, 340)
+    _settle(qapp)
+    table.setSelectedRows([0, 1])
+    _settle(qapp)
+    before = [row.inputFile for row in queue.getQueue()]
+
+    body = table.body()
+    content = body.widget()
+    row = table.row_at(0)
+    start = QPoint(body.span() + 30, body.row_top(0) + table.row_height() // 2)
+    _send_mouse(row, QEvent.Type.MouseButtonPress, row.mapFrom(content, start))
+    target = QPoint(body.span() + 30, body.row_top(4) + table.row_height() - 2)
+    _send_mouse(row, QEvent.Type.MouseMove, row.mapFrom(content, target), buttons=Qt.MouseButton.LeftButton)
+    _settle(qapp)
+    assert table._drag_travel == {0, 1}, table._drag_travel
+
+    _send_mouse(row, QEvent.Type.MouseButtonRelease, row.mapFrom(content, target))
+    _settle(qapp)
+
+    after = [row.inputFile for row in queue.getQueue()]
+    assert after == [before[2], before[3], before[4], before[0], before[1]], after
+    assert table.selectedRows() == [3, 4], table.selectedRows()
+
+
+def test_a_queue_that_is_rendering_takes_no_drag(qapp):
+    """While a pass walks the rows the model refuses, so the gesture never starts (no ghost, nothing moves)."""
+    from PySide6.QtCore import QEvent, QPoint
+
+    _tab_page, table, queue = _wired_tab(qapp)
+    for index in range(4):
+        queue.add(_job(f"D:/videos/locked_{index}.mkv"))
+    table.refresh()
+    table.resize(880, 300)
+    _settle(qapp)
+    queue.set_locked(True)
+    before = [row.inputFile for row in queue.getQueue()]
+
+    body = table.body()
+    content = body.widget()
+    row = table.row_at(0)
+    start = QPoint(body.span() + 30, body.row_top(0) + table.row_height() // 2)
+    _send_mouse(row, QEvent.Type.MouseButtonPress, row.mapFrom(content, start))
+    target = QPoint(body.span() + 30, body.row_top(3) + table.row_height() - 2)
+    _send_mouse(row, QEvent.Type.MouseMove, row.mapFrom(content, target), buttons=Qt.MouseButton.LeftButton)
+    _settle(qapp)
+
+    assert not table._dragging, "a locked queue started a drag"
+    assert table._ghost is None, "a locked queue showed a ghost"
+    _send_mouse(row, QEvent.Type.MouseButtonRelease, row.mapFrom(content, target))
+    _settle(qapp)
+    assert [row.inputFile for row in queue.getQueue()] == before

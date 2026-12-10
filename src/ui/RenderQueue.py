@@ -769,6 +769,39 @@ class RenderQueue:
 
     # -- the QListWidget-era names this manager answers (the toolkit control keeps the same calls) ------
 
+    def move_rows_to(self, rows, target: int) -> bool:
+        """Move `rows` as ONE block so that it lands at `target` - an insertion slot in the CURRENT order.
+
+        The menu's Move Up/Down steps the selected block by one place; this is a drag's landing, where the distance is
+        whatever the pointer covered. `target` follows the list's own convention: `0` puts the block in front of the
+        first row and `len(queue)` behind the last one, and a slot inside the block's own span changes nothing (the
+        rows are already there). A locked queue refuses: while a pass walks the rows, the ground under it must not
+        move (see the class docstring).
+        """
+        with self._lock:
+            if self.locked:
+                return False
+            total = len(self.queue)
+            rows = sorted({int(row) for row in (rows or ()) if 0 <= int(row) < total})
+            if not rows:
+                return False
+            target = max(0, min(int(target), total))
+            block = set(rows)
+            if block == set(range(int(rows[0]), int(rows[-1]) + 1)) and int(rows[0]) <= target <= int(rows[-1]) + 1:
+                return False
+            carried = [self.queue[row] for row in rows]
+            carried_names = [self.inputNameList[row] for row in rows]
+            rest = [item for index, item in enumerate(self.queue) if index not in block]
+            rest_names = [item for index, item in enumerate(self.inputNameList) if index not in block]
+            # `target` counts rows in the CURRENT order, and the rows above the landing travel with the block - they
+            # are not in `rest`, so each one shortens the insertion point by one.
+            insert_at = max(0, min(len(rest), target - sum(1 for row in rows if row < target)))
+            self.queue[:] = rest[:insert_at] + carried + rest[insert_at:]
+            self.inputNameList[:] = rest_names[:insert_at] + carried_names + rest_names[insert_at:]
+            landed = list(range(insert_at, insert_at + len(carried)))
+            self._refresh(landed, current=landed[0])
+            return True
+
     def remove(self):
         return self.removeSelected()
 
