@@ -53,6 +53,7 @@ from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrol
 from ..render_jobs import fps_text, percentage, short_duration, state_text, task_rate
 from .queue_previews import (PREVIEW_PRIORITY_BACKGROUND, PREVIEW_PRIORITY_VISIBLE, QueuePreviewCache,
                              QueueThumbnailCache)  # noqa: F401 - the old cache name is part of the API
+from . import queue_trace
 from .toolkit_theme import BARE_VARIANT
 from src.ui.layout_metrics import scale_layout
 from src.ui.icons import themed_icon, themed_lazy
@@ -1538,6 +1539,11 @@ class QueueRowButton(Button):
         self.setToolTip(text.tooltip)
         self._restate_all()
 
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+        """A row's own paint, timed by the trace: the widget path repaints every row the scroll moves."""
+        with queue_trace.span("paints"):
+            super().paintEvent(event)
+
     def _restate_all(self) -> None:
         """State every region from `_text`/`_colors`/`_thumb_frame` - the one entry point a rebind uses.
 
@@ -1547,6 +1553,7 @@ class QueueRowButton(Button):
         shaping itself was 6 ms. The changes are collected here and handed over as one list, which is the same set of
         fields `set_regions` would have seen twelve times.
         """
+        queue_trace.count("restates")
         colors = self._colors
         changes = {
             QUEUE_REGION_STATUS: {"rows": self._rows_for(QUEUE_REGION_STATUS)},
@@ -1563,7 +1570,8 @@ class QueueRowButton(Button):
         # The width-driven regions (the title block and the two columns) come from the ONE derivation `_restate` uses,
         # with `force`: a recycled row's previous column widths say nothing about this row's.
         changes.update(self._restate_changes(force=True))
-        self._replace_regions(changes)
+        with queue_trace.span("restate"):
+            self._replace_regions(changes)
 
 
     def _plate_override(self, selected: bool) -> QColor | None:
@@ -1687,7 +1695,8 @@ class QueueRowButton(Button):
             self.setToolTip(text.tooltip)
         changes.update(self._restate_changes())
         # One reconcile for everything that moved: a scroll event used to pay a full region pass per field.
-        self._replace_regions(changes)
+        with queue_trace.span("set_row_text"):
+            self._replace_regions(changes)
         return True
 
     def set_row_colors(self, colors: QueueRowColors) -> None:
@@ -2471,13 +2480,14 @@ class QueueRowsView(SurfaceScrollArea):
         A pooled row is REBOUND, never rebuilt (`rebind` restates text, plate and picture), so a folder of 300 files
         builds at most one window's worth of widgets and a scroll reuses the same objects.
         """
-        self._jobs = list(jobs)
-        self._keys = [str(getattr(job, "inputFile", "") or "") for job in self._jobs]
-        for index in list(self._bound):
-            self._release(self._bound.pop(index))
-        self._window = (-1, -1)
-        self._sync_extent()
-        self._refresh_window(force=True)
+        with queue_trace.span("set_jobs"):
+            self._jobs = list(jobs)
+            self._keys = [str(getattr(job, "inputFile", "") or "") for job in self._jobs]
+            for index in list(self._bound):
+                self._release(self._bound.pop(index))
+            self._window = (-1, -1)
+            self._sync_extent()
+            self._refresh_window(force=True)
         # Every row is a NEW binding: the canvas cannot keep a single pixel of the previous list.
         self._invalidate_all()
         if self.row_hook is not None:
@@ -2536,10 +2546,27 @@ class QueueRowsView(SurfaceScrollArea):
         width = self._row_width_px()
         height = self.row_height()
         span = self.span()
-        for index, row in self._bound.items():
-            row.setGeometry(span, self.row_top(index), width, height)
+        with queue_trace.span("layouts"):
+            for index, row in self._bound.items():
+                row.setGeometry(span, self.row_top(index), width, height)
 
     def _refresh_window(self, force: bool = False) -> set[int]:
+        """`_rebuild_window`, with the trace's timer around it and its row count on the burst.
+
+        Split for the instrument only: `RVE_QUEUE_TRACE=1` makes this module answer "where did the milliseconds go" from
+        one line per interaction (see `queue_trace`), and the pass that rebuilds the window is the first of its phases.
+        """
+        queue_trace.mark()
+        with queue_trace.span("refresh"):
+            changed = self._rebuild_window(force)
+        # Bound and released apart: `changed` holds both, and "how many rows now state a file" is the denominator a
+        # millisecond figure needs (a jump releases the page it leaves as well as binding the one it enters).
+        bound = sum(1 for index in changed if index in self._bound)
+        queue_trace.count("bound", bound)
+        queue_trace.count("released", len(changed) - bound)
+        return changed
+
+    def _rebuild_window(self, force: bool = False) -> set[int]:
         """Bring the built rows in line with the window: release what left, bind what arrived, place them all.
 
         Answers the MODEL indices whose widget the pass created or rebound. The painted path re-renders exactly those
@@ -2586,6 +2613,7 @@ class QueueRowsView(SurfaceScrollArea):
 
     def _on_scrolled(self, *_args) -> None:
         """The bar moved: the window moved with it."""
+        queue_trace.count("scrolls")
         self._refresh_window()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API
@@ -3370,6 +3398,7 @@ class RenderQueueTable(QWidget):
         starving the rows a person is looking at.
         """
         body = self._body
+        queue_trace.mark()
         pairs = body.indexed_rows()
         first, last = body.visible_range()
         on_screen = set(range(first, last + 1)) if first >= 0 else set()
@@ -3392,11 +3421,12 @@ class RenderQueueTable(QWidget):
         # decoded. A decode is hundreds of milliseconds of CPU on a real file, so a first display that queued the whole
         # window at once was seconds of the machine for pictures nobody was looking at yet (see
         # `QueuePreviewCache.cached_frame_for`); they are asked for as soon as a scroll puts them on screen.
-        for index, row, key in triples:
-            if index in on_screen:
-                row.set_thumbnail(self._thumbnails.frame_for(key, priority=PREVIEW_PRIORITY_VISIBLE))
-            else:
-                row.set_thumbnail(self._thumbnails.cached_frame_for(key))
+        with queue_trace.span("thumbnails"):
+            for index, row, key in triples:
+                if index in on_screen:
+                    row.set_thumbnail(self._thumbnails.frame_for(key, priority=PREVIEW_PRIORITY_VISIBLE))
+                else:
+                    row.set_thumbnail(self._thumbnails.cached_frame_for(key))
 
 
     def _on_window_changed(self) -> None:
@@ -3410,11 +3440,13 @@ class RenderQueueTable(QWidget):
         file (its key differs), and a file replaced on disk has a new key. Either way the arrival is stale, and the
         row must keep showing its placeholder rather than another file's frame.
         """
-        for index in getattr(self, "_window_index", {}).get(key, ()):
-            row = self._body.row_at(index)
-            if row is not None:
-                row.set_thumbnail(frame)
-                self._body.invalidate_row(index)
+        queue_trace.count("arrivals")
+        with queue_trace.span("arrivals"):
+            for index in getattr(self, "_window_index", {}).get(key, ()):
+                row = self._body.row_at(index)
+                if row is not None:
+                    row.set_thumbnail(frame)
+                    self._body.invalidate_row(index)
 
 
     # -- the content -----------------------------------------------------------------------------------

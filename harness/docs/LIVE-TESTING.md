@@ -31,7 +31,31 @@ measured without cropping the window), `repaint:` (force a full repaint, the way
 `hover:<objectName>@x,y` (the widget's own hover picker at that point — the only way to see a hover rule on this host,
 see trap 8), `drag:<objectName>@x1,y1:x2,y2` (a real press/move/release through Qt), `dragwidget:<objectName>@x1,y1:x2,y2[#shot:<png>]`
 (the same gesture addressed to the WIDGET, for a drag that lives in a widget-local filter — the queue's row drag; the
-shot photographs the root with the button still down, where the ghost and the landing line exist), `wheel:<objectName>@x,y[:delta]`
+shot photographs the root with the button still down, where the ghost and the landing line exist),
+
+### The queue's own clock: `RVE_QUEUE_TRACE=1`
+
+"The list lags when I flick it" is a question about the phases of one pass, and a profiler is a heavier instrument than
+the answer needs. Started with `RVE_QUEUE_TRACE=1`, the queue accumulates one BURST (a scroll event, a jump, a landed
+thumbnail all extend it) and writes ONE line per interaction to `log.txt` (or `RVE_LOG_FILE`) when the queue goes quiet
+for 350 ms — `info` level, so `RVE_LOG_DEBUG` is not needed:
+
+```
+[queue-trace] burst wall=714.5ms bound=38 released=20 scrolls=1 restates=18 decodes=3 landed=3 arrivals=3
+              refresh=6/77.6ms restate=18/11.5ms thumbnails=5/0.2ms arrivals=3/12.3ms paints=42/51.0ms
+              layouts=6/0.7ms set_jobs=1/54.8ms
+```
+
+`refresh` CONTAINS `restate` and `layouts` (a rebind restates the row inside the window pass); `paints`, `thumbnails`
+and `arrivals` are independent. `bound`/`released` are the rows the pass took and let go — the denominator a
+millisecond figure needs. `decodes` counts starts, `landed`/`dropped` are counted where the answer arrives on the GUI
+thread (`dropped` = a decode whose row left the window before it started: free). Measured 2026-12-10 on a 300-row
+500-px table: the flag costs nothing measurable — a 20-jump flick ran 2630.9 ms with it off and 2641.4 ms with it on,
+worst event-loop gap 56.2 ms in both.
+
+Read a flick of that table as: `refresh` ~700 ms (of which `restate` ~240 ms), `paints` ~340 ms, `thumbnails` ~160 ms.
+That split is what says which lever is left — the painted path addresses `paints`, the one-region-pass rebind addressed
+`restate`. `wheel:<objectName>@x,y[:delta]`
 (one or more notches, default 120; the answer's `accepted` says whether the widget consumed it), `hold:`/`release:` (a
 button kept down, for the LMB compare), `queue:…`, `select:…`, `move:…`, `job:…`, `audit:…`, and `rhi:[hold_ms]` — the
 QRhi probe described below.
