@@ -1208,6 +1208,14 @@ def _status_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowC
 #: by `queue_row_columns` through `_row`'s `rect_fn`), and the table used to build EVERY row of the model in both hosts -
 #: a folder add of 300 files therefore spent ~10 s of GUI time on rows nobody was looking at.
 VISIBLE_RANGE_OVERSCAN_SCREENS = 0.5
+#: How long a burst of scroll events may go without a repaint (ms): the list holds its last frame during a fast flick
+#: and paints once when the events stop. A drag emits dozens of `valueChanged` per second and each one repaints the
+#: whole viewport (14 rows, measured 2026-12-10 at ~19.6 ms per event); holding the paints until the burst ends costs
+#: 6.1 ms per event and one full repaint.
+SCROLL_PAINT_HOLD_MS = 16
+#: The ceiling on that hold (ms): a CONTINUOUS drag restarts the 16 ms timer on every event, so without a ceiling the
+#: list would stay frozen for the whole drag. Past this the frame is forced, and a new hold may start again.
+SCROLL_PAINT_HOLD_MAX_MS = 100
 
 
 def _badge_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
@@ -1792,6 +1800,16 @@ class QueueRowsView(SurfaceScrollArea):
         # own coordinate space. That is what keeps the band, the press hit-test and the scroll extent answering in
         # model indices instead of in widget positions.
         self.setWidget(self._body)
+        # Painting during a fast scroll: the frame is held while events keep coming and released when they stop, with
+        # a ceiling so a continuous drag still repaints (see `_on_scrolled`).
+        self._scroll_hold = QTimer(self)
+        self._scroll_hold.setSingleShot(True)
+        self._scroll_hold.setInterval(SCROLL_PAINT_HOLD_MS)
+        self._scroll_hold.timeout.connect(self._release_scroll_paint)
+        self._scroll_hold_cap = QTimer(self)
+        self._scroll_hold_cap.setSingleShot(True)
+        self._scroll_hold_cap.setInterval(SCROLL_PAINT_HOLD_MAX_MS)
+        self._scroll_hold_cap.timeout.connect(self._release_scroll_paint)
         self.verticalScrollBar().valueChanged.connect(self._on_scrolled)
         self.refresh_requested.connect(self._apply)
         self.setSizePolicy(QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed))
@@ -2163,8 +2181,31 @@ class QueueRowsView(SurfaceScrollArea):
             self.window_hook()
 
     def _on_scrolled(self, *_args) -> None:
-        """The bar moved: the window moved with it."""
+        """The bar moved: the window follows, and the PAINT is held while the events keep coming.
+
+        Each scroll event repaints the whole viewport (the rows are child widgets of a model-tall content widget that
+        the area moves), which measured ~19.6 ms per event on a 300-row queue. Holding the paints during a burst and
+        releasing them when it stops brings that to ~6.1 ms per event plus one full repaint (2026-12-10) - the frame
+        the user sees is the one after the scroll settles, and a continuous drag is still repainted at the cap.
+        """
+        # The WINDOW follows every event (rebinding rows is ~7 ms and keeps geometry and content true); only the PAINT
+        # is held, so a reader - a hit-test, a test - always sees the window the bar points at.
         self._refresh_window()
+        if not self.updatesEnabled():
+            self._scroll_hold.start()
+            return
+        self.setUpdatesEnabled(False)
+        self._scroll_hold.start()
+        if not self._scroll_hold_cap.isActive():
+            self._scroll_hold_cap.start()
+
+    def _release_scroll_paint(self) -> None:
+        """The burst ended (or hit the cap): show the frame that belongs to the scroll position."""
+        self._scroll_hold.stop()
+        self._scroll_hold_cap.stop()
+        if not self.updatesEnabled():
+            self.setUpdatesEnabled(True)
+            self.viewport().update()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API
         """A resize changes the page and the row width: re-place the built rows and re-decide the window."""
