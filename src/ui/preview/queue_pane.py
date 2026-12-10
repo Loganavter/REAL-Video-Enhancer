@@ -29,7 +29,7 @@ import time
 from PySide6.QtCore import QObject
 
 from ...Util import log
-from .engine import Source, SourceOpened, TabChanged
+from .engine import OwnerNamed, Source, SourceOpened, TabChanged
 from .shadow import MismatchView
 from .sink import QUEUE as QUEUE_SOURCE
 
@@ -315,8 +315,19 @@ class QueuePaneController(QObject):
         if not path:
             self._queue_pane_path = None
             self._reset_press_for_job()
+            # The field is EMPTY now: the engine names it and refuses its pictures, so a decoder the tab closed cannot
+            # paint a frame it emitted before the close. Only while this tab OWNS the pane - a selection made behind
+            # another tab must not claim the painter.
+            if self.owns():
+                self._host.observe_owner(OwnerNamed(source=Source.QUEUE, queue_empty=True))
             self._host.clear_pane()
             return
+        # The field has an ITEM: say so BEFORE the first frame arrives. A tab entered with nothing selected left
+        # `queue_empty` true, and filling the field changes no painter - the engine then refused every picture of an
+        # item the pane was showing (measured 2026-12-10: the pane stayed empty until another row was chosen). Only
+        # while this tab OWNS the pane: a selection remembered for later must not claim the painter early.
+        if self.owns():
+            self._host.observe_owner(OwnerNamed(source=Source.QUEUE))
         if path != getattr(self, "_queue_pane_path", None):
             # Another item on the pane is another job: a press that was open on the previous file cannot answer here.
             self._reset_press_for_job()
