@@ -1532,6 +1532,11 @@ class VideoPreviewSurface(QRhiWidget):
                         nearest=int(self.samples_nearest()))
         self._clamp_pan()
         self.update()
+        # The host hears EVERY deliberate zoom, not only the wheel: `1:1` and the zoom buttons reach the pane through
+        # `set_zoom`, and without this the page never learned that the view left Fit - it could not follow the box the
+        # picture is composed in (measured 2026-12-10: the 1:1 press applied 1.000 and the pane kept decoding into the
+        # fitted box, because `_on_preview_zoom_changed` never ran).
+        self.zoomChanged.emit(self._zoom)
 
     def reset_view(self, *, actual_size: bool = False) -> None:
         """Back to the opening view: the whole frame fitted into the pane (or 1:1 when the user asks for it)."""
