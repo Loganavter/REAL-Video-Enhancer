@@ -76,8 +76,11 @@ class QueuePaneController(QObject):
         self._queue_pane_released_playback = None
 
     def reset_position(self) -> None:
-        """The empty pane has no queue playhead (the render's own playhead is deliberately not touched)."""
+        """The empty pane has no queue playhead and no queue timeline (the render's own playhead is untouched)."""
         self._queue_pane_position = 0.0
+        # A field with nothing to show has no length either: the bar would otherwise keep the previous item's duration
+        # over a placeholder (measured 2026-12-10, a cancelled row next to a finished one).
+        self._queue_pane_duration = 0.0
 
     def inputs(self):
         """The five queue facts `inputs_of` reads: owns, path, input, output, decoder.
@@ -96,8 +99,17 @@ class QueuePaneController(QObject):
         return max(0.0, float(getattr(self, "_queue_pane_position", 0.0) or 0.0))
 
     def job_paths(self, job) -> tuple[str, str]:
-        """`(input, shown)` for a queue job: its OUTPUT when `done` and that file exists, else its INPUT."""
+        """`(input, shown)` for a queue job: its OUTPUT when `done` and that file exists, else its INPUT.
+
+        A CANCELLED job shows NOTHING: `shown` is empty and no file is opened for it. A stop is not a result, and
+        reading the job's own input to put a picture on the pane reads as "this job produced that" - the whole reason
+        the stop path clears the pane in the first place (measured 2026-12-10: a row cancelled during a pass came back
+        with its 4K INPUT decoded into the pane). The row stays in the queue, stays selectable and can be re-queued;
+        the field shows its placeholder instead, exactly like an item that has nothing to show.
+        """
         input_path = str(getattr(job, "inputFile", "") or "")
+        if str(getattr(getattr(job, "state", None), "status", "") or "") == "cancelled":
+            return input_path, ""
         output_path = str(getattr(job, "outputPath", "") or "")
         done = str(getattr(getattr(job, "state", None), "status", "") or "") == "done"
         if done and output_path:
@@ -121,7 +133,7 @@ class QueuePaneController(QObject):
             input_path, shown_path = self.job_paths(job)
             if path in (input_path, shown_path):
                 self._queue_pane_input = input_path
-                self._queue_pane_output = shown_path if shown_path != input_path else None
+                self._queue_pane_output = (shown_path or None) if shown_path != input_path else None
                 return shown_path
         log(f"queue pane: the remembered selection {path!r} is no longer queued; the field stays EMPTY")
         return None
@@ -182,6 +194,7 @@ class QueuePaneController(QObject):
 
         A tail is paused, not stopped: it belongs to the render, which has to paint again on the way back. A playback
         tail (one the Play button created for a finished job) is stopped like the decoder - it is the same publication.
+
         """
         facts = self._host.facts()
         if facts.preview_decoder is not None or facts.playback_tail:
@@ -283,7 +296,7 @@ class QueuePaneController(QObject):
         # BOTH paths for the selected row: the job's input is the compare's source, the shown path is what the pane
         # opens. `_queue_pane_path` stays the path ACTUALLY opened - it is the per-path playhead key.
         self._queue_pane_input = input_path
-        self._queue_pane_output = shown_path if shown_path != input_path else None
+        self._queue_pane_output = (shown_path or None) if shown_path != input_path else None
         self._queue_pane_path = shown_path
         if not self.owns():
             return
@@ -309,10 +322,22 @@ class QueuePaneController(QObject):
             input_path, shown_path = self.job_paths(job)
             if path and path == input_path:
                 self._queue_pane_input = input_path
-                self._queue_pane_output = shown_path if shown_path != input_path else None
+                self._queue_pane_output = (shown_path or None) if shown_path != input_path else None
                 path = shown_path
                 break
         if not path:
+            if asked and getattr(self, "_queue_pane_input", None):
+                # The resolved job has NOTHING to show (a cancelled pass): the pane keeps its placeholder, no decoder is
+                # started and no file is read for it. The row STAYS the selection - its path is the per-path playhead
+                # memory a return to the row needs - so only the picture is given up, never the memory.
+                log(f"queue pane: {asked!r} is cancelled - nothing to show, no file is read for it")
+                self._stop_queue_decoder()
+                self._reset_press_for_job()
+                self._queue_pane_path = self._queue_pane_input
+                if self.owns():
+                    self._host.observe_owner(OwnerNamed(source=Source.QUEUE, queue_empty=True))
+                self._host.clear_pane()
+                return
             self._queue_pane_path = None
             self._reset_press_for_job()
             # The field is EMPTY now: the engine names it and refuses its pictures, so a decoder the tab closed cannot
