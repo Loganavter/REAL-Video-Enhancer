@@ -3742,6 +3742,17 @@ class ProcessTab:
         """
         self._stop_live_tail()
         self._stop_preview_playback()
+        if self._queue_owns_pane():
+            # The QUEUE tab owns the pane, so the picture on it must be the SELECTED ITEM's own file again - not the
+            # stopped pass's partial output (this clear exists to prevent exactly that) and not an empty field either.
+            # Clearing here took a selected queue item off the pane, stopped its decoder and zeroed the playhead, and
+            # the Render Queue tab then showed nothing over a file that exists in full; choosing ANOTHER row worked,
+            # because that path runs `show_item` again (measured 2026-12-10).
+            queue = self._ensure_queue()
+            queue.show_item(queue.selection() or "", float(getattr(self, "_queue_pane_position", 0.0) or 0.0))
+            log("preview: the pass stopped; the queue tab owns the pane, so the item is shown again")
+            self._sync_preview_transport()
+            return
         self._stop_queue_decoder()
         self._clear_pane()
         # No result, no moment: a pane that holds nothing stands on nothing. The playhead is the one field a clear

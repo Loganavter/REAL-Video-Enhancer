@@ -111,6 +111,23 @@ class _Queue:
     def __init__(self) -> None:
         self.stops = 0
         self.position_resets = 0
+        #: Whether the Render Queue tab owns the pane (the queue's `owns()`): a stop must not clear ANOTHER owner's
+        #: picture (measured 2026-12-10).
+        self.owned = False
+
+    def owns(self) -> bool:
+        return bool(self.owned)
+
+    #: What the page asked the queue controller to show again (the stop path's own hand-back to the selection).
+    shown: list = None
+
+    def selection(self):
+        return "/in/selected.mkv"
+
+    def show_item(self, path, position=None) -> None:
+        if self.shown is None:
+            self.shown = []
+        self.shown.append((path, position))
 
     def _stop_queue_decoder(self) -> None:
         self.stops += 1
@@ -434,3 +451,27 @@ def test_the_status_rows_all_reach_the_console(qapp, monkeypatch, status_tab):
     status = [text for text in texts if "fps" in text]
     assert len(status) == 3, f"the console holds the window's rows, got {status}"
     assert "frame 121/493" in status[0] and "frame 123/493" in status[-1], status
+
+
+def test_the_stop_clear_leaves_a_queue_item_on_the_pane():
+    """A stopped pass does not clear the picture the QUEUE tab owns - its item is not that job's result.
+
+    Breaks it: the stop path clearing unconditionally. Measured 2026-12-10 in the owner's log: `show_item` put the
+    selected item back at 4.254 s, and the stopped pass's end afterwards logged "the pane is emptied - the pass stopped
+    before its clip was complete", stopped the item's decoder and zeroed the playhead - so the Render Queue tab showed
+    an empty field over a file that exists in full.
+    """
+    tab, pane = _stop_tab()
+    tab._queue.owned = True
+    tab._queue.shown = []
+    tab._queue_pane_position = 4.254
+    tab._clear_incomplete_job_pane()
+
+    assert pane.clears == 0, "the pane's public clear ran over the queue's item"
+    assert tab._queue.stops == 0, "the selected item's decoder was stopped by an unrelated job's end"
+    assert tab._queue.shown == [("/in/selected.mkv", 4.254)], (
+        f"the stop did not put the selected item back on the pane: {tab._queue.shown}")
+    assert tab._preview_playhead == 7.5, "the queue item's remembered position was zeroed by the stop"
+    # The pass's OWN painters still stop: they belong to the job that ended.
+    assert tab._tail_bridge.stops == 1, "the live tail survived the stop"
+    assert tab._file_bridge.stops == 1, "the finished-file playback survived the stop"
