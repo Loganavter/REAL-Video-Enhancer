@@ -54,7 +54,6 @@ from src.ui.stage_cards import keep_stage_cards_operable
 from src.ui.use_cases import models as model_io
 from src.ui.HomeTab import HomeTab
 from src.Backendhandler import BackendHandler
-from src.ModelHandler import totalModels
 from src.ui.AnimationHandler import AnimationHandler
 from src.ui.QTcustom import RegularQTPopup, NotificationOverlay, TextOutputPopup
 from src.ui.RenderQueue import RenderQueue, RenderOptions, batch_add_message
@@ -671,11 +670,16 @@ class MainWindow(QMainWindow):
         self.page_handles.proc.endTimeSpinBox.setMaximum(self.videoLength)
         self.page_handles.proc.timeInVideoScrollBar.setMaximum(self.videoLength)
         if isUpscale and (self.page_handles.general.upscaleModelComboBox.currentText() != "" or self.page_handles.general.upscaleModelComboBox.currentText() != "None"):
-            try:
-                max_scale = totalModels[self.page_handles.general.upscaleModelComboBox.currentText()][2]
-                self.page_handles.general.upscaleScaleSpinBox.setMaximum(max_scale if max_scale > 0 else 4)
-            except KeyError: # idk why it does this, gui is shit tbh.
-                self.page_handles.general.upscaleScaleSpinBox.setMaximum(4)
+            # The CEILING a model offers is the model's own scale, from the one reader that knows it (catalogue, or the
+            # loader's measurement for a custom file). 0 = unknown, and then the field keeps its historical 4 - a limit
+            # on a spin box, not a claim about what the model does.
+            from src.ModelHandler import model_facts
+
+            chosen = self.page_handles.general.upscaleModelComboBox.currentText()
+            backend_for_facts = self.page_handles.general.backendComboBox.currentText()
+            facts = model_facts("upscale", chosen, backend_for_facts)
+            max_scale = int(facts.scale) if facts is not None else 0
+            self.page_handles.general.upscaleScaleSpinBox.setMaximum(max_scale if max_scale > 0 else 4)
 
     def getCurrentRenderOptions(self, input_file=None, output_path=None):
         interpolate = self.page_handles.general.interpolateModelComboBox.currentText()
@@ -712,15 +716,21 @@ class MainWindow(QMainWindow):
 
         backend = self.page_handles.general.backendComboBox.currentText()
         upscaleModelArch = "custom"
-        interpolateModels, upscaleModels, deblurModels, denoiseModels, decompressModels, sceneChangeModels = getModels(backend)
+        # The FACTS a model states about itself (its own scale, its architecture) come from ONE reader, because the
+        # number used to be a per-consumer guess: the catalogue wrote `4` for every custom entry and every reader
+        # believed it. `model_facts` answers the catalogue's value or the loader's measurement (cached), and `0` when
+        # nothing could measure it - every consumer below handles that zero instead of inventing a number.
+        from src.ModelHandler import model_facts
 
         if interpolate:
-            interpolateDownloadFile = interpolateModels[interpolate][1]
-            interpolateModelFile = interpolateModels[interpolate][0]
+            interpolate_facts = model_facts("interpolate", interpolate, backend)
+            interpolateModelFile = interpolate_facts.file
+            interpolateDownloadFile = interpolate_facts.download
 
             if "sudo" in scene_detect_method:
-                scene_detect_model_file = sceneChangeModels[scene_detect_method][0]
-                scene_detect_download_file = sceneChangeModels[scene_detect_method][1]
+                scene_facts = model_facts("scene", scene_detect_method, backend)
+                scene_detect_model_file = scene_facts.file
+                scene_detect_download_file = scene_facts.download
                 if not model_io.ensure_models(
                     [(scene_detect_model_file, scene_detect_download_file)], DownloadModel
                 ):
@@ -742,11 +752,14 @@ class MainWindow(QMainWindow):
         upscaleTimes = 1
         modelScale = 1
         if upscale:
-            upscaleModelFile = upscaleModels[upscale][0]
-            upscaleDownloadFile = upscaleModels[upscale][1]
-            modelScale = upscaleModels[upscale][2]
+            upscale_facts = model_facts("upscale", upscale, backend)
+            upscaleModelFile = upscale_facts.file
+            upscaleDownloadFile = upscale_facts.download
+            # The model's OWN scale: the catalogue's statement, or what the loader measured. `0` = unknown, and the
+            # override below is then simply the user's Upscale Scale - which is what the output is built from anyway.
+            modelScale = int(upscale_facts.scale) if upscale_facts is not None else 0
             upscaleTimes = int(self.page_handles.general.upscaleScaleSpinBox.value())
-            upscaleModelArch = upscaleModels[upscale][3]
+            upscaleModelArch = upscale_facts.arch
             if upscaleModelArch != "custom":
                 if not model_io.ensure_models(
                     [(upscaleModelFile, upscaleDownloadFile)], DownloadModel
@@ -758,8 +771,9 @@ class MainWindow(QMainWindow):
                     )
                     return 1
         if deblur:
-            deblurModelFile = deblurModels[deblur][0]
-            deblurDownloadFile = deblurModels[deblur][1]
+            deblur_facts = model_facts("deblur", deblur, backend)
+            deblurModelFile = deblur_facts.file
+            deblurDownloadFile = deblur_facts.download
             if not model_io.ensure_models(
                 [(deblurModelFile, deblurDownloadFile)], DownloadModel
             ):
@@ -771,8 +785,9 @@ class MainWindow(QMainWindow):
                 return 1
         
         if denoise:
-            denoiseModelFile = denoiseModels[denoise][0]
-            denoiseDownloadFile = denoiseModels[denoise][1]
+            denoise_facts = model_facts("denoise", denoise, backend)
+            denoiseModelFile = denoise_facts.file
+            denoiseDownloadFile = denoise_facts.download
             if not model_io.ensure_models(
                 [(denoiseModelFile, denoiseDownloadFile)], DownloadModel
             ):
@@ -783,8 +798,9 @@ class MainWindow(QMainWindow):
                 )
                 return 1
         if decompress:
-            decompressModelFile = decompressModels[decompress][0]
-            decompressDownloadFile = decompressModels[decompress][1]
+            decompress_facts = model_facts("decompress", decompress, backend)
+            decompressModelFile = decompress_facts.file
+            decompressDownloadFile = decompress_facts.download
             if not model_io.ensure_models(
                 [(decompressModelFile, decompressDownloadFile)], DownloadModel
             ):

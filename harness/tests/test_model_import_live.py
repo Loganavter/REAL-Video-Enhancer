@@ -425,3 +425,83 @@ def test_a_model_nothing_can_read_claims_no_scale():
     from src import ModelHandler
 
     assert ModelHandler._custom_model_scale("model.pth", "/nowhere/model.pth") == 0
+
+
+def test_one_reader_answers_what_a_model_IS(models_tree, monkeypatch):
+    """`model_facts` is the ONE answer to a model's file, architecture and scale - catalogue, probe, or unknown.
+
+    The tuple `(file, download, scale, arch)` used to be read by index in every consumer, so each one had its own idea
+    of what a missing number means; the catalogue wrote `4` for every custom entry and the preview believed it enough to
+    ask for a 5760x4320 picture over a 2880x2160 output (measured 2026-12-10). This pins the three sources a fact can
+    have, and that an unknown name is `None` rather than a default.
+    """
+    import os
+
+    from src import ModelHandler
+
+    # A shipped model: the catalogue states its scale. The name comes FROM the table (the catalogue changes), and the
+    # entry states a factor - that is the case the probe must never override.
+    table = ModelHandler.getModels("pytorch (cuda)")[1]
+    shipped_name = next(name for name, entry in table.items() if int(entry[2] or 0) > 0)
+    shipped = ModelHandler.model_facts("upscale", shipped_name, "pytorch (cuda)")
+    assert shipped is not None and shipped.source == "catalog" and shipped.scale > 0
+
+    # A custom entry: the LOADER's measurement, cached per bytes.
+    model_path = os.path.join(str(models_tree), "2x-Futsuu-Anime(1).pth")
+    with open(model_path, "wb") as handle:
+        handle.write(b"not a real model")
+    monkeypatch.setattr(ModelHandler, "_probe_model_scale", lambda path: (2, ""))
+    ModelHandler.rescanCustomModels()
+    measured = ModelHandler.model_facts("upscale", "2x-Futsuu-Anime(1).pth", "pytorch (cuda)")
+    assert measured is not None and measured.source == "probe" and measured.scale == 2
+
+    # Nothing could measure it: `unknown`, never the historical 4.
+    unknown_path = os.path.join(str(models_tree), "mystery.pth")
+    with open(unknown_path, "wb") as handle:
+        handle.write(b"not a model")
+    monkeypatch.setattr(ModelHandler, "_probe_model_scale", lambda path: (0, "UnsupportedModelError: ?"))
+    ModelHandler.rescanCustomModels()
+    unknown = ModelHandler.model_facts("upscale", "mystery.pth", "pytorch (cuda)")
+    assert unknown is not None and unknown.source == "unknown" and unknown.scale == 0
+
+    # A name no catalogue holds is None, not a made-up entry.
+    assert ModelHandler.model_facts("upscale", "nothing-like-this.pth", "pytorch (cuda)") is None
+
+
+def test_no_consumer_reads_the_model_tuple_itself():
+    """The catalogue's tuple has ONE reader: `model_facts`. A consumer that indexes it re-invents the meaning of 0.
+
+    The `[2]` (scale) was read by the render's option builder and by the spin box's ceiling in
+    `REAL-Video-Enhancer.py`, and each had its own fallback; the catalogue's `4` for every custom entry was never
+    questioned. This is the guard: no module outside `ModelHandler` indexes a `*Models[...]` entry by position.
+    """
+    import ast
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    patterns = ("Models", "totalModels")
+    offenders: list[str] = []
+
+    def visit(node, path: pathlib.Path) -> None:
+        for child in ast.walk(node):
+            if not isinstance(child, ast.Subscript):
+                continue
+            inner = child.value
+            if not isinstance(inner, ast.Subscript):
+                continue
+            target = inner.value
+            name = getattr(target, "id", "") or getattr(target, "attr", "")
+            index = getattr(child.slice, "value", None)
+            if name.endswith(patterns) and isinstance(index, int):
+                offenders.append(f"{path.name}:{child.lineno}")
+
+    for path in list((root / "src").rglob("*.py")) + [root / "REAL-Video-Enhancer.py"]:
+        if path.name == "ModelHandler.py":
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except SyntaxError:                     # pragma: no cover - a file this suite cannot parse is not its subject
+            continue
+        visit(tree, path)
+
+    assert offenders == [], f"the model tuple is indexed outside `model_facts`: {offenders}"
