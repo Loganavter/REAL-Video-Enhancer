@@ -365,3 +365,22 @@ def test_the_refresh_is_bounded_on_a_large_models_tree(glue, page, models_tree, 
     elapsed = time.perf_counter() - started
     print(f"refresh after one added model on a 400-entry tree: {elapsed * 1000:.1f} ms")
     assert elapsed < 0.5, f"the refresh blocked the GUI thread for {elapsed:.2f} s"
+
+
+def test_a_custom_model_states_the_scale_its_NAME_carries(models_tree):
+    """A dropped-in model is registered with the factor its name states, not the historical 4.
+
+    `scanCustomModels` wrote `4` for EVERY custom entry, so `2x-Futsuu-Anime(1).pth` - a 2x model whose own output is
+    2880x2160 - entered `RenderOptions.modelScale` as 4 and every reader of that number believed it (measured
+    2026-12-10: the preview's full-resolution box came out 5760x4320). The name is the only fact a dropped-in file
+    carries, and it is what the combo shows.
+    """
+    from src import ModelHandler
+
+    assert ModelHandler._custom_model_scale("2x-Futsuu-Anime(1).pth") == 2
+    assert ModelHandler._custom_model_scale("4xNomos8k.pth") == 4
+    assert ModelHandler._custom_model_scale("RealESRGAN_x4plus.pth") == 4
+    assert ModelHandler._custom_model_scale("2xNomosUni.pth") == 2
+    # A name that states nothing keeps the historical answer, and a resolution is not a factor.
+    assert ModelHandler._custom_model_scale("model.pth") == 4
+    assert ModelHandler._custom_model_scale("1600x900.pth") == 4
