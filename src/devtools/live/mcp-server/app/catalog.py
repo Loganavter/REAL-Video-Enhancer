@@ -49,6 +49,9 @@ VERB_KINDS = {
     "windows": "read",
     "repaint": "write", "click": "write", "hover": "write", "drag": "write", "wheel": "write", "hold": "write",
     "release": "write",
+    # `dragwidget` is `drag` addressed to the widget itself (a gesture in a widget-local filter gets no motion from
+    # the window-level path): it presses, moves and releases, so a write, the same as `drag`.
+    "dragwidget": "write",
     "queue": "write", "select": "write", "move": "write", "job": "write", "render": "write", "rhi": "write",
     "canceljob": "write", "requeue": "write",
     "preview": "write", "input": "write", "scale": "write", "mode": "write", "tab": "write", "start": "write",
