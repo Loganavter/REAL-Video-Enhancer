@@ -110,6 +110,10 @@ WINDOW_INSET_PX = 8
 PAGE_PADDING_PX = 2
 PAGE_PLATE_RADIUS_PX = 25
 
+#: The rail's plate (the column with the four nav buttons) is a step rounder than the page plate, which is how
+#: the two read side by side in the original's own sheet (`border-radius:30px` on the rail).
+NAV_RAIL_RADIUS_PX = 30
+
 
 def window_default_size() -> QSize:
     """The window's default size: the design size, NOT multiplied by the UI scale.
@@ -524,7 +528,7 @@ class MainWindowShell:
         # wears `NAV_RAIL_PLATE_TOKEN`, the theme's recessed track surface, so it reads as one column behind the four
         # buttons in both themes.
         self.leftMenuSubContainer = SurfacePanel(self.leftMenuContainer, background_token=NAV_RAIL_PLATE_TOKEN,
-                                                 radius=scaled_px(PAGE_PLATE_RADIUS_PX))
+                                                 radius=scaled_px(NAV_RAIL_RADIUS_PX))
         self.leftMenuSubContainer.setObjectName(u"leftMenuSubContainer")
         self.verticalLayout_3 = QVBoxLayout(self.leftMenuSubContainer)
         self.verticalLayout_3.setObjectName(u"verticalLayout_3")
