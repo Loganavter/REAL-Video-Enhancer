@@ -1,3 +1,4 @@
+import json
 import os
 import re
 
@@ -682,37 +683,33 @@ def scanCustomModels(root: str | None = None) -> tuple[dict, dict]:
         if not os.path.exists(model_path):
             continue
         if not os.path.isfile(model_path):
-            ncnn_entries[model] = (model, model, _custom_model_scale(model), "custom")
+            ncnn_entries[model] = (model, model, _custom_model_scale(model, model_path), "custom")
         if model.endswith(".pth") or model.endswith(".safetensors"):
-            pytorch_entries[model] = (model, model, _custom_model_scale(model), "custom")
+            pytorch_entries[model] = (model, model, _custom_model_scale(model, model_path), "custom")
     return pytorch_entries, ncnn_entries
 
 
-def _custom_model_scale(model: str) -> int:
-    """The upscale factor a custom model's NAME states, or the historical 4 when it states none.
+def _custom_model_scale(model: str, path: str | None = None) -> int:
+    """The factor a custom entry claims: `0` - unknown - because the GUI cannot measure a model, and must not guess.
 
-    The scan wrote `4` for every custom entry, so a 2x model claimed 4x: `RenderOptions.modelScale` carried it into the
-    render and into every reader of it (`overrideUpscaleScale`'s comparison, the backend's tile block, the preview's
-    full-resolution box). Measured 2026-12-10 on `2x-Futsuu-Anime(1).pth`, a 2x model with a 2880x2160 output: the pane
-    asked the backend for a 5760x4320 picture because the entry said four.
+    The scan used to write `4` for EVERY custom file, so `2x-Futsuu-Anime(1).pth` - a 2x model whose own output is
+    2880x2160 - entered `RenderOptions.modelScale` as 4 and every reader of that number believed it (measured
+    2026-12-10: the preview's full-resolution box came out 5760x4320). A guess from the file NAME is not a measurement
+    either; a name is a label the user may have edited.
 
-    The name is the only fact a dropped-in file carries (`2x-Futsuu-Anime(1).pth`, `RealESRGAN_x4plus.pth`,
-    `4xNomos8k.pth`), and it is what the person sees in the combo. A name that states nothing keeps `4` - the value
-    every existing custom entry has had, so an unlabelled model behaves exactly as before.
+    The scale is a property of the FILE, and it is read by a LOADER: chaiNNer's model loading is spandrel's
+    `ModelLoader`, and its "Get Model Info" answers `model.scale` / `model.architecture.name` straight off spandrel's
+    `ModelDescriptor` (`backend/src/packages/chaiNNer_pytorch/pytorch/utility/get_model_info.py`). This app's backend
+    does the same in its own loader (`backend/src/pytorch/upscale_model_wrapper.py:load_model` ->
+    `ModelLoader().load_from_file(...)` -> `model.scale` -> `_resolve_scale`).
+
+    The GUI cannot repeat that in-process: spandrel needs torch, and torch lives only in the BACKEND's interpreter
+    (measured 2026-12-10: the GUI venv raises `ModuleNotFoundError: No module named 'torch'` the moment the descriptor
+    is built). So the honest split is the app's own: the GUI states `0` = "this entry claims nothing", the backend
+    measures at load, and the render's APPLIED factor is `overrideUpscaleScale` - the number the user set and the one
+    the output's own name carries.
     """
-    text = str(model or "")
-    match = re.search(r"(?i)(?:^|[^a-z0-9])x(\d{1,2})(?![0-9])", text)     # `_x4plus`, `x2fast`
-    if match is None:
-        # `2x-Futsuu`, `4xNomos8k`: digits then an `x`, the letter after it belongs to the model's name. The digit
-        # before the pair must start the token, or `1600x900` would read as a 2x model.
-        match = re.search(r"(?:^|[^0-9])(\d{1,2})x(?![0-9])", text)
-    if match is None:
-        return 4
-    try:
-        found = int(match.group(1))
-    except (TypeError, ValueError):
-        return 4
-    return found if 1 <= found <= 8 else 4
+    return 0
 
 
 def _composeTotalModels() -> dict:

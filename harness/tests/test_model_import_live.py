@@ -174,7 +174,9 @@ def test_the_rescan_publishes_into_the_objects_every_list_already_holds(models_t
     assert ModelHandler.rescanCustomModels() is True
 
     assert id(ModelHandler.getModels(BACKEND)[1]) == identity, "the live table was replaced, not filled"
-    assert live[IMPORTED] == (IMPORTED, IMPORTED, 4, "custom")
+    # The scale is MEASURED, not invented: the fixture's file is not a real model, so nothing can read a factor out of
+    # it and the entry claims `0` (unknown) instead of the historical 4 (see `test_a_custom_model_scale_is_measured_...`).
+    assert live[IMPORTED] == (IMPORTED, IMPORTED, 0, "custom")
     assert IMPORTED in ModelHandler.totalModels
 
 
@@ -367,20 +369,28 @@ def test_the_refresh_is_bounded_on_a_large_models_tree(glue, page, models_tree, 
     assert elapsed < 0.5, f"the refresh blocked the GUI thread for {elapsed:.2f} s"
 
 
-def test_a_custom_model_states_the_scale_its_NAME_carries(models_tree):
-    """A dropped-in model is registered with the factor its name states, not the historical 4.
+def test_a_custom_model_claims_no_scale_because_the_GUI_cannot_measure_one(models_tree):
+    """A dropped-in model enters the catalogue as `0` = unknown - not 4, and not a guess from its name.
 
-    `scanCustomModels` wrote `4` for EVERY custom entry, so `2x-Futsuu-Anime(1).pth` - a 2x model whose own output is
-    2880x2160 - entered `RenderOptions.modelScale` as 4 and every reader of that number believed it (measured
-    2026-12-10: the preview's full-resolution box came out 5760x4320). The name is the only fact a dropped-in file
-    carries, and it is what the combo shows.
+    `scanCustomModels` wrote `4` for EVERY custom file, so `2x-Futsuu-Anime(1).pth` - a 2x model with a 2880x2160
+    output - entered `RenderOptions.modelScale` as 4 and every reader believed it (measured 2026-12-10: the preview's
+    full-resolution box came out 5760x4320).
+
+    The measurement belongs to the LOADER, as it does in chaiNNer (spandrel's `ModelDescriptor.scale`) and in this
+    app's backend (`upscale_model_wrapper.load_model`), and it needs torch - which only the backend's interpreter has.
+    The GUI therefore claims nothing, the backend measures at load, and the applied factor is the user's Upscale Scale
+    (`overrideUpscaleScale`), which is what the output's own name carries.
     """
     from src import ModelHandler
 
-    assert ModelHandler._custom_model_scale("2x-Futsuu-Anime(1).pth") == 2
-    assert ModelHandler._custom_model_scale("4xNomos8k.pth") == 4
-    assert ModelHandler._custom_model_scale("RealESRGAN_x4plus.pth") == 4
-    assert ModelHandler._custom_model_scale("2xNomosUni.pth") == 2
-    # A name that states nothing keeps the historical answer, and a resolution is not a factor.
-    assert ModelHandler._custom_model_scale("model.pth") == 4
-    assert ModelHandler._custom_model_scale("1600x900.pth") == 4
+    assert ModelHandler._custom_model_scale("2x-Futsuu-Anime(1).pth") == 0
+    assert ModelHandler._custom_model_scale("4xNomos8k.pth") == 0
+    assert ModelHandler._custom_model_scale("model.pth") == 0
+
+
+
+def test_a_model_nothing_can_read_claims_no_scale():
+    """An unreadable file answers `0` (unknown), never the historical 4."""
+    from src import ModelHandler
+
+    assert ModelHandler._custom_model_scale("model.pth", "/nowhere/model.pth") == 0
