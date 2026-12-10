@@ -291,21 +291,23 @@ def test_the_zoom_row():
 
 
 
-def test_one_to_one_is_one_source_pixel_per_DEVICE_pixel():
-    """1:1 divides by the device ratio: the factor is applied in the widget's LOGICAL coordinates.
+def test_one_to_one_is_the_frames_own_size_in_the_panes_coordinates():
+    """1:1 asks for the frame's own pixel size; the device ratio is the RENDERER's business, not the picture's.
 
-    Measured 2026-12-09: pressing 1:1 on a 3840-wide frame in a ~600-wide pane changed nothing visible on a HiDPI screen,
-    as if the pane were 8K - one source pixel was landing on one LAYOUT pixel, i.e. twice the physical resolution at 2x.
+    Measured 2026-12-10 on the 1:1 button: dividing 1.0 by the device ratio halved a 4K source - it appeared at a
+    quarter of its area, "as if the screen were 8K". The pane's own geometry is logical and the renderer maps that onto
+    its quad (its scissor rects are the only thing that needs the ratio, `_scene_rect_scale`), so 1.0 IS the
+    actual-size request. The earlier rule came from a 2026-12-09 reading that could not be reproduced.
     """
     surface = FakeSurface()
     surface.device_pixel_ratio = 2.0
     controller, _, _ = _controller(surface)
     controller.dispatch(PreviewCommand.ZOOM_ONE)
-    assert controller.state().zoom == pytest.approx(0.5), (
-        "1:1 on a 2x display must draw one source pixel per physical pixel, i.e. a factor of 1/dpr")
+    assert controller.state().zoom == pytest.approx(1.0), "1:1 must not be scaled by the device ratio"
+    assert controller.state().zoom_fit is False
     surface.device_pixel_ratio = 1.5
     controller.dispatch(PreviewCommand.ZOOM_ONE)
-    assert controller.state().zoom == pytest.approx(1.0 / 1.5)
+    assert controller.state().zoom == pytest.approx(1.0), "the ratio does not scale the picture"
 
 
 def test_compare_is_a_hold_and_only_exists_in_single():

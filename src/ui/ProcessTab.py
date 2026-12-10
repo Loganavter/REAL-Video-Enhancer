@@ -351,30 +351,46 @@ class _PreviewSurfacePort:
             log(f"preview: zoom {zoom} (fit={fit}) failed ({exc})")
 
     def zoom_actual_size(self, factor: float) -> None:
-        """ONE SOURCE PIXEL PER DEVICE PIXEL: the 1:1 verb, which is not a wheel step.
+        """The 1:1 verb: the frame at its own pixel size, as an EXACT request rather than a wheel step.
 
         The pane's `set_zoom` floors at the fit scale so a wheel cannot leave gutters, and on a source SMALLER than the
         pane that floor is above 1 - the 1:1 verb then asked for 1.0, got the fit and did nothing (measured 2026-12-10:
-        a 1440x1080 source in a 1570x1286 pane). This is the pane's EXACT request: the factor is taken as stated and
-        the pan is reset, which is what "actual size" means.
+        a 1440x1080 source in a 1570x1286 pane). `exact=True` takes the factor as stated, which is what "actual size"
+        means.
+
+        The ONE line a report of "1:1 looks wrong" needs follows the call: what was asked, what the pane answers
+        afterwards, and the numbers the scale is built from. `zoom()` answers the DRAWN scale (the fit while fitted), so
+        a picture that did not move reads here as `requested != applied`.
         """
         pane = self._pane()
         if pane is None:
             return
         setter = getattr(pane, "set_zoom", None)
-        try:
-            if callable(setter):
-                setter(float(factor), exact=True)
-            else:
+        if not callable(setter):
+            try:
                 pane.reset_view()
+            except Exception as exc:
+                log(f"preview: 1:1 failed ({exc})")
+            return
+        try:
+            setter(float(factor), exact=True)
         except TypeError:
             # A pane that predates `exact` (a harness double): the plain call is the closest it can answer.
             try:
                 setter(float(factor))
             except Exception as exc:
                 log(f"preview: 1:1 failed ({exc})")
+                return
         except Exception as exc:
             log(f"preview: 1:1 failed ({exc})")
+            return
+        try:
+            size = pane.size()
+            log(f"preview: 1:1 requested={float(factor):.3f} applied={float(pane.zoom()):.3f} "
+                f"fit={int(bool(pane.zoom_is_fit()))} dpr={float(pane.devicePixelRatioF()):.2f} "
+                f"pane={size.width()}x{size.height()}")
+        except Exception:
+            pass
 
     def set_compare(self, held: bool) -> None:
         """Hold the SOURCE at the playhead, or give the pane back to the result.
