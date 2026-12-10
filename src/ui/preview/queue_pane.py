@@ -101,14 +101,18 @@ class QueuePaneController(QObject):
     def job_paths(self, job) -> tuple[str, str]:
         """`(input, shown)` for a queue job: its OUTPUT when `done` and that file exists, else its INPUT.
 
-        A CANCELLED job shows NOTHING: `shown` is empty and no file is opened for it. A stop is not a result, and
-        reading the job's own input to put a picture on the pane reads as "this job produced that" - the whole reason
-        the stop path clears the pane in the first place (measured 2026-12-10: a row cancelled during a pass came back
-        with its 4K INPUT decoded into the pane). The row stays in the queue, stays selectable and can be re-queued;
-        the field shows its placeholder instead, exactly like an item that has nothing to show.
+        A STOPPED job - `cancelled`, or `failed`, which is what the transport's cross leaves behind - shows NOTHING:
+        `shown` is empty and no file is opened for it. A stop is not a result, and reading the job's own input to put a
+        picture on the pane reads as "this job produced that" - the whole reason the stop path clears the pane in the
+        first place (measured 2026-12-10: a row cancelled during a pass came back with its 4K INPUT decoded into the
+        pane). It also made the pane disagree with itself: the dead job's progress still marks a produced band, so the
+        processed part showed a picture while the rest showed the plate (measured 2026-12-11). The row stays in the
+        queue, stays selectable and can be re-queued; the field shows its placeholder instead, exactly like an item
+        that has nothing to show.
         """
         input_path = str(getattr(job, "inputFile", "") or "")
-        if str(getattr(getattr(job, "state", None), "status", "") or "") == "cancelled":
+        status = str(getattr(getattr(job, "state", None), "status", "") or "")
+        if status in ("cancelled", "failed"):
             return input_path, ""
         output_path = str(getattr(job, "outputPath", "") or "")
         done = str(getattr(getattr(job, "state", None), "status", "") or "") == "done"
@@ -330,7 +334,7 @@ class QueuePaneController(QObject):
                 # The resolved job has NOTHING to show (a cancelled pass): the pane keeps its placeholder, no decoder is
                 # started and no file is read for it. The row STAYS the selection - its path is the per-path playhead
                 # memory a return to the row needs - so only the picture is given up, never the memory.
-                log(f"queue pane: {asked!r} is cancelled - nothing to show, no file is read for it")
+                log(f"queue pane: {asked!r} is stopped (cancelled/failed) - nothing to show, no file is read for it")
                 self._stop_queue_decoder()
                 self._reset_press_for_job()
                 self._queue_pane_path = self._queue_pane_input
