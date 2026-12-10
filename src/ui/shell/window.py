@@ -48,8 +48,8 @@ from src.ui.pages.handles import MenuHandles, PAGE_NAMES, PageSelector, WindowHa
 #: The page gutter the deleted window stylesheet applied (`QStackedWidget{padding:5px 10px}`). It was the only
 #: geometry in that sheet; deleting the sheet without moving the number moved every page 10 px left, 5 px up and made
 #: it 20 px wider (measured against a capture of the same tree before the sheet went).
-PAGE_INSET_H = 12
-PAGE_INSET_V = 7
+PAGE_INSET_H = 13
+PAGE_INSET_V = 8
 
 #: The window's default size in DESIGN px - 1163x700 is what the Designer's window opened at and what every layout gate
 #: measures at 1.0. It is a design value like any other: `window_default_size()` resolves it through `scaled_px()` where
@@ -101,6 +101,9 @@ PAGE_PLATE_TOKEN = "surface.page"
 #: The page plate's inset from the stack's rect and its corner radius, in DESIGN px. Both resolve through `scaled_px()`
 #: where the plate is created and placed, never at import (an import-time number would freeze the startup factor).
 PAGE_PLATE_MARGIN_PX = 0
+
+#: The window's own margin around the whole content (the plate's outer edge).
+WINDOW_INSET_PX = 8
 
 #: A page's own padding inside the plate. The original's stack carries `padding: 10px 5px` and its pages add 2,
 #: which is exactly the 12 px horizontal / 7 px vertical dark band measured around the content on its capture.
@@ -424,6 +427,14 @@ class MainWindowShell:
         self.centralwidget.setObjectName(u"centralwidget")
         self.gridLayout = QGridLayout(self.centralwidget)
         self.gridLayout.setObjectName(u"gridLayout")
+        # The outermost margin around the whole content. Qt's default is 9 and it is what the page plate's outer
+        # edge sits on: stated here so the plate's size is a number this file owns (2026-12-10: 8, one design px
+        # wider on every side than the default, with `PAGE_INSET_*` raised by the same pixel so the content inside
+        # does not move).
+        self.gridLayout.setContentsMargins(
+            scaled_px(WINDOW_INSET_PX), scaled_px(WINDOW_INSET_PX),
+            scaled_px(WINDOW_INSET_PX), scaled_px(WINDOW_INSET_PX),
+        )
         self.centralWidget = QWidget(self.centralwidget)
         self.centralWidget.setObjectName(u"centralWidget")
         self.centralWidget.setMinimumSize(QSize(0, 0))
