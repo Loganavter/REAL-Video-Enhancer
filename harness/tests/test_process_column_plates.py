@@ -92,7 +92,13 @@ def test_the_rail_wears_a_visible_rounded_plate_behind_all_four_buttons(shell):
         f"the rail plate wears {rail.background_token()!r}, not the column token {NAV_RAIL_PLATE_TOKEN!r}")
     assert rail.background_token() is not None, "the rail plate must name a background token"
     assert rail.radius() > 0, "a column plate with a 0 radius is a square band"
-    assert rail.radius() == 30, "the rail's designed corner radius is 30"
+    # Derived from the ONE constant the shell states, not a second copy of the number: the two plates were tuned
+    # against each other (2026-12-10) and a pin here turned every tuning pass into a red test.
+    from src.ui.shell.window import NAV_RAIL_RADIUS_PX
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+    assert rail.radius() == scaled_px(NAV_RAIL_RADIUS_PX), (
+        f"the rail's corner ({rail.radius()}) does not follow NAV_RAIL_RADIUS_PX")
 
     # The plate is UNDER the four buttons: each one's rect lies inside it, in the rail's own space.
     for button in (main.homeBtn, main.processBtn, main.settingsBtn, main.downloadBtn):

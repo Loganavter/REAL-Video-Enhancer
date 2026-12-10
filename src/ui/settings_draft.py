@@ -55,6 +55,13 @@ class SettingsDraft(QObject):
         self._pending: dict[str, str] = {}
         #: The state `dirtyChanged` last announced, so a no-op write does not re-emit.
         self._dirty = False
+        # The store's own `readSettings` is replaced on THIS INSTANCE, not on the class: the window re-reads the file
+        # after a change (`updateVideoGUIText`) through ITS settings object - the same instance - and a bare re-read
+        # would put the applied value back into the shared mapping while the draft still holds the user's edit
+        # (measured 2026-12-10 on the encoder speed row: the drafted 'slow' became 'medium' again). One seam, so no
+        # caller has to remember to re-assert.
+        self._real_read_settings = settings.readSettings
+        settings.readSettings = self._read_settings_keeping_pending
 
     # -- the mapping the tab reads ---------------------------------------------------------------
 
@@ -98,6 +105,22 @@ class SettingsDraft(QObject):
             real[setting] = value
             self._pending[setting] = value
         self._announce()
+
+    def _read_settings_keeping_pending(self, *args, **kwargs):
+        """Re-read the file, then put the PENDING values back into the shared mapping.
+
+        Installed on the store INSTANCE (`SettingsDraft.__init__`), so a re-read from any caller - the window's
+        `updateVideoGUIText` included - cannot roll a drafted edit back to the file's value.
+        """
+        result = self._real_read_settings(*args, **kwargs)
+        real = self._settings.settings
+        for key, value in self._pending.items():
+            real[key] = value
+        return result
+
+    def readSettings(self, *args, **kwargs):
+        """The draft's own re-read: same guard, through the replaced instance method."""
+        return self._read_settings_keeping_pending(*args, **kwargs)
 
     def store_user_path(self, path: str, input_file: str = "") -> str:
         """Draft the output path the user chose, through the module that owns the path record."""

@@ -85,8 +85,13 @@ def test_the_message_popup_grows_to_its_message_instead_of_clipping_it():
     long.show()
     QApplication.processEvents()
 
-    assert short.width() == 400, "a short message keeps the old width"
-    assert 400 <= long.width() <= RegularQTPopup.MAX_WIDTH
+    # The window is as wide as its sentence plus the kind's badge - no width constant (2026-12-10: the message
+    # windows took the stock box's badge and their floor from the content). The short message keeps a single-line
+    # width; the long one grows up to the wrap cap.
+    assert short.label.width() == 400 - short.icon.width() - 16, (
+        f"a short message must still take the 400 px sentence width, minus the badge: {short.label.width()}")
+    assert short.width() > 400 and short.width() < long.width()
+    assert long.width() <= RegularQTPopup.MAX_WIDTH + (short.width() - short.label.width())
     assert long.height() > short.height(), "a longer message needs more room, or its tail is invisible"
     assert long.label.height() >= long.label.heightForWidth(long.label.width()) - 1, (
         f"the label must have room for every wrapped line it was given: "
