@@ -297,13 +297,17 @@ def would_ask_for_overwrite(output_path) -> bool:
 def overwrite_prompt_path(render_queue) -> str | None:
     """The first queue row whose output file already exists (as the path), or None when no dialog would appear.
 
-    Mirrors `ProcessTab.checkForOverwrite`, which walks EVERY row and stops at the first refusal: the modal appears for
-    the first existing output wherever it sits in the queue, so a verb that only checked `currentRenderOptions` could
-    still walk into one. A row without a path cannot open a dialog and is skipped.
+    Mirrors `ProcessTab.checkForOverwrite`, which walks EVERY row this pass will run and stops at the first refusal:
+    the modal appears for the first existing output wherever it sits in the queue, so a verb that only checked
+    `currentRenderOptions` could still walk into one. A row without a path cannot open a dialog and is skipped, and so
+    is a row this pass will not run - `checkForOverwrite` does not ask about a done/failed/cancelled row's leftovers,
+    so a verb that did would refuse a start nobody would have been asked about.
     """
     get_rows = getattr(render_queue, "getQueue", None)
     rows = get_rows() if callable(get_rows) else []
     for row in rows or ():
+        if str(getattr(getattr(row, "state", None), "status", "pending") or "pending") != "pending":
+            continue
         if getattr(row, "overwrite_approved", False):
             # The person already answered for this row when it was queued; no dialog would appear now.
             continue
@@ -3023,20 +3027,42 @@ class ProcessTab:
         return True
 
     def checkForOverwrite(self, renderQueue: RenderQueue):
-        """Ask only about outputs whose question the person has NOT already answered.
+        """One answer per pass, derived from the rows THIS pass will actually write.
 
         The question belongs where the output path is decided - the queue add - and that is where
         `MainWindow.addToRenderQueue` asks it now (reported 2026-12-08: the notice arrived when the render was started,
         long after the row was queued, so the answer could not change the thing it was about). A row approved there
         carries `overwrite_approved` and is skipped here. This pass stays for the rows that were never asked: restored
         or programmatically queued ones, and a file created after the add.
+
+        TWO FACTS USED TO DISAGREE: the row remembers `overwrite_approved`, while the command reads `isOverwrite`, a
+        page flag that only `askForOverwrite` ever set. A retry after a failed attempt therefore wrote its command with
+        no `--overwrite` over the partial file its own attempt had left, the backend refused it ("Output file already
+        exists!", raised before the first frame) and - because the backend's top-level handler exits 1 without printing
+        - the person saw "Rendering failed: the backend exited with code 1" with no reason anywhere (measured
+        2026-12-11). So the pass answer is re-derived here from the rows it will run: a row already approved approves
+        the pass, an unasked one is asked, and only an answer the person actually GAVE is remembered on the row.
+        Rows this pass will not run (done, failed, cancelled) approve nothing - a start cannot be blocked by the
+        partial output of a row it is not going to touch.
         """
+        # Per pass, not per page: the answer of an earlier pass cannot leak into this one's command.
+        self.isOverwrite = False
         for renderOptions in renderQueue.getQueue():
+            state = getattr(renderOptions, "state", None)
+            if str(getattr(state, "status", "pending") or "pending") != "pending":
+                continue
+            existing = would_ask_for_overwrite(getattr(renderOptions, "outputPath", ""))
             if getattr(renderOptions, "overwrite_approved", False):
+                if existing:
+                    self.isOverwrite = True          # the answer that row already carries is this pass's answer
                 continue
             if not self.askForOverwrite(renderOptions.outputPath):
+                # A "No" stops the start BEFORE anything moves; the flag goes back to what it was, never to "yes".
+                self.isOverwrite = False
                 return False
-            renderOptions.overwrite_approved = True
+            if existing:
+                # Remembered only now, and only because this pass actually asked about THIS row's file.
+                renderOptions.overwrite_approved = True
         return True
 
     def run(

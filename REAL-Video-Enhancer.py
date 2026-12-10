@@ -1128,8 +1128,16 @@ class MainWindow(QMainWindow):
             return
         # An input that cannot be read is refused HERE: the backend's probe of an empty/unreadable path used to raise
         # (ZeroDivisionError on a zero fps) and the pane reported a traceback for what is really "no file chosen".
-        from src.ui.render_jobs import missing_input
+        from src.ui.render_jobs import missing_input, no_pending_job
 
+        # NOTHING WOULD RUN: every row is done, failed or cancelled. The pass takes `pending` rows only, so this start
+        # used to disable the page, open the Render Queue tab and switch the transport to "running" only to end in the
+        # same tick with no job at all - the "it tries to start and then rolls back" of 2026-12-11 (the queue then held
+        # one row left `failed` by the cancel). Refused BEFORE anything moves, with the reason on screen.
+        if no_pending_job(renderQueue.getQueue()):
+            NotificationOverlay(i18n.translate("Nothing to render: every job is finished, cancelled or failed."),
+                                self, timeout=2500)
+            return
         why = missing_input(renderQueue.getQueue())
         if why:
             log(f"render refused: {why}")

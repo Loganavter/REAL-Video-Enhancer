@@ -442,6 +442,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_queue_virtualisation.py": "queue",
     "test_queue_trace.py": "queue",
     "test_queue_layout_insets.py": "queue",
+    "test_queue_start_overwrite.py": "queue",
     "test_rhi_backend_ladder.py": "preview",
     "test_reference_declarations.py": "gate",
     "test_reference_gate.py": "inference",
