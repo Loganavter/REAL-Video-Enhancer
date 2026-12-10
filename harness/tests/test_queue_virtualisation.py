@@ -33,8 +33,8 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from src.ui.RenderQueue import RenderQueue  # noqa: E402
-from src.ui.queue_rows import (VISIBLE_RANGE_OVERSCAN_SCREENS, RenderQueueTable, queue_row_painter,
-                               queue_row_text)  # noqa: E402
+from src.ui.queue_rows import (SCROLL_PAINT_HOLD_MAX_MS, VISIBLE_RANGE_OVERSCAN_SCREENS, RenderQueueTable,
+                               queue_row_painter, queue_row_text)  # noqa: E402
 
 #: Enough rows that "built everything" and "built the window" are different numbers by an order of magnitude.
 NAMES = 300
@@ -345,10 +345,14 @@ def test_a_burst_of_scroll_events_holds_the_paint_and_releases_it_once(qapp, uni
     body._release_scroll_paint()
     assert body.updatesEnabled(), "the held frame was never released"
 
-    # the ceiling: a drag that keeps restarting the 16 ms hold still gets a frame within the cap
+    # the ceiling: a drag that keeps restarting the 16 ms hold still gets a frame within the cap - the list keeps
+    # moving during the gesture instead of waiting for it to end
     bar.setValue(int(bar.value()) + 30 * table.row_height())
     _settle(qapp)
     assert not body.updatesEnabled()
     assert body._scroll_hold_cap.isActive(), "no ceiling was armed for a continuous drag"
-    body._release_scroll_paint()
-    assert body.updatesEnabled() and not body._scroll_hold_cap.isActive()
+    from PySide6.QtTest import QTest
+
+    QTest.qWait(SCROLL_PAINT_HOLD_MAX_MS + 20)
+    assert body.updatesEnabled(), "the ceiling did not release a frame during a continuous drag"
+    assert not body._scroll_hold_cap.isActive()
