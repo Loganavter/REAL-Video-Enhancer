@@ -80,18 +80,12 @@ GROUP_INSET = 2
 CAPSULE_PAD = 5
 NESTED_RADIUS = GROUP_RADIUS - GROUP_INSET
 
-#: The transport row's plate: the app's own page ground, not a capsule.
+#: The transport row's plate: the same ground the top capsules wear, not a capsule of its own.
 #:
-#: The pair (plate, member fill) has to READ, and the capsules' `button.dialog.default.background` cannot be the plate
-#: here: a `surface` button paints that very token, so in the light look the row would be white plates on a white
-#: backing. `surface.page` is the app's ground (#ece7db paper in light, #16191d in dark) and the control plate
-#: `button.dialog.default.background` is what sits ON it (#ffffff in light, #2c313c in dark) - the same relationship the
-#: rest of the app already uses for a button on a page (see `toolkit_theme.LOOK_LIGHT`). The plate therefore reads as
-#: the app's own surface carried over the picture, and the row's filled controls read as controls on it.
-#: A BAR's plate: the standalone button's own fill, the colour the group capsules always had (the owner restored it on
-#: 2026-12-07: "верни цвет подложки у групп кнопок, и тогда смени цвет у самих кнопок"). The members are the OTHER half
-#: of that pair - the page ground they are painted with (`BAR_MEMBER_VARIANT`), so a filled member never paints the fill
-#: of the plate it sits on. The tokens live in `actions` (the soft member's idle colour is derived from them).
+#: The pair (plate, member fill) has to READ: the members paint `BAR_MEMBER_VARIANT` themselves, so the plate can never
+#: be that token - the two halves would be one colour. The plate is `overlay.plate` (the toolkit's role for a ground
+#: laid over content that is not the page): paper in the light look, a raised card in the dark one. The tokens live in
+#: `actions`, so the soft member's idle colour is derived from the very plate it sits on.
 BOTTOM_PLATE_TOKEN = BAR_PLATE_TOKEN
 #: The plate's stroke: the capsule's own hairline token, so the bottom plate shares the top capsules' edge language
 #: (#cfc7b7 on paper, #26FFFFFF in dark) instead of inventing a second line colour.
