@@ -373,6 +373,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_pair_commit_counter.py": "preview",
     "test_pair_distance_cadence.py": "preview",
     "test_pair_writer.py": "preview",
+    "test_parked_moment_production.py": "preview",
     "test_pause_answers_requests.py": "preview",
     "test_paused_shared_memory.py": "video",
     "test_pinned_payload.py": "inference",

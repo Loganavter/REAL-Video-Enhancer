@@ -3863,9 +3863,17 @@ class ProcessTab:
         reached, and the unprocessed region shows the dark screen instead (2026-12-08). The pane keeps its matte, which
         IS the dark surface, so an empty picture is the honest one - and the playhead moves to the moment that was
         asked for, which is where the marker already stands.
+
+        The moment is REMEMBERED as parked, because nothing else would ever come back for it: a held pane receives no
+        streaming frames, so the dark plate outlived the production - the render reached that time, the picture existed,
+        and the pane stayed empty until the owner pressed again (measured 2026-12-10). `_reask_parked_moment` asks the
+        block for that one frame the first time the produced edge reaches it.
         """
         self._preview_playhead = float(moment)
         self._pane_moment_known = True
+        self._parked_moment = float(moment)
+        self._parked_asks = 0
+        self._parked_asked_at = 0.0
         pane = self.pane() if callable(getattr(self, "pane", None)) else None
         setter = getattr(pane, "set_frame", None)
         if callable(setter):
@@ -3874,6 +3882,97 @@ class ProcessTab:
             except Exception as error:
                 log(f"preview: could not clear the pane for {moment:.3f}s ({error})")
         self._sync_preview_transport()
+
+    #: How many times the tick may ask a parked pane for the moment it stands on. The placeholder is honest while the
+    #: render has not produced the time; after production it is not, but neither is asking for ever.
+    PARKED_ASKS = 3
+    #: Seconds between those asks - longer than the pane's watch deadline (1.5 s), so every ask is judged before the next.
+    PARKED_RETRY_S = 3.0
+
+    def _forget_parked_moment(self, why: str) -> None:
+        """Drop the parked moment: the picture is on screen, or nobody is waiting for that frame any more."""
+        if getattr(self, "_parked_moment", None) is None:
+            return
+        moment = float(self._parked_moment)
+        self._parked_moment = None
+        self._parked_asks = 0
+        self._parked_asked_at = 0.0
+        log(f"preview: no longer waiting for {moment:.3f}s ({why})")
+
+    def _pane_shown_time(self) -> float | None:
+        """The media time of the picture on the pane, when the pane can name it (a harness double cannot)."""
+        pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
+        named = getattr(pane, "shown_time", None)
+        if not callable(named):
+            return None
+        try:
+            return named()
+        except Exception:
+            return None
+
+    def _produced_seconds_now(self, owner, duration: float) -> float:
+        """What the render has produced, in seconds, by the one derivation the strip itself uses."""
+        from .preview.facts import produced_seconds
+
+        total = float(getattr(self, "max_value", 0) or 0)
+        produced = 0.0
+        if total > 0:
+            produced = max(0.0, min(1.0, float(getattr(self, "currentFrame", 0) or 0) / total))
+        band = produced
+        live_fraction = getattr(self, "_live_produced_fraction", None)
+        if callable(live_fraction):
+            try:
+                band = float(live_fraction())
+            except Exception:
+                band = produced
+        try:
+            return float(produced_seconds(owner.kind, fraction=band, duration=duration, rendering=True) or 0.0)
+        except Exception:
+            return produced * duration
+
+    def _reask_parked_moment(self) -> None:
+        """A parked pane asks again once the render has PRODUCED the moment it stands on.
+
+        The dark plate is honest while the time is unproduced; once it is produced the pane is the only thing still
+        showing the placeholder, because a held pane is fed nothing (measured 2026-12-10: the render passed the moment,
+        the frame existed in the stream, and the pane kept the plate until the strip was pressed again). The 100 ms tick
+        is the only clock a held pane has, so the re-read lives here: one ask when the produced edge reaches the parked
+        moment, at most `PARKED_ASKS` of them, `PARKED_RETRY_S` apart.
+        """
+        moment = getattr(self, "_parked_moment", None)
+        if moment is None:
+            return
+        owner = _owner_of(self)
+        if owner.kind not in (PreviewBackendKind.DISPLAY_FEED, PreviewBackendKind.LIVE_TAIL):
+            return                         # only these two can answer a one-frame ask for the parked moment
+        tolerance = 0.5 / max(1.0, float(getattr(self, "fps", 0) or 0.0) or 24.0)
+        shown = self._pane_shown_time()
+        if shown is not None and float(shown) >= float(moment) - tolerance:
+            self._forget_parked_moment("the picture is on screen")
+            return
+        if not bool(getattr(self, "_preview_paused", False)):
+            return                         # a playing pane is fed by the stream: the placeholder goes by itself
+        ticket = getattr(self, "_press", None)
+        if ticket is not None and getattr(ticket, "open", False):
+            return                         # a press owns its own ask (and its own record, and its own deadline)
+        duration = float(self._clip_duration(owner) or 0.0)
+        if duration <= 0.0:
+            return
+        asks = int(getattr(self, "_parked_asks", 0) or 0)
+        if asks >= self.PARKED_ASKS:
+            return
+        edge = self._produced_seconds_now(owner, duration)
+        if edge + tolerance < float(moment):
+            return                         # still not produced: the dark plate is the honest picture
+        now = time.monotonic()
+        if now - float(getattr(self, "_parked_asked_at", 0.0) or 0.0) < self.PARKED_RETRY_S:
+            return
+        fraction = max(0.0, min(1.0, float(moment) / duration))
+        sent = bool(self._request_display_seek(fraction, hold=True))
+        self._parked_asked_at = now
+        self._parked_asks = asks + 1
+        log(f"preview: the render reached {float(moment):.3f}s; asking for that frame again "
+            f"(ask {self._parked_asks} of {self.PARKED_ASKS}, {'sent' if sent else 'nothing to ask'})")
 
     def _clear_incomplete_job_pane(self) -> None:
         """A pass that stopped before its clip was complete leaves NO picture: the pane is emptied.
@@ -4860,6 +4959,7 @@ class ProcessTab:
         outlive the picture it was inspecting, so the pane's own ender is asked first.
         """
         self._end_pan()
+        self._forget_parked_moment("the pane was cleared")
         pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
         if pane is None:
             # The OWNER's answer, not the sink's: `clear()` empties the sink's painter (`_current_source = None`) by
@@ -5189,6 +5289,8 @@ class ProcessTab:
         refused press must not look accepted. The shadow sees the same answer after the route ran; it never mints.
         """
         before = int(getattr(self, "_result_generation", 0))
+        # A NEW press supersedes the moment an earlier one parked on: that plate will never be asked for again.
+        self._forget_parked_moment("a new press")
         served = bool(seek.on_preview_seek(self, fraction))
         after = int(getattr(self, "_result_generation", before))
         # The press is made under the epoch it was made in; the page's mint inside the route has already been
@@ -5739,6 +5841,9 @@ class ProcessTab:
         # enabled button that holds nothing, or a disabled one that holds the picture, is worse than no button.
         self._sync_preview_transport()
         self._refresh_held_progress()
+        # A HELD pane has this one clock: the moment a press parked on (its dark plate) must come back by itself once
+        # the render has produced it - nothing else would ever read the block again (`_reask_parked_moment`).
+        self._reask_parked_moment()
         # The bottom bar reads `PreviewState`, and the state used to be pushed ONLY when a frame was painted - so a
         # paused pane froze the produced band and the thumb at the last frame while the renderer kept producing
         # (owner, 2026-11-25: the white band stood at f 316/493 under a "100%" pill, and a press on the scrubber moved
