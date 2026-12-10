@@ -2556,9 +2556,13 @@ class QueueRowsView(SurfaceScrollArea):
         Split for the instrument only: `RVE_QUEUE_TRACE=1` makes this module answer "where did the milliseconds go" from
         one line per interaction (see `queue_trace`), and the pass that rebuilds the window is the first of its phases.
         """
-        queue_trace.mark()
         with queue_trace.span("refresh"):
             changed = self._rebuild_window(force)
+        if changed:
+            # Only a pass that MOVED rows extends the burst: `_refresh_window` runs on every scroll event, and a
+            # mark that always fires held the burst open through idle seconds - the owner's own log carried an
+            # 11-second burst with `bound=0` (measured 2026-12-10).
+            queue_trace.mark()
         # Bound and released apart: `changed` holds both, and "how many rows now state a file" is the denominator a
         # millisecond figure needs (a jump releases the page it leaves as well as binding the one it enters).
         bound = sum(1 for index in changed if index in self._bound)
@@ -3406,7 +3410,6 @@ class RenderQueueTable(QWidget):
         starving the rows a person is looking at.
         """
         body = self._body
-        queue_trace.mark()
         pairs = body.indexed_rows()
         first, last = body.visible_range()
         on_screen = set(range(first, last + 1)) if first >= 0 else set()
@@ -3449,6 +3452,7 @@ class RenderQueueTable(QWidget):
         row must keep showing its placeholder rather than another file's frame.
         """
         queue_trace.count("arrivals")
+        queue_trace.mark()
         with queue_trace.span("arrivals"):
             for index in getattr(self, "_window_index", {}).get(key, ()):
                 row = self._body.row_at(index)
