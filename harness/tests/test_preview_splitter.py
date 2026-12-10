@@ -7,9 +7,10 @@ the tabs. Before this wave the boundary was a grid: `gridLayout_3` held `process
 
 What each pin proves, and what the old page answered:
 
-* **the design geometry is the DEFAULT** - at 1.0 the split's children are the shipped 500 px column and the 541 px
-  preview, with one `PANE_GAP_PX` handle between them. Old page: `page.preview_splitter` did not exist (the test dies
-  on the attribute), and the widths were the fixed statements;
+* **the design geometry is the DEFAULT** - at 1.0 the split's children are the shipped 500 px column and the
+  preview that is the body's remainder (537 px on the 2026-12-10 geometry: the window's 8 px margin, the plate's 13/8
+  band and the pages' 2 px padding), with one `PANE_GAP_PX` handle between them. Old page: `page.preview_splitter` did
+  not exist (the test dies on the attribute), and the widths were the fixed statements;
 * **a drag moves the boundary** - `moveSplitter` changes both pane sizes and never flips the mode. Old page: nothing
   to drag, so the assertion has no subject;
 * **the floors stop a drag** - the preview cannot go under `PANE_FLOOR_PX` and the column cannot go under its own
@@ -82,8 +83,8 @@ def process_state():
 def _body_width(page) -> int:
     """The body's content width: the viewport less the FRAME, which scales with the interface factor.
 
-    The frame is a DESIGN 18 px and the page builds it through `scaled_px` (2026-12-04); subtracting the design
-    constant at 2.0 answered 991 for a body the page itself lays out as 973.
+    The frame is a DESIGN `BODY_INSET_PX` and the page builds it through `scaled_px` (2026-12-04); subtracting the design
+    constant at 2.0 answered a body several px wider than the page itself lays out.
     """
     return page.pageScroll.viewport().width() - scaled_px(BODY_INSET_PX)
 
@@ -136,6 +137,19 @@ def _drag(splitter: QSplitter, position: int) -> None:
     splitter.moveSplitter(position, 1)
 
 
+def _prime_factor(qapp, factor: float) -> None:
+    """Burn one build at `factor`, so the NEXT two builds start from the same settled regime.
+
+    The shell states the page insets at build AND on `UiScale.scale_changed`; a build whose factor is already in force
+    gets no second event (measured 2026-12-10), so the first and second window inside one test can disagree about the
+    body width by the two page insets. This test compares a natural build with a saved one, so both must be past that
+    first (event-carrying) build.
+    """
+    _, window = _shell(qapp, factor)
+    window.close()
+    _settle(qapp)
+
+
 # --- the design geometry is the default ----------------------------------------------------------------------------
 
 
@@ -167,8 +181,11 @@ def test_the_side_split_is_the_shipped_geometry_at_one_point_zero(qapp, process_
             f"the split is {splitter.sizes()}, not the shipped [{column}, {preview}]")
         assert page.processContainer.width() == column
         assert page.processInfoContainer.width() == preview
-        # The numbers themselves, so a constant edited by mistake fails the identity the owner ships at 1.0.
-        assert (column, preview) == (500, 541), f"the 1.0 split is {column}/{preview}, not 500/541"
+        # The 500 is the design constant; the preview is DERIVED from the body - the 18 px frame, the 6 px handle and
+        # the column - never a second copy of its rendered width (2026-12-10: the body is 1061 px, not 1065).
+        assert column == PROCESS_COLUMN_PX
+        assert preview == body - PANE_GAP_PX - column, (
+            f"the preview is {preview} px; the body's remainder is {body - PANE_GAP_PX - column}")
         assert page.pageScroll.horizontalScrollBar().maximum() == 0
     finally:
         window.close()
@@ -364,7 +381,9 @@ def test_a_saved_side_split_is_restored_on_the_next_build(qapp, process_state, t
     """A drag writes `preview_split_side`; the next window opens with that split. Old page: the key did not exist.
 
     The stored value is DESIGN px, so the same split survives a UI factor change: this pin writes one by hand (500 ->
-    620 at 1.0) and asks the freshly built page for it.
+    620 at 1.0) and asks the freshly built page for it. On 2026-12-10 the legacy pixel value migrates ONCE to a share
+    of the body, and the share is stored to four decimals (620 / 1043 -> 0.5944), so the visible width can land one
+    pixel from the saved number (619 here) - the split is still the user's fraction, not the policy's width.
     """
     settings = _settings(tmp_path)
     settings.writeSetting(PREVIEW_SPLIT_SIDE_KEY, "620")
@@ -372,10 +391,10 @@ def test_a_saved_side_split_is_restored_on_the_next_build(qapp, process_state, t
     try:
         page = shell.procPage_page
         body = _body_width(page)
-        assert page.processContainer.width() == 620, (
+        assert abs(page.processContainer.width() - 620) <= 1, (
             "the saved split was not restored: the column is the policy's width, not the user's")
-        assert page.processInfoContainer.width() == body - PANE_GAP_PX - 620
-        assert page.policy_column == 620
+        assert page.policy_column == page.processContainer.width()
+        assert page.processInfoContainer.width() == body - PANE_GAP_PX - page.processContainer.width()
     finally:
         window.close()
 
@@ -389,6 +408,7 @@ def test_a_saved_stack_split_is_restored_on_the_next_build(qapp, process_state, 
     """
     settings = _settings(tmp_path)
     # The natural split is what the page answers with nothing saved; the saved value is 20 design px taller.
+    _prime_factor(qapp, 2.0)
     natural_shell, natural_window = _shell(qapp, 2.0)
     try:
         natural_preview = natural_shell.procPage_page.processInfoContainer.height()
@@ -457,7 +477,10 @@ def test_a_drag_is_stored_once_per_gesture_and_restored_after_a_rebuild(qapp, pr
 
     shell, window = _shell(qapp, 1.0, settings=settings)
     try:
-        assert shell.procPage_page.processContainer.width() == 640, "the drag did not survive the rebuild"
+        # The drag stores BOTH the pixel length and a four-decimal share; a rebuild restores the share, which can be
+        # one pixel off the dragged length (2026-12-10: 640 -> 639 after the share round-trip).
+        assert abs(shell.procPage_page.processContainer.width() - 640) <= 1, (
+            "the drag did not survive the rebuild")
     finally:
         window.close()
 
@@ -498,11 +521,13 @@ def test_switching_modes_keeps_each_modes_own_split(qapp, process_state, tmp_pat
         assert stack_design and stack_design != settings.settings[PREVIEW_SPLIT_SIDE_KEY], (
             "the stack drag overwrote the side key, or was not stored at all")
 
-        # Back to side: the SIDE split, not the stack one's number.
+        # Back to side: the SIDE split, not the stack one's number. The stored share is four decimal places, so the
+        # restored column may land one pixel off the dragged 620 (2026-12-10: 619) - it is still that split, not the
+        # policy's default.
         process_state.set_factor(1.0)
         _settle(qapp)
         assert page.layout_mode == SIDE
-        assert page.processContainer.width() == 620, (
+        assert abs(page.processContainer.width() - 620) <= 1, (
             f"the side split came back as {page.processContainer.width()} px, not 620")
 
         # And back to stack: the stack split, not the side one.

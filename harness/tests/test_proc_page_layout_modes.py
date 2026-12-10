@@ -1,17 +1,19 @@
 """The process page applies the layout policy on the REAL shell: side while both panes fit, stack when they cannot.
 
-The 15 cells are the research cell's measured sweep (5 factors x the app's minimum/design/widest windows). Every
-expectation here is a number from that sweep, not a tolerance:
+The 15 cells are the research cell's measured sweep (5 factors x the app's minimum/design/widest windows). The MODE
+of every cell is a number from that sweep, not a tolerance; the COLUMN is derived from the app's own policy for the
+live viewport, so a geometry change moves `layout_policy` and not fifteen copies of its arithmetic:
 
 * page horizontal scroll is **0 in every cell** (it was 353 px at 2.0 in the design window before the policy);
 * each pane keeps at least **320 px** of width (the preview's usability floor; 338 at 2.0 is its own hint);
-* in `side` the column never goes under its own content floor (500 / 575 / 650 at 1.0 / 1.75 / 2.0), so the General
-  tab's own inner horizontal scroll stays 0;
-* in `stack` both panes take the body's full content width (viewport - 18 px of body margins) and the preview sits
-  above the column.
+* in `side` the column never goes under its own content floor (the factor form `column_floor_for_factor`, below
+  which General's own inner horizontal scroll would return), so the General tab's inner horizontal scroll stays 0;
+* in `stack` both panes take the body's full content width (viewport - `BODY_INSET_PX` of body margins) and the
+  preview sits above the column.
 
-The 1.0 identity is pinned separately: 500 px column, 541 px preview, a 1065x872 body, no page scroll of either axis,
-the 367 px strip and its four tabs. That is the page the owner ships at 1.0, and this wave must not move it.
+The 1.0 identity is pinned separately: 500 px column, the preview as the body's remainder (537 px on the 2026-12-10
+geometry), a 1061x868 body, no page scroll of either axis, the 367 px strip and its four tabs. That is the page the
+owner ships at 1.0, and this wave must not move it.
 
 Everything is offscreen and builds the real `MainWindowShell`; the compiled resource blob is stubbed because a test
 tree has no build step for it.
@@ -32,7 +34,17 @@ from PySide6.QtWidgets import QMainWindow  # noqa: E402
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.layout_policy import BODY_INSET_PX, PANE_FLOOR_PX, SIDE, STACK  # noqa: E402
+from src.ui.layout_policy import (  # noqa: E402
+    BODY_INSET_PX,
+    PANE_FLOOR_PX,
+    PANE_GAP_PX,
+    SIDE,
+    STACK,
+    column_floor_for_factor,
+    layout_decision,
+)
+from src.ui.pages.proc_page import PROCESS_COLUMN_PX  # noqa: E402
+from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 
 #: The window the sweep measures (the research cell's 900 px viewport; the design default is 700, too short to judge
 #: the vertical end of the column).
@@ -41,28 +53,37 @@ WINDOW_HEIGHT = 900
 #: The three widths: the app's minimum, the design default and the widest supported panel.
 WINDOWS = (1050, 1163, 1366)
 
-#: `(factor, window) -> (mode, expected column)`. The side columns are the policy's answer; the stack column is the
-#: body's full content width, stated through the viewport in the test so the arithmetic is visible.
+#: `(factor, window) -> mode`. Only the MODE is pinned: the column is the app's own answer for the live viewport
+#: (`layout_decision` in `side`, `viewport - scaled_px(BODY_INSET_PX)` in `stack`), so the 15 cells state one
+#: arithmetic instead of fifteen copies of it. 2026-12-10 (the plate's 13/8 band, the pages' 2 px padding, the
+#: window's 8 px margin) moved the columns; the modes did not move, which is what this table is about.
 EXPECTED = {
-    (1.0, 1050): (SIDE, 500),
-    (1.0, 1163): (SIDE, 500),
-    (1.0, 1366): (SIDE, 500),
-    (1.25, 1050): (SIDE, 589),
-    (1.25, 1163): (SIDE, 625),
-    (1.25, 1366): (SIDE, 625),
-    (1.5, 1050): (SIDE, 568),
-    (1.5, 1163): (SIDE, 681),
-    (1.5, 1366): (SIDE, 750),
-    (1.75, 1050): (STACK, 877),
-    (1.75, 1163): (SIDE, 660),
-    (1.75, 1366): (SIDE, 863),
-    (2.0, 1050): (STACK, 860),
-    (2.0, 1163): (STACK, 973),
-    (2.0, 1366): (SIDE, 808),
+    (1.0, 1050): SIDE,
+    (1.0, 1163): SIDE,
+    (1.0, 1366): SIDE,
+    (1.25, 1050): SIDE,
+    (1.25, 1163): SIDE,
+    (1.25, 1366): SIDE,
+    (1.5, 1050): SIDE,
+    (1.5, 1163): SIDE,
+    (1.5, 1366): SIDE,
+    (1.75, 1050): STACK,
+    (1.75, 1163): SIDE,
+    (1.75, 1366): SIDE,
+    (2.0, 1050): STACK,
+    (2.0, 1163): STACK,
+    (2.0, 1366): SIDE,
 }
 
-#: The column's content floor per factor: the General tab starts scrolling inside itself below this.
-COLUMN_FLOORS = {1.0: 500, 1.25: 500, 1.5: 500, 1.75: 575, 2.0: 650}
+
+def _policy(page, factor: float) -> tuple[str, int]:
+    """The layout policy's `(mode, column)` for this page's LIVE inputs - the same call the page makes."""
+    return layout_decision(
+        factor,
+        page.pageScroll.viewport().width(),
+        max(PANE_FLOOR_PX, page.processInfoContainer.minimumSizeHint().width()),
+        column_floor_for_factor(factor),
+    )
 
 
 @pytest.fixture()
@@ -133,7 +154,7 @@ def test_the_side_split_can_be_a_share_of_the_body(qapp, process_state):
 
         settings = _Store()
         page._settings = settings
-        extent = page.pageScroll.viewport().width() - int(round(BODY_INSET_PX))
+        extent = page.pageScroll.viewport().width() - scaled_px(BODY_INSET_PX)
         gap = page._split.handleWidth()
         settings.settings["preview_split_side"] = ""
         settings.settings["preview_split_side_share"] = "0.60"
@@ -141,8 +162,14 @@ def test_the_side_split_can_be_a_share_of_the_body(qapp, process_state):
         applied = page._apply_split_sizes(SIDE, 500)
         expected = int(round(extent * 0.60))
         ceiling = extent - gap - PANE_FLOOR_PX
-        assert applied == max(page._column_floor_px(), min(expected, ceiling)), (
+        target = max(page._column_floor_px(), min(expected, ceiling))
+        # The page's extent is an integer and `_side_column` truncates `extent * share`, so the applied column can land
+        # one pixel under the rounded share (measured 2026-12-10: 748 asked for, 747 applied on a 1246 px body). That
+        # is the splitter's integer remainder, not a policy error; a wider difference would be.
+        assert abs(applied - target) <= 1, (
             f"the share 0.60 of a {extent} px body asked for {expected}, the page applied {applied}")
+        assert page._column_floor_px() <= applied <= ceiling, (
+            f"the applied column {applied} left the [{page._column_floor_px()}, {ceiling}] window the floors state")
 
         # The SAME share at a narrower body asks for the same fraction; a pixel value of `applied` would not move.
         win.resize(1163, WINDOW_HEIGHT)
@@ -150,12 +177,14 @@ def test_the_side_split_can_be_a_share_of_the_body(qapp, process_state):
         page._pending_split.clear()
         settings.settings["preview_split_side"] = ""
         settings.settings["preview_split_side_share"] = "0.60"
-        extent_small = page.pageScroll.viewport().width() - int(round(BODY_INSET_PX))
+        extent_small = page.pageScroll.viewport().width() - scaled_px(BODY_INSET_PX)
         applied_small = page._apply_split_sizes(SIDE, 500)
         expected_small = int(round(extent_small * 0.60))
         ceiling_small = extent_small - gap - PANE_FLOOR_PX
-        assert applied_small == max(page._column_floor_px(), min(expected_small, ceiling_small)), (
+        target_small = max(page._column_floor_px(), min(expected_small, ceiling_small))
+        assert abs(applied_small - target_small) <= 1, (
             f"the share must follow the body: {extent_small} px asked for {expected_small}, got {applied_small}")
+        assert page._column_floor_px() <= applied_small <= ceiling_small
         assert extent_small < extent, "the narrower window must actually be narrower, or this proves nothing"
         assert applied_small != applied or expected_small == applied, (
             "the column must follow the body, not keep the previous physical width")
@@ -241,8 +270,8 @@ def _viewport(page):
 
 @pytest.mark.parametrize("factor,window", sorted(EXPECTED))
 def test_every_measured_cell_has_no_page_scroll_and_both_panes_usable(qapp, process_state, factor, window):
-    """The 15-cell sweep: the policy's mode, the column, zero page horizontal scroll, panes >= 320, no inner scroll."""
-    expected_mode, expected_column = EXPECTED[(factor, window)]
+    """The 15-cell sweep: the policy's mode, the derived column, zero page horizontal scroll, panes >= 320, no inner scroll."""
+    expected_mode = EXPECTED[(factor, window)]
     shell, win = _shell(qapp, factor, window)
     try:
         page = shell.procPage_page
@@ -253,25 +282,25 @@ def test_every_measured_cell_has_no_page_scroll_and_both_panes_usable(qapp, proc
             f"at factor {factor} in a {window} px window (viewport {viewport}) the page is {page.layout_mode!r}, "
             f"not {expected_mode!r}")
         if expected_mode == STACK:
-            from sli_ui_toolkit.ui.managers.ui_scale import scaled_px as _scaled_px
-
-            expected_column = viewport - _scaled_px(BODY_INSET_PX)
+            expected_column = viewport - scaled_px(BODY_INSET_PX)
             assert page.policy_column == expected_column
             assert page.processContainer.width() == expected_column, (
                 "a stacked column takes the body's whole content width")
             assert page.processInfoContainer.width() == expected_column, (
                 "a stacked preview takes the same width as the column")
         else:
+            mode, expected_column = _policy(page, factor)
+            assert mode == SIDE, (
+                f"the policy answers {mode!r} for this {viewport} px viewport; the sweep table says side")
             assert page.policy_column == expected_column
             # One pixel of slack: a QSplitter distributes integer extents between the two panes and can hand one of
             # them the remainder (measured 2026-12-04: 567 where the policy states 568). More than that is a real
             # disagreement between the policy's number and the page.
             assert abs(page.processContainer.width() - expected_column) <= 1, (
                 f"the side column is {page.processContainer.width()} px, not the policy's {expected_column}")
-            from src.ui.layout_policy import column_floor_for_factor as _floor
-
-            assert page.processContainer.width() >= _floor(factor), (
-                f"a side column below its {_floor(factor)} px content floor would make General scroll inside")
+            assert page.processContainer.width() >= column_floor_for_factor(factor), (
+                f"a side column below its {column_floor_for_factor(factor)} px content floor would make General "
+                "scroll inside")
             assert page.processInfoContainer.isVisible()
 
         assert area.horizontalScrollBar().maximum() == 0, (
@@ -294,17 +323,25 @@ def test_every_measured_cell_has_no_page_scroll_and_both_panes_usable(qapp, proc
 
 
 def test_one_point_zero_is_unchanged_at_the_design_window(qapp, process_state):
-    """The identity gate: the shipped 1.0 page - 500 / 541, a 1065x872 body, no scroll, a 367 px strip, four tabs."""
+    """The identity gate: the shipped 1.0 page - 500 / the preview remainder, a 1061x868 body, no scroll, a 367 px strip.
+
+    The body is a RENDERED measurement, so it stays a pinned number: the 2026-12-10 geometry wave (the window's 8 px
+    outer margin, the page plate's 13/8 band, the pages' own 2 px padding where Qt's default was 9) left the 1.0 body
+    at 1061x868 (it read 1065x872 before that wave). The preview is DERIVED from it - body - BODY_INSET_PX -
+    PANE_GAP_PX - the 500 px column - so the arithmetic is stated once, not captured twice.
+    """
     shell, win = _shell(qapp, 1.0, 1163)
     try:
         page = shell.procPage_page
         area = page.pageScroll
         assert page.layout_mode == SIDE
-        assert page.processContainer.width() == 500
-        assert page.processInfoContainer.width() == 541, (
-            "the preview at 1.0 is the remainder of the 1065 px body: 1065 - 18 (margins) - 6 (gap) - 500 = 541")
-        assert (area.widget().width(), area.widget().height()) == (1065, 872), (
-            f"the 1.0 body is {area.widget().width()}x{area.widget().height()}, not the shipped 1065x872")
+        assert page.processContainer.width() == PROCESS_COLUMN_PX
+        body_width, body_height = area.widget().width(), area.widget().height()
+        assert (body_width, body_height) == (1061, 868), (
+            f"the 1.0 body is {body_width}x{body_height}, not the measured 1061x868")
+        assert page.processInfoContainer.width() == (
+            body_width - BODY_INSET_PX - PANE_GAP_PX - PROCESS_COLUMN_PX), (
+            "the preview at 1.0 is the body's remainder after its 18 px frame, the 6 px gap and the 500 px column")
         assert area.horizontalScrollBar().maximum() == 0
         assert area.verticalScrollBar().maximum() == 0, (
             "at 1.0 in a 900 px window the page body fits; a vertical range here would move the page")
@@ -316,29 +353,30 @@ def test_one_point_zero_is_unchanged_at_the_design_window(qapp, process_state):
 
 
 def test_a_live_factor_change_reapplies_the_policy_without_a_restart(qapp, process_state):
-    """`scale:<factor>` on a running window: 500 side -> 681 side -> the whole stacked body, at the design width.
+    """`scale:<factor>` on a running window: the design column -> the policy's yielded column -> the stacked body.
 
-    The numbers come from the same sweep table as every other cell (`EXPECTED`): the gutters scale with the factor, so
-    the column that yields to the preview is a few px narrower than the pre-scale 693 (measured 2026-12-04).
+    The column comes from the same derivation as every other cell (`_policy`): the gutters, the gap and the preview's
+    floor resolve by the factor, so the yielded column follows the body rather than a frozen sweep number.
     """
     shell, win = _shell(qapp, 1.0, 1163)
     try:
         page = shell.procPage_page
-        assert (page.layout_mode, page.processContainer.width()) == (SIDE, 500)
+        assert (page.layout_mode, page.processContainer.width()) == (SIDE, PROCESS_COLUMN_PX)
 
         process_state.set_factor(1.5)
         _settle(qapp)
-        assert page.layout_mode == SIDE, "at 1.5 the 750 px column still fits beside the 320 px preview"
-        assert abs(page.processContainer.width() - EXPECTED[(1.5, 1163)][1]) <= 1, (
-            f"at 1.5 the column yields to {EXPECTED[(1.5, 1163)][1]} px (the sweep's number), "
-            f"not {page.processContainer.width()}")
+        mode, expected = _policy(page, 1.5)
+        assert mode == SIDE, "at 1.5 the 750 px column still fits beside the 320 px preview"
+        assert page.layout_mode == SIDE
+        assert page.policy_column == expected
+        assert abs(page.processContainer.width() - expected) <= 1, (
+            f"at 1.5 the column yields to {expected} px (the policy's answer), not {page.processContainer.width()}")
 
         process_state.set_factor(2.0)
         _settle(qapp)
         assert page.layout_mode == STACK
-        # The body inset scales with the interface factor, so a stacked column takes the viewport minus the SCALED
-        # inset (the same arithmetic the sweep test states) - 973 at 2.0 in a 1163 px window.
-        assert page.processContainer.width() == EXPECTED[(2.0, 1163)][1]
+        # The body inset scales with the interface factor, so a stacked column is the viewport minus the SCALED inset.
+        assert page.processContainer.width() == page.pageScroll.viewport().width() - scaled_px(BODY_INSET_PX)
         assert page.pageScroll.horizontalScrollBar().maximum() == 0
     finally:
         win.close()
@@ -354,9 +392,12 @@ def test_a_window_drag_reapplies_the_policy_without_a_factor_change(qapp, proces
         win.resize(1366, WINDOW_HEIGHT)
         _settle(qapp)
         assert page.layout_mode == SIDE, "at 1366 the capped column still covers its 650 px content floor"
-        assert abs(page.processContainer.width() - EXPECTED[(2.0, 1366)][1]) <= 1, (
-            f"at 2.0 in a 1366 px window the column is {EXPECTED[(2.0, 1366)][1]} px "
-            f"(the sweep's number), not {page.processContainer.width()}")
+        mode, expected = _policy(page, 2.0)
+        assert mode == SIDE
+        assert page.policy_column == expected
+        assert abs(page.processContainer.width() - expected) <= 1, (
+            f"at 2.0 in a 1366 px window the column is {expected} px (the policy's answer), "
+            f"not {page.processContainer.width()}")
         assert page.pageScroll.horizontalScrollBar().maximum() == 0
 
         win.resize(1163, WINDOW_HEIGHT)

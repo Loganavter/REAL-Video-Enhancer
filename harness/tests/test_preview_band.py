@@ -2,12 +2,12 @@
 
 The owner's three decisions, pinned on the real shell:
 
-* when the policy stacks, the preview is a **band above the column** whose height is **16:9 of its width** (937x527 in
-  the design window at 2.0), never a share of the window;
+* when the policy stacks, the preview is a **band above the column** whose height is **16:9 of its width** (the
+  column's width less the pane's own margins), never a share of the window;
 * the band has a **collapse toggle**; collapsed, the preview is gone and the column gets the body's whole width. In side
-  mode that is a visible widening (500 -> 1047 at 1.0); in stacked mode the column already had the full width, and
-  collapsing reclaims the vertical space. The toggle itself floats on the page (not inside the band) so a collapsed
-  band can always be expanded again;
+  mode that is a visible widening (500 -> the body's whole content width at 1.0); in stacked mode the column already
+  had the full width, and collapsing reclaims the vertical space. The toggle itself floats on the page (not inside the
+  band) so a collapsed band can always be expanded again;
 * the **render row** (Start / pause / kill / progress bar + detail) moves into a **sticky footer** in stacked mode: the
   footer is a child of the page viewport, so scrolling the body does not move it. In side mode the row stays in the
   column's flow and the footer is hidden.
@@ -103,11 +103,12 @@ def _viewport_bottom_in_page(page) -> int:
 
 
 def test_the_stacked_band_is_sixteen_by_nine_of_its_width(qapp, factor_state):
-    """At 2.0 in the design window the band is 937x527 - 16:9 of its own width, not a window share.
+    """At 2.0 the band is as wide as the column under it, and 16:9 of its own width - not a window share.
 
-    The width is the stacked body less its scaled frame and the splitter's own chrome, so it moved with the gutter
-    wave (2026-12-04: 973x547 before the frame scaled). The page's scrollbar keeps NO strip (2026-12-09: it floats,
-    so the width never depends on the scroll position without paying a permanent gutter).
+    The width is DERIVED from the column and the pane's own margins (the same arithmetic `_apply_preview_band` uses):
+    2026-12-10 moved the gutters, and a pinned 937x527 described a body that no longer exists. The page's scrollbar
+    keeps NO strip (2026-12-09: it floats, so the width never depends on the scroll position without paying a
+    permanent gutter).
     """
     shell, window = _shell(qapp, 2.0)
     try:
@@ -115,8 +116,11 @@ def test_the_stacked_band_is_sixteen_by_nine_of_its_width(qapp, factor_state):
         assert page.layout_mode == STACK, "this pin needs the stacked layout at 2.0"
         band = page.previewBand
         assert band.isVisible()
-        assert (band.width(), band.height()) == (937, 527), (
-            f"the band is {band.width()}x{band.height()}, not the measured 937x527")
+        margins = page.verticalLayout_5.contentsMargins()
+        expected_width = page.processContainer.width() - margins.left() - margins.right()
+        assert band.width() == expected_width, (
+            f"the band is {band.width()} px wide in a {page.processContainer.width()} px column "
+            f"(the pane margins spend {margins.left() + margins.right()})")
         assert band.height() == round(band.width() * 9 / 16), (
             "the band's height must be 16:9 of its own width at every stacked cell")
         # The band is above the column: its bottom edge is at or above the column's top edge.
@@ -170,7 +174,6 @@ def test_collapsing_in_side_mode_widens_the_column(qapp, factor_state):
         page.set_preview_collapsed(True)
         _settle(qapp)
         full = _viewport(page).width() - scaled_px(BODY_INSET_PX)
-        assert full == 1047
         assert page.processContainer.width() == full, (
             f"the column stayed at {page.processContainer.width()} px; a hidden band gives it all {full}")
         assert not page.processInfoContainer.isVisible()

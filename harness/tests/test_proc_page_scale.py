@@ -4,15 +4,16 @@ Owner decisions (2026-11-24), stated here so every pin has a subject:
 
 * the process column's DESIRED width grows **strictly** with the factor - 500 design px, 750 at 1.5, 1000 at 2.0 -
   and the preview pane takes the remainder while it can. Since wave 2 of the 2026-11-24 layout policy, the invoice is
-  the policy's: at 1.5 in the design window the column yields to 681 so the preview keeps its 320 px floor, and at 2.0
+  the policy's: at 1.5 in the design window the column yields to what the preview's 320 px floor leaves it (665 on the
+  2026-12-10 geometry: the plate's band, the pages' padding and the window's outer margin all moved), and at 2.0
   the page stacks (both panes full width) instead of overflowing horizontally;
 * the process page body **scrolls**, through the toolkit's own `OverlayScrollArea` rather than a stock `QScrollArea`;
 * 1.0 is unchanged: the column is exactly 500 px and the four English labels still fit it whole.
 
 Two numbers are recorded rather than assumed, because the live run and this offscreen tree disagree about which factor
-they belong to: at 1.5 in English the four labels need **549 px**, so they fit the 681 px column; the 732 px figure
+they belong to: at 1.5 in English the four labels need **549 px**, so they fit the 665 px column (2026-12-10); the 732 px figure
 is the 2.0 strip. The overflow path is therefore pinned
-where it actually happens - the Russian labels at 1.5 need 685 px in a 681 px column - where the strip's own row has
+where it actually happens - the Russian labels at 1.5 need 685 px in a 665 px column - where the strip's own row has
 to carry the last tab and `layout_audit` must not call a scrollable bar clipped.
 
 Everything is offscreen and builds the real `MainWindowShell`; the compiled resource blob is stubbed because a test
@@ -34,19 +35,20 @@ from PySide6.QtGui import QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow, QWidget  # noqa: E402
 
-from sli_ui_toolkit.ui.managers.ui_scale import UiScale  # noqa: E402
+from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px  # noqa: E402
 from sli_ui_toolkit.widgets import OverlayScrollArea  # noqa: E402
 
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
+from src.ui.layout_policy import (  # noqa: E402
+    BODY_INSET_PX,
+    PANE_FLOOR_PX,
+    SIDE,
+    column_floor_for_factor,
+    layout_decision,
+)
 from src.ui.pages.proc_page import PROCESS_COLUMN_PX  # noqa: E402
-
-#: The column width the layout policy applies at the design window (1163). 500 is the DESIGN value; 1.5 yields 681
-#: (750 + a 320 px preview does not fit the 1037 px viewport; the residual moved 693 -> 683 when the gutters started
-#: following the factor, 2026-12-04 - the contract is "one number at every site", not a frozen residual) and 2.0
-#: stacks, where the column is the full body width.
-SIDE_COLUMN_WIDTHS = {1.0: 500, 1.5: 681}
 
 #: The English strip's natural width at each factor, measured off the real buttons on this tree (the pins below state
 #: them so a font or style change that moves the labels is a failure, not a surprise). At 1.0 the four widths are the
@@ -63,6 +65,21 @@ FIT_SIZE = (1163, 900)
 
 #: The window's own default (`MainWindowShell` resizes to this); at 2.0 the body is far taller than it.
 DEFAULT_SIZE = (1163, 700)
+
+
+def _policy(page, factor: float) -> tuple[str, int]:
+    """The layout policy's `(mode, column)` for this page's LIVE inputs - the same call the page makes.
+
+    The expected width is DERIVED, not pinned: 500 is the design constant and the capped 1.5 width is whatever the
+    preview's floor leaves, so a geometry change (2026-12-10: the plate's 13/8 band, the pages' 2 px padding, the
+    window's 8 px margin) moves the constants instead of failing a test whose subject is the policy.
+    """
+    return layout_decision(
+        factor,
+        page.pageScroll.viewport().width(),
+        max(PANE_FLOOR_PX, page.processInfoContainer.minimumSizeHint().width()),
+        column_floor_for_factor(factor),
+    )
 
 
 @pytest.fixture()
@@ -111,13 +128,19 @@ def _column(page):
 
 
 def test_the_column_follows_the_layout_policy_at_each_factor(qapp, process_state):
-    """500 at 1.0, 683 at 1.5 (the column yields), and the whole body width when 2.0 stacks."""
-    assert SIDE_COLUMN_WIDTHS[1.0] == PROCESS_COLUMN_PX, "the design constant is the 1.0 width, not a scaled one"
-    for factor, expected in SIDE_COLUMN_WIDTHS.items():
+    """The column is the policy's answer at each factor: the 500 px design width, then the preview's floor's leftover."""
+    assert PROCESS_COLUMN_PX == 500, "the design constant is the 1.0 width, not a scaled one"
+    for factor in (1.0, 1.5):
         shell, window = _shell(qapp, factor)
         try:
             page = shell.procPage_page
-            assert expected == round(PROCESS_COLUMN_PX * factor) or factor == 1.5
+            mode, expected = _policy(page, factor)
+            assert mode == SIDE, f"at {factor} in the design window both panes still fit side by side"
+            assert page.layout_mode == SIDE
+            assert page.policy_column == expected
+            assert expected <= round(PROCESS_COLUMN_PX * factor), (
+                f"at {factor} the policy asked for {expected}, more than the {PROCESS_COLUMN_PX * factor:.0f} px "
+                "desired column")
             for container in (page.processContainer, page.bottomMenuSubContainer):
                 assert abs(container.width() - expected) <= 1, (
                     f"at factor {factor} {container.objectName()} is {container.width()} px, not {expected}: "
@@ -135,11 +158,9 @@ def test_the_column_follows_the_layout_policy_at_each_factor(qapp, process_state
     try:
         page = shell.procPage_page
         assert page.layout_mode == "stack"
-        # The body's frame is a DESIGN 18 px; since the gutters follow the factor the real frame is scaled (36 at 2.0,
-        # measured 2026-12-04). Reading the design number here described a page that is no longer built.
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px as _scaled_px
-
-        full = page.pageScroll.viewport().width() - _scaled_px(18)
+        # The body's frame is a DESIGN number resolved by the factor (BODY_INSET_PX), so the stacked column is the
+        # viewport less the SCALED frame - never a raw 18 and never a second copy of its resolved value.
+        full = page.pageScroll.viewport().width() - scaled_px(BODY_INSET_PX)
         for container in (page.processContainer, page.bottomMenuSubContainer):
             assert container.width() == full, (
                 f"a stacked {container.objectName()} is {container.width()} px, not the body's {full}")
@@ -158,17 +179,20 @@ def test_a_live_factor_change_moves_the_column(qapp, process_state):
 
         UiScale.get_instance().set_factor(1.5)
         _settle(qapp)
-        # The policy's 681 (the sweep's number); a QSplitter may hand the column the odd remainders, hence the 1 px.
-        assert abs(page.processContainer.width() - 681) <= 1, page.processContainer.width()
-        assert abs(page.bottomMenuSubContainer.width() - 681) <= 1, page.bottomMenuSubContainer.width()
+        # The policy's answer for THIS viewport and the live preview floor - the same call the page makes (2026-12-10:
+        # the geometry moved and the old 681 pin described a body that no longer exists).
+        mode, expected = _policy(page, 1.5)
+        assert mode == SIDE
+        assert page.layout_mode == SIDE
+        assert page.policy_column == expected
+        assert abs(page.processContainer.width() - expected) <= 1, page.processContainer.width()
+        assert abs(page.bottomMenuSubContainer.width() - expected) <= 1, page.bottomMenuSubContainer.width()
 
         UiScale.get_instance().set_factor(2.0)
         _settle(qapp)
         assert page.layout_mode == "stack"
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px as _scaled_px
-
-        # The body's frame is a DESIGN 18 px; the page builds it through `scaled_px` (2026-12-04).
-        assert page.processContainer.width() == page.pageScroll.viewport().width() - _scaled_px(18)
+        # The body's frame is a DESIGN number, resolved through `scaled_px` by the page.
+        assert page.processContainer.width() == page.pageScroll.viewport().width() - scaled_px(BODY_INSET_PX)
     finally:
         window.close()
 
