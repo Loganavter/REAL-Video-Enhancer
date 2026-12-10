@@ -776,39 +776,50 @@ class RenderQueue:
         return self.moveSelected(direction)
 
 
-def batch_add_message(added: int, skipped, *, total: int | None = None, unread=()) -> str:
-    """The ONE report a folder add gives: how many rows went in, and every file it left out BY NAME.
+def batch_add_message(added: int, skipped, *, total: int | None = None, unread=(),
+                      already: int = 0, declined: int = 0) -> str:
+    """The ONE report a folder add gives: what went in, of what batch, and why the rest did not.
 
-    A batch that queues part of a folder and reports only a count is indistinguishable from a complete one - the
-    person sees "Added 7 to the queue", the folder had 12, and nothing says which five are missing (defect 11,
-    measured 2026-12-08). The caller collects the names where it decides to skip a file (already queued, refused
-    overwrite) and states them here; a shortfall is never silent.
+    A batch that queues part of a folder and reports only a count is indistinguishable from a complete one - the person
+    sees "Added 7 to the queue", the folder had 12, and nothing says which five are missing (defect 11, measured
+    2026-12-08). Every file the pass left out is named.
 
-    `total` is the batch the read reported as loaded, so the report closes its own arithmetic: "Added 119 of 120".
-    `unread` are the files the folder read REFUSED - they were never in that batch, so they are named separately
-    instead of being added to a count they do not belong to. Measured 2026-12-10 on a folder of 124 files (4
-    unreadable): the report read "Added 119, skipped: <5 names>" next to "Loaded 120 videos", i.e. 124 out of 120.
+    Three populations are kept APART, because mixing them is what made the arithmetic look broken (measured
+    2026-12-10 on a folder of 124 files): `total` is the batch the READ reported as loaded (120), `skipped` and the
+    reason counts belong to that batch (119 + 1 = 120), and `unread` are the files the read refused (4), named in
+    their own clause so 124 = 120 + 4. `already` and `declined` are the reason split of `skipped`: a count with a
+    name is what a person can act on ("1 already in the queue"), and the file names stay beside it.
     """
+    from src.ui import i18n
+
     try:
         count = max(0, int(added))
     except (TypeError, ValueError):
         count = 0
     names = [str(name).strip() for name in (skipped or ()) if str(name).strip()]
     unread_names = [str(name).strip() for name in (unread or ()) if str(name).strip()]
-    denominator = ""
     try:
-        if total is not None and int(total) > 0:
-            denominator = f" of {int(total)}"
+        batch = int(total) if total is not None else 0
     except (TypeError, ValueError):
-        denominator = ""
-    if count:
-        message = f"Added {count}{denominator} to the queue"
-        if names:
-            message += ", skipped: " + ", ".join(names)
-    elif names:
-        message = "Nothing added; skipped: " + ", ".join(names)
+        batch = 0
+
+    if count and batch:
+        message = i18n.trf("Added {added} of {total} to the queue", added=count, total=batch)
+    elif count:
+        message = i18n.trf("Added {added} to the queue", added=count)
     else:
-        message = "Nothing to add"
+        message = i18n.trf("Nothing added")
+
+    reasons = []
+    if already:
+        reasons.append(i18n.trf("{count} already in the queue", count=int(already)))
+    if declined:
+        reasons.append(i18n.trf("{count} skipped at the overwrite question", count=int(declined)))
+    if reasons:
+        message += "; " + ", ".join(reasons)
+    if names:
+        message += i18n.trf("; skipped: {names}", names=", ".join(names))
     if unread_names:
-        message += (f". {len(unread_names)} could not be read: " + ", ".join(unread_names))
+        message += i18n.trf("; {count} could not be read: {names}",
+                            count=len(unread_names), names=", ".join(unread_names))
     return message
