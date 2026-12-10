@@ -178,6 +178,35 @@ class QueuePreviewCache(QObject):
         self._window = keys
         self._generation += 1
 
+    def begin_window_keys(self, keys: Iterable[Any], *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> None:
+        """`begin_window` for a caller that has the KEYS already.
+
+        The window is built from keys by whoever just looked each row up once; re-deriving them from paths here would
+        stat every visible file a second time for the same answer (measured 2026-12-10: a 24-row window asked 232
+        content keys per scroll event, most of them repeats).
+        """
+        self._window = {key for key in keys if key is not None}
+        self._generation += 1
+
+    def frame_for(self, key: Any, *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> Any:
+        """The cached frame for an already-computed key; asks the provider once when this content is unknown."""
+        if key is None or self._provider is None:
+            return None
+        if key in self._frames:
+            self._frames.move_to_end(key)
+            return self._frames[key]
+        self.request_key(key, priority=priority)
+        return None
+
+    def request_key(self, key: Any, *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> None:
+        """Start one decode for an already-computed key (no lookup, no stat)."""
+        if key is None or self._provider is None:
+            return
+        if key in self._frames or key in self._pending:
+            return
+        self._pending.add(key)
+        self._pool.start(_PreviewTask(key, self._provider, self, self._generation), int(priority))
+
     def wants(self, key: PreviewKey, generation: int) -> bool:
         """Whether a queued decode is still worth running (its own window is current, or it is in the new one)."""
         if key in self._frames:
@@ -195,23 +224,14 @@ class QueuePreviewCache(QObject):
         name = str(path or "")
         if not name or self._provider is None:
             return None
-        key = self.key(name)
-        if key in self._frames:
-            self._frames.move_to_end(key)
-            return self._frames[key]
-        self.request(name, priority=priority)
-        return None
+        return self.frame_for(self.key(name), priority=priority)
 
     def request(self, path: Any, *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> None:
         """Start one decode for `path`'s CURRENT content, if there is a provider, no answer and nothing in flight."""
         name = str(path or "")
         if not name or self._provider is None:
             return
-        key = self.key(name)
-        if key in self._frames or key in self._pending:
-            return
-        self._pending.add(key)
-        self._pool.start(_PreviewTask(key, self._provider, self, self._generation), int(priority))
+        self.request_key(self.key(name), priority=priority)
 
     def forget(self, path: Any) -> None:
         """Drop this path's cached answer (its next look asks again)."""

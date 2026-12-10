@@ -44,7 +44,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QThread, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
 from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
@@ -1207,7 +1207,7 @@ def _status_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowC
 #: scroll builds nothing. Measured 2026-12-10: one row costs ~21 ms to build (16 Button children, the profile dominated
 #: by `queue_row_columns` through `_row`'s `rect_fn`), and the table used to build EVERY row of the model in both hosts -
 #: a folder add of 300 files therefore spent ~10 s of GUI time on rows nobody was looking at.
-VISIBLE_RANGE_OVERSCAN_SCREENS = 1
+VISIBLE_RANGE_OVERSCAN_SCREENS = 0.5
 
 
 def _badge_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
@@ -2741,13 +2741,27 @@ class RenderQueueTable(QWidget):
         """
         body = self._body
         pairs = body.indexed_rows()
-        self._thumbnails.begin_window([row.row_text().key for _, row in pairs])
         first, last = body.visible_range()
         on_screen = set(range(first, last + 1)) if first >= 0 else set()
+
+        # ONE content lookup per row per window. The key carries `(path, mtime_ns, size)`, i.e. two stats; asking it for
+        # the window and again for each frame made a 24-row window cost 232 lookups on a single scroll event (measured
+        # 2026-12-10). The map built here is also what a landed frame reads: `_on_preview_ready` then costs NO lookup.
+        triples = []
         for index, row in pairs:
+            key = self._thumbnails.key(row.row_text().key)
+            if key is not None:
+                triples.append((index, row, key))
+        window_index: dict[Any, list[int]] = {}
+        for index, _row, key in triples:
+            window_index.setdefault(key, []).append(index)
+        self._window_index = window_index
+        self._thumbnails.begin_window_keys([key for _index, _row, key in triples])
+
+        for index, row, key in triples:
             priority = (PREVIEW_PRIORITY_VISIBLE if index in on_screen
                         else PREVIEW_PRIORITY_BACKGROUND)
-            row.set_thumbnail(self._thumbnails.frame(row.row_text().key, priority=priority))
+            row.set_thumbnail(self._thumbnails.frame_for(key, priority=priority))
 
 
     def _on_window_changed(self) -> None:
@@ -2761,9 +2775,9 @@ class RenderQueueTable(QWidget):
         file (its key differs), and a file replaced on disk has a new key. Either way the arrival is stale, and the
         row must keep showing its placeholder rather than another file's frame.
         """
-        for row in self._body.rows():
-            path = row.row_text().key
-            if path and self._thumbnails.key(path) == key:
+        for index in getattr(self, "_window_index", {}).get(key, ()):
+            row = self._body.row_at(index)
+            if row is not None:
                 row.set_thumbnail(frame)
 
 
@@ -3199,8 +3213,9 @@ class RenderQueueTable(QWidget):
             except Exception:  # pragma: no cover - a row double without the signal
                 pass
             row._queue_wired = True
-        # A row is new, so its path has no frame yet: ask the cache (one decode per path, off the GUI thread).
-        self._apply_thumbnails()
+        # The pictures are asked for by the WINDOW hook, which runs on every window refresh - including this one
+        # (`_refresh_window` calls it after `row_hook`). Asking here as well built the same window twice per scroll
+        # (measured 2026-12-10), for the same answer.
         # ... and a new row has a new WIDTH: the captions band reads the rows' width, so it must re-place after a
         # rebuild or it keeps the width of the row that is gone (measured 2026-12-09: the "all" pin stood six pixels
         # right of the column it sits above).

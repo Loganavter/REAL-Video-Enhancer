@@ -185,20 +185,22 @@ def test_the_viewport_rows_are_asked_before_the_overscan_rows(qapp):
     _drain(table, qapp)          # the first window's misses, so only the SCROLL's requests are recorded below
 
     cache = table.thumbnail_cache()
-    original = cache.frame
+    original = cache.frame_for
     lanes: dict[str, int] = {}
 
-    def spy(path, *, priority=PREVIEW_PRIORITY_VISIBLE):
-        lanes.setdefault(str(path), int(priority))
-        return original(path, priority=priority)
+    def spy(key, *, priority=PREVIEW_PRIORITY_VISIBLE):
+        # The table asks by KEY now (it has just looked each row's content up once, see `_apply_thumbnails`); the lane
+        # is what this test is about, so the spy reads the key's path and records the priority it was asked at.
+        lanes.setdefault(str(key.path), int(priority))
+        return original(key, priority=priority)
 
-    cache.frame = spy
+    cache.frame_for = spy
     try:
         _scroll_to(table, 120)   # a window whose rows were never asked about, in a settled viewport
         _settle(qapp)
         _drain(table, qapp)
     finally:
-        cache.frame = original
+        cache.frame_for = original
 
     body = table.body()
     first, last = body.visible_range()

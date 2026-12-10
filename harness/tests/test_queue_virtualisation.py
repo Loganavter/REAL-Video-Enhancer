@@ -33,7 +33,8 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from src.ui.RenderQueue import RenderQueue  # noqa: E402
-from src.ui.queue_rows import RenderQueueTable, queue_row_painter, queue_row_text  # noqa: E402
+from src.ui.queue_rows import (VISIBLE_RANGE_OVERSCAN_SCREENS, RenderQueueTable, queue_row_painter,
+                               queue_row_text)  # noqa: E402
 
 #: Enough rows that "built everything" and "built the window" are different numbers by an order of magnitude.
 NAMES = 300
@@ -113,18 +114,23 @@ def test_a_large_queue_holds_only_a_page_plus_overscan_of_rows(qapp, unit_factor
     below = overscan - overscan // 2
 
     assert table.count() == NAMES, "the table lost rows: the MODEL's length is the list's length"
-    assert (page, overscan, table.row_height()) == (10, 10, 44), (
-        f"the shipped box changed shape: page={page} overscan={overscan} row={table.row_height()}")
-    assert len(table.rows()) == page + below == 15, (
-        f"the table built {len(table.rows())} row widgets for {NAMES} names; a page + overscan is 15")
+    # The numbers are DERIVED from the shipped constants: the overscan is a share of a screen, and a large queue's
+    # widget count follows it (halved from a full screen on 2026-12-10: a scroll rebinds every row that enters the
+    # window, so a page of overscan past the viewport cost ~5 rebinds per event instead of ~3).
+    assert (page, table.row_height()) == (10, 44), (
+        f"the shipped box changed shape: page={page} row={table.row_height()}")
+    assert overscan == max(0, int(round(page * VISIBLE_RANGE_OVERSCAN_SCREENS))), (
+        f"the overscan {overscan} is not the declared share of a {page}-row page")
+    assert len(table.rows()) == page + below, (
+        f"the table built {len(table.rows())} row widgets for {NAMES} names; a page + overscan is {page + below}")
     assert len(table.rows()) <= page + overscan, "more widgets than a page plus its overscan"
-    assert sorted(_bound(table)) == list(range(15)), "the built rows are not the head of the model"
+    assert sorted(_bound(table)) == list(range(page + below)), "the built rows are not the head of the model"
 
     # ... and it stays that way past the head of the list: the window is a page plus a FULL overscan in the middle.
     _scroll_to(table, 150)
     _settle(qapp)
-    assert len(table.rows()) == page + overscan == 20, (
-        f"mid-list the table built {len(table.rows())} rows; the window is one page plus one screen")
+    assert len(table.rows()) == page + overscan, (
+        f"mid-list the table built {len(table.rows())} rows; the window is one page plus its overscan")
     assert len(table.rows()) < NAMES // 10, "the table is still building a large fraction of the queue"
 
 
