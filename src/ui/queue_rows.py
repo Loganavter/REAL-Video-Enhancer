@@ -1429,6 +1429,11 @@ class QueueRowButton(Button):
         #: The decoded middle frame the table handed over (None until the provider answers) - the thumbnail region
         #: paints it with `image_fill="cover"`, and the film-glyph plate stays while it is None.
         self._thumb_frame: Any = None
+        #: The content key this row's file was last looked up under (`QueuePreviewCache.key`). The key is two `stat`
+        #: calls, and a scroll asks every visible row for it on EVERY event: on a mounted folder those calls cost
+        #: milliseconds, and the flick in the measured log spent 3 ms a pass in them alone (measured 2026-12-10). A
+        #: rebound row stands for another file, so `rebind` drops this and the key is looked up once per binding.
+        self._preview_key: Any = None
         #: Which of the two optional columns were painted last: a dropped column's rows are cleared, because Qt
         #: answers a zero-width elide with an ellipsis - a stray glyph in a column the row does not show.
         self._shown = (True, True)
@@ -1533,6 +1538,7 @@ class QueueRowButton(Button):
         self._text = text
         self._source = source
         self._thumb_frame = frame
+        self._preview_key = None
         self._shown = None
         self._title_width = None
         self._stated_badge = None
@@ -3421,7 +3427,13 @@ class RenderQueueTable(QWidget):
         # 2026-12-10). The map built here is also what a landed frame reads: `_on_preview_ready` then costs NO lookup.
         triples = []
         for index, row in pairs:
-            key = self._thumbnails.key(row.row_text().key)
+            # ONE lookup per BINDING, not per scroll: the row remembers the key its file got, and `rebind` is what
+            # invalidates it (it is another file then). The key's own promise - a re-encoded file gets a new key - holds
+            # for the moment the row was bound, which is when its picture is decided.
+            key = getattr(row, "_preview_key", None)
+            if key is None:
+                key = self._thumbnails.key(row.row_text().key)
+                row._preview_key = key
             if key is not None:
                 triples.append((index, row, key))
         window_index: dict[Any, list[int]] = {}
