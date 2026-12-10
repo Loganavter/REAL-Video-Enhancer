@@ -45,7 +45,7 @@ from types import SimpleNamespace
 from typing import Any, Callable
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtGui import QColor, QIcon, QRegion
 from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
 from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
 from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea, Text
@@ -1213,6 +1213,22 @@ def _status_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowC
 #: a folder add of 300 files therefore spent ~10 s of GUI time on rows nobody was looking at.
 VISIBLE_RANGE_OVERSCAN_SCREENS = 0.5
 
+#: Whether the list PAINTS its rows instead of compositing one widget per row, DEFAULT OFF.
+#:
+#: Measured 2026-12-10 (300 rows, 1200x700, offscreen): a scroll event cost ~22.4 ms, ~12-16 ms of it paint, and Button's
+#: `paintEvent` ran 14.2 times per event - even when the scroll moved the window not at all. The cause is structural: the
+#: rows are child widgets of a content widget as tall as the model, and `QScrollArea` scrolls by MOVING that widget, which
+#: cannot be blitted, so the whole viewport repaints.
+#:
+#: The painted path keeps the same row widgets (so the look, the geometry and every text builder stay one answer) but
+#: never shows them: they are renderers, and the VIEW paints them into one canvas pixmap that it blits on scroll, so an
+#: event repaints one exposed strip. A host chooses it at construction (`QueueRowsView(painted=True)` /
+#: `RenderQueueTable(painted=True)`); the shipped widget path is untouched while this is False.
+#:
+#: It is a PAINTING path only: a hidden row has no pointer, so hover plates, per-region tooltips, the keyboard walk and
+#: the press that selects a row stay on the widget path (see `QueueRowsView`).
+PAINTED_ROWS = False
+
 
 def _badge_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
     """The percentage badge's own text - empty (and unpainted) when the job has nothing to report.
@@ -1603,11 +1619,15 @@ class QueueRowButton(Button):
             return False
         return super().event(event)
 
-    def set_row_text(self, text: QueueRowText) -> None:
-        """Restate the row from a new `QueueRowText` - only the parts that moved are rebuilt."""
+    def set_row_text(self, text: QueueRowText) -> bool:
+        """Restate the row from a new `QueueRowText` - only the parts that moved are rebuilt.
+
+        Answers whether anything moved: the painted path re-renders exactly the rows whose text changed, and a widget
+        path ignores the answer (its own `update()` is what repaints).
+        """
         previous = self._text
         if text == previous:
-            return
+            return False
         self._text = text
         if (previous.title, previous.meta) != (text.title, text.meta):
             self.update_region(QUEUE_REGION_TITLE, rows=self._rows_for(QUEUE_REGION_TITLE))
@@ -1627,6 +1647,7 @@ class QueueRowButton(Button):
         if previous.tooltip != text.tooltip:
             self.setToolTip(text.tooltip)
         self._restate()
+        return True
 
     def set_row_colors(self, colors: QueueRowColors) -> None:
         """Re-resolve the palette: the rows carry QColors, so a theme switch has to restate them."""
@@ -1752,6 +1773,17 @@ class QueueRowsView(SurfaceScrollArea):
     Model index and widget position are therefore different facts: a row is placed at `index * row_height` in the
     body's own coordinate space, which is what keeps a press hit-test (`_index_at`), a drag band, `content_height()`
     and every index-addressed answer (`row_at`, `currentRow`, `itemText`, `selectedRows`) reading MODEL indices.
+
+    THE PAINTED PATH (`PAINTED_ROWS`, `painted=True` at construction; measured 2026-12-10) keeps the same rows but never
+    shows them: the body is a hidden extent carrier, the rows are renderers, and this view paints them into one canvas
+    pixmap that it BLITS on scroll (`scrollContentsBy`), so a scroll event renders one exposed strip (0.9 row paints and
+    ~2.6 ms against the widget path's 14.2 and ~21 ms on the same box). The pixel contract is the row's own: the same
+    `QueueRowButton`, rendered onto the host's grabbed backdrop, is identical to the composited row within 8 levels in
+    both looks (`harness/tests/test_queue_virtualisation.py`).
+
+    The painted path is PAINTING ONLY: the rows it draws are hidden widgets, so hover plates, per-region tooltips, the
+    keyboard walk and the press that selects a row are the widget path's and do not exist here yet. A host that turns it
+    on gets the same extent, the same hit-test arithmetic and the same selection ANSWERS, but not the pointer's.
     """
 
 
@@ -1759,7 +1791,30 @@ class QueueRowsView(SurfaceScrollArea):
 
     def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None,
                  surface_token: str = "dialog.background", fade_token: str | None = None,
-                 corner_radius: int = 0, reserve_scrollbar: bool = True):
+                 corner_radius: int = 0, reserve_scrollbar: bool = True, painted: bool | None = None):
+        # Stated BEFORE the base constructor: the base installs this widget as its viewport's event filter, and a paint
+        # or resize event can reach `eventFilter` while `super().__init__` is still running.
+        #: The painted path (`PAINTED_ROWS`): this view paints the rows into ONE canvas and blits it on scroll. The row
+        #: widgets still exist and still own their text, geometry and look - they are just never shown, so Qt never
+        #: composites them into the window.
+        self._painted = PAINTED_ROWS if painted is None else bool(painted)
+        #: The canvas the painted path blits: viewport-sized pixels, transparent where nothing is painted. `_canvas_key`
+        #: is the (width, height, scroll value) it was built for - a mismatch means it must be rebuilt from scratch.
+        self._canvas: Any = None
+        self._canvas_key: tuple[int, int, int] | None = None
+        #: Model indices whose pixels in `_canvas` are stale; empty means the canvas already states them.
+        self._dirty: set[int] = set()
+        #: A full canvas pass is owed (a rebuild, a resize, a restate of every row).
+        self._canvas_full = True
+        #: The host's own pixels behind the viewport (the plate a row sits on), grabbed once per canvas rebuild; the
+        #: rows' cells start from it so their antialiasing sees the surface they will actually be composited onto.
+        self._backdrop: Any = None
+        #: Set while the backdrop is being grabbed: the viewport's own paint produces nothing then, which is what makes
+        #: the grab a picture of the HOST and not of the rows.
+        self._grabbing_backdrop = False
+        #: The table's logical "the rows area is shown" answer: the painted path keeps its extent widget hidden and
+        #: records the answer here instead (`rows_area_visible`).
+        self._rows_shown = True
         super().__init__(parent, surface_token=surface_token, fade_token=fade_token,
                          corner_radius=corner_radius,
                          reserve_scrollbar_space=reserve_scrollbar,
@@ -1768,6 +1823,11 @@ class QueueRowsView(SurfaceScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        if self._painted:
+            # The host's backdrop is grabbed between paints, on a timer that dies with this widget.
+            self._backdrop_timer = QTimer(self)
+            self._backdrop_timer.setSingleShot(True)
+            self._backdrop_timer.timeout.connect(self._refresh_backdrop)
         #: The table's answer to "which rows are selected": a table that OWNS the model's list answers from its own
         #: selection, the mirrored one reads the model. Set by `RenderQueueTable`; a body built alone reads its source.
         self.selection_provider: Callable[[], set[int]] | None = None
@@ -1797,10 +1857,265 @@ class QueueRowsView(SurfaceScrollArea):
         # own coordinate space. That is what keeps the band, the press hit-test and the scroll extent answering in
         # model indices instead of in widget positions.
         self.setWidget(self._body)
+        if self._painted:
+            # The body is the EXTENT CARRIER only: it keeps the scrollbar's range (`content_height()`), and it stays
+            # hidden because a visible child of the viewport is moved by the scroll area - the repaint-per-event this
+            # path exists to remove. The rows are its children too, held as renderers (`_render_row`).
+            self._body.hide()
+            self.viewport().installEventFilter(self)
         self.verticalScrollBar().valueChanged.connect(self._on_scrolled)
         self.refresh_requested.connect(self._apply)
         self.setSizePolicy(QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed))
 
+
+    # -- the painted path: ONE canvas, blitted on scroll -------------------------------------------------
+
+    def is_painted(self) -> bool:
+        """Whether this view paints its rows itself (`PAINTED_ROWS`, or the host's construction choice)."""
+        return bool(getattr(self, "_painted", False))
+
+    def set_rows_visible(self, visible: bool) -> None:
+        """The table's "there is something to show" switch - without showing the painted path's extent carrier."""
+        self._rows_shown = bool(visible)
+        if self._painted:
+            self._body.setHidden(True)
+        else:
+            self._body.setVisible(self._rows_shown)
+
+    def rows_area_visible(self) -> bool:
+        """Whether the rows area is logically shown (the painted path keeps its carrier hidden by construction)."""
+        return bool(getattr(self, "_rows_shown", True))
+
+    def invalidate_row(self, index: int) -> None:
+        """Ask the painted path to re-render one row (a landed thumbnail, a restated text). No-op on the widget path."""
+        if not self._painted:
+            return
+        index = int(index)
+        self._dirty.add(index)
+        rect = self._row_viewport_rect(index).intersected(self.viewport().rect())
+        if not rect.isEmpty():
+            self.viewport().update(rect)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
+        """Paint the viewport from the canvas (the painted path only); everything else is the scroll area's own."""
+        if self._painted and watched is self.viewport():
+            kind = event.type()
+            if kind == QEvent.Type.Paint:
+                if self._grabbing_backdrop:
+                    return True
+                self._paint_viewport(event)
+                return True
+            if kind == QEvent.Type.Resize:
+                # The canvas is viewport-sized: a new size means a new canvas (and a full pass).
+                self._canvas = None
+                self._canvas_key = None
+                self._backdrop = None
+                self._canvas_full = True
+        return super().eventFilter(watched, event)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+        """No op on the painted path: the rows are painted into the canvas, not into this widget's own backing store."""
+        if self._painted:
+            return
+        super().paintEvent(event)
+
+    def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802 - Qt API
+        """The painted path BLITS: the canvas moves with the content, and only the exposed strip is repainted.
+
+        `QScrollArea`'s own handler moves the content widget, and a widget move cannot be blitted - which is the measured
+        reason one scroll event repainted 14 row widgets whatever the scroll did. Here the widget carrying the extent is
+        never shown, so the pixels are the canvas's: one row-height strip is re-rendered per event and the rest is a
+        shift of the pixmap.
+        """
+        if not self._painted:
+            super().scrollContentsBy(dx, dy)
+            return
+        value = int(self.verticalScrollBar().value())
+        # The body keeps stating CONTENT space (it is what `mapFromGlobal`, the band and `row_top` read), placed exactly
+        # where the scroll area would have placed it; a hidden widget's move paints nothing.
+        self._body.move(0, -value)
+        changed = self._refresh_window()
+        self._invalidate_for_scroll(dy, changed)
+        self.viewport().update()
+
+    def _invalidate_for_scroll(self, dy: int, changed: set[int]) -> None:
+        """State what the scroll made stale: the rows that changed widget, plus the strip the blit exposed."""
+        self._dirty.update(changed)
+        canvas = self._canvas
+        if canvas is None or self._canvas_key is None or not dy or abs(int(dy)) > self.row_height():
+            # No canvas yet, a jump of more than a row, or a scroll that is not a scroll of the canvas: render it all.
+            self._canvas_full = True
+            return
+        width, height, old = self._canvas_key
+        if old != int(self.verticalScrollBar().value()) + int(dy):
+            self._canvas_full = True
+            return
+        canvas.scroll(0, int(dy), QRect(0, 0, width, height))
+        strip = (QRect(0, height + int(dy), width, -int(dy)) if dy < 0
+                 else QRect(0, 0, width, int(dy)))
+        self._canvas_key = (width, height, int(self.verticalScrollBar().value()))
+        self._dirty.update(self._indices_touching(strip))
+
+    def _paint_viewport(self, event) -> None:
+        """The painted path's ONE paint: bring the canvas up to date, then blit the damaged region out of it."""
+        from PySide6.QtGui import QPainter
+
+        canvas = self._ensure_canvas()
+        if canvas is None:
+            return
+        self._flush_canvas()
+        painter = QPainter(self.viewport())
+        try:
+            rect = QRect(event.rect()).intersected(self.viewport().rect())
+            if not rect.isEmpty():
+                painter.drawPixmap(rect, canvas, rect)
+        finally:
+            painter.end()
+
+    def _ensure_canvas(self):
+        """The canvas for the CURRENT viewport size and scroll offset, built (and cleared) when either moved."""
+        from PySide6.QtGui import QPixmap
+
+        size = self.viewport().size()
+        if size.width() <= 0 or size.height() <= 0:
+            return None
+        key = (int(size.width()), int(size.height()), int(self.verticalScrollBar().value()))
+        if self._canvas is not None and self._canvas_key == key:
+            return self._canvas
+        if self._canvas is None or self._canvas.size() != size:
+            self._canvas = QPixmap(size)
+            self._canvas.fill(Qt.GlobalColor.transparent)
+            # The backdrop is the HOST's pixels, and a grab cannot run inside this paint (`host.grab()` re-enters the
+            # paint machinery: "Recursive repaint detected", measured 2026-12-10). It is asked for on the next turn and
+            # the cells paint on plain transparency until it lands - one frame, on a resize, not a steady state.
+            self._backdrop = None
+            self._request_backdrop()
+        else:
+            # The offset moved without a `scrollContentsBy` (a bar write inside a layout pass): nothing was blitted.
+            self._canvas_full = True
+        self._canvas_key = key
+        return self._canvas
+
+    def _request_backdrop(self) -> None:
+        """Ask for the host's pixels on the next event-loop turn (never inside a paint)."""
+        timer = getattr(self, "_backdrop_timer", None)
+        if timer is not None:
+            timer.start(0)
+
+    def _refresh_backdrop(self) -> None:
+        """Grab (again) the pixels the host paints behind the viewport, and repaint the page onto them."""
+        if not self._painted:
+            return
+        try:
+            size = self.viewport().size()
+            if size.width() <= 0 or size.height() <= 0:
+                return
+            backdrop = self._grab_backdrop(size)
+            if backdrop is None:
+                return
+            self._backdrop = backdrop
+            self._canvas_full = True
+            self.viewport().update()
+        except RuntimeError:  # pragma: no cover - a timer that outlived its widget
+            return
+
+    def _grab_backdrop(self, size):
+        """The pixels the host paints BEHIND the viewport, once per rebuild - what a row is composited onto.
+
+        A row paints transparent where it has nothing to say, and its text is antialiased against whatever sits under
+        it; rendering it onto an empty canvas therefore produces the wrong fringes (measured 2026-12-10: ~9.5k pixels,
+        up to 70 levels, all of them on glyph edges). The host's own plate is that "whatever", so it is grabbed rather
+        than guessed from a token: the painted path has no second opinion about the page's palette. Only the rows' own
+        cells read it (`_render_row`), so an overlay the host paints above the viewport (a floating scrollbar) never
+        enters the canvas.
+        """
+        host = self.parentWidget()
+        viewport = self.viewport()
+        if host is None or viewport is None:
+            return None
+        try:
+            region = QRect(viewport.mapTo(host, QPoint(0, 0)), size)
+            self._grabbing_backdrop = True
+            try:
+                pixmap = host.grab(region)
+            finally:
+                self._grabbing_backdrop = False
+            return pixmap if pixmap is not None and pixmap.size() == size else None
+        except Exception:  # pragma: no cover - a host that cannot be rendered (a probe with no window)
+            return None
+
+    def _flush_canvas(self) -> None:
+        """Render the stale rows into the canvas - the visible page after a rebuild, the damaged rows after a scroll."""
+        if self._canvas is None or (not self._dirty and not self._canvas_full):
+            return
+        from PySide6.QtGui import QPainter
+
+        indices = self._visible_indices() if self._canvas_full else sorted(self._dirty)
+        painter = QPainter(self._canvas)
+        try:
+            for index in indices:
+                self._render_row(painter, index)
+        finally:
+            painter.end()
+        self._dirty.clear()
+        self._canvas_full = False
+
+    def _render_row(self, painter, index: int) -> None:
+        """Paint MODEL row `index` where the widget path puts it: the cell's span, at its content offset minus the scroll.
+
+        The row is the SAME `QueueRowButton` the widget path builds, rendered rather than composited: `render()` runs its
+        own `paintEvent` into `painter`, so the row's look, its regions and its texts are one implementation. The cell
+        starts as the HOST's own pixels rather than as an empty square: a row paints nothing where it has nothing to
+        say, and its glyph antialiasing has to see the surface it will actually sit on (measured 2026-12-10: an empty
+        cell cost ~9.5k pixels of difference on glyph edges in each look, up to 70 levels).
+        """
+        from PySide6.QtGui import QPainter
+
+        row = self._bound.get(int(index))
+        if row is None:
+            return
+        box = self._row_viewport_rect(index)
+        if not box.intersects(self.viewport().rect()):
+            return
+        painter.save()
+        try:
+            painter.setClipRect(box)
+            backdrop = self._backdrop
+            if backdrop is not None:
+                painter.drawPixmap(box, backdrop, box)
+            else:
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+                painter.fillRect(box, Qt.GlobalColor.transparent)
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            # `DrawChildren` only: the default `DrawWindowBackground` fills the cell with the widget's palette colour,
+            # which a live row never paints - the row is bare and the plate behind it shows through.
+            row.render(painter, box.topLeft(), QRegion(), QWidget.RenderFlag.DrawChildren)
+        finally:
+            painter.restore()
+
+    def _row_viewport_rect(self, index: int) -> QRect:
+        """A MODEL row's box in VIEWPORT pixels: the span, and its content offset minus the current scroll value."""
+        top = self.row_top(index) - int(self.verticalScrollBar().value())
+        return QRect(self.span(), top, self._row_width_px(), self.row_height())
+
+    def _visible_indices(self) -> list[int]:
+        """The built rows the viewport shows right now."""
+        view = self.viewport().rect()
+        return [index for index in sorted(self._bound) if self._row_viewport_rect(index).intersects(view)]
+
+    def _indices_touching(self, rect: QRect) -> set[int]:
+        """The built rows whose viewport box overlaps `rect` (the strip a blit exposed)."""
+        return {index for index in self._bound if self._row_viewport_rect(index).intersects(rect)}
+
+    def _invalidate_all(self) -> None:
+        """Every built row's pixels are stale (a palette, a scale or a language pass): render the page again."""
+        if not self._painted:
+            return
+        self._canvas_full = True
+        self._dirty.update(self._bound)
+        # A palette or a scale pass moves what the HOST paints behind the rows too, so the backdrop is re-grabbed.
+        self._request_backdrop()
+        self.viewport().update()
 
     # -- wiring ------------------------------------------------------------------------------------
 
@@ -1859,6 +2174,7 @@ class QueueRowsView(SurfaceScrollArea):
         self._colors = colors
         for row in self._bound.values():
             row.set_row_colors(colors)
+        self._invalidate_all()
 
     def set_metrics(self, metrics: QueueRowMetrics) -> None:
         self._metrics = metrics
@@ -1866,6 +2182,7 @@ class QueueRowsView(SurfaceScrollArea):
             row.set_metrics(metrics)
         self._sync_extent()
         self._refresh_window(force=True)
+        self._invalidate_all()
 
 
     def set_language(self, language: str | None) -> None:
@@ -2086,6 +2403,8 @@ class QueueRowsView(SurfaceScrollArea):
         self._window = (-1, -1)
         self._sync_extent()
         self._refresh_window(force=True)
+        # Every row is a NEW binding: the canvas cannot keep a single pixel of the previous list.
+        self._invalidate_all()
         if self.row_hook is not None:
             self.row_hook()
         self._apply()
@@ -2145,34 +2464,50 @@ class QueueRowsView(SurfaceScrollArea):
         for index, row in self._bound.items():
             row.setGeometry(span, self.row_top(index), width, height)
 
-    def _refresh_window(self, force: bool = False) -> None:
-        """Bring the built rows in line with the window: release what left, bind what arrived, place them all."""
+    def _refresh_window(self, force: bool = False) -> set[int]:
+        """Bring the built rows in line with the window: release what left, bind what arrived, place them all.
+
+        Answers the MODEL indices whose widget the pass created or rebound. The painted path re-renders exactly those
+        (their pixels are the ones the canvas cannot keep while the row stands for another file).
+        """
         if not self._on_gui_thread():
             self.refresh_requested.emit()
-            return
+            return set()
         first, last = self.window_range()
         if (first, last) == self._window and not force:
-            return
+            return set()
         self._window = (first, last)
+        changed: set[int] = set()
         wanted = set(range(first, last + 1)) if first >= 0 else set()
         for index in [index for index in self._bound if index not in wanted]:
             self._release(self._bound.pop(index))
+            changed.add(index)
         created = False
         for index in sorted(wanted):
             if index in self._bound:
                 continue
             row, is_new = self._bind(index)
             self._bound[index] = row
+            changed.add(index)
             created = created or is_new
         self._layout_rows()
         for row in self._bound.values():
-            row.show()
+            if self._painted:
+                # A renderer, never a composited widget: a shown row is exactly the repaint this path removes.
+                row.hide()
+            else:
+                row.show()
         self._trim_pool()
         if created and self.row_hook is not None:
             # ONLY a new widget needs its filters and its `rightClicked`: a rebound one keeps both.
             self.row_hook()
         if self.window_hook is not None:
             self.window_hook()
+        if self._painted and changed:
+            # A rebound row stands for another file: its canvas pixels are stale even where the strip did not move.
+            self._dirty.update(changed)
+            self.viewport().update()
+        return changed
 
     def _on_scrolled(self, *_args) -> None:
         """The bar moved: the window moved with it."""
@@ -2199,11 +2534,19 @@ class QueueRowsView(SurfaceScrollArea):
         if self._source is not None and not self._jobs:
             self._jobs = self._source.jobs()
         selected = self.selected_rows()
+        restated: set[int] = set()
         for index, row in self._bound.items():
-            row.set_row_text(self._row_text(index, self._job_at(index), index in selected))
+            if row.set_row_text(self._row_text(index, self._job_at(index), index in selected)):
+                restated.add(index)
         if force:
             for row in self._bound.values():
                 row.set_row_colors(self._colors)
+            # A forced pass restates the palette on EVERY row: the whole page is stale, not just `restated`.
+            self._invalidate_all()
+            return
+        if self._painted and restated:
+            self._dirty.update(restated)
+            self.viewport().update()
 
 
     def _on_model_selection(self, _row: int = -1) -> None:
@@ -2477,7 +2820,7 @@ class RenderQueueTable(QWidget):
 
     def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None,
                  header: bool = True, selection_mode: str = "single", visible_rows: int | None = None,
-                 surface_token: str = "dialog.background"):
+                 surface_token: str = "dialog.background", painted: bool | None = None):
         super().__init__(parent)
         self._metrics = metrics or QueueRowMetrics.resolve()
         # Resolved here, not by the host: the tab and the card are the same widget and must not depend on one of them
@@ -2526,7 +2869,7 @@ class RenderQueueTable(QWidget):
         # the host states the token once, and the area re-resolves it on a theme switch like its own surface.
         self._body = QueueRowsView(self, metrics=self._metrics, surface_token=None,
                                    fade_token=surface_token or "dialog.background",
-                                   corner_radius=self.plate_radius())
+                                   corner_radius=self.plate_radius(), painted=painted)
         if self._header is not None:
             # The band reads the ROWS' width (the body owns the scrollbar strip), so a caption stands over its own
             # column by construction; the reserve is only the fallback while no row exists.
@@ -2811,6 +3154,7 @@ class RenderQueueTable(QWidget):
             row = self._body.row_at(index)
             if row is not None:
                 row.set_thumbnail(frame)
+                self._body.invalidate_row(index)
 
 
     # -- the content -----------------------------------------------------------------------------------
@@ -2888,7 +3232,7 @@ class RenderQueueTable(QWidget):
 
     def rows_visible(self) -> bool:
         """Whether the rows area is shown - a table with no rows hides it and leaves the band (and the pin)."""
-        return not self._body.isHidden()
+        return self._body.rows_area_visible()
 
     def itemText(self, index: int) -> str:  # noqa: N802 - QListWidget spelling
         return self._items[index] if 0 <= index < len(self._items) else ""
@@ -3015,7 +3359,7 @@ class RenderQueueTable(QWidget):
         """
         has_rows = bool(self._items)
         rows = min(len(self._items), self._visible_rows) if self._visible_rows is not None and has_rows else 0
-        self._body.setVisible(has_rows)
+        self._body.set_rows_visible(has_rows)
         if self._visible_rows is not None:
             if has_rows:
                 self._body.setFixedHeight(self._body.content_height_for(rows))
@@ -3476,7 +3820,8 @@ class RenderQueueTable(QWidget):
 
 def render_queue(rows: int | None = None, *, parent: QWidget | None = None,
                  selection_mode: str = "extended", header: bool = True,
-                 surface_token: str | None = "dialog.background") -> RenderQueueTable:
+                 surface_token: str | None = "dialog.background",
+                 painted: bool | None = None) -> RenderQueueTable:
     """Build THE render-queue widget: one class, one place its box is stated (defect 4, 2026-12-08).
 
     `rows` is how many rows are visible before the scrollbar, not a cap on the queue: `None` lets the table take the
@@ -3489,4 +3834,4 @@ def render_queue(rows: int | None = None, *, parent: QWidget | None = None,
     """
     return RenderQueueTable(parent, metrics=QueueRowMetrics.resolve(), header=header,
                             selection_mode=selection_mode, visible_rows=rows,
-                            surface_token=surface_token)
+                            surface_token=surface_token, painted=painted)

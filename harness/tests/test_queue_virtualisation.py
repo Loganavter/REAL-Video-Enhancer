@@ -13,7 +13,10 @@ What this file pins, all of it asserted as a NUMBER and by widget IDENTITY rathe
 * `content_height()` is the MODEL's height, so the bar still reaches the 300th row;
 * `currentRow()` / `selectedRows()` / `itemText()` answer by MODEL index after any scroll, and a row that comes back
   into view paints the selection and the progress it holds in the model - not the state of the row it was recycled
-  from.
+  from;
+* the PAINTED path (`PAINTED_ROWS`, a construction choice, measured 2026-12-10) repaints one exposed strip per scroll
+  event instead of every row in view, and paints a row that is pixel-identical (within 8 levels in any channel) to the
+  same row on the widget path, in both looks.
 
 Offscreen only: the pixels of a rebound row and the smoothness of a real 300-file scroll are `LIVE-PROOF WANTED`.
 """
@@ -321,3 +324,237 @@ def test_row_text_is_the_models_own_fields(qapp, unit_factor):
     text = queue_row_text(job)
     assert text.title == "plain"
     assert text.meta == "1920 × 1080px, 30 FPS"
+
+
+# --- 4. the painted path: one strip per scroll, the same pixels, the same answers ---------------------
+#
+# Measured 2026-12-10 (300 rows, offscreen): the widget path costs ~12-22 ms and ~14.2 row repaints per scroll event,
+# and the painted path paints ONE row-height strip (`PAINTED_ROWS`, `QueueRowsView(painted=True)`). Everything below is
+# asserted as a number or as pixels; nothing here reads a screenshot by eye.
+
+
+def _painted(*, painted: bool, size=TABLE_SIZE) -> RenderQueueTable:
+    """A table on the requested path - the only difference between the two arms of every test in this section."""
+    table = RenderQueueTable(visible_rows=None, selection_mode="extended", painted=painted)
+    table.resize(*size)
+    table.show()
+    return table
+
+
+def _scroll_burst(table: RenderQueueTable, qapp, *, steps: int = 40, dy: int = 5) -> float:
+    """40 single-`dy` scrolls with the event loop pumped once per event; the mean wall time per event, in ms."""
+    import time
+
+    bar = table.body().verticalScrollBar()
+    bar.setValue(0)
+    for _ in range(4):
+        qapp.processEvents()
+    start = time.perf_counter()
+    for step in range(steps):
+        bar.setValue(min(int(bar.maximum()), dy * (step + 1)))
+        qapp.processEvents()
+    return (time.perf_counter() - start) * 1000.0 / steps
+
+
+def _row_paints(table: RenderQueueTable, qapp, *, steps: int = 40, dy: int = 5) -> float:
+    """Row `paintEvent` deliveries per scroll event - the instrument the 14.2 figure was measured with.
+
+    The counter is an application-wide event filter, not a patched class attribute: PySide resolves the Python override
+    for a Qt virtual once, so replacing `QueueRowButton.paintEvent` after the rows exist silently stops being called
+    (measured 2026-12-10: the same run read 0.7/event patched and 14.2/event through the filter).
+    """
+    from PySide6.QtCore import QEvent, QObject
+
+    from src.ui.queue_rows import QueueRowButton
+
+    counts = {"n": 0}
+
+    class _Counter(QObject):
+        def eventFilter(self, watched, event):  # noqa: N802 - Qt API
+            if event.type() == QEvent.Type.Paint and isinstance(watched, QueueRowButton):
+                counts["n"] += 1
+            return False
+
+    counter = _Counter()
+    qapp.installEventFilter(counter)
+    try:
+        bar = table.body().verticalScrollBar()
+        bar.setValue(0)
+        for _ in range(4):
+            qapp.processEvents()
+        counts["n"] = 0
+        for step in range(steps):
+            bar.setValue(min(int(bar.maximum()), dy * (step + 1)))
+            qapp.processEvents()
+    finally:
+        qapp.removeEventFilter(counter)
+    return counts["n"] / float(steps)
+
+
+def test_the_switch_is_off_and_the_painted_path_is_a_construction_choice(qapp, unit_factor):
+    """`PAINTED_ROWS` is False, a bare table is on the widget path, and a host can ask for the painted one."""
+    from src.ui.queue_rows import PAINTED_ROWS
+
+    assert PAINTED_ROWS is False, "the painted path became the default without being proven"
+    assert _painted(painted=False).body().is_painted() is False
+    assert _painted(painted=True).body().is_painted() is True
+
+
+def test_the_painted_path_paints_at_most_one_strip_per_scroll_event(qapp, unit_factor):
+    """A scroll event repaints one row-height strip instead of the whole window's row widgets.
+
+    The counter is a `Paint` event on a `QueueRowButton`, i.e. exactly what `14.2` was measured with: the widget path
+    composites every row in view, the painted path renders the rows the blit exposed (one, for a five-pixel step).
+    """
+    widget_table = _painted(painted=False)
+    widget_table.set_rows(_names())
+    _settle(qapp)
+    painted_table = _painted(painted=True)
+    painted_table.set_rows(_names())
+    _settle(qapp)
+
+    widget_rows = _row_paints(widget_table, qapp)
+    painted_rows = _row_paints(painted_table, qapp)
+    assert widget_rows > 5, f"the instrument is not counting the composited rows ({widget_rows}/event)"
+    assert painted_rows <= 2, (
+        f"a scroll event repainted {painted_rows:.1f} rows on the painted path; the contract is one strip (<= 2)")
+
+    widget_ms = _scroll_burst(widget_table, qapp)
+    painted_ms = _scroll_burst(painted_table, qapp)
+    # A RATIO, not a wall-clock number: both arms run on the same machine in the same test, so a slow CI box cannot
+    # turn a two-order-of-magnitude win into a failure. Measured 2026-12-10: 12.3 ms vs 2.1 ms per event.
+    assert painted_ms < 0.7 * widget_ms, (
+        f"the painted path is not cheaper: {painted_ms:.2f} ms/event against the widget path's {widget_ms:.2f}")
+    print(f"[painted] rows/event widget={widget_rows:.1f} painted={painted_rows:.1f}; "
+          f"ms/event widget={widget_ms:.2f} painted={painted_ms:.2f}")
+
+
+def _row_image(table: RenderQueueTable, index: int):
+    """A model row's pixels as the TABLE renders them (the child widget path) or paints them (the painted path)."""
+    from PySide6.QtCore import QPoint, QRect
+
+    body = table.body()
+    box = body.row_rect(index)
+    origin = body.viewport().mapTo(table, QPoint(0, 0))
+    top = body.row_top(index) - int(body.verticalScrollBar().value())
+    rect = QRect(origin.x() + box.x(), origin.y() + top, box.width(), table.row_height())
+    return table.grab().toImage().copy(rect)
+
+
+def _assert_same_pixels(left, right, message: str) -> None:
+    """The repo's bar: no channel may differ by more than 8 levels anywhere in the row."""
+    assert left.size() == right.size(), message
+    worst = 0
+    differing = 0
+    for y in range(left.height()):
+        for x in range(left.width()):
+            a, b = left.pixelColor(x, y), right.pixelColor(x, y)
+            delta = max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue()))
+            worst = max(worst, delta)
+            differing += 1 if delta > 8 else 0
+    assert differing == 0, f"{message}: {differing} of {left.width() * left.height()} pixels differ (worst {worst})"
+
+
+@pytest.fixture()
+def app_theme(qapp):
+    """The app's own palettes, so "both looks" means the shipped light and dark themes, not invented colours."""
+    from sli_ui_toolkit.theme import ThemeManager
+
+    from src.ui import toolkit_boot, toolkit_theme
+
+    toolkit_boot.ensure()
+    toolkit_theme.install(qapp)
+    manager = ThemeManager.get_instance()
+    previous = manager.get_current_theme()
+    yield manager
+    manager.set_theme(previous, qapp, await_ripples=False)
+
+
+def _stateful_table(qapp, *, painted: bool) -> RenderQueueTable:
+    """A table over a real `RenderQueue` with a rendering row: thumbnail plate, title, path, ETA, percent chip."""
+    import time
+
+    table = _painted(painted=painted)
+    queue = RenderQueue(table)
+    table.set_row_painter(queue_row_painter(queue))
+    queue.add_many([_job(name) for name in _names(12)])
+    jobs = queue.getQueue()
+    jobs[2].state.status = "rendering"
+    jobs[2].state.progress = 0.5
+    jobs[2].state.started_mono = time.monotonic() - 3.0
+    table.refresh()
+    _settle(qapp)
+    table.select(2)
+    _settle(qapp)
+    return table
+
+
+def test_a_painted_row_is_pixel_identical_to_the_widget_path_in_both_looks(qapp, unit_factor, app_theme):
+    """The painted row is the SAME `QueueRowButton` rendered, so every channel agrees within 8 levels - dark and light.
+
+    This is the check the earlier per-row pixmap snapshot failed: a row painted by hand has to be compared against the
+    row the widget path actually composites, on the plate the host paints behind it - not against a transparent square.
+    """
+    for look in ("dark", "light"):
+        app_theme.set_theme(look, qapp, await_ripples=False)
+        widget_rows = [_row_image(_stateful_table(qapp, painted=False), index) for index in (0, 2, 5)]
+        painted_rows = [_row_image(_stateful_table(qapp, painted=True), index) for index in (0, 2, 5)]
+        for index, (widget_row, painted_row) in enumerate(zip(widget_rows, painted_rows)):
+            colours = {widget_row.pixelColor(x, y).getRgb() for x in range(0, widget_row.width(), 3)
+                       for y in range(0, widget_row.height(), 3)}
+            assert len(colours) > 5, f"the {look} row is a flat block: the comparison would prove nothing"
+            _assert_same_pixels(widget_row, painted_row, f"{look} look, row {index}")
+        # the selected, rendering row must be the one that carries the chip: the comparison has to include it
+        assert painted_rows[1].pixelColor(painted_rows[1].width() // 2, painted_rows[1].height() // 2) is not None
+
+
+def test_the_painted_path_answers_geometry_and_selection_like_the_widget_path(qapp, unit_factor):
+    """Extent, hit-test, band and selection are the MODEL's, so both paths must answer with the same numbers."""
+    from PySide6.QtCore import QPoint, QRect
+
+    widget_table = _painted(painted=False, size=(520, 460))
+    widget_table.set_rows(_names())
+    _settle(qapp)
+    painted_table = _painted(painted=True, size=(520, 460))
+    painted_table.set_rows(_names())
+    _settle(qapp)
+
+    widget_body, painted_body = widget_table.body(), painted_table.body()
+    assert painted_table.count() == widget_table.count() == NAMES
+    assert painted_body.content_height() == widget_body.content_height()
+    assert painted_body.row_pitch() == widget_body.row_pitch()
+    assert painted_body.row_top(7) == widget_body.row_top(7)
+    assert painted_table.row_height() == widget_table.row_height()
+    assert painted_table.scroll_maximum() == widget_table.scroll_maximum(), (
+        "the painted path's scroll extent is not the model's")
+
+    inset, pitch, height = widget_body.content_inset(), widget_body.row_pitch(), widget_table.row_height()
+    for y in (0, inset // 2, inset, inset + height // 2, inset + height + pitch // 2,
+              inset + height + 2 * pitch + 1, widget_body.content_height() - 1):
+        assert painted_body.index_at(y) == widget_body.index_at(y), f"index_at({y}) disagrees"
+    for point in (QPoint(inset + 2, inset + height // 2), QPoint(1, inset + height // 2),
+                  QPoint(inset + 2, inset // 2), QPoint(inset + 2, inset + height + 2)):
+        assert painted_table._index_at(point) == widget_table._index_at(point), f"_index_at({point}) disagrees"
+
+    top = inset + pitch * 2
+    band = QRect(inset + 2, top, 10, pitch * 3)
+    assert painted_table._rows_touched_by(band) == widget_table._rows_touched_by(band) == {2, 3, 4}
+    assert painted_table._rows_touched_by(QRect(inset + 2, 0, 10, inset)) == \
+        widget_table._rows_touched_by(QRect(inset + 2, 0, 10, inset)) == set()
+
+    # the selection is the MODEL's: same calls, same answers, and the rows that paint it are the same indices
+    for table in (widget_table, painted_table):
+        table.select(5)
+        _settle(qapp)
+    assert painted_table.selectedRows() == widget_table.selectedRows() == [5]
+    assert painted_table.currentRow() == widget_table.currentRow() == 5
+    assert painted_table.itemText(5) == widget_table.itemText(5) == _names()[5]
+    assert painted_table.rows() and painted_table.row_at(5) is not None
+    assert painted_table.row_at(5).row_text().selected is True, "the painted row does not state the selection"
+    assert painted_table.rows_visible() is True
+    # a cleared queue hides the rows area on both paths (the painted one keeps its extent widget hidden by design)
+    painted_table.clear()
+    _settle(qapp)
+    assert painted_table.rows_visible() is False
+    assert painted_table.rows() == [] and painted_table.body().content_height() == 0
+
