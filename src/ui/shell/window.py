@@ -108,7 +108,7 @@ WINDOW_INSET_PX = 8
 #: A page's own padding inside the plate. The original's stack carries `padding: 10px 5px` and its pages add 2,
 #: which is exactly the 12 px horizontal / 7 px vertical dark band measured around the content on its capture.
 PAGE_PADDING_PX = 2
-PAGE_PLATE_RADIUS_PX = 15
+PAGE_PLATE_RADIUS_PX = 25
 
 
 def window_default_size() -> QSize:
