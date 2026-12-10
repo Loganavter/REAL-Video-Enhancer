@@ -90,7 +90,7 @@ def _job(name: str) -> SimpleNamespace:
 def _scroll_to(table: RenderQueueTable, index: int) -> None:
     """Scroll so MODEL row `index` is the first visible one."""
     bar = table.body().verticalScrollBar()
-    bar.setValue(min(int(bar.maximum()), int(index) * table.row_height()))
+    bar.setValue(min(int(bar.maximum()), table.body().row_top(index)))
 
 
 def _bound(table: RenderQueueTable) -> dict[int, object]:
@@ -155,13 +155,23 @@ def test_scrolling_rebinds_the_same_widgets_to_the_rows_in_view(qapp, unit_facto
     height = table.row_height()
     for index, row in _bound(table).items():
         assert row.scrub_report()["index"] == index, "a rebound row still reports the index it had"
-        assert row.y() == index * height, f"row {index} is drawn at y={row.y()}, not at its model offset"
+        assert row.y() == table.body().row_top(index), (
+            f"row {index} is drawn at y={row.y()}, not at its model offset {table.body().row_top(index)}")
 
     # the tail: the last row is built, the head is not
     bar = table.body().verticalScrollBar()
     bar.setValue(int(bar.maximum()))
     _settle(qapp)
-    assert sorted(_bound(table)) == list(range(NAMES - 15, NAMES)), "the end of the list is not the tail's window"
+    # The tail window ends at the model's end and is contiguous. Its SIZE is one page plus the overscan above it,
+    # clipped by the list's own end - and the bottom air takes a few pixels of the viewport, so the last screen holds
+    # one row fewer than a mid-list page (measured 2026-12-10: 14 built rows against 15 mid-list). Stated as the
+    # contract, not as a literal count: the last row is built, the window is contiguous, and it is no wider than a
+    # page plus its overscan.
+    tail = sorted(_bound(table))
+    assert tail[-1] == NAMES - 1, "the 300th row never got a widget"
+    assert tail == list(range(tail[0], NAMES)), f"the end of the list is not one contiguous window: {tail}"
+    assert len(tail) <= table.body().page_rows() + table.body().overscan_rows(), (
+        f"the tail window built {len(tail)} rows, more than a page plus its overscan")
     assert table.row_at(NAMES - 1) is not None, "the 300th row never got a widget"
     assert table.row_at(0) is None, "a row 300 rows away is still built"
 
@@ -174,8 +184,10 @@ def test_content_height_is_the_models_and_the_bar_reaches_the_last_row(qapp, uni
     body = table.body()
     viewport = body.viewport().height()
 
-    assert body.content_height() == NAMES * table.row_height() == 13200, (
-        f"the extent is {body.content_height()} px for {NAMES} rows of {table.row_height()} px")
+    expected = body.content_height_for(NAMES)
+    assert body.content_height() == expected, (
+        f"the extent is {body.content_height()} px for {NAMES} rows of {table.row_height()} px plus their air "
+        f"({expected} px)")
     assert table.scroll_maximum() == body.content_height() - viewport, (
         "the bar cannot reach the end of the model")
     assert table.scroll_maximum() > 0

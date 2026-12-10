@@ -269,7 +269,7 @@ def test_a_right_click_inside_a_shift_selection_keeps_the_selection_for_the_menu
     assert queue.selectedRows() == [0, 1, 2], "the fixture did not build a shift-extended block"
 
     body = tab_list._body.widget()
-    target = QPoint(20, tab_list.row_height() + tab_list.row_height() // 2)   # the SECOND row: inside the block
+    target = QPoint(20, tab_list.body().row_top(1) + tab_list.row_height() // 2)   # the SECOND row: inside
     QCursor.setPos(body.mapToGlobal(target))
     opened: list = []
     tab_list.customContextMenuRequested.connect(lambda point: opened.append(point))
@@ -294,7 +294,7 @@ def test_a_right_click_outside_the_selection_still_moves_it_to_that_row(qapp):
     assert queue.selectedRows() == [0, 1]
 
     body = tab_list._body.widget()
-    target = QPoint(20, 3 * tab_list.row_height() + tab_list.row_height() // 2)   # the FOURTH row: outside
+    target = QPoint(20, tab_list.body().row_top(3) + tab_list.row_height() // 2)   # the FOURTH row: outside
     QCursor.setPos(body.mapToGlobal(target))
 
     tab_list._on_row_right_clicked()

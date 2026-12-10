@@ -349,7 +349,7 @@ def test_a_right_click_opens_the_menu_for_the_row_under_the_cursor(qapp):
     assert queue.selectedRows() == [2]
 
     body = table._body.widget()
-    target = QPoint(20, table.row_height() + table.row_height() // 2)     # the SECOND row, from the body's origin
+    target = QPoint(20, table.body().row_top(1) + table.row_height() // 2)   # the SECOND row
     QCursor.setPos(body.mapToGlobal(target))
     opened: list = []
     table.customContextMenuRequested.connect(lambda point: opened.append(point))
@@ -1239,15 +1239,22 @@ def test_the_rows_sit_inside_the_frame_and_the_band_shares_the_inset(qapp):
     row = table.row_at(0)
     assert row is not None
 
-    assert row.mapTo(table, QPoint(0, 0)).x() == metrics.inset, (
-        "the row still starts at the frame's edge")
+    # The air is the CONTENT inset (the plate family's pad), not the row's own region inset: the rows used to sit 6 px
+    # from the frame while the log console kept 10 inside its own - two numbers for one page's content box.
+    from src.ui.queue_rows import QUEUE_CONTENT_INSET_PX
+
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+    inset = int(scaled_px(QUEUE_CONTENT_INSET_PX))
+    assert row.mapTo(table, QPoint(0, 0)).x() == inset, (
+        f"the row starts at {row.mapTo(table, QPoint(0, 0)).x()} px, not the content inset {inset}")
     # The row ends at the VIEWPORT's edge: the body holds the scrollbar's strip in every state (2026-12-09), so the
     # last 10 px of the frame belong to the bar rather than to the row.
     strip = table.body().scrollbar_width()
-    assert row.mapTo(table, QPoint(row.width(), 0)).x() == table.width() - metrics.inset - strip, (
+    assert row.mapTo(table, QPoint(row.width(), 0)).x() == table.width() - inset - strip, (
         "the row ends at the viewport's edge, one strip short of the frame")
     band = table.header()
-    assert band.width() == table.width() - 2 * metrics.inset, (
+    assert band.width() == table.width() - 2 * inset, (
         "the band did not take the frame's air with the rows")
 
 
