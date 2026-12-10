@@ -861,21 +861,21 @@ class MainWindowShell:
         return apply_font_family(stored, available_families())
 
     def _install_font_family_row(self, window, family: str) -> None:
-        """Point the RVE Settings combo at the face in force and wire a live choice to the one apply path.
+        """Point the RVE Settings combo at the face in force; the choice itself is pending until Apply.
 
         Reached through the page object rather than `page_handles`, the same way the render-settings page is reached:
-        `page_handles` names controls the glue reads, and this row's reader is the shell itself. A live change asks
-        `UiFont.set_family`, whose `font_changed` repaints the built tree - no page is rebuilt.
+        `page_handles` names controls the glue reads, and this row's reader is the shell itself. No change signal is
+        wired here: the settings tab holds the pending value and calls `_font_family_chosen` from its Apply harvest,
+        which is where `UiFont.set_family` repaints the built tree - no page is rebuilt.
         """
         combo = self.settingsPage_page.tab_4_page.font_family
         combo.setCurrentIndex(max(0, combo.findData(family)))
-        combo.currentIndexChanged.connect(lambda _index: self._font_family_chosen(window))
 
     def _font_family_chosen(self, window) -> None:
-        """Apply and persist the family the user picked in the RVE Settings row.
+        """Apply the family the row shows - the Apply effect, not a row handler (it writes nothing).
 
-        The first entry's data is ``""`` (the app's own face), which is a real choice and must be applied and saved
-        exactly like a named family - only a missing item (``None``) is a no-op.
+        The first entry's data is ``""`` (the app's own face), which is a real choice and is applied exactly like a
+        named family - only a missing item (``None``) is a no-op.
         """
         combo = self.settingsPage_page.tab_4_page.font_family
         family = combo.itemData(combo.currentIndex())
@@ -883,10 +883,7 @@ class MainWindowShell:
             return
         from src.ui.typography import apply_font_family, available_families
 
-        applied = apply_font_family(family, available_families())
-        settings = getattr(window, "settings", None)
-        if settings is not None and settings.settings.get("font_family") != applied:
-            settings.writeSetting("font_family", applied)
+        apply_font_family(family, available_families())
 
     def _install_theme_relay(self, window) -> None:
         """Subscribe the shell's own surfaces to `theme_changed` - the hook report rank 1 found missing.
@@ -909,7 +906,7 @@ class MainWindowShell:
             relay.retarget(self.stackedWidget, getattr(self, "page_plate", None))
 
     def _install_theme_row(self, window) -> None:
-        """Point the Appearance row at the look in force; a pick applies and persists (index first, then the wire)."""
+        """Point the Appearance row at the look in force; the choice itself is pending until Apply."""
         from src.ui.settings_store import validate_theme
         from sli_ui_toolkit.theme import ThemeManager
 
@@ -918,10 +915,13 @@ class MainWindowShell:
         current = getattr(ThemeManager.get_instance(), "current_theme", None) or stored
         name = current if current in ("dark", "light") else stored
         combo.setCurrentIndex(max(0, combo.findData(name)))
-        combo.currentIndexChanged.connect(lambda _index: self._theme_chosen(window))
 
     def _theme_chosen(self, window) -> None:
-        """Apply the look live and persist it. `ThemeManager.set_theme` re-polishes the whole tree from the palette."""
+        """Apply the look the row shows - the Apply effect (it writes nothing).
+
+        `ThemeManager.set_theme` re-polishes the whole tree from the palette. No re-tint pass: the rail's glyphs are
+        lazy handles and the toolkit repaints every Button on `theme_changed`.
+        """
         from PySide6.QtWidgets import QApplication
         from sli_ui_toolkit.theme import ThemeManager
 
@@ -932,10 +932,6 @@ class MainWindowShell:
         manager = ThemeManager.get_instance()
         if getattr(manager, "current_theme", None) != chosen:
             manager.set_theme(chosen, QApplication.instance(), await_ripples=False)
-        # No re-tint pass: the rail's glyphs are lazy handles and the toolkit repaints every Button on `theme_changed`.
-        settings = getattr(window, "settings", None)
-        if settings is not None and settings.settings.get("theme") != chosen:
-            settings.writeSetting("theme", chosen)
 
     def _apply_saved_ui_scale(self, window) -> float:
         """Put the stored interface factor in force and return it.
@@ -970,11 +966,10 @@ class MainWindowShell:
         slider = tab.ui_scale
         slider.setValue(int(round(UiScale.get_instance().factor() * 100)))
         self._ui_scale_readout(window)
-        # A drag moves the readout with the thumb but applies on RELEASE: one relayout per step would make the window
-        # stutter under the pointer (BlinkTable reaches the same place by applying at OK). A keyboard step (no drag)
-        # applies immediately, so an arrow key does what the user sees.
-        slider.valueChanged.connect(lambda _value: self._ui_scale_changed(window))
-        slider.sliderReleased.connect(lambda: self._ui_scale_changed(window))
+        # The row is PENDING: moving the thumb only moves the readout until the settings tab's Apply harvest calls
+        # `_ui_scale_changed`. One relayout per step under the pointer would also stutter (BlinkTable reaches the
+        # same place by applying at OK).
+        slider.valueChanged.connect(lambda _value: self._ui_scale_readout(window))
 
     def reset_ui_scale(self, window) -> None:
         """Put the row back to the STORED factor and apply it - the RESET path.
@@ -1004,7 +999,7 @@ class MainWindowShell:
         tab.uiScaleValue.setText(_scale_text(tab.ui_scale.value() / 100.0))
 
     def _ui_scale_changed(self, window) -> None:
-        """Apply (unless a drag is in flight) and persist the factor the slider stands at."""
+        """Apply the factor the slider stands at - the Apply effect (and the Reset path); it writes nothing."""
         from src.ui.settings_store import validate_ui_scale
         from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
@@ -1015,10 +1010,6 @@ class MainWindowShell:
             return
         factor = float(validate_ui_scale(str(slider.value() / 100.0)))
         UiScale.get_instance().set_factor(factor)
-        settings = getattr(window, "settings", None)
-        stored = _scale_text(factor)
-        if settings is not None and settings.settings.get("ui_scale") != stored:
-            settings.writeSetting("ui_scale", stored)
 
     def retranslate(self, language: str | None = None) -> None:
         # The product name, not the Qt context: the field used to read "MainWindow" in the title bar of BOTH languages

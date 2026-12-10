@@ -1,5 +1,6 @@
 from dataclasses import dataclass
-from typing import Callable
+from types import SimpleNamespace
+from typing import Any, Callable
 
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QMainWindow
@@ -7,14 +8,12 @@ from ..constants import PLATFORM
 from ..Util import currentDirectory, open_folder, log
 # `settings.txt` has its own owner since P3 of the seam plan (`src/ui/settings_store.py`). Re-exported because the
 # window's entry point and `ProcessTab` import `Settings` from this module, and that edge is not this move's subject.
-from .settings_store import Settings
-from .settings_draft import SettingsDraft
+from .settings_store import Settings, validate_theme, validate_ui_scale
 from ..VideoInfo import VideoLoader
 from ..encode_plan import EncodeFacts, EncodePlan, SourceFacts, describe_encode, resolve_encode_plan
 from ..video_probe import is_probeable_input
 from .pages.handles import WindowHandles
 from .pages.tab_6 import populate_video_encoder_speed
-from .. import VideoEncoderCatalog as catalog
 from . import i18n
 from . import output_path
 
@@ -87,12 +86,17 @@ def _number(control) -> str:
     return str(control.value())
 
 
+def _scale_factor(control) -> str:
+    """The interface-scale slider's stored value: hundredths on the track, two decimals in `settings.txt`."""
+    return f"{control.value() / 100.0:.2f}"
+
+
 @dataclass(frozen=True)
 class ControlFact:
     """A stored key, the control that mirrors it, and the read that control's write handler uses."""
 
     key: str
-    control: object
+    control: Any
     read: Callable[[object], str]
 
 
@@ -263,14 +267,21 @@ class SettingsTab:
         # ONE settings object for the window and this tab. Two instances over one file was a lost-update hazard, and
         # the output path is the fact it would have eaten: the window writes the path the user typed, the tab writes
         # every other row, and whichever wrote last serialised its own stale copy of the path.
-        real_settings = getattr(parent, "settings", None) or Settings()
-        # The tab holds the DRAFT, not the store: every `writeSetting` below lands here and reaches `settings.txt` only
-        # through Apply (`settings_draft.SettingsDraft`). The window and the other tabs keep the real object.
-        if not isinstance(real_settings, SettingsDraft):
-            real_settings = SettingsDraft(real_settings)
-        self.settings: SettingsDraft = real_settings
+        #
+        # THE STORE IS THE ONLY AUTHORITY (2026-12-10). There is no draft object: a control the user touches holds the
+        # not-yet-applied value itself, and `applySettings` is the one harvest point. Nothing a row handler does may
+        # write this object, `settings.txt` or an applied effect - the widgets ARE the pending edit.
+        self.settings: Settings = getattr(parent, "settings", None) or Settings()
+        #: Whether the output-path field is the user's own pending answer (`textEdited`), not a derived default. A
+        #: derived path is never a setting; only a typed one is harvested, so opening the page is not "dirty".
+        self.output_path_owned = False
+        #: A row the command line is built from moved after the user had typed a command: the stored manual line is
+        #: pending removal even though `encoder_command_user` is now False (the field no longer owns it).
+        self.encoder_command_cleared = False
         log("Settings: " + str(self.settings.settings))
-        self.connectSettingText() # has to be in this order, otherwise settings wont stick because they get reset.
+        # `normalize=True`: the restore may correct an inconsistent stored pair (the cel mode under an off reuse
+        # switch). That is the app's own correction, not a user edit, and it is committed immediately.
+        self.connectSettingText(normalize=True) # has to be in this order, otherwise settings wont stick.
         self.connectWriteSettings()
         self.restoreEncoderCommand()
         
@@ -295,7 +306,7 @@ class SettingsTab:
         # the file holds. This runs LAST on purpose - it reports the state the user actually sees, not an intermediate
         # one (`precision` loses `float16` a few lines above; a GPU stepper is bounded by its count).
         self.report_setting_mirror("startup")
-        self._bind_settings_draft()
+        self._bind_apply()
 
     def _render_settings_page(self):
         """The Render Settings tab's owner object (`Tab3Page`), which owns the two GPU-id rows.
@@ -306,31 +317,189 @@ class SettingsTab:
         """
         return self.parent.shell.settingsPage_page.tab_3_page  # type: ignore[attr-defined]
 
-    # -- the draft's two consumers: the Apply button and the tab-change guard -------------------------------
+    # -- one harvest point: the Apply button, the dirty state, and the tab-change guard --------------------
 
-    def _bind_settings_draft(self) -> None:
-        """Wire the Apply button and the settings strip's unsaved-changes guard to this tab's draft.
+    def _bind_apply(self) -> None:
+        """Wire Apply and the tab-change guard to the WIDGETS.
 
-        Runs once, after the restore: `connectSettingText`/`connectWriteSettings` may NORMALIZE a stored pair of
-        values on the way in (the int8 preset removed on a card that cannot run it, the cel-reuse mode withdrawn
-        under an off parent). Those writes are the app's own correction, not a user edit, so they are committed
-        immediately - exactly what the pre-draft code did - and the tab opens clean.
+        There is no draft object to subscribe to, so every settings control's own change signal refreshes the Apply
+        state. Reading the controls is cheap (one dict compare); it is the only way the button can be honest when the
+        pending edit exists only as widget state.
         """
         button = self.page_handles.settings.applySettingsBtn
         button.clicked.connect(self.applySettings)
-        self.settings.dirtyChanged.connect(button.setEnabled)
-        if self.settings.is_dirty():
-            self.settings.apply()
-        button.setEnabled(self.settings.is_dirty())
+        for control in self._pending_controls():
+            signal = self._change_signal(control)
+            if signal is not None:
+                signal.connect(self._refresh_apply_state)
+        # A typed path and a typed command line are user ownership, not generic "text changed": the programmatic
+        # `setText` from the derivation and the command builder must never look like an edit.
+        self.page_handles.general.outputFileText.textEdited.connect(self._refresh_apply_state)
+        self.page_handles.encoder.EncoderCommand.textEdited.connect(self._refresh_apply_state)
+        self._refresh_apply_state()
 
         self._settings_tab_guard_busy = False
         self._settings_tab_host = self.parent.shell.settingsPage_page.tabWidget  # type: ignore[attr-defined]
         self._settings_tab_index = self._settings_tab_host.currentIndex()
         self._settings_tab_host.currentChanged.connect(self._on_settings_tab_changed)
 
+    def _app_settings_tab(self):
+        """The RVE Settings page object, which owns the three rows `page_handles` does not name (face/scale/look)."""
+        return self.parent.shell.settingsPage_page.tab_4_page  # type: ignore[attr-defined]
+
+    def _pending_controls(self) -> list[object]:
+        """Every control whose value is part of the pending edit, once each.
+
+        The `ControlFact` map plus the three RVE Settings rows the shell builds (theme, font family, interface scale).
+        `encoder_command` is conditional inside `_control_facts`; the path field is handled by
+        `pending_changes`/`output_path_owned` because it carries a derived value until the user types in it.
+        """
+        # De-duplicate by identity: a row appears once in the map, but `_control_facts` is rebuilt on every call.
+        unique: list[object] = []
+        for fact in self._control_facts():
+            if not any(fact.control is seen for seen in unique):
+                unique.append(fact.control)
+        return unique
+
+    @staticmethod
+    def _change_signal(control):
+        """The change signal a control emits when the USER moves it (the one the Apply state follows).
+
+        Duck-typed on purpose: the toolkit's `ComboBox` and `CheckBox` are custom `QWidget`s, not Qt's classes, and
+        every one of them still carries the signal its row already used (`currentIndexChanged`, `toggled`,
+        `valueChanged`, `textChanged`).
+        """
+        for name in ("currentIndexChanged", "valueChanged", "toggled", "textChanged"):
+            signal = getattr(control, name, None)
+            if signal is not None:
+                return signal
+        return None
+
+    def _output_path_record(self) -> str:
+        """The `output_file_path` value the field carries, in the store's own record format."""
+        return output_path.record_value(
+            self.page_handles.general.inputFileText.text(),
+            self.page_handles.general.outputFileText.text(),
+        )
+
+    def pending_changes(self) -> dict[str, str]:
+        """The keys whose widget value differs from the store - the whole definition of "unsaved".
+
+        Computed on demand: nothing records an edit, so the comparison IS the record. `_same_value` keeps the one
+        numeric allowance the mirror report uses (`5` and `5.0` are the same setting).
+        """
+        changes: dict[str, str] = {}
+        for fact in self._control_facts():
+            # A disabled row carries no choice: the speed row is off for an intra-only codec (prores/ffv1/utvideo),
+            # and its empty "no preset" entry must not erase a token another codec can still run.
+            if fact.key == "video_encoder_speed" and not fact.control.isEnabled():
+                continue
+            stored = str(self.settings.settings.get(fact.key, ""))
+            shown = fact.read(fact.control)
+            if not _same_value(stored, shown):
+                changes[fact.key] = shown
+        if self.output_path_owned:
+            value = self._output_path_record()
+            if value != str(self.settings.settings.get(output_path.KEY_PATH, "")):
+                changes[output_path.KEY_PATH] = value
+        if self.encoder_command_cleared and str(self.settings.settings.get("encoder_command", "")):
+            changes["encoder_command"] = ""
+        return changes
+
+    def is_dirty(self) -> bool:
+        """Whether the harvest differs from the store - the Apply button's state and the leave check."""
+        return bool(self.pending_changes())
+
+    def _refresh_apply_state(self, *_signal_args) -> None:
+        """One slot every settings control's change signal reaches: the button follows the harvest.
+
+        Signals carry a value (an index, a bool, text); the harvest reads the controls instead, so the arguments are
+        ignored on purpose.
+        """
+        button = getattr(self.page_handles.settings, "applySettingsBtn", None)
+        if button is not None:
+            button.setEnabled(self.is_dirty())
+
+    def _effect_handlers(self) -> list[tuple[str, Callable[[], None]]]:
+        """The four applied effects plus the preview toggle, in the order Apply must run them.
+
+        Each entry goes through the function the app ALREADY uses for that setting (`src/ui/shell/window.py` wires
+        the same three rows there); nothing is reimplemented here. The shell methods are used when present because a
+        window build has them; the fallbacks keep a tab built without a window shell (the suite) honest.
+        """
+        shell = getattr(self.parent, "shell", None)
+        window = self.parent
+        return [
+            ("theme", lambda: self._apply_theme(shell, window)),
+            ("font_family", lambda: self._apply_font_family(shell, window)),
+            ("ui_scale", lambda: self._apply_ui_scale(shell, window)),
+            ("language", self.applyLanguageSetting),
+            ("preview_enabled", self._apply_preview_enabled),
+        ]
+
     def applySettings(self) -> None:
-        """Commit the draft to `settings.txt` in one write; the controls already show the drafted values."""
-        self.settings.apply()
+        """Harvest every settings control, write ONLY the differences, save once, then apply the effects.
+
+        This is the one place a pending edit reaches the store. A row handler writes nothing - the widgets hold the
+        value - so an unchanged form is a genuine no-op (no write, no save, no effect).
+        """
+        changes = self.pending_changes()
+        if changes:
+            for key, value in changes.items():
+                # One file write for the whole batch: the store's ordinary per-key save would rewrite it per key.
+                self.settings.writeSetting(key, value, save=False)
+            self.settings.writeOutCurrentSettings()
+            self.encoder_command_cleared = False
+            self.output_path_owned = False
+            # The command line is a DERIVED display, not an applied effect: rebuild it from what was just stored.
+            self.updateFFMpegCommand()
+            for _name, apply_effect in self._effect_handlers():
+                apply_effect()
+        self._refresh_apply_state()
+
+    def _apply_theme(self, shell, window) -> None:
+        """Apply the look the row shows (or the shell's own `_theme_chosen`, the existing call)."""
+        handler = getattr(shell, "_theme_chosen", None)
+        if callable(handler):
+            handler(window)
+            return
+        from PySide6.QtWidgets import QApplication
+        from sli_ui_toolkit.theme import ThemeManager
+
+        chosen = validate_theme(_data(self._app_settings_tab().theme))
+        manager = ThemeManager.get_instance()
+        if getattr(manager, "current_theme", None) != chosen:
+            manager.set_theme(chosen, QApplication.instance(), await_ripples=False)
+
+    def _apply_font_family(self, shell, window) -> None:
+        """Apply the face the row shows (or the shell's own `_font_family_chosen`, the existing call)."""
+        handler = getattr(shell, "_font_family_chosen", None)
+        if callable(handler):
+            handler(window)
+            return
+        from .typography import apply_font_family, available_families
+
+        apply_font_family(_data(self._app_settings_tab().font_family), available_families())
+
+    def _apply_ui_scale(self, shell, window) -> None:
+        """Apply the factor the slider shows (or the shell's own `_ui_scale_changed`, the existing call)."""
+        handler = getattr(shell, "_ui_scale_changed", None)
+        if callable(handler):
+            handler(window)
+            return
+        from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+
+        UiScale.get_instance().set_factor(
+            float(validate_ui_scale(_scale_factor(self._app_settings_tab().ui_scale)))
+        )
+
+    def _apply_preview_enabled(self) -> None:
+        """The preview switch has no live consumer: the render reads `preview_enabled` when a job starts.
+
+        Applying it here means the stored value is the one the next render obeys; the method exists so the effect is
+        named in one place (and a test can pin that Apply reaches it) rather than silently skipped.
+        """
+        return None
 
     def _on_settings_tab_changed(self, index: int) -> None:
         """Ask before leaving the settings strips with pending edits, and honour the answer.
@@ -342,7 +511,7 @@ class SettingsTab:
         """
         if self._settings_tab_guard_busy or index == self._settings_tab_index:
             return
-        if not self.settings.is_dirty():
+        if not self.is_dirty():
             self._settings_tab_index = index
             return
         answer = self._ask_unsaved_settings()
@@ -354,10 +523,12 @@ class SettingsTab:
                 self._settings_tab_guard_busy = False
             return
         if answer == UNSAVED_APPLY:
-            self.settings.apply()
+            self.applySettings()
         else:
-            self.settings.discard()
+            # Discard changes nothing in the store: the widgets are seeded from it again with signals blocked.
             self.connectSettingText()
+            self._restore_output_path()
+            self._refresh_apply_state()
         self._settings_tab_index = index
 
     def _ask_unsaved_settings(self) -> str:
@@ -383,29 +554,27 @@ class SettingsTab:
         self.page_handles.encoder.EncoderCommand.setText(saved)
 
     def applyLanguageSetting(self) -> None:
-        """Persist and apply the language chosen in the row - no restart.
+        """Apply the language chosen in the row - no restart, and no write.
 
         `emit_language_changed` selects the language and lets the toolkit fan `retranslate(lang)` out to every bound
         page (`src/ui/i18n.py`); the Qt translator reads the same cached value, so each page's
-        `QCoreApplication.translate(...)` calls resolve in the new language during that pass. Persisting is separate
-        on purpose: the switch must survive a restart, and `settings.txt` owns the value.
+        `QCoreApplication.translate(...)` calls resolve in the new language during that pass. This is the Apply
+        effect: the stored value is written by the harvest, not by this method (the row itself does not persist).
         """
         selected = self.page_handles.app_settings.language.currentData()
         if not selected:
             return
-        language = i18n.emit_language_changed(selected)
-        if self.settings.settings.get("language") != language:
-            self.settings.writeSetting("language", language)
+        i18n.emit_language_changed(selected)
 
     def onEncoderCommandEdited(self) -> None:
-        """The user typed in the command line: stop regenerating it, and persist what they typed.
+        """The user typed in the command line: it is now a pending edit, held by the field.
 
-        Clearing the field hands ownership back to the app: the next settings change regenerates it and the stored value
-        is dropped.
+        Clearing the field hands ownership back to the app: the next settings change regenerates it and Apply writes
+        the empty value. Nothing is persisted here - `encoder_command_user` and the field are the record until Apply.
         """
         text = self.page_handles.encoder.EncoderCommand.text()
         self.encoder_command_user = bool(text.strip())
-        self.settings.writeSetting("encoder_command", text if self.encoder_command_user else "")
+        self.encoder_command_cleared = not self.encoder_command_user
         # The pane's claim follows the ownership flag, not the next settings change: a typed command line is what
         # runs from this keystroke on.
         self.publishEncoderSource()
@@ -414,30 +583,47 @@ class SettingsTab:
     def onVideoEncoderChanged(self) -> None:
         """The encoder row moved: the speed ladder is now that codec's, and its value is one it can run.
 
-        `populate_video_encoder_speed` rebuilds the row with its signals blocked, so the rebuild cannot fire
-        the speed row's own write handler once per item; the single rung it lands on is written here, once.
-        A codec without a speed control (prores / ffv1 / utvideo) writes nothing - the value another codec
-        can still run stays in the file.
+        `populate_video_encoder_speed` rebuilds the row with its signals blocked, so the rebuild is not an edit. The
+        rung it lands on becomes the pending value (the widget is the record); Apply writes it. A codec without a
+        speed control (prores / ffv1 / utvideo) leaves the stored value alone - another codec can still run it.
         """
         encoder = self.page_handles.encoder.encoder
-        codec = _data_or_text(encoder)
-        stored = self.settings.settings.get("video_encoder_speed", "")
-        value = populate_video_encoder_speed(
-            self.page_handles.encoder.video_encoder_speed, encoder, stored
+        current = self.page_handles.encoder.video_encoder_speed.currentData()
+        populate_video_encoder_speed(
+            self.page_handles.encoder.video_encoder_speed, encoder, current or self.settings.settings.get(
+                "video_encoder_speed", "")
         )
-        if catalog.has_speed(codec) and value:
-            self.settings.writeSetting("video_encoder_speed", catalog.coerce(codec, value))
 
-    def onVideoEncoderSpeedChanged(self) -> None:
-        """The user picked a rung: store the token the item carries, never a label and never a foreign one."""
-        encoder = self.page_handles.encoder.encoder
-        codec = _data_or_text(encoder)
-        if not catalog.has_speed(codec):
-            return
-        value = self.page_handles.encoder.video_encoder_speed.currentData()
-        if value in (None, ""):
-            return
-        self.settings.writeSetting("video_encoder_speed", catalog.coerce(codec, str(value)))
+    def _effective_settings(self) -> dict[str, str]:
+        """The store's values with every settings control's current value laid over them.
+
+        The widgets hold the pending edit, so a DERIVED row (the encoder line, the facts card) must read them; the
+        store itself is not written. `_control_facts` is the same map Apply harvests, so the two cannot disagree
+        about which controls are settings.
+        """
+        effective = dict(self.settings.settings)
+        # Only the keys the plan reads, guarded by name: a tab built without its constructor (the probe tests, a
+        # capture stand) hands `updateFFMpegCommand` a partial handle surface, and the derived line must still work.
+        overrides = (
+            (("encoder", "encoder"), _data_or_text),
+            (("encoder", "video_encoder_speed"), _data),
+            (("encoder", "video_quality"), _data),
+            (("encoder", "video_pixel_format"), _text),
+            (("render_settings", "auto_hdr_mode"), _checked),
+        )
+        for path, read in overrides:
+            control = self.page_handles
+            for name in path:
+                control = getattr(control, name, None)
+                if control is None:
+                    break
+            if control is not None:
+                try:
+                    effective[path[-1]] = read(control)
+                except Exception:
+                    # A stand without the control's read leaves the stored value in place - never a crash at build.
+                    continue
+        return effective
 
     def updateFFMpegCommand(self):
         """Build the encoder command line from the settings dict - a READER, not a writer.
@@ -449,7 +635,10 @@ class SettingsTab:
         now has its own `currentIndexChanged` handler in `connectWriteSettings`, like every other row, so the dict is
         written by the control the user touched and read here.
         """
-        self.out_pixel_fmt = self.settings.settings['video_pixel_format']
+        # The pending widgets are the not-yet-applied settings, so the line the page shows follows the ROWS (the
+        # task allows re-deriving this dependent row from widget state) while the store stays untouched until Apply.
+        effective = self._effective_settings()
+        self.out_pixel_fmt = effective["video_pixel_format"]
         pxfmtDict = {
                 "yuv420p": "yuv420p",
                 "yuv422p": "yuv422p",
@@ -508,7 +697,7 @@ class SettingsTab:
         # spread between this method and `MainWindow.updateVideoGUIText`, and the card recomputed the depth
         # from the HDR flag while the command got it from the source (owner, 2026-12-09: the card said
         # `8 bit` next to an encoder line reading `-pix_fmt yuv420p10le`).
-        self.encode_plan = resolve_encode_plan(self.settings, self._source_facts)
+        self.encode_plan = resolve_encode_plan(SimpleNamespace(settings=effective), self._source_facts)
         self.hdr_mode = self.encode_plan.hdr
         self.out_pixel_fmt = self.encode_plan.pixel_format
         self.color_space = self.encode_plan.color_space
@@ -553,7 +742,8 @@ class SettingsTab:
         if not self.encoder_command_user:
             return
         self.encoder_command_user = False
-        self.settings.writeSetting("encoder_command", "")
+        # The removal is PENDING: the stored manual line is still in the file until Apply writes the difference.
+        self.encoder_command_cleared = True
         log("encoder settings: a row the command is built from changed - the generated command takes the field back")
         self.publishEncoderSource()
 
@@ -583,127 +773,21 @@ class SettingsTab:
          
 
     def connectWriteSettings(self):
-        
+        """Wire the rows' BEHAVIOUR only - no row writes the store any more.
 
-        self.page_handles.render_settings.precision.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "precision", self.page_handles.render_settings.precision.currentText()
-            )
-        )
-        self.page_handles.render_settings.tensorrt_optimization_level.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "tensorrt_optimization_level",
-                self.page_handles.render_settings.tensorrt_optimization_level.currentText(),
-            )
-        )
-        self.page_handles.app_settings.preview_enabled.stateChanged.connect(
-            lambda: self.settings.writeSetting(
-                "preview_enabled",
-                "True" if self.page_handles.app_settings.preview_enabled.isChecked() else "False",
-            )
-        )
-        self.page_handles.output.scene_change_detection_enabled.stateChanged.connect(
-            lambda: self.settings.writeSetting(
-                "scene_change_detection_enabled",
-                "True"
-                if self.page_handles.output.scene_change_detection_enabled.isChecked()
-                else "False",
-            )
-        )
-        self.page_handles.app_settings.discord_rich_presence.stateChanged.connect(
-            lambda: self.settings.writeSetting(
-                "discord_rich_presence",
-                "True" if self.page_handles.app_settings.discord_rich_presence.isChecked() else "False",
-            )
-        )
-        self.page_handles.app_settings.language.currentIndexChanged.connect(self.applyLanguageSetting)
-        self.page_handles.output.scene_change_detection_method.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "scene_change_detection_method",
-                self.page_handles.output.scene_change_detection_method.currentText(),
-            )
-        )
-        self.page_handles.output.scene_change_detection_threshold.valueChanged.connect(
-            lambda: self.settings.writeSetting(
-                "scene_change_detection_threshold",
-                str(self.page_handles.output.scene_change_detection_threshold.value()),
-            )
-        )
-        self.page_handles.encoder.video_quality.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "video_quality",
-                str(self.page_handles.encoder.video_quality.currentData()),
-            )
-        )
-        # The output folder is not a setting on this page (owner, 2026-12-02: the "Output folder directory" row is
-        # gone): the next export goes to the LAST export folder, recorded by `src/ui/output_path.py::record_export`.
-        # `textEdited`, not `textChanged`: only a real user edit makes the path theirs. A programmatic `setText`
-        # (a derived default, a restore, the reset button) must never claim ownership - the same distinction the
-        # encoder command line above makes, for the same reason.
+        Every write lambda that used to live here (`writeSetting(key, widget.read())` per signal) is gone: the widget
+        holds the pending value and `applySettings` harvests it. What remains is the work that depends on a row:
+        the cel box following its parent, the speed ladder following the codec, the derived command line, and user
+        ownership of the two text fields. `_bind_apply` adds the single Apply-state refresh to every row.
+        """
+        # Measured 2026-12-02: the output-folder row is gone. The next export goes to the LAST export folder,
+        # recorded by `src/ui/output_path.py::record_export`. `textEdited`, not `textChanged`: only a real user edit
+        # makes the path theirs. A programmatic `setText` (a derived default, a restore, the reset button) must never
+        # claim ownership - the same distinction the encoder command line makes, for the same reason.
         self.page_handles.general.outputFileText.textEdited.connect(self.onOutputPathEdited)
 
         self.page_handles.settings.resetSettingsBtn.clicked.connect(self.resetSettings)
 
-        self.page_handles.render_settings.uhd_mode.stateChanged.connect(
-            lambda: self.settings.writeSetting(
-                "uhd_mode",
-                "True" if self.page_handles.render_settings.uhd_mode.isChecked() else "False",
-            )
-        )
-        self.page_handles.render_settings.ncnn_gpu_id.textChanged.connect(
-            lambda: self.settings.writeSetting(
-                "ncnn_gpu_id", self.page_handles.render_settings.ncnn_gpu_id.text()
-            )
-        )
-        self.page_handles.render_settings.pytorch_gpu_id.textChanged.connect(
-            lambda: self.settings.writeSetting(
-                "pytorch_gpu_id", self.page_handles.render_settings.pytorch_gpu_id.text()
-            )
-        )
-        self.page_handles.output.auto_border_cropping.stateChanged.connect(
-            lambda: self.settings.writeSetting(
-                "auto_border_cropping",
-                "True" if self.page_handles.output.auto_border_cropping.isChecked() else "False",
-            )
-        )
-        self.page_handles.encoder.video_container.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "video_container", self.page_handles.encoder.video_container.currentText()
-            )
-        )
-        self.page_handles.encoder.video_pixel_format.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "video_pixel_format", self.page_handles.encoder.video_pixel_format.currentText()
-            )
-        )
-        self.page_handles.download.pytorch_version.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "pytorch_version", self.page_handles.download.pytorch_version.currentText()
-            )
-        )
-        self.page_handles.download.pytorch_backend.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "pytorch_backend", self.page_handles.download.pytorch_backend.currentText()
-            )
-        )
-        
-        self.page_handles.render_settings.dynamic_tensorrt_engine.stateChanged.connect(
-            lambda: self.settings.writeSetting(
-                "dynamic_tensorrt_engine",
-                "True" if self.page_handles.render_settings.dynamic_tensorrt_engine.isChecked() else "False"
-            )
-        )
-        self.page_handles.render_settings.auto_hdr_mode.stateChanged.connect(
-            lambda: self.settings.writeSetting(
-                "auto_hdr_mode",
-                "True" if self.page_handles.render_settings.auto_hdr_mode.isChecked() else "False"
-            )
-        )
-        # The user's own speed pick: the token in the item data, coerced to a rung the current codec runs.
-        # A codec with no speed control stores nothing here (its row is disabled and carries no token).
-        self.page_handles.encoder.video_encoder_speed.currentIndexChanged.connect(
-            self.onVideoEncoderSpeedChanged
-        )
         applyQualityPresetTooltip(self.page_handles.general.qualityPresetComboBox)
         hide_int8_preset_if_unsupported(self.parent, self.settings)
         # The two boxes' stored values are restored by `connectSettingText` (one restore, one owner); here they get
@@ -719,40 +803,14 @@ class SettingsTab:
             "raises the reusable share from ~12% to ~64% at the same acceptance, because a half-pixel wobble "
             "of a 1-2 px line otherwise reads as a changed cel. It also means grain, dust dots and the scan's "
             "own jitter are NOT preserved on the reused frames - that is the trade this switch makes.")
-        # A MODE inside reuse: the box is disabled while the parent is off, and a stored `coarse` is withdrawn when
-        # the parent goes off (`apply_reuse_child_gate`, which owns both rules). Enabling it later must not apply a
-        # mode the user asked for in an earlier session - the parent's return is not a request for the cel mode.
-        self.page_handles.general.celReuse.stateChanged.connect(
-            lambda: self.settings.writeSetting(
-                "temporal_reuse_statistic",
-                "coarse" if self.page_handles.general.celReuse.isChecked() else "mean_abs"))
-        self.page_handles.general.qualityPresetComboBox.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "quality_preset",
-                self.page_handles.general.qualityPresetComboBox.currentData()
-                or qualityPresetLabelToValue(self.page_handles.general.qualityPresetComboBox.currentText()),
-            )
-        )
-        self.page_handles.advanced.gpuYieldComboBox.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "gpu_yield_percent",
-                self.page_handles.advanced.gpuYieldComboBox.currentData() or "0",
-            )
-        )
+        # A MODE inside reuse: the box is disabled while the parent is off, and its value is pending like every other
+        # row. The parent's return is not a request for the cel mode (`apply_reuse_child_gate` owns the widget rule).
         self.page_handles.general.inputFileText.textChanged.connect(
             self.updateFFMpegCommand
         )
-        # The encoder row's own write: it used to be written by `updateFFMpegCommand` from the widget on every call,
-        # including at launch, which is how a stored value the combo cannot show got replaced (§`updateFFMpegCommand`).
-        # Connected BEFORE the command builder below, so the builder reads the value the user just chose.
-        self.page_handles.encoder.encoder.currentIndexChanged.connect(
-            lambda: self.settings.writeSetting(
-                "encoder", _data_or_text(self.page_handles.encoder.encoder)
-            )
-        )
-        # The speed row belongs to the codec: repopulate it for the encoder now selected, land on a value
-        # that encoder accepts, and store that ONE token. Connected after the encoder's own write and
-        # before the command builder, so the builder reads the value this switch settled on.
+        # The speed row belongs to the codec: repopulate it for the encoder now selected, land on a value that
+        # encoder accepts (the widget holds it). Connected before the command builder below, so the builder reads
+        # the value this switch settled on.
         self.page_handles.encoder.encoder.currentIndexChanged.connect(
             self.onVideoEncoderChanged
         )
@@ -779,13 +837,10 @@ class SettingsTab:
         self.apply_reuse_child_gate()
 
     def onFrameReuseToggled(self) -> None:
-        """The Reuse switch changed: store it, then make the 'by cel' box follow it."""
-        self.settings.writeSetting(
-            "temporal_reuse",
-            "True" if self.page_handles.general.frameReuse.isChecked() else "False")
+        """The Reuse switch changed: the widget holds the pending value; make the 'by cel' box follow it."""
         self.apply_reuse_child_gate()
 
-    def apply_reuse_child_gate(self) -> None:
+    def apply_reuse_child_gate(self, *, normalize: bool = False) -> None:
         """Keep 'by cel' under its parent: a MODE of reuse is not a setting that stands on its own.
 
         `celReuse` stores `temporal_reuse_statistic`, and the command builder only sends it on the reuse branch
@@ -806,19 +861,30 @@ class SettingsTab:
         if enabled:
             return
         if child.isChecked():
-            # Its own handler writes `mean_abs` - except while a restore has the signals blocked, which the
-            # explicit write below then covers.
+            # A widget change, not a store write: Apply harvests `mean_abs` like any other pending value.
             child.setChecked(False)
-        if str(self.settings.settings.get("temporal_reuse_statistic", "mean_abs")) != "mean_abs":
+        if normalize and str(self.settings.settings.get("temporal_reuse_statistic", "mean_abs")) != "mean_abs":
+            # The STARTUP correction, not a user edit: a stored `coarse` under an off parent is a pair the app
+            # refuses to open with. Committed once, before the tab starts watching the widgets.
             self.settings.writeSetting("temporal_reuse_statistic", "mean_abs")
 
     def onOutputPathEdited(self, text: str) -> None:
-        """The user typed in the path field: from now on it is theirs, and it is persisted.
+        """The user typed in the path field: from now on it is a pending edit held by the field.
 
-        Clearing the field hands the name back to the derivation (`store_user_path("")`) - the next option change
-        fills it from the directory default again, which is the only case where a derived path may appear.
+        Clearing the field hands the name back to the derivation - the next option change fills it from the
+        directory default again, and Apply writes the empty record.
         """
-        output_path.store_user_path(self.settings, text)
+        # Owned even when cleared: clearing a stored choice is an edit that Apply must persist as the empty record.
+        self.output_path_owned = True
+        self._refresh_apply_state()
+
+    def _restore_output_path(self) -> None:
+        """Put the field back to the store's own answer (Discard/Reset), without touching the store."""
+        chosen = output_path.chosen_for(
+            self.settings, self.page_handles.general.inputFileText.text()
+        )
+        output_path.show_path(self.page_handles.general, chosen)
+        self.output_path_owned = False
 
     def resetSettings(self):
         """Reset once, in one defined order: the file, then the dict, then the controls.
@@ -833,24 +899,22 @@ class SettingsTab:
         the dict are the defaults and the controls are pushed to them, without any control writing back. What could
         not be reached is returned by the mirror report instead of being retried blindly.
         """
-        self.settings.discard()                 # 0. pending edits are gone before the defaults are written
-        self.settings.writeDefaultSettings()   # 1. the file holds the defaults (and so does the dict)
-        self.settings.readSettings()           # 2. the dict is what the file says
-        self.connectSettingText()              # 3. the controls are what the dict says (signals off)
-        # The interface scale is a LIVE setting with a global effect: the restore above pushes the slider back to the
-        # default with its signals blocked, so the factor has to be re-applied explicitly or the window stays scaled
-        # until a restart (measured 2026-12-04).
-        shell = getattr(self.parent, "shell", None)
-        reset_scale = getattr(shell, "reset_ui_scale", None)
-        if callable(reset_scale):
-            reset_scale(self.parent)
+        # Pending widget edits are simply dropped: they were never in the store, so nothing has to be undone there.
+        self.settings.writeDefaultSettings()   # 1. the file holds the defaults (and so does the dict), ONE write
+        self.connectSettingText()              # 2. the controls are what the dict says (signals off)
         # The reset dropped the stored path; the field must drop it too, or the page keeps showing a choice the
         # settings file no longer has and the next option change would be refused by a path nobody chose.
-        output_path.reset_path(self.page_handles.general, self.settings)
+        self._restore_output_path()
         # The command line is a stored setting too. It used to survive a reset in the FIELD only: the file held "",
         # `encoder_command_user` stayed True and the field kept the old command, so the reset left a third answer.
         self.encoder_command_user = False
+        self.encoder_command_cleared = False
         self.updateFFMpegCommand()
+        # The interface scale, the face, the look and the language are pending effects now: re-apply the defaults
+        # through the same entries Apply uses (measured 2026-12-04: without this the window stayed scaled).
+        for _name, apply_effect in self._effect_handlers():
+            apply_effect()
+        self._refresh_apply_state()
         self.parent.switchToSettingsPage()
         return self.report_setting_mirror("reset")
 
@@ -889,6 +953,14 @@ class SettingsTab:
             ControlFact("temporal_reuse", ph.general.frameReuse, _checked),
             ControlFact("temporal_reuse_statistic", ph.general.celReuse, _coarse),
         ]
+        # The three RVE Settings rows the shell builds (face, scale, look). They are settings like every other row:
+        # pending until Apply, applied by the effects there. They live on the page object, not `page_handles`.
+        tab = self._app_settings_tab()
+        facts.extend([
+            ControlFact("theme", tab.theme, _data),
+            ControlFact("font_family", tab.font_family, _data),
+            ControlFact("ui_scale", tab.ui_scale, _scale_factor),
+        ])
         if self.encoder_command_user:
             facts.append(ControlFact("encoder_command", ph.encoder.EncoderCommand, _field_text))
         return facts
@@ -921,14 +993,14 @@ class SettingsTab:
                 f"reports {shown!r}; neither the file nor the control was changed")
         return mismatches
 
-    def connectSettingText(self):
+    def connectSettingText(self, *, normalize: bool = False):
         """Push the stored values into the controls, once, with the controls' signals BLOCKED.
 
         A restore is not a user edit: every `setCurrentText`/`setChecked` used to emit the row's write handler, which
         wrote the widget's value straight back into the dict and the file - so a row the restore could not reach was
-        "corrected" back to the widget's stale value (that is why Reset needed ten passes). Blocking keeps the write
-        path for the user's own edits, makes one restore enough, and lets `setting_mirror_mismatches` see the result
-        instead of a self-corrected one.
+        "corrected" back to the widget's stale value (that is why Reset needed ten passes). Blocking keeps one restore
+        enough - and under the harvest model it is also Discard: nothing is written, the widgets simply show the
+        store again. `normalize=True` additionally commits the app's own startup corrections (`apply_reuse_child_gate`).
         """
         if PLATFORM == "darwin":
             index = self.page_handles.encoder.encoder.findText("av1")
@@ -938,13 +1010,14 @@ class SettingsTab:
         for control, _was_blocked in blocked:
             control.blockSignals(True)
         try:
-            self._restore_settings_into_controls()
+            self._restore_settings_into_controls(normalize=normalize)
         finally:
             for control, was_blocked in blocked:
                 control.blockSignals(was_blocked)
+        self._report_scale_readout()
         self.report_setting_mirror("restore")
 
-    def _restore_settings_into_controls(self) -> None:
+    def _restore_settings_into_controls(self, *, normalize: bool = False) -> None:
         """The restore's body: one statement per row, exactly the rows `_control_facts` compares."""
         self.page_handles.render_settings.precision.setCurrentText(self.settings.settings["precision"])
         self.page_handles.render_settings.tensorrt_optimization_level.setCurrentText(
@@ -1022,6 +1095,25 @@ class SettingsTab:
             self.settings.settings.get("temporal_reuse", "True") == "True")
         self.page_handles.general.celReuse.setChecked(
             self.settings.settings.get("temporal_reuse_statistic", "mean_abs") == "coarse")
+        # The three RVE Settings rows (face, scale, look). The shell seeds them at build; Discard and Reset re-seed
+        # them here from the store, with the signals blocked, so the widgets and the file agree again.
+        tab = self._app_settings_tab()
+        tab.theme.setCurrentIndex(max(0, tab.theme.findData(
+            str(self.settings.settings.get("theme", "dark")))))
+        tab.font_family.setCurrentIndex(max(0, tab.font_family.findData(
+            str(self.settings.settings.get("font_family", "")))))
+        tab.ui_scale.setValue(int(round(float(validate_ui_scale(
+            self.settings.settings.get("ui_scale"))) * 100)))
         # The restore can hand us an OFF parent beside a stored `coarse`. The signals are blocked here, so the
-        # child's own handler cannot withdraw it: the gate does, writing `mean_abs` back into the dict and the file.
-        self.apply_reuse_child_gate()
+        # child's own handler cannot withdraw it: the gate does (and, at startup, commits `mean_abs`).
+        self.apply_reuse_child_gate(normalize=normalize)
+
+    def _report_scale_readout(self) -> None:
+        """State the factor beside the track after a re-seed (the readout is not a signal-driven copy)."""
+        shell = getattr(self.parent, "shell", None)
+        readout = getattr(shell, "_ui_scale_readout", None)
+        if callable(readout):
+            readout(self.parent)
+            return
+        tab = self._app_settings_tab()
+        tab.uiScaleValue.setText(_scale_factor(tab.ui_scale))

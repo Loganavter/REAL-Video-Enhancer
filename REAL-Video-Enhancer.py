@@ -497,7 +497,10 @@ class MainWindow(QMainWindow):
         self.setButtonsUnchecked(self.page_handles.menu.downloadBtn)
 
     def updateVideoGUIText(self):
-        self.settings.readSettings()
+        # No re-read of `settings.txt` here (removed 2026-12-10): the settings page holds its pending edit in the
+        # widgets, so a file read cannot roll anything back, and the store is the one authority for applied values.
+        # Inspected callers: `updateFFMpegCommand` (below the tab), `onEncoderCommandEdited`, and the render paths -
+        # they read the store the app already owns; none of them needs the file re-read to see a fresh value.
         if self.isVideoLoaded:
             upscaleModelName = self.page_handles.general.upscaleModelComboBox.currentText()
             interpolateModelName = self.page_handles.general.interpolateModelComboBox.currentText()
@@ -633,6 +636,10 @@ class MainWindow(QMainWindow):
         if not self.isVideoLoaded:
             return None
         general = self.page_handles.general
+        # A path the user typed is a PENDING edit held by the field: an option change must not overwrite it with a
+        # derived name before Apply has stored the choice (the field is the record until then).
+        if getattr(getattr(self, "settingsTab", None), "output_path_owned", False):
+            return general.outputFileText.text() or None
         derivation = self._outputDerivation(outputDirectory, inputFile=inputFile or None)
         # A hand-typed path cannot name its input (the field's `textEdited` handler sees text only), so the one call
         # site that knows both halves ties it here - before the guard asks, so a choice does not follow the next video.
