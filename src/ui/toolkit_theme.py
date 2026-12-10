@@ -169,6 +169,11 @@ LOOK: dict[str, tuple[str, str]] = {
     # colour read by the fps chip as well, so using it here repainted an unrelated widget blue (owner, 2026-12-09:
     # "этим токеном почему-то пользуются несколько совсем разных виджетов"). A quiet step above the row, not a hue.
     "Queue row selection{background-color}": ("queue.row.selected", "#2c313c"),
+    # A control plate laid OVER the picture (the transport strip and the two top capsules). Its own role, not a
+    # button's fill: the bar's members paint `button.dialog.default.background` themselves, and in the light look the
+    # pane is white too, so a plate in that colour dissolved into it (measured 2026-12-10). `overlay.plate` is the
+    # toolkit's name for "a ground over content that is not the page": paper here, a raised card in the dark look.
+    "Overlay control plate{background-color}": ("overlay.plate", "#2c313c"),
     # The run card's fps chip: a chip on the card, one step above it. Its own name too - it used to borrow the list token.
     "Run card fps chip{background-color}": ("card.chip.background", "#343b47"),
     "list_item.background.focused (toolkit token)": ("list_item.background.focused", "#676e7b"),
@@ -419,6 +424,7 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     "input.background (toolkit token)": ("input.background", "#ffffff"),
     # queue row with keyboard focus
     "Queue row selection{background-color}": ("queue.row.selected", "#e8e3d8"),
+    "Overlay control plate{background-color}": ("overlay.plate", "#ece7db"),
     "Run card fps chip{background-color}": ("card.chip.background", "#f7f4ed"),
     "list_item.background.focused (toolkit token)": ("list_item.background.focused", "#ddd5c4"),
     # menu row text
@@ -585,7 +591,11 @@ def picture_surface_colour(theme: str | None = None) -> str:
     if name not in THEMES:
         name = DEFAULT_THEME
     if name == "light":
-        return TOKENS_LIGHT.get("surface.page", PICTURE_MATTE)
+        # The pane and the plate around it are ONE surface. The plate is `dialog.background`; a pane on the page's beige
+        # inside a white plate showed its square corners cutting the plate's rounded edge (measured 2026-12-10 on the
+        # Process page: a #ece7db pane inside a #ffffff plate). Matching the plate makes the corners invisible the way
+        # they already are in the dark look, where both are #1f232a. The picture's own pixels are untouched.
+        return TOKENS_LIGHT.get("dialog.background", TOKENS_LIGHT.get("surface.page", PICTURE_MATTE))
     return PICTURE_MATTE
 
 

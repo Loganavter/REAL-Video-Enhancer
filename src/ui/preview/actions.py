@@ -164,9 +164,10 @@ MEMBER_VARIANTS = (BAR_MEMBER_VARIANT, "rve_bar_member_soft")
 #: and checked keep the hard palette, so the marks stay as loud as they were.
 SOFT_BAR_MEMBER_VARIANT = "rve_bar_member_soft"
 
-#: The capsule's ground: the standalone button's own fill. A filled member paints the page ground INSTEAD, so the two
-#: halves of the pair are never the same colour.
-BAR_PLATE_TOKEN = "button.dialog.default.background"
+#: The transport strip's and the capsules' ground, in both bars: `overlay.plate`, the toolkit's role for a plate laid
+#: over content that is not the page. It cannot be a button's fill - a `surface` member paints that very token, so the
+#: plate and its members would be one colour (and in the light look the picture pane is white too - measured 2026-12-10).
+BAR_PLATE_TOKEN = "overlay.plate"
 BAR_PLATE_BORDER_TOKEN = "button.dialog.default.border"
 
 
