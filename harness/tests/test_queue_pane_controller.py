@@ -72,7 +72,11 @@ class _Signal:
 class _Decoder:
     """A decoder that answers one held frame at its seek - the route a queue item is shown through."""
 
+    #: Every decoder the controller built in this test (`decoder` fixture clears it), with the path it was asked for.
+    instances: list = []
+
     def __init__(self, *args, **kwargs) -> None:
+        type(self).instances.append(self)
         self.frame_ready = _Signal()
         self.opened = _Signal()
         self.error = _Signal()
@@ -263,6 +267,7 @@ class _Host:
 
 @pytest.fixture()
 def decoder(monkeypatch):
+    _Decoder.instances = []
     monkeypatch.setattr(video_decode, "VideoDecoder", _Decoder)
     return _Decoder
 
@@ -514,75 +519,68 @@ def _host_that_records_the_clear(jobs):
     return host, cleared
 
 
-def test_a_cancelled_item_answers_no_shown_path():
-    """`job_paths` is the ONE resolver: a cancelled pass shows NOTHING, whatever its output file looks like."""
+def test_a_stopped_item_answers_its_input_and_never_its_output():
+    """`job_paths` is the ONE resolver: the OUTPUT only for a `done` job with a readable file.
+
+    A stopped pass leaves a PARTIAL output, and a partial file presented as the clip is a fragment whose produced
+    prefix shows and whose rest is the plate (measured 2026-12-11). Both stopped statuses fall back to the input, which
+    is the whole video in the original.
+    """
     host = _Host()
     controller = QueuePaneController(host)
 
-    assert controller.job_paths(_cancelled_job("/in/a.mkv", "/out/a.mkv")) == ("/in/a.mkv", ""), (
-        "a cancelled job must not resolve to a file the pane would read")
+    assert controller.job_paths(_cancelled_job("/in/a.mkv", "/out/a.mkv")) == ("/in/a.mkv", "/in/a.mkv"), (
+        "a cancelled job must not resolve to its partial output")
+    assert controller.job_paths(SimpleNamespace(inputFile="/in/a.mkv", outputPath="/out/a.mkv",
+                                                state=SimpleNamespace(status="failed"))) == ("/in/a.mkv", "/in/a.mkv")
     assert controller.job_paths(SimpleNamespace(inputFile="/in/a.mkv", outputPath="",
                                                 state=SimpleNamespace(status="pending"))) == ("/in/a.mkv", "/in/a.mkv"), (
-        "a pending item still shows its input: it is what the job will process")
+        "a pending item shows its input: it is what the job will process")
 
 
-def test_entering_the_queue_tab_on_a_cancelled_item_shows_the_placeholder(monkeypatch):
-    """Measured 2026-12-10: a cancelled row put its 4K INPUT on the pane. A stop is not a result - and the read costs."""
-    monkeypatch.setattr(video_decode, "VideoDecoder", _NeverBuilt)
-    host, cleared = _host_that_records_the_clear([_cancelled_job("/in/a.mkv")])
+def test_entering_the_queue_tab_on_a_stopped_item_shows_its_input(decoder, tmp_path):
+    """A stopped item shows the WHOLE clip, in the original - never the partial output its attempt left behind.
+
+    Measured 2026-12-11: the pane painted the partial file, so its produced prefix showed frames and the rest showed
+    the plate - a fragment presented as the clip. `job_paths` answers the OUTPUT only for a `done` job, so a stopped
+    one opens its INPUT and the whole video is browseable with no result beside it.
+    """
+    output = tmp_path / "a.mkv"
+    output.write_bytes(b"partial")
+    job = SimpleNamespace(inputFile="/in/a.mkv", outputPath=str(output),
+                          state=SimpleNamespace(status="cancelled"))
+    host = _Host(jobs=[job])
     controller = QueuePaneController(host)
     host.controller = controller
     controller._queue_pane_path = "/in/a.mkv"
 
     controller.enter()
 
-    assert cleared, "the pane must be emptied to its placeholder"
-    assert controller.current_path() == "/in/a.mkv", (
-        "the row stays the selection: its path is the per-path playhead memory, not a picture")
-    assert controller._queue_pane_decoder is None, "no decoder may exist for a cancelled item"
+    assert decoder.instances[-1].path == "/in/a.mkv", (
+        f"the pane opened {[d.path for d in decoder.instances]!r} instead of the clip itself")
+    assert controller.current_path() == "/in/a.mkv"
+    assert controller._queue_pane_output is None, "a stopped job has no result to compare against"
+    assert host.pictures and host.pictures[-1][0] == QUEUE_SOURCE, host.pictures
 
 
-def test_selecting_a_cancelled_row_clears_the_pane_without_reading_it(monkeypatch):
-    """The row's own route: the item stays in the queue, stays selectable, and reads nothing."""
-    monkeypatch.setattr(video_decode, "VideoDecoder", _NeverBuilt)
-    host, cleared = _host_that_records_the_clear([_cancelled_job("/in/a.mkv", "/out/a.mkv")])
-    controller = QueuePaneController(host)
-    host.controller = controller
-    controller._queue_pane_owns = True
-
-    controller.on_row_changed(0)
-
-    assert cleared, "the pane is emptied"
-    assert controller._queue_pane_input == "/in/a.mkv", "the input is still the row's own file (the compare's source)"
-    assert controller._queue_pane_output is None, "a cancelled job has no result to compare against"
-    assert controller.current_path() == "/in/a.mkv", (
-        "the selection memory survives - it is the row, not a picture")
-    assert controller._queue_pane_decoder is None, "and nothing reads the file"
-
-
-def test_a_failed_item_shows_the_placeholder_too(monkeypatch, tmp_path):
-    """The transport's cross leaves `failed`, not `cancelled` - and the pane must not disagree with itself.
-
-    Measured 2026-12-11: after cancelling a render the processed part of the strip still put a picture on the pane
-    (the item's INPUT, resolved because the row was `failed`) while everything past the dead job's produced band
-    showed the plate. One rule for both stopped statuses: nothing to show, no file read.
-    """
-    monkeypatch.setattr(video_decode, "VideoDecoder", _NeverBuilt)
+def test_selecting_a_failed_row_shows_the_input_not_the_fragment(decoder, tmp_path):
+    """The cross leaves `failed`; the same rule applies, and the row stays the selection with its memory."""
     output = tmp_path / "out.mkv"
-    output.write_bytes(b"partial")                      # what a killed attempt leaves behind
+    output.write_bytes(b"partial")
     job = SimpleNamespace(inputFile="/in/a.mkv", outputPath=str(output),
                           state=SimpleNamespace(status="failed"))
-    host, cleared = _host_that_records_the_clear([job])
+    host = _Host(jobs=[job])
     controller = QueuePaneController(host)
     host.controller = controller
     controller._queue_pane_owns = True
 
     controller.on_row_changed(0)
 
-    assert cleared, "the pane must be a placeholder"
+    assert decoder.instances[-1].path == "/in/a.mkv", (
+        f"a failed row opened {[d.path for d in decoder.instances]!r}")
     assert controller._queue_pane_input == "/in/a.mkv"
     assert controller._queue_pane_output is None, "a failed job has no result to compare against"
-    assert controller._queue_pane_decoder is None, "and nothing reads its input or its partial output"
+    assert controller.current_path() == "/in/a.mkv", "the selection memory survives - it is the row, not a picture"
 
 
 def test_a_rendering_item_still_shows_its_input_while_it_runs(decoder):

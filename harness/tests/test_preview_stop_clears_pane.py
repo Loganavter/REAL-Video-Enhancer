@@ -475,3 +475,75 @@ def test_the_stop_clear_leaves_a_queue_item_on_the_pane():
     # The pass's OWN painters still stop: they belong to the job that ended.
     assert tab._tail_bridge.stops == 1, "the live tail survived the stop"
     assert tab._file_bridge.stops == 1, "the finished-file playback survived the stop"
+
+
+# --- 6. a stopped pass shows the CLIP, not a fragment of its output --------------------------------
+
+def _stopped_with_input(tmp_path, *, readable: bool = True):
+    """A stopped page whose job has a real INPUT and a PARTIAL output on disk - the state a cancel leaves."""
+    tab, pane = _stop_tab()
+    source = tmp_path / "clip.mov"
+    output = tmp_path / "clip_out.mkv"
+    if readable:
+        source.write_bytes(b"input")
+    output.write_bytes(b"partial")
+    tab.currentRenderOptions = SimpleNamespace(inputFile=str(source), outputPath=str(output), isPreview=True)
+    opened: list = []
+    tab._start_preview_playback = opened.append
+    return tab, pane, opened, str(source), str(output)
+
+
+def test_a_stopped_pass_shows_the_whole_clip_in_the_original(tmp_path):
+    """REPORTED 2026-12-11: after a cancel the pane showed the job's PARTIAL OUTPUT - its produced prefix as frames and
+    the plate past the killed edge - instead of the clip. The clip itself goes on the pane, held, unprocessed.
+
+    Breaks it: the 2026-12-08 clear alone (an empty pane) - the person loses the subject of the task; and the hand-over
+    that opened the partial file - a fragment presented as the clip.
+    """
+    tab, pane, opened, source, _output = _stopped_with_input(tmp_path)
+
+    tab._clear_incomplete_job_pane()
+
+    assert opened == [source], f"the pane must open the job's INPUT, opened {opened}"
+    assert tab._preview_paused is True, "the clip stands held, not playing"
+    assert tab._preview_playhead == pytest.approx(7.5), "the clip's own moment is a position in the same clip"
+    assert pane.clears == 0, "the pane is not emptied when there is a clip to show"
+
+
+def test_a_stopped_pass_with_no_readable_input_still_empties_the_pane(tmp_path):
+    """The fallback: no input to show means the honest empty state, exactly as the 2026-12-08 rule had it."""
+    tab, pane, opened, _source, _output = _stopped_with_input(tmp_path, readable=False)
+
+    tab._clear_incomplete_job_pane()
+
+    assert opened == [], "nothing readable was opened"
+    assert pane.has_frame() is False and pane.clears == 1
+    assert tab._preview_playhead == 0.0
+
+
+def test_a_stopped_preview_does_not_open_its_partial_output():
+    """The hand-over itself must not open the fragment; `_clear_incomplete_job_pane` is what puts the INPUT up.
+
+    Measured 2026-12-11: `on_job_finished` opened a preview's output whether or not the pass finished, and a killed
+    preview's output is a PARTIAL file - so its produced prefix painted as frames and the plate stood past the killed
+    edge, a fragment presented as the clip. The completed case keeps its hand-over untouched.
+    """
+    from src.ui.preview.use_cases import job as job_use_case
+
+    stopped = SimpleNamespace(_preview_playhead=4.0, _preview_paused=False, return_codes=[-15],
+                              currentRenderOptions=SimpleNamespace(isPreview=True, outputPath="/out/partial.mp4"),
+                              _restoreQueueAfterPreview=lambda: None,
+                              _start_preview_playback=lambda path: setattr(stopped, "opened", path))
+    stopped.opened = None
+    job_use_case.on_job_finished(stopped)
+    assert stopped.opened is None, f"a stopped preview opened its partial output: {stopped.opened}"
+    assert stopped._preview_playhead == pytest.approx(4.0), "the position is the stop-clear's to decide, not this one's"
+
+    finished = SimpleNamespace(_preview_playhead=4.0, _preview_paused=False, return_codes=[0],
+                               currentRenderOptions=SimpleNamespace(isPreview=True, outputPath="/out/full.mp4"),
+                               _restoreQueueAfterPreview=lambda: None,
+                               _start_preview_playback=lambda path: setattr(finished, "opened", path))
+    finished.opened = None
+    job_use_case.on_job_finished(finished)
+    assert finished.opened == "/out/full.mp4", "a completed preview still hands its finished file to the pane"
+    assert finished._preview_playhead == 0.0, "it opens held at 0 s"
