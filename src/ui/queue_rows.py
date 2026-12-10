@@ -51,7 +51,8 @@ from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, 
 from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea, Text
 
 from ..render_jobs import fps_text, percentage, short_duration, state_text, task_rate
-from .queue_previews import QueuePreviewCache, QueueThumbnailCache  # noqa: F401 - the old name is part of the API
+from .queue_previews import (PREVIEW_PRIORITY_BACKGROUND, PREVIEW_PRIORITY_VISIBLE, QueuePreviewCache,
+                             QueueThumbnailCache)  # noqa: F401 - the old cache name is part of the API
 from .toolkit_theme import BARE_VARIANT
 from src.ui.layout_metrics import scale_layout
 from src.ui.icons import themed_icon, themed_lazy
@@ -1905,6 +1906,10 @@ class QueueRowsView(SurfaceScrollArea):
         """The built row standing for MODEL index `index`, or None while that row is outside the window."""
         return self._bound.get(int(index))
 
+    def indexed_rows(self) -> list[tuple[int, "QueueRowButton"]]:
+        """The built rows as `(model index, widget)` pairs, in model order - what a priority lane needs."""
+        return [(index, self._bound[index]) for index in sorted(self._bound)]
+
     def row_at(self, index: int) -> QueueRowButton | None:
         """`row_widget` under the table API's name: the row at `index`, index-addressed, never a y coordinate."""
         return self.row_widget(index)
@@ -2653,11 +2658,22 @@ class RenderQueueTable(QWidget):
         `begin_window` is what makes this "on demand": the cache remembers which rows are current, so a decode queued
         for a row that scrolled away is dropped before it spends an ffmpeg call (measured 2026-12-10: the table used
         to ask for every queued file the moment the folder was added).
+
+        The rows are asked in TWO lanes: the ones the viewport actually shows go out at the visible priority, and the
+        overscan rows the window built - they are one scroll away, so they are worth a picture, but only after the
+        screen is filled. One `QueuePreviewCache` serves both hosts, so the lanes are what keeps a fast scroll from
+        starving the rows a person is looking at.
         """
-        rows = self._body.rows()
-        self._thumbnails.begin_window([row.row_text().key for row in rows])
-        for row in rows:
-            row.set_thumbnail(self._thumbnails.frame(row.row_text().key))
+        body = self._body
+        pairs = body.indexed_rows()
+        self._thumbnails.begin_window([row.row_text().key for _, row in pairs])
+        first, last = body.visible_range()
+        on_screen = set(range(first, last + 1)) if first >= 0 else set()
+        for index, row in pairs:
+            priority = (PREVIEW_PRIORITY_VISIBLE if index in on_screen
+                        else PREVIEW_PRIORITY_BACKGROUND)
+            row.set_thumbnail(self._thumbnails.frame(row.row_text().key, priority=priority))
+
 
     def _on_window_changed(self) -> None:
         """The built window moved (a scroll or a resize): the pictures follow the rows that are actually on screen."""

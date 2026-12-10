@@ -170,14 +170,13 @@ class QueuePreviewCache(QObject):
         A new window also bumps the generation, so a task queued for the previous window and not yet started answers
         `wants() == False` and returns without calling the provider - the visible-first part of the contract (see the
         module docstring). Keys that are still wanted are not re-queued.
+
+        An in-flight key is NOT forgotten here: a row that scrolls out and back while its decode is queued would
+        otherwise be asked for twice, and the task's own completion (a frame or an abandon) is what clears it.
         """
         keys = {self.key(path) for path in paths if str(path or "")}
         self._window = keys
         self._generation += 1
-        # A key that left the window is no longer in flight as far as the next window is concerned: if it comes back,
-        # `frame()` must be able to ask again.
-        for key in [key for key in self._pending if key not in keys]:
-            self._pending.discard(key)
 
     def wants(self, key: PreviewKey, generation: int) -> bool:
         """Whether a queued decode is still worth running (its own window is current, or it is in the new one)."""
@@ -191,7 +190,7 @@ class QueuePreviewCache(QObject):
 
     # -- the frames ---------------------------------------------------------------------------------
 
-    def frame(self, path: Any) -> Any:
+    def frame(self, path: Any, *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> Any:
         """The cached frame for `path`; asks the provider ONCE (asynchronously) when this content is unknown."""
         name = str(path or "")
         if not name or self._provider is None:
@@ -200,7 +199,7 @@ class QueuePreviewCache(QObject):
         if key in self._frames:
             self._frames.move_to_end(key)
             return self._frames[key]
-        self.request(name)
+        self.request(name, priority=priority)
         return None
 
     def request(self, path: Any, *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> None:
