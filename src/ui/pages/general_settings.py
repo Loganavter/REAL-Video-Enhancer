@@ -2253,6 +2253,10 @@ class GeneralSettingsPage:
         self.infoQueueEmpty.setVisible(not has_rows)
         if not has_rows:
             self._render_queue_preview_text(self._info_language)
+        # A row appears or the empty sentence goes: the card's height moves by a row area, and the pane's height with
+        # it. Stated here, in this pass, so the cards under it do not jump on the paint that follows (reported
+        # 2026-12-11: adding the first job to the queue moved the queue card's own rows two frames late).
+        self._propagate_geometry(self.infoQueueCard)
 
     def refresh_queue_preview_rows(self) -> None:
         """Repaint the card's rows from the model - the one refresh call a state change already makes.
@@ -2317,6 +2321,7 @@ class GeneralSettingsPage:
             # that is deliberate: it carries the transport that starts a render. No sentence explains the empty state
             # any more (owner, 2026-12-04: "убери пояснение для дебилов") - the plan above it is the statement.
             self.infoFilled.setVisible(False)
+            self._propagate_geometry(self.infoFilled)
             return
 
         self.infoFilled.setVisible(True)
@@ -2361,6 +2366,14 @@ class GeneralSettingsPage:
             encoder_cell.setStatusTip(tooltip)
 
         # No tag to update: the resolution row states both sizes (see the build site).
+        # THE NEIGHBOURS SEE THE CLIP BLOCK IN THIS PASS. A clip makes `infoFilled` visible, which is the plan card's
+        # height and therefore the run and queue cards' position: `setVisible` POSTS a LayoutRequest, and the paint
+        # that follows the load (an update was already requested) is served from the OLD placement - the pane's rows
+        # then jump a couple of frames later (reported 2026-12-11, the same shape as the ribbon's band). Activating
+        # the chain states the new geometry before anything paints it. Start at the block that MOVED: the chain has
+        # to clear the size its parent layout cached for it, and starting at the pane left that cache answering the
+        # old hint (measured 2026-12-11: the pane stayed 419 px with a 171 px hint until the next event loop turn).
+        self._propagate_geometry(self.infoFilled)
 
     def _stage_regions(self) -> list[ButtonRegion]:
         """The three regions one stage's Button is made of, in paint order.
@@ -2754,28 +2767,56 @@ class GeneralSettingsPage:
         # card - and for that one pass the ribbon's last row paints clipped under the queue card below it (reported
         # 2026-12-10: the facts row under the stage names cut in half). Activating the chain applies the minimum that
         # just moved, before anything paints it.
-        self._propagate_geometry(self.videoInfoPane)
+        self._propagate_geometry(self.infoPipelineCard)
 
     @staticmethod
     def _propagate_geometry(widget) -> None:
-        """Place a widget whose minimum just moved NOW, not on the next layout request.
+        """Place a widget whose size just moved NOW, not on the next layout request.
 
         A `updateGeometry()` posts the request; the request is served after the current event, i.e. after the paint
         that would show the stale arrangement. Walking the parents and activating their layouts makes the new geometry
         the one this pass paints - which is what "the neighbour's geometry arrived too late" means for the ribbon and
-        the cards under it. Bounded (six parents) because a page that has not been placed yet has no chain to walk.
+        the cards under it.
+
+        TOP-DOWN, `invalidate` before `activate`, and both are the point. A layout places its items in the size its
+        widget has NOW, and a `Fixed` pane's height is decided by the layout ABOVE it: activating from the pane upward
+        therefore re-placed the cards inside the pane's OLD height (the clip block hiding left the plan card 240 px
+        tall for one pass, measured 2026-12-11). And a layout whose item sizes were cached still answers the old hint,
+        so `invalidate` is what makes `activate` compute the new one. Bounded (six parents) because a page that has not
+        been placed yet has no chain to walk.
         """
+        chain = []
         current = widget
         for _ in range(6):
             if current is None:
-                return
-            layout = current.layout()
-            if layout is not None:
-                try:
-                    layout.activate()
-                except Exception:  # pragma: no cover - a layout mid-teardown must not break a rule pass
-                    return
+                break
+            chain.append(current)
             current = current.parentWidget()
+        for current in chain:
+            # `updateGeometry` on every level: it is what clears the CACHED item size the layout above holds for this
+            # widget (`QWidgetItemV2`), and `QLayout::invalidate` alone leaves that cache answering the old hint - the
+            # clip block collapsing kept the pane at 419 px with a 171 px hint (measured 2026-12-11).
+            current.updateGeometry()
+        for current in reversed(chain):
+            layout = current.layout()
+            if layout is None:
+                continue
+            try:
+                layout.invalidate()
+                layout.activate()
+            except Exception:  # pragma: no cover - a layout mid-teardown must not break a rule pass
+                return
+        # THE SCROLL AREA`S OWN PASS IS NOT A LAYOUT `activate()` CAN REACH: it resizes its content widget from a
+        # POSTED `LayoutRequest`, so a pane that grew past the content's current height stayed short for one frame
+        # (measured 2026-12-11: a ribbon band put the pane at 456 px with a 707 px hint). Delivering the pending layout
+        # requests - never Paint - applies every size that has already been decided, before this pass draws anything.
+        try:
+            from PySide6.QtCore import QEvent
+            from PySide6.QtWidgets import QApplication
+
+            QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        except Exception:  # pragma: no cover - no application or a platform without posted events
+            pass
 
     @staticmethod
     def _stage_state(stage: PipelineStage, language: str | None) -> tuple[str, str]:
