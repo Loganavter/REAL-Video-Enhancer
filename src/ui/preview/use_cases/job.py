@@ -61,7 +61,20 @@ def on_job_finished(tab) -> None:
     "did this job finish successfully" from the state the tab already owns.
     """
     tab._restoreQueueAfterPreview()
+    # `pane_keeps_its_frame` is imported here, not at module level: `render_job` imports THIS module, and the predicate
+    # is that module's, so the call is made after both are loaded. One rule, not a second copy of "what is complete".
+    from ..render_job import pane_keeps_its_frame
+
+    completed = pane_keeps_its_frame(getattr(tab, "return_codes", ()))
     if tab.currentRenderOptions.isPreview:
+        if not completed:
+            # A STOPPED PREVIEW HAS NO FILE OF ITS OWN: its output is a PARTIAL file, and opening it put a fragment on
+            # the pane - the frames its attempt produced, then the plate past the killed edge - presented as the clip
+            # (measured 2026-12-11). What the pane shows instead is the job's INPUT, held: `_clear_incomplete_job_pane`
+            # does that, a few lines later in `finish`, and this branch must not open the partial file in between.
+            _log(f"preview: the pass stopped before its clip was complete ({list(getattr(tab, 'return_codes', ()))}); "
+                 f"its output is not handed to the pane")
+            return
         # The still at 0 s: the playback decoder opens where `_preview_playhead` stands, so the hand-over sets the
         # position AND the hold before opening it.
         hold(tab, True)

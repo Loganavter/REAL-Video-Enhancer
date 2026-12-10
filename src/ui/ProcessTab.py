@@ -4009,23 +4009,44 @@ class ProcessTab:
         log(f"preview: the render reached {float(moment):.3f}s; asking for that frame again "
             f"(ask {self._parked_asks} of {self.PARKED_ASKS}, {'sent' if sent else 'nothing to ask'})")
 
+    def _show_stopped_job_input(self) -> bool:
+        """Put the stopped job's INPUT on the pane - the whole clip, in the original - and answer whether it is there.
+
+        A STOPPED PASS HAS NO RESULT, but it still has a SUBJECT: the clip the person queued. The pane must show that
+        clip whole and unprocessed - never the last rendered frame, never the PARTIAL output its attempt left (that
+        fragment painted its produced prefix and the plate past the killed edge, measured 2026-12-11). The finished-file
+        playback is the pane's own painter for "a file this app did not make"; a completed export hands its output
+        through it, and a stopped job hands its input through the same route, held where the pane stands.
+        """
+        options = getattr(self, "currentRenderOptions", None)
+        source = str(getattr(options, "inputFile", "") or "")
+        try:
+            readable = bool(source) and os.path.isfile(source)
+        except OSError:
+            readable = False
+        if not readable:
+            return False
+        from .preview.host import hold
+
+        hold(self, True)
+        self._start_preview_playback(source)
+        log(f"preview: the pass stopped; the pane shows the job's INPUT {source!r} - the clip itself, unprocessed")
+        return True
+
     def _clear_incomplete_job_pane(self) -> None:
-        """A pass that stopped before its clip was complete leaves NO picture: the pane is emptied.
+        """A pass that stopped before its clip was complete shows its INPUT, whole and unprocessed.
 
         A STOP IS NOT A PAUSE (measured 2026-12-08: a forced stop left the last painted frame on the pane while the
-        plate read "Video is not processed yet"). The stop path never cleared, and the hand-over after it fed the pane
-        again: `preview.use_cases.job.on_job_finished` opens the job's PARTIAL output held at 0 s for a preview (an
-        ffmpeg file killed mid-write still opens its leading frames), and `_show_finished_job_on_queue_pane` resolves a
-        cancelled queue item to its INPUT - a picture either way, while the produced band is 0 (the item has no
-        output) or the partial file stands on screen as if it were the result. A pause keeps its frame on purpose; an
-        incomplete job has no result to keep.
+        plate read "Video is not processed yet"). The 2026-12-08 rule emptied the pane; the owner's rule is finer
+        (2026-12-11): the picture must be the CLIP ITSELF, in the original - so the pane is not blank and the result is
+        still absent. Two sources must never stand on it: the pass's partial output (a fragment presented as the clip),
+        and the last rendered frame (a result that does not exist).
 
         Every painter of the finished job is stopped first, in the order the job's end installs them: the live tail (a
         queued frame from a stopped tail is refused anyway, see `TailBridge.on_frame`), the finished-file playback the
-        hand-over just opened over the partial file, and the queue decoder the queue tab's hand-over may have started
-        on the item's input. Then `_clear_pane` empties the sink and the pane. What remains is the honest empty state:
-        the plate (if this pass produced nothing) stands over a pane that holds nothing, which is the ONE pair the two
-        can make.
+        hand-over may have opened over the partial file, and the queue decoder the queue tab's hand-over may have
+        started on the item's input. Then the job's INPUT takes the pane, and only when there is no readable input does
+        the pane fall back to the honest empty state.
         """
         self._stop_live_tail()
         self._stop_preview_playback()
@@ -4041,13 +4062,19 @@ class ProcessTab:
             self._sync_preview_transport()
             return
         self._stop_queue_decoder()
+        if self._show_stopped_job_input():
+            # The clip is the picture now: its own moment is a position in the SAME clip, so it is kept rather than
+            # zeroed, and the transport is pushed for the file painter that just took the pane.
+            self._pane_moment_known = True
+            self._sync_preview_transport()
+            return
         self._clear_pane()
-        # No result, no moment: a pane that holds nothing stands on nothing. The playhead is the one field a clear
-        # deliberately leaves alone for the QUEUE hand-back (`_clear_pane`), so it is reset here where the job is over.
+        # No input to show: no result, no moment, a pane that holds nothing stands on nothing. The playhead is the one
+        # field a clear deliberately leaves alone for the QUEUE hand-back (`_clear_pane`), so it is reset here.
         self._preview_playhead = 0.0
         self._pane_moment_known = False
         self._sync_preview_transport()
-        log("preview: the pane is emptied - the pass stopped before its clip was complete")
+        log("preview: the pane is emptied - the pass stopped before its clip was complete and its input is unreadable")
 
     def _refresh_held_progress(self) -> None:
         """While the preview is paused, keep the strip's PRODUCED band honest without touching the playhead.
