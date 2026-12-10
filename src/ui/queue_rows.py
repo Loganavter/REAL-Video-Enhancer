@@ -2747,6 +2747,20 @@ class RenderQueueTable(QWidget):
     def addItem(self, text: str) -> None:  # noqa: N802
         self.insertItem(len(self._items), text)
 
+    def addItems(self, texts) -> None:  # noqa: N802 - QListWidget spelling
+        """Append several rows with ONE rebuild (`RenderQueue.add_many`).
+
+        `insertItem` restates the body's names, and the body rebuilds every row widget when the list changes - correct
+        for a single interactive insert, quadratic for a folder. Appending keeps the cursor, the selection and the
+        anchor where they are, so nothing but the tail changes.
+        """
+        names = [str(text) for text in (texts or ())]
+        if not names:
+            return
+        self._items.extend(names)
+        self._body.set_names(self._items)
+        self._sync_height()
+
     def insertItem(self, index: int, text: str) -> None:  # noqa: N802
         index = max(0, min(int(index), len(self._items)))
         self._items.insert(index, str(text))

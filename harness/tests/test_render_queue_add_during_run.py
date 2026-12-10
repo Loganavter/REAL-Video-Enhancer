@@ -509,6 +509,28 @@ class _YieldingProbe:
         self.completed.emit(list(self.records))
 
 
+class _SyncTimer:
+    """`QTimer.singleShot(0, fn)` as a direct call: the sliced pass is drivable in a test, one slice at a time."""
+
+    #: How many slices the last pass took, so a test can state that the work was really sliced.
+    slices = 0
+
+    @staticmethod
+    def singleShot(_delay, callback) -> None:  # noqa: N802 - Qt spelling
+        _SyncTimer.slices += 1
+        callback()
+
+
+class _DeferredTimer:
+    """`QTimer.singleShot(0, fn)` that only QUEUES the callback, so a test becomes the event loop."""
+
+    def __init__(self, pending: list) -> None:
+        self._pending = pending
+
+    def singleShot(self, _delay, callback) -> None:  # noqa: N802 - Qt spelling
+        self._pending.append(callback)
+
+
 class _RecordingQueue:
     """`RenderQueue`'s add/read surface, recording the rows a batch put in."""
 
@@ -523,9 +545,15 @@ class _RecordingQueue:
         self.added.append(options)
         self.rows.append(options)
 
+    def add_many(self, rows) -> None:
+        #: The batch write (`RenderQueue.add_many`): one call for the whole folder, same rows recorded.
+        for options in rows:
+            self.added.append(options)
+            self.rows.append(options)
+
 
 def _batch_window(*videos: str, monkeypatch, notes: list | None = None, queued=(), probe=None, path_for=None,
-                  batch_skipped=(), asked_paths=(), declined_paths=()):
+                  batch_skipped=(), asked_paths=(), declined_paths=(), timer=None):
     """A stand-in window with the folder-add methods bound; the probe is whatever the test passes in.
 
     `src.ui.ProcessTab` is not importable here (`pypresence`, which its Discord client pulls, is absent), so the
@@ -563,11 +591,15 @@ def _batch_window(*videos: str, monkeypatch, notes: list | None = None, queued=(
                                    askForOverwrite=lambda path: path not in declined),
         derivedOutputFile=derive,
         getCurrentRenderOptions=get_options,
+        BATCH_ADD_INLINE_FILES=0,       # every folder add in these tests takes the sliced path
+        _batchQueueSteps=None,
     )
     methods = _window_methods("addToRenderQueue", "_applyVideoInfo", "_batch_probe_reading", "_run_deferred_batch_add",
-                              "_startBatchProbe",
+                              "_startBatchProbe", "_batch_queue_steps", "_start_batch_queue_steps",
+                              "_pump_batch_queue_steps",
                               namespace={
                                   "os": os,
+                                  "QTimer": timer if timer is not None else _SyncTimer,
                                   "batch_add_message": batch_add_message,
                                   "NotificationOverlay": lambda message, parent, timeout=0: notes.append(message),
                                   "VideoLoader": lambda path: pytest.fail(
@@ -576,6 +608,31 @@ def _batch_window(*videos: str, monkeypatch, notes: list | None = None, queued=(
     for name, function in methods.items():
         setattr(window, name, types.MethodType(function, window))
     return window, notes
+
+
+def test_a_folder_press_returns_before_the_rows_land_and_adds_them_slice_by_slice(monkeypatch):
+    """The press hands the event loop a turn per file, so the window paints between slices instead of freezing.
+
+    Measured 2026-12-10 on a leased display: one file costs about 21 ms in row widgets alone (300 files held the click
+    for 6.37 s with nothing painted, and the per-file table rebuild before that held it for 219.76 s). The pass builds
+    Qt widgets, so the only place for it is the GUI thread - sliced, one file per turn. Breaks it: a pass that runs the
+    whole folder inside the click.
+    """
+    pending: list = []
+    videos = [f"/videos/v{index:02d}.mp4" for index in range(12)]
+    window, notes = _batch_window(*videos, monkeypatch=monkeypatch, timer=_DeferredTimer(pending))
+
+    window.addToRenderQueue()
+
+    assert window.renderQueue.added == [], "the press queued rows inside the click - the window had no turn to paint"
+    assert len(pending) == 1, "the press left no slice for the event loop, so the pass is not sliced"
+    slices = 0
+    while pending:
+        slices += 1
+        pending.pop(0)()
+    assert [row.inputFile for row in window.renderQueue.added] == videos, "the sliced pass lost or reordered files"
+    assert slices >= len(videos), f"the pass took {slices} slices for {len(videos)} files - it is not sliced per file"
+    assert notes[-1].startswith("Added 12 of 12 to the queue"), notes[-1]
 
 
 def test_a_folder_press_during_the_read_queues_every_file(monkeypatch):
@@ -599,7 +656,7 @@ def test_a_folder_press_during_the_read_queues_every_file(monkeypatch):
     assert window._batchAddPending is False, "the deferred add stayed armed and would run again"
     assert any("Still reading the folder" in note for note in notes), (
         "the press was silent: nothing told the person the add is waiting for the read to finish")
-    assert notes[-1].startswith("Added 3 to the queue"), notes[-1]
+    assert notes[-1].startswith("Added 3 of 3 to the queue"), notes[-1]
 
 
 def test_an_early_press_does_not_duplicate_rows_the_late_add_queues(monkeypatch):
@@ -638,9 +695,14 @@ def test_a_batch_report_names_every_file_it_did_not_queue(monkeypatch):
 
     assert [row.inputFile for row in window.renderQueue.added] == ["/videos/a.mp4"]
     report = notes[-1]
-    assert report.startswith("Added 1 to the queue"), report
+    # The denominator is the BATCH the read reported as loaded (three), so the two messages close: 3 = 1 + 2, and the
+    # refused file is named in its own clause instead of being added to a count it was never part of (measured
+    # 2026-12-10: "Loaded 120 videos" then "Added 119, skipped: <5 names>" read as 124 out of 120).
+    assert report.startswith("Added 1 of 3 to the queue"), report
     for name in ("broken.mkv", "b.mp4", "c.mp4"):
         assert name in report, f"the report dropped {name}: {report}"
+    assert "could not be read: broken.mkv" in report, (
+        f"the refused file is not stated as unread - it would read as one of the batch's skips: {report}")
 
 
 def test_a_batch_that_adds_nothing_still_names_the_skips(monkeypatch):
