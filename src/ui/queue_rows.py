@@ -2366,22 +2366,20 @@ class RenderQueueTable(QWidget):
         return max(0, int(getattr(self, "_metrics", QueueRowMetrics()).inset))
 
     def plate_radius(self) -> int:
-        """The radius of the table's plate: the CARD's number (`INFO_CARD_RADIUS_PX`), scaled like every other card.
+        """The radius of the table's plate: THE CONTENT PLATE's number (`CONTENT_PLATE_RADIUS_PX`), scaled.
 
-        Resolved from the page that owns the cards rather than from a second constant here, so the queue table and the
-        queue card cannot drift apart. A table built without that page (a bare widget test) keeps the row's own radius,
-        which is the same design number.
+        The plate wraps content, so it takes the same corner as the log's console frame - two tabs' content plates
+        read as one object (2026-12-10: the queue derived 6 from the row card while the console carried 10, and the
+        corners disagreed by eye). The ROWS keep their own card radius; the plate's corners sit outside the row inset.
         """
         from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
+        from .layout_metrics import CONTENT_PLATE_RADIUS_PX
+
         try:
-            from .pages.general_settings import INFO_CARD_RADIUS_PX
-        except Exception:  # pragma: no cover - a table built without the page module
-            INFO_CARD_RADIUS_PX = QUEUE_ROW_RADIUS_PX
-        try:
-            return max(0, int(scaled_px(INFO_CARD_RADIUS_PX)))
+            return max(0, int(scaled_px(CONTENT_PLATE_RADIUS_PX)))
         except Exception:  # pragma: no cover - no scale manager under a stubbed toolkit
-            return max(0, int(INFO_CARD_RADIUS_PX))
+            return max(0, int(QUEUE_ROW_RADIUS_PX))
 
     def paints_plate(self) -> bool:
         """Whether this table paints its own frame (`surface_token`): the card lets ITS card paint one instead."""

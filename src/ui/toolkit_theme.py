@@ -371,7 +371,7 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     "QCheckBox::indicator::checked{image}": ("checkbox.check", "#1b1d21"),
     "QProgressBar::chunk{background-color}": ("accent", "#134b8f"),
     "QProgressBar{background-color}": ("slider.track.background", "#e8e3d8"),
-    "#progressBar{background-color}": ("progress.track.background", "#e5dfd2"),
+    "#progressBar{background-color}": ("progress.track.background", "#cfc7b7"),
     # The application tooltip bubble paints its PLATE from `surface.background`, not from `tooltip.background` - the
     # supervisort's note that the light table's dark `tooltip.background` would be the bubble's plate is wrong, and
     # keeping it dark beside `tooltip.text` #f7f5f0 is what painted white ink on the WHITE bubble.
