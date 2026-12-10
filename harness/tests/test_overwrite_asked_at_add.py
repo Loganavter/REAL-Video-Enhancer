@@ -99,8 +99,17 @@ def test_a_no_at_start_stops_it_and_leaves_that_row_unapproved():
     assert row.overwrite_approved is False, "a refusal must not be recorded as an approval"
 
 
-def test_a_yes_at_start_records_it_so_a_second_start_does_not_ask():
+def test_a_yes_at_start_records_it_so_a_second_start_does_not_ask(tmp_path):
+    """One real question, recorded on the row: the next start does not ask again.
+
+    The file EXISTS here on purpose: that is the only state in which the page asks at all (`would_ask_for_overwrite`),
+    and the recording is the answer to a question somebody really answered. `checkForOverwrite` used to mark every row
+    it walked past, which is how a retry after a failed attempt carried "approved" for a file nobody had been asked
+    about (measured 2026-12-11).
+    """
     ProcessTab = _process_tab()
+    output = tmp_path / "y.mkv"
+    output.write_bytes(b"x")
     asked: list[str] = []
     tab = ProcessTab.__new__(ProcessTab)
 
@@ -109,13 +118,14 @@ def test_a_yes_at_start_records_it_so_a_second_start_does_not_ask():
         return True
 
     tab.askForOverwrite = asking
-    row = types.SimpleNamespace(outputPath="/out/y.mkv", overwrite_approved=False)
+    row = types.SimpleNamespace(outputPath=str(output), overwrite_approved=False)
     queue = types.SimpleNamespace(getQueue=lambda: [row])
 
     assert tab.checkForOverwrite(queue) is True
     assert row.overwrite_approved is True
+    assert tab.isOverwrite is True, "the answer this pass was given is what the command must carry"
     assert tab.checkForOverwrite(queue) is True
-    assert asked == ["/out/y.mkv"], "the second start asked again for a row already approved"
+    assert asked == [str(output)], "the second start asked again for a row already approved"
 
 
 def test_the_control_channel_ignores_an_approved_row():

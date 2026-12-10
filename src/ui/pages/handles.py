@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only; this module must import without PySide6
     from PySide6.QtCore import QObject
+    from ..queue_rows import RenderQueueTable
     from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QWidget
     from sli_ui_toolkit.widgets import (
         Button,
