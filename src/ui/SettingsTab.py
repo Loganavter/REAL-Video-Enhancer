@@ -193,12 +193,13 @@ def ask_unsaved_settings(parent, message: str, *, apply_text: str = "Apply",
     the caller translates them through the catalogue; the default is **Stay**, which is the answer that changes
     nothing (the same safe default `ConfirmPopup` gives its No).
     """
-    from .dialogs.toolkit_dialogs import ToolkitDialog, _action_row, _tk_button
-    from sli_ui_toolkit.widgets import Text
+    from .dialogs.toolkit_dialogs import ToolkitDialog, _action_row, _message_row, _tk_button
 
-    dialog = ToolkitDialog(parent=parent, title="REAL Video Enhancer", min_width=460, min_height=110, modal=True)
-    label = Text(str(message), dialog, word_wrap=True)
-    dialog.root_layout.addWidget(label, 1)
+    # The badge and the content-sized floor, the same shape the message windows use: no width constant here, the
+    # dialog takes what the question and its three buttons need.
+    dialog = ToolkitDialog(parent=parent, title="REAL Video Enhancer", min_width=0, min_height=0, modal=True)
+    message_row, _, _ = _message_row(dialog, str(message), "warning")
+    dialog.root_layout.addLayout(message_row, 1)
 
     answer = {"value": UNSAVED_STAY}
 
