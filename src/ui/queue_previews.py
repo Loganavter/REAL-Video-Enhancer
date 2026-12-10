@@ -29,6 +29,8 @@ from typing import Any, Callable, Iterable
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
+from . import queue_trace
+
 #: How many decoded frames are kept. A screen of rows is ~20; the rest is scroll-back headroom. Bounded on purpose:
 #: a 300-file folder must not hold 300 decoded frames in memory.
 PREVIEW_CACHE_CAPACITY = 48
@@ -220,6 +222,7 @@ class QueuePreviewCache(QObject):
         if key in self._frames or key in self._pending:
             return
         self._pending.add(key)
+        queue_trace.count("decodes")
         self._pool.start(_PreviewTask(key, self._provider, self, self._generation), int(priority))
 
     def wants(self, key: PreviewKey, generation: int) -> bool:
@@ -274,8 +277,11 @@ class QueuePreviewCache(QObject):
             return
         self._pending.discard(key)
         if frame is _ABANDONED:
+            # A decode whose row left the window before it started: free, and the trace says so.
+            queue_trace.count("dropped")
             return
         self._frames[key] = frame
+        queue_trace.count("landed")
         self._frames.move_to_end(key)
         while len(self._frames) > self._capacity:
             self._frames.popitem(last=False)
