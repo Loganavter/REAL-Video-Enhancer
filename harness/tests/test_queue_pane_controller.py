@@ -484,3 +484,77 @@ def test_the_carried_moment_is_what_the_pane_shows(decoder, tmp_path):
     assert controller.current_path() == str(output)
     assert host.pictures[-1][1] == pytest.approx(10.3), (
         f"the hand-over stands where the pane stood, not where its decoder's counter was: {host.pictures}")
+
+
+# --- a cancelled item: the placeholder, and no file read ---------------------------------------------
+
+class _NeverBuilt:
+    """A decoder that fails the test if it is built: a cancelled item must not be opened at all."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        raise AssertionError("a cancelled queue item must not be read")
+
+    # The controller wires these before it opens anything; a refusal must happen before that anyway.
+    class _Sig:
+        def connect(self, *_args, **_kwargs) -> None:
+            raise AssertionError("a cancelled queue item must not be read")
+
+    frame_ready = opened = error = trace = _Sig()
+
+
+def _cancelled_job(input_path: str, output_path: str = ""):
+    return SimpleNamespace(inputFile=input_path, outputPath=output_path,
+                           state=SimpleNamespace(status="cancelled"))
+
+
+def _host_that_records_the_clear(jobs):
+    host = _Host(jobs=jobs)
+    cleared: list = []
+    host.clear_pane = lambda: cleared.append(True)
+    return host, cleared
+
+
+def test_a_cancelled_item_answers_no_shown_path():
+    """`job_paths` is the ONE resolver: a cancelled pass shows NOTHING, whatever its output file looks like."""
+    host = _Host()
+    controller = QueuePaneController(host)
+
+    assert controller.job_paths(_cancelled_job("/in/a.mkv", "/out/a.mkv")) == ("/in/a.mkv", ""), (
+        "a cancelled job must not resolve to a file the pane would read")
+    assert controller.job_paths(SimpleNamespace(inputFile="/in/a.mkv", outputPath="",
+                                                state=SimpleNamespace(status="pending"))) == ("/in/a.mkv", "/in/a.mkv"), (
+        "a pending item still shows its input: it is what the job will process")
+
+
+def test_entering_the_queue_tab_on_a_cancelled_item_shows_the_placeholder(monkeypatch):
+    """Measured 2026-12-10: a cancelled row put its 4K INPUT on the pane. A stop is not a result - and the read costs."""
+    monkeypatch.setattr(video_decode, "VideoDecoder", _NeverBuilt)
+    host, cleared = _host_that_records_the_clear([_cancelled_job("/in/a.mkv")])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_path = "/in/a.mkv"
+
+    controller.enter()
+
+    assert cleared, "the pane must be emptied to its placeholder"
+    assert controller.current_path() == "/in/a.mkv", (
+        "the row stays the selection: its path is the per-path playhead memory, not a picture")
+    assert controller._queue_pane_decoder is None, "no decoder may exist for a cancelled item"
+
+
+def test_selecting_a_cancelled_row_clears_the_pane_without_reading_it(monkeypatch):
+    """The row's own route: the item stays in the queue, stays selectable, and reads nothing."""
+    monkeypatch.setattr(video_decode, "VideoDecoder", _NeverBuilt)
+    host, cleared = _host_that_records_the_clear([_cancelled_job("/in/a.mkv", "/out/a.mkv")])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.on_row_changed(0)
+
+    assert cleared, "the pane is emptied"
+    assert controller._queue_pane_input == "/in/a.mkv", "the input is still the row's own file (the compare's source)"
+    assert controller._queue_pane_output is None, "a cancelled job has no result to compare against"
+    assert controller.current_path() == "/in/a.mkv", (
+        "the selection memory survives - it is the row, not a picture")
+    assert controller._queue_pane_decoder is None, "and nothing reads the file"
