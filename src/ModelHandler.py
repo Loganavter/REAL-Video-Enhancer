@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from dataclasses import dataclass
 
 from .Util import createDirectory, log, errorAndLog
 from .constants import CUSTOM_MODELS_PATH
@@ -824,6 +825,81 @@ def _probe_model_scale(path: str) -> tuple[int, str]:
     if scale <= 0:
         return 0, str(answer.get("error") or "the loader named no scale")
     return (scale if scale <= 8 else 0), ""
+
+
+@dataclass(frozen=True)
+class ModelFacts:
+    """What the app KNOWS about one selected model: its file, its architecture and its own scale.
+
+    One shape for every consumer. The catalogue's tuple is `(file, download file, scale, arch)`; the fields mean the
+    same for every kind of model, but each consumer used to read them by index and each consumer decided for itself what
+    to do when the number was missing - `4` was written for every custom entry, and the preview believed it enough to ask
+    the backend for a 5760x4320 picture over a 2880x2160 output (measured 2026-12-10). `scale == 0` is the honest "not
+    known" and every reader must handle it, not paper over it.
+    """
+
+    name: str
+    file: str
+    download: str | None
+    arch: str
+    scale: int
+    #: `"catalog"` (the tables state it), `"probe"` (the loader measured it) or `"unknown"` (nothing could).
+    source: str = "catalog"
+
+    @property
+    def is_custom(self) -> bool:
+        return str(self.arch or "") == "custom"
+
+
+#: Which table a kind of model comes from, per `getModels`'s order: (index, label).
+_MODEL_KINDS = {
+    "interpolate": 0,
+    "upscale": 1,
+    "deblur": 2,
+    "denoise": 3,
+    "decompress": 4,
+    "scene": 5,
+}
+
+
+def model_facts(kind: str, name: str, backend: str | None = None) -> ModelFacts | None:
+    """THE answer to "what is this model": one entry, one scale, for every consumer.
+
+    `kind` is one of `_MODEL_KINDS` (`"upscale"`, `"interpolate"`, ...), `name` the catalogue key - the text the combo
+    shows. The scale comes from the catalogue when it states one; a CUSTOM entry the catalogue cannot state is measured
+    once by the loader that will run it (spandrel, through the app's bundled interpreter - the GUI has no torch) and the
+    answer is cached by the file's own bytes. `None` when the name is not in the table at all.
+
+    Why this exists as one function: the tuple used to be read by index in every consumer (`REAL-Video-Enhancer.py`
+    builds the render options from it, the queue's properties dialog shows it, the preview asked it how big the picture
+    is), so every consumer had its own idea of what a missing number means. One reader, one answer.
+    """
+    if not backend:
+        # The catalogue is per backend; a caller without one has no table to read.
+        return None
+    tables = getModels(backend)
+    try:
+        table = tables[_MODEL_KINDS[kind]]
+    except (KeyError, IndexError):
+        return None
+    entry = table.get(name)
+    if entry is None:
+        return None
+    file, download, scale, arch = (list(entry) + [None, None, 0, ""])[:4]
+    try:
+        declared = int(scale or 0)
+    except (TypeError, ValueError):
+        declared = 0
+    if declared > 0:
+        # A CUSTOM entry's number was written by the scan, i.e. by the loader's measurement - the catalogue carries the
+        # answer, not a claim. Every other entry's number is the table's own statement.
+        origin = "probe" if str(arch or "") == "custom" else "catalog"
+        return ModelFacts(name=str(name), file=str(file or ""), download=download,
+                          arch=str(arch or ""), scale=declared, source=origin)
+    path = os.path.join(CUSTOM_MODELS_PATH, str(file or name))
+    measured = _custom_model_scale(str(name), path) if os.path.isfile(path) else 0
+    return ModelFacts(name=str(name), file=str(file or ""), download=download, arch=str(arch or ""),
+                      scale=measured, source="probe" if measured > 0 else "unknown")
 
 
 def _composeTotalModels() -> dict:
