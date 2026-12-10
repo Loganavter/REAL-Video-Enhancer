@@ -102,8 +102,7 @@ PAGE_PLATE_TOKEN = "surface.page"
 #: where the plate is created and placed, never at import (an import-time number would freeze the startup factor).
 PAGE_PLATE_MARGIN_PX = 0
 
-#: The window's own margin around the whole content (the plate's outer edge). The LEFT column (the rail) takes
-#: one pixel more: the plate grew by shrinking this margin, and the rail must not travel with it.
+#: The window's own margin around the whole content (the plate's outer edge).
 WINDOW_INSET_PX = 8
 
 #: A page's own padding inside the plate. The original's stack carries `padding: 10px 5px` and its pages add 2,
@@ -437,7 +436,7 @@ class MainWindowShell:
         # wider on every side than the default, with `PAGE_INSET_*` raised by the same pixel so the content inside
         # does not move).
         self.gridLayout.setContentsMargins(
-            scaled_px(WINDOW_INSET_PX + 1), scaled_px(WINDOW_INSET_PX),
+            scaled_px(WINDOW_INSET_PX), scaled_px(WINDOW_INSET_PX),
             scaled_px(WINDOW_INSET_PX), scaled_px(WINDOW_INSET_PX),
         )
         self.centralWidget = QWidget(self.centralwidget)
