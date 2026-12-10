@@ -44,14 +44,14 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from PySide6.QtCore import (QEvent, QObject, QPoint, QPointF, QRect, QRectF, QRunnable, QThreadPool, Qt,
-                            QThread, Signal)
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
 from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
 from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea, Text
 
 from ..render_jobs import fps_text, percentage, short_duration, state_text, task_rate
+from .queue_previews import QueuePreviewCache, QueueThumbnailCache  # noqa: F401 - the old name is part of the API
 from .toolkit_theme import BARE_VARIANT
 from src.ui.layout_metrics import scale_layout
 from src.ui.icons import themed_icon, themed_lazy
@@ -1192,90 +1192,11 @@ def _status_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowC
     return rows
 
 
-class _ThumbSignals(QObject):
-    """The worker's hop back to the GUI thread: one signal, emitted from the pool thread."""
-
-    ready = Signal(str, object)
-
-
-class _ThumbDecode(QRunnable):
-    """One provider call on the pool: the decode never runs on the GUI thread that paints the row."""
-
-    def __init__(self, path: str, provider, signals: "_ThumbSignals"):
-        super().__init__()
-        self._path = path
-        self._provider = provider
-        self._signals = signals
-
-    def run(self) -> None:  # pragma: no cover - the branch is a crashing provider double
-        try:
-            frame = self._provider(self._path)
-        except Exception:
-            frame = None
-        self._signals.ready.emit(self._path, frame)
-
-
-class QueueThumbnailCache(QObject):
-    """Middle-frame thumbnails for the rows: one decode per path, on a pool thread, LRU 32.
-
-    The PROVIDER is the glue's, not this module's: decoding a video frame needs the app's `VideoDecoder` and its media
-    imports, which a widget module must not pull in at import time (a widget test stubs exactly those optional modules).
-    The contract is ``provider(path) -> QImage | None`` - the frame at the middle of the file (`duration / 2`, in the
-    implementing glue), capped to the row's 64x36 box so a 4K source is not decoded full size for a tile, or None when
-    the file is gone. A None answer is cached too: a missing path is asked about once, not on every refresh, and the
-    row keeps its film-glyph plate (owner, 2026-12-02).
-    """
-
-    frame_ready = Signal(str, object)
-
-    def __init__(self, capacity: int = 32, parent: QObject | None = None):
-        super().__init__(parent)
-        self._provider = None
-        self._capacity = max(1, int(capacity))
-        self._frames: "OrderedDict[str, Any]" = OrderedDict()
-        self._pending: set[str] = set()
-        self._signals = _ThumbSignals()
-        # Emitted from a pool thread; the receiver lives on the GUI thread, so Qt queues it there and no widget is
-        # ever touched by the decoder.
-        self._signals.ready.connect(self._on_decoded)
-
-    def set_provider(self, provider) -> None:
-        """Hand the cache the glue's decoder (or None to stop decoding: the plates stay)."""
-        self._provider = provider
-
-    def provider(self):
-        return self._provider
-
-    def frame(self, path: str):
-        """The cached frame for `path`; asks the provider ONCE (asynchronously) when the path is unknown."""
-        key = str(path or "")
-        if not key:
-            return None
-        if key in self._frames:
-            self._frames.move_to_end(key)
-            return self._frames[key]
-        self.request(key)
-        return None
-
-    def cached(self, path: str) -> bool:
-        """Whether `path` has an answer already (a frame or the recorded None) - no request is made."""
-        return str(path or "") in self._frames
-
-    def request(self, path: str) -> None:
-        """Start one decode for `path`, if there is a provider, no answer yet, and no decode in flight."""
-        key = str(path or "")
-        if not key or self._provider is None or key in self._frames or key in self._pending:
-            return
-        self._pending.add(key)
-        QThreadPool.globalInstance().start(_ThumbDecode(key, self._provider, self._signals))
-
-    def _on_decoded(self, path: str, frame) -> None:
-        self._pending.discard(path)
-        self._frames[path] = frame
-        self._frames.move_to_end(path)
-        while len(self._frames) > self._capacity:
-            self._frames.popitem(last=False)
-        self.frame_ready.emit(path, frame)
+#: One screen of OVERSCAN around the visible rows: the rows just outside the viewport are built too, so a one-row
+#: scroll builds nothing. Measured 2026-12-10: one row costs ~21 ms to build (16 Button children, the profile dominated
+#: by `queue_row_columns` through `_row`'s `rect_fn`), and the table used to build EVERY row of the model in both hosts -
+#: a folder add of 300 files therefore spent ~10 s of GUI time on rows nobody was looking at.
+VISIBLE_RANGE_OVERSCAN_SCREENS = 1
 
 
 def _badge_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
@@ -1539,6 +1460,51 @@ class QueueRowButton(Button):
         self._thumb_frame = frame
         self.update_region(QUEUE_REGION_THUMB, pixmap=_thumb_pixmap(self._metrics, self._colors, frame))
 
+    # -- the pool: one widget, many model rows ---------------------------------------------------------
+
+    def rebind(self, *, index: int, text: QueueRowText, source: QueueRowSource | None = None,
+               frame: Any = None) -> None:
+        """Point a POOLED row at another model index: no new widget, no new regions.
+
+        The row is a VIEW of the model, so nothing it shows belongs to it: the title block, the properties and path
+        columns, the status, the badge and its plate, the tooltip and the selection wash are all restated from `text`,
+        and the picture is the one the table hands over for the NEW row (`frame`, `None` for the placeholder). That
+        last part is what makes recycling safe - a row that leaves the window and comes back as another file must not
+        carry the previous file's frame into its thumbnail region.
+
+        The two width-dependent caches are dropped rather than diffed: a recycled row's previous column widths say
+        nothing about this row's, and a stale `_shown`/`_title_width` would keep a dropped column painting into an
+        empty rect.
+        """
+        self._index = int(index)
+        self.setObjectName(f"queueRow{self._index}")
+        self._text = text
+        self._source = source
+        self._thumb_frame = frame
+        self._shown = None
+        self._title_width = None
+        self._stated_badge = None
+        self.setToolTip(text.tooltip)
+        self._restate_all()
+
+    def _restate_all(self) -> None:
+        """State every region from `_text`/`_colors`/`_thumb_frame` - the one entry point a rebind uses."""
+        colors = self._colors
+        self.update_region(QUEUE_REGION_TITLE, rows=self._rows_for(QUEUE_REGION_TITLE))
+        self.update_region(QUEUE_REGION_PROPS, rows=self._rows_for(QUEUE_REGION_PROPS))
+        self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH))
+        self.update_region(QUEUE_REGION_STATUS, rows=self._rows_for(QUEUE_REGION_STATUS))
+        self.update_region(QUEUE_REGION_THUMB,
+                           pixmap=_thumb_pixmap(self._metrics, colors, self._thumb_frame),
+                           override_bg_color=colors.thumb_bg)
+        self._restate_badge()
+        self.update_region(QUEUE_REGION_PLATE,
+                           override_bg_color=self._plate_override(bool(self._text.selected)))
+        self.update_region(QUEUE_REGION_PATH_ICON, hover_color=colors.hover)
+        self.update_region(QUEUE_REGION_MENU, override_bg_color=colors.menu_bg, hover_color=colors.hover)
+        self._restate(force=True)
+
+
     def _plate_override(self, selected: bool) -> QColor | None:
         """The plate's base fill: the exact selection colour, or nothing at all."""
         return self._colors.selected if selected else None
@@ -1752,9 +1718,9 @@ class QueueRowButton(Button):
 
 
 class QueueRowsView(SurfaceScrollArea):
-    """The table's BODY: every queued job as a `QueueRowButton`, scrolling inside the table's row box.
+    """The table's BODY: the queued jobs the viewport shows, as `QueueRowButton`s, inside the table's row box.
 
-    Three things are worth stating because they are what the table must not lose:
+    Four things are worth stating because they are what the table must not lose:
 
     * **the model is the owner.** Rows are built from `QueueRowSource.jobs()` and refreshed from it; nothing is parsed
       back out of a painted line, and no row stores a status of its own.
@@ -1762,7 +1728,17 @@ class QueueRowsView(SurfaceScrollArea):
       what the context menu's Properties/Pause/Cancel/Remove read - answers for a click on the card too.
     * **the render thread never writes a widget.** `refresh()` may arrive from the render pass (`refreshQueueRows`);
       off the GUI thread it only posts `refresh_requested`, and the queued slot does the restating.
+    * **only what is in view exists.** The body is as tall as the MODEL (`content_height()` is
+      `count * row_height`, so the bar reaches the last of 300 rows), and the widgets inside it cover the visible page
+      plus one screen of overscan (`window_range()`). A scroll REBINDS the rows that left to the indices that arrived
+      (`QueueRowButton.rebind`), so the same objects are reused instead of rebuilt - one row costs ~21 ms to build
+      (measured 2026-12-10) and a folder add used to pay it for every file in the folder.
+
+    Model index and widget position are therefore different facts: a row is placed at `index * row_height` in the
+    body's own coordinate space, which is what keeps a press hit-test (`_index_at`), a drag band, `content_height()`
+    and every index-addressed answer (`row_at`, `currentRow`, `itemText`, `selectedRows`) reading MODEL indices.
     """
+
 
     refresh_requested = Signal()
 
@@ -1777,8 +1753,12 @@ class QueueRowsView(SurfaceScrollArea):
         #: The table's answer to "which rows are selected": a table that OWNS the model's list answers from its own
         #: selection, the mirrored one reads the model. Set by `RenderQueueTable`; a body built alone reads its source.
         self.selection_provider: Callable[[], set[int]] | None = None
-        #: Called whenever the row widgets were rebuilt - the table hooks its own event filters there.
+        #: Called whenever a row WIDGET was created - the table hooks its own event filters there (and nowhere else: a
+        #: filter or a `rightClicked` connection installed on every scroll would double up).
         self.row_hook: Callable[[], None] | None = None
+        #: Called whenever the WINDOW of built rows changed - the table re-asks the preview cache there, so a picture
+        #: is fetched for the rows a person can see and for nothing else.
+        self.window_hook: Callable[[], None] | None = None
         self._metrics = metrics or QueueRowMetrics.resolve()
         # A body built on its own (a probe or a test) resolves the app's palette too; the table overrides it through
         # `set_colors` with the same answer.
@@ -1787,15 +1767,22 @@ class QueueRowsView(SurfaceScrollArea):
         self._jobs: list[Any] = []
         self._keys: list[str] = []
         self._language: str | None = None
-        self._rows: list[QueueRowButton] = []
+        #: The model index -> widget map of the rows that EXIST right now. It is the only row list: `rows()` is this
+        #: map in model order, and a model index with no widget has no row on screen.
+        self._bound: dict[int, QueueRowButton] = {}
+        #: Rows taken out of the window, kept for the next index (`rebind`) instead of being destroyed.
+        self._pool: list[QueueRowButton] = []
+        #: The `(first, last)` model indices the built rows stand for; `(-1, -1)` while there are none.
+        self._window: tuple[int, int] = (-1, -1)
         self._body = QWidget()
-        self._layout = QVBoxLayout(self._body)
-        scale_layout(self._layout, margins=(0, 0, 0, 0))
-        scale_layout(self._layout, spacing=0)
-        self._layout.addStretch(1)
+        # NO layout: the rows are children of the body, placed by `_layout_rows` at `index * row_height` in the MODEL's
+        # own coordinate space. That is what keeps the band, the press hit-test and the scroll extent answering in
+        # model indices instead of in widget positions.
         self.setWidget(self._body)
+        self.verticalScrollBar().valueChanged.connect(self._on_scrolled)
         self.refresh_requested.connect(self._apply)
         self.setSizePolicy(QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed))
+
 
     # -- wiring ------------------------------------------------------------------------------------
 
@@ -1852,14 +1839,16 @@ class QueueRowsView(SurfaceScrollArea):
 
     def set_colors(self, colors: QueueRowColors) -> None:
         self._colors = colors
-        for row in self._rows:
+        for row in self._bound.values():
             row.set_row_colors(colors)
 
     def set_metrics(self, metrics: QueueRowMetrics) -> None:
         self._metrics = metrics
-        for row in self._rows:
+        for row in self._bound.values():
             row.set_metrics(metrics)
-        self._body.setMinimumHeight(self.content_height())
+        self._sync_extent()
+        self._refresh_window(force=True)
+
 
     def set_language(self, language: str | None) -> None:
         self._language = language
@@ -1901,14 +1890,20 @@ class QueueRowsView(SurfaceScrollArea):
         self._apply()
 
     def count(self) -> int:
-        return len(self._rows)
+        """The MODEL's row count: rows are built for the window on screen, and the model is the list's length."""
+        return len(self._keys)
 
     def rows(self) -> list["QueueRowButton"]:
-        """The live row widgets, in model order (the table's own rows are the same objects)."""
-        return list(self._rows)
+        """The row widgets that EXIST right now, in model order (the table's own rows are the same objects).
+
+        This is the window, not the model: with 300 queued files a 20-row box answers ~20 (a page plus its overscan).
+        `count()` is the model's length; `row_at(i)` answers by MODEL index and is None for a row that is not built.
+        """
+        return [self._bound[index] for index in sorted(self._bound)]
 
     def row_widget(self, index: int) -> QueueRowButton | None:
-        return self._rows[index] if 0 <= index < len(self._rows) else None
+        """The built row standing for MODEL index `index`, or None while that row is outside the window."""
+        return self._bound.get(int(index))
 
     def row_at(self, index: int) -> QueueRowButton | None:
         """`row_widget` under the table API's name: the row at `index`, index-addressed, never a y coordinate."""
@@ -1918,7 +1913,8 @@ class QueueRowsView(SurfaceScrollArea):
         return int(self._metrics.height)
 
     def content_height(self) -> int:
-        return len(self._rows) * self.row_height()
+        """The scroll extent: the MODEL's height, not the built rows' - the bar must reach the last of 300 rows."""
+        return len(self._keys) * self.row_height()
 
     def rows_height(self) -> int:
         """The row BOX height: how much of the body the rows ask for (the host may fix it lower to scroll)."""
@@ -1929,17 +1925,62 @@ class QueueRowsView(SurfaceScrollArea):
         height = self.viewport().height()
         return max(0, height // self.row_height()) if height > 0 else 0
 
+    def page_rows(self) -> int:
+        """The rows one screen needs, rounded UP: a row scrolled half out of the viewport still needs a widget."""
+        height = self.viewport().height()
+        if height <= 0:
+            return 1
+        return max(1, -(-int(height) // max(1, self.row_height())))
+
+    def overscan_rows(self) -> int:
+        """How many rows of overscan the window adds around the page (one screen, split above and below)."""
+        return max(0, int(round(self.page_rows() * VISIBLE_RANGE_OVERSCAN_SCREENS)))
+
+    def visible_range(self) -> tuple[int, int]:
+        """The MODEL indices of the rows the viewport shows, `(first, last)` inclusive; `(-1, -1)` when empty."""
+        total = len(self._keys)
+        if not total:
+            return (-1, -1)
+        top = max(0, int(self.verticalScrollBar().value())) // max(1, self.row_height())
+        first = min(total - 1, top)
+        last = min(total - 1, first + self.page_rows() - 1)
+        return (first, last)
+
+    def window_range(self) -> tuple[int, int]:
+        """The MODEL indices that get a widget: the visible page plus one screen of overscan, clipped to the list."""
+        total = len(self._keys)
+        first, last = self.visible_range()
+        if total <= 0 or first < 0:
+            return (-1, -1)
+        overscan = self.overscan_rows()
+        above = overscan // 2
+        below = overscan - above
+        return (max(0, first - above), min(total - 1, last + below))
+
     def scroll_maximum(self) -> int:
         return int(self.verticalScrollBar().maximum())
 
     def scroll_to(self, index: int) -> None:
-        """Bring `index` into the viewport (a selection from the menu or the model must be visible)."""
-        row = self.row_widget(int(index))
-        if row is not None:
-            try:
-                self.ensureWidgetVisible(row, 0, 0)
-            except Exception:  # pragma: no cover - a scroll area before its first layout
-                pass
+        """Bring MODEL index `index` into the viewport by moving the BAR (its row may not exist yet).
+
+        `ensureWidgetVisible` needs a widget, and a row outside the window has none - asking for one would mean
+        building it, which is exactly what the window exists to avoid. The bar is the model's, so its value is what
+        decides which rows are built next.
+        """
+        index = int(index)
+        if not 0 <= index < len(self._keys):
+            return
+        height = self.row_height()
+        bar = self.verticalScrollBar()
+        top = index * height
+        bottom = top + height
+        value = int(bar.value())
+        view = max(1, int(self.viewport().height()))
+        if top < value:
+            bar.setValue(top)
+        elif bottom > value + view:
+            bar.setValue(min(int(bar.maximum()), bottom - view))
+
 
     def selected_rows(self) -> set[int]:
         provider = getattr(self, "selection_provider", None)
@@ -1957,23 +1998,116 @@ class QueueRowsView(SurfaceScrollArea):
     # -- internals ---------------------------------------------------------------------------------
 
     def _set_jobs(self, jobs: list[Any]) -> None:
+        """The model changed: keep the pool, hand every bound row back, and build the new window.
+
+        A pooled row is REBOUND, never rebuilt (`rebind` restates text, plate and picture), so a folder of 300 files
+        builds at most one window's worth of widgets and a scroll reuses the same objects.
+        """
         self._jobs = list(jobs)
         self._keys = [str(getattr(job, "inputFile", "") or "") for job in self._jobs]
-        while self._rows:
-            row = self._rows.pop()
-            self._layout.removeWidget(row)
-            row.setParent(None)
-            row.deleteLater()
-        for index in range(len(self._jobs)):
-            row = QueueRowButton(self._body, index=index, metrics=self._metrics,
-                                 text=self._row_text(index, self._jobs[index], index in self.selected_rows()),
-                                 colors=self._colors, source=self._source)
-            self._layout.insertWidget(index, row)
-            self._rows.append(row)
-        self._body.setMinimumHeight(self.content_height())
+        for index in list(self._bound):
+            self._release(self._bound.pop(index))
+        self._window = (-1, -1)
+        self._sync_extent()
+        self._refresh_window(force=True)
         if self.row_hook is not None:
             self.row_hook()
         self._apply()
+
+    def _sync_extent(self) -> None:
+        """State the body's MINIMUM height as the model's: the scroll area grows the widget past it, never below."""
+        self._body.setMinimumHeight(self.content_height())
+
+    def _row_width_px(self) -> int:
+        """The width a row is laid out at: the body's (the viewport's while the body has not been laid out yet)."""
+        width = int(self._body.width())
+        if width <= 1:
+            width = int(self.viewport().width())
+        return max(1, width)
+
+    def _job_at(self, index: int) -> Any:
+        if 0 <= index < len(self._jobs):
+            return self._jobs[index]
+        return SimpleNamespace(inputFile=self._keys[index])
+
+    def _release(self, row: "QueueRowButton") -> None:
+        """Take a row out of the window without destroying it: it is hidden and offered to the next index."""
+        row.hide()
+        self._pool.append(row)
+
+    def _trim_pool(self) -> None:
+        """Keep the pool no larger than the window: a rebuilt queue does not accumulate dead widgets."""
+        cap = max(1, self.page_rows() + self.overscan_rows())
+        while len(self._pool) > cap:
+            row = self._pool.pop()
+            row.setParent(None)
+            row.deleteLater()
+
+    def _bind(self, index: int) -> tuple["QueueRowButton", bool]:
+        """The widget for MODEL index `index`: a pooled row rebound, else a new one. Answers (row, created)."""
+        selected = index in self.selected_rows()
+        text = self._row_text(index, self._job_at(index), selected)
+        if self._pool:
+            row = self._pool.pop()
+            row.rebind(index=index, text=text, source=self._source)
+            return row, False
+        row = QueueRowButton(self._body, index=index, metrics=self._metrics, text=text, colors=self._colors,
+                             source=self._source)
+        return row, True
+
+    def _layout_rows(self) -> None:
+        """Place the bound rows at their MODEL offsets: `index * row_height`, full body width."""
+        height = self.row_height()
+        width = self._row_width_px()
+        for index, row in self._bound.items():
+            row.setGeometry(0, index * height, width, height)
+
+    def _refresh_window(self, force: bool = False) -> None:
+        """Bring the built rows in line with the window: release what left, bind what arrived, place them all."""
+        if not self._on_gui_thread():
+            self.refresh_requested.emit()
+            return
+        first, last = self.window_range()
+        if (first, last) == self._window and not force:
+            return
+        self._window = (first, last)
+        wanted = set(range(first, last + 1)) if first >= 0 else set()
+        for index in [index for index in self._bound if index not in wanted]:
+            self._release(self._bound.pop(index))
+        created = False
+        for index in sorted(wanted):
+            if index in self._bound:
+                continue
+            row, is_new = self._bind(index)
+            self._bound[index] = row
+            created = created or is_new
+        self._layout_rows()
+        for row in self._bound.values():
+            row.show()
+        self._trim_pool()
+        if created and self.row_hook is not None:
+            # ONLY a new widget needs its filters and its `rightClicked`: a rebound one keeps both.
+            self.row_hook()
+        if self.window_hook is not None:
+            self.window_hook()
+
+    def _on_scrolled(self, *_args) -> None:
+        """The bar moved: the window moved with it."""
+        self._refresh_window()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API
+        """A resize changes the page and the row width: re-place the built rows and re-decide the window."""
+        super().resizeEvent(event)
+        self._layout_rows()
+        self._refresh_window()
+        if self.window_hook is not None:
+            self.window_hook()
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt API
+        """The first show is when the viewport finally has a height: the window exists from here."""
+        super().showEvent(event)
+        self._layout_rows()
+        self._refresh_window()
 
     def _apply(self, force: bool = False) -> None:
         if not self._on_gui_thread():
@@ -1982,12 +2116,12 @@ class QueueRowsView(SurfaceScrollArea):
         if self._source is not None and not self._jobs:
             self._jobs = self._source.jobs()
         selected = self.selected_rows()
-        for index, row in enumerate(self._rows):
-            job = self._jobs[index] if index < len(self._jobs) else SimpleNamespace(inputFile=self._keys[index])
-            row.set_row_text(self._row_text(index, job, index in selected))
+        for index, row in self._bound.items():
+            row.set_row_text(self._row_text(index, self._job_at(index), index in selected))
         if force:
-            for row in self._rows:
+            for row in self._bound.values():
                 row.set_row_colors(self._colors)
+
 
     def _on_model_selection(self, _row: int = -1) -> None:
         """The model's own list moved its cursor: restate the card's plates (cheap - only `selected` differs)."""
@@ -2312,10 +2446,13 @@ class RenderQueueTable(QWidget):
         self._layout.addWidget(self._body, 1)
         self._body.selection_provider = self._rows_selection
         self._body.row_hook = self._on_rows_rebuilt
-        # One frame cache per table: the glue injects the decoder (`set_thumb_provider`), the cache runs it off the GUI
-        # thread and repaints the row that asked when the frame lands. No decoder is imported here.
-        self._thumbnails = QueueThumbnailCache(parent=self)
-        self._thumbnails.frame_ready.connect(self._on_thumbnail_ready)
+        # A WINDOW change (a scroll, a resize) is not a rebuild: the rows are the same objects, only WHICH model rows
+        # they stand for moved - so the previews follow the window, and the filters stay where they were installed.
+        self._body.window_hook = self._on_window_changed
+        # One frame cache per table: the glue injects the decoder (`set_thumb_provider`), the cache runs it on its own
+        # pool and only for the rows in view. No decoder is imported here.
+        self._thumbnails = QueuePreviewCache(parent=self, size=(QUEUE_THUMB_W_PX, QUEUE_THUMB_H_PX))
+        self._thumbnails.key_ready.connect(self._on_preview_ready)
 
         # The drag: the toolkit's ONE marquee mechanism tracks the band, the table hit-tests the rows and owns the
         # selection (the file-manager gesture the owner asked for on 2026-11-22, kept because the rows are Buttons and
@@ -2506,20 +2643,38 @@ class RenderQueueTable(QWidget):
         """The decoder the glue handed over, if any."""
         return self._thumbnails.provider()
 
-    def thumbnail_cache(self) -> "QueueThumbnailCache":
+    def thumbnail_cache(self) -> "QueuePreviewCache":
         """The frame cache (a probe/test reads `frame`/`cached`; hosts only use `set_thumb_provider`)."""
         return self._thumbnails
 
     def _apply_thumbnails(self) -> None:
-        """Give every row the frame already known for its path; unknown paths are only REQUESTED here."""
-        for row in self._body.rows():
+        """Ask for the picture of every row IN VIEW, and of no other row.
+
+        `begin_window` is what makes this "on demand": the cache remembers which rows are current, so a decode queued
+        for a row that scrolled away is dropped before it spends an ffmpeg call (measured 2026-12-10: the table used
+        to ask for every queued file the moment the folder was added).
+        """
+        rows = self._body.rows()
+        self._thumbnails.begin_window([row.row_text().key for row in rows])
+        for row in rows:
             row.set_thumbnail(self._thumbnails.frame(row.row_text().key))
 
-    def _on_thumbnail_ready(self, path: str, frame) -> None:
-        """A decode landed: repaint the row(s) that stand for `path` (a duplicate path can exist in a queue)."""
+    def _on_window_changed(self) -> None:
+        """The built window moved (a scroll or a resize): the pictures follow the rows that are actually on screen."""
+        self._apply_thumbnails()
+
+    def _on_preview_ready(self, key, frame) -> None:
+        """A decode landed: paint the row(s) whose CURRENT content is exactly this key, drop everything else.
+
+        The comparison is on the content key, not on the path: a row that scrolled away has been rebound to another
+        file (its key differs), and a file replaced on disk has a new key. Either way the arrival is stale, and the
+        row must keep showing its placeholder rather than another file's frame.
+        """
         for row in self._body.rows():
-            if row.row_text().key == str(path or ""):
+            path = row.row_text().key
+            if path and self._thumbnails.key(path) == key:
                 row.set_thumbnail(frame)
+
 
     # -- the content -----------------------------------------------------------------------------------
 
@@ -2936,15 +3091,23 @@ class RenderQueueTable(QWidget):
                 target.installEventFilter(self)
 
     def _on_rows_rebuilt(self) -> None:
-        """Every rebuilt row is watched for the press that starts a band, and for its right click."""
+        """A row WIDGET was created: watch it for the press that starts a band, and for its right click.
+
+        Called only when the view created a widget (never on a scroll: a rebound row keeps its filters), and idempotent
+        anyway - the view may announce a batch that still contains rows wired by an earlier batch, and a second
+        `rightClicked` connection would emit the queue menu twice for one press.
+        """
         for row in self._body.rows():
+            if getattr(row, "_queue_wired", False):
+                continue
             row.installEventFilter(self)
-            # A rebuilt row is a NEW widget: without this it has no owner and its arrow keys are dead.
+            # A pooled row keeps its owner across a rebind; a fresh one needs it before its arrow keys can answer.
             row.set_key_owner(self)
             try:
                 row.rightClicked.connect(self._on_row_right_clicked)
             except Exception:  # pragma: no cover - a row double without the signal
                 pass
+            row._queue_wired = True
         # A row is new, so its path has no frame yet: ask the cache (one decode per path, off the GUI thread).
         self._apply_thumbnails()
         # ... and a new row has a new WIDTH: the captions band reads the rows' width, so it must re-place after a
@@ -2953,6 +3116,7 @@ class RenderQueueTable(QWidget):
         band = getattr(self, "_header", None)
         if band is not None and callable(getattr(band, "set_row_width_source", None)):
             band.set_row_width_source(self._row_width)
+
 
     # -- the gestures (press / band / context menu / keyboard) ----------------------------------------
 
