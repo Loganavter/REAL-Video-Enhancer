@@ -181,6 +181,7 @@ class SettingsPageHandles:
     """The settings page's own chrome (`src/ui/pages/settings_page.py`)."""
 
     resetSettingsBtn: "Button"
+    applySettingsBtn: "Button"
 
 
 @dataclass(frozen=True)

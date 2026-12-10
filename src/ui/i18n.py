@@ -126,6 +126,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Render Settings": "Настройки рендера",
         "RVE Settings": "Настройки RVE",
         "Reset Settings": "Сбросить настройки",
+        "Apply": "Применить",
+        "Discard": "Отменить",
+        "Stay": "Остаться",
+        "You have unsaved settings changes. Apply them before leaving this tab?":
+        "Есть неприменённые изменения настроек. Применить их перед уходом с этой вкладки?",
         # --- The nav rail's four page names (`src/ui/shell/window.py::retranslate`) ---------------------
         "Home": "Главная",
         "Process": "Процесс",

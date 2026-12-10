@@ -463,6 +463,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_seek_profile.py": "seek",
     "test_seek_reader.py": "seek",
     "test_settings_domain_matches_control.py": "settings",
+    "test_settings_apply.py": "settings",
     "test_settings_gpu_ids.py": "settings",
     "test_settings_inline_rows.py": "settings",
     "test_settings_reset_guard.py": "settings",

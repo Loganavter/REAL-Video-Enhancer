@@ -162,6 +162,15 @@ class SettingsPagePage:
         self.horizontalLayout_20.setObjectName(u"horizontalLayout_20")
         self.horizontalSpacer_4 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_20.addItem(self.horizontalSpacer_4)
+        # Apply sits beside Reset and is the ONLY way a drafted row reaches `settings.txt`. It starts disabled: the
+        # draft is clean until the user changes a control, and its `dirtyChanged` signal keeps this state honest.
+        self.applySettingsBtn = Button(parent=self.widget_4, text="", variant="surface",
+            content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
+        self.applySettingsBtn.setObjectName(u"applySettingsBtn")
+        self.applySettingsBtn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        self.applySettingsBtn.setEnabled(False)
+        self.horizontalLayout_20.addWidget(self.applySettingsBtn)
         self.resetSettingsBtn = Button(parent=self.widget_4, text="", variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))
@@ -175,7 +184,10 @@ class SettingsPagePage:
         self.verticalLayout_14.addWidget(self.scrollArea)
         self.tabWidget.setCurrentIndex(0)
         self._tab_strip = TabStripHost(self.tabWidget, strip_style, strip_buttons)
-        self._handles = SettingsPageHandles(resetSettingsBtn=self.resetSettingsBtn)
+        self._handles = SettingsPageHandles(
+            resetSettingsBtn=self.resetSettingsBtn,
+            applySettingsBtn=self.applySettingsBtn,
+        )
         # The page pass needs a QObject to walk; the relay is that object and forwards
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
         i18n.bind_page(self, self.settingsPage)
@@ -236,4 +248,5 @@ class SettingsPagePage:
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.advancedSettings), QCoreApplication.translate("MainWindow", u"Advanced", None))
         # The strip measures the real labels, not the placeholders it was built with.
         self._tab_strip.refresh()
+        self.applySettingsBtn.setText(QCoreApplication.translate("MainWindow", u"Apply", None))
         self.resetSettingsBtn.setText(QCoreApplication.translate("MainWindow", u"Reset Settings", None))
