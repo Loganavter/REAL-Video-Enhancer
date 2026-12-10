@@ -263,21 +263,17 @@ class PreviewController(QObject):
         self._apply_zoom(state, state.zoom, fit=True)
 
     def _on_zoom_one(self, state: PreviewState, value: object) -> None:
-        """1:1 = one SOURCE pixel per SCREEN pixel, which is a device pixel, not a layout one.
+        """1:1 = the frame at its own pixel size: ONE SOURCE PIXEL per pixel of the pane's own geometry.
 
-        The zoom factor is a source-pixel scale applied in the widget's own (logical) coordinates, so a factor of 1.0
-        draws one source pixel per LAYOUT pixel - on a 2x display that is twice the physical resolution, i.e. a 4K frame
-        in a small pane appeared to "already fit" at 1:1 (measured 2026-12-09: pressing 1:1 on a 3840-wide frame in a
-        ~600-wide pane changed nothing visible, as if the screen were 8K). Dividing by the device ratio is the whole fix.
+        The zoom factor is a source-pixel scale applied in the widget's LOGICAL coordinates, and the renderer maps that
+        onto the pane's own quad, so 1.0 is what a person reads as "actual size": a 3840-wide frame at 1.0 covers 3840
+        of the pane's pixels and overflows a narrower pane. (The 2026-12-09 rule divided 1.0 by the device ratio, and on
+        a HiDPI host that halved the picture - a 4K source appeared at a quarter of its area, "as if the screen were 8K"
+        (measured 2026-12-10 on the 1:1 button). The ratio belongs to the renderer's scissor mapping, not to the
+        picture's scale.)
         """
-        dpr = 1.0
+        factor = 1.0
         surface = self._surface
-        if surface is not None:
-            try:
-                dpr = float(surface.devicePixelRatioF() or 1.0)
-            except Exception:
-                dpr = 1.0
-        factor = 1.0 / max(1e-6, dpr)
         actual = getattr(surface, "zoom_actual_size", None) if surface is not None else None
         if callable(actual):
             # The pane's EXACT request: its ordinary `set_zoom` floors at the fit scale, which is above 1:1 whenever the
