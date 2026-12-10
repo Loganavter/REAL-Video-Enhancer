@@ -4004,7 +4004,7 @@ class ProcessTab:
 
         produced = self._produced_for_band(owner.kind, duration, fraction=self._live_produced_fraction(),
                                            rendering=True)
-        if owner.kind is PreviewBackendKind.QUEUE_FILE and self._queue_output_missing():
+        if owner.kind is PreviewBackendKind.QUEUE_FILE and self._queue_output_missing() and not self._queue_source_preview():
             # Nothing of this item exists to stand on: a press cannot start a timeline of produced frames (owner,
             # 2026-12-04). The bar still paints the item's length, white, with the "not processed yet" plate.
             return 0.0
@@ -4023,10 +4023,14 @@ class ProcessTab:
         from .preview.facts import produced_seconds
 
         if kind is PreviewBackendKind.QUEUE_FILE and self._queue_output_missing():
-            # THE QUEUE ITEM HAS NO OUTPUT YET (owner, 2026-12-04): the pane is showing the job's INPUT, and an input
-            # is not "produced" - claiming the whole clip blue was the bar reading the source file as the result.
+            # THE QUEUE ITEM HAS NO OUTPUT YET: the pane is showing the job's INPUT, and an input is not "produced" -
+            # claiming the whole clip blue was the bar reading the source file as the result (measured 2026-12-04).
             # 0 seconds is the honest band: the timeline paints white, the plate states "not processed yet" at every
             # position, and the band starts growing from the renderer's own edge once the job writes.
+            #
+            # The band stays 0 while the pane PLAYS that input as a source preview too (measured 2026-12-10): the
+            # file can be watched now, and nothing of it is upscaled, so blue would be a lie. What changes is the
+            # plate and the reach, not the colour - see `_queue_source_preview`.
             return 0.0
         return produced_seconds(kind, fraction=fraction, duration=duration, rendering=rendering,
                                 queue_rendering=self._queue_item_is_the_job())
@@ -4045,6 +4049,23 @@ class ProcessTab:
         if not str(getattr(self, "_queue_pane_path", "") or ""):
             return False
         return not str(getattr(self, "_queue_pane_output", "") or "")
+
+    def _queue_source_preview(self) -> bool:
+        """Whether the pane is playing a queued item's own SOURCE because nothing is being rendered.
+
+        The queue's row is a file; its OUTPUT is what an upscale would write. Until that file exists the pane can still
+        show the file itself, and with no inference running there is nothing to wait for - so the whole clip is
+        watchable: the transport plays it, a press reaches any moment, and no "not processed yet" plate stands over a
+        picture that exists (measured 2026-12-10).
+
+        The rule is the RENDER's state, not the row's: while a pass runs, the old reading holds for every queue item -
+        a moment with no produced frame is "not processed yet", because the pane and the render's own counters must not
+        disagree about the same clip. `idle` is the page's own answer (`_render_state`, the word the transport glyph
+        follows), so a paused run is NOT idle: it is a job in flight and keeps the old rules.
+        """
+        if not self._queue_output_missing():
+            return False
+        return str(getattr(self, "_render_state", "idle") or "idle") == "idle"
 
     def _queue_pane_failed(self) -> bool:
         """Whether the queue item on the pane belongs to a job that FAILED.
@@ -4228,6 +4249,9 @@ class ProcessTab:
             zoom=zoom,
             zoom_fit=bool(getattr(self, "_preview_zoom_fit", True)),
             failed=self._queue_pane_failed(),
+            # The queue item is being played as its own SOURCE (nothing renders): the plate and the disabled transport
+            # belong to the moments that do not exist while a run writes, not to a file nobody has touched.
+            source_preview=self._queue_source_preview(),
         )
         # The state is now this tick's truth, and it is the ONE reading the per-second line prints (plan P5): the same
         # numbers the bars paint, so the file cannot describe a pane the user is not looking at.
