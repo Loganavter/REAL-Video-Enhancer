@@ -257,7 +257,10 @@ def test_a_tab_row_states_title_resolution_properties_and_status(qapp):
     text = row.row_text()
     assert text.title == "Clip"
     assert text.meta == "1920 × 1080px, 30 FPS"
-    assert text.props == "Interpolate 2x, Upscale 2x (upscale.pth), MKV"
+    assert text.props == "Interpolate 2x (interp.pth), Upscale 2x (upscale.pth), MKV", (
+        "every stage that will run names its model FILE - not the upscaler alone")
+    assert text.props_short == "Interpolate 2x, Upscale 2x, MKV", (
+        "the short form the row falls back to when the names do not fit")
     assert text.status_top == "\u2014", "a pending row has nothing to estimate yet"
     assert text.percent == ""
     # the row is a Button with its parts as REGIONS - the same anatomy the card's rows have
