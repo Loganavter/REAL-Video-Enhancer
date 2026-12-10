@@ -108,7 +108,7 @@ WINDOW_INSET_PX = 8
 #: A page's own padding inside the plate. The original's stack carries `padding: 10px 5px` and its pages add 2,
 #: which is exactly the 12 px horizontal / 7 px vertical dark band measured around the content on its capture.
 PAGE_PADDING_PX = 2
-PAGE_PLATE_RADIUS_PX = 30
+PAGE_PLATE_RADIUS_PX = 15
 
 
 def window_default_size() -> QSize:
@@ -523,7 +523,8 @@ class MainWindowShell:
         # painted the plate in the page's own colour (and the window backdrop's), so it was invisible; the rail now
         # wears `NAV_RAIL_PLATE_TOKEN`, the theme's recessed track surface, so it reads as one column behind the four
         # buttons in both themes.
-        self.leftMenuSubContainer = SurfacePanel(self.leftMenuContainer, background_token=NAV_RAIL_PLATE_TOKEN, radius=30)
+        self.leftMenuSubContainer = SurfacePanel(self.leftMenuContainer, background_token=NAV_RAIL_PLATE_TOKEN,
+                                                 radius=scaled_px(PAGE_PLATE_RADIUS_PX))
         self.leftMenuSubContainer.setObjectName(u"leftMenuSubContainer")
         self.verticalLayout_3 = QVBoxLayout(self.leftMenuSubContainer)
         self.verticalLayout_3.setObjectName(u"verticalLayout_3")
