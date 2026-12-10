@@ -243,9 +243,12 @@ def test_the_folder_glyph_and_the_path_text_share_a_vertical_centre(qapp):
 
 def test_the_meta_line_wraps_to_two_rows_at_the_cards_narrow_column(qapp):
     """Crop 3: `1440 x 1080px, 23.976...` elided while the 44 px band holds both facts on two lines."""
-    # The shipped card's row: a 428 px table minus its frame and the scrollbar strip, which the body holds in EVERY
-    # state since 2026-12-09 (the strip used to appear with the bar, so a row's width depended on the queue's length).
-    table, _queue, row, _job_ = _table_row(qapp, 428)
+    # The COLUMN is decided by the ROW's width, and the row is the card minus the scrollbar strip the body holds in
+    # every state (since 2026-12-09). The card is therefore stated as "the row width this case is about" plus that
+    # strip: a literal card width silently left the narrow band when the table's side air went away (2026-12-10).
+    probe_table, _q, _r, _j = _table_row(qapp, 428)
+    strip = probe_table.body().scrollbar_width()
+    table, _queue, row, _job_ = _table_row(qapp, 400 + strip)
     metrics = QueueRowMetrics.resolve()
     assert 396 < row.width() < 415, f"the card's row is {row.width()} px, not the narrow case"
 
