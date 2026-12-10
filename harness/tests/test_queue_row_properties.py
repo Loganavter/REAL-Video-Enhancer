@@ -246,9 +246,14 @@ def test_the_meta_line_wraps_to_two_rows_at_the_cards_narrow_column(qapp):
     # The COLUMN is decided by the ROW's width, and the row is the card minus the scrollbar strip the body holds in
     # every state (since 2026-12-09). The card is therefore stated as "the row width this case is about" plus that
     # strip: a literal card width silently left the narrow band when the table's side air went away (2026-12-10).
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+    from src.ui.queue_rows import QUEUE_ROW_SPAN_PX
+
+    span = int(scaled_px(QUEUE_ROW_SPAN_PX))
     probe_table, _q, _r, _j = _table_row(qapp, 428)
     strip = probe_table.body().scrollbar_width()
-    table, _queue, row, _job_ = _table_row(qapp, 400 + strip)
+    table, _queue, row, _job_ = _table_row(qapp, 400 + 2 * span + strip)
     metrics = QueueRowMetrics.resolve()
     assert 396 < row.width() < 415, f"the card's row is {row.width()} px, not the narrow case"
 

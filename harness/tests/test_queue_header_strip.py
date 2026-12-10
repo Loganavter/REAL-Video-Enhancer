@@ -176,9 +176,12 @@ def test_the_tab_band_states_the_three_captions_on_the_rows_columns(qapp):
     metrics = QueueRowMetrics.resolve()
     # the SAME answer the row is built from: one column decision, two widgets reading it
     columns = queue_row_columns(row.width(), row.height(), metrics)
-    assert labels[QUEUE_CAPTION_EXPORTS].x() == int(columns.title.x())
-    assert labels[QUEUE_CAPTION_PROPERTIES].x() == int(columns.props.x())
-    assert labels[QUEUE_CAPTION_STATUS].x() == int(columns.status.x())
+    # The ROWS step in by the cells' span and the band keeps the plate's width, so every caption is the column's x plus
+    # that span - the same number the rows' own geometry carries (`QueueRowsView.span`).
+    span = table.body().span()
+    assert labels[QUEUE_CAPTION_EXPORTS].x() == int(columns.title.x()) + span
+    assert labels[QUEUE_CAPTION_PROPERTIES].x() == int(columns.props.x()) + span
+    assert labels[QUEUE_CAPTION_STATUS].x() == int(columns.status.x()) + span
     for key in CAPTIONS:
         assert labels[key].width() > 0, f"the {key} caption has no width to write in"
 
@@ -223,12 +226,13 @@ def test_the_card_band_keeps_its_all_pin_at_the_right_edge(qapp):
     rows = band._row_width_source() if callable(getattr(band, "_row_width_source", None)) else band.width()
     row_width = int(rows or band.width())
     menu = queue_row_columns(row_width, band.height(), metrics).menu
-    assert pin.geometry().right() == int(menu.right()) - 1, (
-        f"the pin ends at {pin.geometry().right()} px, the row's menu column ends at {int(menu.right())} px")
+    span = int(getattr(band, "_row_span", 0))
+    assert pin.geometry().right() == int(menu.right()) + span - 1, (
+        f"the pin ends at {pin.geometry().right()} px, the row's menu column ends at {int(menu.right()) + span} px")
     assert pin.y() >= 0 and pin.geometry().bottom() <= band.height(), "the pin hangs outside the band"
 
     columns = queue_row_columns(row_width, band.height(), metrics)
-    assert pin.x() > int(columns.status.right()), (
+    assert pin.x() > int(columns.status.right()) + span, (
         "the pin bites into the last caption's column")
     for key, label in band.caption_labels().items():
         assert label.text().strip(), f"the card's {key} caption is empty"

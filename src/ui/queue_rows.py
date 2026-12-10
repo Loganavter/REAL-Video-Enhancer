@@ -76,6 +76,10 @@ QUEUE_ROW_INSET_PX = 6
 #: 2026-12-10: two side margins read as content that never reaches the plate, and the edge fade then washes that
 #: margin). The row's own `metrics.inset` is a different number again: it is the region inset INSIDE a card.
 QUEUE_CONTENT_INSET_PX = 10
+#: The SPAN a row keeps from the plate's left and right edges (design px). Small on purpose: the cells read as cards
+#: inside the plate, not as a flush block (reported 2026-12-10), and the captions band takes the same span so a caption
+#: still stands over its column. Vertical air is `QUEUE_CONTENT_INSET_PX`.
+QUEUE_ROW_SPAN_PX = 6
 #: The gap between two rows (design px): a card's space from its neighbour. Its own number, not the content inset -
 #: the air around the list and the air between two cards are two decisions, and a list whose cells touch reads as one
 #: painted block with nowhere to start a rubber band (measured 2026-12-10 against the owner's report).
@@ -1755,8 +1759,9 @@ class QueueRowsView(SurfaceScrollArea):
 
     def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None,
                  surface_token: str = "dialog.background", fade_token: str | None = None,
-                 reserve_scrollbar: bool = True):
+                 corner_radius: int = 0, reserve_scrollbar: bool = True):
         super().__init__(parent, surface_token=surface_token, fade_token=fade_token,
+                         corner_radius=corner_radius,
                          reserve_scrollbar_space=reserve_scrollbar,
                          scrollbar_width=QUEUE_SCROLLBAR_W_PX, widget_resizable=True)
         self.setFrameShape(QFrame.Shape.NoFrame)
@@ -1950,8 +1955,8 @@ class QueueRowsView(SurfaceScrollArea):
         return self.content_inset() + max(0, int(index)) * self.row_pitch()
 
     def row_rect(self, index: int) -> "QRect":
-        """The box of MODEL row `index` in the body's content space (the width is the content box)."""
-        return QRect(0, self.row_top(index), self._row_width_px(), self.row_height())
+        """The box of MODEL row `index` in the body's content space: the span, then the content box."""
+        return QRect(self.span(), self.row_top(index), self._row_width_px(), self.row_height())
 
     def index_at(self, y: int) -> int | None:
         """The MODEL row under a content-space `y`; None in the inset above the first row and in every gap."""
@@ -2089,12 +2094,18 @@ class QueueRowsView(SurfaceScrollArea):
         """State the body's MINIMUM height as the model's: the scroll area grows the widget past it, never below."""
         self._body.setMinimumHeight(self.content_height())
 
+    def span(self) -> int:
+        """The span a CELL keeps from the plate's left and right edges (design px, scaled)."""
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+        return max(0, int(scaled_px(QUEUE_ROW_SPAN_PX)))
+
     def _row_width_px(self) -> int:
-        """The width a row is laid out at: the body's (the viewport's while the body has not been laid out yet)."""
+        """The width a row is laid out at: the body's, less the span it keeps on both sides."""
         width = int(self._body.width())
         if width <= 1:
             width = int(self.viewport().width())
-        return max(1, width)
+        return max(1, width - 2 * self.span())
 
     def _job_at(self, index: int) -> Any:
         if 0 <= index < len(self._jobs):
@@ -2130,8 +2141,9 @@ class QueueRowsView(SurfaceScrollArea):
         """Place the bound rows at their MODEL offsets: the inset, then one pitch per row, in the content box."""
         width = self._row_width_px()
         height = self.row_height()
+        span = self.span()
         for index, row in self._bound.items():
-            row.setGeometry(0, self.row_top(index), width, height)
+            row.setGeometry(span, self.row_top(index), width, height)
 
     def _refresh_window(self, force: bool = False) -> None:
         """Bring the built rows in line with the window: release what left, bind what arrived, place them all."""
@@ -2266,6 +2278,8 @@ class QueueHeaderStrip(QWidget):
             apply(label, CAPTION_PT)
             label.setVisible(False)
             self._captions[key] = label
+        #: The cells' span: the band keeps the plate's width but its captions step in with the rows (see `_place`).
+        self._row_span = 0
         self.setSizePolicy(QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed))
         self.set_captions_visible(False)
         self.setFixedHeight(self.heightHint())
@@ -2278,6 +2292,13 @@ class QueueHeaderStrip(QWidget):
             return
         self._reserve = width
         self._place()
+
+    def set_row_span(self, span: int) -> None:
+        """State the cells' span, so a caption stands over the column it names (the rows step in by it)."""
+        span = max(0, int(span))
+        if span != self._row_span:
+            self._row_span = span
+            self._place()
 
     def set_row_width_source(self, source) -> None:
         """Ask the ROWS for their width instead of deriving it: the caption must land on the row's own column.
@@ -2359,19 +2380,23 @@ class QueueHeaderStrip(QWidget):
             # reserve here collapsed the captions before the first layout and they were never measured again.
             width = max(1, self.width())
         columns = queue_row_columns(int(width), height, self._metrics)
+        # The rows are placed `_row_span` px inside the body, so every caption moves with them - the band itself keeps
+        # the plate's width (the bar's strip stays on the plate's edge).
+        shift = float(getattr(self, "_row_span", 0))
         exported = self._captions[QUEUE_CAPTION_EXPORTS]
-        self._place_label(exported, columns.title)
-        self._place_label(self._captions[QUEUE_CAPTION_PROPERTIES], columns.props)
+        self._place_label(exported, columns.title.translated(shift, 0))
+        self._place_label(self._captions[QUEUE_CAPTION_PROPERTIES], columns.props.translated(shift, 0))
         status = columns.status
         badge_right = columns.badge.right() if not columns.badge.isEmpty() else status.right()
         self._place_label(self._captions[QUEUE_CAPTION_STATUS],
-                          QRectF(status.x(), 0, max(0.0, badge_right - status.x()), height))
+                          QRectF(status.x() + shift, 0, max(0.0, badge_right - status.x()), height))
         if self._action is not None:
             width = self._action.width() or self._action.sizeHint().width()
             width = max(width, self._action.sizeHint().width())
             self._action.setFixedWidth(width)
             band = columns.menu
-            x = max(int(band.right()) - width, 0) if not band.isEmpty() else max(self.width() - width, 0)
+            x = (max(int(band.right()) - width, 0) + int(getattr(self, "_row_span", 0))
+                 if not band.isEmpty() else max(self.width() - width, 0))
             self._action.move(x, max(0, (height - self._action.height()) // 2))
 
     def _place_label(self, label, rect: QRectF) -> None:
@@ -2500,13 +2525,15 @@ class RenderQueueTable(QWidget):
         # The body is transparent (the plate is this table's), so it cannot derive the edge ramp's colour from itself:
         # the host states the token once, and the area re-resolves it on a theme switch like its own surface.
         self._body = QueueRowsView(self, metrics=self._metrics, surface_token=None,
-                                   fade_token=surface_token or "dialog.background")
+                                   fade_token=surface_token or "dialog.background",
+                                   corner_radius=self.plate_radius())
         if self._header is not None:
             # The band reads the ROWS' width (the body owns the scrollbar strip), so a caption stands over its own
             # column by construction; the reserve is only the fallback while no row exists.
             try:
                 self._header.set_reserve(self._body.scrollbar_width() + self._body.scrollbar_gap())
                 self._header.set_row_width_source(self._row_width)
+                self._header.set_row_span(self._body.span())
             except Exception:
                 pass
         # A QObject receiver: the connection is dropped with the widget, so a test that builds tables in a loop does not
@@ -2573,12 +2600,12 @@ class RenderQueueTable(QWidget):
     # -- the frame: one rounded plate, and the air between it and the rows -----------------------------
 
     def _inset(self) -> int:
-        """The frame's horizontal air: NONE - the rows span the plate, and the captions band spans it with them.
+        """The frame's horizontal air: NONE. The span belongs to the CELLS, not to the content box.
 
-        Two margins here read as content that never reaches the plate (reported 2026-12-10, seen against the plate's
-        own edge): the row box is the plate's width minus the scrollbar strip, which the body reserves on its own.
-        The vertical air lives in the body (`content_inset`), so a list can keep its first and last card off the
-        rounded corners without narrowing every row by the same amount.
+        Narrowing the table's layout took the scrollbar's strip and the captions band in with the rows, so the bar no
+        longer sat on the plate's edge (reported 2026-12-10). The body and the band keep the plate's width; the rows
+        are what step in by `QUEUE_ROW_SPAN_PX`, and the band shifts its captions by the same span (its own
+        `set_row_span`).
         """
         return 0
 
@@ -3247,7 +3274,10 @@ class RenderQueueTable(QWidget):
                     # in the model, so no plate is left behind (owner, 2026-12-02: *"это голубое выделение не пропадает
                     # никогда"*). `clearSelection()` is the model's own call - see its docstring.
                     self.clearSelection()
-                if self._selection_mode != "single":
+                # A press ON a row belongs to that row (select it, open it, drag it as a file) - the ruler only starts
+                # in the air: the cells' span, the gap between two cards, the inset above the first one or the empty
+                # tail (reported 2026-12-10: a drag from a cell painted a band over its neighbours).
+                if self._selection_mode != "single" and self._index_at(pos) is None:
                     self._band_base = set(self._selected)
                     self._band_additive = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
                     self._marquee.start(self._content_pos(event))
@@ -3323,21 +3353,40 @@ class RenderQueueTable(QWidget):
         if not self._items:
             return None
         index = self._body.index_at(pos.y())
-        return index if index is not None and 0 <= index < len(self._items) else None
+        if index is None or not 0 <= index < len(self._items):
+            return None
+        # The card is a BOX, not a row of pixels: a press in the cells' span or between two cards is air, so a drag can
+        # start there (reported 2026-12-10) and a click there selects nothing.
+        span = self._body.span()
+        if not (span <= pos.x() < span + self._body._row_width_px()):
+            return None
+        return index
 
     def _rows_touched_by(self, rect: QRect) -> set[int]:
-        """The rows a content-space band rect touches (a zero-height band still takes the row under it)."""
+        """The rows the band's box actually COVERS (a zero-height band still takes the row under it).
+
+        It used to fall back to the first and last row whenever an end of the band was outside a card, so a drag that
+        began in the air above the list selected everything from the top down - "all the cells in one direction"
+        (reported 2026-12-10). The band is a rectangle now: a row is touched when its own box overlaps the band's
+        vertical span, and a band that reaches no row touches nothing.
+        """
         if rect.isEmpty() or not rect.isValid():
             return set()
-        first = self._index_at(QPoint(rect.left(), rect.top()))
-        last = self._index_at(QPoint(rect.left(), rect.bottom()))
-        if first is None:
-            first = 0 if rect.top() < self.rows_height() else None
-        if last is None:
-            last = len(self._items) - 1 if rect.bottom() >= 0 else None
-        if first is None or last is None:
+        total = len(self._items)
+        if total <= 0:
             return set()
-        return set(range(min(first, last), max(first, last) + 1))
+        top, bottom = sorted((int(rect.top()), int(rect.bottom())))
+        inset, pitch, height = self._body.content_inset(), self._body.row_pitch(), self.row_height()
+        if bottom < inset:
+            return set()                     # the whole band lives in the air above the first card
+        first = max(0, (top - inset) // max(1, pitch))
+        last = min(total - 1, (bottom - inset) // max(1, pitch))
+        touched = set()
+        for index in range(first, last + 1):
+            row_top = self._body.row_top(index)
+            if row_top + height > top and row_top <= bottom:
+                touched.add(index)
+        return touched
 
     def _show_band(self, rect: QRect) -> None:
         """Paint the drag band, CLIPPED to the list's viewport - it never draws outside the visible area.

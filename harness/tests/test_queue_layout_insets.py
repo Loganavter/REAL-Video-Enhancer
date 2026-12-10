@@ -101,11 +101,18 @@ def test_the_first_row_starts_at_the_inset_and_the_last_ends_at_the_same_air(qap
     inset = body.content_inset()
 
     first = _bound(table)[0]
-    # Horizontally the row IS the plate: no side margin, and the captions band spans the same box (it reads the rows'
-    # width, so a caption stands over its column). The air is VERTICAL only - above the first card and below the last.
-    assert table._layout.contentsMargins().left() == 0, "the rows are inset from the plate's side"
+    # Horizontally the cells keep a small SPAN from the plate's edges (`QUEUE_ROW_SPAN_PX`), and the captions band is
+    # narrowed by the same number so a caption stands over its column. The vertical air is the body's.
+    from src.ui.queue_rows import QUEUE_ROW_SPAN_PX
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+    span = int(scaled_px(QUEUE_ROW_SPAN_PX))
+    # The span belongs to the CELLS: the table's layout keeps no margin (the body and its scrollbar strip stay on the
+    # plate's edges) and the row itself steps in by the span.
+    assert table._layout.contentsMargins().left() == 0, "the content box was narrowed - the strip left the plate's edge"
     assert table._layout.contentsMargins().right() == 0
-    assert first.geometry().left() == 0, "the row does not start at the plate's edge"
+    assert first.geometry().left() == span, f"the row starts at {first.geometry().left()} px, not at its {span} px span"
+    assert first.width() == body._row_width_px(), "the row does not span the content box between the spans"
     assert first.geometry().top() == inset, "the first row has no air above it"
     assert first.width() == body._row_width_px(), "the row does not span the list's content box"
 

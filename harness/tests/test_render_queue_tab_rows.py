@@ -1243,13 +1243,20 @@ def test_the_rows_sit_inside_the_frame_and_the_band_shares_the_inset(qapp):
     # the plate). It ends at the VIEWPORT's edge: the body holds the scrollbar's strip in every state, so the last
     # few pixels of the plate belong to the bar rather than to the row. The captions band spans the same box, which is
     # what keeps a caption over its column.
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+    from src.ui.queue_rows import QUEUE_ROW_SPAN_PX
+
+    span = int(scaled_px(QUEUE_ROW_SPAN_PX))
     strip = table.body().scrollbar_width()
-    assert row.mapTo(table, QPoint(0, 0)).x() == 0, (
-        f"the row starts at {row.mapTo(table, QPoint(0, 0)).x()} px instead of the plate's edge")
-    assert row.mapTo(table, QPoint(row.width(), 0)).x() == table.width() - strip, (
-        "the row ends at the viewport's edge, one strip short of the frame")
+    assert row.mapTo(table, QPoint(0, 0)).x() == span, (
+        f"the row starts at {row.mapTo(table, QPoint(0, 0)).x()} px, not at its {span} px span")
+    assert row.mapTo(table, QPoint(row.width(), 0)).x() == table.width() - span - strip, (
+        "the row ends one span and one strip short of the frame")
     band = table.header()
-    assert band.width() == table.width(), "the band did not take the plate's width with the rows"
+    # The band keeps the plate's width (the strip stays on its edge) and SHIFTS its captions by the span instead.
+    assert band.width() == table.width(), "the band lost the plate's width"
+    assert band._row_span == span, "the band does not know the cells' span"
 
 
 def test_the_selection_band_never_paints_outside_the_lists_viewport(qapp):
@@ -1347,3 +1354,73 @@ def test_the_selected_row_carries_white_text_on_the_highlight():
         lighter, darker = max(_lum(ink), _lum(plate)), min(_lum(ink), _lum(plate))
         ratio = (lighter + 0.05) / (darker + 0.05)
         assert ratio >= 4.5, f"{theme}: the selected row reads {ratio:.2f}:1 - white on white"
+
+def test_a_press_on_a_cell_never_starts_a_band(qapp):
+    """The band only starts in the AIR: a press on a row belongs to that row.
+
+    (reported 2026-12-10) Dragging from a cell painted a selection band over its neighbours - a press that lands on a
+    row must take the row and nothing else. The air is the cells' span, the gap between two cards, the inset above the
+    first one and the empty tail.
+    """
+    from PySide6.QtCore import QEvent, QPoint, QPointF
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtCore import Qt
+
+    _tab_page, table, queue = _wired_tab(qapp)
+    for index in range(6):
+        queue.add(_job(f"D:/videos/press_{index}.mkv"))
+    table.refresh()
+    table.resize(880, 300)
+    _settle(qapp)
+
+    body = table.body()
+    widget = body.widget()
+    started: list = []
+    real_start = table._marquee.start
+
+    def spy(point, *args, **kwargs):
+        started.append(point)
+        return real_start(point, *args, **kwargs)
+
+    table._marquee.start = spy
+    try:
+        # on the first row
+        on_row = QPoint(body.span() + 4, body.row_top(0) + table.row_height() // 2)
+        event = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(on_row), QPointF(widget.mapToGlobal(on_row)),
+                            Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        table.eventFilter(widget, event)
+        assert not started, f"a press on a cell started the band at {started}"
+
+        # in the cells' span (the air to the left of every card)
+        in_span = QPoint(1, body.row_top(2) + table.row_height() // 2)
+        event = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(in_span), QPointF(widget.mapToGlobal(in_span)),
+                            Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        table.eventFilter(widget, event)
+        assert len(started) == 1, "a press in the cells' span did not start the band"
+    finally:
+        table._marquee.start = real_start
+
+
+def test_a_band_takes_only_the_rows_it_covers(qapp):
+    """No fallback to the ends: a band above the list selects nothing, a band over rows 2-3 selects exactly those.
+
+    (reported 2026-12-10) A drag that began in the air selected "all the cells in one direction", because an end of the
+    band outside a card fell back to the first or the last row.
+    """
+    from PySide6.QtCore import QRect
+
+    _tab_page, table, queue = _wired_tab(qapp)
+    for index in range(10):
+        queue.add(_job(f"D:/videos/cover_{index}.mkv"))
+    table.refresh()
+    table.resize(880, 400)
+    _settle(qapp)
+
+    body = table.body()
+    above = QRect(4, 0, 10, max(1, body.content_inset() - 2))
+    assert table._rows_touched_by(above) == set(), "a band in the air above the first card selected rows"
+
+    top_of_2 = body.row_top(2)
+    middle_of_3 = body.row_top(3) + table.row_height() // 2
+    band = QRect(4, top_of_2 + 2, 10, middle_of_3 - top_of_2)
+    assert table._rows_touched_by(band) == {2, 3}, table._rows_touched_by(band)
