@@ -101,6 +101,10 @@ PAGE_PLATE_TOKEN = "surface.page"
 #: The page plate's inset from the stack's rect and its corner radius, in DESIGN px. Both resolve through `scaled_px()`
 #: where the plate is created and placed, never at import (an import-time number would freeze the startup factor).
 PAGE_PLATE_MARGIN_PX = 6
+
+#: A page's own padding inside the plate. The original's stack carries `padding: 10px 5px` and its pages add 2,
+#: which is exactly the 12 px horizontal / 7 px vertical dark band measured around the content on its capture.
+PAGE_PADDING_PX = 2
 PAGE_PLATE_RADIUS_PX = 10
 
 
@@ -291,9 +295,16 @@ def _restate_shell_surfaces(window, gutter, plate) -> bool:
     if gutter is not None:
         # The gutter is a palette fill (`setAutoFillBackground`), because a plain `QStackedWidget` has no toolkit
         # counterpart to paint a token; its palette is a second copy that goes stale exactly like the window's.
+        #
+        # It wears the PAGE colour, not the body: the stack and the plate are one surface around the content, which
+        # is how the original is built (`QStackedWidget{background:#16191d; padding:5px 10px}` in its own sheet - no
+        # second dark layer, no light gutter between them). Measured 2026-12-10 against the owner's 2.4.x capture:
+        # with the body colour here the dark band around the content was 19 px where the original shows 12, and the
+        # 6 px of gutter read as a light rim inside the page.
+        gutter_colour = toolkit_theme.token_color("surface.page") or colour
         gutter.setAutoFillBackground(True)
         gutter_palette = gutter.palette()
-        gutter_palette.setColor(QPalette.ColorRole.Window, colour)
+        gutter_palette.setColor(QPalette.ColorRole.Window, gutter_colour)
         toolkit_theme.apply_disabled_roles(gutter_palette)
         gutter.setPalette(gutter_palette)
         gutter.update()
@@ -478,6 +489,18 @@ class MainWindowShell:
         self.page_plate.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.page_plate.lower()
         self._place_page_plate()
+        # A page states only the padding INSIDE the plate: the stack carries the outer inset
+        # (`PAGE_INSET_*`), and Qt's default 9 px layout margin added a second, invisible one -
+        # measured 2026-12-10 against the original 2.4.x, whose stack carries `padding: 10px 5px`
+        # and whose pages add 2: ours showed 19 px of dark around the content where the original
+        # shows 12. Two design px reproduces that 12/7 and leaves the content where it was.
+        page_padding = scaled_px(PAGE_PADDING_PX)
+        for index in range(self.stackedWidget.count()):
+            page = self.stackedWidget.widget(index)
+            if page is not None and page.layout() is not None:
+                page.layout().setContentsMargins(
+                    page_padding, page_padding, page_padding, page_padding
+                )
         self.horizontalLayout_3.addWidget(self.stackedWidget)
         self.verticalLayout_2.addWidget(self.mainWindowContainer)
         self.gridLayout.addWidget(self.centralWidget, 0, 1, 1, 1)
