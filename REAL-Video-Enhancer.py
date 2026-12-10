@@ -972,6 +972,9 @@ class MainWindow(QMainWindow):
         #: The output names already taken, read ONCE here and kept as the pass goes: the per-file "already in the
         #: queue" test used to copy and scan the whole queue for every file.
         queued_outputs = {item.outputPath for item in self.renderQueue.getQueue()}
+        #: The inputs the queue already holds: the ONLY duplicate test. An output name can be taken by a DIFFERENT file,
+        #: and that file still belongs in the queue under the next free name.
+        queued_inputs = {item.inputFile for item in self.renderQueue.getQueue()}
         total = len(videos)
 
         def skip(path: str) -> None:
@@ -1001,11 +1004,23 @@ class MainWindow(QMainWindow):
             # carries one path the user chose.
             default_output_path = self.derivedOutputFile(video, output_path)
 
-            # check if file already exists in renderQueue
-            if default_output_path in queued_outputs:
+            # The SAME INPUT is not queued twice (a second press adds what is new - that is what "the batch stays
+            # loaded" means), but a taken OUTPUT name is not a duplicate FILE: two different inputs can derive one name.
+            # Dropping that one was a silent loss, and it is what produced "1 already in the queue" beside a queue that
+            # stood empty (reported 2026-12-10) - the check compared output names, not files. The collision now gets the
+            # next free `_(n)`, exactly like a name already on disk.
+            if video in queued_inputs:
                 skip(video)
                 yield
                 continue
+            if default_output_path in queued_outputs:
+                base, extension = os.path.splitext(default_output_path)
+                candidate_index = 1
+                candidate = f"{base}_({candidate_index}){extension}"
+                while candidate in queued_outputs:
+                    candidate_index += 1
+                    candidate = f"{base}_({candidate_index}){extension}"
+                default_output_path = candidate
 
             renderOptions = self.getCurrentRenderOptions(
                 input_file=video,

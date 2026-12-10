@@ -535,7 +535,10 @@ class _RecordingQueue:
     """`RenderQueue`'s add/read surface, recording the rows a batch put in."""
 
     def __init__(self, rows=()) -> None:
-        self.rows = [SimpleNamespace(outputPath=path) for path in rows]
+        # A row may be given as an output PATH (shorthand) or as an object that already carries `inputFile` - the
+        # duplicate test is about the input now, so a fixture that only knows a name would model the wrong thing.
+        self.rows = [row if hasattr(row, "outputPath") else SimpleNamespace(inputFile="", outputPath=path)
+                     for row in rows for path in ([row] if not hasattr(row, "outputPath") else [None])]
         self.added: list = []
 
     def getQueue(self) -> list:  # noqa: N802
@@ -586,7 +589,11 @@ def _batch_window(*videos: str, monkeypatch, notes: list | None = None, queued=(
         batchSkipped=[str(path) for path in batch_skipped],
         _batchProbe=probe,
         _batchAddPending=False,
-        renderQueue=_RecordingQueue(rows=queued),
+        # A queued row carries the INPUT it came from: "already in the queue" is a statement about the file, not about
+        # a name two different files could derive (2026-12-10).
+        renderQueue=_RecordingQueue(rows=[SimpleNamespace(inputFile=video, outputPath=path_for(video) if path_for else f"/out/{os.path.basename(video)}")
+                                          for video in videos
+                                          if (path_for(video) if path_for else f"/out/{os.path.basename(video)}") in list(queued)]),
         processTab=SimpleNamespace(refreshQueueRows=lambda: None,
                                    askForOverwrite=lambda path: path not in declined),
         derivedOutputFile=derive,
@@ -712,3 +719,22 @@ def test_a_batch_that_adds_nothing_still_names_the_skips(monkeypatch):
     assert not window.renderQueue.added
     # A press that adds nothing says so, and says nothing else: the reason is not the report's subject.
     assert notes[-1] == "Nothing added", notes[-1]
+
+def test_two_inputs_that_derive_the_same_name_both_get_a_row(monkeypatch):
+    """A taken OUTPUT name is not a duplicate file: the second input gets the next free `_(n)`.
+
+    Dropping it was a silent loss, and it is what produced "1 already in the queue" beside a queue that stood empty
+    (reported 2026-12-10): the check compared derived output names, so two inputs whose names collide - the same
+    basename in two folders, a path listed twice, or a row already queued - read as one duplicate.
+    """
+    videos = ["/videos/a/clip.mkv", "/videos/b/clip.mkv"]
+    derived = {name: "/out/clip-out.mkv" for name in videos}   # the same derivation for both, deliberately
+    window, notes = _batch_window(*videos, monkeypatch=monkeypatch, path_for=lambda name: derived[name])
+
+    window.addToRenderQueue()
+
+    added = [row.outputPath for row in window.renderQueue.added]
+    assert len(added) == 2, f"one of two files was dropped: {added}"
+    assert added[0] == "/out/clip-out.mkv", added
+    assert added[1] == "/out/clip-out_(1).mkv", f"the collision did not get the next free name: {added}"
+    assert notes[-1] == "Added 2 of 2 to the queue", notes[-1]
