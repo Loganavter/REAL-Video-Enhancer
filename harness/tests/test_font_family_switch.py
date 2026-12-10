@@ -239,11 +239,11 @@ def test_the_selector_lists_the_machines_families_under_the_default(qapp, tmp_pa
         window.close()
 
 
-def test_a_live_choice_repaints_the_built_tree_without_rebuilding_it(qapp, tmp_path, font_state):
-    """Set the combo on (rather than calling UiFont) and read the change off an already-built label.
+def test_a_row_choice_is_pending_and_the_apply_effect_repaints_the_built_tree(qapp, tmp_path, font_state):
+    """The combo is the pending edit; only the Apply effect (`_font_family_chosen`) reaches `UiFont`.
 
     The page objects and the label must be the SAME objects afterwards: this is `UiFont.set_family` repainting the
-    tree, not a rebuild. The choice is persisted for the next launch.
+    tree, not a rebuild. The effect writes nothing - the settings tab's harvest stores the value.
     """
     from sli_ui_toolkit.widgets import Text
     from src.ui.settings_store import DEFAULT_FONT_FAMILY
@@ -263,23 +263,28 @@ def test_a_live_choice_repaints_the_built_tree_without_rebuilding_it(qapp, tmp_p
         combo.setCurrentIndex(combo.findData(family))
         _settle(qapp)
 
-        assert font_state.family() == family, "the selector did not reach UiFont"
+        assert font_state.family() == _application_family(), "a row change applied the face before Apply"
+        assert _resolved_family(label) == _resolved_application_family()
+        assert settings.settings["font_family"] == DEFAULT_FONT_FAMILY, "a row change persisted the face"
+        assert "font_family,\n" in (tmp_path / "settings.txt").read_text(encoding="utf-8")
+
+        builder._font_family_chosen(window)   # the Apply effect
+        _settle(qapp)
+
+        assert font_state.family() == family, "the effect did not reach UiFont"
         assert _resolved_family(label) == family, "an already-built label kept the old face"
         assert window.findChild(Text, BODY_LABEL) is label, "the label was rebuilt instead of repainted"
         assert builder.settingsPage is page_root
         assert builder.settingsPage_page is page
         assert builder.settingsPage_page.tab_4_page is tab
         assert _combo(builder) is combo
-
-        assert settings.settings["font_family"] == family, "the live choice was not persisted"
-        assert settings.settings["font_family"] != DEFAULT_FONT_FAMILY
-        assert f"font_family,{family}\n" in (tmp_path / "settings.txt").read_text(encoding="utf-8")
+        assert settings.settings["font_family"] == DEFAULT_FONT_FAMILY, "the effect wrote the store"
     finally:
         window.close()
 
 
 def test_choosing_the_default_again_returns_to_the_application_face(qapp, tmp_path, font_state):
-    """The first entry is a real choice too: it must clear the override and be saved, not be skipped as "empty"."""
+    """The first entry is a real choice too: it must clear the override when applied, not be skipped as "empty"."""
     settings = _settings(tmp_path)
     family = _other_family(qapp, _application_family())
     settings.writeSetting("font_family", family)
@@ -293,10 +298,13 @@ def test_choosing_the_default_again_returns_to_the_application_face(qapp, tmp_pa
 
         combo.setCurrentIndex(combo.findData(""))
         _settle(qapp)
+        assert font_state.family() == family, "a row change applied the face before Apply"
+
+        builder._font_family_chosen(window)   # the Apply effect
+        _settle(qapp)
 
         assert font_state.family() == _application_family(), "the default entry did not drop the override"
         assert _resolved_family(label) == _resolved_application_family(), "the built label kept the old face"
-        assert settings.settings["font_family"] == "", "returning to the default was not persisted"
-        assert "font_family,\n" in (tmp_path / "settings.txt").read_text(encoding="utf-8")
+        assert settings.settings["font_family"] == family, "the effect wrote the store"
     finally:
         window.close()

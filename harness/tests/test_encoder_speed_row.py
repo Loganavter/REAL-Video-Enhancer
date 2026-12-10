@@ -173,9 +173,9 @@ def _spy_writes(monkeypatch, store):
     writes: list[tuple[str, str]] = []
     original = store.writeSetting
 
-    def spy(setting, value):
+    def spy(setting, value, **options):
         writes.append((setting, value))
-        return original(setting, value)
+        return original(setting, value, **options)
 
     monkeypatch.setattr(store, "writeSetting", spy)
     return writes
@@ -223,24 +223,25 @@ def test_switching_codec_coerces_the_stored_value_and_writes_it_once(glue, monke
     _settle(QApplication.instance())
     assert speed.currentData() == "medium"
 
-    # The tab writes through its DRAFT (the settings/Apply model): the switch still writes exactly one value, but
-    # into memory; the file only changes on Apply. Both halves are asserted, because either alone is a lie - a write
-    # per rebuilt item and a write that never reaches disk look the same from one side.
-    draft = glue.tab.settings
-    writes = _spy_writes(monkeypatch, draft)
+    # The switch is a PENDING edit (the widget is the record): nothing is written until Apply writes the one token.
+    # Both halves are asserted, because either alone is a lie - a write per rebuilt item and a write that never
+    # reaches disk look the same from one side.
+    writes = _spy_writes(monkeypatch, glue.store)
     _select_encoder(glue, "x265_nvenc")
 
     assert speed.currentData() == "p4", (
         f"after switching libx264/medium to x265_nvenc the row selects {speed.currentData()!r}, not the "
         f"coerced p4")
     speed_writes = _speed_writes(writes)
-    assert speed_writes == [("video_encoder_speed", "p4")], (
-        f"the switch wrote {speed_writes}; exactly one speed write is expected, never one per rebuilt item")
-    assert glue.store.settings["video_encoder_speed"] == "p4", "the draft did not reach the store's memory"
+    assert speed_writes == [], f"the switch wrote {speed_writes} before Apply"
+    assert glue.store.settings["video_encoder_speed"] == "medium", "a row handler reached the store's memory"
     settings_file = tmp_path / "settings.txt"
     assert "video_encoder_speed,p4" not in settings_file.read_text(encoding="utf-8"), (
-        "a drafted edit reached the file without Apply")
-    draft.apply()
+        "a pending edit reached the file without Apply")
+    glue.tab.applySettings()
+    speed_writes = _speed_writes(writes)
+    assert speed_writes == [("video_encoder_speed", "p4")], (
+        f"Apply wrote {speed_writes}; exactly one speed write is expected, never one per rebuilt item")
     assert "video_encoder_speed,p4" in settings_file.read_text(encoding="utf-8"), (
         "Apply did not write the chosen token")
 
@@ -252,19 +253,20 @@ def test_a_codec_without_speed_never_stores_a_value_for_it(glue, monkeypatch, tm
     _select_encoder(glue, "libx264")
     speed.setCurrentIndex(speed.findData("slow"))
     _settle(QApplication.instance())
+    glue.tab.applySettings()
     assert glue.store.settings["video_encoder_speed"] == "slow"
 
-    draft = glue.tab.settings
-    writes = _spy_writes(monkeypatch, draft)
+    writes = _spy_writes(monkeypatch, glue.store)
     _select_encoder(glue, "prores")
 
     assert speed.isEnabled() is False
     assert len(_row(speed)) == 1 and _row(speed)[0][1] in ("", None)
     assert _speed_writes(writes) == [], f"switching to prores wrote a speed: {_speed_writes(writes)}"
+    glue.tab.applySettings()
+    assert _speed_writes(writes) == [], f"Apply wrote a speed for a codec that has none: {_speed_writes(writes)}"
     assert glue.store.settings["video_encoder_speed"] == "slow", (
         "a codec without a speed control replaced a value another codec can still run")
     settings_file = tmp_path / "settings.txt"
-    draft.apply()
     assert "video_encoder_speed,slow" in settings_file.read_text(encoding="utf-8"), (
         "the value another codec can still run did not survive Apply")
 

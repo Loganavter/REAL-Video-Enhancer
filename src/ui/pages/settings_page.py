@@ -162,8 +162,9 @@ class SettingsPagePage:
         self.horizontalLayout_20.setObjectName(u"horizontalLayout_20")
         self.horizontalSpacer_4 = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.horizontalLayout_20.addItem(self.horizontalSpacer_4)
-        # Apply sits beside Reset and is the ONLY way a drafted row reaches `settings.txt`. It starts disabled: the
-        # draft is clean until the user changes a control, and its `dirtyChanged` signal keeps this state honest.
+        # Apply sits beside Reset and is the ONLY way a pending row reaches `settings.txt`. It starts disabled: the
+        # widgets match the store until the user changes a control, and the tab's harvest comparison keeps this
+        # state honest (`SettingsTab._refresh_apply_state`).
         self.applySettingsBtn = Button(parent=self.widget_4, text="", variant="surface",
             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             content_padding=(10, 5, 10, 5), corner_radius=10, size=(0, 0))

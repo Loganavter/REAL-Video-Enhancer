@@ -131,7 +131,10 @@ def test_the_speed_row_takes_the_command_back(tmp_path, monkeypatch, qapp):
     command = _field(tab)
     assert "-preset p3" in command, command
     assert MANUAL not in command
-    assert store.settings["encoder_command"] == "", "the manual line still outranks the rows in the dict"
+    assert store.settings["encoder_command"] == MANUAL, (
+        "the removal is pending: a row handler wrote the store before Apply")
+    tab.applySettings()
+    assert store.settings["encoder_command"] == "", "Apply kept the manual line in the dict"
 
 
 def test_the_quality_row_takes_the_command_back(tmp_path, monkeypatch, qapp):
@@ -142,6 +145,8 @@ def test_the_quality_row_takes_the_command_back(tmp_path, monkeypatch, qapp):
 
     command = _field(tab)
     assert "-cq:v 28" in command or "-crf 28" in command, f"Low did not reach the command: {command}"
+    assert store.settings["encoder_command"] == MANUAL, "a row handler wrote the store before Apply"
+    tab.applySettings()
     assert store.settings["encoder_command"] == ""
 
 
@@ -152,6 +157,8 @@ def test_the_pixel_format_row_takes_the_command_back(tmp_path, monkeypatch, qapp
 
     command = _field(tab)
     assert "-pix_fmt yuv420p" in command and "yuv420p10le" not in command, command
+    assert store.settings["encoder_command"] == MANUAL, "a row handler wrote the store before Apply"
+    tab.applySettings()
     assert store.settings["encoder_command"] == ""
 
 
@@ -162,6 +169,8 @@ def test_the_encoder_row_takes_the_command_back_and_rebuilds_from_the_new_codec(
 
     command = _field(tab)
     assert "-c:v libx264" in command and "hevc_nvenc" not in command, command
+    assert store.settings["encoder_command"] == MANUAL, "a row handler wrote the store before Apply"
+    tab.applySettings()
     assert store.settings["encoder_command"] == ""
 
 

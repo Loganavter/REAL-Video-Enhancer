@@ -533,19 +533,23 @@ class Settings:
         log(f"settings: {self.settingsFile} is unusable; read {len(recovered)} values from {backup}")
         return True
 
-    def writeSetting(self, setting: str, value: str):
+    def writeSetting(self, setting: str, value: str, *, save: bool = True):
         """
         Writes the specified setting with the given value to the settings dictionary.
 
         Parameters:
         - setting (str): The name of the setting to be written, this will be equal to the widget name in the settings tab if set correctly.
         - value (str): The value to be assigned to the setting.
+        - save (bool): write the whole file now (the ordinary single-key path). `save=False` updates memory only;
+          the settings page's Apply harvest sets several keys and then writes the file ONCE with
+          `writeOutCurrentSettings()`. A row edit never calls this at all - the widgets hold the pending value.
 
         Returns:
             None
         """
         self.settings[setting] = value
-        self.writeOutCurrentSettings()
+        if save:
+            self.writeOutCurrentSettings()
 
     def writeWindowGeometry(self, rect, maximized: bool) -> None:
         """Persist the window's NORMAL rect and state in ONE write.

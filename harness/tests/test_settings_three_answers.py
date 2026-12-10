@@ -355,15 +355,21 @@ def test_the_cel_box_follows_its_parent_and_the_parents_return_does_not_reapply_
     assert handles.frameReuse.isChecked() is True, "the shipped default is reuse ON"
     assert handles.celReuse.isEnabled() is True
 
+    # The box is the pending value now: the store moves only when the form is applied.
     handles.celReuse.setChecked(True)
+    assert store.settings["temporal_reuse_statistic"] == "mean_abs", (
+        "a row handler wrote the store before Apply")
+    tab.applySettings()
     assert store.settings["temporal_reuse_statistic"] == "coarse"
 
     handles.frameReuse.setChecked(False)
     assert handles.celReuse.isEnabled() is False, "the child stayed live under an OFF parent"
     assert handles.celReuse.isChecked() is False, "the child's mode was kept for later"
+    tab.applySettings()
     assert store.settings["temporal_reuse_statistic"] == "mean_abs"
 
     handles.frameReuse.setChecked(True)
     assert handles.celReuse.isEnabled() is True
     assert handles.celReuse.isChecked() is False, "re-enabling reuse silently re-applied the cel mode"
+    tab.applySettings()
     assert store.settings["temporal_reuse_statistic"] == "mean_abs"

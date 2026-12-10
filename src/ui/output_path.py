@@ -181,19 +181,27 @@ def _read_record(settings) -> tuple[str | None, str]:
     return source, text
 
 
+def record_value(input_file: str, path: str) -> str:
+    """The value `KEY_PATH` stores for `path` chosen for `input_file`, without writing it anywhere.
+
+    The settings page holds a typed path in its field until Apply; the harvest asks this for the value it should
+    write, and refuses a value that is not ONE path (rule 7) exactly like `_write_record`.
+    """
+    text = (path or "").strip()
+    if text and not is_single_path(text):
+        return ""
+    return f"{_encode_input(input_file)}{RECORD_SEPARATOR}{text}" if text else ""
+
+
 def _write_record(settings, input_file: str, path: str) -> str:
     """Store `path` as a choice made for `input_file` ("" = the caller named no input: an untied choice).
 
     A path that is not ONE path is refused (rule 7): the value is cleared instead of carrying two paths, so a caller
     that hands over `input + output` cannot put the glue back into `settings.txt`. Returns the path actually stored.
     """
-    text = (path or "").strip()
-    if text and not is_single_path(text):
-        text = ""
-    settings.writeSetting(
-        KEY_PATH, f"{_encode_input(input_file)}{RECORD_SEPARATOR}{text}" if text else ""
-    )
-    return text
+    value = record_value(input_file, path)
+    settings.writeSetting(KEY_PATH, value)
+    return (path or "").strip() if value else ""
 
 
 def _same_input(left: str, right: str) -> bool:

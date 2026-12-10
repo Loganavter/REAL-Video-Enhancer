@@ -118,18 +118,24 @@ def test_the_row_shows_the_factor_in_force_and_writes_nothing(page):
     assert shell.settings.written == [], "opening the window rewrote the setting"
 
 
-def test_a_keyboard_step_applies_and_persists(page):
+def test_a_keyboard_step_moves_the_readout_and_waits_for_apply(page):
+    """The row is the pending edit: the step moves the readout, and only the Apply effect changes the factor."""
     from src.ui.shell.window import MainWindowShell
 
     shell = _shell(page, ui_scale="1.00")
     shell._install_ui_scale_row(shell)
 
     page.tab_4_page.ui_scale.setValue(125)          # what an arrow key / a page step does
-    shell._ui_scale_changed(shell)
+
+    assert page.tab_4_page.uiScaleValue.text() == "1.25", "the readout follows the step"
+    assert UiScale.get_instance().factor() == pytest.approx(1.0, abs=1e-6), (
+        "a row change resized the window before Apply")
+    assert shell.settings.written == [], "a row change persisted the factor"
+
+    shell._ui_scale_changed(shell)                  # the Apply effect
 
     assert UiScale.get_instance().factor() == pytest.approx(1.25)
-    assert shell.settings.written[-1] == ("ui_scale", "1.25")
-    assert page.tab_4_page.uiScaleValue.text() == "1.25"
+    assert shell.settings.written == [], "the effect wrote the store"
 
 
 def test_a_drag_moves_the_readout_and_applies_only_on_release(page, monkeypatch):
