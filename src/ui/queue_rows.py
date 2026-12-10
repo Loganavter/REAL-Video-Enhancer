@@ -2799,10 +2799,15 @@ class RenderQueueTable(QWidget):
         self._window_index = window_index
         self._thumbnails.begin_window_keys([key for _index, _row, key in triples])
 
+        # The VIEWPORT's rows are asked for now; the overscan rows one screen away only take a picture that is already
+        # decoded. A decode is hundreds of milliseconds of CPU on a real file, so a first display that queued the whole
+        # window at once was seconds of the machine for pictures nobody was looking at yet (see
+        # `QueuePreviewCache.cached_frame_for`); they are asked for as soon as a scroll puts them on screen.
         for index, row, key in triples:
-            priority = (PREVIEW_PRIORITY_VISIBLE if index in on_screen
-                        else PREVIEW_PRIORITY_BACKGROUND)
-            row.set_thumbnail(self._thumbnails.frame_for(key, priority=priority))
+            if index in on_screen:
+                row.set_thumbnail(self._thumbnails.frame_for(key, priority=PREVIEW_PRIORITY_VISIBLE))
+            else:
+                row.set_thumbnail(self._thumbnails.cached_frame_for(key))
 
 
     def _on_window_changed(self) -> None:

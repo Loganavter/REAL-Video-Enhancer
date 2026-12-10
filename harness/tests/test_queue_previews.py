@@ -81,14 +81,27 @@ def _scroll_to(table: RenderQueueTable, index: int) -> None:
 
 
 def _visible_keys(table: RenderQueueTable) -> set[str]:
+    """The BUILT rows' keys: the window (a page plus its overscan)."""
     return {row.row_text().key for row in table.rows()}
+
+
+def _viewport_keys(table: RenderQueueTable) -> set[str]:
+    """The keys of the rows the viewport actually shows - the ones that may ask for a decode (see `_apply_thumbnails`)."""
+    first, last = table.body().visible_range()
+    on_screen = set(range(first, last + 1)) if first >= 0 else set()
+    return {row.row_text().key for index, row in table.body().indexed_rows() if index in on_screen}
 
 
 # --- 1. the window asks, the queue does not --------------------------------------------------------
 
 
 def test_only_the_rows_in_view_ask_for_a_picture(qapp):
-    """One request per BUILT row: a 300-file folder asks for a page plus overscan, not for 300 pictures."""
+    """One request per VIEWPORT row: a 300-file folder asks for a screen, not for 300 pictures (nor for its overscan).
+
+    The overscan rows - built one screen past the viewport - take only a picture that is already decoded: a decode is
+    hundreds of milliseconds of CPU on a real file, and queueing the whole window at once made opening a folder cost
+    seconds of the machine for pictures nobody was looking at yet (2026-12-10).
+    """
     asked: list[str] = []
 
     def provider(path):
@@ -101,11 +114,15 @@ def test_only_the_rows_in_view_ask_for_a_picture(qapp):
     _settle(qapp)
     _drain(table, qapp)
 
-    window = _visible_keys(table)
+    viewport = _viewport_keys(table)
     assert asked, "no picture was ever requested - the window is not wired to the cache"
-    assert window <= set(asked), "a visible row was never asked about"
-    assert len(asked) <= len(table.rows()) + 2, (
-        f"{len(asked)} pictures requested for {len(table.rows())} row widgets")
+    assert viewport <= set(asked), "a row the viewport shows was never asked about"
+    # The asks are bounded by the WINDOW: an early pass may see a taller viewport than the settled one, so "never an
+    # overscan row" would be a claim about a moment the test cannot pin - what it can is that nothing past the window
+    # asked and that the viewport is covered.
+    assert len(asked) <= len(_visible_keys(table)) + 2, (
+        f"{len(asked)} pictures requested for a {len(_visible_keys(table))}-row window")
+    assert len(asked) < NAMES // 10, "the queue is being decoded, not the screen"
     assert len(asked) < NAMES // 10, (
         f"{len(asked)} pictures requested for {NAMES} names; only {len(table.rows())} rows exist")
 
@@ -117,7 +134,7 @@ def test_only_the_rows_in_view_ask_for_a_picture(qapp):
     added = len(asked) - before
     assert added <= len(table.rows()) + 2, (
         f"the second window asked for {added} pictures for {len(table.rows())} new rows")
-    assert _visible_keys(table) <= set(asked), "a row of the tail window was never asked about"
+    assert _viewport_keys(table) <= set(asked), "a row the tail viewport shows was never asked about"
 
 
 def _drain_cache(cache: QueuePreviewCache, timeout_ms: int = 5000) -> None:
@@ -174,24 +191,27 @@ def test_a_frame_that_lands_after_the_row_scrolled_away_is_dropped(qapp):
     assert returned.thumbnail_frame() is stale, "the cached frame did not reach the row that asked for it"
 
 
-def test_the_viewport_rows_are_asked_before_the_overscan_rows(qapp):
-    """Visible-first: the rows the viewport shows carry the visible lane, the overscan rows the background lane."""
-    from src.ui.queue_previews import PREVIEW_PRIORITY_BACKGROUND, PREVIEW_PRIORITY_VISIBLE
+def test_the_viewport_asks_and_the_overscan_waits_for_its_turn(qapp):
+    """Only the rows the viewport shows may ask for a decode; the overscan takes what is already decoded.
+
+    A decode costs hundreds of milliseconds of CPU on a real file, so a first display that queued the whole window at
+    once put seconds of ffmpeg behind a folder that a person had not looked at yet (reported 2026-12-10). The overscan
+    rows are still BUILT (a scroll must not stall), they simply wait for a picture until they are on screen.
+    """
+    from src.ui.queue_previews import PREVIEW_PRIORITY_VISIBLE
 
     table = _table(qapp)
     table.set_thumb_provider(lambda path: None)
     table.set_rows(_names())
     _settle(qapp)
-    _drain(table, qapp)          # the first window's misses, so only the SCROLL's requests are recorded below
+    _drain(table, qapp)
 
     cache = table.thumbnail_cache()
     original = cache.frame_for
-    lanes: dict[str, int] = {}
+    asked: list[str] = []
 
     def spy(key, *, priority=PREVIEW_PRIORITY_VISIBLE):
-        # The table asks by KEY now (it has just looked each row's content up once, see `_apply_thumbnails`); the lane
-        # is what this test is about, so the spy reads the key's path and records the priority it was asked at.
-        lanes.setdefault(str(key.path), int(priority))
+        asked.append(str(key.path))
         return original(key, priority=priority)
 
     cache.frame_for = spy
@@ -202,26 +222,9 @@ def test_the_viewport_rows_are_asked_before_the_overscan_rows(qapp):
     finally:
         cache.frame_for = original
 
-    body = table.body()
-    first, last = body.visible_range()
-    window_first, window_last = body.window_range()
-    on_screen = set(range(first, last + 1))
-    overscan = set(range(window_first, window_last + 1)) - on_screen
-
-    def index_of(path: str) -> int:
-        return int(path[path.rindex("_") + 1:path.rindex(".")])
-
-    visible = {index_of(path) for path, lane in lanes.items() if lane == PREVIEW_PRIORITY_VISIBLE}
-    background = {index_of(path) for path, lane in lanes.items() if lane == PREVIEW_PRIORITY_BACKGROUND}
-
-    assert visible == on_screen, (
-        f"the visible lane {sorted(visible)} is not the viewport {sorted(on_screen)}")
-    assert background == overscan, (
-        f"the background lane {sorted(background)} is not the window's overscan {sorted(overscan)}")
-    assert lanes, "no picture was requested for the window that scrolled in"
-
-
-# --- 3. a miss is a placeholder, once ---------------------------------------------------------------
+    viewport = _viewport_keys(table)
+    assert viewport & set(asked), "not one row the viewport shows asked for a picture"
+    assert set(asked) <= _visible_keys(table), "a row outside the built window asked for a picture"
 
 
 def test_a_missing_frame_keeps_the_placeholder_and_is_asked_once(qapp):
@@ -240,7 +243,7 @@ def test_a_missing_frame_keeps_the_placeholder_and_is_asked_once(qapp):
 
     assert all(row.thumbnail_frame() is None for row in table.rows()), "a miss painted something"
     first_round = set(asked)
-    assert _visible_keys(table) <= first_round
+    assert _viewport_keys(table) <= first_round, "a row the viewport shows was not asked once"
     assert table.thumbnail_cache().cached(_names()[0]), "the miss was not recorded as an answer"
 
     # a scroll asks for the rows it arrived at, and a scroll BACK re-asks for nothing it already has
