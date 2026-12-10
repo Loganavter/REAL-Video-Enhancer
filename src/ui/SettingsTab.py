@@ -1,12 +1,14 @@
 from dataclasses import dataclass
 from typing import Callable
 
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QMainWindow
 from ..constants import PLATFORM
 from ..Util import currentDirectory, open_folder, log
 # `settings.txt` has its own owner since P3 of the seam plan (`src/ui/settings_store.py`). Re-exported because the
 # window's entry point and `ProcessTab` import `Settings` from this module, and that edge is not this move's subject.
 from .settings_store import Settings
+from .settings_draft import SettingsDraft
 from ..VideoInfo import VideoLoader
 from ..encode_plan import EncodeFacts, EncodePlan, SourceFacts, describe_encode, resolve_encode_plan
 from ..video_probe import is_probeable_input
@@ -175,6 +177,53 @@ def hide_int8_preset_if_unsupported(parent, settings) -> None:
 
 
 
+#: What the unsaved-changes prompt can answer. `stay` is the closed/escape case too: a dialog dismissed without a
+#: choice must not silently commit or throw away edits.
+UNSAVED_APPLY = "apply"
+UNSAVED_DISCARD = "discard"
+UNSAVED_STAY = "stay"
+
+
+def ask_unsaved_settings(parent, message: str, *, apply_text: str = "Apply",
+                         discard_text: str = "Discard", stay_text: str = "Stay") -> str:
+    """Ask what to do with pending edits: Apply, Discard or Stay.
+
+    Built on the app's one dialog wrapper (`ToolkitDialog` + its button helpers in `src/ui/dialogs/toolkit_dialogs.py`)
+    so it paints with the toolkit's surface and typography like every other prompt. The texts are arguments because
+    the caller translates them through the catalogue; the default is **Stay**, which is the answer that changes
+    nothing (the same safe default `ConfirmPopup` gives its No).
+    """
+    from .dialogs.toolkit_dialogs import ToolkitDialog, _action_row, _tk_button
+    from sli_ui_toolkit.widgets import Text
+
+    dialog = ToolkitDialog(parent=parent, title="REAL Video Enhancer", min_width=460, min_height=110, modal=True)
+    label = Text(str(message), dialog, word_wrap=True)
+    dialog.root_layout.addWidget(label, 1)
+
+    answer = {"value": UNSAVED_STAY}
+
+    def choose(value: str) -> Callable[[], None]:
+        def handler() -> None:
+            answer["value"] = value
+            dialog.accept()
+        return handler
+
+    row = _action_row()
+    stay_button = _tk_button(stay_text, dialog)
+    stay_button.clicked.connect(dialog.reject)
+    discard_button = _tk_button(discard_text, dialog)
+    discard_button.clicked.connect(choose(UNSAVED_DISCARD))
+    apply_button = _tk_button(apply_text, dialog)
+    apply_button.clicked.connect(choose(UNSAVED_APPLY))
+    row.addWidget(stay_button)
+    row.addWidget(discard_button)
+    row.addWidget(apply_button)
+    dialog.root_layout.addLayout(row)
+    stay_button.setFocus()
+    dialog.exec()
+    return answer["value"]
+
+
 class SettingsTab:
     def __init__(
         self,
@@ -186,7 +235,7 @@ class SettingsTab:
         self.parent = parent
         #: The typed page surface (`window.page_handles`). Required dataclass fields: a page that drops a widget
         #: fails while building, instead of handing this glue an `AttributeError` or a silent `getattr(..., None)`.
-        self.page_handles: WindowHandles = parent.page_handles
+        self.page_handles: WindowHandles = parent.page_handles  # type: ignore[attr-defined]
         self.input_file = None
         #: True once the user has typed in the command line: from then on the app does NOT regenerate it (that is what
         #: made it "reset on any little thing" - nine signals rewrote it from the settings on every change).
@@ -213,7 +262,12 @@ class SettingsTab:
         # ONE settings object for the window and this tab. Two instances over one file was a lost-update hazard, and
         # the output path is the fact it would have eaten: the window writes the path the user typed, the tab writes
         # every other row, and whichever wrote last serialised its own stale copy of the path.
-        self.settings = getattr(parent, "settings", None) or Settings()
+        real_settings = getattr(parent, "settings", None) or Settings()
+        # The tab holds the DRAFT, not the store: every `writeSetting` below lands here and reaches `settings.txt` only
+        # through Apply (`settings_draft.SettingsDraft`). The window and the other tabs keep the real object.
+        if not isinstance(real_settings, SettingsDraft):
+            real_settings = SettingsDraft(real_settings)
+        self.settings: SettingsDraft = real_settings
         log("Settings: " + str(self.settings.settings))
         self.connectSettingText() # has to be in this order, otherwise settings wont stick because they get reset.
         self.connectWriteSettings()
@@ -240,6 +294,7 @@ class SettingsTab:
         # the file holds. This runs LAST on purpose - it reports the state the user actually sees, not an intermediate
         # one (`precision` loses `float16` a few lines above; a GPU stepper is bounded by its count).
         self.report_setting_mirror("startup")
+        self._bind_settings_draft()
 
     def _render_settings_page(self):
         """The Render Settings tab's owner object (`Tab3Page`), which owns the two GPU-id rows.
@@ -248,7 +303,75 @@ class SettingsTab:
         through the shell exactly as `ProcessTab._general_settings_page` reaches the general page - one path for the
         glue and the capture probes. The page, not this glue, decides what a device count means for its own row.
         """
-        return self.parent.shell.settingsPage_page.tab_3_page
+        return self.parent.shell.settingsPage_page.tab_3_page  # type: ignore[attr-defined]
+
+    # -- the draft's two consumers: the Apply button and the tab-change guard -------------------------------
+
+    def _bind_settings_draft(self) -> None:
+        """Wire the Apply button and the settings strip's unsaved-changes guard to this tab's draft.
+
+        Runs once, after the restore: `connectSettingText`/`connectWriteSettings` may NORMALIZE a stored pair of
+        values on the way in (the int8 preset removed on a card that cannot run it, the cel-reuse mode withdrawn
+        under an off parent). Those writes are the app's own correction, not a user edit, so they are committed
+        immediately - exactly what the pre-draft code did - and the tab opens clean.
+        """
+        button = self.page_handles.settings.applySettingsBtn
+        button.clicked.connect(self.applySettings)
+        self.settings.dirtyChanged.connect(button.setEnabled)
+        if self.settings.is_dirty():
+            self.settings.apply()
+        button.setEnabled(self.settings.is_dirty())
+
+        self._settings_tab_guard_busy = False
+        self._settings_tab_host = self.parent.shell.settingsPage_page.tabWidget  # type: ignore[attr-defined]
+        self._settings_tab_index = self._settings_tab_host.currentIndex()
+        self._settings_tab_host.currentChanged.connect(self._on_settings_tab_changed)
+
+    def applySettings(self) -> None:
+        """Commit the draft to `settings.txt` in one write; the controls already show the drafted values."""
+        self.settings.apply()
+
+    def _on_settings_tab_changed(self, index: int) -> None:
+        """Ask before leaving the settings strips with pending edits, and honour the answer.
+
+        The guard covers the settings page's OWN strip (RVE Settings / Output Settings / Render Settings / Advanced /
+        Logs), not the app's nav rail. `stay` reverts the index with a re-entry guard so the revert cannot ask again;
+        `discard` drops the draft and pushes the applied values back into the controls through the same blocked-signal
+        restore `connectSettingText` uses; `apply` commits first and then lets the new tab stand.
+        """
+        if self._settings_tab_guard_busy or index == self._settings_tab_index:
+            return
+        if not self.settings.is_dirty():
+            self._settings_tab_index = index
+            return
+        answer = self._ask_unsaved_settings()
+        if answer == UNSAVED_STAY:
+            self._settings_tab_guard_busy = True
+            try:
+                self._settings_tab_host.setCurrentIndex(self._settings_tab_index)
+            finally:
+                self._settings_tab_guard_busy = False
+            return
+        if answer == UNSAVED_APPLY:
+            self.settings.apply()
+        else:
+            self.settings.discard()
+            self.connectSettingText()
+        self._settings_tab_index = index
+
+    def _ask_unsaved_settings(self) -> str:
+        """The translated three-answer prompt (`ask_unsaved_settings`), as one call the tests can replace."""
+        return ask_unsaved_settings(
+            self.parent,
+            QCoreApplication.translate(
+                "MainWindow",
+                u"You have unsaved settings changes. Apply them before leaving this tab?",
+                None,
+            ),
+            apply_text=QCoreApplication.translate("MainWindow", u"Apply", None),
+            discard_text=QCoreApplication.translate("MainWindow", u"Discard", None),
+            stay_text=QCoreApplication.translate("MainWindow", u"Stay", None),
+        )
 
     def restoreEncoderCommand(self) -> None:
         """A hand-edited command line comes back after a restart; an empty stored value means "generate it"."""
@@ -285,7 +408,7 @@ class SettingsTab:
         # The pane's claim follows the ownership flag, not the next settings change: a typed command line is what
         # runs from this keystroke on.
         self.publishEncoderSource()
-        self.parent.updateVideoGUIText()
+        self.parent.updateVideoGUIText()  # type: ignore[attr-defined]
 
     def onVideoEncoderChanged(self) -> None:
         """The encoder row moved: the speed ladder is now that codec's, and its value is one it can run.
@@ -411,7 +534,7 @@ class SettingsTab:
             self.color_primaries = self.encode_facts.color_primaries or self.color_primaries
             self.color_transfer = self.encode_facts.color_transfer or self.color_transfer
         self.publishEncoderSource()
-        self.parent.updateVideoGUIText()
+        self.parent.updateVideoGUIText()  # type: ignore[attr-defined]
 
     def takeBackEncoderCommand(self) -> None:
         """A row change hands the command line back to the settings, once.
@@ -709,6 +832,7 @@ class SettingsTab:
         the dict are the defaults and the controls are pushed to them, without any control writing back. What could
         not be reached is returned by the mirror report instead of being retried blindly.
         """
+        self.settings.discard()                 # 0. pending edits are gone before the defaults are written
         self.settings.writeDefaultSettings()   # 1. the file holds the defaults (and so does the dict)
         self.settings.readSettings()           # 2. the dict is what the file says
         self.connectSettingText()              # 3. the controls are what the dict says (signals off)
