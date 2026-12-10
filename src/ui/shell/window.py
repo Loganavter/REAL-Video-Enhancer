@@ -288,7 +288,14 @@ def _restate_shell_surfaces(window, gutter, plate) -> bool:
         shiboken6 = None
     if shiboken6 is not None and not shiboken6.isValid(window):
         return False
-    colour = toolkit_theme.token_color("dialog.background") or toolkit_theme.token_color("surface.page")
+    # LIGHT: the body is the page's own paper. The stock white read as a FRAME around the preview pane, because the
+    # pane shows the page colour and the two differ by a full step (measured 2026-12-10: #ffffff body, #ece7db page).
+    # The dark look keeps its one-step-lighter body - there the step is the depth cue, not a frame.
+    from sli_ui_toolkit.theme import ThemeManager
+
+    light = ThemeManager.get_instance().get_current_theme() == "light"
+    colour = toolkit_theme.token_color("surface.page") if light else None
+    colour = colour or toolkit_theme.token_color("dialog.background") or toolkit_theme.token_color("surface.page")
     if colour is None:
         return False
     window._backdrop_colour = QColor(colour)

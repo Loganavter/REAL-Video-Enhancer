@@ -1160,26 +1160,29 @@ def test_the_tab_and_the_card_resolve_the_same_badge_chip_above_their_surface(qa
 # --- 11. the frame: one rounded plate, the rows inside it, and a band that stays in the list -------
 
 
-def test_the_tables_plate_is_the_cards_rounded_one_and_the_body_paints_none(qapp):
-    """The table owns the plate (rounded at the card's radius); the body is transparent, the card keeps its own.
+def test_the_tables_plate_is_the_content_plates_rounded_one_and_the_body_paints_none(qapp):
+    """The table owns the plate (rounded like the log's console frame); the body is transparent, the card keeps its own.
 
     2026-12-02 (a tall crop of the tab's table): the frame is square. It was the BODY's - a `SurfaceScrollArea`
     stylesheet fill, which a `QAbstractScrollArea` cannot paint any other way, and a stylesheet fill cannot be rounded.
-    The table paints it now, at `INFO_CARD_RADIUS_PX` scaled like every card on the page, and hands the body
+    The table paints it now, at `CONTENT_PLATE_RADIUS_PX` scaled like every plate, and hands the body
     `surface_token=None` so one plate shows instead of two. The card already passed `surface_token=None` (its
     `SurfacePanel` is the plate) - that decision must not become a second plate inside the first.
     """
     from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
-    from src.ui.pages.general_settings import INFO_CARD_RADIUS_PX
+    from src.ui.layout_metrics import CONTENT_PLATE_RADIUS_PX
 
     tab_table = _tab_page(qapp).renderQueueListWidget
     card_table = _card_widget(qapp).infoQueueRows
 
     assert tab_table.paints_plate() is True, "the tab's table paints no frame at all"
     assert tab_table.body()._surface_token is None, "the body still paints its own square plate"
-    assert tab_table.plate_radius() == max(0, int(scaled_px(INFO_CARD_RADIUS_PX))), (
-        "the table's radius is not the card's number")
+    # 2026-12-10: the corner is the CONTENT PLATE's number, not the row card's - the queue's plate read 6 against
+    # the log console's 10 and the two tabs' plates disagreed by eye. The rows keep their own card radius; the
+    # plate's corners sit outside the row inset, so nesting is unaffected.
+    assert tab_table.plate_radius() == max(0, int(scaled_px(CONTENT_PLATE_RADIUS_PX))), (
+        "the table's radius is not the content plate's number")
     assert tab_table.plate_radius() > 0, "a zero radius is the square plate this fixes"
 
     assert card_table.paints_plate() is False, "the card's table added a second plate inside the card's"

@@ -15,7 +15,7 @@ import resources_rc
 
 from sli_ui_toolkit.widgets import SurfacePanel, ConsoleView
 from src.ui.widgets.in_window_menus import InWindowConsoleView
-from src.ui.layout_metrics import scale_layout
+from src.ui.layout_metrics import CONTENT_PLATE_RADIUS_PX, scale_layout
 import resources_rc
 from src.ui.typography import apply, SMALL_PT
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
@@ -66,7 +66,7 @@ class Tab5Page:
         # this the right way round: a plate, and content inset from it by the same pad everywhere. So: a SurfacePanel
         # owns the frame, the console paints nothing and sits inside the pad. One pad constant for both tabs.
         self.console_frame = SurfacePanel(self.tab_5, background_token="dialog.background",
-                                          radius=scaled_px(10))
+                                          radius=scaled_px(CONTENT_PLATE_RADIUS_PX))
         self.console_frame.setObjectName(u"consoleFrame")
         self.console_layout = QVBoxLayout(self.console_frame)
         scale_layout(self.console_layout, margins=(CONSOLE_INSET_PX,) * 4)
@@ -74,7 +74,7 @@ class Tab5Page:
         # colour that is not the frame's (measured: #2c313c inside a #1f232a frame). Same token here means the frame and
         # the console are one surface, and the pad is what keeps the text off the corners.
         self.renderOutput = InWindowConsoleView(self.console_frame, surface_token="dialog.background",
-                                                corner_radius=scaled_px(10), border=False)
+                                                corner_radius=scaled_px(CONTENT_PLATE_RADIUS_PX), border=False)
         self.renderOutput.setObjectName(u"renderOutput")
         # The bar fades out when nothing scrolls (measured 2026-12-09): a log is read, not scrubbed, so a permanent strip
         # down the right edge is chrome the pane does not need. One number, the toolkit's own idle window.

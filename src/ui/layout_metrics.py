@@ -24,6 +24,12 @@ from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QApplication, QLayout, QStyle, QWidget
 
 #: Qt's "this layout left the value to the style" answer, for both spacing and margins.
+#: The corner radius of a content plate - the frame around a page's content (the render queue's table, the log's
+#: console). These tables read as the same object on two tabs, so they take ONE number: the queue derived its plate
+#: from the card's 6 px and the console carried a 10 px literal, and the two corners disagreed by eye (2026-12-10).
+#: A queue ROW keeps its own card radius; the plate's corners sit outside the row inset, so nesting is unaffected.
+CONTENT_PLATE_RADIUS_PX = 10
+
 _UNSET = -1
 
 
