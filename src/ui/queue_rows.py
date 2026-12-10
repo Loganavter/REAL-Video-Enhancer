@@ -70,6 +70,16 @@ QUEUE_THUMB_RADIUS_PX = 6
 QUEUE_THUMB_ICON_PX = 16
 #: The row's own left/right inset, and the gap between the fixed columns.
 QUEUE_ROW_INSET_PX = 6
+
+#: The air the rows keep from the plate's edges, on all four sides (design px). It is the plate family's pad - the log
+#: console keeps the same number inside its frame - so the two tabs of one page hold their content the same distance
+#: from the same corner. The row's own `metrics.inset` is a DIFFERENT number: that one is the region inset INSIDE a
+#: card, this one is the space between a card and the frame.
+QUEUE_CONTENT_INSET_PX = 10
+#: The gap between two rows (design px): a card's space from its neighbour. Its own number, not the content inset -
+#: the air around the list and the air between two cards are two decisions, and a list whose cells touch reads as one
+#: painted block with nowhere to start a rubber band (measured 2026-12-10 against the owner's report).
+QUEUE_ROW_GAP_PX = 6
 QUEUE_COLUMN_GAP_PX = 8
 #: The minimum air between two neighbouring region RECTS, and the inner vertical air around the three fixed controls
 #: (status, badge, "...") and the folder glyph. Owner, 2026-12-02 (crop of the card's row): *"почему здесь нет пада
@@ -1917,9 +1927,60 @@ class QueueRowsView(SurfaceScrollArea):
     def row_height(self) -> int:
         return int(self._metrics.height)
 
+    def content_inset(self) -> int:
+        """The air the rows keep from the plate's edges, on every side (design px, scaled)."""
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+        return max(0, int(scaled_px(QUEUE_CONTENT_INSET_PX)))
+
+    def row_gap(self) -> int:
+        """The gap two neighbouring rows keep from each other (design px, scaled)."""
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+        return max(0, int(scaled_px(QUEUE_ROW_GAP_PX)))
+
+    def row_pitch(self) -> int:
+        """One row plus its gap: the distance between two row TOPS."""
+        return max(1, self.row_height() + self.row_gap())
+
+    def row_top(self, index: int) -> int:
+        """Where MODEL row `index` starts in content space: the inset, then one pitch per row."""
+        return self.content_inset() + max(0, int(index)) * self.row_pitch()
+
+    def row_rect(self, index: int) -> "QRect":
+        """The box of MODEL row `index` in the body's content space (the width is the content box)."""
+        return QRect(0, self.row_top(index), self._row_width_px(), self.row_height())
+
+    def index_at(self, y: int) -> int | None:
+        """The MODEL row under a content-space `y`; None in the inset above the first row and in every gap."""
+        total = len(self._keys)
+        if total <= 0:
+            return None
+        local = int(y) - self.content_inset()
+        if local < 0:
+            return None
+        index = local // self.row_pitch()
+        if index < 0 or index >= total:
+            return None
+        if local - index * self.row_pitch() >= self.row_height():
+            return None                      # between two cards
+        return index
+
+    def content_height_for(self, count: int) -> int:
+        """The height `count` rows occupy in content space, air included: the ONE formula (see `content_height`).
+
+        The air is part of the extent on purpose: a bottom inset that is not in the height is air the scrollbar cannot
+        reach, i.e. a last row the viewport can never fully show.
+        """
+        count = max(0, int(count))
+        if count <= 0:
+            return 0                      # no rows, no air: an empty list has nothing to keep it away from
+        return (2 * self.content_inset() + count * self.row_height()
+                + (count - 1) * self.row_gap())
+
     def content_height(self) -> int:
-        """The scroll extent: the MODEL's height, not the built rows' - the bar must reach the last of 300 rows."""
-        return len(self._keys) * self.row_height()
+        """The scroll extent: the MODEL's height plus the air it holds - the bar must reach the last of 300 rows."""
+        return self.content_height_for(len(self._keys))
 
     def rows_height(self) -> int:
         """The row BOX height: how much of the body the rows ask for (the host may fix it lower to scroll)."""
@@ -1946,7 +2007,10 @@ class QueueRowsView(SurfaceScrollArea):
         total = len(self._keys)
         if not total:
             return (-1, -1)
-        top = max(0, int(self.verticalScrollBar().value())) // max(1, self.row_height())
+        # The scroll offset is in CONTENT space, so the inset above the first row has to come off before the pitch is
+        # divided out; without it every index is short by the inset's worth of pixels after the first screen.
+        offset = max(0, int(self.verticalScrollBar().value()) - self.content_inset())
+        top = offset // self.row_pitch()
         first = min(total - 1, top)
         last = min(total - 1, first + self.page_rows() - 1)
         return (first, last)
@@ -1977,7 +2041,7 @@ class QueueRowsView(SurfaceScrollArea):
             return
         height = self.row_height()
         bar = self.verticalScrollBar()
-        top = index * height
+        top = self.row_top(index)
         bottom = top + height
         value = int(bar.value())
         view = max(1, int(self.viewport().height()))
@@ -2061,11 +2125,11 @@ class QueueRowsView(SurfaceScrollArea):
         return row, True
 
     def _layout_rows(self) -> None:
-        """Place the bound rows at their MODEL offsets: `index * row_height`, full body width."""
-        height = self.row_height()
+        """Place the bound rows at their MODEL offsets: the inset, then one pitch per row, in the content box."""
         width = self._row_width_px()
+        height = self.row_height()
         for index, row in self._bound.items():
-            row.setGeometry(0, index * height, width, height)
+            row.setGeometry(0, self.row_top(index), width, height)
 
     def _refresh_window(self, force: bool = False) -> None:
         """Bring the built rows in line with the window: release what left, bind what arrived, place them all."""
@@ -2504,8 +2568,14 @@ class RenderQueueTable(QWidget):
     # -- the frame: one rounded plate, and the air between it and the rows -----------------------------
 
     def _inset(self) -> int:
-        """The frame's own horizontal air - the row's `metrics.inset`, so the rows sit inside the plate."""
-        return max(0, int(getattr(self, "_metrics", QueueRowMetrics()).inset))
+        """The frame's own horizontal air: the CONTENT inset, so the captions band and the rows share one content box.
+
+        It used to be the row's `metrics.inset` (6) - the region inset INSIDE a card - which put the cards closer to the
+        plate's edge than the plate family's own pad, and left the edge fade washing empty surface beside them.
+        """
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+        return max(0, int(scaled_px(QUEUE_CONTENT_INSET_PX)))
 
     def plate_radius(self) -> int:
         """The radius of the table's plate: THE CONTENT PLATE's number (`CONTENT_PLATE_RADIUS_PX`), scaled.
@@ -2753,8 +2823,8 @@ class RenderQueueTable(QWidget):
         return int(self._metrics.height)
 
     def rows_height(self) -> int:
-        """The row BOX: how tall the rows themselves are (four rows in the card, whatever fits in the tab)."""
-        return len(self._items) * self.row_height()
+        """The row BOX: the rows themselves plus the air they hold (four rows in the card, whatever fits in the tab)."""
+        return self._body.content_height_for(len(self._items))
 
     def visible_rows(self) -> int:
         return self._body.visible_rows()
@@ -2897,7 +2967,7 @@ class RenderQueueTable(QWidget):
         self._body.setVisible(has_rows)
         if self._visible_rows is not None:
             if has_rows:
-                self._body.setFixedHeight(rows * self.row_height())
+                self._body.setFixedHeight(self._body.content_height_for(rows))
             else:
                 self._body.setMinimumHeight(0)
         if self._header is not None:
@@ -2906,7 +2976,7 @@ class RenderQueueTable(QWidget):
         if self._visible_rows is not None:
             total = self.header_height()
             if has_rows:
-                total += rows * self.row_height()
+                total += self._body.content_height_for(rows)
             self.setFixedHeight(total)
 
     # -- the model's own list surface (`RenderQueue.qlistwidget`) --------------------------------------
@@ -3220,10 +3290,15 @@ class RenderQueueTable(QWidget):
             return QPoint(0, 0)
 
     def _index_at(self, pos: QPoint) -> int | None:
+        """The MODEL row under a content-space point, or None in the air (the inset and every gap).
+
+        The body owns the arithmetic: rows sit on a PITCH (row + gap) inside the content inset, so a press between two
+        cards is nobody's row - which is what lets a rubber band start there.
+        """
         if not self._items:
             return None
-        index = int(pos.y()) // max(1, self.row_height())
-        return index if 0 <= index < len(self._items) else None
+        index = self._body.index_at(pos.y())
+        return index if index is not None and 0 <= index < len(self._items) else None
 
     def _rows_touched_by(self, rect: QRect) -> set[int]:
         """The rows a content-space band rect touches (a zero-height band still takes the row under it)."""
