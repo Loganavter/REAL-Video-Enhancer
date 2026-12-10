@@ -2,6 +2,7 @@ import subprocess
 import os
 import time
 import weakref
+from typing import TYPE_CHECKING
 from types import SimpleNamespace
 from threading import Thread
 import re
@@ -100,6 +101,9 @@ from ..ModelHandler import getModels
 from .RenderQueue import RenderOptions
 from .pages.handles import WindowHandles
 from .dialogs.queue_properties import QueuePropertiesDialog
+
+if TYPE_CHECKING:  # pragma: no cover - annotations only; the toolkit stays a runtime import
+    from .dialogs.toolkit_dialogs import ConsoleLine
 
 
 #: The read side of the backend's one crop record (`backend/src/RenderVideo.py: format_borders_line`).
@@ -897,8 +901,11 @@ def _display_commit(page, source: str, moment, image) -> None:
                 duration=page._clip_duration(),
             )
     else:
-        image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
-                       QImage.Format.Format_RGB888).copy()
+        # A pane from before `set_frame` (the raster `ImageLabel`, a harness double): paint the SAME picture as a
+        # pixmap. This branch used to read `frame.*` - a name that does not exist in this scope, so it raised instead
+        # of painting (pyflakes named it; the app had no undefined-name gate until 2026-12-11).
+        if image is None:
+            return
         pixmap = QtGui.QPixmap.fromImage(image)
         pane.setPixmap(page.getRoundedPixmap(pixmap, corner_radius=10))
 
@@ -3061,7 +3068,9 @@ class ProcessTab:
                 self.isOverwrite = False
                 return False
             if existing:
-                # Remembered only now, and only because this pass actually asked about THIS row's file.
+                # This pass was given the answer for THIS row's file: the command must carry it, and the row remembers
+                # it so a later attempt does not ask again.
+                self.isOverwrite = True
                 renderOptions.overwrite_approved = True
         return True
 
@@ -5807,7 +5816,7 @@ class ProcessTab:
         self._console_sent_entries = entries
 
     @staticmethod
-    def _console_lines(entries) -> list["ConsoleLine"]:
+    def _console_lines(entries) -> "list[ConsoleLine]":
         """Map the filter's levels onto the console's paint slots (colour + emphasis), from theme tokens only."""
         from PySide6.QtGui import QColor
 

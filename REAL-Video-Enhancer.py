@@ -1128,6 +1128,7 @@ class MainWindow(QMainWindow):
             return
         # An input that cannot be read is refused HERE: the backend's probe of an empty/unreadable path used to raise
         # (ZeroDivisionError on a zero fps) and the pane reported a traceback for what is really "no file chosen".
+        from src.ui import i18n
         from src.ui.render_jobs import missing_input, no_pending_job
 
         # NOTHING WOULD RUN: every row is done, failed or cancelled. The pass takes `pending` rows only, so this start
@@ -1354,6 +1355,7 @@ class MainWindow(QMainWindow):
         This used to be a loop of `VideoLoader` on the GUI thread, one backend interpreter per file (0.16 s each here,
         so half a minute for 200 files), and it re-ran for every file again when the batch was added to the queue.
         """
+        from src.ui import i18n
         from src.ui.batch_probe import BatchProbeThread
 
         if getattr(self, "_batchProbe", None) is not None:
@@ -1400,8 +1402,6 @@ class MainWindow(QMainWindow):
             # are named here, at the moment they are refused, instead of turning up in the add's "skipped" beside a
             # denominator they were never part of (measured 2026-12-10: 124 files, 4 unreadable, "Loaded 120" then
             # "Added 119, skipped: <5 names>").
-            from src.ui import i18n
-
             loaded = len(self.batchVideos)
             unreadable = len(self.batchSkipped)
             if unreadable:

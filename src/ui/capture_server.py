@@ -1758,7 +1758,7 @@ def install(window) -> None:
                           "enabled": bool(rows.isEnabled()), "visible": bool(rows.isVisible()),
                           "mouse_transparent": bool(rows.testAttribute(
                               Qt.WidgetAttribute.WA_TransparentForMouseEvents)),
-                          "blocked_by_modal": bool(qt_widgets.QApplication.activeModalWidget()) if False else None})
+                          })
         scroll = getattr(widget, "_scroll", None)
         if scroll is not None and not isinstance(scroll, QWidget):
             scroll = None
