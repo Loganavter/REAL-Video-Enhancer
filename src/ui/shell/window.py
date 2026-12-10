@@ -108,11 +108,11 @@ WINDOW_INSET_PX = 8
 #: A page's own padding inside the plate. The original's stack carries `padding: 10px 5px` and its pages add 2,
 #: which is exactly the 12 px horizontal / 7 px vertical dark band measured around the content on its capture.
 PAGE_PADDING_PX = 2
-PAGE_PLATE_RADIUS_PX = 30
+PAGE_PLATE_RADIUS_PX = 27
 
 #: The rail's plate (the column with the four nav buttons) is a step rounder than the page plate, which is how
 #: the two read side by side in the original's own sheet (`border-radius:30px` on the rail).
-NAV_RAIL_RADIUS_PX = 35
+NAV_RAIL_RADIUS_PX = 32
 
 
 def window_default_size() -> QSize:
