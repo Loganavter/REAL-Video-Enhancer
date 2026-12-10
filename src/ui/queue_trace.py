@@ -45,7 +45,8 @@ ENABLE_ENV = "RVE_QUEUE_TRACE"
 QUIET_MS = 350
 
 #: The phase table's order: the shape of a pass, from the window to the pixels.
-_PHASES = ("refresh", "release", "bind", "show", "trim", "hooks", "restate", "set_row_text", "thumbnails",
+_PHASES = ("refresh", "release", "bind", "create", "show", "trim", "row_hook", "window_hook", "restate",
+           "set_row_text", "thumbnails",
            "arrivals", "paints", "layouts", "set_jobs")
 
 
