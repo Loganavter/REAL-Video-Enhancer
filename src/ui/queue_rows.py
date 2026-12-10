@@ -440,7 +440,10 @@ class QueueRowText:
 
     title: str = ""
     meta: str = ""
+    #: The pipeline with every stage's model file - what the tooltip states, and what the row paints when it fits.
     props: str = ""
+    #: The same pipeline without the model files: what the row paints when the full line does not fit its column.
+    props_short: str = ""
     path: str = ""
     status_top: str = ""
     status_bottom: str = ""
@@ -608,6 +611,7 @@ def queue_row_region_tooltips(job: Any, *, text: "QueueRowText") -> tuple[tuple[
     if text.meta:
         facts.append((QUEUE_REGION_META, text.meta))
     if text.props:
+        # The tooltip always names the models, even when the row had to drop them to fit (`_props_rows`).
         facts.append((QUEUE_REGION_PROPS, text.props))
     if text.path:
         facts.append((QUEUE_REGION_PATH, _tooltip_path(text.path)))
@@ -630,30 +634,51 @@ def queue_row_effective_scale(job: Any) -> int:
     return max(1, _as_int(getattr(job, "modelScale", 1)) or 1)
 
 
-def queue_row_properties(job: Any, translate: Callable[[str], str] | None = None) -> str:
-    """The pipeline the job will run plus its output container - `Upscale 2x, Interpolate 2x, MKV`.
+def queue_row_stage_words(job: Any, translate: Callable[[str], str] | None = None, *,
+                          models: bool = True) -> list[str]:
+    """The row's pipeline as words: every stage that will run, its factor, and - when `models` - its model FILE.
+
+    One builder for both forms, so the short line can never drift from the full one: the row paints the variant that
+    fits and the tooltip always states the full one. `models=False` answers stage names and factors only.
 
     Every word is a catalogue key the ribbon already uses (`Upscale`, `Interpolate`, ...), so the row cannot invent a
-    vocabulary of its own; the container is the outcome file's own suffix, uppercased, and is simply absent when the
-    job's output path has none. The upscale factor is the job's EFFECTIVE one (`queue_row_effective_scale`): the
-    override the job carries when it has one, the model's native factor otherwise - the same number the properties
-    dialog shows for the entry, not the model table's placeholder.
+    vocabulary of its own. A model is named by its FILE, not by a table caption: two entries can share an "Upscale 4x"
+    label and only the file says which one will run (defect 12, measured 2026-12-08) - and the row used to name the
+    upscaler alone, so Denoise and Deblur ran unnamed while the pane said they were on (reported 2026-12-11). The
+    upscale factor is the job's EFFECTIVE one (`queue_row_effective_scale`): the override it carries when it has one,
+    the model's native factor otherwise.
     """
     tr = translate or (lambda text: text)
+
+    def named(stage: str, path: Any, extra: str = "") -> str:
+        word = f"{tr(stage)}{extra}"
+        return f"{word} ({_model_file_name(path)})" if models and path else word
+
     words: list[str] = []
     if getattr(job, "decompressModelFile", None):
-        words.append(tr("Decompress"))
+        words.append(named("Decompress", job.decompressModelFile))
     if getattr(job, "denoiseModelFile", None):
-        words.append(tr("Denoise"))
+        words.append(named("Denoise", job.denoiseModelFile))
     if getattr(job, "deblurModelFile", None):
-        words.append(tr("Deblur"))
+        words.append(named("Deblur", job.deblurModelFile))
     times = max(1, _as_int(getattr(job, "interpolateTimes", 1)) or 1)
     if getattr(job, "interpolateModelFile", None):
-        words.append(f"{tr('Interpolate')} {times}x")
+        words.append(named("Interpolate", job.interpolateModelFile, f" {times}x"))
     if getattr(job, "upscaleModelFile", None):
-        # The model's own file name, not a table label: two entries can share an "Upscale 4x" caption and only the
-        # file says WHICH model will run (defect 12, measured 2026-12-08: the tooltip dropped the model).
-        words.append(f"{tr('Upscale')} {queue_row_effective_scale(job)}x ({_model_file_name(job.upscaleModelFile)})")
+        words.append(named("Upscale", job.upscaleModelFile, f" {queue_row_effective_scale(job)}x"))
+    return words
+
+
+def queue_row_properties(job: Any, translate: Callable[[str], str] | None = None, *,
+                         models: bool = True) -> str:
+    """The pipeline the job will run plus its output container - `Upscale 2x (m.pth), Deblur, MKV`.
+
+    `models=True` names every stage's model file, which is what the row paints when it fits and what its tooltip always
+    states; `models=False` is the short form the row falls back to when the names do not fit the column - stage names,
+    factors and the container, no model files (2026-12-11: the line elided a model mid-name instead).
+    The container is the outcome file's own suffix, uppercased, and is simply absent when the output path has none.
+    """
+    words = queue_row_stage_words(job, translate, models=models)
     suffix = os.path.splitext(str(getattr(job, "outputPath", "") or ""))[1].lstrip(".").upper()
     if suffix:
         words.append(suffix)
@@ -722,6 +747,7 @@ def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Calla
         title=queue_row_title(job, untitled),
         meta=queue_row_meta(job),
         props=queue_row_properties(job, translate),
+        props_short=queue_row_properties(job, translate, models=False),
         path=path,
         status_top=top,
         status_bottom=bottom,
@@ -1196,11 +1222,42 @@ def _title_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowCo
     return rows
 
 
-def _props_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
-    """The pipeline line, over the path inside the properties column."""
-    if not text.props:
+def _props_line_fits(text: str, width: int, font_px: int) -> bool:
+    """Whether the pipeline line would be painted WHOLE at `width` (a `ButtonRow` elides with an ellipsis otherwise).
+
+    The instrument is `_meta_lines`' - `QFontMetrics` of the toolkit's own font at the row's size - and it is measured
+    against the column the row HAS, not a design minimum: the compact card's column is a third of the tab's.
+    """
+    width = int(width)
+    if width <= 0 or not str(text or ""):
+        return False
+    try:
+        from PySide6.QtGui import QFontMetrics
+        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+
+        metrics = QFontMetrics(ui_font(pixel_size=font_px))
+    except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
+        return True
+    # 2 px of slack: the button's own content is inset, and a line that only fits by a hair would still elide.
+    return metrics.horizontalAdvance(str(text)) <= max(0, width - 2)
+
+
+def _props_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors,
+                width: int | None = None) -> list[ButtonRow]:
+    """The pipeline line, over the path inside the properties column.
+
+    THE MODEL NAMES ARE THE FIRST THING TO GO. The line used to end in `2x-Futsuu-Anime(1...` - an ellipsis through a
+    model's own name, which states neither the model nor the pipeline (reported 2026-12-11). When the full line does
+    not fit the column, the row paints the stage names, their factors and the container instead, and the model files
+    stay in the region's tooltip. A short line that still does not fit elides as every other row does.
+    """
+    full = text.props
+    if not full:
         return []
-    return [ButtonRow(text=text.props, size=metrics.meta_font, elide=True, ratio=1.0,
+    line = full
+    if text.props_short and width is not None and not _props_line_fits(full, width, metrics.meta_font):
+        line = text.props_short
+    return [ButtonRow(text=line, size=metrics.meta_font, elide=True, ratio=1.0,
                       h_align=Qt.AlignmentFlag.AlignLeft, color=colors.muted)]
 
 
@@ -1465,7 +1522,7 @@ class QueueRowButton(Button):
         text, metrics, colors = self._text, self._metrics, self._colors
         return {
             QUEUE_REGION_TITLE: lambda: _title_rows(text, metrics, colors, self._title_column_width()),
-            QUEUE_REGION_PROPS: lambda: _props_rows(text, metrics, colors),
+            QUEUE_REGION_PROPS: lambda: _props_rows(text, metrics, colors, self._props_column_width()),
             QUEUE_REGION_PATH: lambda: _path_rows(text, metrics, colors),
             QUEUE_REGION_STATUS: lambda: _status_rows(text, metrics, colors),
             QUEUE_REGION_BADGE: lambda: _badge_rows(text, metrics, colors),
@@ -1480,6 +1537,13 @@ class QueueRowButton(Button):
     def columns(self) -> QueueRowColumns:
         """The live column geometry of this row (what a test reads instead of re-deriving it)."""
         return queue_row_columns(self.width(), self.height(), self._metrics)
+
+    def _props_column_width(self) -> int:
+        """The properties column's live width, or 0 before the row has one (then the full line is kept unmeasured)."""
+        try:
+            return max(0, int(self.columns().props.width()))
+        except Exception:  # pragma: no cover - a row before its first layout
+            return 0
 
     def _title_column_width(self) -> int:
         """The title column's live width: what `_meta_lines` measures the resolution line against."""
