@@ -386,9 +386,17 @@ class _PreviewSurfacePort:
             return
         try:
             size = pane.size()
+            # The PICTURE's own size and the rect it is drawn in, next to the pane: `applied` is the scale the pane
+            # reports, and these are what it draws with it. A feed frame is composed at the pane's box, so its "1:1" IS
+            # the fit - the two numbers below say so instead of leaving it to an argument over a screenshot.
+            picture = getattr(pane, "_image_size", None)
+            picture = picture() if callable(picture) else (0, 0)
+            rect_reader = getattr(pane, "_frame_rect", None)
+            rect = rect_reader() if callable(rect_reader) else None
+            drawn = "" if rect is None else f" drawn={int(round(rect.width()))}x{int(round(rect.height()))}"
             log(f"preview: 1:1 requested={float(factor):.3f} applied={float(pane.zoom()):.3f} "
                 f"fit={int(bool(pane.zoom_is_fit()))} dpr={float(pane.devicePixelRatioF()):.2f} "
-                f"pane={size.width()}x{size.height()}")
+                f"pane={size.width()}x{size.height()} pic={int(picture[0])}x{int(picture[1])}{drawn}")
         except Exception:
             pass
 
