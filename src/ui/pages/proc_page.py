@@ -608,33 +608,9 @@ class ProcPagePage:
         # углы"): `dialog.background` - the original's `#previewSubContainer` - with the family's 10 px radius. Its
         # children are masked to that rounded rect (`_RoundedClip` below), because the picture surface paints an opaque
         # matte and would otherwise square the corners off.
-        self.processInfoContainer = SurfacePanel(self.pageScrollBody, background_token=None,
+        self.processInfoContainer = SurfacePanel(self.pageScrollBody, background_token="dialog.background",
                                                  radius=scaled_px(PREVIEW_PLATE_RADIUS_PX))
         self.processInfoContainer.setObjectName(u"processInfoContainer")
-        # The plate and the pane are ONE surface. The pane paints `picture_surface_colour()`; a plate on
-        # `dialog.background` matched it in the dark look (#1f232a) and showed as a white FRAME around a #ece7db pane in
-        # the light one, so the preview read as a lightbox instead of one surface (measured 2026-12-10). The colour is
-        # not one token in both themes, so it is a palette fill restated on a theme switch - the shell restates its own
-        # surfaces the same way.
-        from PySide6.QtGui import QPalette
-
-        from src.ui import toolkit_theme
-        from sli_ui_toolkit.theme import ThemeManager
-
-        def _restate_preview_plate(*_args) -> None:
-            plate = getattr(self, "processInfoContainer", None)
-            if plate is None:
-                return
-            colour = QColor(toolkit_theme.picture_surface_colour() or "#24252a")
-            palette_ = plate.palette()
-            palette_.setColor(QPalette.ColorRole.Window, colour)
-            plate.setPalette(palette_)
-            plate.update()
-
-        self.processInfoContainer.setAutoFillBackground(True)
-        _restate_preview_plate()
-        self._restate_preview_plate = _restate_preview_plate
-        ThemeManager.get_instance().theme_changed.connect(_restate_preview_plate)
 
         #: The typed name for the RIGHT column as ONE navigable region. It contains the picture bar (transport/zoom/
         #: mode) and the time-code band; the page declares it as one row slot and walks its controls as a nested island,
