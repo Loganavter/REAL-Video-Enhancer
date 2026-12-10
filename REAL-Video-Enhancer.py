@@ -1601,6 +1601,17 @@ def main(file_to_open=None):
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    # WHICH API the preview pane asks for is decided ONCE here, before any QRhiWidget exists: an explicit request is
+    # probed (OpenGL needs a 3.3 CORE context - the baked `.qsb` shaders are GLSL 330 / 300 es), a rejected one falls
+    # down the platform's ladder, and a machine with nothing usable resolves to `null` so the page builds its raster
+    # pane instead of painting a dead one. The answer is remembered, so the next launch starts on the API that worked.
+    try:
+        from src.ui import rhi_surface
+
+        _rhi_backend, _rhi_reason = rhi_surface.resolve_at_startup()
+        log(f"preview RHI backend: {_rhi_backend}" + (f" ({_rhi_reason})" if _rhi_reason else ""))
+    except Exception as _rhi_exc:
+        log(f"RHI backend resolution failed: {_rhi_exc}")
     # The interface language goes in BEFORE any window exists: the pages call `QCoreApplication.translate(...)` while
     # they build, so installing the translator here means the first paint is already in the chosen language, not
     # English repainted into it after the window is up. `src/ui/i18n.py` owns the table and the toolkit binding; the
