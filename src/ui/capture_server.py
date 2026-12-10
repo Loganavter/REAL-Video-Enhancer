@@ -1978,6 +1978,85 @@ def install(window) -> None:
         _finish(report)
         print(f"capture-server: drag {target}@({x1},{y1})->({x2},{y2}) selected={report['selectedRows']}", flush=True)
 
+    def drag_widget(spec: str) -> None:
+        """A drag sent to the WIDGET itself: `dragwidget:<objectName>@x1,y1:x2,y2[#shot:<path>]`.
+
+        `drag:` presses the QWindow, which is what the rubber band needs (the band is kept alive by an
+        application-wide filter, and only a window-level press reaches it). A gesture that lives in a WIDGET-local
+        filter - the queue's row drag - gets no motion from that path: the row never becomes the event's destination,
+        so the press is the last thing it sees (measured 2026-12-10 on the leased display: `drag:queueRow0@30,22:30,200`
+        left the queue order untouched, while `click:queueRow2@30,22` selected the row).
+
+        This verb presses, moves and releases on the widget, so the move really arrives at its filter. `#shot:<path>`
+        photographs the ROOT window with the button still down - the ghost and the landing line are on screen only
+        between the last move and the release, so a shot taken afterwards would show neither.
+        """
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QWidget
+
+        shot_path = None
+        if "#shot:" in spec:
+            spec, _, shot_path = spec.partition("#shot:")
+        target, _, coords = spec.partition("@")
+        matches = window.findChildren(QWidget, target.strip())
+        widget = next((candidate for candidate in matches if candidate.isVisible()), matches[0] if matches else None)
+        report = {"stamp": _stamp(), "kind": "dragwidget", "target": target.strip(), "error": None, "shot": None,
+                  "dragging": None, "landing": None, "ghost": None, "line": None}
+        if widget is None or ":" not in coords:
+            report["error"] = "widget not found" if widget is None else "expected x1,y1:x2,y2"
+            _finish(report)
+            return
+        try:
+            start_text, end_text = coords.split(":", 1)
+            x1, y1 = (int(value) for value in start_text.split(","))
+            x2, y2 = (int(value) for value in end_text.split(","))
+        except ValueError:
+            report["error"] = "points are not x,y:x,y"
+            _finish(report)
+            return
+        p1, p2 = QPoint(x1, y1), QPoint(x2, y2)
+        # The state lives on the TABLE that owns the gesture, not on the row the press is addressed to: reading it off
+        # the row answered "no drag" for a drag that was moving the queue (measured 2026-12-10).
+        owner = widget
+        while owner is not None and not hasattr(owner, "_dragging"):
+            owner = owner.parentWidget()
+        QTest.mousePress(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, p1)
+        for step in range(1, 5):
+            QApplication.processEvents()
+            mid = QPoint(p1.x() + (p2.x() - p1.x()) * step // 4, p1.y() + (p2.y() - p1.y()) * step // 4)
+            QTest.mouseMove(widget, mid, 10)
+        QApplication.processEvents()
+        report["dragging"] = bool(getattr(owner, "_dragging", False))
+        report["landing"] = getattr(owner, "_drag_landing", None)
+        ghost = getattr(owner, "_ghost", None)
+        report["ghost"] = None if ghost is None else {"visible": bool(ghost.isVisible()),
+                                                     "size": [ghost.width(), ghost.height()]}
+        line = getattr(owner, "_drop_line", None)
+        report["line"] = None if line is None else {"visible": bool(line.isVisible()),
+                                                    "geometry": [line.x(), line.y(), line.width(), line.height()]}
+        if shot_path:
+            try:
+                screen = QGuiApplication.primaryScreen()
+                screen.grabWindow(0).save(shot_path)
+                report["shot"] = shot_path
+            except Exception as exc:  # pragma: no cover - a display that refuses a root grab
+                report["error"] = f"shot failed: {exc}"
+        QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, p2)
+        for _ in range(8):
+            QApplication.processEvents()
+        try:
+            import os as _os
+
+            report["order"] = [_os.path.basename(str(getattr(row, "inputFile", "") or ""))
+                               for row in window.renderQueue.getQueue()]
+        except Exception:  # pragma: no cover - a window without a queue
+            report["order"] = None
+        _finish(report)
+        print(f"capture-server: dragwidget {target}@({x1},{y1})->({x2},{y2}) dragging={report['dragging']} "
+              f"landing={report['landing']}", flush=True)
+
     def pick_model(_spec: str = "") -> None:
         """Put the app in the state a person would queue from: `model:` - a stage on and a model chosen.
 
@@ -2657,6 +2736,9 @@ def install(window) -> None:
             return
         if wanted.startswith("drag:"):
             drag(wanted[len("drag:"):])
+            return
+        if wanted.startswith("dragwidget:"):
+            drag_widget(wanted[len("dragwidget:"):])
             return
         if wanted.startswith("wheel:"):
             wheel(wanted[len("wheel:"):])

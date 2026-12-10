@@ -29,7 +29,9 @@ long-lived instance without a window manager that is often False while the app's
 (one widget's own picture — for the preview pane that is `grabFrame()`, the pane's framebuffer, so a zoom or a pan can be
 measured without cropping the window), `repaint:` (force a full repaint, the way a window resize would), `click:X,Y`,
 `hover:<objectName>@x,y` (the widget's own hover picker at that point — the only way to see a hover rule on this host,
-see trap 8), `drag:<objectName>@x1,y1:x2,y2` (a real press/move/release through Qt), `wheel:<objectName>@x,y[:delta]`
+see trap 8), `drag:<objectName>@x1,y1:x2,y2` (a real press/move/release through Qt), `dragwidget:<objectName>@x1,y1:x2,y2[#shot:<png>]`
+(the same gesture addressed to the WIDGET, for a drag that lives in a widget-local filter — the queue's row drag; the
+shot photographs the root with the button still down, where the ghost and the landing line exist), `wheel:<objectName>@x,y[:delta]`
 (one or more notches, default 120; the answer's `accepted` says whether the widget consumed it), `hold:`/`release:` (a
 button kept down, for the LMB compare), `queue:…`, `select:…`, `move:…`, `job:…`, `audit:…`, and `rhi:[hold_ms]` — the
 QRhi probe described below.
