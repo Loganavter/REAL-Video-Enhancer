@@ -48,8 +48,8 @@ from src.ui.pages.handles import MenuHandles, PAGE_NAMES, PageSelector, WindowHa
 #: The page gutter the deleted window stylesheet applied (`QStackedWidget{padding:5px 10px}`). It was the only
 #: geometry in that sheet; deleting the sheet without moving the number moved every page 10 px left, 5 px up and made
 #: it 20 px wider (measured against a capture of the same tree before the sheet went).
-PAGE_INSET_H = 10
-PAGE_INSET_V = 5
+PAGE_INSET_H = 12
+PAGE_INSET_V = 7
 
 #: The window's default size in DESIGN px - 1163x700 is what the Designer's window opened at and what every layout gate
 #: measures at 1.0. It is a design value like any other: `window_default_size()` resolves it through `scaled_px()` where
