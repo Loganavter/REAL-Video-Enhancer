@@ -2467,8 +2467,12 @@ def _queue_drag_ghost_pixmap(text: str, count: int, metrics: "QueueRowMetrics", 
     if plate is None:
         plate = colors.menu_bg if isinstance(colors.menu_bg, QColor) else QColor(60, 66, 76)
     plate = QColor(plate)
-    plate.setAlpha(238)
-    accent = QColor(colors.accent) if isinstance(colors.accent, QColor) else QColor("#0078D4")
+    plate.setAlpha(246)
+    accent = QColor(colors.accent) if isinstance(colors.accent, QColor) else QColor()
+    # A theme's `accent` can be the same tone as the plate it sits on (measured 2026-12-10: the light theme answers
+    # 255,255,255 for `accent`), and a strip nobody can see is not an accent - fall back to the gallery's brand blue.
+    if not accent.isValid() or abs(accent.lightness() - plate.lightness()) < 60:
+        accent = QColor("#0078D4")
     ink = QColor(colors.label) if isinstance(colors.label, QColor) else QColor(230, 232, 236)
 
     painter = QPainter(pixmap)
@@ -2485,12 +2489,12 @@ def _queue_drag_ghost_pixmap(text: str, count: int, metrics: "QueueRowMetrics", 
         # The accent edge is the gallery's count-slot look: it names the side a row arrives from.
         painter.save()
         painter.setClipPath(shape)
-        strip = QPainterPath()
-        strip.addRoundedRect(QRectF(0.0, 0.0, float(accent_strip) + radius, height), radius, radius)
         painter.setBrush(accent)
-        painter.drawPath(strip)
+        painter.drawRect(QRectF(0.0, 0.0, float(accent_strip), height))
         painter.restore()
-        painter.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 110), 1))
+        edge = QColor(accent)
+        edge.setAlpha(150)
+        painter.setPen(QPen(edge, 1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(shape)
         painter.setFont(font)
