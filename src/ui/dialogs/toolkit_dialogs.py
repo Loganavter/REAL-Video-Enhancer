@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QSizePolicy,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -921,10 +922,26 @@ class ConfirmPopup(ToolkitDialog):
         no_text: str = "No",
         blocking: bool = True,
     ) -> None:
-        super().__init__(parent=parent, title=title, min_width=420, min_height=110, modal=True)
+        super().__init__(parent=parent, title=title, min_width=290, min_height=110, modal=True)
         self.message = str(message)
         self.label = Text(self.message, self, word_wrap=True)
-        self.root_layout.addWidget(self.label, 1)
+        # The stock question drew its badge LEFT of the text and sized itself to the content; the replacement dropped
+        # both, so the exit prompt read as a bare strip (measured 2026-12-10 against the 2.4.x capture: 297 px wide
+        # with a 40 px badge, ours 442 without one). The badge is the STYLE's own question icon - the same call the
+        # stock box made on this host, so it is the same artwork - and `min_width` is the original's compact size.
+        # The buttons are unchanged on purpose.
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+        badge = QApplication.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxQuestion)
+        badge_size = scaled_px(40)
+        self.icon = QLabel(self)
+        self.icon.setPixmap(badge.pixmap(QSize(badge_size, badge_size)))
+        self.icon.setFixedSize(badge_size, badge_size)
+        message_row = QHBoxLayout()
+        message_row.setSpacing(scaled_px(16))
+        message_row.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        message_row.addWidget(self.label, 1)
+        self.root_layout.addLayout(message_row, 1)
 
         row = _action_row()
         self.no_button = _tk_button(no_text, self)
