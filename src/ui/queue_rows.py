@@ -1754,8 +1754,10 @@ class QueueRowsView(SurfaceScrollArea):
     refresh_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None,
-                 surface_token: str = "dialog.background", reserve_scrollbar: bool = True):
-        super().__init__(parent, surface_token=surface_token, reserve_scrollbar_space=reserve_scrollbar,
+                 surface_token: str = "dialog.background", fade_token: str | None = None,
+                 reserve_scrollbar: bool = True):
+        super().__init__(parent, surface_token=surface_token, fade_token=fade_token,
+                         reserve_scrollbar_space=reserve_scrollbar,
                          scrollbar_width=QUEUE_SCROLLBAR_W_PX, widget_resizable=True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -2495,7 +2497,10 @@ class RenderQueueTable(QWidget):
         # The plate is THIS widget's (see the class docstring): the body is transparent so one rounded fill shows
         # behind the band and the rows instead of the body's own square one.
         self._surface_token = surface_token
-        self._body = QueueRowsView(self, metrics=self._metrics, surface_token=None)
+        # The body is transparent (the plate is this table's), so it cannot derive the edge ramp's colour from itself:
+        # the host states the token once, and the area re-resolves it on a theme switch like its own surface.
+        self._body = QueueRowsView(self, metrics=self._metrics, surface_token=None,
+                                   fade_token=surface_token or "dialog.background")
         if self._header is not None:
             # The band reads the ROWS' width (the body owns the scrollbar strip), so a caption stands over its own
             # column by construction; the reserve is only the fallback while no row exists.
