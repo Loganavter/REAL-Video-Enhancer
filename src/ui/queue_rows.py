@@ -1214,10 +1214,8 @@ VISIBLE_RANGE_OVERSCAN_SCREENS = 0.5
 #: 6.1 ms per event and one full repaint.
 SCROLL_PAINT_HOLD_MS = 16
 #: The ceiling on that hold (ms): a CONTINUOUS drag restarts the 16 ms timer on every event, so without a ceiling the
-#: list would stay frozen for the whole drag. Past this the frame is forced, and a new hold may start again. 33 ms is
-#: one frame at 30 fps - the list keeps moving during the gesture instead of waiting for it to end (measured
-#: 2026-12-10: at this ceiling a scroll event costs about one paint less than the 100 ms ceiling's settle-only frame).
-SCROLL_PAINT_HOLD_MAX_MS = 33
+#: list would stay frozen for the whole drag. Past this the frame is forced, and a new hold may start again.
+SCROLL_PAINT_HOLD_MAX_MS = 100
 
 
 def _badge_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
