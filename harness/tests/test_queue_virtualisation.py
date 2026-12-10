@@ -599,3 +599,39 @@ def test_a_jump_restates_a_rebound_row_in_one_region_pass(qapp, unit_factor):
     # ... and the rows really state the new window: the batch is not a pass that forgot a region.
     for index, row in _bound(table).items():
         assert row.row_text().key == table.itemText(index), f"row {index} did not take the model's file"
+
+
+def test_a_scroll_looks_a_rows_content_key_up_once_per_binding(qapp, unit_factor, monkeypatch):
+    """The preview key is a `stat`, and a cursor move used to ask for it on every pass for every visible row.
+
+    `_apply_thumbnails` runs on each scroll event and re-derived each visible row's key, so a 48-pass flick over a
+    ~19-row window meant ~900 `stat` calls; on a mounted folder each one is milliseconds and the window hook alone
+    measured 145.6 ms (measured 2026-12-10). The key lives on the row now and `rebind` is what drops it, so a scroll
+    pays for the rows it actually takes.
+    """
+    import os as _os
+
+    table = _table(qapp)
+    table.set_rows(_names())
+    _settle(qapp)
+
+    calls = {"n": 0}
+    real_stat = _os.stat
+
+    def counting(path, *args, **kwargs):
+        calls["n"] += 1
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(_os, "stat", counting)
+
+    bar = table.body().verticalScrollBar()
+    step = table.body().row_pitch() * 3
+    for index in range(1, 6):
+        bar.setValue(min(int(bar.maximum()), index * step))
+        _settle(qapp)
+
+    assert sorted(_bound(table))[0] > 0, "the fixture did not scroll"
+    bound = len(table.rows())
+    assert calls["n"] <= 2 * bound, (
+        f"{calls['n']} content-key lookups for {bound} bound rows over five small scrolls - the window is re-stat'ing "
+        "every visible file on every pass again")
