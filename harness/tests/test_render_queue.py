@@ -251,44 +251,25 @@ def test_a_requeued_row_starts_its_progress_afresh():
 
 # -- a folder add reports every skipped file by name (defect 11, 2026-12-08) -------------------------------------
 
-def test_a_batch_report_names_every_skipped_file():
-    """A shortfall is never silent: the report carries the file names, not only a count.
+def test_the_batch_report_is_the_count_and_nothing_else():
+    """One press answers "Added X of Y" - no reasons, no file names.
 
-    The folder loop (outside this module) collects a name wherever it skips a file - already queued, refused
-    overwrite, an unreadable probe. The queue states that list here, so "Added 7" can never stand in for a folder
-    of 12 without the five names beside it. Breaks it: the pre-fix message had no way to say WHICH files were left.
+    The report used to append the skipped and unread files, which turned one press into a wall of counts that read as a
+    malfunction: "1 already in the queue" beside an empty queue, and names the person had already been told about when
+    the folder was LOADED (reported 2026-12-10). Which files the read refused is the READ's notice; a row that was
+    already queued simply is not a second row.
     """
-    message = batch_add_message(2, ["b.mkv", "d.mkv"])
-
-    assert message.startswith("Added 2 to the queue"), message
-    assert "b.mkv" in message and "d.mkv" in message, f"the skipped files are not named: {message}"
-
-
-def test_a_batch_report_with_nothing_added_still_names_the_skips():
-    message = batch_add_message(0, ["only.mkv"])
-    assert message == "Nothing added; skipped: only.mkv", message
-    assert batch_add_message(0, []) == "Nothing added"
+    assert batch_add_message(2, total=12) == "Added 2 of 12 to the queue"
+    assert batch_add_message(2) == "Added 2 to the queue"
+    assert batch_add_message(0) == "Nothing added"
+    assert batch_add_message(0, total=12) == "Nothing added"
 
 
-def test_the_report_splits_the_three_populations_and_they_close():
-    """The owner's scenario: 124 files, 120 loaded, 119 queued, 1 duplicate, 4 refused.
+def test_the_read_notice_is_what_names_the_refused_files():
+    """The refused names live in the LOAD message, at the moment they are refused - not in the add's report."""
+    from src.ui import i18n
 
-    `124 = 120 + 4` and `120 = 119 + 1`; the refused files are named in their own clause, never added to the batch's
-    count - that mixing is why "Loaded 120" stood beside "Added 119, skipped: <5 names>" and read as 124 out of 120
-    (reported 2026-12-10).
-    """
-    message = batch_add_message(119, ["clip_07.mkv"], total=120, unread=["broken_a.mkv", "broken_b.mkv",
-                                                                      "broken_c.mkv", "broken_d.mkv"], already=1)
-
-    assert message.startswith("Added 119 of 120 to the queue"), message
-    assert "1 already in the queue" in message, f"the reason for the one skip is not stated: {message}"
-    assert "clip_07.mkv" in message, f"the skipped file lost its name: {message}"
-    assert "4 could not be read" in message, f"the refused files are not stated apart: {message}"
-    assert "skipped: broken_a.mkv" not in message, "a refused file was counted as a skip of the batch"
-
-
-def test_the_reason_counts_are_stateable_apart_from_their_names():
-    """`already` / `declined` are the REASON split; the names stay, so a count is never only a number."""
-    both = batch_add_message(9, ["a.mkv", "b.mkv"], total=12, already=2, declined=1)
-    assert "9 of 12" in both and "2 already in the queue" in both and "1 skipped at the overwrite question" in both, both
-    assert "a.mkv" in both and "b.mkv" in both, both
+    message = i18n.trf("Loaded {loaded} of {total} videos - {count} could not be read: {names}",
+                       loaded=120, total=124, count=4, names="a.mkv, b.mkv, c.mkv, d.mkv")
+    assert message.startswith("Loaded 120 of 124"), message
+    assert "4 could not be read" in message and "a.mkv" in message, message

@@ -965,10 +965,6 @@ class MainWindow(QMainWindow):
         #: files, 4 of them unreadable). They are named in their own clause below.
         skipped: list[str] = []
         unread: list[str] = [os.path.basename(path) for path in self.batchSkipped]
-        #: Why a file of the BATCH was left out, as counts: a person reads "1 already in the queue" and knows what to
-        #: do; the names are stated beside it, so nothing is only a number.
-        already_count = 0
-        declined_count = 0
         #: The rows this pass queued. They go into the model in ONE write at the end: `RenderQueue.add` rebuilds every
         #: row of the table for every name it takes (measured 2026-12-10: 300 files, 219.76 s, ~N^2/2 row builds),
         #: while a batch of 120 is meant to be instant.
@@ -1007,7 +1003,6 @@ class MainWindow(QMainWindow):
 
             # check if file already exists in renderQueue
             if default_output_path in queued_outputs:
-                already_count += 1
                 skip(video)
                 yield
                 continue
@@ -1026,8 +1021,7 @@ class MainWindow(QMainWindow):
                 # `added` already counts them.
                 self.renderQueue.add_many(pending)
                 NotificationOverlay(
-                    batch_add_message(added, skipped, total=total, unread=unread,
-                                      already=already_count, declined=declined_count),
+                    batch_add_message(added, total=total),
                     self, timeout=2500)
                 self.processTab.refreshQueueRows()
                 return
@@ -1039,7 +1033,6 @@ class MainWindow(QMainWindow):
 
             if would_ask_for_overwrite(default_output_path):
                 if not self.processTab.askForOverwrite(default_output_path):
-                    declined_count += 1
                     skip(video)
                     yield
                     continue
@@ -1055,8 +1048,7 @@ class MainWindow(QMainWindow):
         # and read as "the list reset itself" (owner, 2026-11-22). Pressing again now adds whatever is new and names
         # every file it left out, so a shortfall is never just a smaller number.
         NotificationOverlay(
-            batch_add_message(added, skipped, total=total, unread=unread,
-                              already=already_count, declined=declined_count),
+            batch_add_message(added, total=total),
             self, timeout=2000)
         # The compact card is a VIEW of this model and the 100 ms tick that mirrors it runs with a render, not at idle:
         # without this call a row added by the Add button sat in the tab's list while the pane still said "The render
@@ -1351,9 +1343,14 @@ class MainWindow(QMainWindow):
             self._batchProbe = None
             if not self.batchVideos:
                 if self.batchSkipped:
-                    # Every file was refused: the names are the answer, not a bare "no valid videos".
-                    NotificationOverlay(batch_add_message(0, [os.path.basename(p) for p in self.batchSkipped]),
-                                        self, timeout=2500)
+                    # Every file was refused: the read's own notice is the answer - the names, at the moment they were
+                    # refused (the queue add never says anything about refused files; see `batch_add_message`).
+                    refused = ", ".join(os.path.basename(path) for path in self.batchSkipped)
+                    NotificationOverlay(
+                        i18n.trf("No videos could be read - {count} refused: {names}",
+                                 count=len(self.batchSkipped), names=refused),
+                        self, timeout=2500,
+                    )
                 else:
                     NotificationOverlay("No valid videos found in the selected folder!", self, timeout=2000)
                 self._batchAddPending = False
@@ -1369,10 +1366,11 @@ class MainWindow(QMainWindow):
             loaded = len(self.batchVideos)
             unreadable = len(self.batchSkipped)
             if unreadable:
+                refused = ", ".join(os.path.basename(path) for path in self.batchSkipped)
                 NotificationOverlay(
-                    i18n.trf("Loaded {loaded} of {total} videos - {count} could not be read",
-                             loaded=loaded, total=loaded + unreadable, count=unreadable),
-                    self, timeout=2000,
+                    i18n.trf("Loaded {loaded} of {total} videos - {count} could not be read: {names}",
+                             loaded=loaded, total=loaded + unreadable, count=unreadable, names=refused),
+                    self, timeout=2500,
                 )
             else:
                 NotificationOverlay(i18n.trf("Loaded {loaded} videos", loaded=loaded), self, timeout=1500)

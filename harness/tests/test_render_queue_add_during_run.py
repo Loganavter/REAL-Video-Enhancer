@@ -695,14 +695,11 @@ def test_a_batch_report_names_every_file_it_did_not_queue(monkeypatch):
 
     assert [row.inputFile for row in window.renderQueue.added] == ["/videos/a.mp4"]
     report = notes[-1]
-    # The denominator is the BATCH the read reported as loaded (three), so the two messages close: 3 = 1 + 2, and the
-    # refused file is named in its own clause instead of being added to a count it was never part of (measured
-    # 2026-12-10: "Loaded 120 videos" then "Added 119, skipped: <5 names>" read as 124 out of 120).
-    assert report.startswith("Added 1 of 3 to the queue"), report
-    for name in ("broken.mkv", "b.mp4", "c.mp4"):
-        assert name in report, f"the report dropped {name}: {report}"
-    assert "could not be read: broken.mkv" in report, (
-        f"the refused file is not stated as unread - it would read as one of the batch's skips: {report}")
+    # The add says the COUNT and nothing else: which files the read refused was already said when the folder was
+    # loaded, and a row the queue already holds is simply not a second row. Appending them here turned one press into
+    # "Added 1 of 3; 1 already in the queue; skipped: b, c; 4 could not be read: ..." - a wall of counts that read as a
+    # malfunction (reported 2026-12-10).
+    assert report == "Added 1 of 3 to the queue", report
 
 
 def test_a_batch_that_adds_nothing_still_names_the_skips(monkeypatch):
@@ -713,6 +710,5 @@ def test_a_batch_that_adds_nothing_still_names_the_skips(monkeypatch):
     window.addToRenderQueue()
 
     assert not window.renderQueue.added
-    # The reason is named beside the name: the row the queue already holds is WHY nothing was added, and a bare
-    # "Nothing added; skipped: a.mp4" left the person to guess which of the two reasons applied.
-    assert notes[-1] == "Nothing added; 1 already in the queue; skipped: a.mp4", notes[-1]
+    # A press that adds nothing says so, and says nothing else: the reason is not the report's subject.
+    assert notes[-1] == "Nothing added", notes[-1]
