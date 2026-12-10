@@ -198,6 +198,21 @@ class QueuePreviewCache(QObject):
         self.request_key(key, priority=priority)
         return None
 
+    def cached_frame_for(self, key: Any) -> Any:
+        """The frame for a key WITHOUT asking the provider: `None` means "not decoded yet", and nothing is queued.
+
+        The window asks for the viewport's rows first; the overscan rows one screen away may wait until they are looked
+        at (or until a later pass finds them on screen). Opening a folder used to queue a decode for every row in the
+        window at once, and on a real 1080p/4K file a decode is hundreds of milliseconds of CPU - twenty of them on two
+        threads is seconds of the machine, which reads as "the tab takes 3-4 s to appear" (reported 2026-12-10).
+        """
+        if key is None:
+            return None
+        if key in self._frames:
+            self._frames.move_to_end(key)
+            return self._frames[key]
+        return None
+
     def request_key(self, key: Any, *, priority: int = PREVIEW_PRIORITY_VISIBLE) -> None:
         """Start one decode for an already-computed key (no lookup, no stat)."""
         if key is None or self._provider is None:
