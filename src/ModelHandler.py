@@ -689,27 +689,141 @@ def scanCustomModels(root: str | None = None) -> tuple[dict, dict]:
     return pytorch_entries, ncnn_entries
 
 
-def _custom_model_scale(model: str, path: str | None = None) -> int:
-    """The factor a custom entry claims: `0` - unknown - because the GUI cannot measure a model, and must not guess.
+#: The probe the measurement runs in: the app's OWN bundled interpreter, which is the only process with torch.
+#: A model's scale is a property of its state dict, and reading it is what a loader does - chaiNNer's "Get Model Info"
+#: answers spandrel's `ModelDescriptor.scale`, and spandrel is vendored in this app's backend
+#: (`backend/src/pytorch/spandrel`). The GUI has no torch (its interpreter raises `ModuleNotFoundError` the moment the
+#: descriptor is built), so the measurement is asked of the process that does, and cached: one probe per file's bytes.
+_SCALE_PROBE = r"""
+import json, os, sys
+root, path = sys.argv[1], sys.argv[2]
+sys.path.insert(0, os.path.join(root, "backend", "src", "pytorch"))
+try:
+    from spandrel import ModelLoader
+    descriptor = ModelLoader().load_from_file(path)
+    scale = int(getattr(descriptor, "scale", 0) or 0)
+    arch = getattr(getattr(descriptor, "architecture", None), "name", "")
+except Exception as exc:
+    print(json.dumps({"scale": 0, "error": "%s: %s" % (type(exc).__name__, exc)}))
+else:
+    print(json.dumps({"scale": scale, "arch": arch}))
+"""
 
-    The scan used to write `4` for EVERY custom file, so `2x-Futsuu-Anime(1).pth` - a 2x model whose own output is
+
+def _custom_model_scale(model: str, path: str | None = None) -> int:
+    """The upscale factor the model FILE states: measured once per file's bytes, `0` when nothing could measure it.
+
+    The scan used to write `4` for EVERY custom entry, so `2x-Futsuu-Anime(1).pth` - a 2x model whose own output is
     2880x2160 - entered `RenderOptions.modelScale` as 4 and every reader of that number believed it (measured
     2026-12-10: the preview's full-resolution box came out 5760x4320). A guess from the file NAME is not a measurement
     either; a name is a label the user may have edited.
 
-    The scale is a property of the FILE, and it is read by a LOADER: chaiNNer's model loading is spandrel's
-    `ModelLoader`, and its "Get Model Info" answers `model.scale` / `model.architecture.name` straight off spandrel's
-    `ModelDescriptor` (`backend/src/packages/chaiNNer_pytorch/pytorch/utility/get_model_info.py`). This app's backend
-    does the same in its own loader (`backend/src/pytorch/upscale_model_wrapper.py:load_model` ->
-    `ModelLoader().load_from_file(...)` -> `model.scale` -> `_resolve_scale`).
-
-    The GUI cannot repeat that in-process: spandrel needs torch, and torch lives only in the BACKEND's interpreter
-    (measured 2026-12-10: the GUI venv raises `ModuleNotFoundError: No module named 'torch'` the moment the descriptor
-    is built). So the honest split is the app's own: the GUI states `0` = "this entry claims nothing", the backend
-    measures at load, and the render's APPLIED factor is `overrideUpscaleScale` - the number the user set and the one
-    the output's own name carries.
+    The scale belongs to the LOADER: chaiNNer's model loading is spandrel's `ModelLoader` and its "Get Model Info"
+    answers `ModelDescriptor.scale` (`backend/src/packages/chaiNNer_pytorch/pytorch/utility/get_model_info.py`); this
+    app's backend loads models the same way (`backend/src/pytorch/upscale_model_wrapper.py:load_model` ->
+    `ModelLoader().load_from_file(...)` -> `model.scale` -> `_resolve_scale`). The GUI cannot repeat it in-process -
+    spandrel needs torch and the GUI's interpreter has none - so it asks the app's BUNDLED interpreter, which does, and
+    caches the answer beside the models keyed by `(path, mtime_ns, size)`. A rescan of an unchanged tree probes nothing;
+    a file that cannot be read claims `0`.
     """
-    return 0
+    if not path:
+        return 0
+    cached = _cached_model_scale(path)
+    if cached is not None:
+        return cached
+    scale, detail = _probe_model_scale(path)
+    if scale <= 0 and detail:
+        log(f"Model scale of {model}: {detail}")
+    _store_model_scale(path, scale)
+    return scale
+
+
+def _scale_cache_path() -> str:
+    return os.path.join(CUSTOM_MODELS_PATH, ".model-scales.json")
+
+
+def _scale_stamp(path: str) -> tuple[int, int] | None:
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return int(getattr(info, "st_mtime_ns", 0) or 0), int(getattr(info, "st_size", 0) or 0)
+
+
+def _cached_model_scale(path: str) -> int | None:
+    """The scale measured for exactly this file's current bytes, or None when the cache holds no answer for it."""
+    stamp = _scale_stamp(path)
+    if stamp is None:
+        return None
+    try:
+        with open(_scale_cache_path(), "r", encoding="utf-8") as handle:
+            cache = json.load(handle)
+    except Exception:
+        return None
+    entry = cache.get(os.path.realpath(path)) if isinstance(cache, dict) else None
+    if not isinstance(entry, dict) or list(entry.get("stamp") or []) != list(stamp):
+        return None
+    try:
+        scale = int(entry.get("scale", 0))
+    except (TypeError, ValueError):
+        return None
+    return scale if 0 <= scale <= 8 else None
+
+
+def _store_model_scale(path: str, scale: int) -> None:
+    stamp = _scale_stamp(path)
+    if stamp is None:
+        return
+    cache_path = _scale_cache_path()
+    try:
+        with open(cache_path, "r", encoding="utf-8") as handle:
+            cache = json.load(handle)
+        if not isinstance(cache, dict):
+            cache = {}
+    except Exception:
+        cache = {}
+    cache[os.path.realpath(path)] = {"stamp": list(stamp), "scale": int(scale)}
+    try:
+        with open(cache_path, "w", encoding="utf-8") as handle:
+            json.dump(cache, handle, indent=1, sort_keys=True)
+    except Exception as exc:                              # a read-only tree keeps the answer for this run only
+        log(f"Could not write the model scale cache {cache_path}: {exc}")
+
+
+def _probe_model_scale(path: str) -> tuple[int, str]:
+    """`(scale, detail)` from the bundled interpreter's spandrel load; `(0, why)` when nothing could be measured."""
+    import subprocess
+
+    from .constants import CWD, PYTHON_EXECUTABLE_PATH
+
+    if not os.path.isfile(PYTHON_EXECUTABLE_PATH):
+        return 0, "the bundled interpreter is not installed (a source checkout cannot load a model)"
+    try:
+        completed = subprocess.run(
+            [PYTHON_EXECUTABLE_PATH, "-c", _SCALE_PROBE, CWD, os.path.realpath(path)],
+            capture_output=True, text=True, timeout=180,
+        )
+    except Exception as exc:
+        return 0, f"the probe did not run ({type(exc).__name__}: {exc})"
+    line = ""
+    for candidate in reversed((completed.stdout or "").splitlines()):
+        if candidate.strip().startswith("{"):
+            line = candidate.strip()
+            break
+    if not line:
+        tail = (completed.stderr or "").strip().splitlines()[-1:] or ["no output"]
+        return 0, f"the probe answered nothing ({tail[0]})"
+    try:
+        answer = json.loads(line)
+    except ValueError:
+        return 0, f"the probe answered {line[:120]!r}"
+    try:
+        scale = int(answer.get("scale", 0) or 0)
+    except (TypeError, ValueError):
+        scale = 0
+    if scale <= 0:
+        return 0, str(answer.get("error") or "the loader named no scale")
+    return (scale if scale <= 8 else 0), ""
 
 
 def _composeTotalModels() -> dict:
