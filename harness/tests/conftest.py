@@ -535,6 +535,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_video_encoder_catalog.py": "render",
     "test_video_frames.py": "video",
     "test_video_info_pipeline.py": "deck",
+    "test_video_info_relayout.py": "layout",
     "test_video_preview_math.py": "preview",
     "test_video_preview_two_surfaces.py": "preview",
     "test_video_probe.py": "video",
