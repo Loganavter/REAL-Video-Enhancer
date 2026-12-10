@@ -1523,8 +1523,12 @@ class Render:
         channel, stager = self.displayChannel, self.displayStager
         if channel is None or stager is None or not channel.attached:
             return False
-        if not channel.wanted():
-            # Nobody is watching: this is the whole cost of the channel when it is off.
+        if not force and not channel.wanted():
+            # Nobody is following the stream: this is the whole cost of the channel when it is off. A FORCED picture is
+            # not a stream frame - it answers a request the pane itself wrote, so the request is the proof that it is
+            # listening. The byte is cleared the moment its transport holds (`may_want`), which is exactly when the
+            # owner scrubs a paused picture; gating the answer on it spent the request's generation on a publish that
+            # never happened (measured 2026-12-10: `wanted` 0, request taken, no picture, `watch-timeout`).
             return False
         if not force:
             # A seek's picture must reach the pane: the pane polls at ~10 Hz while the renderer keeps publishing, so
@@ -1806,15 +1810,19 @@ class Render:
         # disagreed by ~1.2 ms/frame on 2026-12-07 and the accounting line's "unaccounted" inherited it.
         _t_loop0 = _perf_counter()
         while True:
+            # THE PANE'S TWO REQUESTS ARE ANSWERED IN BOTH STATES. A seek and a box announcement only answer a slot the
+            # pane owns - neither advances the export's stream - and a PAUSED render is exactly when the owner looks at
+            # a frame and asks for another one. Both used to sit inside `if not paused`, so a paused render ignored
+            # them: the press gave up after its watch deadline (`seek abandoned ... reason=watch-timeout`, the picture
+            # stayed on the pre-pause frame) and a new box waited for a frame boundary that never came, which is why
+            # the full-resolution picture only appeared after the render was prodded back to life (measured 2026-12-10).
+            self._apply_announced_box()
+            requested = self._take_seek_request()
+            if requested is not None:
+                self._held_frame = None          # a seek restarts the reader; the held frame is from the old stream
+                self._seek_preview(requested, getattr(self.seekState, "last_generation", None))
+                continue
             if not self.informationHandler.get_is_paused():
-                # A seek is acted on between frames, before the next read blocks: the request is a single
-                # slot, so a newer one simply replaces this one - the loop never waits for the pane.
-                self._apply_announced_box()
-                requested = self._take_seek_request()
-                if requested is not None:
-                    self._held_frame = None      # a seek restarts the reader; the held frame is from the old stream
-                    self._seek_preview(requested, getattr(self.seekState, "last_generation", None))
-                    continue
                 _t_read = _perf_counter()
                 frame = self._take_frame()
                 #: The SOURCE of this output frame, captured before any model touches `frame`: the pair's original
@@ -2132,7 +2140,9 @@ class Render:
                 if yield_share > 0:
                     pace_gpu(_perf_counter() - _t_frame)
             else:
-                sleep(1)
+                # 50 ms, not a second: a paused render still has to answer the pane inside its watch deadline
+                # (`SEEK_DEADLINE_S` = 1.5 s), and one wake per 50 ms costs nothing next to a paused render.
+                sleep(0.05)
         self._loop_wall_s = _perf_counter() - _t_loop0
         self._loop_iters = int(getattr(self, "_profile", {}).get("frames", 0))
         return frames_rendered
