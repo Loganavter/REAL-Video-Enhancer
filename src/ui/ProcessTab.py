@@ -4130,8 +4130,17 @@ class ProcessTab:
         `max_size` was fixed when it opened - must be reopened at the new cap. Measured 2026-12-10: without this the
         `draw` line kept `pic=1570x1178` at every zoom up to 7x, i.e. the quad magnified a fitted texture.
         """
+        box = self._pane_display_box()
+        own = self._pane_picture_size()
+        job = getattr(self, "currentRenderOptions", None)
         try:
-            self._display_bridge.announce_box(self._pane_display_box())
+            log(f"preview: view box {box[0]}x{box[1]} (picture={own} "
+                f"job={getattr(job, 'videoWidth', '?')}x{getattr(job, 'videoHeight', '?')}"
+                f" x{getattr(job, 'modelScale', '?')})")
+        except Exception:
+            pass
+        try:
+            self._display_bridge.announce_box(box)
         except Exception as exc:
             log(f"preview: announcing the zoomed box failed ({exc})")
         if not self._queue_owns_pane():
