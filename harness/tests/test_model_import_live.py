@@ -138,6 +138,9 @@ def models_tree(tmp_path, monkeypatch):
     tree = tmp_path / "models"
     tree.mkdir()
     monkeypatch.setattr(ModelHandler, "CUSTOM_MODELS_PATH", str(tree))
+    # A scan never spawns the bundled interpreter in a test: a fake `.pth` would cost a torch import per file, and the
+    # measurement itself is pinned by `test_a_custom_model_scale_is_probed_once_and_cached`.
+    monkeypatch.setattr(ModelHandler, "_probe_model_scale", lambda path: (0, ""))
     previous = dict(ModelHandler.totalModels)
     ModelHandler.rescanCustomModels()
     try:
@@ -369,23 +372,51 @@ def test_the_refresh_is_bounded_on_a_large_models_tree(glue, page, models_tree, 
     assert elapsed < 0.5, f"the refresh blocked the GUI thread for {elapsed:.2f} s"
 
 
-def test_a_custom_model_claims_no_scale_because_the_GUI_cannot_measure_one(models_tree):
-    """A dropped-in model enters the catalogue as `0` = unknown - not 4, and not a guess from its name.
+def test_a_custom_model_scale_is_probed_once_and_cached(models_tree, monkeypatch):
+    """A dropped-in model's factor comes from the FILE (the loader, as chaiNNer reads it), and is cached per bytes.
 
     `scanCustomModels` wrote `4` for EVERY custom file, so `2x-Futsuu-Anime(1).pth` - a 2x model with a 2880x2160
     output - entered `RenderOptions.modelScale` as 4 and every reader believed it (measured 2026-12-10: the preview's
-    full-resolution box came out 5760x4320).
+    full-resolution box came out 5760x4320). A name-based guess is no better.
 
-    The measurement belongs to the LOADER, as it does in chaiNNer (spandrel's `ModelDescriptor.scale`) and in this
-    app's backend (`upscale_model_wrapper.load_model`), and it needs torch - which only the backend's interpreter has.
-    The GUI therefore claims nothing, the backend measures at load, and the applied factor is the user's Upscale Scale
-    (`overrideUpscaleScale`), which is what the output's own name carries.
+    chaiNNer's loader IS spandrel (`get_model_info.py` answers `ModelDescriptor.scale`) and this app's backend loads
+    models the same way (`upscale_model_wrapper.load_model`); spandrel needs torch, which only the app's BUNDLED
+    interpreter has, so the probe is a subprocess there and its answer is cached by `(path, mtime, size)`.
     """
+    import os
+
     from src import ModelHandler
 
-    assert ModelHandler._custom_model_scale("2x-Futsuu-Anime(1).pth") == 0
-    assert ModelHandler._custom_model_scale("4xNomos8k.pth") == 0
-    assert ModelHandler._custom_model_scale("model.pth") == 0
+    model_path = os.path.join(str(models_tree), "2x-Futsuu-Anime(1).pth")
+    with open(model_path, "wb") as handle:
+        handle.write(b"not a real model")
+
+    probes: list = []
+    monkeypatch.setattr(ModelHandler, "_probe_model_scale",
+                        lambda path: (probes.append(path), (2, ""))[1])
+    assert ModelHandler._custom_model_scale("2x-Futsuu-Anime(1).pth", model_path) == 2
+    assert ModelHandler._custom_model_scale("2x-Futsuu-Anime(1).pth", model_path) == 2
+    assert len(probes) == 1, "the cache did not answer the second scan"
+
+    # The cache is keyed by the file's own bytes: a changed file is probed again.
+    with open(model_path, "wb") as handle:
+        handle.write(b"changed")
+    assert ModelHandler._custom_model_scale("2x-Futsuu-Anime(1).pth", model_path) == 2
+    assert len(probes) == 2, "a changed model was answered from a stale cache entry"
+
+
+def test_a_model_nothing_can_read_claims_no_scale(models_tree, monkeypatch):
+    """A probe that cannot name a scale leaves the entry at `0` (unknown), never at the historical 4."""
+    import os
+
+    from src import ModelHandler
+
+    model_path = os.path.join(str(models_tree), "mystery.pth")
+    with open(model_path, "wb") as handle:
+        handle.write(b"not a model")
+    monkeypatch.setattr(ModelHandler, "_probe_model_scale", lambda path: (0, "UnsupportedModelError: ?"))
+    assert ModelHandler._custom_model_scale("mystery.pth", model_path) == 0
+    assert ModelHandler._custom_model_scale("model.pth", None) == 0
 
 
 
