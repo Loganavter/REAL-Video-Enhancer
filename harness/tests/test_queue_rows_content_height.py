@@ -75,9 +75,9 @@ def test_the_row_box_is_content_height_capped_by_visible_rows(qapp, count, cap, 
 
     row_height = view.row_height()
     assert view.count() == count
-    assert view.body().height() == wanted_rows * row_height, (
+    assert view.body().height() == view.body().content_height_for(wanted_rows), (
         f"{count} items at a {cap}-row cap: body is {view.body().height()} px, "
-        f"wanted {wanted_rows} x {row_height} px")
+        f"the air formula gives {view.body().content_height_for(wanted_rows)} px for {wanted_rows} rows")
     assert view.height() == view.body().height() + view.header_height(), (
         "the card is its row box plus the column band, not a fixed four-row budget")
     assert (view.scroll_maximum() > 0) is scrolls, "the scrollbar belongs to the overflow, not to the empty rows"
@@ -95,11 +95,12 @@ def test_the_card_grows_and_stops_at_the_cap(qapp):
     one = view.height()
     view.set_rows(_paths(2))
     _settle(qapp)
-    assert view.height() == one + view.row_height()
+    assert view.height() == one + view.row_height() + view.body().row_gap()
     two = view.height()
     view.set_rows(_paths(5))
     _settle(qapp)
-    assert view.height() == two + 2 * view.row_height(), "past the cap the card stops at four rows"
+    assert view.height() == two + 2 * (view.row_height() + view.body().row_gap()), (
+        "past the cap the card stops at four rows")
     capped = view.height()
     view.set_rows(_paths(6))
     _settle(qapp)

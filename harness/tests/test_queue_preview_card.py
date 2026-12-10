@@ -219,7 +219,7 @@ def test_an_empty_queue_shows_the_one_line_and_no_rows(qapp, language):
     assert page.infoQueueRows.count() == 0
     assert not page.infoQueueRows.captions_visible(), "an empty table has no columns to head"
     # one line, not a four-row card: the empty card is shorter than the row budget it would need
-    assert page.infoQueueCard.height() < INFO_QUEUE_ROWS * page.infoQueueRows.row_height()
+    assert page.infoQueueCard.height() < page.infoQueueRows.body().content_height_for(INFO_QUEUE_ROWS)
 
 
 # --- 2. four rows, and the rest scrolls -----------------------------------------------------------
@@ -244,8 +244,9 @@ def test_six_items_scroll_inside_a_four_row_card(qapp, language):
     # the row arithmetic, not a pixel: FOUR rows is the whole visible height of the box
     assert page.queue_preview_rows() == INFO_QUEUE_ROWS == 4
     rows_box = view.body().height()
-    assert rows_box == INFO_QUEUE_ROWS * row_height, (
-        f"the box is {rows_box} px for {INFO_QUEUE_ROWS} x {row_height} px rows")
+    assert rows_box == view.body().content_height_for(INFO_QUEUE_ROWS), (
+        f"the box is {rows_box} px; the air formula gives {view.body().content_height_for(INFO_QUEUE_ROWS)} px "
+        f"for {INFO_QUEUE_ROWS} rows")
     assert view.height() == rows_box + view.header_height(), (
         "the table is its four-row box plus the column band - one widget, two parts")
     assert page.queue_preview_scroll_maximum() > 0, "six rows in a four-row box must scroll, not clip"
@@ -582,7 +583,8 @@ def test_a_press_below_the_rows_clears_the_model_selection(qapp, language):
     _settle(qapp)
     assert queue.selectedRows() == [1] and tab_list.currentRow() == 1
     assert view.row_widget(1).row_text().selected
-    assert view.body().height() == 3 * view.row_height(), "the card ends at its last row, not a four-row plate"
+    assert view.body().height() == view.body().content_height_for(3), (
+        "the card ends at its last row, not a four-row plate")
 
     body = tab_list.body().widget()
     assert body.height() >= tab_list.rows_height() + 5, "the tab list has no empty area below its rows to press on"
