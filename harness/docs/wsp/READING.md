@@ -336,7 +336,7 @@ The corpus describes measurements; production is what the program executes. This
 | `int8-hop-csplit` | `int8-hop-csplit` | `int8-hop-csplit.txt` | 4 | not-in-code | `backend/src/pytorch/compact/int8_body.py:892` :: BLOCK_M=self.block_m, C=self.cpad, READ_PADDED=rp, |
 | `body_kernel_g3` | `int8-hop-g3` | `int8-window.txt` | 5 | lab-only | `harness/model/esrgan-compact/scripts/int8_pipeline.py:79` :: def body_kernel_g3( |
 | `int8-graph-launcher` | `int8-graph-launcher` | `int8-block.txt` | 2 | lab-only | `harness/model/esrgan-compact/scripts/int8_graph.py:132` :: g = torch.cuda.CUDAGraph() |
-| `int8-certification-withdrawn` | `int8-certification-withdrawn` | `int8-probe-cost-2026-11-19.txt` | 3 | withdrawn | `backend/src/render_video.py:2419` :: _certify = _forced not in |
+| `int8-certification-withdrawn` | `int8-certification-withdrawn` | `int8-probe-cost-2026-11-19.txt` | 3 | withdrawn | `backend/src/render_video.py:2429` :: _certify = _forced not in |
 | `int8-body-built-before-calibration` | `int8-body-built-before-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/upscale_torch.py:728` :: if getattr(self, "int8Frames", None) is None: |
 | `int8-split-calibration` | `int8-split-calibration` | `int8-calibration-ordering.txt` | 12 | shipped-opt-in-default-off | `backend/src/pytorch/upscale_torch.py:750` :: body.calibrate(_frames) |
 | `int8-asymmetric` | `int8-asymmetric` | `int8-block.txt` | 2 | lab-only | `harness/model/esrgan-compact/scripts/int8_accuracy_sim.py:136` :: if asym: |
