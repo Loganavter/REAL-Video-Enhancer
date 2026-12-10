@@ -290,6 +290,41 @@ def _action_row() -> QHBoxLayout:
     return row
 
 
+#: The four badges a stock message box carried, by the app's own words for them.
+_BADGE_ICONS = {
+    "question": QStyle.StandardPixmap.SP_MessageBoxQuestion,
+    "information": QStyle.StandardPixmap.SP_MessageBoxInformation,
+    "warning": QStyle.StandardPixmap.SP_MessageBoxWarning,
+    "critical": QStyle.StandardPixmap.SP_MessageBoxCritical,
+}
+
+
+def _message_row(dialog: QWidget, text: str, kind: str, *, text_width: int | None = None):
+    """A stock message box's layout: the kind's badge LEFT of the text, both sized to the content.
+
+    `QMessageBox.question` drew its badge beside the message; the toolkit windows that replaced it dropped the badge,
+    which left the exit prompt as a bare strip (measured 2026-12-10 against the 2.4.x capture: a 40 px badge, the text
+    beside it). The badge is the STYLE's own standard icon - the same call the stock box made on this host - so it is
+    the same artwork, and the window sizes itself from the text instead of a width constant.
+    """
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+    badge_size = scaled_px(40)
+    icon = QApplication.style().standardIcon(_BADGE_ICONS.get(kind, _BADGE_ICONS["information"]))
+    badge = QLabel(dialog)
+    badge.setPixmap(icon.pixmap(QSize(badge_size, badge_size)))
+    badge.setFixedSize(badge_size, badge_size)
+
+    label = Text(text, dialog, word_wrap=True)
+    if text_width is not None:
+        label.setFixedWidth(max(1, int(text_width) - badge_size - scaled_px(16)))
+    row = QHBoxLayout()
+    row.setSpacing(scaled_px(16))
+    row.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
+    row.addWidget(label, 1)
+    return row, label, badge
+
+
 class ToolkitDialog(BaseDialog):
     """A toolkit ``BaseDialog`` with the shared content layout and an explicit modality flag."""
 
@@ -311,6 +346,42 @@ class ToolkitDialog(BaseDialog):
         self.root_layout = QVBoxLayout(self)
         scale_layout(self.root_layout, margins=(16, 16, 16, 16))
         scale_layout(self.root_layout, spacing=10)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        """The floor is the CONTENT's, capped to the screen - not a constant.
+
+        This is BlinkTable's `settings_minimum_floor` idea in a dialog: there, the floor is the widest page plus the
+        shell chrome, capped to the screen, and only the height stays a design number. A dialog has no pages, so the
+        same shape is the layout's own minimum. `min_width`/`min_height` remain as an OPTIONAL design floor for a
+        dialog that wants one; when they are 0 the content decides, which is what the message windows pass now.
+        """
+        base = super().minimumSizeHint()
+        layout = self.layout()
+        if layout is None:
+            return base
+        content = layout.minimumSize()
+        width = max(int(base.width()), int(content.width()))
+        height = max(int(base.height()), int(content.height()))
+        screen = self.screen() or QApplication.primaryScreen()
+        available = screen.availableGeometry() if screen is not None else None
+        if available is not None:
+            width = min(width, max(240, int(available.width() * 0.9)))
+            height = min(height, max(160, int(available.height() * 0.9)))
+        return QSize(width, height)
+
+    def _fit_to_text(self) -> None:
+        """Give the label exactly the height its WRAPPED text needs, then let the dialog take that height.
+
+        `adjustSize()` alone is not enough: the label's own size hint for wrapped text is a one-line guess until it is
+        told the width and the height is computed from it, and the app's typography is applied in `showEvent` - AFTER
+        the dialog was built - so the text grows a few points once it is shown. Both together clipped the tail of a real
+        message (measured live 2026-11-27: "...): [out#0/rawvideo @" with the rest invisible on a third line).
+        """
+        width = max(1, int(self.label.width()) or int(self.width()) - 32)
+        need = int(self.label.heightForWidth(width))
+        if need > 0 and need != int(self.label.height()):
+            self.label.setFixedHeight(need)
+        self.adjustSize()
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt API
         """Give the dialog RVE's type sizes on its first show.
@@ -849,8 +920,8 @@ class RegularQTPopup(ToolkitDialog):
     MAX_WIDTH = 680
 
     def __init__(self, message, parent: QWidget | None = None, *, title: str = "REAL Video Enhancer",
-                 blocking: bool = True):
-        super().__init__(parent=parent, title=title, min_width=400, min_height=100, modal=True)
+                 kind: str = "information", blocking: bool = True):
+        super().__init__(parent=parent, title=title, min_width=0, min_height=0, modal=True)
         self.message = message
 
         # SIZED TO ITS TEXT. This dialog used to be `setFixedSize(400, 100)`, which clipped every message longer than
@@ -861,11 +932,11 @@ class RegularQTPopup(ToolkitDialog):
         # `adjustSize` can compute the height from the wrapped text.
         text = str(message)
         width = 400 if len(text) <= self.WIDE_AT_CHARS else self.MAX_WIDTH
-        self.setFixedWidth(width)
 
-        self.label = Text(text, self, word_wrap=True)
-        self.label.setFixedWidth(width - 32)      # the layout's own margins, so no second wrap point
-        self.root_layout.addWidget(self.label, 1)
+        # The width stays the sentence's, and the badge takes its share of it: the label's own width is what the
+        # wrapping is computed from, so it is stated once, here.
+        message_row, self.label, self.icon = _message_row(self, text, kind, text_width=width)
+        self.root_layout.addLayout(message_row, 1)
 
         row = _action_row()
         self.ok_button = _tk_button("OK", self)
@@ -879,19 +950,6 @@ class RegularQTPopup(ToolkitDialog):
         if blocking:
             self.exec()
 
-    def _fit_to_text(self) -> None:
-        """Give the label exactly the height its WRAPPED text needs, then let the dialog take that height.
-
-        `adjustSize()` alone is not enough: the label's own size hint for wrapped text is a one-line guess until it is
-        told the width and the height is computed from it, and the app's typography is applied in `showEvent` - AFTER
-        the dialog was built - so the text grows a few points once it is shown. Both together clipped the tail of a real
-        message (measured live 2026-11-27: "...): [out#0/rawvideo @" with the rest invisible on a third line).
-        """
-        width = max(1, int(self.label.width()) or int(self.width()) - 32)
-        need = int(self.label.heightForWidth(width))
-        if need > 0 and need != int(self.label.height()):
-            self.label.setFixedHeight(need)
-        self.adjustSize()
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt API
         super().showEvent(event)
@@ -922,26 +980,13 @@ class ConfirmPopup(ToolkitDialog):
         no_text: str = "No",
         blocking: bool = True,
     ) -> None:
-        super().__init__(parent=parent, title=title, min_width=290, min_height=110, modal=True)
+        super().__init__(parent=parent, title=title, min_width=0, min_height=0, modal=True)
         self.message = str(message)
-        self.label = Text(self.message, self, word_wrap=True)
-        # The stock question drew its badge LEFT of the text and sized itself to the content; the replacement dropped
-        # both, so the exit prompt read as a bare strip (measured 2026-12-10 against the 2.4.x capture: 297 px wide
-        # with a 40 px badge, ours 442 without one). The badge is the STYLE's own question icon - the same call the
-        # stock box made on this host, so it is the same artwork - and `min_width` is the original's compact size.
-        # The buttons are unchanged on purpose.
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
-
-        badge = QApplication.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxQuestion)
-        badge_size = scaled_px(40)
-        self.icon = QLabel(self)
-        self.icon.setPixmap(badge.pixmap(QSize(badge_size, badge_size)))
-        self.icon.setFixedSize(badge_size, badge_size)
-        message_row = QHBoxLayout()
-        message_row.setSpacing(scaled_px(16))
-        message_row.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
-        message_row.addWidget(self.label, 1)
+        # The stock box drew its badge left of the text and took its size from the content; no width constant here -
+        # the dialog is as wide as the question and the buttons need (the buttons are unchanged on purpose).
+        message_row, self.label, self.icon = _message_row(self, self.message, "question")
         self.root_layout.addLayout(message_row, 1)
+        self._fit_to_text()
 
         row = _action_row()
         self.no_button = _tk_button(no_text, self)
@@ -972,7 +1017,7 @@ def confirm(parent, message, *, title: str = "REAL Video Enhancer", yes_text: st
 
 def warn(parent, message, *, title: str = "REAL Video Enhancer") -> None:
     """A one-button message on the toolkit dialog; replaces `QMessageBox.warning`."""
-    dialog = RegularQTPopup(message, parent=parent, blocking=False, title=title)
+    dialog = RegularQTPopup(message, parent=parent, blocking=False, title=title, kind="warning")
     dialog.exec()
 
 
@@ -1000,10 +1045,10 @@ class IndependentQTPopup(ToolkitDialog):
             except Exception as exc:
                 log(f"IndependentQTPopup: toolkit theme failed: {exc}")
 
-        super().__init__(title="REAL Video Enhancer", min_width=400, min_height=100, modal=True)
-        self.setFixedSize(400, 100)
-        self.label = Text(str(message), self, word_wrap=True)
-        self.root_layout.addWidget(self.label, 1)
+        super().__init__(title="REAL Video Enhancer", min_width=0, min_height=0, modal=True)
+        message_row, self.label, self.icon = _message_row(self, str(message), "information", text_width=400)
+        self.root_layout.addLayout(message_row, 1)
+        self._fit_to_text()
 
         row = _action_row()
         self.ok_button = _tk_button("OK", self)
