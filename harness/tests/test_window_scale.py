@@ -55,7 +55,16 @@ ADVANCED_SETTINGS = Path(__file__).resolve().parents[2] / "src" / "ui" / "pages"
 #: The window and its minimum are DESIGN space: the same numbers at every factor, by policy (see the module docstring).
 DEFAULT_SIZE = {1.0: (1163, 700), 1.5: (1163, 700), 2.0: (1163, 700)}
 MINIMUM_SIZE = {1.0: (1050, 700), 1.5: (1050, 700), 2.0: (1050, 700)}
-PAGE_INSETS = {1.0: (10, 5), 1.5: (15, 8), 2.0: (20, 10)}
+#: The stack's insets are the plate's band (`PAGE_INSET_H/V`), so they are DERIVED here rather than pinned: the
+#: behaviour under test is that they follow the factor, and a geometry change belongs to the constants, not to a
+#: second copy of their numbers (2026-12-10: the band moved to 12/7 and then 13/8, and the pins read as failures).
+PAGE_INSETS = {
+    factor: (
+        max(1, round(shell_window.PAGE_INSET_H * factor)),
+        max(1, round(shell_window.PAGE_INSET_V * factor)),
+    )
+    for factor in (1.0, 1.5, 2.0)
+}
 #: The nav buttons' own box (the toolkit's 36 px icon floor times the factor) and the rail that wraps them (that box
 #: plus the nav's 2x9 px margins, which are not on the scale yet).
 NAV_BUTTON_BOX = {1.0: (36, 36), 1.5: (54, 54), 2.0: (72, 72)}
