@@ -1393,6 +1393,9 @@ class ProcessTab:
         self._preview_surface = None
         self._preview_zoom = 1.0
         self._preview_zoom_fit = True
+        #: The box the picture is composed in follows this flag: `True` = fitted (the pane's device box), `False` = a
+        #: zoom (the file's own pixels). Kept apart from `_preview_zoom_fit` so a state tick cannot fake a transition.
+        self._pane_box_fit_applied = True
         #: The media time of the last frame the pane was given, so a paused hand-over to the finished file stands
         #: where the picture already is instead of jumping to 0.
         self._preview_playhead = 0.0
@@ -3080,12 +3083,21 @@ class ProcessTab:
     # -- the export pane's display channel ----------------------------------------------------------
 
     def _pane_display_box(self) -> tuple[int, int]:
-        """The box the block is sized for: the pane's own device pixels, or the probe's constant.
+        """The box the picture is composed in: the pane's device pixels at FIT, the PICTURE's own size at a zoom.
 
-        The writer fits every frame into this box with the aspect kept (`DisplayStager.fit_box`), so the picture is
-        never stretched - a wrong box only letterboxes. Device pixels are cheap to read here (one `QWidget` call on the
-        GUI thread) and they are what makes the pane's own picture sharp instead of a scaled constant.
+        The writer fits every frame into this box with the aspect kept (`DisplayStager.fit_box`), so a box the size of
+        the pane hands the pane a picture that is ALREADY fitted - and then a zoom only magnifies that fitted texture:
+        the quad grows, the pixels do not, and 1:1 equals Fit by construction (measured 2026-12-10: `draw …`
+        `pic=1570x1178 zoom=7.077` for a 2880x2160 render in a 1570x1286 pane). A zoom is an inspection of the FILE's
+        pixels, so at a zoom the box is the picture's own resolution and the renderer composes nothing away.
+
+        Device pixels are cheap to read here (one `QWidget` call on the GUI thread) and they are what makes the fitted
+        picture sharp instead of a scaled constant.
         """
+        if self._pane_wants_full_pixels():
+            own = self._pane_picture_size()
+            if own is not None:
+                return own
         pane = getattr(self.page_handles.proc, "previewLabel", None)
         try:
             width = int(pane.width())
@@ -3098,6 +3110,61 @@ class ProcessTab:
             # Not laid out yet (a page built but never shown): the probe's box is the honest stand-in.
             return DEFAULT_DISPLAY_BOX
         # RGB888 rows are happy at any width, but even dimensions keep the two slots and the strip geometry stable.
+        return width - (width & 1), height - (height & 1)
+
+    def _pane_wants_full_pixels(self) -> bool:
+        """Whether the view is a ZOOM (not the fitted one), i.e. the person is inspecting real pixels.
+
+        Read from the pane's own flag (the host's copy can be a tick behind the wheel): `zoom_is_fit()` is the same
+        answer the state mirrors, read where the gesture lands. A page whose pane has no view (a harness double) is
+        fitted - the fitted picture is the default, and a wrong "zoom" would cost a full-resolution composition for
+        nothing.
+        """
+        pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
+        ask = getattr(pane, "zoom_is_fit", None)
+        if not callable(ask):
+            return False
+        try:
+            return not bool(ask())
+        except Exception:  # pragma: no cover - a pane whose flag raises is treated as fitted
+            return False
+
+    def _pane_picture_size(self) -> tuple[int, int] | None:
+        """The size of the picture on the pane AT ITS OWN RESOLUTION: the job's file, not the box it was fitted into.
+
+        The pane's `_image_size()` answers the picture it HOLDS, and that picture is the one composed for it - asking it
+        for the truth is how "1:1 equals fit" stayed invisible. The job knows the file's pixel size (`videoWidth` x
+        `videoHeight`) and, when the pane shows the RESULT, the model's scale multiplies it. `None` when no job can be
+        named: the caller then keeps the pane's own box.
+        """
+        job = None
+        wanted = str(getattr(self, "_queue_pane_input", "") or "")
+        if self._queue_owns_pane() and wanted:
+            for candidate in self._queue_jobs() or ():
+                if str(getattr(candidate, "inputFile", "") or "") == wanted:
+                    job = candidate
+                    break
+        if job is None:
+            job = getattr(self, "currentRenderOptions", None)
+        if job is None:
+            return None
+        try:
+            width = int(getattr(job, "videoWidth", 0) or 0)
+            height = int(getattr(job, "videoHeight", 0) or 0)
+            scale = max(1, int(getattr(job, "modelScale", 1) or 1))
+        except (TypeError, ValueError):
+            return None
+        if width <= 0 or height <= 0:
+            return None
+        # A RESULT is the source times the model's scale; the pane shows the source itself when the item has no output
+        # (that is the source-preview rule), and then its own pixels are the file's.
+        shows_result = bool(str(getattr(self, "_queue_pane_output", "") or "")) or (
+            not self._queue_owns_pane() or self._queue_item_is_the_job())
+        if shows_result:
+            width, height = width * scale, height * scale
+        # A deliberate ceiling: a zoom may ask for the file's pixels, not for an arbitrary poster.
+        width = min(max(2, width), 8192)
+        height = min(max(2, height), 8192)
         return width - (width & 1), height - (height & 1)
 
     def _display_allocation_box(self) -> tuple[int, int]:
@@ -3120,8 +3187,15 @@ class ProcessTab:
                 height = max(height, int(geometry.height() * ratio))
         except Exception:
             pass
-        width = min(width, 2560)
-        height = min(height, 1440)
+        # A ZOOM asks for the file's own pixels (see `_pane_display_box`), so the reservation follows it: the screen's
+        # ceiling existed so a 400 px pane would not reserve a 4K pair - a person zooming into a 4K picture is exactly
+        # the case that reservation is for.
+        own = self._pane_picture_size() if self._pane_wants_full_pixels() else None
+        if own is not None:
+            width = max(width, int(own[0]))
+            height = max(height, int(own[1]))
+        width = min(width, 4096)
+        height = min(height, 4096)
         return max(2, width) & ~1, max(2, height) & ~1
 
     def _prepare_display_state(self) -> None:
@@ -4037,9 +4111,37 @@ class ProcessTab:
             except Exception:
                 fitted = False
         self._preview_zoom_fit = fitted
+        # The composed box follows the view (see `_pane_display_box`): on the FIT <-> ZOOM transition only, because every
+        # wheel tick in between asks for the same box and a re-announce per event would reopen the item's decoder 20
+        # times a second.
+        applied = bool(getattr(self, "_pane_box_fit_applied", True))
+        if bool(fitted) != applied:
+            self._pane_box_fit_applied = bool(fitted)
+            self._sync_pane_box_for_view()
         controller = getattr(self, "_preview_controller", None)
         if controller is not None:
             controller.observe(zoom=self._preview_zoom, zoom_fit=self._preview_zoom_fit)
+
+    def _sync_pane_box_for_view(self) -> None:
+        """A FIT <-> ZOOM transition changed the box the picture is composed in: tell the feed, re-open the item's decoder.
+
+        A fitted view is composed at the pane's device box (sharp, and no full-resolution composition while watching);
+        a zoom asks for the file's own pixels, so the writer must compose at that size and the item's decoder - whose
+        `max_size` was fixed when it opened - must be reopened at the new cap. Measured 2026-12-10: without this the
+        `draw` line kept `pic=1570x1178` at every zoom up to 7x, i.e. the quad magnified a fitted texture.
+        """
+        try:
+            self._display_bridge.announce_box(self._pane_display_box())
+        except Exception as exc:
+            log(f"preview: announcing the zoomed box failed ({exc})")
+        if not self._queue_owns_pane():
+            return
+        reopen = getattr(self._ensure_queue(), "reopen_at_current", None)
+        if callable(reopen):
+            try:
+                reopen()
+            except Exception as exc:
+                log(f"preview: reopening the queue decoder at the zoomed box failed ({exc})")
 
     def _set_preview_paused(self, paused: bool) -> None:
         """The controller's play/pause entry: the shipped handler, which selects and moves the pane's owner.

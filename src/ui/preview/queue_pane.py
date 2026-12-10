@@ -455,6 +455,20 @@ class QueuePaneController(QObject):
         self.show_still(getattr(frame, "pts", None), image, index=getattr(frame, "index", None),
                         gui_ms=(time.perf_counter() - path_started) * 1000.0)
 
+    def reopen_at_current(self) -> None:
+        """Re-open the item's decoder at the CURRENT box, held where it stands.
+
+        `VideoDecoder(max_size=...)` is fixed when the decoder opens, and the pane's box now follows the view (a zoom
+        asks for the file's own pixels - see `ProcessTab._pane_display_box`). Without this the zoom would keep decoding
+        into the fitted box: the quad would grow over a texture that never did.
+        """
+        path = str(getattr(self, "_queue_pane_path", None) or "")
+        if not path:
+            return
+        position = float(getattr(self, "_queue_pane_position", 0.0) or 0.0)
+        self._stop_queue_decoder()
+        self.show_item(path, position)
+
     def show_still(self, pts, image, *, index=None, gui_ms: float | None = None) -> None:
         """Paint ONE picture through the queue pane's OWN bookkeeping - the decoder's frames and a one-shot still.
 
