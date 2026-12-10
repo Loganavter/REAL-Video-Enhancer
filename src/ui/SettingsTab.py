@@ -306,6 +306,7 @@ class SettingsTab:
         # the file holds. This runs LAST on purpose - it reports the state the user actually sees, not an intermediate
         # one (`precision` loses `float16` a few lines above; a GPU stepper is bounded by its count).
         self.report_setting_mirror("startup")
+        self._sync_encoder_chevron()
         self._bind_apply()
 
     def _render_settings_page(self):
@@ -545,6 +546,20 @@ class SettingsTab:
             stay_text=QCoreApplication.translate("MainWindow", u"Stay", None),
         )
 
+    def _sync_encoder_chevron(self) -> None:
+        """The encoder rows' arrows go pale while the command is the user's, not theirs.
+
+        A hand-edited line means the combos no longer build it; the arrow is the field's affordance and says which of
+        the two is the source right now. The combos stay usable - picking one takes the line back
+        (`takeBackEncoderCommand`) and the arrow returns to full ink.
+        """
+        muted = bool(self.encoder_command_user)
+        handles = getattr(self.page_handles, "encoder", None)
+        for name in ("encoder", "video_quality", "video_pixel_format"):
+            setter = getattr(getattr(handles, name, None), "set_chevron_muted", None)
+            if callable(setter):
+                setter(muted)
+
     def restoreEncoderCommand(self) -> None:
         """A hand-edited command line comes back after a restart; an empty stored value means "generate it"."""
         saved = str(self.settings.settings.get("encoder_command", "") or "")
@@ -552,6 +567,7 @@ class SettingsTab:
             return
         self.encoder_command_user = True
         self.page_handles.encoder.EncoderCommand.setText(saved)
+        self._sync_encoder_chevron()
 
     def applyLanguageSetting(self) -> None:
         """Apply the language chosen in the row - no restart, and no write.
@@ -575,6 +591,7 @@ class SettingsTab:
         text = self.page_handles.encoder.EncoderCommand.text()
         self.encoder_command_user = bool(text.strip())
         self.encoder_command_cleared = not self.encoder_command_user
+        self._sync_encoder_chevron()
         # The pane's claim follows the ownership flag, not the next settings change: a typed command line is what
         # runs from this keystroke on.
         self.publishEncoderSource()
@@ -742,6 +759,7 @@ class SettingsTab:
         if not self.encoder_command_user:
             return
         self.encoder_command_user = False
+        self._sync_encoder_chevron()
         # The removal is PENDING: the stored manual line is still in the file until Apply writes the difference.
         self.encoder_command_cleared = True
         log("encoder settings: a row the command is built from changed - the generated command takes the field back")
