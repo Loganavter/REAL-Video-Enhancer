@@ -776,19 +776,14 @@ class RenderQueue:
         return self.moveSelected(direction)
 
 
-def batch_add_message(added: int, skipped, *, total: int | None = None, unread=(),
-                      already: int = 0, declined: int = 0) -> str:
-    """The ONE report a folder add gives: what went in, of what batch, and why the rest did not.
+def batch_add_message(added: int, *, total: int | None = None) -> str:
+    """The ONE thing a folder add says: "Added X of Y to the queue".
 
-    A batch that queues part of a folder and reports only a count is indistinguishable from a complete one - the person
-    sees "Added 7 to the queue", the folder had 12, and nothing says which five are missing (defect 11, measured
-    2026-12-08). Every file the pass left out is named.
-
-    Three populations are kept APART, because mixing them is what made the arithmetic look broken (measured
-    2026-12-10 on a folder of 124 files): `total` is the batch the READ reported as loaded (120), `skipped` and the
-    reason counts belong to that batch (119 + 1 = 120), and `unread` are the files the read refused (4), named in
-    their own clause so 124 = 120 + 4. `already` and `declined` are the reason split of `skipped`: a count with a
-    name is what a person can act on ("1 already in the queue"), and the file names stay beside it.
+    Nothing else belongs here. The report used to carry the skipped and unread files too, and that turned one press into
+    a wall of counts that read as a malfunction: "1 already in the queue" beside a queue that stood empty, and a list of
+    names the person had already been told about when the folder was LOADED (reported 2026-12-10). Which files the read
+    refused belongs to the read's own notice - that is the moment they are refused - and a row that was already queued
+    simply is not a second row.
     """
     from src.ui import i18n
 
@@ -796,30 +791,13 @@ def batch_add_message(added: int, skipped, *, total: int | None = None, unread=(
         count = max(0, int(added))
     except (TypeError, ValueError):
         count = 0
-    names = [str(name).strip() for name in (skipped or ()) if str(name).strip()]
-    unread_names = [str(name).strip() for name in (unread or ()) if str(name).strip()]
     try:
         batch = int(total) if total is not None else 0
     except (TypeError, ValueError):
         batch = 0
 
     if count and batch:
-        message = i18n.trf("Added {added} of {total} to the queue", added=count, total=batch)
-    elif count:
-        message = i18n.trf("Added {added} to the queue", added=count)
-    else:
-        message = i18n.trf("Nothing added")
-
-    reasons = []
-    if already:
-        reasons.append(i18n.trf("{count} already in the queue", count=int(already)))
-    if declined:
-        reasons.append(i18n.trf("{count} skipped at the overwrite question", count=int(declined)))
-    if reasons:
-        message += "; " + ", ".join(reasons)
-    if names:
-        message += i18n.trf("; skipped: {names}", names=", ".join(names))
-    if unread_names:
-        message += i18n.trf("; {count} could not be read: {names}",
-                            count=len(unread_names), names=", ".join(unread_names))
-    return message
+        return i18n.trf("Added {added} of {total} to the queue", added=count, total=batch)
+    if count:
+        return i18n.trf("Added {added} to the queue", added=count)
+    return i18n.trf("Nothing added")
