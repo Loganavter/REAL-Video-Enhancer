@@ -102,8 +102,18 @@ def narrow_strip(qapp):
 
 
 def _build_strip(qapp, width, style=None):
-    """A real `TopTabHost` with the process page's four labels, its style, factory and host half."""
+    """A real `TopTabHost` with the process page's four labels, its style, factory and host half.
+
+    The hover registry is process-wide and reconciled on physical pointer moves, so under a parallel runner a file
+    that ran earlier IN THE SAME WORKER can leave a widget hovered: `setHoverActive(True)` then answers "already
+    hovered" and the plate does not move (measured 2026-12-10: one failure under `-n auto`, green serially and alone).
+    Clearing it here makes the test state-independent, which is what the serial run got for free.
+    """
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+
+    from sli_ui_toolkit.ui.widgets.helpers.hover_coordinator import hover_coordinator
+
+    hover_coordinator().clear_all()
 
     from sli_ui_toolkit.widgets import TopTabHost
 
