@@ -63,6 +63,20 @@ LANGUAGE_NAMES: dict[str, str] = {
 #: catalogue is filled in slices.
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "ru": {
+        # --- The folder add's two reports (`RenderQueue.batch_add_message`, the read's own notice) -------------
+        # The read and the add count ONE population each, and the two share the folder's total: 124 files = 120
+        # loaded + 4 refused, and 120 loaded = 119 added + 1 skipped. The report used to mix the refused files into
+        # the add's skips, so "Loaded 120" stood beside "Added 119, skipped: <5 names>" - 124 out of 120.
+        "Loaded {loaded} videos": "Загружено {loaded} видео",
+        "Loaded {loaded} of {total} videos - {count} could not be read":
+            "Загружено {loaded} из {total} видео - {count} не удалось прочитать",
+        "Added {added} of {total} to the queue": "Добавлено {added} из {total} в очередь",
+        "Added {added} to the queue": "Добавлено {added} в очередь",
+        "Nothing added": "Ничего не добавлено",
+        "{count} already in the queue": "{count} уже была в очереди",
+        "{count} skipped at the overwrite question": "{count} пропущено в вопросе о перезаписи",
+        "; skipped: {names}": "; пропущено: {names}",
+        "; {count} could not be read: {names}": "; {count} не удалось прочитать: {names}",
         # --- The pipeline deck's stage card (`general_settings.py`, the enable card's caption) --------------
         # The card's switch caption. `Off` stays catalogued: it is the state word a face may still carry if a host
         # turns the detail line back on.
@@ -388,6 +402,24 @@ def translate(text: str, language: str | None = None) -> str:
         return text
     translated = table.get(text)
     return translated if translated else text
+
+
+def trf(text: str, **fields) -> str:
+    """Translate a TEMPLATE and fill its `{name}` placeholders.
+
+    A message built at call time (a count, a list of file names) cannot be catalogued as one string - the text differs
+    on every press - so the catalogue holds the TEMPLATE and the call site fills it. A missing key falls back to the
+    English template, the same supported state as a missing label; a template whose fields do not match falls back to
+    the English one rather than raising inside a notification.
+    """
+    template = translate(text)
+    try:
+        return template.format(**fields)
+    except (KeyError, IndexError, ValueError):
+        try:
+            return text.format(**fields)
+        except (KeyError, IndexError, ValueError):
+            return text
 
 
 def translator(key: str, language: str | None = None) -> str:

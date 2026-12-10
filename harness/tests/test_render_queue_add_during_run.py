@@ -713,4 +713,6 @@ def test_a_batch_that_adds_nothing_still_names_the_skips(monkeypatch):
     window.addToRenderQueue()
 
     assert not window.renderQueue.added
-    assert notes[-1] == "Nothing added; skipped: a.mp4", notes[-1]
+    # The reason is named beside the name: the row the queue already holds is WHY nothing was added, and a bare
+    # "Nothing added; skipped: a.mp4" left the person to guess which of the two reasons applied.
+    assert notes[-1] == "Nothing added; 1 already in the queue; skipped: a.mp4", notes[-1]

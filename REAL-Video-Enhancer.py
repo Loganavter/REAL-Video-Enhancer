@@ -965,6 +965,10 @@ class MainWindow(QMainWindow):
         #: files, 4 of them unreadable). They are named in their own clause below.
         skipped: list[str] = []
         unread: list[str] = [os.path.basename(path) for path in self.batchSkipped]
+        #: Why a file of the BATCH was left out, as counts: a person reads "1 already in the queue" and knows what to
+        #: do; the names are stated beside it, so nothing is only a number.
+        already_count = 0
+        declined_count = 0
         #: The rows this pass queued. They go into the model in ONE write at the end: `RenderQueue.add` rebuilds every
         #: row of the table for every name it takes (measured 2026-12-10: 300 files, 219.76 s, ~N^2/2 row builds),
         #: while a batch of 120 is meant to be instant.
@@ -1003,6 +1007,7 @@ class MainWindow(QMainWindow):
 
             # check if file already exists in renderQueue
             if default_output_path in queued_outputs:
+                already_count += 1
                 skip(video)
                 yield
                 continue
@@ -1020,7 +1025,10 @@ class MainWindow(QMainWindow):
                 # The rows approved before the refusal are still the person's answer: they go in before the report, and
                 # `added` already counts them.
                 self.renderQueue.add_many(pending)
-                NotificationOverlay(batch_add_message(added, skipped, total=total, unread=unread), self, timeout=2500)
+                NotificationOverlay(
+                    batch_add_message(added, skipped, total=total, unread=unread,
+                                      already=already_count, declined=declined_count),
+                    self, timeout=2500)
                 self.processTab.refreshQueueRows()
                 return
             # Same rule as the single add: the question is asked when the row is queued. A batch asks once per colliding
@@ -1031,6 +1039,7 @@ class MainWindow(QMainWindow):
 
             if would_ask_for_overwrite(default_output_path):
                 if not self.processTab.askForOverwrite(default_output_path):
+                    declined_count += 1
                     skip(video)
                     yield
                     continue
@@ -1045,7 +1054,10 @@ class MainWindow(QMainWindow):
         # The batch STAYS loaded: it used to be cleared right here, so a second "Add to queue" press did nothing at all
         # and read as "the list reset itself" (owner, 2026-11-22). Pressing again now adds whatever is new and names
         # every file it left out, so a shortfall is never just a smaller number.
-        NotificationOverlay(batch_add_message(added, skipped, total=total, unread=unread), self, timeout=2000)
+        NotificationOverlay(
+            batch_add_message(added, skipped, total=total, unread=unread,
+                              already=already_count, declined=declined_count),
+            self, timeout=2000)
         # The compact card is a VIEW of this model and the 100 ms tick that mirrors it runs with a render, not at idle:
         # without this call a row added by the Add button sat in the tab's list while the pane still said "The render
         # queue is empty" (measured live 2026-12-02).
@@ -1352,15 +1364,18 @@ class MainWindow(QMainWindow):
             # are named here, at the moment they are refused, instead of turning up in the add's "skipped" beside a
             # denominator they were never part of (measured 2026-12-10: 124 files, 4 unreadable, "Loaded 120" then
             # "Added 119, skipped: <5 names>").
+            from src.ui import i18n
+
             loaded = len(self.batchVideos)
             unreadable = len(self.batchSkipped)
             if unreadable:
                 NotificationOverlay(
-                    f"Loaded {loaded} of {loaded + unreadable} videos - {unreadable} could not be read.",
+                    i18n.trf("Loaded {loaded} of {total} videos - {count} could not be read",
+                             loaded=loaded, total=loaded + unreadable, count=unreadable),
                     self, timeout=2000,
                 )
             else:
-                NotificationOverlay(f"Loaded {loaded} videos.", self, timeout=1500)
+                NotificationOverlay(i18n.trf("Loaded {loaded} videos", loaded=loaded), self, timeout=1500)
             self._run_deferred_batch_add()
 
         def on_failed(message: str) -> None:

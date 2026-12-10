@@ -267,4 +267,28 @@ def test_a_batch_report_names_every_skipped_file():
 def test_a_batch_report_with_nothing_added_still_names_the_skips():
     message = batch_add_message(0, ["only.mkv"])
     assert message == "Nothing added; skipped: only.mkv", message
-    assert batch_add_message(0, []) == "Nothing to add"
+    assert batch_add_message(0, []) == "Nothing added"
+
+
+def test_the_report_splits_the_three_populations_and_they_close():
+    """The owner's scenario: 124 files, 120 loaded, 119 queued, 1 duplicate, 4 refused.
+
+    `124 = 120 + 4` and `120 = 119 + 1`; the refused files are named in their own clause, never added to the batch's
+    count - that mixing is why "Loaded 120" stood beside "Added 119, skipped: <5 names>" and read as 124 out of 120
+    (reported 2026-12-10).
+    """
+    message = batch_add_message(119, ["clip_07.mkv"], total=120, unread=["broken_a.mkv", "broken_b.mkv",
+                                                                      "broken_c.mkv", "broken_d.mkv"], already=1)
+
+    assert message.startswith("Added 119 of 120 to the queue"), message
+    assert "1 already in the queue" in message, f"the reason for the one skip is not stated: {message}"
+    assert "clip_07.mkv" in message, f"the skipped file lost its name: {message}"
+    assert "4 could not be read" in message, f"the refused files are not stated apart: {message}"
+    assert "skipped: broken_a.mkv" not in message, "a refused file was counted as a skip of the batch"
+
+
+def test_the_reason_counts_are_stateable_apart_from_their_names():
+    """`already` / `declined` are the REASON split; the names stay, so a count is never only a number."""
+    both = batch_add_message(9, ["a.mkv", "b.mkv"], total=12, already=2, declined=1)
+    assert "9 of 12" in both and "2 already in the queue" in both and "1 skipped at the overwrite question" in both, both
+    assert "a.mkv" in both and "b.mkv" in both, both
