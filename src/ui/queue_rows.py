@@ -84,6 +84,11 @@ QUEUE_ROW_SPAN_PX = 6
 #: the air around the list and the air between two cards are two decisions, and a list whose cells touch reads as one
 #: painted block with nowhere to start a rubber band (measured 2026-12-10 against the owner's report).
 QUEUE_ROW_GAP_PX = 6
+#: The line that states where a dragged block will land (design px). It sits in the GAP between two cards, so the row
+#: it belongs to is visible on both sides of it; taller than the gap would cover a card's own edge.
+QUEUE_DROP_LINE_PX = 3
+#: How close to the viewport's edge a drag must come before the list scrolls itself under the cursor (design px).
+QUEUE_DRAG_EDGE_PX = 28
 QUEUE_COLUMN_GAP_PX = 8
 #: The minimum air between two neighbouring region RECTS, and the inner vertical air around the three fixed controls
 #: (status, badge, "...") and the folder glyph. Owner, 2026-12-02 (crop of the card's row): *"почему здесь нет пада
@@ -871,6 +876,21 @@ class QueueRowSource:
                 widget.setCurrentRow(index)
         except Exception:  # pragma: no cover - a list double without selection
             pass
+
+    def move_rows(self, rows, target: int) -> bool:
+        """Move a dragged block to the slot the line showed; `False` when the model refuses (a locked queue).
+
+        The model owns the order, so the gesture goes through it exactly like the menu's Move Up/Down does - the view
+        never reorders its own names.
+        """
+        queue = self.queue
+        mover = getattr(queue, "move_rows_to", None)
+        if not callable(mover):
+            return False
+        try:
+            return bool(mover(rows, int(target)))
+        except Exception:  # pragma: no cover - a model double without the call
+            return False
 
     def clear_selection(self) -> None:
         """Clear the MODEL's selection AND its cursor: nothing stays "current" for the pane to follow.
@@ -2412,6 +2432,174 @@ class QueueHeaderStrip(QWidget):
 
 
 # =====================================================================================================================
+# the row drag: the plate that follows the cursor, and the line that states where the block lands
+# =====================================================================================================================
+
+
+def _queue_drag_ghost_pixmap(text: str, count: int, metrics: "QueueRowMetrics", colors: "QueueRowColors"):
+    """The plate a drag carries: the file's name, or the COUNT of a travelling block.
+
+    Drawn, never captured. A snapshot of a toolkit Button row is not usable here (measured 2026-12-10: the pipeline's
+    static-region capture renders every sampled pixel transparent, and a warm cache painted 195 dark pixels where the
+    live row had 122), and what a drag has to say is which file is moving - or, when the whole selection travels, how
+    many rows are in the hand. The look is the gallery's count badge: a rounded slot with an accent bar down its left
+    edge, so the ghost reads as a row being carried rather than as a tooltip.
+    """
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
+    from sli_ui_toolkit.ui.managers.ui_font import ui_font
+
+    pad = max(4, int(round(metrics.inset)))
+    accent_strip = max(2, int(round(metrics.inset / 2)))
+    height = max(20, int(metrics.height))
+    font = ui_font(pixel_size=int(metrics.title_font))
+    label = str(int(count)) if int(count) > 1 else str(text or "")
+    metrics_px = QFontMetrics(font)
+    if int(count) > 1:
+        width = max(height + 2 * pad, int(round(metrics.badge_w * 1.6)))
+    else:
+        width = max(int(round(metrics.thumb_w * 2.2)),
+                    min(int(round(metrics.thumb_w * 5.5)), metrics_px.horizontalAdvance(label) + 3 * pad + accent_strip))
+
+    pixmap = QPixmap(int(width), int(height))
+    pixmap.fill(Qt.GlobalColor.transparent)
+    plate = colors.hover if isinstance(colors.hover, QColor) else None
+    if plate is None:
+        plate = colors.menu_bg if isinstance(colors.menu_bg, QColor) else QColor(60, 66, 76)
+    plate = QColor(plate)
+    plate.setAlpha(238)
+    accent = QColor(colors.accent) if isinstance(colors.accent, QColor) else QColor("#0078D4")
+    ink = QColor(colors.label) if isinstance(colors.label, QColor) else QColor(230, 232, 236)
+
+    painter = QPainter(pixmap)
+    try:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        body = QRectF(1.0, 1.0, width - 2.0, height - 2.0)
+        radius = min(float(pad) + 2.0, height / 2.0)
+        shape = QPainterPath()
+        shape.addRoundedRect(body, radius, radius)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(plate)
+        painter.drawPath(shape)
+        # The accent edge is the gallery's count-slot look: it names the side a row arrives from.
+        painter.save()
+        painter.setClipPath(shape)
+        strip = QPainterPath()
+        strip.addRoundedRect(QRectF(0.0, 0.0, float(accent_strip) + radius, height), radius, radius)
+        painter.setBrush(accent)
+        painter.drawPath(strip)
+        painter.restore()
+        painter.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 110), 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(shape)
+        painter.setFont(font)
+        painter.setPen(ink)
+        text_rect = body.adjusted(accent_strip + pad, 0, -pad, 0)
+        if metrics_px.horizontalAdvance(label) > text_rect.width():
+            label = metrics_px.elidedText(label, Qt.TextElideMode.ElideMiddle, int(text_rect.width()))
+        painter.drawText(text_rect, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), label)
+    finally:
+        painter.end()
+    return pixmap
+
+
+class _QueueDragGhost(QWidget):
+    """The plate a drag carries: an IN-WINDOW child that never takes the mouse.
+
+    The shape is the app's own gallery ghost (`ui/widgets/drag_ghost_widget.py`): a translucent child of the window,
+    `WA_TransparentForMouseEvents`, moved to the cursor on every event and raised above its siblings. A `Qt.Popup` (or
+    any other top-level) buys nothing here - the drag never leaves the window - and this machine has already paid for a
+    popup fighting the compositor (see the precedent on `Qt.Popup` parented to the main window).
+    """
+
+    def __init__(self, host: QWidget):
+        super().__init__(host)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self._pixmap = None
+        self.hide()
+
+    def set_pixmap(self, pixmap) -> None:
+        self._pixmap = pixmap
+        if pixmap is not None and not pixmap.isNull():
+            self.setFixedSize(pixmap.size())
+        self.update()
+
+    def place(self, global_pos: QPoint) -> None:
+        """Hold the plate at the cursor's LEFT-CENTRE, so the row it covers stays readable beside it."""
+        host = self.parentWidget()
+        if host is None or self._pixmap is None or self._pixmap.isNull():
+            return
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+        local = host.mapFromGlobal(QPoint(global_pos))
+        self.move(local.x() + max(1, int(scaled_px(6))), local.y() - self.height() // 2)
+        self.show()
+        self.raise_()
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if self._pixmap is None or self._pixmap.isNull():
+            return
+        from PySide6.QtGui import QPainter
+
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            painter.drawPixmap(self.rect(), self._pixmap)
+        finally:
+            painter.end()
+
+
+class _QueueDropLine(QWidget):
+    """The line that states WHERE a dragged block will land.
+
+    Parented to the scroll viewport, exactly like the marquee band, because it has to float ABOVE the cards (a card
+    paints its own opaque plate) while staying inside the visible area. Its geometry is VIEWPORT space: the table
+    converts the content-space gap on every move, so a scroll can never leave a stale line behind.
+    """
+
+    def __init__(self, viewport: QWidget, accent: QColor | None = None):
+        super().__init__(viewport)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self._accent = QColor(accent) if isinstance(accent, QColor) else QColor("#0078D4")
+        self.hide()
+
+    def set_accent(self, accent) -> None:
+        if isinstance(accent, QColor) and accent.isValid():
+            self._accent = QColor(accent)
+            self.update()
+
+    def set_line(self, rect: QRect) -> None:
+        """Show the line at a viewport-space rect (an empty rect hides it)."""
+        if rect.isEmpty() or not rect.isValid():
+            self.hide()
+            return
+        self.setGeometry(rect)
+        self.show()
+        self.raise_()
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QPainter, QPainterPath
+
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(self._accent)
+            radius = max(1.0, self.height() / 2.0)
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(self.rect()), radius, radius)
+            painter.drawPath(path)
+        finally:
+            painter.end()
+
+
+# =====================================================================================================================
 # the app widget: ONE queue table, for the Render Queue tab and the video-info pane's compact card
 # =====================================================================================================================
 
@@ -2562,6 +2750,19 @@ class RenderQueueTable(QWidget):
                                      on_finish=self._on_band_finish)
         self._band = MarqueeBandWidget(self._body.viewport())
         self._band.hide()
+
+        # The ROW DRAG (reorder): a press on a card arms it, the platform's drag distance starts it, and then the
+        # ghost follows the cursor while the line states the landing. Both visuals are children (the ghost of this
+        # table's window, the line of the body's viewport), never popup windows.
+        self._drag_row: int | None = None
+        self._drag_origin = QPoint()
+        self._drag_travel: set[int] = set()
+        self._dragging = False
+        self._drag_landing: int | None = None
+        self._ghost: _QueueDragGhost | None = None
+        self._drop_line = _QueueDropLine(self._body.viewport())
+        self._drop_line.set_accent(self._colors.accent)
+        self._drop_line.hide()
 
         # The BODY keeps its own palette and builds every row from it, so the table's palette has to reach it before the
         # first row exists - a row built from the body's defaults wore no colours at all (measured 2026-12-02: the tab's
@@ -2953,6 +3154,9 @@ class RenderQueueTable(QWidget):
         if isinstance(accent, QColor):
             self._band.set_accent(accent)
             self._marquee.set_accent(accent)
+            drop_line = getattr(self, "_drop_line", None)
+            if drop_line is not None:
+                drop_line.set_accent(accent)
 
     def set_metrics(self, metrics: QueueRowMetrics) -> None:
         self._metrics = metrics
@@ -3269,18 +3473,24 @@ class RenderQueueTable(QWidget):
             self._suppress_click = False
             if event.button() == Qt.MouseButton.LeftButton:
                 pos = self._content_pos(event)
-                if self._index_at(pos) is None and pos.y() >= self.rows_height():
-                    # A press on the empty area BELOW the rows is the list's "click nothing": the selection is cleared
-                    # in the model, so no plate is left behind (owner, 2026-12-02: *"это голубое выделение не пропадает
-                    # никогда"*). `clearSelection()` is the model's own call - see its docstring.
+                index = self._index_at(pos)
+                additive = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+                # The WHOLE air is the list's "click nothing" - the gap between two cards, the cells' span, the inset
+                # above the first one and the empty tail - so one press there takes the selection off (reported
+                # 2026-12-10). Only the empty tail below the rows did that before, and a click between two cards left
+                # the plate behind. Ctrl keeps it: an additive press in the air is still a press on the list.
+                if index is None and not additive:
+                    # `clearSelection()` is the model's own call - see its docstring.
                     self.clearSelection()
                 # A press ON a row belongs to that row (select it, open it, drag it as a file) - the ruler only starts
                 # in the air: the cells' span, the gap between two cards, the inset above the first one or the empty
                 # tail (reported 2026-12-10: a drag from a cell painted a band over its neighbours).
-                if self._selection_mode != "single" and self._index_at(pos) is None:
-                    self._band_base = set(self._selected)
-                    self._band_additive = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-                    self._marquee.start(self._content_pos(event))
+                if self._selection_mode != "single" and index is None:
+                    self._band_base = set(self._selected) if additive else set()
+                    self._band_additive = additive
+                    self._marquee.start(pos)
+                # ... and a press ON a card ARMS the row drag: the platform's distance decides whether it was a click.
+                self._arm_drag(index, pos)
             elif event.button() == Qt.MouseButton.RightButton:
                 # A right press outside the selection moves it to the row under the cursor (file-manager behaviour),
                 # so the menu acts on what the user pointed at - and, like the list this replaced, it does NOT
@@ -3304,7 +3514,188 @@ class RenderQueueTable(QWidget):
             # Consumed: the row's own `rightClicked` is the ONE path that emits the menu, so the platform event
             # cannot produce a second one.
             return True
+        if etype == QEvent.Type.MouseMove:
+            # The move events of the PRESSED row arrive here (the table filters every row), so the drag costs no second
+            # mechanism: the press armed it, the platform's distance starts it, and from then on the ghost follows the
+            # cursor and the line states the landing. The move is NOT swallowed - the card still paints its hover.
+            if self._drag_row is not None and (event.buttons() & Qt.MouseButton.LeftButton):
+                if not self._dragging:
+                    self._maybe_start_drag(event.globalPosition().toPoint())
+                if self._dragging:
+                    self._update_drag(event.globalPosition().toPoint())
+            return False
+        if etype == QEvent.Type.MouseButtonRelease:
+            if self._dragging:
+                self._finish_drag()
+            self._drag_row = None
+            return False
         return False
+
+    # -- the row drag: a ghost under the cursor and a line at the landing ---------------------------------
+
+    def _arm_drag(self, index: int | None, pos: QPoint) -> None:
+        """Remember what a press could drag; nothing is shown until the pointer leaves the click."""
+        self._drag_row = index
+        self._drag_origin = QPoint(pos)
+        self._drag_travel = set()
+        self._dragging = False
+        self._drag_landing = None
+
+    def _drag_rows(self) -> set[int]:
+        """What travels: the whole selection when the press landed inside it, else only the pressed row."""
+        row = self._drag_row
+        if row is None:
+            return set()
+        selection = {int(item) for item in self._rows_selection()}
+        if row in selection and len(selection) > 1:
+            return selection
+        return {int(row)}
+
+    def _can_reorder(self) -> bool:
+        """A queue that is RENDERING does not move its rows under the pass - and the model refuses, so no ghost."""
+        queue = getattr(self._source, "queue", None) if self._source is not None else None
+        locked = getattr(queue, "is_locked", None)
+        try:
+            return not (callable(locked) and bool(locked()))
+        except Exception:  # pragma: no cover - a model double whose lock raises
+            return True
+
+    def _maybe_start_drag(self, global_pos: QPoint) -> None:
+        if self._drag_row is None or self._dragging or not self._can_reorder():
+            return
+        from PySide6.QtWidgets import QApplication as _QA
+
+        content = self._body.widget()
+        origin = content.mapToGlobal(self._drag_origin) if content is not None else QPoint()
+        if (QPoint(global_pos) - origin).manhattanLength() < int(_QA.startDragDistance()):
+            return
+        self._dragging = True
+        self._drag_travel = self._drag_rows()
+        # The release of a real drag must not collapse the selection to the row it started on (the row would handle it
+        # as a plain click), and a band that was still on screen belongs to the gesture that already ended.
+        self._suppress_click = True
+        self._band.set_active(False)
+        self._show_ghost(global_pos)
+
+    def _show_ghost(self, global_pos: QPoint) -> None:
+        rows = sorted(self._drag_travel)
+        host = self.window() or self
+        if self._ghost is None or self._ghost.parentWidget() is not host:
+            self._drop_ghost()
+            self._ghost = _QueueDragGhost(host)
+        count = len(rows)
+        title = ""
+        if count == 1:
+            index = rows[0]
+            title = _row_file_name(self._items[index]) if 0 <= index < len(self._items) else ""
+        pixmap = _queue_drag_ghost_pixmap(title, max(1, count), self._metrics, self._colors)
+        self._ghost.set_pixmap(pixmap)
+        self._ghost.place(global_pos)
+
+    def _update_drag(self, global_pos: QPoint) -> None:
+        self._autoscroll_drag(global_pos)
+        if self._ghost is not None:
+            self._ghost.place(global_pos)
+        viewport = self._body.viewport()
+        self._show_drop_line(viewport.mapFromGlobal(QPoint(global_pos)))
+
+    def _autoscroll_drag(self, global_pos: QPoint) -> None:
+        """Scroll when the cursor reaches the list's edge: a row dragged past the window must keep travelling."""
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+        bar = self._body.verticalScrollBar()
+        viewport = self._body.viewport()
+        local = viewport.mapFromGlobal(QPoint(global_pos))
+        edge = max(1, int(scaled_px(QUEUE_DRAG_EDGE_PX)))
+        step = max(1, self._body.row_pitch() // 2)
+        if local.y() < edge:
+            bar.setValue(max(bar.minimum(), int(bar.value()) - step))
+        elif local.y() > viewport.height() - edge:
+            bar.setValue(min(bar.maximum(), int(bar.value()) + step))
+
+    def _landing_index(self, viewport_y: int) -> int:
+        """The insertion slot under a VIEWPORT y: the number of cards whose vertical middle is above the cursor.
+
+        Slot `i` means "in front of row i", `len(items)` means "behind the last row" - the same convention the model's
+        `move_rows_to` takes, so no arithmetic happens between the picture and the move.
+        """
+        content_y = int(viewport_y) + int(self._body.verticalScrollBar().value())
+        body = self._body
+        half = self.row_height() // 2
+        total = len(self._items)
+        landing = 0
+        while landing < total and content_y > body.row_top(landing) + half:
+            landing += 1
+        return landing
+
+    def _show_drop_line(self, viewport_pos: QPoint) -> None:
+        """Paint the landing as a line in the GAP it belongs to; hide it when the block would not move."""
+        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+        total = len(self._items)
+        if total <= 0 or not self._drag_travel:
+            self._drag_landing = None
+            self._drop_line.hide()
+            return
+        landing = self._landing_index(viewport_pos.y())
+        block = sorted(int(row) for row in self._drag_travel)
+        # A landing at either end of the block's own span leaves every row where it is: show nothing, because a line
+        # there would promise a move the release does not make.
+        if block[0] <= landing <= block[-1] + 1:
+            self._drag_landing = None
+            self._drop_line.hide()
+            return
+        self._drag_landing = landing
+        gap = max(1, self._body.row_gap())
+        if landing < total:
+            top = self._body.row_top(landing) - gap // 2
+        else:
+            top = self._body.row_top(total - 1) + self.row_height() + gap // 2
+        thickness = max(1, int(scaled_px(QUEUE_DROP_LINE_PX)))
+        span = self._body.span()
+        width = max(0, self._body._row_width_px())
+        y = top - int(self._body.verticalScrollBar().value())
+        self._drop_line.set_line(QRect(span, y - thickness // 2, width, thickness))
+
+    def _finish_drag(self) -> None:
+        """Drop: the block lands where the line stood, through the MODEL's own order (never a second list)."""
+        landing = self._drag_landing
+        rows = sorted(self._drag_travel)
+        self._drop_ghost()
+        self._drop_line.hide()
+        self._dragging = False
+        self._drag_row = None
+        self._drag_travel = set()
+        self._drag_landing = None
+        if landing is None or not rows or self._source is None:
+            return
+        mover = getattr(self._source, "move_rows", None)
+        if not callable(mover):
+            return
+        try:
+            mover(rows, int(landing))
+        except Exception:  # pragma: no cover - a model that refuses the gesture
+            pass
+
+    def _drop_ghost(self) -> None:
+        ghost, self._ghost = self._ghost, None
+        if ghost is not None:
+            try:
+                ghost.hide()
+                ghost.deleteLater()
+            except RuntimeError:  # pragma: no cover - a ghost already collected with its window
+                pass
+
+    def hideEvent(self, event) -> None:  # noqa: N802 - Qt API
+        # A page that goes away mid-drag must not leave the ghost and the line floating on the window.
+        if self._dragging:
+            self._drop_ghost()
+            self._drop_line.hide()
+            self._dragging = False
+            self._drag_row = None
+            self._drag_travel = set()
+            self._drag_landing = None
+        super().hideEvent(event)
 
     def _on_row_right_clicked(self) -> None:
         """A right click on a row OPENS THE MENU FOR THAT ROW: the row under the cursor is selected first.
