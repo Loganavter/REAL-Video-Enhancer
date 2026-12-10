@@ -850,7 +850,17 @@ class MainWindow(QMainWindow):
         self.videoHDR = info.get("is_hdr", False)
         self.videoBitDepth = info.get("bit_depth", None)
 
+    #: How many files a folder add takes INLINE, in the click itself. A handful is a few milliseconds and reads as an
+    #: instant answer (and keeps a synchronous caller - a test, the capture channel - seeing the rows it asked for);
+    #: a real folder is sliced, one file per turn of the event loop (see `_batch_queue_steps`).
+    BATCH_ADD_INLINE_FILES = 8
+
     def addToRenderQueue(self):
+        if getattr(self, "_batchQueueSteps", None) is not None:
+            # The second press cannot join a pass that is already running: rows are queued once, and a second walk over
+            # the same folder would only find them as duplicates.
+            NotificationOverlay("Still adding the folder...", self, timeout=1500)
+            return
         if getattr(self, "videoProbePending", None):
             # The window keeps painting while the file is read, so the click is possible before the probe lands. The
             # numbers it would queue (width/height/fps) are still the previous file's - or empty.
@@ -875,78 +885,17 @@ class MainWindow(QMainWindow):
             if not self.batchVideos:
                 NotificationOverlay("No videos loaded - pick the folder again.", self, timeout=2000)
                 return
-            added = 0
-            #: Every file this folder add did NOT queue, by name: the probe's refusals (already collected while it
-            #: read the folder), rows the queue already holds, and files whose overwrite the person declined. The
-            #: report names each one, so "Added 7" can never stand in for a folder of 12 (defect 11, 2026-12-08).
-            skipped: list[str] = [os.path.basename(path) for path in self.batchSkipped]
-
-            def skip(path: str) -> None:
-                name = os.path.basename(str(path or "").replace("\\", "/")).strip()
-                if name and name not in skipped:
-                    skipped.append(name)
-
-            for index, video in enumerate(list(self.batchVideos)):
-                # The folder read already probed this file; asking again is what made a batch add feel like a freeze
-                # (one backend interpreter per video on the GUI thread).
-                info = self.batchInfo.get(video)
-                if info:
-                    self._applyVideoInfo(info)
-                else:
-                    videoHandler = VideoLoader(video)
-                    videoHandler.loadVideo()
-                    videoHandler.getData()
-                    self._applyVideoInfo({
-                        "width": videoHandler.width, "height": videoHandler.height, "fps": videoHandler.fps,
-                        "duration": videoHandler.duration, "total_frames": videoHandler.total_frames,
-                        "codec": videoHandler.codec_str, "bitrate": videoHandler.bitrate,
-                        "color_space": videoHandler.color_space, "pixel_format": videoHandler.pixel_format,
-                        "is_hdr": videoHandler.is_hdr, "bit_depth": videoHandler.bit_depth,
-                    })
-
-                # The per-file answer (no field write): a batch of N files must get N output names even when the field
-                # carries one path the user chose.
-                default_output_path = self.derivedOutputFile(video, output_path)
-
-                # check if file already exists in renderQueue
-                if any(item.outputPath == default_output_path for item in self.renderQueue.getQueue()):
-                    skip(video)
-                    continue
-
-                renderOptions = self.getCurrentRenderOptions(
-                    input_file=video,
-                    output_path=default_output_path,
-                )
-                if renderOptions == 1:
-                    # A whole-batch refusal (nothing loaded, no model ticked, a model that would not download): the
-                    # refusal said WHY, and the files this pass never reached are still a shortfall - they are named
-                    # rather than dropped after the rows already queued (defect 11, 2026-12-08).
-                    for unreached in self.batchVideos[index:]:
-                        skip(unreached)
-                    NotificationOverlay(batch_add_message(added, skipped), self, timeout=2500)
-                    self.processTab.refreshQueueRows()
-                    return
-                # Same rule as the single add: the question is asked when the row is queued. A batch asks once per
-                # colliding file and a "No" skips only that file - the derived `_(n)` name means collisions are the
-                # exception, not the rule.
-                from src.ui.ProcessTab import would_ask_for_overwrite
-
-                if would_ask_for_overwrite(default_output_path):
-                    if not self.processTab.askForOverwrite(default_output_path):
-                        skip(video)
-                        continue
-                    renderOptions.overwrite_approved = True
-                self.renderQueue.add(renderOptions)
-                added += 1
-
-            # The batch STAYS loaded: it used to be cleared right here, so a second "Add to queue" press did nothing at
-            # all and read as "the list reset itself" (owner, 2026-11-22). Pressing again now adds whatever is new and
-            # names every file it left out, so a shortfall is never just a smaller number.
-            NotificationOverlay(batch_add_message(added, skipped), self, timeout=2000)
-            # The compact card is a VIEW of this model and the 100 ms tick that mirrors it runs with a render, not at
-            # idle: without this call a row added by the Add button sat in the tab's list while the pane still said
-            # "The render queue is empty" (measured live 2026-12-02).
-            self.processTab.refreshQueueRows()
+            # The pass is a GENERATOR (`_batch_queue_steps`): one file per `next()`. A folder of a hundred files
+            # costs about 21 ms a file in row widgets alone (measured 2026-12-10: 300 files, 6.37 s, once the batch
+            # write had replaced the per-file table rebuild), and running that inside the click painted nothing until
+            # it ended - a full minute of frozen window. The work builds Qt widgets, so it cannot move to a worker;
+            # it is SLICED instead, one file per turn of the event loop, and the window stays live between slices.
+            steps = self._batch_queue_steps(list(self.batchVideos), output_path)
+            if len(self.batchVideos) <= self.BATCH_ADD_INLINE_FILES:
+                for _step in steps:
+                    pass
+            else:
+                self._start_batch_queue_steps(steps, len(self.batchVideos))
             return
 
         # A value that is two paths glued (measured 2026-12-08: an input's path followed by an old output's path, with
@@ -999,6 +948,132 @@ class MainWindow(QMainWindow):
         # at idle a single-file add reached the tab's list and never the card (measured live 2026-12-02). The batch
         # path above carries the same call.
         self.processTab.refreshQueueRows()
+
+    # -- the folder add, sliced ------------------------------------------------------------------------
+
+    def _batch_queue_steps(self, videos, output_path):
+        """The folder add as a generator: one file per `next()`, the report on the last turn.
+
+        Every decision this loop makes is the same one it made inside the click; what changed is only that it now
+        YIELDS between files, so a pump can hand the event loop a turn and the window keeps painting.
+        """
+        added = 0
+        #: Every file this folder add did NOT queue, by name: rows the queue already holds and files whose overwrite
+        #: the person declined. The probe's refusals are NOT seeded here - they were never part of the batch the read
+        #: reported as loaded, and mixing them in made the two messages disagree: "Loaded 120 videos" followed by
+        #: "Added 119, skipped: <5 names>" reads as 119 + 5 = 124 out of 120 (measured 2026-12-10 on a folder of 124
+        #: files, 4 of them unreadable). They are named in their own clause below.
+        skipped: list[str] = []
+        unread: list[str] = [os.path.basename(path) for path in self.batchSkipped]
+        #: The rows this pass queued. They go into the model in ONE write at the end: `RenderQueue.add` rebuilds every
+        #: row of the table for every name it takes (measured 2026-12-10: 300 files, 219.76 s, ~N^2/2 row builds),
+        #: while a batch of 120 is meant to be instant.
+        pending: list = []
+        #: The output names already taken, read ONCE here and kept as the pass goes: the per-file "already in the
+        #: queue" test used to copy and scan the whole queue for every file.
+        queued_outputs = {item.outputPath for item in self.renderQueue.getQueue()}
+        total = len(videos)
+
+        def skip(path: str) -> None:
+            name = os.path.basename(str(path or "").replace("\\", "/")).strip()
+            if name and name not in skipped:
+                skipped.append(name)
+
+        for index, video in enumerate(videos):
+            # The folder read already probed this file; asking again is what made a batch add feel like a freeze (one
+            # backend interpreter per video on the GUI thread).
+            info = self.batchInfo.get(video)
+            if info:
+                self._applyVideoInfo(info)
+            else:
+                videoHandler = VideoLoader(video)
+                videoHandler.loadVideo()
+                videoHandler.getData()
+                self._applyVideoInfo({
+                    "width": videoHandler.width, "height": videoHandler.height, "fps": videoHandler.fps,
+                    "duration": videoHandler.duration, "total_frames": videoHandler.total_frames,
+                    "codec": videoHandler.codec_str, "bitrate": videoHandler.bitrate,
+                    "color_space": videoHandler.color_space, "pixel_format": videoHandler.pixel_format,
+                    "is_hdr": videoHandler.is_hdr, "bit_depth": videoHandler.bit_depth,
+                })
+
+            # The per-file answer (no field write): a batch of N files must get N output names even when the field
+            # carries one path the user chose.
+            default_output_path = self.derivedOutputFile(video, output_path)
+
+            # check if file already exists in renderQueue
+            if default_output_path in queued_outputs:
+                skip(video)
+                yield
+                continue
+
+            renderOptions = self.getCurrentRenderOptions(
+                input_file=video,
+                output_path=default_output_path,
+            )
+            if renderOptions == 1:
+                # A whole-batch refusal (nothing loaded, no model ticked, a model that would not download): the refusal
+                # said WHY, and the files this pass never reached are still a shortfall - they are named rather than
+                # dropped after the rows already queued (defect 11, 2026-12-08).
+                for unreached in videos[index:]:
+                    skip(unreached)
+                # The rows approved before the refusal are still the person's answer: they go in before the report, and
+                # `added` already counts them.
+                self.renderQueue.add_many(pending)
+                NotificationOverlay(batch_add_message(added, skipped, total=total, unread=unread), self, timeout=2500)
+                self.processTab.refreshQueueRows()
+                return
+            # Same rule as the single add: the question is asked when the row is queued. A batch asks once per colliding
+            # file and a "No" skips only that file - the derived `_(n)` name means collisions are the exception, not the
+            # rule. The question is modal and runs its own event loop; the pump's re-entry guard is what keeps a second
+            # slice out of it.
+            from src.ui.ProcessTab import would_ask_for_overwrite
+
+            if would_ask_for_overwrite(default_output_path):
+                if not self.processTab.askForOverwrite(default_output_path):
+                    skip(video)
+                    yield
+                    continue
+                renderOptions.overwrite_approved = True
+            pending.append(renderOptions)
+            queued_outputs.add(renderOptions.outputPath)
+            added += 1
+            yield
+
+        self.renderQueue.add_many(pending)
+
+        # The batch STAYS loaded: it used to be cleared right here, so a second "Add to queue" press did nothing at all
+        # and read as "the list reset itself" (owner, 2026-11-22). Pressing again now adds whatever is new and names
+        # every file it left out, so a shortfall is never just a smaller number.
+        NotificationOverlay(batch_add_message(added, skipped, total=total, unread=unread), self, timeout=2000)
+        # The compact card is a VIEW of this model and the 100 ms tick that mirrors it runs with a render, not at idle:
+        # without this call a row added by the Add button sat in the tab's list while the pane still said "The render
+        # queue is empty" (measured live 2026-12-02).
+        self.processTab.refreshQueueRows()
+
+    def _start_batch_queue_steps(self, steps, total: int) -> None:
+        """Drive a sliced folder add: one file per turn of the event loop, the window live in between."""
+        self._batchQueueSteps = steps
+        self._batchQueueTotal = max(1, int(total))
+        self._batchQueueCount = 0
+        self._pump_batch_queue_steps()
+
+    def _pump_batch_queue_steps(self) -> None:
+        """One slice: one file, then hand the event loop a turn (a repaint, a press, the modal's own loop)."""
+        steps = getattr(self, "_batchQueueSteps", None)
+        if steps is None:
+            return
+        try:
+            next(steps)
+        except StopIteration:
+            self._batchQueueSteps = None
+            return
+        self._batchQueueCount += 1
+        if self._batchQueueCount % 25 == 0:
+            NotificationOverlay(f"Adding videos: {self._batchQueueCount} / {self._batchQueueTotal}",
+                                self, timeout=600)
+        QTimer.singleShot(0, self._pump_batch_queue_steps)
+
 
     def startRender(self, renderQueue=None):
         # Remember the model this job runs with: the upscale list's first entry is an accident of the file listing (a 4x
@@ -1273,7 +1348,19 @@ class MainWindow(QMainWindow):
                 self.page_handles.general.inputFileText.setText("")
                 self.page_handles.general.inputFileText.setEnabled(True)
                 return
-            NotificationOverlay(f"Loaded {len(self.batchVideos)} videos.", self, timeout=1500)
+            # The folder's OWN total, so the read and the add count the same population: the files the probe refused
+            # are named here, at the moment they are refused, instead of turning up in the add's "skipped" beside a
+            # denominator they were never part of (measured 2026-12-10: 124 files, 4 unreadable, "Loaded 120" then
+            # "Added 119, skipped: <5 names>").
+            loaded = len(self.batchVideos)
+            unreadable = len(self.batchSkipped)
+            if unreadable:
+                NotificationOverlay(
+                    f"Loaded {loaded} of {loaded + unreadable} videos - {unreadable} could not be read.",
+                    self, timeout=2000,
+                )
+            else:
+                NotificationOverlay(f"Loaded {loaded} videos.", self, timeout=1500)
             self._run_deferred_batch_add()
 
         def on_failed(message: str) -> None:

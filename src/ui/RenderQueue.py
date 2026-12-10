@@ -416,6 +416,27 @@ class RenderQueue:
             self.qlistwidget.addItem(renderable.inputFile)
             self.inputNameList.append(renderable.inputFile)
 
+    def add_many(self, renderables) -> None:
+        """Append a whole batch in ONE write - the batch add's rebuild, not one per file.
+
+        `add` per file rebuilds every row of the table for every inserted name (`RenderQueueTable.insertItem` ->
+        `set_names` -> `_set_jobs`, which destroys and recreates the rows), so a folder of N files paid N rebuilds of a
+        growing list - about N^2/2 row widgets. Measured 2026-12-10 on a leased display: 300 files took 219.76 s for
+        that reason (`getCurrentRenderOptions` was 0.14 ms a file, `derivedOutputFile` 0.02 ms). One append here is one
+        rebuild, and the rows are the same rows `add` makes.
+        """
+        # `1` is `getCurrentRenderOptions`'s refusal sentinel, never a row.
+        rows = [row for row in (renderables or ()) if row is not None and not isinstance(row, int)]
+        if not rows:
+            return
+        with self._lock:
+            for renderable in rows:
+                self._ensure_state(renderable)
+                self._stamp_added(renderable)
+                self.queue.append(renderable)
+                self.inputNameList.append(renderable.inputFile)
+            self.qlistwidget.addItems([renderable.inputFile for renderable in rows])
+
     def addToStart(self, renderable: RenderOptions):
         """Insert a row at the top. Also allowed mid-run: the next ``take_next_pending`` picks it up first."""
         with self._lock:
@@ -755,24 +776,39 @@ class RenderQueue:
         return self.moveSelected(direction)
 
 
-def batch_add_message(added: int, skipped) -> str:
-    """The ONE report a folder add gives: how many rows went in, and every skipped file BY NAME.
+def batch_add_message(added: int, skipped, *, total: int | None = None, unread=()) -> str:
+    """The ONE report a folder add gives: how many rows went in, and every file it left out BY NAME.
 
     A batch that queues part of a folder and reports only a count is indistinguishable from a complete one - the
     person sees "Added 7 to the queue", the folder had 12, and nothing says which five are missing (defect 11,
     measured 2026-12-08). The caller collects the names where it decides to skip a file (already queued, refused
-    overwrite, unreadable probe) and states them here; a shortfall is never silent.
+    overwrite) and states them here; a shortfall is never silent.
+
+    `total` is the batch the read reported as loaded, so the report closes its own arithmetic: "Added 119 of 120".
+    `unread` are the files the folder read REFUSED - they were never in that batch, so they are named separately
+    instead of being added to a count they do not belong to. Measured 2026-12-10 on a folder of 124 files (4
+    unreadable): the report read "Added 119, skipped: <5 names>" next to "Loaded 120 videos", i.e. 124 out of 120.
     """
     try:
         count = max(0, int(added))
     except (TypeError, ValueError):
         count = 0
     names = [str(name).strip() for name in (skipped or ()) if str(name).strip()]
+    unread_names = [str(name).strip() for name in (unread or ()) if str(name).strip()]
+    denominator = ""
+    try:
+        if total is not None and int(total) > 0:
+            denominator = f" of {int(total)}"
+    except (TypeError, ValueError):
+        denominator = ""
     if count:
-        message = f"Added {count} to the queue"
+        message = f"Added {count}{denominator} to the queue"
         if names:
             message += ", skipped: " + ", ".join(names)
-        return message
-    if names:
-        return "Nothing added; skipped: " + ", ".join(names)
-    return "Nothing to add"
+    elif names:
+        message = "Nothing added; skipped: " + ", ".join(names)
+    else:
+        message = "Nothing to add"
+    if unread_names:
+        message += (f". {len(unread_names)} could not be read: " + ", ".join(unread_names))
+    return message
