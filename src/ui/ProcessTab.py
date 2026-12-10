@@ -4174,6 +4174,11 @@ class ProcessTab:
             self._display_bridge.announce_box(box)
         except Exception as exc:
             log(f"preview: announcing the zoomed box failed ({exc})")
+        if bool(getattr(self, "_preview_paused", False)):
+            # A HELD pane is fed no streaming frames, so the box just announced would wait for a publication that never
+            # comes: the full-resolution picture appeared only after the render was prodded back to life (measured
+            # 2026-12-10). Ask for the moment the pane stands on - one frame, answered at the new box.
+            self._reask_held_moment()
         if not self._queue_owns_pane():
             return
         if not self._queue_decoder_paints():
@@ -4188,6 +4193,45 @@ class ProcessTab:
                 reopen()
             except Exception as exc:
                 log(f"preview: reopening the queue decoder at the zoomed box failed ({exc})")
+
+    def _reask_held_moment(self) -> None:
+        """Ask the renderer for the moment a HELD pane stands on, so a new box arrives as a picture, not later.
+
+        Only for the display feed: a tail, a finished file or a queue item has its own decoder and its own re-open.
+        The ask is the same one-frame loan a strip press writes (`preview.use_cases.seek.request_display_seek`), so it
+        goes through the bridge and keeps `wanted` set until the answer lands.
+        """
+        try:
+            from .preview.inputs import inputs_of
+            from .preview.owner import owner_of
+            from .preview.state import PreviewBackendKind
+
+            if owner_of(inputs_of(self)).kind is not PreviewBackendKind.DISPLAY_FEED:
+                return
+        except Exception:                      # pragma: no cover - a hand-built page keeps its old behaviour
+            return
+        clip = float(self._clip_duration() or 0.0)
+        if clip <= 0.0:
+            return                           # no timeline: a share cannot become seconds, nothing to ask for
+        pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
+        named = getattr(pane, "shown_time", None)
+        moment = None
+        if callable(named):
+            try:
+                moment = named()
+            except Exception:
+                moment = None
+        if moment is None:
+            moment = float(getattr(self, "_preview_playhead", 0.0) or 0.0)
+        fraction = max(0.0, min(1.0, float(moment) / clip))
+        ask = getattr(self._display_bridge, "ask", None)
+        if not callable(ask):
+            return
+        try:
+            if ask(fraction, hold=True):
+                log(f"preview: view box re-asked for the held moment {float(moment):.3f}s")
+        except Exception as exc:
+            log(f"preview: re-asking the held moment failed ({exc})")
 
     def _queue_decoder_paints(self) -> bool:
         """Whether the QUEUE ITEM'S OWN DECODER is the pane's painter right now (not the render's feed/tail).
