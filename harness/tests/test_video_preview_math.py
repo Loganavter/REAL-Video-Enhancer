@@ -593,3 +593,36 @@ def test_an_empty_publication_does_not_clear_the_result_half(surface):
     # An explicit clear (no name) still clears.
     surface.set_frame(None)
     assert surface._frame is None
+
+
+def test_one_to_one_is_reachable_when_the_source_is_smaller_than_the_pane():
+    """A frame smaller than the pane fits ABOVE 1:1, and the wheel's floor used to clamp the 1:1 verb back onto the fit.
+
+    Measured 2026-12-10: a 1440x1080 source in a 1570x1286 pane fits at 1.09, so `set_zoom(1.0)` was clamped to the fit
+    and the button did nothing at all - it read as a second Fit. The floor is the smaller of the fit and 1:1 now: a
+    wheel still cannot leave the whole frame visible, and the deliberate actual-size view is reachable.
+    """
+    _app = QApplication.instance() or QApplication([])
+    widget = VideoPreviewSurface()
+    widget.resize(1570, 1286)
+    image = QImage(1440, 1080, QImage.Format.Format_RGBA8888)
+    image.fill(QColor("#204060"))
+    widget.set_frame(image)
+
+    fit = widget._fit_scale()
+    assert fit > 1.0, f"this case needs a source smaller than the pane, fit was {fit}"
+    widget.reset_view()
+    assert widget.zoom_is_fit() is True
+
+    widget.set_zoom(1.0)                     # what the 1:1 verb asks the pane for
+    assert widget.zoom_is_fit() is False, "1:1 stayed the fitted view"
+    assert widget.zoom() == pytest.approx(1.0), "1:1 was clamped back to the fit scale"
+    rect = widget._frame_rect()
+    assert (round(rect.width()), round(rect.height())) == (1440, 1080), (
+        "1:1 must draw the frame at its own pixel size (with gutters, which is what 1:1 means for a small source)")
+
+    # The floor still does its first job: a frame BIGGER than the pane cannot be zoomed out past the whole frame.
+    widget.resize(640, 400)
+    widget.reset_view()
+    widget.set_zoom(0.01)
+    assert widget.zoom() == pytest.approx(widget._fit_scale(), rel=1e-6)
