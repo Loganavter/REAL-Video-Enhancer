@@ -100,12 +100,12 @@ PAGE_PLATE_TOKEN = "surface.page"
 
 #: The page plate's inset from the stack's rect and its corner radius, in DESIGN px. Both resolve through `scaled_px()`
 #: where the plate is created and placed, never at import (an import-time number would freeze the startup factor).
-PAGE_PLATE_MARGIN_PX = 6
+PAGE_PLATE_MARGIN_PX = 0
 
 #: A page's own padding inside the plate. The original's stack carries `padding: 10px 5px` and its pages add 2,
 #: which is exactly the 12 px horizontal / 7 px vertical dark band measured around the content on its capture.
 PAGE_PADDING_PX = 2
-PAGE_PLATE_RADIUS_PX = 10
+PAGE_PLATE_RADIUS_PX = 25
 
 
 def window_default_size() -> QSize:
@@ -296,12 +296,10 @@ def _restate_shell_surfaces(window, gutter, plate) -> bool:
         # The gutter is a palette fill (`setAutoFillBackground`), because a plain `QStackedWidget` has no toolkit
         # counterpart to paint a token; its palette is a second copy that goes stale exactly like the window's.
         #
-        # It wears the PAGE colour, not the body: the stack and the plate are one surface around the content, which
-        # is how the original is built (`QStackedWidget{background:#16191d; padding:5px 10px}` in its own sheet - no
-        # second dark layer, no light gutter between them). Measured 2026-12-10 against the owner's 2.4.x capture:
-        # with the body colour here the dark band around the content was 19 px where the original shows 12, and the
-        # 6 px of gutter read as a light rim inside the page.
-        gutter_colour = toolkit_theme.token_color("surface.page") or colour
+        # The gutter keeps the BODY colour on purpose: the plate is stretched over the whole stack (margin 0) and
+        # paints `surface.page` with its own radius, so the gutter is never visible - and a dark RECTANGULAR gutter
+        # here would square off the plate's corners (measured 2026-12-10: painting it `surface.page` did exactly that).
+        gutter_colour = colour
         gutter.setAutoFillBackground(True)
         gutter_palette = gutter.palette()
         gutter_palette.setColor(QPalette.ColorRole.Window, gutter_colour)
