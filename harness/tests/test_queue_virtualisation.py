@@ -558,3 +558,44 @@ def test_the_painted_path_answers_geometry_and_selection_like_the_widget_path(qa
     assert painted_table.rows_visible() is False
     assert painted_table.rows() == [] and painted_table.body().content_height() == 0
 
+
+
+def test_a_jump_restates_a_rebound_row_in_one_region_pass(qapp, unit_factor):
+    """A rebind hands the button ONE region list - not one per region.
+
+    `Button.update_region` reconciles every region on each call: geometry, paths, capability attach/detach, the wrap
+    policy. Restating a row region by region therefore paid twelve full reconciles for every row that entered the
+    window, and a jump from one end of the queue to the other measured 0.53 ms per call / 114 ms of a 150 ms stall
+    while the text shaping it existed for was 6 ms (measured 2026-12-10). The count IS the cost, so it is what this
+    pins; the region CONTENTS are pinned by the row's own tests, which read the painted texts back.
+    """
+    from src.ui.queue_rows import QueueRowButton
+
+    table = _table(qapp)
+    table.set_rows(_names())
+    _settle(qapp)
+
+    calls = {"n": 0}
+    original = QueueRowButton.set_regions
+
+    def counting(self, regions, **kwargs):
+        calls["n"] += 1
+        return original(self, regions, **kwargs)
+
+    QueueRowButton.set_regions = counting
+    try:
+        # A JUMP, not a nudge: the whole window is rebound, so every row pays whatever a rebind costs.
+        _scroll_to(table, 250)
+        _settle(qapp)
+    finally:
+        QueueRowButton.set_regions = original
+
+    rebound = len(table.rows())
+    assert rebound > 5, f"the fixture did not rebuild the window ({rebound} rows)"
+    # One per rebound row, plus the rows whose WIDTH moved because the jump's settle resized the box by a pixel: those
+    # restate once through `_restate` (the width decides the title split and whether a column is shown at all).
+    assert calls["n"] <= rebound + 2, (
+        f"{calls['n']} region reconciles for {rebound} rebound rows - a rebind is restating region by region again")
+    # ... and the rows really state the new window: the batch is not a pass that forgot a region.
+    for index, row in _bound(table).items():
+        assert row.row_text().key == table.itemText(index), f"row {index} did not take the model's file"

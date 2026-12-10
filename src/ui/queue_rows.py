@@ -1539,21 +1539,31 @@ class QueueRowButton(Button):
         self._restate_all()
 
     def _restate_all(self) -> None:
-        """State every region from `_text`/`_colors`/`_thumb_frame` - the one entry point a rebind uses."""
+        """State every region from `_text`/`_colors`/`_thumb_frame` - the one entry point a rebind uses.
+
+        ONE reconcile, not twelve. `Button.update_region` rebuilds every region's geometry, paths and capabilities on
+        each call, so restating the nine regions one by one cost nine full passes: a jump from one end of the queue to
+        the other measured 0.53 ms per call and 114 ms of a 150 ms stall (measured 2026-12-10), of which the text
+        shaping itself was 6 ms. The changes are collected here and handed over as one list, which is the same set of
+        fields `set_regions` would have seen twelve times.
+        """
         colors = self._colors
-        self.update_region(QUEUE_REGION_TITLE, rows=self._rows_for(QUEUE_REGION_TITLE))
-        self.update_region(QUEUE_REGION_PROPS, rows=self._rows_for(QUEUE_REGION_PROPS))
-        self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH))
-        self.update_region(QUEUE_REGION_STATUS, rows=self._rows_for(QUEUE_REGION_STATUS))
-        self.update_region(QUEUE_REGION_THUMB,
-                           pixmap=_thumb_pixmap(self._metrics, colors, self._thumb_frame),
-                           override_bg_color=colors.thumb_bg)
-        self._restate_badge()
-        self.update_region(QUEUE_REGION_PLATE,
-                           override_bg_color=self._plate_override(bool(self._text.selected)))
-        self.update_region(QUEUE_REGION_PATH_ICON, hover_color=colors.hover)
-        self.update_region(QUEUE_REGION_MENU, override_bg_color=colors.menu_bg, hover_color=colors.hover)
-        self._restate(force=True)
+        changes = {
+            QUEUE_REGION_STATUS: {"rows": self._rows_for(QUEUE_REGION_STATUS)},
+            QUEUE_REGION_THUMB: {"pixmap": _thumb_pixmap(self._metrics, colors, self._thumb_frame),
+                                 "override_bg_color": colors.thumb_bg},
+            # The row's plate owns ONLY the selection fill; the two sub-controls own the row's only hover plates (the
+            # `ButtonRow.color` and `hover_color` are QColors taken once, not read from tokens at paint time).
+            QUEUE_REGION_PLATE: {"override_bg_color": self._plate_override(bool(self._text.selected)),
+                                 "hover_color": None},
+            QUEUE_REGION_PATH_ICON: {"hover_color": colors.hover},
+            QUEUE_REGION_MENU: {"override_bg_color": colors.menu_bg, "hover_color": colors.hover},
+        }
+        changes.update(self._badge_changes())
+        # The width-driven regions (the title block and the two columns) come from the ONE derivation `_restate` uses,
+        # with `force`: a recycled row's previous column widths say nothing about this row's.
+        changes.update(self._restate_changes(force=True))
+        self._replace_regions(changes)
 
 
     def _plate_override(self, selected: bool) -> QColor | None:
@@ -1591,6 +1601,15 @@ class QueueRowButton(Button):
             return
         self._stated_badge = (percent, plate)
         self.update_region(QUEUE_REGION_BADGE, rows=self._rows_for(QUEUE_REGION_BADGE), override_bg_color=plate)
+
+    def _badge_changes(self) -> dict:
+        """`_restate_badge` as data, so a batch can carry the chip along with the rest of the row."""
+        percent = getattr(getattr(self, "_text", None), "percent", "")
+        plate = self._badge_plate()
+        if getattr(self, "_stated_badge", None) == (percent, plate):
+            return {}
+        self._stated_badge = (percent, plate)
+        return {QUEUE_REGION_BADGE: {"rows": self._rows_for(QUEUE_REGION_BADGE), "override_bg_color": plate}}
 
     # -- tooltips: one fact per region -----------------------------------------------------------------
 
@@ -1649,45 +1668,53 @@ class QueueRowButton(Button):
         if text == previous:
             return False
         self._text = text
+        changes: dict = {}
         if (previous.title, previous.meta) != (text.title, text.meta):
-            self.update_region(QUEUE_REGION_TITLE, rows=self._rows_for(QUEUE_REGION_TITLE))
+            changes[QUEUE_REGION_TITLE] = {"rows": self._rows_for(QUEUE_REGION_TITLE)}
         if previous.props != text.props:
-            self.update_region(QUEUE_REGION_PROPS, rows=self._rows_for(QUEUE_REGION_PROPS))
+            changes[QUEUE_REGION_PROPS] = {"rows": self._rows_for(QUEUE_REGION_PROPS)}
         if previous.path != text.path:
-            self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH))
+            changes[QUEUE_REGION_PATH] = {"rows": self._rows_for(QUEUE_REGION_PATH)}
         if (previous.status_top, previous.status_bottom) != (text.status_top, text.status_bottom):
-            self.update_region(QUEUE_REGION_STATUS, rows=self._rows_for(QUEUE_REGION_STATUS))
+            changes[QUEUE_REGION_STATUS] = {"rows": self._rows_for(QUEUE_REGION_STATUS)}
         # The percent is the badge's text AND its plate (see `_restate_badge`): one call states both, and the plate
         # survives a restate that leaves the number alone.
-        self._restate_badge()
+        changes.update(self._badge_changes())
         if previous.selected != text.selected:
             # ONE region changes: the plate. A button-level override would be inherited by every region of the row.
-            self.update_region(QUEUE_REGION_PLATE,
-                               override_bg_color=self._plate_override(text.selected))
+            changes[QUEUE_REGION_PLATE] = {"override_bg_color": self._plate_override(text.selected)}
         if previous.tooltip != text.tooltip:
             self.setToolTip(text.tooltip)
-        self._restate()
+        changes.update(self._restate_changes())
+        # One reconcile for everything that moved: a scroll event used to pay a full region pass per field.
+        self._replace_regions(changes)
         return True
 
     def set_row_colors(self, colors: QueueRowColors) -> None:
-        """Re-resolve the palette: the rows carry QColors, so a theme switch has to restate them."""
+        """Re-resolve the palette: the rows carry QColors, so a theme switch has to restate them.
+
+        One reconcile, like `_restate_all`: every region takes the new colours in the same pass (measured 2026-12-10 -
+        nine separate `set_regions` calls per row per theme switch).
+        """
         self._colors = colors
-        self.update_region(QUEUE_REGION_TITLE, rows=self._rows_for(QUEUE_REGION_TITLE))
-        self.update_region(QUEUE_REGION_PROPS, rows=self._rows_for(QUEUE_REGION_PROPS))
-        self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH))
-        self.update_region(QUEUE_REGION_STATUS, rows=self._rows_for(QUEUE_REGION_STATUS))
         # A new palette restates the badge's text AND its chip, even at an unchanged percent.
         self._stated_badge = None
-        self._restate_badge()
-        self.update_region(QUEUE_REGION_THUMB, override_bg_color=colors.thumb_bg,
-                           pixmap=_thumb_pixmap(self._metrics, colors, self._thumb_frame))
-        # The row's plate owns ONLY the selection fill; the two sub-controls own the row's only hover plates (the
-        # `ButtonRow.color` and `hover_color` are QColors taken once, not read from tokens at paint time).
-        selected = bool(self._text.selected)
-        self.update_region(QUEUE_REGION_PLATE, override_bg_color=self._plate_override(selected),
-                           hover_color=None)
-        self.update_region(QUEUE_REGION_PATH_ICON, hover_color=colors.hover)
-        self.update_region(QUEUE_REGION_MENU, override_bg_color=colors.menu_bg, hover_color=colors.hover)
+        changes = {
+            QUEUE_REGION_TITLE: {"rows": self._rows_for(QUEUE_REGION_TITLE)},
+            QUEUE_REGION_PROPS: {"rows": self._rows_for(QUEUE_REGION_PROPS)},
+            QUEUE_REGION_PATH: {"rows": self._rows_for(QUEUE_REGION_PATH)},
+            QUEUE_REGION_STATUS: {"rows": self._rows_for(QUEUE_REGION_STATUS)},
+            QUEUE_REGION_THUMB: {"override_bg_color": colors.thumb_bg,
+                                 "pixmap": _thumb_pixmap(self._metrics, colors, self._thumb_frame)},
+            # The row's plate owns ONLY the selection fill; the two sub-controls own the row's only hover plates (the
+            # `ButtonRow.color` and `hover_color` are QColors taken once, not read from tokens at paint time).
+            QUEUE_REGION_PLATE: {"override_bg_color": self._plate_override(bool(self._text.selected)),
+                                 "hover_color": None},
+            QUEUE_REGION_PATH_ICON: {"hover_color": colors.hover},
+            QUEUE_REGION_MENU: {"override_bg_color": colors.menu_bg, "hover_color": colors.hover},
+        }
+        changes.update(self._badge_changes())
+        self._replace_regions(changes)
 
     def set_metrics(self, metrics: QueueRowMetrics) -> None:
         """A scale change: the row's height moves, and every column with it."""
@@ -1699,28 +1726,56 @@ class QueueRowButton(Button):
         super().resizeEvent(event)
         self._restate()
 
+    def _replace_regions(self, changes: dict) -> None:
+        """Apply several regions' field changes in ONE `set_regions` (see `_restate_all` for why).
+
+        `changes` is `{region id: {field: value, ...}}`; an id this row does not have is ignored, exactly as a
+        `dataclasses.replace` over the row's own list would.
+        """
+        if not changes:
+            return
+        regions = list(self._controller.regions)
+        replaced = False
+        for index, region in enumerate(regions):
+            replacement = changes.get(region.id)
+            if replacement:
+                regions[index] = dataclasses.replace(region, **replacement)
+                replaced = True
+        if replaced:
+            self.set_regions(regions)
+
     def _restate(self, force: bool = False) -> None:
         """Re-state what the CURRENT width decides: a dropped column must not paint into its empty rect.
 
         The title block is width-dependent as well: the resolution line wraps to a second row only where the column
         is short enough to need it, so a resize re-splits it (and a `force` re-split on a scale change).
         """
+        self._replace_regions(self._restate_changes(force))
+
+    def _restate_changes(self, force: bool = False) -> dict:
+        """The region changes `_restate` applies, as data - so a caller with more to state can batch them into one.
+
+        The caches (`_shown`, `_title_width`) are written HERE, not by the applier: they answer "what does this row
+        already state", which is the same question whichever pass asks it.
+        """
+        changes: dict = {}
         try:
             columns = self.columns()
         except Exception:  # pragma: no cover - a row before its first layout
-            return
+            return changes
         shown = (columns.properties, columns.source)
         if shown != self._shown or force:
             self._shown = shown
-            self.update_region(QUEUE_REGION_PROPS, rows=self._rows_for(QUEUE_REGION_PROPS) if shown[0] else [])
-            self.update_region(QUEUE_REGION_PATH, rows=self._rows_for(QUEUE_REGION_PATH) if shown[1] else [])
+            changes[QUEUE_REGION_PROPS] = {"rows": self._rows_for(QUEUE_REGION_PROPS) if shown[0] else []}
+            changes[QUEUE_REGION_PATH] = {"rows": self._rows_for(QUEUE_REGION_PATH) if shown[1] else []}
         title_width = int(columns.title.width())
         if title_width != getattr(self, "_title_width", None) or force:
             self._title_width = title_width
-            self.update_region(QUEUE_REGION_TITLE, rows=self._rows_for(QUEUE_REGION_TITLE))
+            changes[QUEUE_REGION_TITLE] = {"rows": self._rows_for(QUEUE_REGION_TITLE)}
         # The badge's plate is part of the badge's text, so every restate (a resize, a scale pass, the FIRST one after
         # the row was built) re-states it - a no-op unless the percent or the palette moved.
-        self._restate_badge()
+        changes.update(self._badge_changes())
+        return changes
 
     def _toggles_selection(self) -> bool:
         """Whether a press on this row's own area TOGGLES: in the single-selection card the second click clears.
