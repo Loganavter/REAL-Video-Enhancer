@@ -465,7 +465,16 @@ class QueuePaneController(QObject):
         path = str(getattr(self, "_queue_pane_path", None) or "")
         if not path:
             return
+        # The moment the PANE stands on, not the queue's own clock: while the render feeds the pane that clock still
+        # reads 0.0, and reopening at it jumped the viewer back to the start (measured 2026-12-10: the reopen after a
+        # 1:1 press landed at `position=0.000s` over a frame the pane was showing at 3.670s).
         position = float(getattr(self, "_queue_pane_position", 0.0) or 0.0)
+        try:
+            standing = float(getattr(self._host.facts(), "preview_playhead", 0.0) or 0.0)
+        except Exception:
+            standing = 0.0
+        if standing > 0.0:
+            position = standing
         self._stop_queue_decoder()
         self.show_item(path, position)
 
