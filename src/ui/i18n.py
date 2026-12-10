@@ -120,6 +120,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # visible label and its tooltip. All three are catalogue keys the pane states at build/retranslate time; the
         # four rows are data. "all" is the button that opens the full queue, not a bare word in the data path.
         "The render queue is empty.": "Очередь рендера пуста.",
+        # The start's refusal when the queue holds rows but none of them is pending (every one is done, cancelled or
+        # failed): the pass would take nothing, so the page must not switch to "rendering" for it (2026-12-11).
+        "Nothing to render: every job is finished, cancelled or failed.":
+            "Запускать нечего: все задачи в очереди завершены, отменены или провалены.",
         "all": "все",
         "Open the Render Queue tab": "Открыть вкладку очереди рендера",
         # The compact queue card's three column captions and a row's fallback name (owner, 2026-12-02: the rows are a

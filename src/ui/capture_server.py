@@ -425,6 +425,20 @@ def start_render_job(window) -> dict:
     # that needs the tab's overwrite half. The sentence and the shape come from the shared refusal
     # (`_start_refusal_payload`), so this path and the dispatch gate cannot drift.
     from .ProcessTab import overwrite_prompt_path
+    from .render_jobs import no_pending_job
+
+    try:
+        nothing_pending = no_pending_job(queue.getQueue() if queue is not None else ())
+    except Exception:
+        nothing_pending = False
+    if nothing_pending:
+        # The pass takes `pending` rows only, so this click would flip the page to "rendering" and end in the same
+        # tick with no process (the window refuses it the same way, with a toast). Answered, not clicked: the caller
+        # can put a row back with `queue:requeue`.
+        report["refused"] = "nothing-pending"
+        report["error"] = "no pending job: every row is finished, cancelled or failed (queue:requeue puts one back)"
+        print("capture-server: start:render refused, the queue has no pending row", flush=True)
+        return report
 
     try:
         blocking_output = overwrite_prompt_path(queue)

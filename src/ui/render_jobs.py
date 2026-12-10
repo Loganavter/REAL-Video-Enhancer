@@ -39,6 +39,24 @@ def missing_input(jobs) -> str:
     return ""
 
 
+def no_pending_job(jobs) -> bool:
+    """True when no row of this queue can be started: every one is done, failed or cancelled.
+
+    The pass takes `pending` rows only (`RenderQueue.take_next_pending`), so a start on such a queue switches the whole
+    page into "rendering", opens the Render Queue tab and ends in the same tick with no process at all - reported
+    2026-12-11 as "it tries to start for a moment and then rolls back because the only video is failed". A start is
+    refused before any state change instead, and the refusal says which state the rows are in.
+
+    An EMPTY queue also answers True; the caller keeps its own "queue is empty" sentence for that case, because the two
+    are different things to tell a person.
+    """
+    for job in jobs or ():
+        state = getattr(job, "state", None)
+        if str(getattr(state, "status", "pending") or "pending") == "pending":
+            return False
+    return True
+
+
 def queue_row_painter(queue):
     """A `TextListWidget` row painter that draws the file name, a thin progress bar and the percentage."""
 

@@ -971,6 +971,16 @@ if __name__ == "__main__":
         _wait_worker_threads()
         _exit_after_flush(exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1))
     except BaseException:
+        # SAY WHY. This handler leaves with code 1 and printed NOTHING, so the app could only report the code: a refused
+        # output file (raised before the first frame) read as "the backend exited with code 1" with no reason anywhere -
+        # not in the dialog, not in the Logs tab, not in `logs-terminal.txt` (measured 2026-12-11). The traceback goes to
+        # the stream the app mirrors, and `_exit_after_flush` flushes it before the interpreter is skipped.
+        try:
+            import traceback as _traceback
+
+            _traceback.print_exc()
+        except Exception:  # pragma: no cover - a broken stream must not replace the exit code
+            pass
         _exit_after_flush(1)
     _wait_worker_threads()
     _exit_after_flush(0)
