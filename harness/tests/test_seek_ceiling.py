@@ -275,3 +275,96 @@ def test_a_queue_item_reaches_its_whole_file():
 
     assert _reach(tab, 42.0) == pytest.approx(42.0), "every frame of a finished queue item is reachable"
     assert _reach(tab, 0.0) == pytest.approx(0.0), "an empty field has no axis, so there is nothing to seek to"
+
+
+# --- the composed box follows the view: a zoom asks for the FILE's pixels -------------------------
+
+
+class _ResizablePane:
+    """A pane double with the size, the device ratio and the fit flag `_pane_display_box` reads."""
+
+    def __init__(self, width: int = 1570, height: int = 1286, dpr: float = 1.0, fitted: bool = True) -> None:
+        self._width, self._height, self._dpr = int(width), int(height), float(dpr)
+        self.fitted = bool(fitted)
+
+    def width(self) -> int:  # noqa: N802 - Qt spelling
+        return self._width
+
+    def height(self) -> int:  # noqa: N802 - Qt spelling
+        return self._height
+
+    def devicePixelRatioF(self) -> float:  # noqa: N802 - Qt spelling
+        return self._dpr
+
+    def zoom_is_fit(self) -> bool:
+        return bool(self.fitted)
+
+
+def _box_tab(pane: "_ResizablePane", *, output=None, model_scale: int = 2, reopened: list | None = None):
+    """A page whose queue item is `/in/clip.mov` (1440x1080) and may or may not have a result.
+
+    The queue's fields are PROPERTIES onto `self._queue`, so the controller itself is the double: an instance attribute
+    would be shadowed by the descriptor and the page would read an empty output (which is exactly what made the first
+    version of the transition test announce the source's size).
+    """
+    tab = object.__new__(ProcessTab)
+    job = SimpleNamespace(inputFile="/in/clip.mov", videoWidth=1440, videoHeight=1080, modelScale=model_scale)
+    tab.page_handles = SimpleNamespace(proc=SimpleNamespace(previewLabel=pane))
+    tab.__dict__["_queue"] = SimpleNamespace(
+        _queue_pane_output=output,
+        _queue_pane_input="/in/clip.mov",
+        _queue_pane_path="/in/clip.mov",
+        _queue_pane_position=0.0,
+        owns=lambda: True,
+        jobs=lambda: [job],
+        reopen_at_current=(lambda: reopened.append(True)) if reopened is not None else (lambda: None),
+    )
+    tab.currentRenderOptions = job
+    tab._queue_item_is_the_job = lambda: False
+    return tab
+
+
+def test_the_composed_box_follows_the_view():
+    """A fitted view is composed at the pane's device box; a ZOOM asks for the file's own pixels.
+
+    Measured 2026-12-10 from the draw line: `pic=1570x1178 zoom=7.077` for a 2880x2160 result in a 1570x1286 pane -
+    the quad magnified a texture that had already been fitted, so 1:1 equalled Fit and 7x was a blur of the same
+    1570 px. "We must not lie" is the rule: a zoom is an inspection of the FILE's pixels.
+    """
+    pane = _ResizablePane()
+    tab = _box_tab(pane, output="/out/clip.mkv")          # the item HAS a result: 1440x1080 x2
+    assert tab._pane_display_box() == (1570, 1286)
+    pane.fitted = False
+    assert tab._pane_display_box() == (2880, 2160)
+
+
+def test_a_source_preview_asks_for_the_sources_own_pixels():
+    """An item with no output shows its SOURCE: a zoom asks for 1440x1080, not for the model's 2x."""
+    pane = _ResizablePane(fitted=False)
+    tab = _box_tab(pane, output=None)
+    assert tab._pane_display_box() == (1440, 1080)
+
+
+def test_a_fit_to_zoom_transition_reannounces_the_box_and_reopens_the_decoder():
+    """The feed must compose at the new box, and the item's decoder - capped when it opened - must reopen at it."""
+    pane = _ResizablePane(fitted=True)
+    announced: list = []
+    reopened: list = []
+    tab = _box_tab(pane, output="/out/clip.mkv", reopened=reopened)
+    tab._display_bridge = SimpleNamespace(announce_box=lambda box: announced.append(tuple(box)))
+    tab._preview_controller = None
+    tab._preview_zoom = 1.0
+    tab._preview_zoom_fit = True
+    tab._pane_box_fit_applied = True
+
+    pane.fitted = False
+    tab._on_preview_zoom_changed(1.25)
+    assert announced == [(2880, 2160)], announced
+    assert reopened == [True], "the decoder was not reopened at the new cap"
+
+    tab._on_preview_zoom_changed(1.35)
+    assert announced == [(2880, 2160)], "a second zoom tick re-announced the same box"
+
+    pane.fitted = True
+    tab._on_preview_zoom_changed(1.0)
+    assert announced[-1] == (1570, 1286), "coming back to Fit did not restore the pane's box"
