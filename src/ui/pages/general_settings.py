@@ -2749,6 +2749,33 @@ class GeneralSettingsPage:
             # The shares follow the caption widths, so they are kept at EVERY width, not just in the shipped row.
             # Equal weights in a reflowed 3-stage row cut "Decompress" to 84 px for an 86 px name.
             layout.setColumnStretch(slot, INFO_STAGE_ORDER[slot][1])
+        # THE NEIGHBOURS SEE THE NEW BAND IN THIS PASS. The pane is vertically `Fixed`, so its height is its cached
+        # size HINT: `updateGeometry` only POSTS a LayoutRequest, which is delivered after the paint that draws the
+        # card - and for that one pass the ribbon's last row paints clipped under the queue card below it (reported
+        # 2026-12-10: the facts row under the stage names cut in half). Activating the chain applies the minimum that
+        # just moved, before anything paints it.
+        self._propagate_geometry(self.videoInfoPane)
+
+    @staticmethod
+    def _propagate_geometry(widget) -> None:
+        """Place a widget whose minimum just moved NOW, not on the next layout request.
+
+        A `updateGeometry()` posts the request; the request is served after the current event, i.e. after the paint
+        that would show the stale arrangement. Walking the parents and activating their layouts makes the new geometry
+        the one this pass paints - which is what "the neighbour's geometry arrived too late" means for the ribbon and
+        the cards under it. Bounded (six parents) because a page that has not been placed yet has no chain to walk.
+        """
+        current = widget
+        for _ in range(6):
+            if current is None:
+                return
+            layout = current.layout()
+            if layout is not None:
+                try:
+                    layout.activate()
+                except Exception:  # pragma: no cover - a layout mid-teardown must not break a rule pass
+                    return
+            current = current.parentWidget()
 
     @staticmethod
     def _stage_state(stage: PipelineStage, language: str | None) -> tuple[str, str]:
