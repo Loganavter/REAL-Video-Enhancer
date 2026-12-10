@@ -277,7 +277,19 @@ class PreviewController(QObject):
                 dpr = float(surface.devicePixelRatioF() or 1.0)
             except Exception:
                 dpr = 1.0
-        self._apply_zoom(state, 1.0 / max(1e-6, dpr), fit=False)
+        factor = 1.0 / max(1e-6, dpr)
+        actual = getattr(surface, "zoom_actual_size", None) if surface is not None else None
+        if callable(actual):
+            # The pane's EXACT request: its ordinary `set_zoom` floors at the fit scale, which is above 1:1 whenever the
+            # source is smaller than the pane - the button then looked exactly like Fit (measured 2026-12-10).
+            try:
+                actual(factor)
+            except Exception as exc:
+                self.status.emit(f"preview: 1:1 failed ({exc})")
+            self._state = self._state.with_(zoom=factor, zoom_fit=False)
+            self.refresh()
+            return
+        self._apply_zoom(state, factor, fit=False)
 
     def _apply_zoom(self, state: PreviewState, zoom: float, *, fit: bool) -> None:
         if self._surface is not None:
