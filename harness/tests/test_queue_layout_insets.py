@@ -101,11 +101,11 @@ def test_the_first_row_starts_at_the_inset_and_the_last_ends_at_the_same_air(qap
     inset = body.content_inset()
 
     first = _bound(table)[0]
-    # Horizontal air comes from the table's own layout (the captions band shares it, so a caption stands over its
-    # column); vertical air is the body's. Both are the SAME constant, which is the point of the wave.
-    assert table._layout.contentsMargins().left() == inset, "the captions band and the rows do not share the content box"
-    assert table._layout.contentsMargins().right() == inset
-    assert first.geometry().left() == 0, "the row is inset twice: once by the layout, once by its own box"
+    # Horizontally the row IS the plate: no side margin, and the captions band spans the same box (it reads the rows'
+    # width, so a caption stands over its column). The air is VERTICAL only - above the first card and below the last.
+    assert table._layout.contentsMargins().left() == 0, "the rows are inset from the plate's side"
+    assert table._layout.contentsMargins().right() == 0
+    assert first.geometry().left() == 0, "the row does not start at the plate's edge"
     assert first.geometry().top() == inset, "the first row has no air above it"
     assert first.width() == body._row_width_px(), "the row does not span the list's content box"
 

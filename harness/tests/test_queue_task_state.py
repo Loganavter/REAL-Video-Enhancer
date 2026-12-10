@@ -259,8 +259,9 @@ def test_render_queue_is_one_widget_with_a_visible_row_box(language, qapp):
         table.set_rows([f"clip_{index}.mkv" for index in range(5)])
         _settle(qapp)
         assert table.count() == 5, "the box capped the queue instead of letting it scroll"
-        assert table.body().height() == 3 * metrics.height, (
-            f"the three-row box is {table.body().height()} px against {3 * metrics.height}")
+        assert table.body().height() == table.body().content_height_for(3), (
+            f"the three-row box is {table.body().height()} px against "
+            f"{table.body().content_height_for(3)}")
         assert table.scroll_maximum() > 0, "five rows in a three-row box must scroll"
     finally:
         table.deleteLater()

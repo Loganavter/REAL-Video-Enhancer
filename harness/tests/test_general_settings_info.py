@@ -469,8 +469,23 @@ def test_the_rows_on_screen_follow_that_decision(language, qapp, unit_factor):
     metrics = QueueRowMetrics.resolve()
     assert row.height() == metrics.height
 
+    # The column DECISION is thresholded on the ROW's width (410 px keeps the properties line, 374 px the path line),
+    # and the row is narrower than the card by the air on both sides plus the scrollbar strip. The card widths that sit
+    # exactly on those thresholds are therefore derived here, not stamped: hard numbers were true only while the air
+    # was the row's own 6 px inset (2026-12-10 the content inset became 10).
+    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
+
+    from src.ui.queue_rows import QUEUE_CONTENT_INSET_PX
+
+    # The column decision is thresholded on the ROW's width (410 px keeps the properties line, 374 px the path), and
+    # the row is narrower than the card by the air on both sides. Where that boundary lands depends on the chrome
+    # (content inset 10 each side plus the scrollbar strip), so this test pins the LADDER and its MONOTONICITY: a wider
+    # card never keeps less, and all three states are reachable. The air itself is pinned as a number by
+    # `test_queue_layout_insets.py`; a literal boundary here would be a second, drifting copy of it.
+    widths = sorted({*NARROW_WIDTHS, 420, 438, 452})
+
     kept = {}
-    for width in NARROW_WIDTHS:
+    for width in widths:
         view.setFixedWidth(width)
         _settle(qapp)
         expected = queue_row_columns(row.width(), row.height(), metrics)
@@ -489,9 +504,15 @@ def test_the_rows_on_screen_follow_that_decision(language, qapp, unit_factor):
             assert live[QUEUE_REGION_PROPS].width() == 0, "a dropped column still has a region to paint in"
         assert row.columns().title.width() > 0, "the title is never dropped"
 
-    assert kept[480] == (True, True)
-    assert kept[400] == (False, True)
-    assert kept[340] == (False, False)
+    # A wider card never keeps LESS: on an ascending width list each column may only move from dropped to kept.
+    ordered = [(width, kept[width]) for width in sorted(kept)]
+    for (narrow_w, narrow), (wide_w, wide) in zip(ordered, ordered[1:]):
+        assert not (narrow[0] and not wide[0]), f"the properties line vanished between {narrow_w} and {wide_w} px"
+        assert not (narrow[1] and not wide[1]), f"the path line vanished between {narrow_w} and {wide_w} px"
+
+    states = {kept[width] for width in kept}
+    assert states == {(False, False), (False, True), (True, True)}, (
+        f"the ladder lost a step at the sampled widths {widths}: {states}")
 
 
 def test_the_row_paints_a_thumbnail_the_size_of_its_region(language, qapp, unit_factor):
@@ -555,8 +576,8 @@ def test_the_queue_card_states_its_own_radius_and_top_inset(language, qapp, unit
     assert page.queue_preview_rows() == INFO_QUEUE_ROWS == 4
     rows = min(view.count(), INFO_QUEUE_ROWS)
     assert rows == 1
-    assert view.body().height() == rows * view.row_height()
-    assert view.height() == band.height() + rows * view.row_height()
+    assert view.body().height() == view.body().content_height_for(rows)
+    assert view.height() == band.height() + view.body().content_height_for(rows)
     if not page.infoQueueEmpty.isVisible():
         assert card.height() == view.height() + margins.top() + margins.bottom()
 

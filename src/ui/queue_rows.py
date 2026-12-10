@@ -71,10 +71,10 @@ QUEUE_THUMB_ICON_PX = 16
 #: The row's own left/right inset, and the gap between the fixed columns.
 QUEUE_ROW_INSET_PX = 6
 
-#: The air the rows keep from the plate's edges, on all four sides (design px). It is the plate family's pad - the log
-#: console keeps the same number inside its frame - so the two tabs of one page hold their content the same distance
-#: from the same corner. The row's own `metrics.inset` is a DIFFERENT number: that one is the region inset INSIDE a
-#: card, this one is the space between a card and the frame.
+#: The VERTICAL air the rows keep from the plate's edges (design px): the space above the first card and below the last
+#: one. Horizontally the rows span the plate - a row IS the plate's full width, minus the scrollbar's strip (reported
+#: 2026-12-10: two side margins read as content that never reaches the plate, and the edge fade then washes that
+#: margin). The row's own `metrics.inset` is a different number again: it is the region inset INSIDE a card.
 QUEUE_CONTENT_INSET_PX = 10
 #: The gap between two rows (design px): a card's space from its neighbour. Its own number, not the content inset -
 #: the air around the list and the air between two cards are two decisions, and a list whose cells touch reads as one
@@ -2568,14 +2568,14 @@ class RenderQueueTable(QWidget):
     # -- the frame: one rounded plate, and the air between it and the rows -----------------------------
 
     def _inset(self) -> int:
-        """The frame's own horizontal air: the CONTENT inset, so the captions band and the rows share one content box.
+        """The frame's horizontal air: NONE - the rows span the plate, and the captions band spans it with them.
 
-        It used to be the row's `metrics.inset` (6) - the region inset INSIDE a card - which put the cards closer to the
-        plate's edge than the plate family's own pad, and left the edge fade washing empty surface beside them.
+        Two margins here read as content that never reaches the plate (reported 2026-12-10, seen against the plate's
+        own edge): the row box is the plate's width minus the scrollbar strip, which the body reserves on its own.
+        The vertical air lives in the body (`content_inset`), so a list can keep its first and last card off the
+        rounded corners without narrowing every row by the same amount.
         """
-        from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
-
-        return max(0, int(scaled_px(QUEUE_CONTENT_INSET_PX)))
+        return 0
 
     def plate_radius(self) -> int:
         """The radius of the table's plate: THE CONTENT PLATE's number (`CONTENT_PLATE_RADIUS_PX`), scaled.

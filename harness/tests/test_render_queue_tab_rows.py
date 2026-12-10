@@ -1239,23 +1239,17 @@ def test_the_rows_sit_inside_the_frame_and_the_band_shares_the_inset(qapp):
     row = table.row_at(0)
     assert row is not None
 
-    # The air is the CONTENT inset (the plate family's pad), not the row's own region inset: the rows used to sit 6 px
-    # from the frame while the log console kept 10 inside its own - two numbers for one page's content box.
-    from src.ui.queue_rows import QUEUE_CONTENT_INSET_PX
-
-    from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
-
-    inset = int(scaled_px(QUEUE_CONTENT_INSET_PX))
-    assert row.mapTo(table, QPoint(0, 0)).x() == inset, (
-        f"the row starts at {row.mapTo(table, QPoint(0, 0)).x()} px, not the content inset {inset}")
-    # The row ends at the VIEWPORT's edge: the body holds the scrollbar's strip in every state (2026-12-09), so the
-    # last 10 px of the frame belong to the bar rather than to the row.
+    # The row IS the plate's width - no side air (reported 2026-12-10: two margins read as content that never reaches
+    # the plate). It ends at the VIEWPORT's edge: the body holds the scrollbar's strip in every state, so the last
+    # few pixels of the plate belong to the bar rather than to the row. The captions band spans the same box, which is
+    # what keeps a caption over its column.
     strip = table.body().scrollbar_width()
-    assert row.mapTo(table, QPoint(row.width(), 0)).x() == table.width() - inset - strip, (
+    assert row.mapTo(table, QPoint(0, 0)).x() == 0, (
+        f"the row starts at {row.mapTo(table, QPoint(0, 0)).x()} px instead of the plate's edge")
+    assert row.mapTo(table, QPoint(row.width(), 0)).x() == table.width() - strip, (
         "the row ends at the viewport's edge, one strip short of the frame")
     band = table.header()
-    assert band.width() == table.width() - 2 * inset, (
-        "the band did not take the frame's air with the rows")
+    assert band.width() == table.width(), "the band did not take the plate's width with the rows"
 
 
 def test_the_selection_band_never_paints_outside_the_lists_viewport(qapp):
