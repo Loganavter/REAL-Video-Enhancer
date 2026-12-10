@@ -96,10 +96,12 @@ DOWNLOAD_WRAPPED_LABELS = (
 #: `label_28`'s row is the widest child the 2.0 measurement named (`directMLBackendInstallerContainer`, 1421 px).
 DOWNLOAD_WIDEST_ROW = "directMLBackendInstallerContainer"
 
-#: Measured at `WINDOW_SIZE` with the fix: 1027 px at 1.0 (today's number) and the 2.0 viewport that the offending
-#: content asked 1421 px for. Both contents are exactly their viewport and neither scrolls sideways.
-DOWNLOAD_CONTENT_AT_1_0 = 1027
-DOWNLOAD_VIEWPORT_AT_2_0 = 935
+#: Measured at `WINDOW_SIZE` with the fix: 1027 px at 1.0 and the 2.0 viewport that the offending content asked
+#: 1421 px for. Both contents are exactly their viewport and neither scrolls sideways. 1041 since 2026-12-10: the
+#: page's own padding went from Qt's default 9 design px to 2, so the page is 14 px wider and the content still
+#: equals its viewport with no scroll (measured on a leased display against the original's 12 px plate band).
+DOWNLOAD_CONTENT_AT_1_0 = 1041
+DOWNLOAD_VIEWPORT_AT_2_0 = 955
 
 
 def _settle(app: QApplication, turns: int = 3) -> None:
