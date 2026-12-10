@@ -623,6 +623,13 @@ class VideoPreviewSurface(QRhiWidget):
         fields["result_moment"] = "-" if self._result_moment is None else f"{self._result_moment:.3f}"
         fields["generation"] = int(self._result_generation)
         fields["fp"] = "-" if picture is None or picture.isNull() else self._fingerprint(picture)
+        # WHAT WAS DRAWN, by the picture the pass itself received - not by a getter. `_image_size()` answers the
+        # geometry the pane computes from its registers, and a report of "1:1 looks like the fit" needs the pixels that
+        # actually went to the texture: a feed frame composed at the pane's box and a 4K frame drawn 1:1 look the same
+        # in every number except this one (measured 2026-12-10: `pic=1570x1178` from the register against a 4K render
+        # on screen).
+        fields["pic"] = "-" if picture is None or picture.isNull() else f"{picture.width()}x{picture.height()}"
+        fields["zoom"] = f"{self.zoom():.3f}"
         if half == "original" and mode == "single":
             other = self._identity_fields(original=False)
             fields["result_t"] = other["t"]
