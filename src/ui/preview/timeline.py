@@ -121,7 +121,13 @@ def position_unprocessed(state: PreviewState) -> bool:
     At every position while nothing is produced (`produced <= 0`), which is the queue item selected before its job
     has written a frame; past the band's edge during a run, where the boundary advances with the renderer. The pane's
     own `playhead` is the moment being looked at - no second clock is read here.
+
+    A SOURCE PREVIEW is the exception and it is not a moment past the band: the pane is playing the queued item's own
+    file while nothing renders (measured 2026-12-10: the owner asked to watch any queued video, not a plate), so a
+    moment always exists and nothing is "not processed" yet.
     """
+    if bool(getattr(state, "source_preview", False)):
+        return False
     duration = max(0.0, float(getattr(state, "duration", 0.0) or 0.0))
     if duration <= 0.0:
         return False
@@ -138,7 +144,12 @@ def output_missing(state: PreviewState) -> bool:
     A queue item is a finished file the queue owns (`QUEUE_FILE`), so `produced <= 0` on that clock can only mean the
     job it stands for has no output - the owner's "ещё не апскейленное видео". A render's own feed/tail is a different
     kind and is not blocked by this: its band grows while the run writes.
+
+    A SOURCE PREVIEW is not "missing": the pane is playing the item's own file while nothing renders, the transport
+    has a whole clip to play and a press reaches it, so the bar's controls stay usable (measured 2026-12-10).
     """
+    if bool(getattr(state, "source_preview", False)):
+        return False
     return (state.backend is PreviewBackendKind.QUEUE_FILE
             and max(0.0, float(getattr(state, "duration", 0.0) or 0.0)) > 0.0
             and max(0.0, float(getattr(state, "produced", 0.0) or 0.0)) <= 0.0)
@@ -156,7 +167,13 @@ def not_ready(state: PreviewState) -> bool:
 
     Measured 2026-12-08: the caption and the dark screen were toggled by separate paths, so either could be seen
     alone. They read this one function now; `PreviewControls.set_state` is its only caller.
+
+    A SOURCE PREVIEW is never "not ready": the pane is showing the queue item's own file while nothing renders, so
+    there is a picture to watch at every moment (measured 2026-12-10, superseding the plate this file's 2026-12-04
+    section pinned for that case - the plate now belongs to the moments that do not exist WHILE A RENDER RUNS).
     """
+    if bool(getattr(state, "source_preview", False)):
+        return False
     if position_unprocessed(state):
         return True
     return (not bool(getattr(state, "picture", False))) and output_unfinished(state)

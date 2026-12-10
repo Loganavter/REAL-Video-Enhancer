@@ -1,22 +1,24 @@
-"""An upscaled frame that does not exist yet: a white track and "not processed yet" (2026-12-04).
+"""A moment of the OUTPUT does not exist: a white track and, while a render runs, "not processed yet".
 
-Two messages from one owner session: *"у ещё не апскейленного видео в queue при выборе его для проигрывания, полоса
-на превьювере должна быть белой и на любой позиции должно писаться что мол 'видео ещё не обработано'"* and *"Точно
-такая же надпись на любой позиции где ещё нет апскейла должна быть и во время инференса (и очевидно должна сменить
-апскейльнутым видео когда инференс дойдет до туда)"*.
+Four states of ONE axis, and this file pins all four on the real widgets:
 
-Three states of ONE axis, and this file pins all three on the real widgets:
-
-* **no output file** - the groove is the theme's neutral separator (white), the plate says "not processed yet" at
-  every position, and the transport has no produced timeline to play;
-* **a run in progress** - the groove is neutral where nothing is written yet, the blue band ends at the renderer's
-  edge, and the plate follows that edge as it ADVANCES (the same `PreviewState.produced` number the band is painted
-  from - no second clock);
+* **a queued item, nothing rendering** - the pane plays the item's own SOURCE (measured 2026-12-10): the groove stays
+  the theme's neutral separator (nothing of it is upscaled), but there is no plate, the play button works and a press
+  reaches the whole clip;
+* **a queued item while a run writes** - the groove is neutral, the plate says "not processed yet" at every position
+  that has no produced frame, and the transport waits for the renderer's edge;
+* **a run in progress** - the blue band ends at the renderer's edge, and the plate follows that edge as it ADVANCES
+  (the same `PreviewState.produced` number the band is painted from - no second clock);
 * **a finished output** - the whole groove is the accent blue and the plate is gone.
+
+The rule that separates the first two is the RENDER's state, not the row's (`ProcessTab._queue_source_preview`): an
+idle queue has nothing to wait for, so every queued file is watchable; a pass in flight keeps the old reading for
+every item, because the pane and the renderer's counters must not disagree about the same clip.
 
 The state is built directly (it is the preview's one source of truth), so no render, decoder or GPU is needed; the
 pixels on a live pane are the supervisor's `LIVE-PROOF WANTED`. The page's half - a queue item with no output reports
-ZERO produced seconds instead of the input's full length - is pinned with the real `_produced_for_band`.
+ZERO produced seconds instead of the input's full length, and the reach follows the render's state - is pinned with
+the real `_produced_for_band`/`_preview_seek_ceiling`.
 """
 
 from __future__ import annotations
@@ -64,6 +66,7 @@ from src.ui.preview.state import (  # noqa: E402
 )
 from src.ui.preview.timeline import (  # noqa: E402
     PreviewTimeline,
+    not_ready,
     output_missing,
     output_unfinished,
     position_unprocessed,
@@ -305,12 +308,13 @@ def test_a_finished_output_paints_the_whole_track_blue_and_hides_the_plate(qapp,
 # --- 4. the page's half: a queue item with no output reports zero produced seconds -----------------
 
 
-def _queue_tab(*, output=None):
+def _queue_tab(*, output=None, render_state="idle"):
     tab = object.__new__(ProcessTab)
     tab._queue = SimpleNamespace(owns=lambda: True)
     tab._queue_pane_path = "/in/clip.mkv"
     tab._queue_pane_input = "/in/clip.mkv"
     tab._queue_pane_output = output
+    tab._render_state = render_state
     tab.currentRenderOptions = SimpleNamespace(inputFile="/in/clip.mkv", videoFps=FPS)
     tab.renderProcess = SimpleNamespace(poll=lambda: None)
     tab.currentFrame = 0
@@ -319,24 +323,66 @@ def _queue_tab(*, output=None):
 
 
 def test_a_queue_item_without_an_output_is_not_fully_produced(qapp):
-    """The queue's matching rule is honest, but its item is not "the whole clip exists" until its job writes it.
+    """The band stays empty in BOTH cases: an input nobody upscaled is not "the whole clip exists".
 
     Breaks it: the pre-fix `produced_seconds(QUEUE_FILE)` answer, which returned the input's whole length and painted
-    the groove blue for an item the upscaler had not touched (the owner's report).
+    the groove blue for an item the upscaler had not touched (measured 2026-12-04). Playing the source (measured
+    2026-12-10) changes the PLATE and the REACH, never the colour.
     """
-    missing = _queue_tab(output=None)
-    assert missing._produced_for_band(PreviewBackendKind.QUEUE_FILE, CLIP, fraction=0.5, rendering=False) == 0.0
+    for render_state in ("idle", "running"):
+        missing = _queue_tab(output=None, render_state=render_state)
+        assert missing._produced_for_band(PreviewBackendKind.QUEUE_FILE, CLIP, fraction=0.5,
+                                          rendering=False) == 0.0, render_state
 
     produced = _queue_tab(output="/out/clip.mkv")
     assert produced._produced_for_band(PreviewBackendKind.QUEUE_FILE, CLIP,
                                        fraction=0.5, rendering=False) == CLIP
 
 
-def test_a_queue_item_without_an_output_reaches_nothing_on_its_timeline(qapp):
-    """No produced frame is a press ceiling of zero: the transport may not ask for a moment that does not exist."""
-    missing = _queue_tab(output=None)
-    owner = SimpleNamespace(kind=PreviewBackendKind.QUEUE_FILE, may_seek_any=True)
-    assert missing._preview_seek_ceiling(owner, CLIP) == 0.0
+def test_an_idle_queue_item_reaches_its_whole_clip_while_a_render_reaches_nothing(qapp):
+    """The reach follows the RULE, not the row: idle, the source file is playable anywhere; running, no frame exists.
 
-    produced = _queue_tab(output="/out/clip.mkv")
+    Measured 2026-12-10: with no inference there is nothing to wait for, so a press may ask for any moment of the item's
+    own file. While a pass runs the old rule holds - a timeline of produced frames that do not exist yet is not a
+    timeline, so the ceiling is zero.
+    """
+    owner = SimpleNamespace(kind=PreviewBackendKind.QUEUE_FILE, may_seek_any=True)
+    idle = _queue_tab(output=None, render_state="idle")
+    assert idle._queue_source_preview() is True
+    assert idle._preview_seek_ceiling(owner, CLIP) == CLIP
+
+    running = _queue_tab(output=None, render_state="running")
+    assert running._queue_source_preview() is False
+    assert running._preview_seek_ceiling(owner, CLIP) == 0.0
+
+    paused = _queue_tab(output=None, render_state="paused")
+    assert paused._queue_source_preview() is False, "a paused run is a job in flight, not an idle queue"
+
+    produced = _queue_tab(output="/out/clip.mkv", render_state="running")
+    assert produced._queue_source_preview() is False, "an output on the pane is a result, not a source preview"
     assert produced._preview_seek_ceiling(owner, CLIP) == CLIP
+
+
+def test_a_source_preview_paints_no_plate_and_keeps_its_transport(qapp, controls, pane):
+    """Idle queue item: the picture is playable, so no plate, no dark screen, and the play button stays usable.
+
+    Measured 2026-12-10: the plate used to stand over a file that exists in full, and the transport was disabled, so a
+    queued video could not be watched at all until its upscale had run.
+    """
+    preview = _state(source_preview=True)
+    assert not_ready(preview) is False
+    assert output_missing(preview) is False
+    controls.set_state(preview)
+
+    assert not _note(controls).isVisible()
+    assert not controls.dark_screen.isVisible()
+    assert controls.button("play").isEnabled() is True
+    assert controls.timeline.isEnabled() is True
+
+    # ... and the same numbers WITHOUT the flag are the plate: the flag is what carries the rule.
+    rendering = _state(source_preview=False)
+    assert not_ready(rendering) is True
+    controls.set_state(rendering)
+    assert _note(controls).isVisible()
+    assert controls.button("play").isEnabled() is False
+

@@ -97,6 +97,11 @@ class PreviewState:
     #: failed row that promise is wrong, and the pane repeated it while the row said "Failed" (owner's report,
     #: 2026-12-09). The caption reads this; nothing else paints from it.
     failed: bool = False
+    #: The pane is playing a QUEUED item's own SOURCE while nothing is being rendered. The file exists in full, so
+    #: there is a picture to watch at any moment and a press may reach the whole clip - but it is nobody's OUTPUT, so
+    #: the produced band stays empty (nothing has been upscaled) and the pane must not claim the item is processed.
+    #: False while a render runs: then the old rules hold and a moment with no output is "not processed yet".
+    source_preview: bool = False
 
     def with_(self, **fields) -> "PreviewState":
         """A copy with the named fields replaced (frozen state; the controller is the only updater)."""
