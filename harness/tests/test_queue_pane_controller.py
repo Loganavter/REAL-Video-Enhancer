@@ -558,3 +558,41 @@ def test_selecting_a_cancelled_row_clears_the_pane_without_reading_it(monkeypatc
     assert controller.current_path() == "/in/a.mkv", (
         "the selection memory survives - it is the row, not a picture")
     assert controller._queue_pane_decoder is None, "and nothing reads the file"
+
+
+def test_a_failed_item_shows_the_placeholder_too(monkeypatch, tmp_path):
+    """The transport's cross leaves `failed`, not `cancelled` - and the pane must not disagree with itself.
+
+    Measured 2026-12-11: after cancelling a render the processed part of the strip still put a picture on the pane
+    (the item's INPUT, resolved because the row was `failed`) while everything past the dead job's produced band
+    showed the plate. One rule for both stopped statuses: nothing to show, no file read.
+    """
+    monkeypatch.setattr(video_decode, "VideoDecoder", _NeverBuilt)
+    output = tmp_path / "out.mkv"
+    output.write_bytes(b"partial")                      # what a killed attempt leaves behind
+    job = SimpleNamespace(inputFile="/in/a.mkv", outputPath=str(output),
+                          state=SimpleNamespace(status="failed"))
+    host, cleared = _host_that_records_the_clear([job])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.on_row_changed(0)
+
+    assert cleared, "the pane must be a placeholder"
+    assert controller._queue_pane_input == "/in/a.mkv"
+    assert controller._queue_pane_output is None, "a failed job has no result to compare against"
+    assert controller._queue_pane_decoder is None, "and nothing reads its input or its partial output"
+
+
+def test_a_rendering_item_still_shows_its_input_while_it_runs(decoder):
+    """The other side of the rule: a job in flight shows what it processes - the pane is how you watch it start."""
+    host = _Host(jobs=[_job("/in/a.mkv")])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.on_row_changed(0)
+
+    assert controller.current_path() == "/in/a.mkv"
+    assert controller._queue_pane_decoder is not None
