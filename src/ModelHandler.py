@@ -682,10 +682,37 @@ def scanCustomModels(root: str | None = None) -> tuple[dict, dict]:
         if not os.path.exists(model_path):
             continue
         if not os.path.isfile(model_path):
-            ncnn_entries[model] = (model, model, 4, "custom")
+            ncnn_entries[model] = (model, model, _custom_model_scale(model), "custom")
         if model.endswith(".pth") or model.endswith(".safetensors"):
-            pytorch_entries[model] = (model, model, 4, "custom")
+            pytorch_entries[model] = (model, model, _custom_model_scale(model), "custom")
     return pytorch_entries, ncnn_entries
+
+
+def _custom_model_scale(model: str) -> int:
+    """The upscale factor a custom model's NAME states, or the historical 4 when it states none.
+
+    The scan wrote `4` for every custom entry, so a 2x model claimed 4x: `RenderOptions.modelScale` carried it into the
+    render and into every reader of it (`overrideUpscaleScale`'s comparison, the backend's tile block, the preview's
+    full-resolution box). Measured 2026-12-10 on `2x-Futsuu-Anime(1).pth`, a 2x model with a 2880x2160 output: the pane
+    asked the backend for a 5760x4320 picture because the entry said four.
+
+    The name is the only fact a dropped-in file carries (`2x-Futsuu-Anime(1).pth`, `RealESRGAN_x4plus.pth`,
+    `4xNomos8k.pth`), and it is what the person sees in the combo. A name that states nothing keeps `4` - the value
+    every existing custom entry has had, so an unlabelled model behaves exactly as before.
+    """
+    text = str(model or "")
+    match = re.search(r"(?i)(?:^|[^a-z0-9])x(\d{1,2})(?![0-9])", text)     # `_x4plus`, `x2fast`
+    if match is None:
+        # `2x-Futsuu`, `4xNomos8k`: digits then an `x`, the letter after it belongs to the model's name. The digit
+        # before the pair must start the token, or `1600x900` would read as a 2x model.
+        match = re.search(r"(?:^|[^0-9])(\d{1,2})x(?![0-9])", text)
+    if match is None:
+        return 4
+    try:
+        found = int(match.group(1))
+    except (TypeError, ValueError):
+        return 4
+    return found if 1 <= found <= 8 else 4
 
 
 def _composeTotalModels() -> dict:
