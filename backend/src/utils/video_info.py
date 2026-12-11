@@ -10,6 +10,8 @@ except ImportError:  # `FFMpegInfoWrapper` is pure string work on ffmpeg's own o
 from typing import Optional
 import sys
 
+from ..pytorch.unicode_paths import staged_path
+
 
 FFMPEG_COLORSPACES = [
     "rgb",
@@ -459,7 +461,18 @@ class OpenCVInfo(VideoInfo):
         self.input_file = input_file
         self.start_time = start_time
         self.end_time = end_time
-        self.cap = cv2.VideoCapture(input_file)
+        # OpenCV builds the capture path in its own C++ (ANSI code page on Windows),
+        # so a non-ASCII source is opened through an ASCII staging path. The staging
+        # must outlive __init__: the capture reads frames for the object's lifetime,
+        # which is why this is an entered context closed in __del__, not a `with`.
+        self._staging = staged_path(input_file)
+        staged_input = self._staging.__enter__()
+        try:
+            self.cap = cv2.VideoCapture(staged_input)
+        except BaseException:
+            self._staging.__exit__(*sys.exc_info())
+            self._staging = None
+            raise
         self.ffmpeg_path = ffmpeg_path
         self.ffmpeg_info = FFMpegInfoWrapper(input_file, ffmpeg_path=ffmpeg_path)
 
@@ -576,7 +589,15 @@ class OpenCVInfo(VideoInfo):
     
 
     def __del__(self):
-        self.cap.release()
+        cap = getattr(self, "cap", None)
+        if cap is not None:
+            cap.release()
+        staging = getattr(self, "_staging", None)
+        if staging is not None:
+            self._staging = None
+            # After the capture is released, never before: the staged file is what
+            # OpenCV reads frames from for the object's whole lifetime.
+            staging.__exit__(None, None, None)
 
 def print_video_info(video_info: VideoInfo):
     # The count and the length come with the reading that answered them: a header count, a demux count and a slots

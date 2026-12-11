@@ -70,15 +70,10 @@ def test_a_readable_input_passes(tmp_path):
 def test_the_probe_answers_zero_instead_of_dividing_by_a_zero_fps():
     """The backend's duration probe on an unreadable file: 0.0, never a ZeroDivisionError."""
     pytest.importorskip("cv2", reason="VideoInfo imports OpenCV, which ships with the backend, not the app interpreter")
-    import importlib.util
-    import pathlib
-    import sys
-
-    root = pathlib.Path(__file__).resolve().parents[2]
-    spec = importlib.util.spec_from_file_location("rve_videoinfo_probe", root / "backend/src/utils/video_info.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["rve_videoinfo_probe"] = module
-    spec.loader.exec_module(module)
+    # Imported as a PACKAGE module, not loaded from its path: `video_info` imports the
+    # Unicode-path staging handoff relatively (`..pytorch.unicode_paths`), which a
+    # `spec_from_file_location` load cannot resolve.
+    from src.utils.video_info import VideoInfo as module
 
     class Probe:
         start_time = None
@@ -92,5 +87,5 @@ def test_the_probe_answers_zero_instead_of_dividing_by_a_zero_fps():
         get_fps = lambda self: 0.0                    # noqa: E731 - the unreadable-file answer
 
     probe = Probe()
-    duration = module.VideoInfo.get_duration_seconds(probe)
+    duration = module.get_duration_seconds(probe)
     assert duration == pytest.approx(0.0), "an unreadable file has no duration, and the probe must not raise"
