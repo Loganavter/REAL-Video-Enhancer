@@ -38,6 +38,7 @@ from PySide6.QtCore import QObject
 from .engine import PauseToggled
 from .inputs import inputs_of
 from .owner import owner_of
+from .port import PreviewHostPort
 from .shadow import ShadowEngine
 from .sink import PreviewSink
 from .use_cases import transport
@@ -56,8 +57,8 @@ def hold(page, paused: bool = True) -> None:
     writer); a hand-built harness page (`job.py` is driven with a `SimpleNamespace` carrying the page's fields) keeps
     its own field, exactly as `render_job._set_host` writes one. `setattr` is the write, so the writer stays singular.
     """
-    setter = getattr(page, "_ensure_host", None)
-    if callable(setter):
+    setter = PreviewHostPort(page).ensure_host()
+    if setter is not None:
         setter().set_held(bool(paused))
         return
     setattr(page, "_preview_paused", bool(paused))
@@ -69,11 +70,12 @@ def build_sink(page) -> PreviewSink:
     Module-level so the page and the host cannot drift into two wiring lists: the sink asks the owner table once per
     picture (`active_source`), the page's epoch (`current_serial`), and commits through the page's one result route.
     """
+    port = PreviewHostPort(page)
     return PreviewSink(
         active_source=page._active_picture_source,
         # The sink compares each picture's passport against the page's epoch through this callable: it never imports
         # the page, and there is no second generation counter to keep in step.
-        current_serial=lambda: int(getattr(page, "_result_generation", 0)),
+        current_serial=port.generation,
         commit=page._commit_result,
         poster_commit=lambda image, generation: page._commit_result(0.0, image, generation),
         poster_provider=page._decode_poster_frame,
