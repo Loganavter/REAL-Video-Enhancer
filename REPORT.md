@@ -224,7 +224,10 @@ number of lines it appends), so it does not add a second mismatch; the interpola
 
 The mismatch is in the COMPARE's source-half index (`PreviewFeed.original_index`, used to pair the result with the
 input frame it was composited from), not in the preview picture's own identity: W2's stamp is the frame's content
-time and the producer instance's epoch, and no gate reads `original_index`. It is therefore recorded here and not
+time and the producer instance's epoch, and no gate CHECKS what `original_index` names - four test files read it
+(`tests/video/test_display_wiring.py`, `test_display_channel.py`, and two neighbours) and every one of them only
+asserts that the pair crosses the wire, never that the number matches the `.srcpts` line its picture was written
+to. It is therefore recorded here and not
 fixed in this wave - fixing it means publishing the interpolated pictures or naming them from the block's first
 ordinal, both outside W2's identity stamp. A forced (seek) publication passes no `original_index` and writes no
 `.srcpts` line at all (it is not written to the export); that is correct by design.
