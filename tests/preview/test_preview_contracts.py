@@ -314,7 +314,7 @@ def _tab(pane: _RecordingPane, *, reader: _Reader | None = None, preview: bool =
     )
     tab._poster_jobs = queued
     # W3b: the page paints, so it owns the shipped presenter. Priming it from the double's own facts keeps the
-    # frames below subject to the engine the live page runs, instead of the old "no presenter" fallback.
+    # frames below subject to the engine the live page runs; without it `_decide_frame` raises `NoPresenter`.
     install_presenter(tab)
     return tab
 

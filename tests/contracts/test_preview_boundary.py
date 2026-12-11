@@ -487,36 +487,29 @@ def test_the_one_comparison_gate_can_be_shown_red():
 # -- gate 6: the retired "no presenter" fallback (wave W3b) ---------------------------------------
 
 
-def test_a_page_with_no_presenter_is_counted_as_the_retired_fallback():
-    """`_decide_frame` answering `None` must be VISIBLE: that is the fallback the wave retires.
+def test_a_page_with_no_presenter_raises_instead_of_deciding():
+    """W3b: `_decide_frame` has no third answer. A page that paints owns an engine; without one it RAISES.
 
-    A page that paints owns a `ShadowEngine`; a page that does not used to keep its older gates, and nothing counted
-    it, so a double that never built a presenter read like a migrated one. The counter (read by the per-test gate in
-    `tests/conftest.py`) is the measurement. Red-before: delete the increment in `ProcessTab._decide_frame` and this
-    row fails, which is also how a migrated test that silently kept the fallback is caught.
+    Red-before: the body answered `None` - "this page has no engine, keep the older gates" - and a hand-built double
+    that never built a presenter took that branch silently, so a second rule decided the frame. `NoPresenter` makes
+    the missing presenter an error the test sees, instead of a migrated-looking double.
     """
     # The app's compiled Qt resources are absent in a source checkout; the page's import chain names the module but
     # never reads a resource here (the layout tests stub it the same way).
     if "resources_rc" not in sys.modules:
         import types
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
-    from src.ui.tabs.ProcessTab import (
-        ProcessTab, no_presenter_verdicts, reset_no_presenter_verdicts)
+    from src.preview.host import NoPresenter
+    from src.ui.tabs.ProcessTab import ProcessTab
 
-    reset_no_presenter_verdicts()
-    try:
-        page = object.__new__(ProcessTab)                 # no `_host`, no `_shadow`: no presenter
-        assert page._decide_frame("feed", 0.0) is None, "a presenter-less page keeps its old gates"
-        assert no_presenter_verdicts() == 1, "the no-presenter answer must be counted, not inferred"
-        reset_no_presenter_verdicts()
-        assert no_presenter_verdicts() == 0, "the accessor must read the counter a test resets"
-    finally:
-        reset_no_presenter_verdicts()
+    page = object.__new__(ProcessTab)                     # no `_host`, no `_shadow`: no presenter
+    with pytest.raises(NoPresenter):
+        page._decide_frame("feed", 0.0)
 
 
 # -- gate 7: the page doubles (wave W3b) ----------------------------------------------------------
 
-#: The measured `__new__(ProcessTab)` surface at the W3b merge point, per test file (52 sites / 32 files).
+#: The measured `__new__(ProcessTab)` surface after the W3b migration, per test file (50 sites / 31 files).
 #:
 #: A page double is a page built without its constructor: the test drives the shipped methods but the presenter the
 #: page would build in `__init__` is missing - which is exactly the "no presenter" fallback W3b retires. The baseline
@@ -538,7 +531,6 @@ PAGE_DOUBLE_BASELINE: dict[str, int] = {
     "tests/preview/test_preview_host.py": 1,
     "tests/preview/test_preview_owner.py": 1,
     "tests/preview/test_preview_playhead_held.py": 1,
-    "tests/preview/test_preview_shadow.py": 2,
     "tests/preview/test_preview_state_matrix.py": 1,
     "tests/preview/test_preview_state_tick.py": 1,
     "tests/preview/test_preview_stop_clears_pane.py": 2,

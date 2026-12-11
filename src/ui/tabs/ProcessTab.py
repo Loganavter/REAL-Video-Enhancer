@@ -121,24 +121,6 @@ def parse_borders_line(line: object) -> tuple[int, int, int, int] | None:
     return tuple(int(group) for group in match.groups())
 
 
-#: How many pictures were decided by a page with NO presenter - `_decide_frame` answering `None` (wave W3b).
-#: `None` used to mean "this page has no engine, keep the older gates", and a hand-built harness page took that
-#: branch silently: a double that never built a presenter read exactly like a migrated one. The fallback is being
-#: retired, so the count is the surface: it must reach zero, and a test in a migrated directory may not move it.
-_NO_PRESENTER_VERDICTS = 0
-
-
-def no_presenter_verdicts() -> int:
-    """How many times `_decide_frame` answered `None` in this process (the retired "no presenter" fallback)."""
-    return _NO_PRESENTER_VERDICTS
-
-
-def reset_no_presenter_verdicts() -> None:
-    """Zero the counter, so a test that asserts a page never took the fallback starts from a known read."""
-    global _NO_PRESENTER_VERDICTS
-    _NO_PRESENTER_VERDICTS = 0
-
-
 #: The compare's two frame constants (`COMPARE_LEAD_FRAMES`, `COMPARE_POOL_FRAMES`) live with the object that reads
 #: them now (`preview/compare.py`, phase 5b-5), and are re-exported here because the harness and the page's own code
 #: import them from this module by name. `COMPARE_FILL_WINDOW_S` below is likewise the same number as
@@ -500,7 +482,8 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
     if _queue_field_is_empty(page):
         return
     # 3f STEP 2 (adopted): the ENGINE decides whether this picture reaches the pane. `False` is its refusal (silent -
-    # a decision, not a disagreement); `None` means the page has no engine and the sink's own gates decide, as before.
+    # a decision, not a disagreement). A page that paints owns a presenter and `_decide_frame` raises without one
+    # (wave W3b); a plain field bag has no such method, so the sink's comparison is the only gate it can have.
     generation = int(epoch) if epoch is not None else int(getattr(page, "_result_generation", 0))
     if not decided:
         # `decided=True` is the display route: the bridge ALREADY asked the engine inside `present`, and asking again
@@ -575,7 +558,7 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
         # refuses it for the same reason `_pane_result` does (see there).
         return
     # 3f STEP 2 (adopted): the engine decides, exactly as in `_pane_result` (a decoder names no display generation, so
-    # the seek answer is `None`).
+    # the seek answer is `None`). A page that paints owns a presenter; a field bag has no method and no engine.
     verdict = None
     decide = getattr(page, "_decide_frame", None)
     if callable(decide) and source is not None:
@@ -1289,7 +1272,8 @@ class ProcessTab:
 
     @_shadow.deleter
     def _shadow(self) -> None:
-        """A harness page may drop the shadow to pin the old no-engine path; the host answers `None` after it."""
+        """Drop the engine. The page then cannot decide a frame (`NoPresenter`), so this is a deliberate diagnostic
+        state, not a painting one; wave W3b removed the "fall back to the older gates" answer."""
         host = self.__dict__.get("_host")
         if host is not None:
             host.set_shadow(None)
@@ -1971,21 +1955,18 @@ class ProcessTab:
         """
         self._ensure_host().observe(event, view)
 
-    def _decide_frame(self, source: str, moment=None, seek_answer=None, serial=None):
-        """3f STEP 2 (adopted): the ENGINE's verdict for one picture - `True`, `False`, or `None` (no engine).
+    def _decide_frame(self, source: str, moment=None, seek_answer=None, serial=None) -> bool:
+        """3f STEP 2 (adopted): the ENGINE's verdict for one picture - `True` or `False`, never a third answer.
 
-        `None` is the honest "this page has no presenter": the caller keeps its own gates, exactly as before the
-        adoption. The event is applied ONCE here, so an adopting route must not also observe the frame.
+        A page that paints owns its presenter; without one `PreviewHost.decide` raises `NoPresenter` (wave W3b). The
+        old `None` - "this page has no engine, keep the older gates" - let a hand-built double decide by a second rule
+        that read exactly like a migrated one. The event is applied ONCE here, so an adopting route must not also
+        observe the frame.
 
         `serial` is the PRODUCER's stamp when the route has one (wave W2): rule 1 then refuses a superseded instance's
         picture. The display feed names no stamp and keeps the page's number, which is what its own seek generation
         is checked against.
         """
-        global _NO_PRESENTER_VERDICTS
-        shadow = getattr(self, "_shadow", None)
-        if shadow is None:
-            _NO_PRESENTER_VERDICTS += 1
-            return None
         named = source_of(source)
         event = FrameArrived(source=named,
                              serial=int(getattr(self, "_result_generation", 0) if serial is None else serial),

@@ -366,8 +366,8 @@ class DisplayBridge(QObject):
         holding = self.paused()
         pending = bool(self._field("_display_seek_pending", False))
         # THE comparison decides first: the page's one `may_paint(triple)` answer, which already owns the hold, the
-        # pending seek and the ask's generation. The engine below only LEARNS about an admitted picture; on a page
-        # with no engine (`_decide_frame` answers None) this is the whole gate, as it was before the adoption.
+        # pending seek and the ask's generation. The engine below applies the SAME facts as its own event; a page
+        # that paints owns one (a page without a presenter raises `NoPresenter`), so there is no second-decision path.
         verdict = self._admit(FEED, self.shown_time(), self.picture_seek_answer(), holding, pending)
         if not verdict.paint:
             # An OWNER refusal (the gesture, an empty field, a stranger) is the sink's to count and name: one
@@ -384,9 +384,8 @@ class DisplayBridge(QObject):
             return False
         decide = getattr(self._host, "_decide_frame", None)
         if callable(decide) and decide(FEED, self.shown_time(), self.picture_seek_answer()) is False:
-            # The engine's event application refused a picture the page's comparison admitted: the presenter's own
-            # state machine is still the adopter this phase (W3b removes its fallback), and a disagreement is a
-            # refusal until the two are one.
+            # The engine refused a picture the page's comparison admitted. The engine is the adopter and there is no
+            # "no presenter" answer left to fall back to (wave W3b): a refusal here is a real one.
             return False
         self.commit(FEED, self.shown_time(), image)
         if holding:

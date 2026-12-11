@@ -1,8 +1,9 @@
 """Give a hand-built page the real presenter a painting page must own (wave W3b).
 
 `_decide_frame` used to answer `None` for a page with no `ShadowEngine` and the frame routes then kept the page's
-OLDER gates. A harness double that never built a presenter took that branch silently; the wave retires it, so a
-double must now carry the shipped engine - the same `engine.step` the live page runs.
+OLDER gates. A harness double that never built a presenter took that branch silently; wave W3b deleted it, so a
+double must now carry the shipped engine - the same `engine.step` the live page runs - or `_decide_frame` raises
+`NoPresenter`.
 
 A fresh `ShadowEngine` starts on `NONE`, unheld, with serial 0 and no ask, so an unprimed double would refuse every
 frame. `install_presenter` therefore announces the page's CURRENT facts as the events they already are: the owner
