@@ -7,8 +7,8 @@ heading in the wrong face without an error. The red state this file was written 
 
     QFontInfo(QFont("Fira Mono")).family() == "Noto Sans"
 
-The fix is the bundle, not another literal: ``src/ui/bundled_fonts.py`` registers the three TTFs in ``src/ui/fonts/``
-with ``QFontDatabase.addApplicationFont``, and ``src/ui/toolkit_boot.py::ensure()`` calls it before the theme and
+The fix is the bundle, not another literal: ``src/ui/text/bundled_fonts.py`` registers the three TTFs in ``src/ui/text/fonts/``
+with ``QFontDatabase.addApplicationFont``, and ``src/ui/theme/toolkit_boot.py::ensure()`` calls it before the theme and
 before any page is built. The last test reads the resolved font off the real window, because the requested string was
 always ``Fira Mono`` - a test on the request would have been green before the fix.
 
@@ -33,13 +33,13 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-FONT_DIR = ROOT / "src" / "ui" / "fonts"
+FONT_DIR = ROOT / "src" / "ui" / "text" / "fonts"
 FAMILY = "Fira Mono"
 TTFS = ("FiraMono-Regular.ttf", "FiraMono-Medium.ttf", "FiraMono-Bold.ttf")
 
 
 def _ensure():
-    from src.ui import bundled_fonts
+    from src.ui.text import bundled_fonts
 
     return bundled_fonts.ensure()
 
@@ -107,7 +107,7 @@ def test_the_bundled_face_is_bold_capable(qapp):
 
 def test_a_missing_file_is_reported_and_does_not_raise(qapp, monkeypatch, caplog):
     """A damaged install costs the face, never the window: report the file and carry on."""
-    from src.ui import bundled_fonts
+    from src.ui.text import bundled_fonts
 
     saved = bundled_fonts._FAMILIES
     monkeypatch.setattr(bundled_fonts, "_FAMILIES", None)
@@ -130,7 +130,8 @@ def _build_shell(qapp):
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
     from PySide6.QtWidgets import QMainWindow
 
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     toolkit_boot.ensure()

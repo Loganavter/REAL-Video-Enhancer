@@ -85,9 +85,9 @@ def test_the_plan_the_line_and_the_backend_argv_declare_one_format(monkeypatch) 
     assert facts.bit_depth == plan.bit_depth == 10, (facts.bit_depth, plan.bit_depth)
 
     # 2. the backend argv carries that same name in its encoder string
-    from src.ui import render_command
+    from src.ui.render import render_command
 
-    from src.ui.RenderQueue import RenderOptions
+    from src.ui.render.RenderQueue import RenderOptions
 
     options = RenderOptions(
         inputFile="clip.mkv", outputPath="out.mkv", videoWidth=1920, videoHeight=1080, videoFps=24.0,

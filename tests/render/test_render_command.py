@@ -1,13 +1,13 @@
 """The render command line is a function of the options - pinned byte for byte against the pre-move method.
 
-P3 of the seam plan moved `ProcessTab.build_command` into `src/ui/render_command.py`. The risk is not that the move
+P3 of the seam plan moved `ProcessTab.build_command` into `src/ui/render/render_command.py`. The risk is not that the move
 fails loudly; it is that the order of a flag or one of the fifteen settings it reads drifts while the render still
 starts. So the two lists below are a capture of the OLD method's output, taken before the first edit, by executing
-the source at commit eb966ae1 (`git show HEAD:src/ui/ProcessTab.py`, the `build_command` function body) against fixed
+the source at commit eb966ae1 (`git show HEAD:src/ui/tabs/ProcessTab.py`, the `build_command` function body) against fixed
 options, fixed paths and a fixed settings mapping. They were not produced by the new module - a golden computed by the
 code under test proves nothing.
 
-No Qt and no display: `RenderOptions` is the real dataclass (`src/ui/RenderQueue.py` imports Qt only for typing), the
+No Qt and no display: `RenderOptions` is the real dataclass (`src/ui/render/RenderQueue.py` imports Qt only for typing), the
 paths are a `RenderPaths` and the settings are a mapping with the two attributes the builder reads.
 """
 
@@ -21,8 +21,8 @@ import pytest
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
 # `src.*` or `backend.src.*` does not build its own path any more.
 
-from src.ui.RenderQueue import RenderOptions
-from src.ui.render_command import RenderPaths, build_command
+from src.ui.render.RenderQueue import RenderOptions
+from src.ui.render.render_command import RenderPaths, build_command
 
 
 PATHS = RenderPaths(

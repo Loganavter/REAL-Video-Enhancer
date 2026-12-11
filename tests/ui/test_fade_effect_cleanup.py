@@ -15,7 +15,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication, QMainWindow, QWidget  # noqa: E402
 
-from src.ui.AnimationHandler import AnimationHandler  # noqa: E402
+from src.ui.animation.AnimationHandler import AnimationHandler  # noqa: E402
 
 
 def _wait_until(predicate, timeout: float = 3.0) -> bool:

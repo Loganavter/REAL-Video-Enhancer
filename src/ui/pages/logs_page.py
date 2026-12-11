@@ -14,11 +14,11 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 
 from sli_ui_toolkit.widgets import SurfacePanel
 from src.ui.widgets.in_window_menus import InWindowConsoleView
-from src.ui.layout_metrics import CONTENT_PLATE_RADIUS_PX, scale_layout
-from src.ui.typography import apply, SMALL_PT
+from ..layout.layout_metrics import CONTENT_PLATE_RADIUS_PX, scale_layout
+from ..text.typography import apply, SMALL_PT
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 from src.ui.pages.handles import LogsHandles
-from src.ui import i18n
+from ..text import i18n
 
 # The log pane's own scroll keys are owned by the islands cell (`src/ui/pages/home_page.py`); guard the import so this
 # page can be built in a cell that has not merged that module yet.
@@ -50,7 +50,7 @@ class LogsPage:
         scale_layout(self.horizontalLayout_10, margins=(0, 0, 0, 0))
         # Layer B: a log pane is the toolkit's painted console. ConsoleView carries the three QTextEdit calls the glue
         # makes - setPlainText, setHtml (its plain text) and verticalScrollBar().setValue(maximum()) - which is why this
-        # widget could finally leave stock (src/ui/ProcessTab.py:481-485).
+        # widget could finally leave stock (src/ui/tabs/ProcessTab.py:481-485).
         # SAME PLATE AS THE RENDER QUEUE TAB (owner, 2026-12-09: the two tabs are one page and read as two
         # surfaces when empty). The console used to fill with `surface.background` at its own radius while the
         # queue's table fills `dialog.background` at the page's card radius, so an empty tab showed the
@@ -102,7 +102,7 @@ class LogsPage:
         self.horizontalLayout_10.addWidget(self.console_frame)
         self._handles = LogsHandles(renderOutput=self.renderOutput)
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.logs)
         self.retranslate()
         self.logs.nav_rows = self.nav_rows

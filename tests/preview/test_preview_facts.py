@@ -138,7 +138,7 @@ def test_the_page_names_the_live_job_by_path_not_by_row():
         _presence.Presence = object
         sys.modules["pypresence"] = _presence
 
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     tab = SimpleNamespace(
         _queue_pane_path="/out/clip.mkv",          # the pane shows the job's OUTPUT once it exists
@@ -172,7 +172,7 @@ def test_a_finished_render_hands_the_pane_to_its_file_not_the_dead_feed():
         _presence.Presence = object
         sys.modules["pypresence"] = _presence
 
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     def _page(process):
         return SimpleNamespace(
@@ -204,7 +204,7 @@ def test_a_finished_export_is_re_shown_on_the_queue_pane(tmp_path):
         _presence.Presence = object
         sys.modules["pypresence"] = _presence
 
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     output = tmp_path / "out.mkv"
     output.write_bytes(b"x")
@@ -264,7 +264,7 @@ def test_the_compare_reads_the_sink_not_a_second_owner_answer():
         _presence.Presence = object
         sys.modules["pypresence"] = _presence
 
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     class _Sink:
         def __init__(self, source):
@@ -311,7 +311,7 @@ def test_the_compare_accepts_the_live_job_on_the_queue_tab():
         _presence.Presence = object
         sys.modules["pypresence"] = _presence
 
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     live = SimpleNamespace(
         _queue_pane_path="/in/clip.mkv",

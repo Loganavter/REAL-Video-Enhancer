@@ -27,7 +27,8 @@ from PySide6.QtWidgets import QApplication, QMainWindow, QWidget  # noqa: E402
 def _shell():
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     app = QApplication.instance() or QApplication([])

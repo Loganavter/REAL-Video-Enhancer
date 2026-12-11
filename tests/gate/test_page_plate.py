@@ -56,7 +56,9 @@ PAGES: dict[str, str] = {
 def shell(qapp):
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     UiScale.get_instance().set_factor(1.0)
     i18n.configure_i18n("en")
@@ -75,7 +77,7 @@ def shell(qapp):
 
 def _colour(token: str) -> str:
     """The token's value in the theme in force, lower-cased like `QColor.name()`."""
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     colour = toolkit_theme.token_color(token)
     assert colour is not None, f"the installed palette has no {token!r}"

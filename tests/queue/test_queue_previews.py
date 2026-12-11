@@ -34,13 +34,13 @@ if "resources_rc" not in sys.modules:
 from PySide6.QtCore import QThreadPool  # noqa: E402
 from PySide6.QtGui import QImage  # noqa: E402
 
-from src.ui import queue_previews  # noqa: E402
-from src.ui.queue_previews import (  # noqa: E402
+from src.ui.queue import queue_previews
+from src.ui.queue.queue_previews import (  # noqa: E402
     PREVIEW_POOL_THREADS,
     QueuePreviewCache,
     preview_key,
 )
-from src.ui.queue_rows import QUEUE_THUMB_H_PX, QUEUE_THUMB_W_PX, RenderQueueTable  # noqa: E402
+from src.ui.queue.queue_rows import QUEUE_THUMB_H_PX, QUEUE_THUMB_W_PX, RenderQueueTable  # noqa: E402
 
 NAMES = 300
 TABLE_SIZE = (520, 460)
@@ -198,7 +198,7 @@ def test_the_viewport_asks_and_the_overscan_waits_for_its_turn(qapp):
     once put seconds of ffmpeg behind a folder that a person had not looked at yet (reported 2026-12-10). The overscan
     rows are still BUILT (a scroll must not stall), they simply wait for a picture until they are on screen.
     """
-    from src.ui.queue_previews import PREVIEW_PRIORITY_VISIBLE
+    from src.ui.queue.queue_previews import PREVIEW_PRIORITY_VISIBLE
 
     table = _table(qapp)
     table.set_thumb_provider(lambda path: None)

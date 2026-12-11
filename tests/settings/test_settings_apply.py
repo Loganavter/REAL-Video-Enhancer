@@ -29,7 +29,7 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.settings_store import Settings  # noqa: E402
+from src.ui.settings.settings_store import Settings  # noqa: E402
 
 #: Page roots are windowless here; parking them on the page keeps Qt's C++ side from outliving its Python owner.
 _ROOTS: list[object] = []
@@ -39,7 +39,7 @@ _ROOTS: list[object] = []
 def _restore_process_state():
     """The language and the interface factor are process-wide; a test that switches one must not leak it."""
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     language = i18n.current_language()
     factor = UiScale.get_instance().factor()
@@ -79,13 +79,14 @@ class _FakeWindow:
 
 def _tab(qapp, tmp_path, monkeypatch):
     """The real settings glue over the shipped pages, offscreen, with a windowless owner."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
     from src.ui.pages.encoder_options import EncoderOptionsPage
-    import src.ui.GPUDetect as GPUDetect
+    import src.ui.system.GPUDetect as GPUDetect
 
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card runs int8"))
 
@@ -118,7 +119,7 @@ def _tab(qapp, tmp_path, monkeypatch):
     store = Settings(settings_file=str(tmp_path / "settings.txt"), default_output_folder="/fixed/Videos")
 
     window = _FakeWindow(handles, store, settings_page, general)
-    from src.ui.SettingsTab import SettingsTab
+    from src.ui.tabs.SettingsTab import SettingsTab
 
     tab = SettingsTab(
         window,
@@ -130,7 +131,7 @@ def _tab(qapp, tmp_path, monkeypatch):
 
 
 def _answers(monkeypatch, values):
-    from src.ui import SettingsTab as settings_tab_module
+    from src.ui.tabs import SettingsTab as settings_tab_module
 
     calls: list[dict] = []
 
@@ -281,7 +282,7 @@ def test_reset_settings_writes_the_defaults_reseeds_and_disables_apply(qapp, tmp
 # -- nothing is live: the rows are pending until Apply -------------------------------------------------------------
 
 def test_the_language_row_is_pending_until_apply(qapp, tmp_path, monkeypatch):
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     tab, store, page, _window = _tab(qapp, tmp_path, monkeypatch)
     path = Path(store.settingsFile)

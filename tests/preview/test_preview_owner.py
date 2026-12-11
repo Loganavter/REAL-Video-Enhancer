@@ -509,7 +509,7 @@ def _import_process_tab():
             for attr, value in attrs.items():
                 setattr(module, attr, value)
             sys.modules[name] = module
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     return ProcessTab
 
@@ -623,7 +623,7 @@ def test_no_gate_method_survives_in_the_page():
     not - and a renamed wrapper with the old body would show up as a new name holding the old decision, which the
     table above would then have to grow a row for.
     """
-    tree = ast.parse((_ROOT / "src" / "ui" / "ProcessTab.py").read_text(encoding="utf-8"))
+    tree = ast.parse((_ROOT / "src" / "ui" / "tabs" / "ProcessTab.py").read_text(encoding="utf-8"))
     classes = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "ProcessTab"]
     assert classes, "the page class must be in the module it is expected in"
     methods = {node.name for node in classes[0].body if isinstance(node, ast.FunctionDef)}

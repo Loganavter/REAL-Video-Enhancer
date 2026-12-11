@@ -67,7 +67,7 @@ pytest.importorskip("sli_ui_toolkit")
 from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QMouseEvent  # noqa: E402
 
-from src.ui.RenderQueue import JobState  # noqa: E402
+from src.ui.render.RenderQueue import JobState  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
@@ -77,7 +77,7 @@ sys.path[:] = _ORIGINAL_SYS_PATH
 @pytest.fixture(autouse=True)
 def _application(qapp):
     """The suite's one ``QApplication`` plus the app palette the chart reads at paint time."""
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     toolkit_theme.install(qapp)
     return qapp

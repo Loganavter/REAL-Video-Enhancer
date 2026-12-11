@@ -1,7 +1,7 @@
 """The control channel is opt-in: an ordinary launch must not create files or walk the pages.
 
 (2026-11-24) The channel is a supervisor
-instrument (`src/ui/capture_server.py`), and it used to be ON when `RVE_UI_CAPTURE_SERVER` was absent; worse, an
+instrument (`src/ui/capture/capture_server.py`), and it used to be ON when `RVE_UI_CAPTURE_SERVER` was absent; worse, an
 EMPTY-but-exported value (a leftover from a copied recipe) was read as "an explicit directory", so the app walked all
 13 pages into the repo's `.rve-control` and printed `walk restored to page 2` - the app doing work nobody asked for.
 
@@ -33,7 +33,7 @@ if "resources_rc" not in sys.modules:
 @pytest.fixture()
 def switch(monkeypatch):
     """Set/clear the variable the way a shell does; `None` means unset."""
-    from src.ui import capture_server
+    from src.ui.capture import capture_server
 
     def apply(value):
         if value is None:
@@ -67,7 +67,7 @@ def test_the_default_box_sits_next_to_the_running_script(switch):
     import os
     import sys
 
-    from src.ui.capture_server import CONTROL_DIR_NAME, control_root
+    from src.ui.capture.capture_server import CONTROL_DIR_NAME, control_root
 
     switch("1")
     expected = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), CONTROL_DIR_NAME)
@@ -76,7 +76,7 @@ def test_the_default_box_sits_next_to_the_running_script(switch):
 
 @pytest.mark.parametrize("value", ["/tmp/rve-capture", "capture/out"])
 def test_a_directory_is_a_capture_run_and_does_walk(switch, value):
-    from src.ui import capture_server
+    from src.ui.capture import capture_server
 
     channel = switch(value)
     assert channel.on is True
@@ -87,7 +87,7 @@ def test_a_directory_is_a_capture_run_and_does_walk(switch, value):
 
 
 def test_enabled_agrees_with_mode(switch):
-    from src.ui import capture_server
+    from src.ui.capture import capture_server
 
     for value in (None, "", "0", "1", "/tmp/x"):
         channel = switch(value)

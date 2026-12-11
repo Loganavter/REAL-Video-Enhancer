@@ -64,7 +64,7 @@ class _Queue:
 
 
 def _entries(queue, render_state: str = "idle"):
-    from src.ui.ProcessTab import queue_menu_entries
+    from src.ui.tabs.ProcessTab import queue_menu_entries
 
     return {entry.action_id: entry for entry in queue_menu_entries(queue, render_state)
             if getattr(entry, "action_id", None)}

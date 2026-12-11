@@ -17,13 +17,13 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # `QCheckBox`, `ComboBox` where it had a `QComboBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from sli_ui_toolkit.widgets import CheckBox, ComboBox, SurfacePanel, SurfaceScrollArea, Text
-from src.ui.scale_follower import ScaleFollower
+from ..layout.scale_follower import ScaleFollower
 from src.ui.widgets.combo_height import apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
-from src.ui.typography import apply, BODY_PT, GROUP_TITLE_PT
+from ..text.typography import apply, BODY_PT, GROUP_TITLE_PT
 from src.ui.pages.handles import AdvancedSettingsHandles
-from src.ui import i18n
-from src.ui.layout_metrics import scale_layout
+from ..text import i18n
+from ..layout.layout_metrics import scale_layout
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
 #: not the toolkit's default 10: measured on the settings rows, the 2 px difference narrowed every row. The value used
@@ -70,7 +70,7 @@ def _row_checkbox(parent) -> CheckBox:
     * **the row size.** `CheckBox` builds on `Button`'s standalone control size, so an empty box is a fixed 36x36
       square (measured offscreen: `minimumSize() == maximumSize() == 36x36`, hint 24x30). RVE's row box is the
       indicator plus its label - the row's own height decides - so the square is released here.
-    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/ProcessTab.py` writes the tiling switch
+    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/tabs/ProcessTab.py` writes the tiling switch
       from it). The toolkit declares `stateChanged`, but emits it from `setCheckState` only: a plain two-state click
       or `setChecked` emits `toggled(bool)` alone (measured), so without this line a click would never be persisted.
 
@@ -309,7 +309,7 @@ class AdvancedSettingsPage:
             upscaleContainer=self.upscaleContainer,
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.advancedSettings)
         self.retranslate()
         self.advancedSettings.nav_rows = self.nav_rows
@@ -349,7 +349,7 @@ class AdvancedSettingsPage:
         self.dynamicScaledOpticalFlowCheckBox.setText("")
         self.label_68.setText(QCoreApplication.translate("MainWindow", u"Ensemble (Pytorch/TensorRT Only)", None))
         self.ensembleCheckBox.setText("")
-        # Tooltips are catalogue documents assembled from parts (`src/ui/i18n.py::tooltip`), so they are rebuilt in
+        # Tooltips are catalogue documents assembled from parts (`src/ui/text/i18n.py::tooltip`), so they are rebuilt in
         # this pass: a `setToolTip` left in `build()` keeps the language the page was built in.
         self.benchmarkModeCheckBox.setToolTip(i18n.tooltip(
             'Perform processing without outputing new video. This tests the raw performance of the inference.'

@@ -55,13 +55,13 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {"brand_raw":
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui import ProcessTab as process_tab_module  # noqa: E402
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.tabs import ProcessTab as process_tab_module
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.preview import render_job  # noqa: E402
 from src.preview.render_job import RenderJobController, pane_keeps_its_frame  # noqa: E402
 from src.preview.state import PreviewBackendKind, PreviewPhase, PreviewState  # noqa: E402
 from src.preview.timeline import position_unprocessed  # noqa: E402
-from src.ui.render_log import LEVEL_STATUS, LogLine  # noqa: E402
+from src.ui.render.render_log import LEVEL_STATUS, LogLine  # noqa: E402
 
 CLIP = 20.0
 FPS = 24.0

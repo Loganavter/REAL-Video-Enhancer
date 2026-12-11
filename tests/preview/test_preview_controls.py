@@ -971,7 +971,7 @@ def rve_look():
     The autouse palette fixture registers the toolkit's FLUENT palettes, whose page ground (#f5f5f5) and control plate
     (#ffffff) are nearly one colour - a pair measured under them would say nothing about the app the owner runs.
     """
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     theme = ThemeManager.get_instance()
     app = QApplication.instance() or QApplication([])
@@ -1405,7 +1405,7 @@ def test_the_scrubber_is_disabled_without_a_timeline(controls):
 
 def _fake_page(pane, controller):
     """A `ProcessTab` shell with only the attributes `_push_preview_state` reads (no window, no GPU)."""
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     page = ProcessTab.__new__(ProcessTab)
     page.page_handles = types.SimpleNamespace(proc=types.SimpleNamespace(previewLabel=pane))
@@ -1474,7 +1474,7 @@ def test_installing_the_controls_retires_the_old_strip_and_leaves_one_transport(
     it, construction and handle included), and the pane's own painted strip does not exist to hide (it is deleted,
     audit 2026-11-27 §6.6) - only its named, inert entry point remains.
     """
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
     from src.preview.widgets.video_preview import VideoPreviewSurface
 
     _app()

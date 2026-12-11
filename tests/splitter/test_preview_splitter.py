@@ -45,10 +45,10 @@ from PySide6.QtWidgets import QMainWindow, QSplitter  # noqa: E402
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.layout_policy import BODY_INSET_PX, PANE_FLOOR_PX, PANE_GAP_PX, SIDE, STACK  # noqa: E402
+from src.ui.layout.layout_policy import BODY_INSET_PX, PANE_FLOOR_PX, PANE_GAP_PX, SIDE, STACK  # noqa: E402
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 from src.ui.pages.proc_page import PROCESS_COLUMN_PX  # noqa: E402
-from src.ui.settings_store import (  # noqa: E402
+from src.ui.settings.settings_store import (  # noqa: E402
     PREVIEW_SPLIT_SIDE_KEY,
     PREVIEW_SPLIT_STACK_KEY,
     Settings,
@@ -69,7 +69,7 @@ SAVE_WAIT_MS = 700
 @pytest.fixture()
 def process_state():
     """Leave the process-wide factor and language where they were: the singleton outlives a test."""
-    from src.ui import i18n
+    from src.ui.text import i18n
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     scale = UiScale.get_instance()
@@ -104,7 +104,9 @@ def _settings(tmp_path) -> Settings:
 
 def _shell(qapp, factor: float, *, size=WINDOW_SIZE, settings=None):
     """The real window at `factor`, shown and settled; the page has applied its policy by then."""
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
@@ -293,7 +295,7 @@ def test_a_drag_past_a_floor_stops_at_the_floor(qapp, process_state):
     correction to get wrong. Old page: the column was fixed (no drag at all), and the preview's floor was only the
     policy's arithmetic in `layout_decision`.
     """
-    from src.ui.layout_policy import column_floor_for_factor
+    from src.ui.layout.layout_policy import column_floor_for_factor
 
     shell, window = _shell(qapp, 1.0)
     try:

@@ -34,7 +34,9 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 
 
 def _toolkit(qapp) -> None:
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(1.0)
@@ -107,7 +109,7 @@ def _register_page(manager, page, root, *, tag: str):
 
 
 def _general(qapp, nav_cleanup):
-    from src.ui import i18n
+    from src.ui.text import i18n
     from src.ui.pages.general_settings import GeneralSettingsPage
 
     _toolkit(qapp)
@@ -124,7 +126,7 @@ def _general(qapp, nav_cleanup):
 
 
 def _proc(qapp, nav_cleanup):
-    from src.ui import i18n
+    from src.ui.text import i18n
     from src.ui.pages.proc_page import ProcPagePage
 
     _toolkit(qapp)
@@ -141,7 +143,7 @@ def _proc(qapp, nav_cleanup):
 
 
 def _settings(qapp, nav_cleanup):
-    from src.ui import i18n
+    from src.ui.text import i18n
     from src.ui.pages.settings_page import SettingsPagePage
 
     _toolkit(qapp)

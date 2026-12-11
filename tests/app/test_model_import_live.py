@@ -51,7 +51,7 @@ if "pypresence" not in sys.modules:
     sys.modules["pypresence"].Presence = object  # type: ignore[attr-defined]
 
 from src.models import ModelHandler  # noqa: E402
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.ui.pages.general_settings import GeneralSettingsPage  # noqa: E402
 
 #: The backend token `getModels` splits (`backend.split(" ")[0]`); the real combo's text is this plus a suffix.
@@ -253,7 +253,7 @@ def _render_window(page) -> SimpleNamespace:
              if isinstance(node, ast.FunctionDef) and node.name in wanted]
     assert {node.name for node in found} == wanted
 
-    from src.ui.RenderQueue import RenderOptions
+    from src.ui.render.RenderQueue import RenderOptions
     from src.ui.use_cases import models as model_io
     # The extracted method reads the module-level HDR rule (`src.media.video_probe.hdr_mode_wanted`); the fake namespace below
     # is this test's stand-in for the module's globals, so every helper the method calls is provided here.

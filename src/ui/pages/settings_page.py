@@ -21,7 +21,7 @@ from sli_ui_toolkit.widgets import Button, SurfacePanel, SurfaceScrollArea, TopT
 from src.ui.pages.proc_page import TabButtonFactory, TabStripHost, overflow_style
 from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_style
 from src.ui.pages.handles import SettingsPageHandles
-from src.ui import i18n
+from ..text import i18n
 from src.ui.pages.advanced_settings import AdvancedSettingsPage
 from src.ui.pages.output_settings import OutputSettingsPage
 from src.ui.pages.render_settings import RenderSettingsPage
@@ -189,7 +189,7 @@ class SettingsPagePage:
             applySettingsBtn=self.applySettingsBtn,
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.settingsPage)
         self.retranslate()
         # One shell-owned section: strip, active tab's rows, reset row. The provider re-reads the active tab on every

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.ui import capture_server
+from src.ui.capture import capture_server
 
 
 def test_an_empty_path_is_answered_not_ignored():

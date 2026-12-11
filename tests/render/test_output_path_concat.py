@@ -46,7 +46,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from src.ui import output_path  # noqa: E402
+from src.ui.files import output_path
 
 from test_output_path_owner import _Field, _settings, _window, _field_of  # noqa: E402
 
@@ -256,9 +256,9 @@ def test_the_add_re_derives_a_glued_field_instead_of_queueing_it(tmp_path, monke
     A modal-free `would_ask_for_overwrite` stands in for the real predicate (it is `os.path.isfile`): the point is
     that neither the glued string nor an existing file is consulted, because the field is re-derived first.
     """
-    process_tab = types.ModuleType("src.ui.ProcessTab")
+    process_tab = types.ModuleType("src.ui.tabs.ProcessTab")
     process_tab.would_ask_for_overwrite = lambda path: False
-    monkeypatch.setitem(sys.modules, "src.ui.ProcessTab", process_tab)
+    monkeypatch.setitem(sys.modules, "src.ui.tabs.ProcessTab", process_tab)
 
     folder = tmp_path / "exports"
     folder.mkdir()

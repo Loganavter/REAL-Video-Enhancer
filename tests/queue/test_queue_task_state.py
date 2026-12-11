@@ -58,8 +58,8 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
         sys.modules[_name] = _module
 
 from src.render_jobs import fps_number, fps_text, state_text, task_rate  # noqa: E402
-from src.ui.RenderQueue import JobState, RenderQueue  # noqa: E402
-from src.ui.queue_rows import (  # noqa: E402
+from src.ui.render.RenderQueue import JobState, RenderQueue  # noqa: E402
+from src.ui.queue.queue_rows import (  # noqa: E402
     QueueRowMetrics,
     QueueRowSource,
     RenderQueueTable,
@@ -67,7 +67,7 @@ from src.ui.queue_rows import (  # noqa: E402
     render_queue,
 )
 from src.ui.pages.general_settings import INFO_QUEUE_ROWS  # noqa: E402
-from src.ui.render_log import status_text  # noqa: E402
+from src.ui.render.render_log import status_text  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 
@@ -95,7 +95,7 @@ def _fixture_state(*, elapsed: float = 10.0) -> JobState:
 
 @pytest.fixture()
 def language(qapp):
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     before = i18n.current_language()
     i18n.configure_i18n("en")
@@ -106,7 +106,8 @@ def language(qapp):
 
 def _page(qapp):
     """The REAL General Settings page: the run card the user reads, not a recorder that agrees with the test."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.pages.general_settings import GeneralSettingsPage
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
@@ -115,7 +116,7 @@ def _page(qapp):
     toolkit_theme.install(qapp)
     page = GeneralSettingsPage()
     root = page.build()
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     i18n.install(root)
     root.resize(900, 1200)
@@ -205,7 +206,7 @@ def test_the_tick_publishes_the_core_rate_and_the_card_paints_the_provider(langu
     queue.mark_rendering(job)
     job.state.started_mono = time.monotonic() - 5.0
 
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     tab = object.__new__(ProcessTab)
     tab.parent = SimpleNamespace(

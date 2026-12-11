@@ -22,7 +22,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui.render_log import (
+from src.ui.render.render_log import (
     LEVEL_STATUS,
     BUILD_HISTORY_CAP,
     BuildHistory,
@@ -99,7 +99,7 @@ def stub_tab():
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     tab = object.__new__(ProcessTab)
     tab.renderLogLines = []
@@ -133,7 +133,7 @@ def test_the_status_row_says_how_many_frames_were_reused(stub_tab):
 
 def test_the_tick_carries_the_gates_counters_off_the_status_record():
     """The counters arrive through the SAME once-per-frame record as the frame count - no second timer."""
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     tab = object.__new__(ProcessTab)
     tab._status_generation = None
@@ -155,11 +155,11 @@ def test_the_tick_writes_a_status_row_per_second_instead_of_replacing_it(monkeyp
     afterwards (measured 2026-12-08). The window is bounded - `test_the_status_window_is_bounded` in
     `test_preview_stop_clears_pane.py` - so this only asserts that the second row is written, not substituted.
     """
-    from src.ui import ProcessTab as process_tab_module
+    from src.ui.tabs import ProcessTab as process_tab_module
 
     now = {"t": 0.0}
     monkeypatch.setattr(process_tab_module.time, "monotonic", lambda: now["t"])
-    from src.ui.render_log import LogLine
+    from src.ui.render.render_log import LogLine
 
     stub_tab.renderLogLines.append(LogLine("BACKEND: Rendering"))
     stub_tab._append_status_line()
@@ -184,8 +184,8 @@ def test_the_console_shows_the_kept_status_rows_above_the_events(qapp, monkeypat
     """
     from sli_ui_toolkit.ui.widgets.composite.console_view import ConsoleView
 
-    from src.ui import ProcessTab as process_tab_module
-    from src.ui.render_log import LogLine
+    from src.ui.tabs import ProcessTab as process_tab_module
+    from src.ui.render.render_log import LogLine
 
     console = ConsoleView()
     console.set_max_lines(4000)
@@ -209,7 +209,7 @@ def test_the_console_shows_the_kept_status_rows_above_the_events(qapp, monkeypat
 
 
 def test_the_status_row_stops_with_the_job(monkeypatch, stub_tab):
-    from src.ui import ProcessTab as process_tab_module
+    from src.ui.tabs import ProcessTab as process_tab_module
 
     now = {"t": 0.0}
     monkeypatch.setattr(process_tab_module.time, "monotonic", lambda: now["t"])
@@ -370,8 +370,8 @@ def test_a_line_that_is_not_a_build_line_is_untouched(tmp_path):
 def test_the_log_model_keeps_the_newest_lines_and_answers_the_trim():
     """The model does not grow with the run: past `LOG_LINES_KEPT` the OLDEST lines leave, and the sent cache is dropped
     with them (a trim breaks the prefix the incremental path checks, so it must cost ONE rebuild per window)."""
-    from src.ui.ProcessTab import ProcessTab
-    from src.ui.render_log import LogLine
+    from src.ui.tabs.ProcessTab import ProcessTab
+    from src.ui.render.render_log import LogLine
 
     cap = ProcessTab.LOG_LINES_KEPT
     assert isinstance(cap, int) and cap >= 1000, f"a log keeps hours, not a screenful: {cap}"
@@ -388,8 +388,8 @@ def test_the_log_model_keeps_the_newest_lines_and_answers_the_trim():
 
 
 def test_a_model_under_the_cap_is_left_alone():
-    from src.ui.ProcessTab import ProcessTab
-    from src.ui.render_log import LogLine
+    from src.ui.tabs.ProcessTab import ProcessTab
+    from src.ui.render.render_log import LogLine
 
     tab = ProcessTab.__new__(ProcessTab)
     tab.renderLogLines = [LogLine("row 0", "info"), LogLine("row 1", "info")]

@@ -95,7 +95,9 @@ def _document():
 
 def test_the_home_page_installs_the_scroll_keys_on_both_read_only_panes(qapp):
     """A canvas the user can focus must have a documented exit; both home panes get the same wrapper."""
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     wrapper = getattr(home_module, "ReadOnlyScrollKeys", None)

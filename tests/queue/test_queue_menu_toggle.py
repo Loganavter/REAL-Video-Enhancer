@@ -50,8 +50,8 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt, Signal  # noqa:
 from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from src.ui.ProcessTab import queue_menu_entries  # noqa: E402
-from src.ui.queue_rows import (  # noqa: E402
+from src.ui.tabs.ProcessTab import queue_menu_entries  # noqa: E402
+from src.ui.queue.queue_rows import (  # noqa: E402
     QUEUE_REGION_MENU,
     QueueRowMetrics,
     RenderQueueTable,
@@ -107,7 +107,7 @@ def _tab(tab_list, card, jobs):
 @pytest.fixture()
 def menu_tab(qapp):
     """One real tab table with one real row, wired to the real `installQueueMenu`."""
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     tab_list = RenderQueueTable(metrics=QueueRowMetrics.resolve(), selection_mode="extended")
     card = RenderQueueTable(metrics=QueueRowMetrics.resolve(), visible_rows=4)

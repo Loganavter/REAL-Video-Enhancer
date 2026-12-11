@@ -62,7 +62,7 @@ except ModuleNotFoundError:  # pragma: no cover
 
 pytest.importorskip("PySide6")
 
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 
 # Leave the suite's path order as it was: these modules are imported (and bound) now, while backend `src.utils`
 # resolves from the backend root as before.

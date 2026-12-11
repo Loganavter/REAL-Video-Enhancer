@@ -3,7 +3,7 @@
 The owner's quit printed `1 leaked shared_memory objects to clean up` and then `No such file or directory:
 '//paused_state<pid>'` (2026-11-22). The cause is CPython's `SharedMemory.unlink()`: it raises on a segment that is
 already gone BEFORE it unregisters the name, so the resource tracker keeps reporting it. The flag now owns its lifetime
-(`src/ui/shared_flag.py`, `track=False`).
+(`src/ui/render/shared_flag.py`, `track=False`).
 
 These are subprocess tests: the warnings are printed by the tracker at interpreter shutdown, so they only exist in a
 process that has exited.
@@ -30,7 +30,7 @@ _SCRIPT = textwrap.dedent(
     path = "/dev/shm/" + name.lstrip("/")
 
     if mode == "shipped":
-        from src.ui.shared_flag import create, release
+        from src.ui.render.shared_flag import create, release
         flag = create(name)
         created = os.path.exists(path)
         os.unlink(path)          # the second owner's cleanup: the name is gone before ours runs
@@ -71,7 +71,7 @@ def test_an_attach_to_an_existing_flag_reuses_it_and_releases_it():
     path = "/dev/shm/" + name.lstrip("/")
     from multiprocessing import shared_memory
 
-    from src.ui.shared_flag import create, release
+    from src.ui.render.shared_flag import create, release
 
     first = create(name)
     assert os.path.exists(path)
@@ -100,7 +100,7 @@ def test_releasing_a_block_whose_segment_is_already_gone_does_not_talk_to_the_tr
     """
     import multiprocessing.resource_tracker as tracker
 
-    from src.ui import shared_flag
+    from src.ui.render import shared_flag
 
     calls = []
     monkeypatch.setattr(tracker, "unregister", lambda name, rtype: calls.append((name, rtype)))

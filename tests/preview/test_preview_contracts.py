@@ -43,7 +43,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.preview.sink import FEED, FILE, POSTER, QUEUE, TAIL, PreviewSink  # noqa: E402
 from src.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
 from src.preview.state import PreviewBackendKind  # noqa: E402

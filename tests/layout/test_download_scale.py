@@ -75,7 +75,7 @@ UNBOUNDED = 16777215
 @pytest.fixture()
 def scale_state():
     """Put the process-wide factor back: the singleton outlives a test and every later page inherits it."""
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     scale = UiScale.get_instance()
     factor_before = scale.factor()

@@ -44,9 +44,9 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
         sys.modules[_name] = _module
 
 from src.render_jobs import failure_reason, state_text  # noqa: E402
-from src.ui import i18n  # noqa: E402
-from src.ui.RenderQueue import JobState, RenderQueue  # noqa: E402
-from src.ui.queue_rows import (  # noqa: E402
+from src.ui.text import i18n
+from src.ui.render.RenderQueue import JobState, RenderQueue  # noqa: E402
+from src.ui.queue.queue_rows import (  # noqa: E402
     QueueRowSource,
     RenderQueueTable,
     queue_row_status,
@@ -79,7 +79,8 @@ def _settle(qapp, rounds: int = 8) -> None:
 
 
 def _toolkit(qapp):
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)

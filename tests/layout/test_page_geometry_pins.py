@@ -112,7 +112,8 @@ def _settle(app: QApplication, turns: int = 3) -> None:
 
 def _shell(app: QApplication, factor: float) -> QMainWindow:
     """The real window built AFTER the factor is set - every page resolves its design numbers at construction."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     UiScale.get_instance().set_factor(factor)
@@ -182,7 +183,8 @@ def _measure(app: QApplication, window: QMainWindow) -> dict[str, dict]:
 
 def test_every_retired_pin_follows_the_factor_or_says_why_it_does_not(qapp: QApplication):
     """1.0 is the number the page shipped; 2.0 is the same design value through `scaled_px` - or no pin at all."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)
@@ -292,7 +294,8 @@ def test_the_download_page_fits_its_viewport_at_both_factors(qapp: QApplication)
     (and the rows for `label_6`/`label_8` asked 988/1000 px). Wrapping those labels makes each minimum the widest
     WORD, so the content takes the viewport's width instead of defining its own.
     """
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)

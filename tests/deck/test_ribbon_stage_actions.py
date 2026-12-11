@@ -70,7 +70,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sli_ui_toolkit.widgets import SurfacePanel  # noqa: E402
 
-from src.ui import i18n  # noqa: E402
+from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_STAGE_HOVER_TOKENS,
     INFO_STAGE_MAIN_REGION,
@@ -130,7 +130,8 @@ def language(qapp):
 
 def _page(qapp, language) -> GeneralSettingsPage:
     """A real General page at factor 1.0, built and shown - the deck needs a shown page to open a stage."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(1.0)

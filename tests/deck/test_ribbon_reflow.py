@@ -71,7 +71,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-from src.ui import i18n  # noqa: E402
+from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_ARROW_COLUMN_PX,
     INFO_RIBBON_BAND_ROWS,
@@ -127,7 +127,8 @@ def language(qapp):
 
 
 def _page(qapp) -> GeneralSettingsPage:
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(1.0)

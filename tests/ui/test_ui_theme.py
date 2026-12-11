@@ -33,7 +33,7 @@ def test_tokens_agree_with_rve_palette_and_stylesheet() -> None:
 
 
 def test_one_token_cannot_mean_two_colours(monkeypatch) -> None:
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     conflicting = dict(toolkit_theme.LOOK)
     conflicting["QTstyle-test:rule-a"] = ("dialog.text", "#ffffff")

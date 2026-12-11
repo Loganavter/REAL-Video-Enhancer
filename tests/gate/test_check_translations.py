@@ -70,7 +70,7 @@ def test_the_two_translate_signatures_are_told_apart(checker, tmp_path):
     """
     code = (
         'from PySide6.QtCore import QCoreApplication\n'
-        'from src.ui import i18n\n'
+        'from src.ui.text import i18n\n'
         'a = QCoreApplication.translate("MainWindow", u"Qt source", None)\n'
         'b = i18n.translate("App source")\n'
         'c = i18n.translate("App source", "ru")\n'

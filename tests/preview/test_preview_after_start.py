@@ -57,7 +57,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
 from src.preview.use_cases import job, present  # noqa: E402
 from src.preview.use_cases import transport  # noqa: E402
@@ -534,7 +534,7 @@ def test_the_hold_shows_a_plate_that_names_the_original_and_the_moment(qapp):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
 
-    from src.ui.i18n import tr
+    from src.ui.text.i18n import tr
 
     pane = VideoPreviewSurface()
     pane.resize(320, 240)

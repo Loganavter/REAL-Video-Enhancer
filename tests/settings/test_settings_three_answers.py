@@ -35,8 +35,8 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui import settings_store  # noqa: E402
-from src.ui.settings_store import Settings  # noqa: E402
+from src.ui.settings import settings_store
+from src.ui.settings.settings_store import Settings  # noqa: E402
 
 #: A loaded clip in the pane's own shape (`test_general_settings_info.VALUES`); the Encoder row's output is what the
 #: pane is supposed to report until the user owns the command line.
@@ -126,13 +126,14 @@ def _glue(qapp, tmp_path, monkeypatch, *, half_precision=True, stored_values=Non
     the handle surface, the one settings object, the pane refresh and the page switch. `updateVideoGUIText` mirrors
     the window's real method: it re-reads the file and paints the pane, in that order.
     """
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
     from src.ui.pages.encoder_options import EncoderOptionsPage
-    import src.ui.GPUDetect as GPUDetect
+    import src.ui.system.GPUDetect as GPUDetect
 
     # The card's int8 policy is not this file's subject; the real probe shells out to nvidia-smi / torch.
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card runs int8"))
@@ -185,7 +186,7 @@ def _glue(qapp, tmp_path, monkeypatch, *, half_precision=True, stored_values=Non
         def switchToSettingsPage(self):
             self.switches += 1
 
-    from src.ui.SettingsTab import SettingsTab
+    from src.ui.tabs.SettingsTab import SettingsTab
 
     window = _FakeWindow()
     tab = SettingsTab(
@@ -212,7 +213,7 @@ def _file_values(path: Path) -> dict[str, str]:
 def test_a_restore_that_cannot_reach_a_row_is_named_and_logged(qapp, tmp_path, monkeypatch):
     """`precision=float16` on a card without half support and `tensorrt_optimization_level=0` (the store allows 0,
     the combo starts at 1) are the audit's two live examples of a control that cannot show its stored value."""
-    from src.ui import SettingsTab as settings_tab_module
+    from src.ui.tabs import SettingsTab as settings_tab_module
 
     logged: list[str] = []
     monkeypatch.setattr(settings_tab_module, "log", logged.append)

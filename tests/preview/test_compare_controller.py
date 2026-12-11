@@ -52,7 +52,7 @@ except ModuleNotFoundError:  # pragma: no cover
 
 from PySide6.QtGui import QImage  # noqa: E402
 
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.preview import compare as compare_module  # noqa: E402
 from src.preview.compare import COMPARE_LEAD_FRAMES, CompareController  # noqa: E402
 from src.preview.source_register import SourceRegister  # noqa: E402

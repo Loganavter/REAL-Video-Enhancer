@@ -54,7 +54,7 @@ from src.preview.actions import ACTIONS  # noqa: E402
 from src.preview.controls import PreviewControls  # noqa: E402
 from src.preview.state import PreviewPhase, PreviewState  # noqa: E402
 from src.preview.timeline import TRACK_STEPS  # noqa: E402
-from src.ui.queue_rows import RenderQueueTable  # noqa: E402
+from src.ui.queue.queue_rows import RenderQueueTable  # noqa: E402
 
 
 def _app() -> QApplication:

@@ -22,7 +22,7 @@ from pathlib import Path  # noqa: E402
 from PySide6.QtCore import QSize  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 
-from src.ui.icons import themed_icon  # noqa: E402
+from src.ui.theme.icons import themed_icon  # noqa: E402
 
 # A real file, not the `:/icons/...` resource: the suite stubs `resources_rc` (a module stub registers no resources), and
 # the engine's job - vector at any size, tinted - is the same for either source.
@@ -86,7 +86,7 @@ def test_a_tinted_glyph_carries_the_scale_it_was_asked_for(qapp):
     The preview bar's glyphs are the only `tinted` callers, so this engine is where a DPR mistake is visible; the rail
     and the queue go through `themed_icon` (a plain `GlyphEngine`) and never had the problem.
     """
-    from src.ui.icons import themed_icon, tinted
+    from src.ui.theme.icons import themed_icon, tinted
 
     icon = tinted(themed_icon(GLYPH, QColor("#000000")), QColor("#ff0000"))
     for dpr in (1.0, 1.25, 1.5, 2.0):
@@ -115,7 +115,7 @@ from PySide6.QtGui import QGuiApplication, QColor
 from PySide6.QtCore import QSize
 app = QGuiApplication([])
 assert app.devicePixelRatio() == 2.0, app.devicePixelRatio()
-from src.ui.icons import themed_icon, tinted
+from src.ui.theme.icons import themed_icon, tinted
 from sli_ui_toolkit.ui.widgets.helpers.icon_pixmap import normalized_icon_pixmap
 glyph = themed_icon({str(repo / 'icons' / 'square.svg')!r}, QColor("#000000"))
 icon = tinted(glyph, QColor("#ff0000"))
@@ -137,7 +137,7 @@ def test_a_handle_without_a_source_is_falsy_like_the_null_icon_it_stands_for(qap
     floor. A bare callable is always truthy, so a source that does not resolve (the suite stubs `resources_rc`) made an
     icon-less button measure as an icon control - measured 2026-12-05: three geometry pins 19 px wide.
     """
-    from src.ui.icons import themed_lazy
+    from src.ui.theme.icons import themed_lazy
 
     blank = themed_lazy("/nonexistent/no.svg")
     assert not blank, "a handle whose source does not resolve must measure like a null QIcon"

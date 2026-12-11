@@ -16,7 +16,7 @@ import sys
 
 import pytest
 
-from src.ui.inference_limit import (
+from src.ui.render.inference_limit import (
     DEFAULT_CPU_PERCENT,
     THREAD_ENV_KEYS,
     backend_environment,

@@ -40,7 +40,7 @@ DEFAULT_SIZE = QSize(1163, 700)
 
 def _settings(tmp_path):
     """A settings owner over a temp file, exactly the app's store with the machine's paths replaced."""
-    from src.ui.settings_store import Settings
+    from src.ui.settings.settings_store import Settings
 
     return Settings(
         settings_file=str(tmp_path / "settings.txt"),
@@ -52,7 +52,8 @@ def _build(qapp, settings=None, available=None):
     """The real shell in a bare `QMainWindow`, offscreen, with the compiled resource blob stubbed."""
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     toolkit_boot.ensure()
@@ -75,7 +76,7 @@ def _settle(qapp, turns=4):
 
 def test_a_saved_rect_is_restored_exactly(qapp, tmp_path):
     """The rect the user closed with is the rect the next launch opens with - position included."""
-    from src.ui.settings_store import window_rect
+    from src.ui.settings.settings_store import window_rect
 
     settings = _settings(tmp_path)
     settings.writeWindowGeometry((120, 90, 1300, 820), False)
@@ -132,7 +133,7 @@ def test_the_maximized_flag_is_applied(qapp, tmp_path):
 
 def test_closing_a_normal_window_writes_its_current_geometry(qapp, tmp_path):
     """Read from the LIVE window at close time, not from a copy taken at build."""
-    from src.ui.settings_store import window_rect, window_was_maximized
+    from src.ui.settings.settings_store import window_rect, window_was_maximized
     from src.ui.shell.window import save_window_geometry
 
     settings = _settings(tmp_path)
@@ -148,7 +149,7 @@ def test_closing_a_normal_window_writes_its_current_geometry(qapp, tmp_path):
 
 def test_closing_maximized_keeps_the_saved_normal_rect(qapp, tmp_path):
     """The maximized geometry is the screen's; writing it as "normal" is how an app forgets the user's size."""
-    from src.ui.settings_store import window_rect, window_was_maximized
+    from src.ui.settings.settings_store import window_rect, window_was_maximized
     from src.ui.shell.window import save_window_geometry
 
     settings = _settings(tmp_path)
@@ -171,7 +172,7 @@ def test_closing_maximized_keeps_the_saved_normal_rect(qapp, tmp_path):
 
 def test_garbage_geometry_falls_back_to_the_default_size_and_says_so(qapp, tmp_path, monkeypatch):
     """A hand-edited/foreign value is a preference to ignore, never an exception at start."""
-    from src.ui import settings_store
+    from src.ui.settings import settings_store
 
     messages: list[str] = []
     monkeypatch.setattr(settings_store, "log", messages.append)

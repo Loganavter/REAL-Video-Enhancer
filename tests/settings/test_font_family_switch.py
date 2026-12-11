@@ -41,7 +41,7 @@ FAMILY_PREFERENCES = ("DejaVu Sans", "Liberation Sans", "Noto Sans", "FreeSans")
 
 def _settings(tmp_path):
     """The app's settings owner over a temp file, exactly as the window's owner constructs it."""
-    from src.ui.settings_store import Settings
+    from src.ui.settings.settings_store import Settings
 
     return Settings(
         settings_file=str(tmp_path / "settings.txt"),
@@ -53,7 +53,8 @@ def _build(qapp, settings=None):
     """The real shell in a bare `QMainWindow`, offscreen, resources stubbed (the `test_window_geometry_persist` shape)."""
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     toolkit_boot.ensure()
@@ -79,7 +80,7 @@ def font_state():
     """Leave the process-wide face where it was: the `UiFont` singleton outlives every test's window."""
     from sli_ui_toolkit.ui.managers import UiFont
 
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     ui_font = UiFont.get_instance()
     language_before = i18n.current_language()
@@ -131,7 +132,7 @@ def _resolved_application_family() -> str:
 
 def test_the_default_is_the_application_face_not_a_pinned_bundle():
     """An absent value must not pin a face: it means "no override", which is the look every layout pin measured."""
-    from src.ui.settings_store import DEFAULT_FONT_FAMILY, validate_font_family
+    from src.ui.settings.settings_store import DEFAULT_FONT_FAMILY, validate_font_family
 
     assert DEFAULT_FONT_FAMILY == ""
     for absent in (None, "", "   "):
@@ -139,14 +140,14 @@ def test_the_default_is_the_application_face_not_a_pinned_bundle():
 
 
 def test_an_installed_family_is_kept():
-    from src.ui.settings_store import validate_font_family
+    from src.ui.settings.settings_store import validate_font_family
 
     assert validate_font_family("DejaVu Sans", ("DejaVu Sans", "Fira Mono")) == "DejaVu Sans"
 
 
 def test_an_unknown_family_is_refused_and_named(monkeypatch):
     """The refusal is a log line naming the value: a settings file from another machine must not silently choose."""
-    from src.ui import settings_store
+    from src.ui.settings import settings_store
 
     messages: list[str] = []
     monkeypatch.setattr(settings_store, "log", messages.append)
@@ -157,7 +158,7 @@ def test_an_unknown_family_is_refused_and_named(monkeypatch):
 
 
 def test_the_key_round_trips_through_the_settings_file(tmp_path):
-    from src.ui.settings_store import DEFAULT_FONT_FAMILY, Settings
+    from src.ui.settings.settings_store import DEFAULT_FONT_FAMILY, Settings
 
     settings = _settings(tmp_path)
     assert settings.settings["font_family"] == DEFAULT_FONT_FAMILY
@@ -201,7 +202,7 @@ def test_a_window_without_settings_opens_in_the_default_face(qapp, font_state):
 
 def test_a_garbled_stored_family_falls_back_to_the_default(qapp, tmp_path, font_state, monkeypatch):
     """A settings file from another machine cannot ask Qt for a face nobody has - and the log names the refusal."""
-    from src.ui import settings_store
+    from src.ui.settings import settings_store
 
     messages: list[str] = []
     monkeypatch.setattr(settings_store, "log", messages.append)
@@ -223,7 +224,7 @@ def test_a_garbled_stored_family_falls_back_to_the_default(qapp, tmp_path, font_
 
 def test_the_selector_lists_the_machines_families_under_the_default(qapp, tmp_path, font_state):
     """The row offers the app's default and then exactly what this machine reports, the bundled face first."""
-    from src.ui.typography import available_families
+    from src.ui.text.typography import available_families
 
     builder, window = _build(qapp, _settings(tmp_path))
     try:
@@ -246,7 +247,7 @@ def test_a_row_choice_is_pending_and_the_apply_effect_repaints_the_built_tree(qa
     tree, not a rebuild. The effect writes nothing - the settings tab's harvest stores the value.
     """
     from sli_ui_toolkit.widgets import Text
-    from src.ui.settings_store import DEFAULT_FONT_FAMILY
+    from src.ui.settings.settings_store import DEFAULT_FONT_FAMILY
 
     settings = _settings(tmp_path)
     builder, window = _build(qapp, settings)

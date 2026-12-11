@@ -44,7 +44,7 @@ from PySide6.QtWidgets import QApplication, QStackedWidget
 # The app's venv does not have the toolkit installed; the app resolves a sibling
 # checkout through its own boot helper, so the probe must do the same.
 sys.path.insert(0, os.getcwd())
-from src.ui import toolkit_boot  # noqa: E402
+from src.ui.theme import toolkit_boot
 
 toolkit_boot.ensure()
 

@@ -179,7 +179,7 @@ def on_original_frame(tab, frame) -> None:
 
     # The parser is module-level in `ProcessTab` and a lazy import keeps this module free of a cycle while the
     # page imports its use cases.
-    from ...ui.ProcessTab import crop_region
+    from ...ui.tabs.ProcessTab import crop_region
 
     image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
                    QImage.Format.Format_RGB888).copy()

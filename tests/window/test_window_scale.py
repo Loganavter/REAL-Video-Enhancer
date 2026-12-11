@@ -45,7 +45,7 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from src.ui.shell import window as shell_window  # noqa: E402
-from src.ui.layout_policy import BODY_INSET_PX, STACK  # noqa: E402
+from src.ui.layout.layout_policy import BODY_INSET_PX, STACK  # noqa: E402
 
 #: Where the advanced settings page lives in the source, for the one static pin (a deleted statement has no runtime).
 ADVANCED_SETTINGS = Path(__file__).resolve().parents[2] / "src" / "ui" / "pages" / "advanced_settings.py"
@@ -80,7 +80,7 @@ ADVANCED_GAPS = {1.0: (11, 9, 6), 1.5: (16, 14, 9), 2.0: (22, 18, 12)}
 @pytest.fixture()
 def factor_state():
     """Leave the process-wide factor where it was: the singleton outlives a test and so does its window."""
-    from src.ui import i18n
+    from src.ui.text import i18n
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     scale = UiScale.get_instance()
@@ -93,7 +93,9 @@ def factor_state():
 
 def _shell(qapp, factor: float):
     """The real window at `factor`, built while that factor is in force, shown and settled."""
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 

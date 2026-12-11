@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
-from src.ui import layout_metrics
+from src.ui.layout import layout_metrics
 
 
 @pytest.fixture(autouse=True)

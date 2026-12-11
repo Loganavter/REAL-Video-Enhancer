@@ -6,7 +6,7 @@ upscale window.*
 The row was the Download page's (`src/ui/pages/download_page.py`: the "Import Custom Upscale Model" label plus the
 PyTorch and NCNN buttons). It is an upscale input, so it now lives in the upscale stage's parameters card, in the
 card's own plate style, one row under the model combo - and it stays operable whatever the stage switch says (the
-app's rule since 2026-12-04, `src/ui/stage_cards.py:keep_stage_cards_operable`).
+app's rule since 2026-12-04, `src/ui/render/stage_cards.py:keep_stage_cards_operable`).
 
 What this pins:
 
@@ -49,7 +49,7 @@ from PySide6.QtWidgets import QWidget  # noqa: E402
 from src.ui.pages.download_page import DownloadPagePage  # noqa: E402
 from src.ui.pages.general_settings import GeneralSettingsPage  # noqa: E402
 from src.ui.pages.handles import GeneralSettingsHandles  # noqa: E402
-from src.ui.stage_cards import STAGE_CARDS, keep_stage_cards_operable  # noqa: E402
+from src.ui.render.stage_cards import STAGE_CARDS, keep_stage_cards_operable  # noqa: E402
 
 IMPORT_BUTTONS = ("selectPytorchCustomModel", "selectNCNNCustomModel")
 
@@ -161,7 +161,7 @@ def test_the_glue_wires_both_buttons_to_the_one_import_and_refresh():
     Read from the shipped glue source (the method bodies are exercised for real in
     `tests/test_model_import_live.py`): both handles are connected, and the handler is the two calls below.
     """
-    source = (ROOT / "src" / "ui" / "ProcessTab.py").read_text(encoding="utf-8")
+    source = (ROOT / "src" / "ui" / "tabs" / "ProcessTab.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     process_tab = next(node for node in tree.body
                        if isinstance(node, ast.ClassDef) and node.name == "ProcessTab")

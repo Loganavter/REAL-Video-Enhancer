@@ -59,7 +59,7 @@ def window(qapp):
 
 def test_the_message_is_three_points_above_the_body_step():
     td = _toasts()
-    from src.ui.typography import BODY_PT, label_px
+    from src.ui.text.typography import BODY_PT, label_px
 
     assert td.TOAST_TEXT_EXTRA_PT == 3
     assert td.toast_text_px() == label_px(BODY_PT + 3)

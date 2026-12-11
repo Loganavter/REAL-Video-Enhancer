@@ -36,7 +36,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui.RenderQueue import RenderQueue, batch_add_message
+from src.ui.render.RenderQueue import RenderQueue, batch_add_message
 
 if "resources_rc" not in sys.modules:          # `ProcessTab` (the overwrite predicate) imports the compiled resources
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
@@ -559,7 +559,7 @@ def _batch_window(*videos: str, monkeypatch, notes: list | None = None, queued=(
                   batch_skipped=(), asked_paths=(), declined_paths=(), timer=None):
     """A stand-in window with the folder-add methods bound; the probe is whatever the test passes in.
 
-    `src.ui.ProcessTab` is not importable here (`pypresence`, which its Discord client pulls, is absent), so the
+    `src.ui.tabs.ProcessTab` is not importable here (`pypresence`, which its Discord client pulls, is absent), so the
     overwrite predicate is injected as the pair of answers the loop asks for: which paths would open the modal, and
     which of those the person declines. The predicate itself is pinned by `test_control_start_refusal.py`.
     """
@@ -573,9 +573,9 @@ def _batch_window(*videos: str, monkeypatch, notes: list | None = None, queued=(
     def get_options(*, input_file=None, output_path=None):
         return SimpleNamespace(inputFile=input_file, outputPath=output_path, overwrite_approved=False)
 
-    process_tab = types.ModuleType("src.ui.ProcessTab")
+    process_tab = types.ModuleType("src.ui.tabs.ProcessTab")
     process_tab.would_ask_for_overwrite = lambda path: path in asked
-    monkeypatch.setitem(sys.modules, "src.ui.ProcessTab", process_tab)
+    monkeypatch.setitem(sys.modules, "src.ui.tabs.ProcessTab", process_tab)
 
     window = SimpleNamespace(
         settings=SimpleNamespace(readSettings=lambda: None),
@@ -648,7 +648,7 @@ def test_a_folder_press_during_the_read_queues_every_file(monkeypatch):
     Breaks it: the pre-fix loop read `list(self.batchVideos)` at press time - one of three files - and reported
     "Added 1 to the queue" for a folder of three, with the other two simply absent.
     """
-    from src.ui import batch_probe
+    from src.ui.files import batch_probe
 
     paths = ["/videos/a.mp4", "/videos/b.mp4", "/videos/c.mp4"]
     window, notes = _batch_window(monkeypatch=monkeypatch)

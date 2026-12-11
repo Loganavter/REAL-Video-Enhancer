@@ -333,7 +333,7 @@ call. Treating any `_meta` as the modern stateless envelope rejected every tool 
 key(s)" while `tools/list` worked — a connected-looking server whose every call failed. The transport now detects the
 envelope by `protocolVersion`, and `test_mcp_server.py` pins that case. A running server does not reload the TOOLS: after an
 edit to a tool's schema or description, the session must be reopened. The app's verb SETS are no longer cached that
-way - `catalog.py` re-reads them from `src/ui/capture_server.py` by mtime on the first call after a change, so a verb
+way - `catalog.py` re-reads them from `src/ui/capture/capture_server.py` by mtime on the first call after a change, so a verb
 added to the channel is drivable immediately (`wheel:` was added exactly because a missing one pushed a live check into
 hand-driven `xdotool`; `tests/test_control_wheel_verb.py` fails if the channel grows a verb the catalog cannot drive).
 
@@ -366,7 +366,7 @@ Four answers this verb learned to give the hard way (2026-11-23, 2026-11-25):
 - **`finished` is the backend child's exit, never the button's look.** The transport button is enabled in *every*
   render state (`ProcessTab.RENDER_CONTROLS`; one button carries play/pause/resume), so "enabled" was always true and
   the verb answered `finished: true` in ~1.2 s while the render ran 18-20 s and wrote 493 frames (measured three
-  times on 2026-11-25: 18:19, 18:43, 18:45). The rule (`src/ui/capture_server.py: PreviewWatch`) requires a child the
+  times on 2026-11-25: 18:19, 18:43, 18:45). The rule (`src/ui/capture/capture_server.py: PreviewWatch`) requires a child the
   press did not inherit, its EXIT, and either a non-empty `_preview.mkv` or the app's own completion path (`idle`
   after the job). A child that is alive keeps the verb pending however the button looks; an exited child that wrote
   nothing is an error, not a finish.

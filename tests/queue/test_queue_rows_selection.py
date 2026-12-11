@@ -36,8 +36,8 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from src.ui.RenderQueue import RenderQueue  # noqa: E402
-from src.ui.queue_rows import (  # noqa: E402
+from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
+from src.ui.queue.queue_rows import (  # noqa: E402
     QUEUE_REGION_MENU,
     RenderQueueTable,
     queue_row_painter,

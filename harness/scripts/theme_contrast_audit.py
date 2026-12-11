@@ -346,7 +346,8 @@ def _app():
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
     app = QApplication.instance() or QApplication(sys.argv)
-    from src.ui import i18n, toolkit_boot
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(1.0)
@@ -356,7 +357,7 @@ def _app():
 
 
 def _install_theme(app, theme: str) -> None:
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     toolkit_theme.install(app, theme)
     _settle(app)
@@ -473,7 +474,7 @@ def _build_preview(app):
 
     from src.ui.preview import controls as preview_controls
     from src.ui.preview.actions import ACTIONS
-    from src.ui.toolkit_theme import PICTURE_MATTE
+    from src.ui.theme.toolkit_theme import PICTURE_MATTE
 
     pane = QWidget()
     pane.setObjectName("contrast_pane")

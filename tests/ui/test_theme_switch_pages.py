@@ -37,7 +37,9 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 
 
 def _toolkit(qapp) -> None:
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(1.0)
@@ -52,8 +54,8 @@ def _build_tab(console):
     One line per paint slot that differs between themes: phase (accent token), error (red token), warn (the view's
     default token) - plus a status line, which is the italic ambient row.
     """
-    from src.ui import ProcessTab as process_tab_module
-    from src.ui.render_log import LEVEL_ERROR, LEVEL_PHASE, LEVEL_STATUS, LEVEL_WARN, LogLine
+    from src.ui.tabs import ProcessTab as process_tab_module
+    from src.ui.render.render_log import LEVEL_ERROR, LEVEL_PHASE, LEVEL_STATUS, LEVEL_WARN, LogLine
 
     tab = object.__new__(process_tab_module.ProcessTab)
     tab.page_handles = types.SimpleNamespace(logs=types.SimpleNamespace(renderOutput=console))
@@ -77,7 +79,7 @@ def test_buffered_console_lines_follow_a_live_theme_switch(qapp):
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.ui.widgets.composite.console_view import ConsoleView
 
-    from src.ui import ProcessTab as process_tab_module
+    from src.ui.tabs import ProcessTab as process_tab_module
 
     _toolkit(qapp)
     manager = ThemeManager.get_instance()

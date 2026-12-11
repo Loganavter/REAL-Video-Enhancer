@@ -1,6 +1,6 @@
 """RVE's type scale must follow the toolkit's ``UiScale`` - one design value, multiplied once.
 
-Why this file exists (2026-11-24): ``src/ui/typography.py`` was the single owner of RVE's font sizes, but it resolved
+Why this file exists (2026-11-24): ``src/ui/text/typography.py`` was the single owner of RVE's font sizes, but it resolved
 them into a plain ``QFont`` once, at build time. ``UiScale.set_factor(2.0)`` therefore reached the toolkit's own widgets
 (a ``Button`` sizeHint went 53x33 -> 80x48 -> 106x65) and nothing in RVE: the body text stayed 12 pt at every factor.
 The red state this file was written against is exactly that - ``point_size_of(widget)`` did not move when the factor
@@ -14,7 +14,7 @@ What the pins say:
   not drift;
 * ``UiFont.font_changed`` re-applies the resolved font to a widget that was already styled - the "stays in sync" half
   of ``UiFont.apply``;
-* ``src/ui/toolkit_theme.py`` does not carry a second 12 px literal.
+* ``src/ui/theme/toolkit_theme.py`` does not carry a second 12 px literal.
 
 All of it is offscreen; nothing here needs a window.
 """
@@ -34,7 +34,7 @@ from PySide6.QtWidgets import QLabel  # noqa: E402
 
 from sli_ui_toolkit.ui.managers import UiFont, UiScale  # noqa: E402
 
-from src.ui import typography  # noqa: E402
+from src.ui.text import typography
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -140,7 +140,7 @@ def test_a_family_override_survives_a_scale_change(qapp):
 
 def test_toolkit_theme_has_no_second_pixel_literal():
     """The application font's size comes from ``typography.CONTROL_PX``; a literal here would be a second source."""
-    source = (ROOT / "src" / "ui" / "toolkit_theme.py").read_text(encoding="utf-8")
+    source = (ROOT / "src" / "ui" / "theme" / "toolkit_theme.py").read_text(encoding="utf-8")
     assert not re.search(r"setPixelSize\s*\(\s*\d", source), (
-        "src/ui/toolkit_theme.py must take its pixel size from src/ui/typography.py"
+        "src/ui/theme/toolkit_theme.py must take its pixel size from src/ui/text/typography.py"
     )

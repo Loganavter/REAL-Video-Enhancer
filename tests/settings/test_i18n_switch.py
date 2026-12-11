@@ -6,7 +6,7 @@ The three assertions this file exists for, in the order they cost a developer:
    `retranslate(lang)` on every object under `root`; 13 RVE methods took only `self` before this feature, and the
    install raised `TypeError` inside `build()` - one page aborted the pass for the whole window. Measured on the real
    window before the fix: `TypeError: DownloadPagePage.retranslate() takes 1 positional argument but 2 were given`,
-   raised from `src/ui/i18n.py::_PageRelay.retranslate`. The AST walk below is that gate, per file.
+   raised from `src/ui/text/i18n.py::_PageRelay.retranslate`. The AST walk below is that gate, per file.
 2. **The installer does not raise on the real window, and it actually reaches the pages.** RVE's pages are plain
    builder classes, not QObjects, so a bare `install_translator(window, …)` covers nothing at all (measured
    2026-11-24: it returned without touching a page). `i18n.bind_page` puts a relay under each page root; the test
@@ -93,7 +93,7 @@ def i18n_state(qapp):
     The module is process-global by design (one interface language per process), so a test that switches must put it
     back - otherwise the next test reads Russian off widgets it did not ask to translate.
     """
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     language_before = i18n.current_language()
     yield i18n
@@ -106,7 +106,8 @@ def _build_shell(qapp):
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
     from PySide6.QtWidgets import QMainWindow
 
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     toolkit_boot.ensure()
@@ -246,7 +247,7 @@ def test_a_single_page_built_alone_follows_the_switch(i18n_state, qapp):
     """A page built outside the shell (as most page tests do) is covered by installing on its own root."""
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
-    from src.ui import toolkit_boot
+    from src.ui.theme import toolkit_boot
     from src.ui.pages.home_page import HomePagePage
 
     toolkit_boot.ensure()
@@ -297,7 +298,7 @@ def test_the_toolkit_sees_the_same_table(i18n_state, qapp):
 
 
 def test_an_unknown_stored_language_reads_as_english():
-    from src.ui.settings_store import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, validate_language
+    from src.ui.settings.settings_store import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, validate_language
 
     assert DEFAULT_LANGUAGE == "en"
     assert SUPPORTED_LANGUAGES == ("en", "ru")
@@ -311,7 +312,7 @@ def test_an_unknown_stored_language_reads_as_english():
 
 
 def test_the_language_key_is_a_setting_with_a_validator(tmp_path):
-    from src.ui.settings_store import Settings, validate_language
+    from src.ui.settings.settings_store import Settings, validate_language
 
     settings = Settings(
         settings_file=str(tmp_path / "settings.txt"),
@@ -350,7 +351,7 @@ def test_the_window_owner_configures_the_language_without_main(qapp, monkeypatch
     """
     from sli_ui_toolkit.i18n import tr as toolkit_tr
 
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     monkeypatch.setattr(i18n, "_configured", False)
     monkeypatch.setattr(i18n, "_current_language", "en")
@@ -359,7 +360,7 @@ def test_the_window_owner_configures_the_language_without_main(qapp, monkeypatch
         def __init__(self, *args, **kwargs) -> None:
             self.settings = {"language": "ru"}
 
-    monkeypatch.setattr("src.ui.settings_store.Settings", _StoredRussian)
+    monkeypatch.setattr("src.ui.settings.settings_store.Settings", _StoredRussian)
     assert i18n.is_configured() is False, "the guard must start from 'nothing configured' for this test to mean anything"
 
     shell, window = _build_shell(qapp)

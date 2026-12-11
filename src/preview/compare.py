@@ -457,7 +457,7 @@ class CompareController(QObject):
             self.stop_source_decoder()
         from PySide6.QtCore import QThread
 
-        from ..ui.ProcessTab import _FrameRelay
+        from ..ui.tabs.ProcessTab import _FrameRelay
         from .transport.decode import VideoDecoder
 
         # ITS OWN THREAD, which `decode.py` is written for ("the caller moves it to a QThread") and nothing did:

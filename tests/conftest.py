@@ -47,7 +47,7 @@ for _group in sorted(os.listdir(_SUITE)):
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 # `src/Util.py` imports py-cpuinfo, which the app's venv carries and this interpreter does not: without a stub,
-# `from src.ui.SettingsTab import ...` is a collection ERROR rather than a test. Only `brand_raw` is ever read.
+# `from src.ui.tabs.SettingsTab import ...` is a collection ERROR rather than a test. Only `brand_raw` is ever read.
 if "cpuinfo" not in sys.modules:
     import types as _types
 
@@ -143,7 +143,7 @@ def _rebind_app_src_modules() -> None:
 
     Both names exist in this tree and in `backend/src/`, and the path order puts the backend first. The app's modules
     work around that by dropping the cache entry and re-importing under the app root - but the re-import is a NO-OP
-    when the module that pulls them (`src.ui.ProcessTab`) is already cached, so the entry stays ABSENT and the next
+    when the module that pulls them (`src.ui.tabs.ProcessTab`) is already cached, so the entry stays ABSENT and the next
     lazy import binds the backend's: `from src.constants import BACKEND_PATH` then raises inside whatever test runs
     later (measured 2026-12-11, after the suite was grouped: the folder-add test failed with exactly that ImportError,
     and only in a full run).
@@ -184,7 +184,7 @@ def pytest_collection_finish(session):
     Both the app (`src/constants.py`) and the backend (`backend/src/constants.py`) are namespace submodules named
     `src.constants`, and the path setup above resolves the backend's first. The app's modules each work around that
     by dropping the cache entry and importing under the app root - but a module that drops it LAST leaves no entry,
-    and the next lazy import (`src.ui.render_command` -> `..constants`) then binds the BACKEND's module, which has no
+    and the next lazy import (`src.ui.render.render_command` -> `..constants`) then binds the BACKEND's module, which has no
     `BACKEND_PATH`. Which module is last depends on the file list, so a run that adds one test file can move the leak
     into a shard that previously healed itself (measured 2026-12-02: shard 0 of `run_suite_shards.sh 4` failed
     `test_display_wiring::test_the_process_tab_points_the_command_at_its_own_block` with `ImportError: cannot import

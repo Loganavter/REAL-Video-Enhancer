@@ -18,8 +18,9 @@ pytest.importorskip("sli_ui_toolkit")
 
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from src.ui import capture_server  # noqa: E402
-from src.ui import toolkit_boot, toolkit_theme  # noqa: E402
+from src.ui.capture import capture_server
+from src.ui.theme import toolkit_boot
+from src.ui.theme import toolkit_theme
 from sli_ui_toolkit.widgets import ComboBox  # noqa: E402
 
 

@@ -28,7 +28,7 @@ from PySide6.QtWidgets import QMainWindow, QWidget  # noqa: E402
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.layout_policy import BODY_INSET_PX, PANE_FLOOR_PX  # noqa: E402
+from src.ui.layout.layout_policy import BODY_INSET_PX, PANE_FLOOR_PX  # noqa: E402
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_ARROW_COLUMN_PX,
     INFO_STAGE_ORDER,
@@ -43,7 +43,7 @@ WINDOW_SIZE = (1163, 900)
 @pytest.fixture()
 def process_state():
     """Leave the process-wide factor and language where they were: the singletons outlive a test."""
-    from src.ui import i18n
+    from src.ui.text import i18n
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     scale = UiScale.get_instance()
@@ -63,7 +63,9 @@ def _shell(qapp, factor: float = 1.0, *, size=WINDOW_SIZE):
     """The real window on the process page, General tab current - the pane geometry is a fixture, not a measurement."""
     from PySide6.QtWidgets import QStackedWidget
 
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 

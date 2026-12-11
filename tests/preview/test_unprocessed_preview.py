@@ -57,7 +57,7 @@ from PySide6.QtCore import QRectF  # noqa: E402
 from PySide6.QtGui import QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.preview.controls import UNPROCESSED_NOTE, PreviewControls  # noqa: E402
 from src.preview.state import (  # noqa: E402
     PreviewBackendKind,

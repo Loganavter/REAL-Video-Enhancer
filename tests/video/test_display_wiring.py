@@ -63,8 +63,8 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import QObject, QThread, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
-from src.ui import shared_flag  # noqa: E402
-from src.ui.ProcessTab import COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES, ProcessTab  # noqa: E402
+from src.ui.render import shared_flag
+from src.ui.tabs.ProcessTab import COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES, ProcessTab  # noqa: E402
 from src.preview.source_register import SourcePicture, SourceRegister  # noqa: E402
 from src.preview.transport.channel import (  # noqa: E402
     DEFAULT_DISPLAY_BOX,
@@ -78,9 +78,9 @@ from src.preview.transport.channel import (  # noqa: E402
     SEEK_STATE_SHARED_MEMORY_ID,
     DisplayReader,
 )
-from src.ui.render_command import RenderPaths, build_command  # noqa: E402
+from src.ui.render.render_command import RenderPaths, build_command  # noqa: E402
 from src.preview.transport.frames import FrameRef  # noqa: E402
-from src.ui.RenderQueue import RenderOptions  # noqa: E402
+from src.ui.render.RenderQueue import RenderOptions  # noqa: E402
 
 # Leave the suite's path order as it was: these modules are imported (and bound) now; the app's `src.constants` stays
 # cached for their lazy imports, while backend `src.utils`/`src.pytorch` resolve from the backend root as before.
@@ -948,7 +948,7 @@ def test_a_failed_render_says_what_happened_in_the_popup(monkeypatch):
     one), because the fact lived in `journalctl` and nobody looks there for a diagnosis.
     """
     shown: list[str] = []
-    monkeypatch.setattr("src.ui.ProcessTab.RegularQTPopup", lambda text: shown.append(str(text)))
+    monkeypatch.setattr("src.ui.tabs.ProcessTab.RegularQTPopup", lambda text: shown.append(str(text)))
     monkeypatch.setattr(ProcessTab, "_set_render_controls", lambda self, state: None)
     tab = _completion_tab(preview=False, reader=_ReleasingReader([]), tail=_Tail([]))
     tab.return_codes = [-15]
@@ -1694,7 +1694,7 @@ def test_the_renderers_block_picture_is_held_but_only_the_panes_moment_is_shown(
 
 def test_a_new_generation_clears_the_register_and_stamps_results():
     """A render/file/seek bump is the page's one fact; every producer's picture carries that number to the pane."""
-    from src.ui.ProcessTab import _pane_result
+    from src.ui.tabs.ProcessTab import _pane_result
 
     pane = _Pane()
     tab = _tab(pane=pane, preview=False, paused=False, alive=True)

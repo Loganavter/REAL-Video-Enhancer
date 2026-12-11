@@ -21,10 +21,10 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from sli_ui_toolkit.widgets import CheckBox, ComboBox, DoubleSpinBox, SurfacePanel, Text
 from src.ui.widgets.combo_width import cap_combo_to_row
-from src.ui.typography import apply, BODY_PT
+from ..text.typography import apply, BODY_PT
 from src.ui.pages.handles import RenderSettingsHandles
-from src.ui.scale_follower import ScaleFollower
-from src.ui import i18n
+from ..layout.scale_follower import ScaleFollower
+from ..text import i18n
 
 #: Qt's spin-box text alignment (`QAbstractSpinBox().alignment()` is AlignLeft|AlignVCenter); the toolkit field
 #: defaults to centre, which would move every value to the middle of its box.
@@ -42,7 +42,7 @@ def _row_checkbox(parent) -> CheckBox:
     * **the row size.** `CheckBox` builds on `Button`'s standalone control size, so an empty box is a fixed 36x36
       square (measured offscreen: `minimumSize() == maximumSize() == 36x36`, hint 24x30). RVE's row box is the
       indicator plus its label - the row's own height decides - so the square is released here.
-    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/SettingsTab.py` writes the setting from
+    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/tabs/SettingsTab.py` writes the setting from
       it). The toolkit declares `stateChanged`, but emits it from `setCheckState` only: a plain two-state click or
       `setChecked` emits `toggled(bool)` alone (measured), so without this line a click would never be persisted.
 
@@ -215,7 +215,7 @@ class RenderSettingsPage:
             pytorch_gpu_id=self.pytorch_gpu_id,
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.renderSettings)
         self.retranslate()
         # Construction is the first run of the page's one size statement; the follower re-runs it on a factor change.
@@ -282,7 +282,7 @@ class RenderSettingsPage:
         self.uhd_mode.setText("")
         self.label_45.setText(QCoreApplication.translate("MainWindow", u"NCNN GPU ID", None))
         self.label_43.setText(QCoreApplication.translate("MainWindow", u"PyTorch GPU ID", None))
-        # Tooltips are catalogue documents assembled from parts (`src/ui/i18n.py::tooltip`), so they are rebuilt with
+        # Tooltips are catalogue documents assembled from parts (`src/ui/text/i18n.py::tooltip`), so they are rebuilt with
         # the labels: a `setToolTip` left in `build()` keeps the language the page was built in. The two GPU rows use
         # the counts the glue last reported, so the switch re-words the reason rather than replacing it.
         self.precision.setToolTip(i18n.tooltip(

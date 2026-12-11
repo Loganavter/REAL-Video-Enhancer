@@ -43,7 +43,9 @@ def _settle(qapp, turns: int = 10) -> None:
 
 
 def _shell(qapp, factor: float):
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.pages.general_settings import PipelineFacts, PipelineStage
     from src.ui.shell.window import MainWindowShell
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
@@ -80,7 +82,7 @@ def _shell(qapp, factor: float):
 def factor_state():
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     scale = UiScale.get_instance()
     before_factor, before_language = scale.factor(), i18n.current_language()
@@ -128,7 +130,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
     """
     from PySide6.QtWidgets import QSizePolicy
 
-    from src.ui import i18n
+    from src.ui.text import i18n
     from src.ui.pages.general_settings import (INFO_ARROW_COLUMN_PX, INFO_RIBBON_BAND_ROWS, INFO_RIBBON_TEXT_ROW,
                                                INFO_STAGE_MIN_PX, INFO_STAGE_ORDER, ribbon_columns_for)
 
@@ -240,7 +242,7 @@ def test_the_run_card_stays_with_the_transport_when_no_clip_is_loaded(qapp, fact
     - where it also survives a switch to another settings tab. Nothing about the card is hidden here: it paints its idle
     row from the same writer as a live run (`_render_run_status`), and the bar the control channel reads is its bar.
     """
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     shell, window, page = _shell(qapp, 1.0)
     try:

@@ -36,7 +36,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {"brand_raw":
 
 from sli_ui_toolkit.widgets import OverlayScrollArea  # noqa: E402
 
-from src.ui import i18n  # noqa: E402
+from src.ui.text import i18n
 from src.ui.pages.general_settings import GeneralSettingsPage  # noqa: E402
 
 #: A loaded clip in the app's own shape, keyed by the catalogue names the page lists.
@@ -94,7 +94,8 @@ def _settle(qapp, rounds: int = 8) -> None:
 
 def _page(qapp) -> GeneralSettingsPage:
     """A real General Settings page, with a clip loaded so the facts card is on screen."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)

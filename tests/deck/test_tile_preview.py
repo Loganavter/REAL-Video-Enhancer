@@ -660,7 +660,9 @@ def _general_page(qapp):
 
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.pages import general_settings as gs
 
     UiScale.get_instance().set_factor(1.0)
@@ -675,7 +677,7 @@ def _general_page(qapp):
 
 def test_the_page_hands_its_language_to_both_preview_lists(qapp):
     """`retranslate(language)` is the page's one switch - both pictures of every stage follow it, same clock."""
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     before = i18n.current_language()
     try:

@@ -58,8 +58,8 @@ except ModuleNotFoundError:  # pragma: no cover
 
 pytest.importorskip("PySide6")
 
-from src.ui.ProcessTab import queue_menu_entries, queue_properties_target  # noqa: E402
-from src.ui.RenderQueue import JobState, RenderQueue  # noqa: E402
+from src.ui.tabs.ProcessTab import queue_menu_entries, queue_properties_target  # noqa: E402
+from src.ui.render.RenderQueue import JobState, RenderQueue  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
@@ -512,7 +512,7 @@ def test_a_field_the_probe_could_not_answer_is_an_em_dash_with_its_reason(tmp_pa
 
 
 def test_the_handler_builds_the_window_from_the_first_selected_row(tmp_path, monkeypatch):
-    from src.ui import ProcessTab as process_tab_module
+    from src.ui.tabs import ProcessTab as process_tab_module
 
     path = tmp_path / "clip.mp4"
     path.write_bytes(b"x" * 10)

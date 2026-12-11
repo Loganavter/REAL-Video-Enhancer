@@ -56,7 +56,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-from src.ui import i18n  # noqa: E402
+from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_STAGE_ORDER,
     GeneralSettingsPage,
@@ -93,7 +93,8 @@ def language(qapp):
 
 def _page(qapp) -> GeneralSettingsPage:
     """A real General Settings page, shown at factor 1.0 with the translator installed on its root."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(1.0)
@@ -386,7 +387,7 @@ def test_the_feed_reads_the_same_settings_the_command_reads():
     sys.path.insert(0, _ROOT)
     sys.modules.pop("src.constants", None)
     try:
-        from src.ui.ProcessTab import ProcessTab
+        from src.ui.tabs.ProcessTab import ProcessTab
     finally:
         sys.path[:] = _path_before
 
@@ -430,7 +431,7 @@ def test_the_tick_hands_the_plan_to_the_pane(language, qapp):
     sys.path.insert(0, _ROOT)
     sys.modules.pop("src.constants", None)
     try:
-        from src.ui.ProcessTab import ProcessTab
+        from src.ui.tabs.ProcessTab import ProcessTab
     finally:
         sys.path[:] = _path_before
 
@@ -477,7 +478,7 @@ def test_a_custom_upscale_model_states_no_native_factor():
     Measured live 2026-12-02: `2x-Futsuu-Anime(1).pth` (a custom 2x file) read "4x native" in the hover while the
     renderer reads the true factor from the file and refuses a disagreement. A hover must not repeat a placeholder.
     """
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     tab = object.__new__(ProcessTab)
     assert tab._model_native_scale("tensorrt", "2x-Futsuu-Anime(1).pth") is None, "a custom entry claims no factor"

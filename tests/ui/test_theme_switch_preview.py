@@ -50,7 +50,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
 
-from src.ui import toolkit_theme  # noqa: E402
+from src.ui.theme import toolkit_theme
 from src.preview.actions import (  # noqa: E402
     ACTIONS,
     PLAY_PLATE_VARIANT,

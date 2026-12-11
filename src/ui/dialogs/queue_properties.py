@@ -68,7 +68,7 @@ from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from .toolkit_dialogs import TOOLKIT_AVAILABLE, ToolkitDialog, _action_row, _tk_button
-from src.ui.layout_metrics import scale_layout
+from ..layout.layout_metrics import scale_layout
 
 if TOOLKIT_AVAILABLE:  # pragma: no branch - the toolkit is what the window is made of
     from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager

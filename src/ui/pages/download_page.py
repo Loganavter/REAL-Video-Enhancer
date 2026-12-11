@@ -19,12 +19,12 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from sli_ui_toolkit.widgets import Button, ComboBox, OverlayScrollArea, SurfacePanel, Text
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from src.ui.widgets.combo_width import cap_combo_to_row
-from src.ui.typography import apply, DISPLAY_PT
-from src.ui.scale_follower import ScaleFollower
+from ..text.typography import apply, DISPLAY_PT
+from ..layout.scale_follower import ScaleFollower
 from src.ui.pages.handles import DownloadPageHandles
-from src.ui import i18n
-from src.ui.icons import themed_lazy
-from src.ui.layout_metrics import scale_layout
+from ..text import i18n
+from ..theme.icons import themed_lazy
+from ..layout.layout_metrics import scale_layout
 
 #: The icon buttons' design box and glyph, in DESIGN px (owner, 2026-11-24): the box grows with the UI factor, the
 #: glyph is resolved by the toolkit at paint time (`Button.setIconSize` stores a design value and the style bridge
@@ -334,7 +334,7 @@ class DownloadPagePage:
         self.verticalLayout_11.addWidget(self.scrollArea_2)
         self.gridLayout_5.addWidget(self.backendSelectContainer, 1, 0, 1, 1)
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.downloadPage)
         self.retranslate()
         self._handles = DownloadPageHandles(

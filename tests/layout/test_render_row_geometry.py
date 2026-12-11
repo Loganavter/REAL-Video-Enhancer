@@ -153,7 +153,8 @@ def _boot():
     """Build the shell at the default size, the way `test_page_overflow.py` does."""
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     app = QApplication.instance() or QApplication([])
@@ -197,7 +198,7 @@ def _row_rects(proc, row: QWidget) -> dict[str, QRect]:
     return {name: QRect(widget.mapTo(row, QPoint(0, 0)), widget.size()) for name, widget in widgets.items()}
 
 
-#: The three states the glue applies, as `ProcessTab.RENDER_CONTROLS` states them (`src/ui/ProcessTab.py`).
+#: The three states the glue applies, as `ProcessTab.RENDER_CONTROLS` states them (`src/ui/tabs/ProcessTab.py`).
 STATES = {
     "idle": {"transport": True, "kill": False},
     "running": {"transport": True, "kill": True},
@@ -208,7 +209,7 @@ STATES = {
 def _apply_state(proc, state: str) -> None:
     """The same two lines `ProcessTab._set_render_controls` performs: show, then enable or disable.
 
-    The test mirrors the glue because importing `src/ui/ProcessTab.py` needs the app's full dependency set (`cpuinfo`,
+    The test mirrors the glue because importing `src/ui/tabs/ProcessTab.py` needs the app's full dependency set (`cpuinfo`,
     the backend) that this offscreen suite deliberately does not have; `test_the_glue_owns_the_row_state` below pins
     that the glue is the one place these calls live.
     """
@@ -263,7 +264,7 @@ def test_the_glue_owns_the_row_state():
     import ast
     from pathlib import Path
 
-    source = Path(__file__).resolve().parents[2] / "src" / "ui" / "ProcessTab.py"
+    source = Path(__file__).resolve().parents[2] / "src" / "ui" / "tabs" / "ProcessTab.py"
     text = source.read_text(encoding="utf-8")
     assert "_set_render_controls(" in text, "the glue lost its single state writer"
     assert "RENDER_CONTROLS" in text, "the states are no longer stated as data"

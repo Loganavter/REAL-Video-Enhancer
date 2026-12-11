@@ -7,7 +7,7 @@ page root, so that call raised
     AttributeError: '_PageRelay' object has no attribute 'setEnabled'
 
 inside `startRender` - no render could start, and `render:`/`preview:` answered nothing at all while the offscreen suite
-stayed green (nothing in it starts a render). `src/ui/widget_tree.enabled_widget_children` is the one filter, and these
+stayed green (nothing in it starts a render). `src/ui/layout/widget_tree.enabled_widget_children` is the one filter, and these
 tests keep both halves honest: it must drop a non-widget child, and it must still hand back every widget child (a filter
 so aggressive that the page is never disabled would be the opposite bug).
 """
@@ -21,7 +21,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import QObject  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
-from src.ui.widget_tree import enabled_widget_children  # noqa: E402
+from src.ui.layout.widget_tree import enabled_widget_children  # noqa: E402
 
 
 def test_a_plain_qobject_child_is_not_handed_back(qapp):

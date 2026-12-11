@@ -78,7 +78,8 @@ def _wheel(widget, dy: int = -120) -> QWheelEvent:
 @pytest.fixture()
 def page_state(qapp):
     """Install the app's look, and hand back what to restore: the theme and the factor outlive a test."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)

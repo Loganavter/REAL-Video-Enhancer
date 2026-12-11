@@ -53,7 +53,7 @@ from PySide6.QtCore import QRectF, QSize  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
-from src.ui.rhi_surface import configure_rhi_widget  # noqa: E402
+from src.ui.render.rhi_surface import configure_rhi_widget  # noqa: E402
 from src.preview.widgets.video_preview import VIEW_MODES, VideoPreviewSurface  # noqa: E402
 
 #: The two pictures, distinguishable at a glance and far outside the tolerance from each other.

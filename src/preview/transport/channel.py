@@ -7,7 +7,7 @@ without the writer is a torn picture, and there is no test that can see it from 
 is exactly why the reader's half lives in its own module, next to the frame type, instead of inside the
 window module that also owns comboboxes and popups.
 
-What moved here (verbatim, from ``src/ui/QTcustom.py``, 2026-11-24):
+What moved here (verbatim, from ``src/ui/dialogs/QTcustom.py``, 2026-11-24):
 
 * the header struct and its offsets, the format and the unset-time sentinel;
 * the pid-scoped block names (``/image_display<pid>``, ``/seek_state<pid>``) and the default box;
@@ -182,7 +182,7 @@ class DisplayBoxWriter:
     """
 
     def __init__(self, name: str | None = None) -> None:
-        from ...ui import shared_flag
+        from ...ui.render import shared_flag
 
         self.name = str(name or DISPLAY_BOX_SHARED_MEMORY_ID)
         self._shm = None
@@ -222,7 +222,7 @@ class DisplayBoxWriter:
         return DISPLAY_BOX.unpack_from(self._shm.buf, 0)
 
     def release(self) -> None:
-        from ...ui import shared_flag
+        from ...ui.render import shared_flag
 
         segment, self._shm = self._shm, None
         self.attached = False
@@ -344,7 +344,7 @@ class DisplayReader(QObject):
     # -- attach / release ---------------------------------------------------------------------------
 
     def _open(self) -> None:
-        from ...ui import shared_flag
+        from ...ui.render import shared_flag
 
         # A slot holds the pair (result then original), so the block is sized for BOTH pictures: the pair is what keeps
         # the two halves of a compare at one moment, and a block that could only hold the result would make every
@@ -432,7 +432,7 @@ class DisplayReader(QObject):
 
     def release(self) -> None:
         """Close and unlink both blocks; safe twice and never raises."""
-        from ...ui import shared_flag
+        from ...ui.render import shared_flag
 
         self._want = False
         for attribute in ("_status_shm", "_seek_shm", "_shm"):

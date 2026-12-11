@@ -47,7 +47,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-from src.ui import i18n  # noqa: E402
+from src.ui.text import i18n
 from src.ui.pages.general_settings import INFO_LABELS, GeneralSettingsPage  # noqa: E402
 
 #: A loaded clip in the app's own shape, keyed by the catalogue names the page lists. The values are formatted by
@@ -87,7 +87,8 @@ def language(qapp):
 
 def _page(qapp) -> GeneralSettingsPage:
     """A real General Settings page, shown at factor 1.0 with the translator installed on its root."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(1.0)
@@ -245,7 +246,7 @@ def test_the_tick_feeds_the_run_card_and_idle_returns_it_to_the_placeholder(lang
     sys.path.insert(0, _ROOT)
     sys.modules.pop("src.constants", None)
     try:
-        from src.ui.ProcessTab import ProcessTab
+        from src.ui.tabs.ProcessTab import ProcessTab
     finally:
         sys.path[:] = _path_before
 
@@ -350,7 +351,7 @@ def test_the_fps_plate_does_not_move_when_the_number_grows(language, qapp):
 # so the tab's ~880 px row gives the pipeline and the path 325 px where the card's 480 px row gives 125 - and the column
 # is dropped when that rest is narrower than `path_min`. Inside the column the path line survives one step longer than
 # the pipeline line, because it says where the job reads from and the pipeline only repeats the plan the card shows
-# above it. `QUEUE_PROPS_MIN`/`QUEUE_TITLE_MIN`/`QUEUE_PATH_MIN` in `src/ui/queue_rows.py` are the three thresholds.
+# above it. `QUEUE_PROPS_MIN`/`QUEUE_TITLE_MIN`/`QUEUE_PATH_MIN` in `src/ui/queue/queue_rows.py` are the three thresholds.
 
 NARROW_WIDTHS = (480, 400, 340)
 
@@ -359,8 +360,8 @@ def _queue_card_page(qapp):
     """The page plus a real `RenderQueue` mirrored into the card - no `ProcessTab` needed for geometry."""
     from sli_ui_toolkit.widgets import TextListWidget
 
-    from src.ui.RenderQueue import RenderQueue
-    from src.ui.queue_rows import QueueRowSource
+    from src.ui.render.RenderQueue import RenderQueue
+    from src.ui.queue.queue_rows import QueueRowSource
 
     page = _page(qapp)
     queue = RenderQueue(TextListWidget(row_height=20))
@@ -377,7 +378,7 @@ def _queue_card_page(qapp):
 
 def test_the_queue_row_columns_keep_their_fixed_parts_at_every_width(language, qapp):
     """480 -> 400 -> 340: the thumbnail, the status, the badge and the menu do not move a pixel."""
-    from src.ui.queue_rows import QueueRowMetrics, queue_row_columns
+    from src.ui.queue.queue_rows import QueueRowMetrics, queue_row_columns
 
     metrics = QueueRowMetrics.resolve()
     for width in NARROW_WIDTHS:
@@ -419,7 +420,7 @@ def test_the_queue_row_columns_drop_the_properties_column_before_the_title(langu
     and hands the properties column everything else. This test restates the arithmetic that follows - it does NOT bend
     the row back to the old share: at 480 px the column is 125 px, already past the old 120 px cap.
     """
-    from src.ui.queue_rows import QueueRowMetrics, queue_row_columns
+    from src.ui.queue.queue_rows import QueueRowMetrics, queue_row_columns
 
     metrics = QueueRowMetrics.resolve()
     wide = queue_row_columns(480, metrics.height, metrics)
@@ -459,7 +460,7 @@ def test_the_queue_row_columns_drop_the_properties_column_before_the_title(langu
 
 def test_the_rows_on_screen_follow_that_decision(language, qapp, unit_factor):
     """The live row's REGIONS are the arithmetic: what is dropped has an empty rect, what is kept is exact."""
-    from src.ui.queue_rows import (QUEUE_REGION_BADGE, QUEUE_REGION_MENU, QUEUE_REGION_PROPS, QUEUE_REGION_STATUS,
+    from src.ui.queue.queue_rows import (QUEUE_REGION_BADGE, QUEUE_REGION_MENU, QUEUE_REGION_PROPS, QUEUE_REGION_STATUS,
                                    QUEUE_REGION_THUMB, QUEUE_REGION_TITLE, QueueRowMetrics, queue_row_columns)
 
     page, _queue = _queue_card_page(qapp)
@@ -475,7 +476,7 @@ def test_the_rows_on_screen_follow_that_decision(language, qapp, unit_factor):
     # was the row's own 6 px inset (2026-12-10 the content inset became 10).
     from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
-    from src.ui.queue_rows import QUEUE_CONTENT_INSET_PX
+    from src.ui.queue.queue_rows import QUEUE_CONTENT_INSET_PX
 
     # The column decision is thresholded on the ROW's width (410 px keeps the properties line, 374 px the path), and
     # the row is narrower than the card by the air on both sides. Where that boundary lands depends on the chrome
@@ -522,7 +523,7 @@ def test_the_row_paints_a_thumbnail_the_size_of_its_region(language, qapp, unit_
     has no frame yet, so the placeholder is a plate of the region's own size; the assertion is on the painted pixmap,
     because a rect of the right size with a tiny glyph inside is exactly the failure that shipped.
     """
-    from src.ui.queue_rows import QUEUE_REGION_THUMB, QueueRowMetrics
+    from src.ui.queue.queue_rows import QUEUE_REGION_THUMB, QueueRowMetrics
 
     page, _queue = _queue_card_page(qapp)
     view = page.infoQueueRows

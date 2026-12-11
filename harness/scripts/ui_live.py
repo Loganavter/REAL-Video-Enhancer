@@ -1,6 +1,6 @@
 """Drive the app's capture server: boot it once, then take snapshots in seconds.
 
-The server lives in `src/ui/capture_server.py` (env `RVE_UI_CAPTURE_SERVER=<dir>`); this script is the supervisor side
+The server lives in `src/ui/capture/capture_server.py` (env `RVE_UI_CAPTURE_SERVER=<dir>`); this script is the supervisor side
 of the file protocol, and it owns the private display and the process lifetime so a session only pays the 40 s settle
 once.
 

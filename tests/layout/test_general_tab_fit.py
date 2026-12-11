@@ -51,7 +51,9 @@ def shell(qapp):
     model, and that path needs a probed video (ffmpeg/torch) that this suite deliberately does not load. What the
     geometry sees is the same widget state.
     """
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 

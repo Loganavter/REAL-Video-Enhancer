@@ -69,7 +69,7 @@ def test_the_queue_run_is_told_the_question_was_answered():
         f"confirm_overwrite must be the literal False, got {ast.dump(value)}")
 
 
-def _function(name: str, source: Path = Path("src/ui/ProcessTab.py")) -> ast.FunctionDef:
+def _function(name: str, source: Path = Path("src/ui/tabs/ProcessTab.py")) -> ast.FunctionDef:
     tree = ast.parse((ROOT / source).read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == name:

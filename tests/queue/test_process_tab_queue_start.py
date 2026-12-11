@@ -54,18 +54,18 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 #: `src` first (the seam `test_queue_preview_card.py` resolves).
 _ROOT = str(Path(__file__).resolve().parents[2])
 
-from src.ui.RenderQueue import RenderQueue  # noqa: E402
+from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
 
 
 def _process_tab_module():
-    """`src.ui.ProcessTab` (the module, so `Thread` can be stubbed), imported with the APP's `src` ahead."""
+    """`src.ui.tabs.ProcessTab` (the module, so `Thread` can be stubbed), imported with the APP's `src` ahead."""
     path_before = list(sys.path)
     if _ROOT in sys.path:
         sys.path.remove(_ROOT)
     sys.path.insert(0, _ROOT)
     sys.modules.pop("src.constants", None)
     try:
-        from src.ui import ProcessTab as module
+        from src.ui.tabs import ProcessTab as module
     finally:
         sys.path[:] = path_before
     return module

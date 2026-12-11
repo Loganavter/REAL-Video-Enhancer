@@ -22,7 +22,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "backend" / "src" / "render_video.py"
-GLUE = ROOT / "src" / "ui" / "ProcessTab.py"
+GLUE = ROOT / "src" / "ui" / "tabs" / "ProcessTab.py"
 
 
 def _load(path: Path, name: str, **namespace):

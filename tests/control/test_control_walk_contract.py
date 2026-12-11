@@ -25,7 +25,8 @@ if "resources_rc" not in sys.modules:
 @pytest.fixture()
 def walk_spy(monkeypatch, tmp_path):
     """A page walk with one recorded step, in a throwaway control root."""
-    from src.ui import capture_server, page_capture
+    from src.ui.capture import capture_server
+    from src.ui.capture import page_capture
 
     calls: list[str] = []
     monkeypatch.setattr(page_capture, "steps", lambda window: [("page-1", lambda: calls.append("p1"))])

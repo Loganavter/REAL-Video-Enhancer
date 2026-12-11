@@ -1,6 +1,6 @@
 """The built shell's type follows the toolkit's font path - labels AND controls, live.
 
-`tests/test_typography_scale.py` pins `src/ui/typography.py` on bare widgets. The user-visible claim is one
+`tests/test_typography_scale.py` pins `src/ui/text/typography.py` on bare widgets. The user-visible claim is one
 layer up: the fonts a real `MainWindowShell` builds its pages with are the toolkit-resolved ones, so a `UiScale` or
 family change made while the window is open reaches the widgets the user reads, with no rebuild. This file pins that
 end-to-end path on the real shell (offscreen, resource blob stubbed - the same shape `test_window_scale.py` uses).
@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QMainWindow  # noqa: E402
 
 from sli_ui_toolkit.ui.managers import UiFont, UiScale  # noqa: E402
 
-from src.ui import typography  # noqa: E402
+from src.ui.text import typography
 
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
@@ -56,7 +56,7 @@ CONTROL_NAME = "uninstallAppBtn"     # a toolkit Button: RVE's control scale (12
 @pytest.fixture()
 def factor_state():
     """Leave the process-wide factor where it was: the singleton outlives the test and so does its window."""
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     scale = UiScale.get_instance()
     factor_before = scale.factor()
@@ -68,7 +68,9 @@ def factor_state():
 
 def _shell(qapp, factor: float):
     """The real window at `factor`, built, shown and settled."""
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     i18n.configure_i18n("en")

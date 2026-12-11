@@ -55,13 +55,13 @@ except ModuleNotFoundError:  # pragma: no cover
 
 pytest.importorskip("PySide6")
 
-from src.ui.ProcessTab import (  # noqa: E402
+from src.ui.tabs.ProcessTab import (  # noqa: E402
     OVERWRITE_QUESTION,
     ProcessTab,
     overwrite_prompt_path,
     would_ask_for_overwrite,
 )
-from src.ui.capture_server import start_render_job  # noqa: E402
+from src.ui.capture.capture_server import start_render_job  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
 sys.path[:] = _ORIGINAL_SYS_PATH
@@ -268,7 +268,7 @@ def test_the_grab_guard_recognises_an_rhi_surface_by_its_Qt6_frame_method():
     skipped and `QWidget.grab()` parked the grab in a nested event loop. The refusal must fire for the method the
     installed Qt actually has.
     """
-    from src.ui.capture_server import _is_rhi_widget
+    from src.ui.capture.capture_server import _is_rhi_widget
 
     class _Plain:
         pass
@@ -297,7 +297,7 @@ def test_the_grab_verb_always_answers_even_when_the_widget_is_gone():
     """
     from types import SimpleNamespace
 
-    from src.ui.capture_server import grab_answer
+    from src.ui.capture.capture_server import grab_answer
 
     class _Window:
         def findChild(self, *args):                    # no such widget

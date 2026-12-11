@@ -36,7 +36,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 from sli_ui_toolkit.widgets import SurfacePanel  # noqa: E402
 
-from src.ui import i18n  # noqa: E402
+from src.ui.text import i18n
 from src.ui.pages import general_settings as gs  # noqa: E402
 from src.ui.widgets.tile_preview import TilePreview  # noqa: E402
 
@@ -59,7 +59,8 @@ def _settle(qapp, rounds: int = 8) -> None:
 
 def _build(qapp) -> gs.GeneralSettingsPage:
     """A real General page at factor 1.0, built but NOT shown - the clock lifecycle test needs that."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(1.0)

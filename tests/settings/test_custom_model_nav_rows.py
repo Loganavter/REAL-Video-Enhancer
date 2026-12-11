@@ -54,7 +54,9 @@ NARROW = 470
 
 
 def _toolkit(qapp) -> None:
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(1.0)
@@ -91,7 +93,7 @@ def page(qapp):
     """The real General page, shown, with its shell section registered and the upscale card OPEN."""
     from sli_ui_toolkit.managers import NavigationManager
 
-    from src.ui import i18n
+    from src.ui.text import i18n
     from src.ui.pages.general_settings import GeneralSettingsPage
 
     _toolkit(qapp)

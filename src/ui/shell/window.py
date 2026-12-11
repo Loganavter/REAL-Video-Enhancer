@@ -33,10 +33,10 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from sli_ui_toolkit.widgets import Button, SurfacePanel
 
-from src.ui import toolkit_theme
-from src.ui import i18n
-from src.ui.scale_follower import ScaleFollower
-from src.ui.settings_store import window_rect, window_was_maximized
+from ..theme import toolkit_theme
+from ..text import i18n
+from ..layout.scale_follower import ScaleFollower
+from ..settings.settings_store import window_rect, window_was_maximized
 from src.ui.pages.home_page import HomePagePage
 from src.ui.pages.more_page import MorePagePage
 from src.ui.pages.proc_page import ProcPagePage
@@ -237,14 +237,14 @@ def _scale_text(factor: float) -> str:
 
 
 def _themed_icon(path: str):
-    """The rail's glyph as a paint-time handle - one shared resolver, `src.ui.icons.themed_lazy`.
+    """The rail's glyph as a paint-time handle - one shared resolver, `src.ui.theme.icons.themed_lazy`.
 
     A lazy handle instead of a QIcon built once: the toolkit's `Button` repaints on `theme_changed` and resolves the
     handle on every paint, so the glyph follows the palette with no re-tint pass (the bar and the queue use the same
-    resolver). The vector engine lives in `src/ui/icons.py` so the rail, the preview bar and the queue rows cannot
+    resolver). The vector engine lives in `src/ui/theme/icons.py` so the rail, the preview bar and the queue rows cannot
     drift into three implementations.
     """
-    from src.ui.icons import themed_lazy
+    from ..theme.icons import themed_lazy
 
     return themed_lazy(str(path))
 
@@ -369,7 +369,7 @@ class MainWindowShell:
         # ran in English whatever `settings.txt` said, and the first switch answered "i18n root not configured"
         # (measured on a lease, 2026-11-24). `main()` still gets there first; this is the guarantee for the rest.
         try:
-            from src.ui import i18n
+            from ..text import i18n
 
             i18n.ensure_configured()
         except Exception as _i18n_exc:  # a language is a preference, not a precondition
@@ -633,10 +633,10 @@ class MainWindowShell:
         self._install_theme_row(window)
         # GUTTERS, captured at the size the app was designed at. Every layout under the window records the spacing and
         # margins it answers NOW (its own, or the style's default where it states none); from here a scale change
-        # re-applies them through the factor (`src/ui/layout_metrics.py`). Scoped to this app's tree on purpose: a
+        # re-applies them through the factor (`src/ui/layout/layout_metrics.py`). Scoped to this app's tree on purpose: a
         # style-wide proxy also rescaled the INSIDE of toolkit controls and pushed the rail buttons past the boxes the
         # window contract pins (measured 2026-12-04).
-        from src.ui import layout_metrics
+        from ..layout import layout_metrics
 
         layout_metrics.install()
         # The PAGE STACK, not the window: the shell's chrome (the rail, the header) is stated in design space with
@@ -805,12 +805,12 @@ class MainWindowShell:
         window._ui_scale_follower = ScaleFollower(window, _apply_window_geometry)
         # One place for the control type size: a page's 12 pt container font would otherwise cascade 16 px into every
         # toolkit control (the deleted adapter stated 12 px per control; this states it per window).
-        from src.ui.typography import apply_control_fonts
+        from ..text.typography import apply_control_fonts
 
         apply_control_fonts(window)
         # And one place for the wheel: a value control answers it only when it already has focus, so a wheel over a
         # combo scrolls the page instead of stepping the value under the cursor (owner: "tons of misclicks").
-        from src.ui.wheel_policy import apply_wheel_requires_focus
+        from ..layout.wheel_policy import apply_wheel_requires_focus
 
         apply_wheel_requires_focus(window)
         # The clipped-edge fade: content that continues past a scroll area's edge fades out by alpha instead of being cut
@@ -821,7 +821,7 @@ class MainWindowShell:
         import os as _os
 
         if _os.environ.get("RVE_UI_EDGE_FADE", "1").strip().lower() not in ("0", "false", "no", "off"):
-            from src.ui.scroll_fade import apply_edge_fades
+            from ..layout.scroll_fade import apply_edge_fades
 
             apply_edge_fades(window)
 
@@ -845,7 +845,7 @@ class MainWindowShell:
         settings = getattr(window, "settings", None)
         values = getattr(settings, "settings", None)
         stored = values.get("font_family") if isinstance(values, dict) else None
-        from src.ui.typography import apply_font_family, available_families
+        from ..text.typography import apply_font_family, available_families
 
         return apply_font_family(stored, available_families())
 
@@ -870,7 +870,7 @@ class MainWindowShell:
         family = combo.itemData(combo.currentIndex())
         if family is None:
             return
-        from src.ui.typography import apply_font_family, available_families
+        from ..text.typography import apply_font_family, available_families
 
         apply_font_family(family, available_families())
 
@@ -896,7 +896,7 @@ class MainWindowShell:
 
     def _install_theme_row(self, window) -> None:
         """Point the Appearance row at the look in force; the choice itself is pending until Apply."""
-        from src.ui.settings_store import validate_theme
+        from ..settings.settings_store import validate_theme
         from sli_ui_toolkit.theme import ThemeManager
 
         combo = self.settingsPage_page.rve_settings_page.theme
@@ -914,7 +914,7 @@ class MainWindowShell:
         from PySide6.QtWidgets import QApplication
         from sli_ui_toolkit.theme import ThemeManager
 
-        from src.ui.settings_store import validate_theme
+        from ..settings.settings_store import validate_theme
 
         combo = self.settingsPage_page.rve_settings_page.theme
         chosen = validate_theme(combo.itemData(combo.currentIndex()))
@@ -929,7 +929,7 @@ class MainWindowShell:
         tests, the live harness) has none and opens at the design size. `validate_ui_scale` is the reader: a number from
         another build - or a hand edit - falls back to 1.0 instead of building a window nothing fits in.
         """
-        from src.ui.settings_store import DEFAULT_UI_SCALE, validate_ui_scale
+        from ..settings.settings_store import DEFAULT_UI_SCALE, validate_ui_scale
         from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
         settings = getattr(window, "settings", None)
@@ -968,7 +968,7 @@ class MainWindowShell:
         the dict the reset just wrote (with signals blocked, so it is not a user pick), and the factor is re-applied -
         without that the window stayed scaled until the next restart (measured 2026-12-04).
         """
-        from src.ui.settings_store import DEFAULT_UI_SCALE, validate_ui_scale
+        from ..settings.settings_store import DEFAULT_UI_SCALE, validate_ui_scale
 
         settings = getattr(window, "settings", None)
         values = getattr(settings, "settings", None)
@@ -989,7 +989,7 @@ class MainWindowShell:
 
     def _ui_scale_changed(self, window) -> None:
         """Apply the factor the slider stands at - the Apply effect (and the Reset path); it writes nothing."""
-        from src.ui.settings_store import validate_ui_scale
+        from ..settings.settings_store import validate_ui_scale
         from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
         tab = self.settingsPage_page.rve_settings_page

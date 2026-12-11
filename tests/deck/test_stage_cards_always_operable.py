@@ -22,7 +22,7 @@ pytest.importorskip("PySide6")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.stage_cards import STAGE_CARDS, keep_stage_cards_operable  # noqa: E402
+from src.ui.render.stage_cards import STAGE_CARDS, keep_stage_cards_operable  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -79,7 +79,7 @@ def test_no_control_is_gated_by_another_controls_checked_state():
     or a switch (`isToggled`) may still decide what an ENGINE does; it may not decide whether a control is reachable.
     """
     gated: list[str] = []
-    for path in (ROOT / "REAL-Video-Enhancer.py", ROOT / "src" / "ui" / "SettingsTab.py"):
+    for path in (ROOT / "REAL-Video-Enhancer.py", ROOT / "src" / "ui" / "tabs" / "SettingsTab.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):

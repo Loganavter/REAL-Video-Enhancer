@@ -73,8 +73,8 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
-from src.ui import i18n  # noqa: E402
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.text import i18n
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.preview.source_register import SourceRegister  # noqa: E402
 from src.preview.use_cases import supply  # noqa: E402
 
@@ -115,7 +115,8 @@ def language(qapp):
 
 def _page(qapp):
     """The REAL General Settings page: the card the user reads, not a recorder that agrees with the test."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.pages.general_settings import GeneralSettingsPage
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
@@ -777,7 +778,7 @@ def test_a_queue_pane_with_no_produced_output_still_stands_down_with_one_line(mo
     `3f4619ee` fixed), and a guard that logs on every tick.
     """
     lines: list[str] = []
-    monkeypatch.setattr("src.ui.ProcessTab.log", lambda message: lines.append(str(message)))
+    monkeypatch.setattr("src.ui.tabs.ProcessTab.log", lambda message: lines.append(str(message)))
 
     pane = _ComparePane(2.0, mode="sbs")
     tab = _fill_tab(pane, SourceRegister(capacity=48), generation=1, paused=True)

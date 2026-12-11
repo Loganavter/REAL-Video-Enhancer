@@ -1,6 +1,6 @@
 """Construct every W5 popup once, offscreen, and report its modality.
 
-The seven popups in ``src/ui/QTcustom.py`` block their caller by design: the download window calls ``exec()`` and the
+The seven popups in ``src/ui/dialogs/QTcustom.py`` block their caller by design: the download window calls ``exec()`` and the
 command windows keep a ``QThread`` alive while it runs. That makes them impossible to "just construct" in a test
 without entering an event loop or starting a real download, which is why every migrated class accepts the keyword-only
 ``blocking=False``: it builds the same toolkit window and skips ``exec()``/the worker thread. The window's modality is
@@ -12,7 +12,7 @@ Run it from the repository root:
     PYTHONPATH=<toolkit>/src python3 harness/scripts/ui_dialogs_smoke.py
 
 No pages or shell are imported: the pages need the toolkit at build time and the app's window; this script only needs
-``src.ui.QTcustom`` and a ``QApplication``.
+``src.ui.dialogs.QTcustom`` and a ``QApplication``.
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ except Exception:  # pragma: no cover
 
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from src.ui.QTcustom import (  # noqa: E402
+from src.ui.dialogs.QTcustom import (  # noqa: E402
     DisplayCommandOutputPopup,
     DownloadProgressPopup,
     IndependentQTPopup,
@@ -65,7 +65,7 @@ def main() -> int:
     # defaults and log "unknown theme token" for every one; installing RVE's token table keeps the smoke faithful to
     # what the app shows. It is not a requirement of the construction check, so a failure is reported, not raised.
     try:
-        from src.ui import toolkit_theme
+        from src.ui.theme import toolkit_theme
 
         if toolkit_theme.enabled():
             toolkit_theme.install(app)

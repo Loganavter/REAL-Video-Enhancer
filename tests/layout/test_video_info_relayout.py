@@ -36,7 +36,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-from src.ui import i18n  # noqa: E402
+from src.ui.text import i18n
 from src.ui.pages.general_settings import GeneralSettingsPage, PipelineFacts, PipelineStage  # noqa: E402
 
 #: The clip block's values, keyed by the catalogue labels - the same shape `REAL-Video-Enhancer.py` hands over.
@@ -76,7 +76,8 @@ def _settle(qapp, rounds: int = 10) -> None:
 @pytest.fixture()
 def page(qapp):
     """A real General Settings page, shown and settled, with a plan in its pane (a stage card open)."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     before = i18n.current_language()

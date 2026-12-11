@@ -39,9 +39,9 @@ sys.path.insert(0, str(ROOT / "harness" / "scripts"))
 import splitter_profile  # noqa: E402
 
 import src.ui.pages.proc_page as proc_page  # noqa: E402
-from src.ui.layout_policy import SIDE  # noqa: E402
+from src.ui.layout.layout_policy import SIDE  # noqa: E402
 from src.ui.pages.general_settings import GeneralSettingsPage  # noqa: E402
-from src.ui.settings_store import PREVIEW_SPLIT_SIDE_KEY  # noqa: E402
+from src.ui.settings.settings_store import PREVIEW_SPLIT_SIDE_KEY  # noqa: E402
 
 #: Fixture stages - deliberately the five the app writes, without the driver's total/repaint (not a measurement).
 #: The part stages the app still writes. `column_width_write` is retired (2026-12-02, the strip statement is gone); its

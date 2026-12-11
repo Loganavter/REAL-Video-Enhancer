@@ -43,8 +43,8 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
-from src.ui import i18n  # noqa: E402
-from src.ui.layout_policy import BODY_INSET_PX, PANE_GAP_PX, SIDE  # noqa: E402
+from src.ui.text import i18n
+from src.ui.layout.layout_policy import BODY_INSET_PX, PANE_GAP_PX, SIDE  # noqa: E402
 from src.ui.pages.proc_page import ProcPagePage, TRANSPORT_PLATE_PAD_PX  # noqa: E402
 
 
@@ -74,7 +74,8 @@ ROOT_WIDTH = {1.0: 900, 1.5: 1200, 2.0: 1400}
 
 def _page(qapp, factor: float) -> ProcPagePage:
     """The real process page at `factor`, shown, with the plate in the column's side-mode flow."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(factor)

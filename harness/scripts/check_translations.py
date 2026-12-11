@@ -102,7 +102,7 @@ def collect_code_keys(root: Path = _ROOT, roots=SOURCE_ROOTS) -> dict[str, set[s
 
 
 def catalogue() -> dict[str, dict[str, str]]:
-    from src.ui.i18n import TRANSLATIONS
+    from src.ui.text.i18n import TRANSLATIONS
 
     return TRANSLATIONS
 

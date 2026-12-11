@@ -36,8 +36,8 @@ except ModuleNotFoundError:
 from PySide6.QtCore import QObject, QThread, Signal  # noqa: E402
 from PySide6.QtGui import QImage  # noqa: E402
 
-from src.ui.RenderQueue import RenderQueue  # noqa: E402
-from src.ui.queue_rows import (  # noqa: E402
+from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
+from src.ui.queue.queue_rows import (  # noqa: E402
     QUEUE_THUMB_H_PX,
     QUEUE_THUMB_W_PX,
     QueueRowMetrics,
@@ -204,7 +204,7 @@ def _fake_tab(qapp, tab_list, card, jobs):
 
 
 def _process_tab():
-    """`src.ui.ProcessTab`, imported with the APP's `src` ahead of the backend's."""
+    """`src.ui.tabs.ProcessTab`, imported with the APP's `src` ahead of the backend's."""
     import os
     from pathlib import Path
 
@@ -215,7 +215,7 @@ def _process_tab():
     sys.path.insert(0, root)
     sys.modules.pop("src.constants", None)
     try:
-        from src.ui.ProcessTab import ProcessTab
+        from src.ui.tabs.ProcessTab import ProcessTab
     finally:
         sys.path[:] = before
     return ProcessTab

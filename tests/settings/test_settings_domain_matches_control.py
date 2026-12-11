@@ -38,7 +38,7 @@ def _page_range(widget: str) -> tuple[float, float]:
 
 
 def test_the_domain_equals_the_control_range(tmp_path):
-    from src.ui.settings_store import Settings
+    from src.ui.settings.settings_store import Settings
 
     settings = Settings(str(tmp_path / "settings.txt"))
     domain = {float(value) for value in settings.allowedSettings[KEY]}

@@ -16,7 +16,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from src.ui import rhi_surface  # noqa: E402
+from src.ui.render import rhi_surface
 
 
 class _Store:

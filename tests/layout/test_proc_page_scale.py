@@ -41,7 +41,7 @@ from sli_ui_toolkit.widgets import OverlayScrollArea  # noqa: E402
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.layout_policy import (  # noqa: E402
+from src.ui.layout.layout_policy import (  # noqa: E402
     BODY_INSET_PX,
     PANE_FLOOR_PX,
     SIDE,
@@ -85,7 +85,7 @@ def _policy(page, factor: float) -> tuple[str, int]:
 @pytest.fixture()
 def process_state():
     """Put the process-wide factor and language back: both are singletons every later test would inherit."""
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     scale = UiScale.get_instance()
     factor_before = scale.factor()
@@ -97,7 +97,9 @@ def process_state():
 
 def _shell(qapp, factor: float, *, language: str = "en", size=DEFAULT_SIZE):
     """The real window at `factor`, built after the factor and language are set, shown and settled."""
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     UiScale.get_instance().set_factor(factor)

@@ -163,7 +163,7 @@ def test_the_toast_message_is_set_at_the_app_s_body_step(qapp, scale, factor):
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     from src.ui.dialogs.toolkit_dialogs import toast_text_px
-    from src.ui.typography import BODY_PT, CONTROL_PX, label_px
+    from src.ui.text.typography import BODY_PT, CONTROL_PX, label_px
 
     scale(factor)
     expected = UiScale.get_instance().scaled_px(toast_text_px())

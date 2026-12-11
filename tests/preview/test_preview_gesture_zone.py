@@ -64,7 +64,7 @@ def _rve_look(qapp):
     """The bars read the app's theme tokens; a bare ThemeManager carries the toolkit's FLUENT ones."""
     from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
 
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     theme = ThemeManager.get_instance()
     previous_theme = theme.get_current_theme()

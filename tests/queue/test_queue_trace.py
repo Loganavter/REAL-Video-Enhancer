@@ -20,8 +20,8 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui import queue_trace  # noqa: E402
-from src.ui.queue_rows import RenderQueueTable  # noqa: E402
+from src.ui.queue import queue_trace
+from src.ui.queue.queue_rows import RenderQueueTable  # noqa: E402
 
 
 def _settle(qapp, rounds: int = 8) -> None:

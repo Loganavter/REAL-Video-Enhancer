@@ -1,6 +1,6 @@
 """Audit the look's token table against the palette RVE actually applies.
 
-`src/ui/toolkit_theme.py` claims to be the only place a colour is mapped. That claim is only worth something if the
+`src/ui/theme/toolkit_theme.py` claims to be the only place a colour is mapped. That claim is only worth something if the
 table cannot drift from what the app paints, and PySide6 lives in the app's venv (the harness suite runs on the
 portable interpreter without Qt), so the audit is a script first and a test second:
 
@@ -37,7 +37,7 @@ def audit() -> list[str]:
     """Every disagreement between the token table and the palette RVE applies, as readable lines."""
     from PySide6.QtGui import QColor, QPalette
 
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     problems: list[str] = []
     palette = toolkit_theme.qt_palette()
@@ -64,7 +64,7 @@ def audit() -> list[str]:
         if name not in ROLE_NAMES:
             problems.append(f"FALLBACK_DISABLED_ROLES.{name}: not a QPalette role")
 
-    from src.ui.toolkit_theme import _hexargb
+    from src.ui.theme.toolkit_theme import _hexargb
 
     try:
         from sli_ui_toolkit.palettes import FLUENT_DARK
@@ -86,7 +86,7 @@ def audit() -> list[str]:
 
 
 def main() -> int:
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     problems = audit()
     for line in problems:

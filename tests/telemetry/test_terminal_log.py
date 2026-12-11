@@ -14,7 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.ui.terminal_log import TerminalLog  # noqa: E402
+from src.ui.render.terminal_log import TerminalLog  # noqa: E402
 
 
 def test_the_stream_is_mirrored_verbatim_with_one_header(tmp_path):
@@ -53,7 +53,7 @@ def test_two_runs_are_kept(tmp_path, monkeypatch):
     """Two RUNS keep two generations. A second `TerminalLog` in the same process is another JOB of the same run and
     must not rotate - four jobs in one run used to push the first job's stream out (telemetry audit 2026-11-27) - so a
     test that simulates two runs resets the per-process state, which is what a process boundary does."""
-    from src.ui import terminal_log as module
+    from src.ui.render import terminal_log as module
 
     path = tmp_path / "logs-terminal.txt"
     for index in (1, 2):

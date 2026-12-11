@@ -23,7 +23,7 @@ from ..Util import (
     removeFolder,
     subprocess_popen_without_terminal
 )
-from ..ui.QTcustom import (
+from ..ui.dialogs.QTcustom import (
     DownloadProgressPopup,
     DisplayCommandOutputPopup,
     RegularQTPopup,
