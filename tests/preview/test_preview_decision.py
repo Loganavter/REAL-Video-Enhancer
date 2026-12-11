@@ -181,3 +181,37 @@ def test_a_pan_makes_the_page_still_name_feed_and_the_sink_refuse_as_panning():
     tab._sink = sink
     assert sink.present(FEED, frame=FrameRef(FEED, tab._result_generation, pts=1.0)) is False
     assert sink.dropped(FEED) == 1
+
+
+# --- the pane asks the same reader ----------------------------------------------------------------
+
+
+def test_the_pane_compares_a_result_with_the_one_reader(monkeypatch, qapp):
+    """`VideoPreviewSurface.set_result` asks `preview.decision.may_paint`, not a local `_result_refusal`.
+
+    Red before: the pane owned its own generation/pair/moment predicate, so the same picture could be admitted by the
+    sink and refused by the pane for a rule spelled differently. The monkeypatched reader records the triple and
+    refuses; the pane must keep its last picture and report the reader's reason.
+    """
+    from PySide6.QtGui import QImage
+
+    from src.preview.source_register import ResultPicture
+    from src.preview.widgets import video_preview
+
+    calls = []
+
+    def reader(picture, pane):
+        calls.append((picture, pane))
+        return decision.Verdict(False, "epoch", "older generation")
+
+    monkeypatch.setattr(video_preview.decision, "may_paint", reader)
+
+    pane = video_preview.VideoPreviewSurface()
+    image = QImage(2, 2, QImage.Format.Format_RGBA8888)
+    image.fill("#101010")
+    pane.set_result(ResultPicture(moment=1.0, picture=image, generation=4))
+
+    assert calls, "the pane did not ask the one comparison"
+    assert calls[0][0] == decision.Picture(source="result", epoch=4, moment=1.0)
+    assert pane.has_frame() is False, "the reader refused and the pane painted anyway"
+    assert pane._result_gap is True, "a refusal marks the half as a gap"

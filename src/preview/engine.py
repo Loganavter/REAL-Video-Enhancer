@@ -35,8 +35,8 @@ The rules, and where each comes from:
    refused and the loan stays pending, so the ask outlives the publications that arrive instead of it. The loan lives
    only while paused: a resume drops it, because a frame that answers it while playing would be admitted anyway and a
    stale flag would later admit one streaming frame for free.
-   The answer itself is judged by the PANE's two gates (`VideoPreviewSurface._result_refusal`, which
-   `ProcessTab._picture_answers_seek` repeats for the display route): a picture of an older epoch is not this pane's
+   The answer itself is judged by the page's ONE comparison (`preview.decision.may_paint`, which the pane, the sink
+   and the display route all ask): a picture of an older epoch is not this pane's
    (rule 1), an answer naming another seek generation is not this ask's, and a moment older than the picture on
    screen by more than half a frame is a picture the pane has already passed.
 4. **A tab switch moves the pane and never starts it.** `TabChanged(queue_shows_item=True)` makes the queue the
@@ -53,8 +53,8 @@ The rules, and where each comes from:
    (`VideoPreviewSurface._accept_result(None)`), whose SOURCE half is then refused until a result is offered again
    (`preview/pair.py`, `_cleared`/`_cleared_moment`). An ask that outlived the picture would admit exactly the frame
    `_queue_field_is_empty` refuses.
-   The PANE's own result gate has no cleared latch - `_result_refusal` measures a moment only against the picture on
-   screen, and a clear leaves none - so a result of the same generation would still be accepted INTO the widget. The
+   The PANE's own result gate has no cleared latch - the moment rule measures only against the picture on screen, and
+   a clear leaves none - so a result of the same generation would still be accepted INTO the widget. The
    refusal modelled here is the page's, not the widget's; the source-half latch is a third mechanism the engine has no
    event for. The tests name all three so a later pass does not have to rediscover them.
 6. **A finish is a hand-over, not a replay.** `JobFinished(readable=True)` makes the finished file the source, holds
@@ -78,8 +78,8 @@ not passed. The ask is a fact the page WRITES, so the page announces it (`LoanAs
 frame-0 ask of a start, and every press) and `_renew_start_loan` (each re-ask writes a NEW generation) both name the
 generation that went out. An ask the page could not name (a block that answered no generation) carries `None`, and
 then the MOMENT is the evidence: the display route names every picture it publishes, so a streaming frame (`None`)
-still answers no ask, and a named one is admitted only at or after the moment that was asked for - which is the pane's
-own gate (`_result_refusal`: a moment older than the picture, or than the ask, is a picture already passed).
+still answers no ask, and a named one is admitted only at or after the moment that was asked for - which is the
+pane's own moment rule (a moment older than the picture, or than the ask, is a picture already passed).
 
 `EngineState.covered` is the one field the rules need that the page has no name for yet: `source` becomes `QUEUE`
 while the queue tab shows its item, so "what leaving restores" has to be remembered somewhere else. It carries the
@@ -470,7 +470,7 @@ def _frame_admitted(state: EngineState, event: FrameArrived) -> bool:
 
 
 def _not_passed(state: EngineState, event: FrameArrived) -> bool:
-    """The pane's "older than the picture on screen" gate, within one epoch (`_result_refusal`)."""
+    """The pane's "older than the picture on screen" gate, within one epoch (`preview.decision.may_paint`)."""
     if not state.has_picture or state.moment is None or event.moment is None:
         return True
     if int(state.picture_serial) != int(event.serial):

@@ -9,8 +9,7 @@ the same handful of facts in a different order:
   a `None` the sink could only report as `why=source` (`ProcessTab.py`);
 * `DisplayBridge.picture_answers_seek` answered `answer >= wanted` while the engine answered `==`
   (`display_bridge.py`, engine rule A9);
-* `VideoPreviewSurface._result_refusal` measured the moment against the picture on screen, in its own words
-  (`widgets/video_preview.py`).
+* the pane measured the moment against the picture on screen, in its own words (`widgets/video_preview.py`).
 
 Four readers of one triple is four chances to answer differently, and the audit records are exactly the frames where
 two of them did (`3791f9e8`, `48455ff9`, `f17cbfff`, `b3e4b7b1`). This module is the single reader.
