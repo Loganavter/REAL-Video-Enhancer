@@ -40,6 +40,24 @@ FORBIDDEN_IMPORTS = ("src.Util", "src.ui.tabs.ProcessTab")
 #: The toolkits whose absence defines a "pure" module: no PySide6, no `sli_ui_toolkit`.
 QT_ROOTS = ("PySide6", "sli_ui_toolkit")
 
+#: The homes this wave created for modules that left the preview package. The forbidden-import probe and the cycle
+#: gate scan them too: an edge that leaves `src/preview` must not leave the gate's scope with it - a rule enforced
+#: only where someone remembered to look is the class this wave exists to end.
+AUX_ROOTS = (ROOT / "src" / "jobs", ROOT / "src" / "ipc")
+
+#: The upward imports the moves left open, named one by one with the follow-up that closes each. A stale entry (the
+#: import is gone) fails the gate, and so does an unlisted one, so the edge stays visible instead of hiding in a
+#: module the old scope no longer reached.
+ALLOWED_UPWARD_IMPORTS = {
+    "src.jobs.render_job": {
+        "src.ui.files",
+        "src.ui.render.inference_limit",
+        "src.ui.render.render_failure",
+        "src.ui.render.render_log",
+        "src.ui.render.terminal_log",
+    },
+}
+
 #: The page-attribute reads the package still makes with `getattr`, per module: 175 at the wave's tip (87 distinct
 #: fields). The ratchet may only go DOWN; moving a module onto the port lowers it and deletes its entry in
 #: `ALLOWED_PAGE_READS` in the same commit.
@@ -52,6 +70,11 @@ GETATTR_FIELD_BASELINE = 87
 
 def _files() -> list[Path]:
     return sorted(path for path in PREVIEW.rglob("*.py"))
+
+
+def _aux_files() -> list[Path]:
+    """Every module in the homes this wave created, for the gates that must follow a module out of the package."""
+    return sorted(path for root in AUX_ROOTS if root.exists() for path in root.rglob("*.py"))
 
 
 def _dotted(path: Path) -> str:
@@ -199,7 +222,7 @@ def _probe(blocked: tuple[str, ...], modules: list[str]) -> dict:
 
 
 def test_every_preview_module_imports_without_the_app_or_the_page():
-    result = _probe(FORBIDDEN_IMPORTS, [_dotted(path) for path in _files()])
+    result = _probe(FORBIDDEN_IMPORTS, [_dotted(path) for path in list(_files()) + list(_aux_files())])
     assert result["failures"] == {}, (
         "a preview module imports the app's Util or the page (the boundary wave removed both): "
         + json.dumps(result["failures"], indent=2))
@@ -341,6 +364,36 @@ def test_nothing_under_src_preview_imports_a_tab_module():
     assert offenders == [], (
         "a preview module imports the page (function-body imports count - V1/V2 were exactly that):\n"
         + "\n".join(offenders))
+
+
+def test_modules_that_left_the_package_keep_their_upward_edges_named():
+    """A module may leave `src/preview`; its upward imports may not leave the gate.
+
+    The wave moved `render_job` (and the shared-memory helper) out of the package. Those modules still name the app:
+    the five imports below are the open edges, listed here with the follow-up that closes them. An unlisted import
+    fails, and so does an entry whose import is gone - so the list can only shrink.
+    """
+    offenders: list[str] = []
+    stale: list[str] = []
+    for path in _aux_files():
+        rel = path.relative_to(ROOT).as_posix()
+        allowed = set(ALLOWED_UPWARD_IMPORTS.get(".".join(Path(rel).with_suffix("").parts), set()))
+        seen: set[str] = set()
+        package = list(Path(rel).with_suffix("").parts)[:-1]
+        for node in ast.walk(_parse(path)):
+            if not (isinstance(node, ast.ImportFrom) and node.level and node.module):
+                continue
+            base = package[: len(package) - (node.level - 1)] if node.level > 1 else package
+            target = ".".join(base + node.module.split("."))
+            if not target.startswith("src.ui"):
+                continue
+            seen.add(target)
+            if target not in allowed:
+                offenders.append(f"{rel}:{node.lineno}: imports {target} (not in ALLOWED_UPWARD_IMPORTS)")
+        for missing in sorted(allowed - seen):
+            stale.append(f"{rel}: allowlisted {missing} is not imported any more")
+    assert offenders == [], "an unpinned upward import:\n" + "\n".join(offenders)
+    assert stale == [], "a stale allowance (the edge is gone; delete the entry):\n" + "\n".join(stale)
 
 
 # -- the seam gate 1 is built on: the package's logging -----------------------------------------------------------------
