@@ -29,7 +29,7 @@ import time
 
 from PySide6.QtCore import QObject
 
-from ..Util import log
+from .diagnostics import log
 from .source_register import SourceRegister
 from .use_cases import present, supply, transport
 

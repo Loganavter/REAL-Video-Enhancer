@@ -82,7 +82,14 @@ from ...constants import (
 )
 from ...Util import (
     log,
+    log_policy,
 )
+# The preview package logs through its own seam (`preview/diagnostics.py`) so no preview module imports `src.Util`
+# (boundary wave, 2026-12-11). The page installs the app's own log and level policy, so a preview line lands exactly
+# where it landed before, under the same `RVE_LOG_DEBUG` gate.
+from ...preview import diagnostics as _preview_diagnostics
+
+_preview_diagnostics.install(sink=log, level_enabled=lambda level: log_policy().level_enabled(level))
 from .SettingsTab import Settings
 from ..render.render_command import build_command as build_render_command
 from ...integrations.DiscordRPC import DiscordRPC

@@ -48,12 +48,12 @@ COMPARE_WATCH_DEADLINE_S = 1.0
 
 
 def _log(message: str, level: str = "info") -> None:
-    """Write one line through the app's log, imported lazily so this module imports without the app's deps.
+    """Write one line through the preview package's own seam (`diagnostics`), importable without the app's deps.
 
     `level="debug"` is the per-arrival detail (one line per pair arrival); the transport's own state changes stay
     at `info`.
     """
-    from ...Util import log
+    from ..diagnostics import log
 
     log(message, level=level)
 

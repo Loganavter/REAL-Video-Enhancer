@@ -25,7 +25,7 @@ import time
 
 from PySide6.QtCore import QObject
 
-from ..Util import log
+from ..preview.diagnostics import log
 from ..constants import PLATFORM
 from ..ui.files import output_path as output_path_io
 from ..ui.render.inference_limit import backend_environment, limit_process
