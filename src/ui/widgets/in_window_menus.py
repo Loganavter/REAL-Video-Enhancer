@@ -28,7 +28,7 @@ class InWindowContextMenu:
 
 
 class InWindowConsoleView(InWindowContextMenu, ConsoleView):
-    """The log console (`src/ui/pages/tab_5.py`)."""
+    """The log console (`src/ui/pages/logs_page.py`)."""
 
 
 class InWindowRichTextView(InWindowContextMenu, RichTextView):

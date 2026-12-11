@@ -190,7 +190,7 @@ class HomePagePage:
         self.changeLogText.setHtml("")
         self.changeLogText.setReadOnly(True)
         # The two document panes are NOT keyboard islands: one app-side wrapper gives both the same keys and the
-        # same exits (the log console in tab_5 uses the same class; see its wave's wiring).
+        # same exits (the log console in logs_page uses the same class; see its wave's wiring).
         self._changelog_keys = ReadOnlyScrollKeys(self.changeLogText, self.homePage)
         self.horizontalLayout_30.addWidget(self.changeLogText)
         self.systemInfoText = InWindowRichTextView(self.homePage, link_token="link")

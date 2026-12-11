@@ -32,7 +32,7 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.pages.tab_3 import Tab3Page  # noqa: E402
+from src.ui.pages.render_settings import RenderSettingsPage  # noqa: E402
 from src.ui.use_cases import startup  # noqa: E402
 
 #: The two rows as the page builds them: (label attribute, stepper attribute, the backend name the reason names).
@@ -78,7 +78,7 @@ def page(qapp):
     UiScale.get_instance().set_factor(1.0)
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)
-    tab = Tab3Page()
+    tab = RenderSettingsPage()
     root = tab.build()
     root.resize(900, 700)
     root.show()

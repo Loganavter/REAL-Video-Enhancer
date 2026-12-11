@@ -6,7 +6,7 @@
 * "RVE settings должен быть первым табом в настройках" - the settings strip is RVE Settings, Output Settings,
   Render Settings, Advanced, with every tab's text bound to its widget.
 
-The page and strip assertions use tab TEXT and widget IDENTITY (`host.widget(index) is page.tab_4`), never a bare
+The page and strip assertions use tab TEXT and widget IDENTITY (`host.widget(index) is page.rveSettings`), never a bare
 index literal on its own, so a later reorder fails with the widget named rather than passing by coincidence.
 
 Runs offscreen on the shell the other tests build (`MainWindowShell.build` in a bare `QMainWindow`); the live window
@@ -71,11 +71,11 @@ def test_rve_settings_is_the_first_settings_tab_by_text_and_identity(shell):
     settings = shell.settingsPage_page
     host = settings.tabWidget
 
-    assert host.widget(0) is settings.tab_4, "the first settings tab is not the RVE Settings page"
-    assert host.tabText(host.indexOf(settings.tab_4)) == "RVE Settings"
+    assert host.widget(0) is settings.rveSettings, "the first settings tab is not the RVE Settings page"
+    assert host.tabText(host.indexOf(settings.rveSettings)) == "RVE Settings"
     assert _labels(host) == ["RVE Settings", "Output Settings", "Render Settings", "Advanced"]
     # The other two keep their relative order behind the new first tab.
-    assert host.indexOf(settings.tab_2) < host.indexOf(settings.tab_3)
+    assert host.indexOf(settings.outputSettings) < host.indexOf(settings.renderSettings)
 
 
 def test_advanced_is_the_last_settings_tab_and_keeps_the_windows_handles(shell):

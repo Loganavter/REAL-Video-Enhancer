@@ -10,7 +10,7 @@ for libvpx-vp9 - an option libvpx-vp9 does not define. Measured on the bundled f
 therefore changed nothing and said nothing.
 
 The ladder is declared here in DISPLAY order, fastest first, and each rung carries the exact token
-that goes on the command line. `src/ui/pages/tab_6.py` paints `options()`; `src/GenerateFFMpegCommand.py`
+that goes on the command line. `src/ui/pages/encoder_options.py` paints `options()`; `src/GenerateFFMpegCommand.py`
 asks for `option_args()`. One table, so the row cannot offer a value the builder does not run.
 
 The five legacy class names stay accepted forever: every existing `settings.txt` on this machine

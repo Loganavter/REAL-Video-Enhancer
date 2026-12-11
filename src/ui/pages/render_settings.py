@@ -1,4 +1,4 @@
-"""Page `tab_3` (QWidget), split out of the Designer-generated mainwindow.py.
+"""Page `render_settings` (QWidget), split out of the Designer-generated mainwindow.py.
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
@@ -79,18 +79,18 @@ def _gpu_tooltip(backend: str, count: int) -> str:
     return i18n.tooltip(title, f"Sets what GPU is used for {backend}")
 
 
-class Tab3Page:
-    """`tab_3` - placed by its parent with `addTab`."""
+class RenderSettingsPage:
+    """`render_settings` - placed by its parent with `addTab`."""
 
-    page_id = "tab_3"
+    page_id = "renderSettings"
 
     def build(self):
         """Build the widget tree and return the page root."""
-        self.tab_3 = SurfacePanel(background_token="surface.page")
-        self.tab_3.setObjectName(u"tab_3")
-        self.verticalLayout_22 = QVBoxLayout(self.tab_3)
+        self.renderSettings = SurfacePanel(background_token="surface.page")
+        self.renderSettings.setObjectName(u"renderSettings")
+        self.verticalLayout_22 = QVBoxLayout(self.renderSettings)
         self.verticalLayout_22.setObjectName(u"verticalLayout_22")
-        self.renderSettingsContainer = QWidget(self.tab_3)
+        self.renderSettingsContainer = QWidget(self.renderSettings)
         self.renderSettingsContainer.setObjectName(u"renderSettingsContainer")
         self.verticalLayout_12 = QVBoxLayout(self.renderSettingsContainer)
         self.verticalLayout_12.setObjectName(u"verticalLayout_12")
@@ -217,11 +217,11 @@ class Tab3Page:
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
-        i18n.bind_page(self, self.tab_3)
+        i18n.bind_page(self, self.renderSettings)
         self.retranslate()
         # Construction is the first run of the page's one size statement; the follower re-runs it on a factor change.
-        self._scale = ScaleFollower(self.tab_3, self._apply_scale)
-        return self.tab_3
+        self._scale = ScaleFollower(self.renderSettings, self._apply_scale)
+        return self.renderSettings
 
     def apply_gpu_counts(self, *, ncnn_gpu_count: int, pytorch_gpu_count: int) -> None:
         """State each GPU-id row's honest control from the backend's device COUNT.

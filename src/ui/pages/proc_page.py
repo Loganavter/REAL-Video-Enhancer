@@ -33,9 +33,9 @@ from src.ui.settings_store import PREVIEW_SPLIT_SIDE_KEY, PREVIEW_SPLIT_STACK_KE
 #: moment the window restored to its saved geometry - with nothing on the page having changed).
 PREVIEW_SPLIT_SIDE_SHARE_KEY = "preview_split_side_share"
 from src.ui.pages.general_settings import GeneralSettingsPage
-from src.ui.pages.tab_6 import Tab6Page
+from src.ui.pages.encoder_options import EncoderOptionsPage
 from src.ui.pages.render_queue_tab import RenderQueueTabPage
-from src.ui.pages.tab_5 import Tab5Page
+from src.ui.pages.logs_page import LogsPage
 from src.ui.pages.handles import ProcPageHandles
 from src.ui import i18n
 from src.ui.icons import themed_lazy
@@ -858,15 +858,15 @@ class ProcPagePage:
         self.generalSettings_page._split_profile = self._split_profile
         self.generalSettings = self.generalSettings_page.build()
         self.processSettingsContainer.addTab(self.generalSettings, "")
-        self.tab_6_page = Tab6Page()
-        self.tab_6 = self.tab_6_page.build()
-        self.processSettingsContainer.addTab(self.tab_6, "")
+        self.encoder_options_page = EncoderOptionsPage()
+        self.encoderOptions = self.encoder_options_page.build()
+        self.processSettingsContainer.addTab(self.encoderOptions, "")
         self.renderQueueTab_page = RenderQueueTabPage()
         self.renderQueueTab = self.renderQueueTab_page.build()
         self.processSettingsContainer.addTab(self.renderQueueTab, "")
-        self.tab_5_page = Tab5Page()
-        self.tab_5 = self.tab_5_page.build()
-        self.processSettingsContainer.addTab(self.tab_5, "")
+        self.logs_page = LogsPage()
+        self.logs = self.logs_page.build()
+        self.processSettingsContainer.addTab(self.logs, "")
         self.verticalLayout_24.addWidget(self.processSettingsContainer)
         # The settings block TAKES the column's leftover height (stretch 1), and the transport row keeps its own height
         # at the bottom: the content area reaches the row instead of stopping at its hint and leaving a gap
@@ -1078,9 +1078,9 @@ class ProcPagePage:
         # (owner, 2026-12-04); this tuple follows the host's own order, so it is four entries, not five.
         builders = (
             self.generalSettings_page,
-            self.tab_6_page,
+            self.encoder_options_page,
             self.renderQueueTab_page,
-            self.tab_5_page,
+            self.logs_page,
         )
         return builders[index] if 0 <= index < len(builders) else None
 
@@ -1766,9 +1766,9 @@ class ProcPagePage:
         self.label_52.setText(QCoreApplication.translate("MainWindow", u"End Time (seconds)", None))
         self.renderPreviewBtn.setText(QCoreApplication.translate("MainWindow", u"Render Preview", None))
         self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.generalSettings), QCoreApplication.translate("MainWindow", u"General", None))
-        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.tab_6), QCoreApplication.translate("MainWindow", u"Encoder Options", None))
+        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.encoderOptions), QCoreApplication.translate("MainWindow", u"Encoder Options", None))
         self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.renderQueueTab), QCoreApplication.translate("MainWindow", u"Render Queue", None))
-        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.tab_5), QCoreApplication.translate("MainWindow", u"Logs", None))
+        self.processSettingsContainer.setTabText(self.processSettingsContainer.indexOf(self.logs), QCoreApplication.translate("MainWindow", u"Logs", None))
         # The preview chrome's tooltips are catalogue documents too, and `setToolTip` at build time only covers the
         # language in force then: a switch left them English (measured 2026-11-27: 27 of 30 tooltips stayed English
         # while their labels followed). They are rebuilt from their parts here, like every label above.

@@ -13,7 +13,7 @@ from ..media.VideoInfo import VideoLoader
 from ..media.encode_plan import EncodeFacts, EncodePlan, SourceFacts, describe_encode, resolve_encode_plan
 from ..media.video_probe import is_probeable_input
 from .pages.handles import WindowHandles
-from .pages.tab_6 import populate_video_encoder_speed
+from .pages.encoder_options import populate_video_encoder_speed
 from . import i18n
 from . import output_path
 
@@ -310,13 +310,13 @@ class SettingsTab:
         self._bind_apply()
 
     def _render_settings_page(self):
-        """The Render Settings tab's owner object (`Tab3Page`), which owns the two GPU-id rows.
+        """The Render Settings tab's owner object (`RenderSettingsPage`), which owns the two GPU-id rows.
 
         Pages are not on the typed widget surface (`page_handles` names controls, not pages), so the page is reached
         through the shell exactly as `ProcessTab._general_settings_page` reaches the general page - one path for the
         glue and the capture probes. The page, not this glue, decides what a device count means for its own row.
         """
-        return self.parent.shell.settingsPage_page.tab_3_page  # type: ignore[attr-defined]
+        return self.parent.shell.settingsPage_page.render_settings_page  # type: ignore[attr-defined]
 
     # -- one harvest point: the Apply button, the dirty state, and the tab-change guard --------------------
 
@@ -346,7 +346,7 @@ class SettingsTab:
 
     def _app_settings_tab(self):
         """The RVE Settings page object, which owns the three rows `page_handles` does not name (face/scale/look)."""
-        return self.parent.shell.settingsPage_page.tab_4_page  # type: ignore[attr-defined]
+        return self.parent.shell.settingsPage_page.rve_settings_page  # type: ignore[attr-defined]
 
     def _pending_controls(self) -> list[object]:
         """Every control whose value is part of the pending edit, once each.

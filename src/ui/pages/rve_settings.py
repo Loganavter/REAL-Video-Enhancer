@@ -1,4 +1,4 @@
-"""Page `tab_4` (QWidget), split out of the Designer-generated mainwindow.py.
+"""Page `rve_settings` (QWidget), split out of the Designer-generated mainwindow.py.
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
@@ -47,18 +47,18 @@ def _row_checkbox(parent) -> CheckBox:
     return box
 
 
-class Tab4Page:
-    """`tab_4` - placed by its parent with `addTab`."""
+class RveSettingsPage:
+    """`rve_settings` - placed by its parent with `addTab`."""
 
-    page_id = "tab_4"
+    page_id = "rveSettings"
 
     def build(self):
         """Build the widget tree and return the page root."""
-        self.tab_4 = SurfacePanel(background_token="surface.page")
-        self.tab_4.setObjectName(u"tab_4")
-        self.verticalLayout_23 = QVBoxLayout(self.tab_4)
+        self.rveSettings = SurfacePanel(background_token="surface.page")
+        self.rveSettings.setObjectName(u"rveSettings")
+        self.verticalLayout_23 = QVBoxLayout(self.rveSettings)
         self.verticalLayout_23.setObjectName(u"verticalLayout_23")
-        self.GUIOptionsContainer = QWidget(self.tab_4)
+        self.GUIOptionsContainer = QWidget(self.rveSettings)
         self.GUIOptionsContainer.setObjectName(u"GUIOptionsContainer")
         self.verticalLayout_20 = QVBoxLayout(self.GUIOptionsContainer)
         self.verticalLayout_20.setObjectName(u"verticalLayout_20")
@@ -224,9 +224,9 @@ class Tab4Page:
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
-        i18n.bind_page(self, self.tab_4)
+        i18n.bind_page(self, self.rveSettings)
         self.retranslate()
-        return self.tab_4
+        return self.rveSettings
 
     def retranslate(self, language: str | None = None) -> None:
         self.label_19.setText(QCoreApplication.translate("MainWindow", u"Preview Enabled", None))

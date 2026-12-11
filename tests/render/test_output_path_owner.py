@@ -463,9 +463,9 @@ def test_the_encoder_folder_row_and_its_handle_are_gone(qapp):
 
     toolkit_boot.ensure()
     from src.ui.pages.handles import OutputSettingsHandles
-    from src.ui.pages.tab_2 import Tab2Page
+    from src.ui.pages.output_settings import OutputSettingsPage
 
-    page = Tab2Page()
+    page = OutputSettingsPage()
     page.build()
 
     assert not hasattr(page, "output_folder_location"), (

@@ -50,8 +50,8 @@ from src.ui.pages.download_page import (  # noqa: E402
 from src.ui.pages.home_page import (  # noqa: E402
     HOME_ICON_CONTENT_PADDING, HOME_ICON_PX, HOME_ICON_MAX_WIDTH_PX, HomePagePage,
 )
-from src.ui.pages.tab_6 import (  # noqa: E402
-    ENCODER_COMMAND_MIN_WIDTH, ENCODER_HEADER_MAX_HEIGHT_PX, ENCODER_ROW_HEIGHT_PX, Tab6Page,
+from src.ui.pages.encoder_options import (  # noqa: E402
+    ENCODER_COMMAND_MIN_WIDTH, ENCODER_HEADER_MAX_HEIGHT_PX, ENCODER_ROW_HEIGHT_PX, EncoderOptionsPage,
 )
 
 #: Today's geometry at 1.0 and the same design values through the factor - the pins the owner asked for.
@@ -99,9 +99,9 @@ def _home(scale: UiScale, factor: float) -> HomePagePage:
     return page
 
 
-def _encoder(scale: UiScale, factor: float) -> Tab6Page:
+def _encoder(scale: UiScale, factor: float) -> EncoderOptionsPage:
     scale.set_factor(factor)
-    page = Tab6Page()
+    page = EncoderOptionsPage()
     page.build()
     return page
 
@@ -276,10 +276,10 @@ def test_the_log_pane_html_carries_no_absolute_font_size(qapp, scale_state, monk
 
     monkeypatch.setattr(ConsoleView, "setHtml", capture)
 
-    from src.ui.pages.tab_5 import Tab5Page
+    from src.ui.pages.logs_page import LogsPage
 
     scale_state.set_factor(1.0)
-    Tab5Page().build()
+    LogsPage().build()
     assert captured, "the log page never called setHtml"
     assert not any("font-size" in html for html in captured), (
         "the log pane's markup states an absolute font size; the console's own font is the live size")

@@ -121,7 +121,7 @@ def test_a_file_the_process_cannot_read_keeps_the_defaults(tmp_path, monkeypatch
 def _glue(qapp, tmp_path, monkeypatch, *, half_precision=True, stored_values=None):
     """The settings glue over the real pages, offscreen, with a windowless owner.
 
-    The pages are the shipped ones (`SettingsPagePage` builds the Output/Render/RVE tabs, `Tab6Page` the encoder row,
+    The pages are the shipped ones (`SettingsPagePage` builds the Output/Render/RVE tabs, `EncoderOptionsPage` the encoder row,
     `DownloadPagePage` the two combos); the fake window supplies exactly what `SettingsTab` reads from its parent -
     the handle surface, the one settings object, the pane refresh and the page switch. `updateVideoGUIText` mirrors
     the window's real method: it re-reads the file and paints the pane, in that order.
@@ -131,7 +131,7 @@ def _glue(qapp, tmp_path, monkeypatch, *, half_precision=True, stored_values=Non
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
-    from src.ui.pages.tab_6 import Tab6Page
+    from src.ui.pages.encoder_options import EncoderOptionsPage
     import src.ui.GPUDetect as GPUDetect
 
     # The card's int8 policy is not this file's subject; the real probe shells out to nvidia-smi / torch.
@@ -145,7 +145,7 @@ def _glue(qapp, tmp_path, monkeypatch, *, half_precision=True, stored_values=Non
     _ROOTS.append(general.build())
     settings_page = SettingsPagePage()
     _ROOTS.append(settings_page.build())
-    tab6 = Tab6Page()
+    tab6 = EncoderOptionsPage()
     _ROOTS.append(tab6.build())
     download = DownloadPagePage()
     _ROOTS.append(download.build())
@@ -153,9 +153,9 @@ def _glue(qapp, tmp_path, monkeypatch, *, half_precision=True, stored_values=Non
     handles = types.SimpleNamespace(
         general=general._handles,
         settings=settings_page._handles,
-        output=settings_page.tab_2_page._handles,
-        render_settings=settings_page.tab_3_page._handles,
-        app_settings=settings_page.tab_4_page._handles,
+        output=settings_page.output_settings_page._handles,
+        render_settings=settings_page.render_settings_page._handles,
+        app_settings=settings_page.rve_settings_page._handles,
         advanced=settings_page.advancedSettings_page._handles,
         encoder=tab6._handles,
         download=download._handles,

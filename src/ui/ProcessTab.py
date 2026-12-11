@@ -2841,7 +2841,7 @@ class ProcessTab:
             lambda: self._importCustomModel("ncnn")
         )
         # No width is driven from the encoder command's text: the field belongs to its row and scrolls its own text
-        # (`src/ui/pages/tab_6.py`). Sizing it to `fontMetrics().horizontalAdvance(text)` gave it a ~900 px width in a
+        # (`src/ui/pages/encoder_options.py`). Sizing it to `fontMetrics().horizontalAdvance(text)` gave it a ~900 px width in a
         # ~480 px column, so it was painted outside the page and over the preview pane (owner, 2026-11-24; the gate is
         # `tests/test_page_overflow.py`).
         # connect up pausing
@@ -5710,7 +5710,7 @@ class ProcessTab:
 
     #: How many log lines the pane's model keeps in total (status rows are a slice of these). A log is read, not owned:
     #: 10 000 lines is hours of a render, and the console's own cap is the same number so the two cannot disagree
-    #: (`pages/tab_5.py` passes it to `ConsoleView.set_max_lines`). Measured 2026-12-08: without a cap the model grew
+    #: (`pages/logs_page.py` passes it to `ConsoleView.set_max_lines`). Measured 2026-12-08: without a cap the model grew
     #: for the length of the run, and every `set_lines`/prefix check paid for rows nobody could scroll back to.
     LOG_LINES_KEPT = 10_000
 

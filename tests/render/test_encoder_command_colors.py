@@ -23,7 +23,7 @@ import pytest
 
 from src.media.GenerateFFMpegCommand import FFMpegCommand
 
-PAGE = Path(__file__).resolve().parents[2] / "src" / "ui" / "pages" / "tab_6.py"
+PAGE = Path(__file__).resolve().parents[2] / "src" / "ui" / "pages" / "encoder_options.py"
 
 #: The three options that describe the OUTPUT when they follow `-i`, and that this builder must not emit.
 OUTPUT_COLOR_OPTIONS = ("-colorspace", "-color_primaries", "-color_trc")
@@ -52,7 +52,7 @@ def _encoders_the_row_offers() -> list[str]:
         text = node.args[1]
         if isinstance(text, ast.Constant) and isinstance(text.value, str):
             found.append(text.value)
-    assert found, "tab_6 no longer names its encoders in `self.encoder.setItemText`; move this pin"
+    assert found, "encoderOptions no longer names its encoders in `self.encoder.setItemText`; move this pin"
     return found
 
 

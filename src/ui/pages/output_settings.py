@@ -1,4 +1,4 @@
-"""Page `tab_2` (QWidget), split out of the Designer-generated mainwindow.py.
+"""Page `output_settings` (QWidget), split out of the Designer-generated mainwindow.py.
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
@@ -73,18 +73,18 @@ def _row_checkbox(parent) -> CheckBox:
     return box
 
 
-class Tab2Page:
-    """`tab_2` - placed by its parent with `addTab`."""
+class OutputSettingsPage:
+    """`output_settings` - placed by its parent with `addTab`."""
 
-    page_id = "tab_2"
+    page_id = "outputSettings"
 
     def build(self):
         """Build the widget tree and return the page root."""
-        self.tab_2 = SurfacePanel(background_token="surface.page")
-        self.tab_2.setObjectName(u"tab_2")
-        self.verticalLayout_17 = QVBoxLayout(self.tab_2)
+        self.outputSettings = SurfacePanel(background_token="surface.page")
+        self.outputSettings.setObjectName(u"outputSettings")
+        self.verticalLayout_17 = QVBoxLayout(self.outputSettings)
         self.verticalLayout_17.setObjectName(u"verticalLayout_17")
-        self.VideoSettingsContainer = QWidget(self.tab_2)
+        self.VideoSettingsContainer = QWidget(self.outputSettings)
         self.VideoSettingsContainer.setObjectName(u"VideoSettingsContainer")
         self.verticalLayout_19 = QVBoxLayout(self.VideoSettingsContainer)
         scale_layout(self.verticalLayout_19, spacing=0)
@@ -201,12 +201,12 @@ class Tab2Page:
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
-        i18n.bind_page(self, self.tab_2)
+        i18n.bind_page(self, self.outputSettings)
         self.retranslate()
         # One place states this page's design numbers: construction is its first run, the follower re-runs it on a
         # live factor change.
-        self._scale = ScaleFollower(self.tab_2, self._apply_scale)
-        return self.tab_2
+        self._scale = ScaleFollower(self.outputSettings, self._apply_scale)
+        return self.outputSettings
 
     def _apply_scale(self) -> None:
         """Resolve this page's design numbers at the factor in force now (never at import)."""

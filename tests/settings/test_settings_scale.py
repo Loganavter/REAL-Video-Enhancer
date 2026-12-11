@@ -39,8 +39,8 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from src.ui.pages.general_settings import GeneralSettingsPage  # noqa: E402
-from src.ui.pages.tab_2 import Tab2Page  # noqa: E402
-from src.ui.pages.tab_3 import Tab3Page  # noqa: E402
+from src.ui.pages.output_settings import OutputSettingsPage  # noqa: E402
+from src.ui.pages.render_settings import RenderSettingsPage  # noqa: E402
 
 FACTORS = (1.0, 1.5, 2.0)
 
@@ -53,7 +53,7 @@ ROW_MIN_HEIGHT = {1.0: 25, 1.5: 38, 2.0: 50}
 #: A value spin box's design width; its height is ``ROW_HEIGHT`` on the General tab.
 FIELD_WIDTH = {1.0: 75, 1.5: 112, 2.0: 150}
 
-#: `tab_2`'s scene-change threshold keeps its own value-field row: the Designer's 75x30. Only the General tab's row
+#: `outputSettings`'s scene-change threshold keeps its own value-field row: the Designer's 75x30. Only the General tab's row
 #: carries the toolkit's combobox height (see ``ROW_HEIGHT``).
 TAB2_THRESHOLD_ROW = {1.0: 30, 1.5: 45, 2.0: 60}
 
@@ -109,16 +109,16 @@ def _general(qapp, factor: float) -> GeneralSettingsPage:
     return page
 
 
-def _tab2(qapp, factor: float) -> Tab2Page:
+def _tab2(qapp, factor: float) -> OutputSettingsPage:
     _prepare(qapp, factor)
-    page = Tab2Page()
+    page = OutputSettingsPage()
     _show(qapp, page.build())
     return page
 
 
-def _tab3(qapp, factor: float) -> Tab3Page:
+def _tab3(qapp, factor: float) -> RenderSettingsPage:
     _prepare(qapp, factor)
-    page = Tab3Page()
+    page = RenderSettingsPage()
     _show(qapp, page.build())
     return page
 

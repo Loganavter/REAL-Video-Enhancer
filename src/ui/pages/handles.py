@@ -187,7 +187,7 @@ class SettingsPageHandles:
 
 @dataclass(frozen=True)
 class OutputSettingsHandles:
-    """The Output Settings tab (`src/ui/pages/tab_2.py`)."""
+    """The Output Settings tab (`src/ui/pages/output_settings.py`)."""
 
     scene_change_detection_enabled: "CheckBox"
     scene_change_detection_method: "ComboBox"
@@ -197,7 +197,7 @@ class OutputSettingsHandles:
 
 @dataclass(frozen=True)
 class RenderSettingsHandles:
-    """The Render Settings tab (`src/ui/pages/tab_3.py`)."""
+    """The Render Settings tab (`src/ui/pages/render_settings.py`)."""
 
     precision: "ComboBox"
     tensorrt_optimization_level: "ComboBox"
@@ -212,7 +212,7 @@ class RenderSettingsHandles:
 
 @dataclass(frozen=True)
 class AppSettingsHandles:
-    """The RVE Settings tab (`src/ui/pages/tab_4.py`)."""
+    """The RVE Settings tab (`src/ui/pages/rve_settings.py`)."""
 
     preview_enabled: "CheckBox"
     discord_rich_presence: "CheckBox"
@@ -222,7 +222,7 @@ class AppSettingsHandles:
 
 @dataclass(frozen=True)
 class EncoderHandles:
-    """The Encoder Options tab (`src/ui/pages/tab_6.py`)."""
+    """The Encoder Options tab (`src/ui/pages/encoder_options.py`)."""
 
     encoder: "ComboBox"
     EncoderCommand: "CustomLineEdit"
@@ -236,7 +236,7 @@ class EncoderHandles:
 
 @dataclass(frozen=True)
 class LogsHandles:
-    """The Logs tab (`src/ui/pages/tab_5.py`)."""
+    """The Logs tab (`src/ui/pages/logs_page.py`)."""
 
     renderOutput: "ConsoleView"
 

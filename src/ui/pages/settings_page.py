@@ -24,9 +24,9 @@ from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_style
 from src.ui.pages.handles import SettingsPageHandles
 from src.ui import i18n
 from src.ui.pages.advanced_settings import AdvancedSettingsPage
-from src.ui.pages.tab_2 import Tab2Page
-from src.ui.pages.tab_3 import Tab3Page
-from src.ui.pages.tab_4 import Tab4Page
+from src.ui.pages.output_settings import OutputSettingsPage
+from src.ui.pages.render_settings import RenderSettingsPage
+from src.ui.pages.rve_settings import RveSettingsPage
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this, not
 #: the toolkit's default 10: measured on the settings rows, the 2 px difference narrowed every row.
@@ -131,26 +131,26 @@ class SettingsPagePage:
         # building a different page first left the old first tab (and its overlay scrollbars) at Qt's placeholder
         # geometry until the first show (measured: `test_page_fit_box`). Order on screen comes from `insertTab`, not
         # from construction.
-        self.tab_2_page = Tab2Page()
-        self.tab_2 = self.tab_2_page.build()
+        self.output_settings_page = OutputSettingsPage()
+        self.outputSettings = self.output_settings_page.build()
         # `TopTabHost._fit_pages` settles each page with `page.scroll_area`; these Designer-named pages carry
         # `scrollArea_3`/`scrollArea_5`, so a HIDDEN tab's viewport stayed at Qt's 90x20 placeholder until the next
         # event-loop turn (measured on this page's switch: `test_page_fit_box`). The alias is the name the host's
         # settle idiom reads, so every tab lands on its final geometry in the same turn, shown or hidden.
-        self.tab_2.scroll_area = self.tab_2_page.scrollArea_3
-        self.tabWidget.addTab(self.tab_2, "")
-        self.tab_3_page = Tab3Page()
-        self.tab_3 = self.tab_3_page.build()
-        self.tabWidget.addTab(self.tab_3, "")
-        self.tab_4_page = Tab4Page()
-        self.tab_4 = self.tab_4_page.build()
+        self.outputSettings.scroll_area = self.output_settings_page.scrollArea_3
+        self.tabWidget.addTab(self.outputSettings, "")
+        self.render_settings_page = RenderSettingsPage()
+        self.renderSettings = self.render_settings_page.build()
+        self.tabWidget.addTab(self.renderSettings, "")
+        self.rve_settings_page = RveSettingsPage()
+        self.rveSettings = self.rve_settings_page.build()
         self.advancedSettings_page = AdvancedSettingsPage()
         self.advancedSettings = self.advancedSettings_page.build()
         self.advancedSettings.scroll_area = self.advancedSettings_page.scrollArea_5
         self.tabWidget.addTab(self.advancedSettings, "")
         # RVE Settings is the FIRST tab. `insertTab` keeps the constructed order intact (the current page shifts to the
         # old first tab) and only the strip's order changes; the explicit selection below opens on RVE Settings.
-        self.tabWidget.insertTab(0, self.tab_4, "")
+        self.tabWidget.insertTab(0, self.rveSettings, "")
         self.tabWidget.setCurrentIndex(0)
         self._hidden_tab_settle = _HiddenTabResizeSettle(self.tabWidget, self.settingsPage)
         self.tabWidget.pages_stack.installEventFilter(self._hidden_tab_settle)
@@ -205,32 +205,32 @@ class SettingsPagePage:
         # second reorder must not silently give a tab another tab's rows. Strip order today: RVE Settings, Output
         # Settings, Render Settings, Advanced.
         page = self.tabWidget.widget(index) if 0 <= index < self.tabWidget.count() else None
-        if page is self.tab_4:
+        if page is self.rveSettings:
             return [
-                self.tab_4_page.previewEnabledContainer,
-                self.tab_4_page.discordRPCSettingsContainer,
-                self.tab_4_page.language,
-                self.tab_4_page.font_family,
-                self.tab_4_page.uiScaleContainer,
-                self.tab_4_page.theme,
-                self.tab_4_page.widget_29,
+                self.rve_settings_page.previewEnabledContainer,
+                self.rve_settings_page.discordRPCSettingsContainer,
+                self.rve_settings_page.language,
+                self.rve_settings_page.font_family,
+                self.rve_settings_page.uiScaleContainer,
+                self.rve_settings_page.theme,
+                self.rve_settings_page.widget_29,
             ]
-        if page is self.tab_2:
+        if page is self.outputSettings:
             return [
-                self.tab_2_page.sceneChangeDetectionSettingContainer,
-                self.tab_2_page.widget_12,
-                self.tab_2_page.widget_7,
-                self.tab_2_page.widget_9,
+                self.output_settings_page.sceneChangeDetectionSettingContainer,
+                self.output_settings_page.widget_12,
+                self.output_settings_page.widget_7,
+                self.output_settings_page.widget_9,
             ]
-        if page is self.tab_3:
+        if page is self.renderSettings:
             return [
-                self.tab_3_page.precision,
-                self.tab_3_page.tensorrt_optimization_level,
-                self.tab_3_page.auto_hdr_mode,
-                self.tab_3_page.dynamic_tensorrt_engine,
-                self.tab_3_page.uhd_mode,
-                self.tab_3_page.ncnn_gpu_id,
-                self.tab_3_page.pytorch_gpu_id,
+                self.render_settings_page.precision,
+                self.render_settings_page.tensorrt_optimization_level,
+                self.render_settings_page.auto_hdr_mode,
+                self.render_settings_page.dynamic_tensorrt_engine,
+                self.render_settings_page.uhd_mode,
+                self.render_settings_page.ncnn_gpu_id,
+                self.render_settings_page.pytorch_gpu_id,
             ]
         if page is self.advancedSettings:
             return list(self.advancedSettings_page.nav_rows())
@@ -243,9 +243,9 @@ class SettingsPagePage:
         ] + [self.widget_4]
 
     def retranslate(self, language: str | None = None) -> None:
-        self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_4), QCoreApplication.translate("MainWindow", u"RVE Settings", None))
-        self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_2), QCoreApplication.translate("MainWindow", u"Output Settings", None))
-        self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_3), QCoreApplication.translate("MainWindow", u"Render Settings", None))
+        self.tabWidget.setTabText(self.tabWidget.indexOf(self.rveSettings), QCoreApplication.translate("MainWindow", u"RVE Settings", None))
+        self.tabWidget.setTabText(self.tabWidget.indexOf(self.outputSettings), QCoreApplication.translate("MainWindow", u"Output Settings", None))
+        self.tabWidget.setTabText(self.tabWidget.indexOf(self.renderSettings), QCoreApplication.translate("MainWindow", u"Render Settings", None))
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.advancedSettings), QCoreApplication.translate("MainWindow", u"Advanced", None))
         # The strip measures the real labels, not the placeholders it was built with.
         self._tab_strip.refresh()
