@@ -248,10 +248,13 @@ def _finished(monkeypatch, return_codes, *, readable: bool = False):
 def test_finish_empties_the_pane_when_the_pass_did_not_complete(monkeypatch):
     """A killed pass: the hand-over still runs (its own rules are unchanged), and THEN the page is told to clear.
 
+    The pass's output IS readable - a killed render leaves a partial file - which is exactly why "a file is there"
+    cannot be the page's answer: the exit codes say the clip never completed, so the pane refuses the fragment.
+
     Breaks it: the pre-fix body, which claimed to keep the last painted frame and left the partial output's first frame
     (or a cancelled queue item's input) on the pane under a plate that said nothing had been processed.
     """
-    host, _controller = _finished(monkeypatch, [-15])
+    host, _controller = _finished(monkeypatch, [-15], readable=True)
     assert "hand_over" in host.calls, f"the hand-over must keep its place: {host.calls}"
     assert "clear_incomplete_job_pane" in host.calls, f"a stopped pass kept its picture: {host.calls}"
     assert host.calls.index("hand_over") < host.calls.index("clear_incomplete_job_pane"), (
