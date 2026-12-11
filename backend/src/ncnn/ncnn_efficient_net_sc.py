@@ -8,6 +8,8 @@ if TYPE_CHECKING:      # the runtime import is lazy (inside __init__, where the 
     import ncnn
 
 from ..pytorch.unicode_paths import staged_paths
+
+
 class InferenceSceneChangeDetectEfficientNetNCNN:
     """
     NCNN-based scene change detector using EfficientNet.
