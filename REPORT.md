@@ -386,3 +386,64 @@ needed no edit; `_shadow_job_readable` stays the file fact there. (2) `src/previ
 not fixed: the page's stop-hold is written through `PreviewHost.set_held` (state only, no `PauseToggled`), so on a
 pass killed while PLAYING the shadow can log one `event=finish paused` line even though the exit-code verdict agrees.
 That is the hold's own state fact (B.2/B.4 territory, W4b/W4c), not the hand-over; `LIVE-PROOF WANTED` in DONE.md.
+
+## Previewer wave W4b: the open ask is an event, and the moment has ONE baseline
+
+Wave W4a made a finish carry the page's verdict. W4b does that for the two facts that decide what a held pane may
+paint: the ask a press writes (`seek_pending`) and the moment the picture on screen stands at. Both were ambient.
+`_display_seek_pending` is a page field written from six sites in five modules, and "the moment on screen" is kept in
+**five** places on this tree (the plan counted three) with two different tolerances for the same question.
+
+Everything below is measured on `0ed74f1a`; the counts are source LINES naming the field (a line that names it twice
+counts once), so a table entry can be checked against the tree with one grep.
+
+### The moment baselines
+
+<!-- wave-w4b-baselines -->
+| baseline | mentions | written at | read by | answers |
+|---|---|---|---|---|
+| `EngineState.moment` | 8 | `src/preview/engine.py:439`, `src/preview/engine.py:710`, `src/preview/engine.py:713` | `src/preview/engine.py` | "has the pane passed this picture?" for the engine's own admission (`_not_passed`) and the moment its hand-over and tab asks name |
+| `VideoPreviewSurface._result_moment` | 10 | `src/preview/widgets/video_preview.py:247`, `src/preview/widgets/video_preview.py:436`, `src/preview/widgets/video_preview.py:444` | `src/preview/widgets/video_preview.py`, `src/preview/engine.py` | the SAME question as the row above, for the pane's own `_picture_refusal` (`decision.may_paint`) |
+| `VideoPreviewSurface._shown_time` | 8 | `src/preview/widgets/video_preview.py:451` | `src/preview/widgets/video_preview.py` | "which moment is the picture on screen?" - `shown_moment()`/`shown_time()`, the compare's clock and `_result_playhead`'s first answer |
+| `ProcessTab._preview_playhead` | 40 | `src/ui/tabs/ProcessTab.py:797`, `src/ui/tabs/ProcessTab.py:1376`, `src/ui/tabs/ProcessTab.py:3952`, `src/ui/tabs/ProcessTab.py:4130`, `src/preview/use_cases/seek.py:440`, `src/preview/use_cases/job.py:87`, `src/preview/use_cases/job.py:137`, `src/preview/file_bridge.py:193`, `src/jobs/render_job.py:281`, `src/jobs/render_job.py:324`, `src/jobs/render_job.py:662` | `src/ui/tabs/ProcessTab.py`, `src/preview/port.py`, `src/preview/backends.py`, `src/preview/file_bridge.py`, `src/preview/compare.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/preview/use_cases/job.py`, `src/jobs/render_job.py` | "where does the transport stand?" - Play resumes from it, the marker falls back to it, the compare uses it when the pane names nothing |
+| `QueueItem._queue_pane_position` | 16 | `src/preview/queue_pane.py:54`, `src/preview/queue_pane.py:80`, `src/preview/queue_pane.py:396`, `src/preview/queue_pane.py:516` | `src/preview/queue_pane.py`, `src/ui/tabs/ProcessTab.py`, `src/preview/use_cases/seek.py`, `src/preview/port.py` | "where does the QUEUE item's picture stand?" - a position in the item's own file, not in the render's timeline |
+
+Two PROXIES are named and not counted as writers: `ProcessTab.py:1090` binds the page's `_display_seek_pending` name to
+the bridge's field, and `ProcessTab.py:1506` is the queue controller's `_queue_pane_position` setter. Neither writes a
+value of its own; the tables list transitions.
+
+Three of those answer ONE question ("is this picture older than the one on screen"): `EngineState.moment`,
+`_result_moment` and - for the compare's fill - `_shown_time`. The pane alone keeps the answer twice
+(`_result_moment` for the refusal, `_shown_time` for `shown_moment()`), and the engine keeps a third copy plus its own
+tolerance (`EngineState.half_frame`, written only by `LoanAsked`, so it stays `0.0` until a press asks for a frame).
+`_preview_playhead` and `_queue_pane_position` are not the refusal's baselines; they are the transport's position and
+the queue item's own file time, and the table says so instead of deleting them.
+
+The measured `_shown_time` count is scoped to the widget: `PreviewFeed` carries a field of the same name for the
+picture IT accepted off the wire, a different object and a different fact.
+
+### The open ask's write sites
+
+| site | writes | announces to the engine |
+|---|---|---|
+| `src/preview/display_bridge.py:82` | `False` (a fresh bridge has no ask) | nothing - a new block starts before any press |
+| `src/preview/display_bridge.py:395` | `False` (the held answer painted) | nothing here - the engine learns from `FrameArrived` |
+| `src/preview/display_bridge.py:451` | `False` (`start_loan`, a new job's question) | nothing - the ENGINE's loan survives, see below |
+| `src/preview/display_bridge.py:469` | `False` (`clear_pending`, called from `render_job` twice) | nothing - same |
+| `src/preview/use_cases/seek.py:415` | `True` (`request_display_seek`, the press) | `LoanAsked`, with the generation the ask went out with |
+| `src/preview/use_cases/transport.py:95` | `False` (ANY transport toggle) | `PauseToggled`, which drops the loan only on a RESUME |
+
+Six write sites, four of them closes that tell the engine nothing. The engine's `loan_pending` therefore outlives the
+page's ask on the `start_loan`/`clear_pending` paths, and `ProcessTab._admit_picture` reads it back
+(`if not seek_pending and shadow.state.loan_pending and shadow.state.loan_source is Source.FEED: seek_pending = True`) -
+so a closed ask is resurrected for the next picture. That is the disagreement this wave removes.
+
+### What disagrees today (the red-before)
+
+* **One picture, two moments.** A feed picture that lands 10 ms behind the pane's picture is REFUSED by the engine
+  (its `half_frame` is `0.0`) and ADMITTED by the pane (`source_half_frame_s()` is half a learned result cadence), or
+  the reverse when a `LoanAsked` left a wide tolerance in the engine. The admitted picture then moves
+  `EngineState.moment` and `_preview_playhead` (which copies the reader's `shown_time()`, not the pane's
+  `shown_moment()`) to a moment the pane never accepted.
+* **One ask, two states.** `start_loan`/`clear_pending` close the page's ask and leave the engine's loan open;
+  `_admit_picture` reads the engine's copy, so the next streaming frame is refused by an ask nobody still holds.
