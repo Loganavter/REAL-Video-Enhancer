@@ -154,7 +154,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Process": "Процесс",
         "Settings": "Настройки",
         "Download": "Загрузки",
-        # --- RVE Settings rows (`src/ui/pages/tab_4.py::retranslate`) ------------------------------------
+        # --- RVE Settings rows (`src/ui/pages/rve_settings.py::retranslate`) ------------------------------------
         "Preview Enabled": "Предпросмотр включён",
         "Discord Rich Presence": "Активность в Discord",
         "Open RVE Folder": "Открыть папку RVE",

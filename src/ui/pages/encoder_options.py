@@ -1,4 +1,4 @@
-"""Page `tab_6` (QWidget), split out of the Designer-generated mainwindow.py.
+"""Page `encoder_options` (QWidget), split out of the Designer-generated mainwindow.py.
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
@@ -175,10 +175,10 @@ class _EncoderCommandTooltip(QObject):
         self._field.setToolTip(f"{self._help}\n\n{command}" if command else self._help)
 
 
-class Tab6Page:
-    """`tab_6` - placed by its parent with `addTab`."""
+class EncoderOptionsPage:
+    """`encoder_options` - placed by its parent with `addTab`."""
 
-    page_id = "tab_6"
+    page_id = "encoderOptions"
 
     def build(self):
         """Build the widget tree and return the page root."""
@@ -196,11 +196,11 @@ class Tab6Page:
         # splitter: skipped 'sizePolicy2.setHeightForWidth(self.upscaleContainer.sizePolicy().hasHeightForWidth())' (['upscaleContainer'] live outside this page)
         # splitter: skipped 'sizePolicy2.setHeightForWidth(self.interpolateContainer_2.sizePolicy().hasHeightForWidth())' (['interpolateContainer_2'] live outside this page)
         # splitter: skipped 'sizePolicy7.setHeightForWidth(self.progressBar.sizePolicy().hasHeightForWidth())' (['progressBar'] live outside this page)
-        self.tab_6 = SurfacePanel(background_token="surface.page")
-        self.tab_6.setObjectName(u"tab_6")
-        self.horizontalLayout_43 = QHBoxLayout(self.tab_6)
+        self.encoderOptions = SurfacePanel(background_token="surface.page")
+        self.encoderOptions.setObjectName(u"encoderOptions")
+        self.horizontalLayout_43 = QHBoxLayout(self.encoderOptions)
         self.horizontalLayout_43.setObjectName(u"horizontalLayout_43")
-        self.widget_6 = QWidget(self.tab_6)
+        self.widget_6 = QWidget(self.encoderOptions)
         self.widget_6.setObjectName(u"widget_6")
         self.verticalLayout_15 = QVBoxLayout(self.widget_6)
         self.verticalLayout_15.setObjectName(u"verticalLayout_15")
@@ -423,13 +423,13 @@ class Tab6Page:
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
-        i18n.bind_page(self, self.tab_6)
+        i18n.bind_page(self, self.encoderOptions)
         self.retranslate()
         # The log row is host geometry: re-stated at the factor in force now and on every later change, so the header
         # band and the command row grow with the text inside them instead of clipping it.
-        self._log_row_scale = ScaleFollower(self.tab_6, self._apply_log_row_geometry)
-        self.tab_6.nav_rows = self.nav_rows
-        return self.tab_6
+        self._log_row_scale = ScaleFollower(self.encoderOptions, self._apply_log_row_geometry)
+        self.encoderOptions.nav_rows = self.nav_rows
+        return self.encoderOptions
 
     # -- keyboard navigation -------------------------------------------------------------------------
 

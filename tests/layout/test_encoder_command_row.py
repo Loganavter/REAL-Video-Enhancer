@@ -8,7 +8,7 @@ pixels of content below the fold. The overlay area reads its native range, saw 2
 for a row that can only ever hold one line - a strip that promised motion and moved the field by 2 px if the wheel was
 over it.
 
-The cure is the content fit, not a hidden axis: `tab_6.py` states the content layout's vertical margins as 0, so the
+The cure is the content fit, not a hidden axis: `encoder_options.py` states the content layout's vertical margins as 0, so the
 content's minimum is the field's own line height at every factor and the axis never overflows. A bar that cannot be
 available cannot be painted, so nothing has to suppress it (the toolkit has no vertical equivalent of
 `set_horizontal_scrollbar_enabled`, and suppressing the overlay thumb alone would leave the 2 px scroll happening
@@ -40,7 +40,7 @@ from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px  # noqa: E402
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.pages.tab_6 import ENCODER_ROW_HEIGHT_PX, Tab6Page  # noqa: E402
+from src.ui.pages.encoder_options import ENCODER_ROW_HEIGHT_PX, EncoderOptionsPage  # noqa: E402
 
 #: Both looks: the bar is painted by the toolbox, but its AVAILABILITY is pure geometry, so a theme must not change the
 #: verdict. Both factors: the row height and the field's line height scale while the frame inset does not.
@@ -51,7 +51,7 @@ FACTORS = (1.0, 2.0)
 #: (`scrollArea_7`) really overflows - otherwise "the card still scrolls" would prove nothing.
 PAGE_SIZE = (600, 400)
 
-#: The row's horizontal design padding, stated by `tab_6.py` through `scale_layout`. It is what places the field
+#: The row's horizontal design padding, stated by `encoder_options.py` through `scale_layout`. It is what places the field
 #: inside the row's frame, so the field's width is the viewport's minus twice this.
 ROW_H_PADDING_PX = 9
 
@@ -86,13 +86,13 @@ def page_state(qapp):
     scale = UiScale.get_instance()
     keep = (theme.get_current_theme(), scale.factor())
 
-    def build(theme_name: str = "dark", factor: float = 1.0) -> Tab6Page:
+    def build(theme_name: str = "dark", factor: float = 1.0) -> EncoderOptionsPage:
         theme.set_theme(theme_name, qapp, await_ripples=False)
         scale.set_factor(factor)
-        page = Tab6Page()
+        page = EncoderOptionsPage()
         page.build()
-        page.tab_6.resize(*PAGE_SIZE)
-        page.tab_6.show()
+        page.encoderOptions.resize(*PAGE_SIZE)
+        page.encoderOptions.show()
         _settle(qapp)
         return page
 
@@ -101,7 +101,7 @@ def page_state(qapp):
     scale.set_factor(keep[1])
 
 
-def _assert_no_vertical_axis(page: Tab6Page, where: str, *, at_rest: bool) -> None:
+def _assert_no_vertical_axis(page: EncoderOptionsPage, where: str, *, at_rest: bool) -> None:
     """The row's vertical axis is empty: no range for the native bar, no availability for the overlay one.
 
     `at_rest` also pins that the overlay bar is unmapped. After a synthetic hover the bar can be mapped by the
@@ -130,7 +130,7 @@ def _assert_no_vertical_axis(page: Tab6Page, where: str, *, at_rest: bool) -> No
         assert not bar.isVisible(), f"{where}: the overlay vertical bar is mapped at rest ({report})"
 
 
-def _assert_row_is_still_the_rows(page: Tab6Page, factor: float, where: str) -> None:
+def _assert_row_is_still_the_rows(page: EncoderOptionsPage, factor: float, where: str) -> None:
     """What the row is for: a fixed design height and a field that takes the row's width."""
     row = page.scrollArea_6
     field = page.EncoderCommand
@@ -153,7 +153,7 @@ def test_the_command_row_has_no_vertical_axis(page_state, theme_name, factor):
     _assert_no_vertical_axis(page, f"{where} at rest", at_rest=True)
     _assert_row_is_still_the_rows(page, factor, f"{where} at rest")
 
-    page.tab_6.resize(760, 520)
+    page.encoderOptions.resize(760, 520)
     _settle(QApplication.instance())
     _assert_no_vertical_axis(page, f"{where} after a resize", at_rest=True)
     _assert_row_is_still_the_rows(page, factor, f"{where} after a resize")

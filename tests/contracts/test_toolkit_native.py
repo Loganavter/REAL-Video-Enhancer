@@ -53,11 +53,11 @@ KNOWN_GENERATED_NAMES: dict[str, int] = {
     # 19 -> 17 (2026-12-02): the Output Settings page's "Output folder directory" row is removed on the owner's
     # order; `encoderLabel_3`, `output_folder_location`, `outputFileLocationContianer` and `horizontalLayout_19` go
     # with it. Deliberate lowering measured on the source, nothing replaced the names.
-    "tab_2.py": 17,
-    "tab_3.py": 15,
-    "tab_4.py": 9,
-    "tab_5.py": 2,
-    "tab_6.py": 32,
+    "output_settings.py": 16,
+    "render_settings.py": 14,
+    "rve_settings.py": 8,
+    "logs_page.py": 1,
+    "encoder_options.py": 31,
 }
 
 #: ``QWidget``/``QFrame`` containers whose only call is ``setObjectName`` (a layout inside, nothing else): the wrapper
@@ -72,11 +72,11 @@ KNOWN_BARE_WRAPPERS: dict[str, int] = {
     "render_queue_tab.py": 1,
     "settings_page.py": 1,
     # 6 -> 5 (2026-12-02): `outputFileLocationContianer` was the wrapper of the removed folder row.
-    "tab_2.py": 5,
-    "tab_3.py": 1,
-    "tab_4.py": 5,   # 4 Designer wrappers + the Interface Scale row (`uiScaleContainer`): the row exists so
+    "output_settings.py": 5,
+    "render_settings.py": 1,
+    "rve_settings.py": 5,   # 4 Designer wrappers + the Interface Scale row (`uiScaleContainer`): the row exists so
                      # label + slider + readout are ONE navigation target (2026-12-04).
-    "tab_6.py": 8,
+    "encoder_options.py": 8,
 }
 
 #: Designer spacers. The toolkit shape is ``layout.addStretch()``; a ``QSpacerItem`` is a widget-less item the page has
@@ -89,10 +89,10 @@ KNOWN_SPACERS: dict[str, int] = {
     "home_page.py": 1,
     "settings_page.py": 1,
     # 6 -> 5 (2026-12-02): `horizontalSpacer_11` belonged to the removed folder row.
-    "tab_2.py": 5,
-    "tab_3.py": 4,
-    "tab_4.py": 3,
-    "tab_6.py": 6,
+    "output_settings.py": 5,
+    "render_settings.py": 4,
+    "rve_settings.py": 3,
+    "encoder_options.py": 6,
 }
 
 #: Window attributes that collide with a `QMainWindow` member (a later call to the Qt method/property would hit the

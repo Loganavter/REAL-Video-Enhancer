@@ -69,7 +69,7 @@ class RenderQueueTabPage:
         self.renderQueueTab.setMaximumSize(QSize(16777215, 16777215))
         self.verticalLayout_27 = QVBoxLayout(self.renderQueueTab)
         self.verticalLayout_27.setObjectName(u"verticalLayout_27")
-        # ONE inset for both page roots (see `tab_5.PAGE_INSET_PX`): the plate starts at the page's own content edge in
+        # ONE inset for both page roots (see `logs.PAGE_INSET_PX`): the plate starts at the page's own content edge in
         # the Render Queue tab and the Logs tab, so a tab switch does not move the frame (measured 2026-12-09).
         scale_layout(self.verticalLayout_27, margins=(0, 0, 0, 0))
         self.widget_22 = QWidget(self.renderQueueTab)

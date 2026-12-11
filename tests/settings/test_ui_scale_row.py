@@ -93,7 +93,7 @@ def _shell(page, **values):
 
 
 def test_the_row_is_a_free_slider_over_the_factor(page):
-    tab = page.tab_4_page
+    tab = page.rve_settings_page
     slider = tab.ui_scale
     assert slider.objectName() == "ui_scale"
     # BlinkTable's range, in hundredths, and it must agree with the clamp `UiScale` enforces.
@@ -113,8 +113,8 @@ def test_the_row_shows_the_factor_in_force_and_writes_nothing(page):
 
     shell._install_ui_scale_row(shell)
 
-    assert page.tab_4_page.ui_scale.value() == 125
-    assert page.tab_4_page.uiScaleValue.text() == "1.25"
+    assert page.rve_settings_page.ui_scale.value() == 125
+    assert page.rve_settings_page.uiScaleValue.text() == "1.25"
     assert shell.settings.written == [], "opening the window rewrote the setting"
 
 
@@ -125,9 +125,9 @@ def test_a_keyboard_step_moves_the_readout_and_waits_for_apply(page):
     shell = _shell(page, ui_scale="1.00")
     shell._install_ui_scale_row(shell)
 
-    page.tab_4_page.ui_scale.setValue(125)          # what an arrow key / a page step does
+    page.rve_settings_page.ui_scale.setValue(125)          # what an arrow key / a page step does
 
-    assert page.tab_4_page.uiScaleValue.text() == "1.25", "the readout follows the step"
+    assert page.rve_settings_page.uiScaleValue.text() == "1.25", "the readout follows the step"
     assert UiScale.get_instance().factor() == pytest.approx(1.0, abs=1e-6), (
         "a row change resized the window before Apply")
     assert shell.settings.written == [], "a row change persisted the factor"
@@ -144,13 +144,13 @@ def test_a_drag_moves_the_readout_and_applies_only_on_release(page, monkeypatch)
 
     shell = _shell(page, ui_scale="1.00")
     shell._install_ui_scale_row(shell)
-    slider = page.tab_4_page.ui_scale
+    slider = page.rve_settings_page.ui_scale
     monkeypatch.setattr(slider, "isSliderDown", lambda: True)
 
     slider.setValue(140)
     shell._ui_scale_changed(shell)
 
-    assert page.tab_4_page.uiScaleValue.text() == "1.40", "the readout follows the thumb while dragging"
+    assert page.rve_settings_page.uiScaleValue.text() == "1.40", "the readout follows the thumb while dragging"
     assert shell.settings.written == [], "a drag in flight must not persist or relayout the window"
     assert UiScale.get_instance().factor() == pytest.approx(1.0, abs=1e-6)
 
@@ -203,6 +203,6 @@ def test_the_reset_path_restores_the_row_and_the_factor(page):
     settings.writeSetting("ui_scale", "1.00")       # what `writeDefaultSettings` does
     shell.reset_ui_scale(shell)
 
-    assert page.tab_4_page.ui_scale.value() == 100
-    assert page.tab_4_page.uiScaleValue.text() == "1.00"
+    assert page.rve_settings_page.ui_scale.value() == 100
+    assert page.rve_settings_page.uiScaleValue.text() == "1.00"
     assert UiScale.get_instance().factor() == pytest.approx(1.0)

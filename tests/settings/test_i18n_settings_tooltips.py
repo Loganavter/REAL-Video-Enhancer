@@ -37,13 +37,13 @@ _HERE = Path(__file__).resolve()
 #: (Encoder Options) on the process page = 20 documents, plus the GPU-yield combo added 2026-12-07 = 21; plus the two
 #: plain-text tooltips asserted below = 23 tooltips.
 CATALOGUE_TOOLTIPS = {
-    "tab_2": {
+    "outputSettings": {
         "scene_change_detection_enabled": "Scene Change Detection Enabled:",
         "scene_change_detection_method": "Scene Change Detection Method",
         "scene_change_detection_threshold": "Scene Change Detection Threshold",
         "auto_border_cropping": "Audo Border Cropping:",
     },
-    "tab_3": {
+    "renderSettings": {
         "precision": "Precision:",
         "tensorrt_optimization_level": "TensorRT Optimization Level:",
         "auto_hdr_mode": "Auto HDR Mode",
@@ -52,10 +52,10 @@ CATALOGUE_TOOLTIPS = {
         "ncnn_gpu_id": "NCNN GPU ID -",
         "pytorch_gpu_id": "PyTorch GPU ID -",
     },
-    "tab_4": {
+    "rveSettings": {
         "discord_rich_presence": "Show REAL Video Enhancer in discord.",
     },
-    "tab_6": {
+    "encoderOptions": {
         "encoder": "Encoder:",
         "video_encoder_speed": "Encoder Speed:",
         "video_container": "Video Container",
@@ -107,17 +107,17 @@ def _pages(shell):
     proc = shell.procPage_page
     settings = shell.settingsPage_page
     builders = {
-        "tab_2": settings.tab_2_page,
-        "tab_3": settings.tab_3_page,
-        "tab_4": settings.tab_4_page,
-        "tab_6": proc.tab_6_page,
+        "outputSettings": settings.output_settings_page,
+        "renderSettings": settings.render_settings_page,
+        "rveSettings": settings.rve_settings_page,
+        "encoderOptions": proc.encoder_options_page,
         "advancedSettings": settings.advancedSettings_page,
     }
     roots = {
-        "tab_2": settings.tab_2,
-        "tab_3": settings.tab_3,
-        "tab_4": settings.tab_4,
-        "tab_6": proc.tab_6,
+        "outputSettings": settings.outputSettings,
+        "renderSettings": settings.renderSettings,
+        "rveSettings": settings.rveSettings,
+        "encoderOptions": proc.encoderOptions,
         "advancedSettings": settings.advancedSettings,
     }
     return builders, roots
@@ -171,8 +171,8 @@ def test_every_catalogue_tooltip_on_the_settings_tabs_follows_the_switch(languag
             "these tooltips kept the language the page was built in - move their `setToolTip(i18n.tooltip(...))` "
             f"call from build() into retranslate(): {unchanged}")
         # A sample in the target language, so a table edit that blanks an entry cannot pass as "changed".
-        assert "Определение смены сцен:" in after["tab_2"]["scene_change_detection_enabled"]
-        assert "Формат пикселей" in after["tab_6"]["video_pixel_format"]
+        assert "Определение смены сцен:" in after["outputSettings"]["scene_change_detection_enabled"]
+        assert "Формат пикселей" in after["encoderOptions"]["video_pixel_format"]
 
         # The seam repaints the live pages; a switch that rebuilt them would hand the user new widget identities.
         builders_after, roots_after = _pages(shell)
@@ -194,9 +194,9 @@ def test_the_plain_text_tooltips_on_the_settings_tabs_follow_the_switch(language
     shell, window = _build_shell(qapp)
     try:
         builders, roots = _pages(shell)
-        command_field = roots["tab_6"].findChild(QWidget, "EncoderCommand")
-        assert command_field is not None, "Tab6Page no longer names its command field `EncoderCommand`"
-        quality = builders["tab_6"].video_quality
+        command_field = roots["encoderOptions"].findChild(QWidget, "EncoderCommand")
+        assert command_field is not None, "EncoderOptionsPage no longer names its command field `EncoderCommand`"
+        quality = builders["encoderOptions"].video_quality
 
         english_command = command_field.toolTip()
         english_quality = quality.toolTip()
@@ -229,7 +229,7 @@ def test_a_gpu_row_keeps_its_reason_across_a_switch(language, qapp):
     shell, window = _build_shell(qapp)
     try:
         builders, _roots = _pages(shell)
-        page = builders["tab_3"]
+        page = builders["renderSettings"]
         page.apply_gpu_counts(ncnn_gpu_count=0, pytorch_gpu_count=1)
         assert "no GPU" in page.ncnn_gpu_id.toolTip()
         assert "one GPU" in page.pytorch_gpu_id.toolTip()

@@ -174,7 +174,7 @@ def _encoder_field(app, window) -> QWidget:
     _settle(app)
     encoders = [
         widget for widget in stack.widget(2).findChildren(QStackedWidget)
-        if any(widget.widget(index).objectName() == "tab_6" for index in range(widget.count()))
+        if any(widget.widget(index).objectName() == "encoderOptions" for index in range(widget.count()))
     ]
     assert encoders, "the Encoder Options tab host is gone - this pin is looking at nothing"
     page = None
@@ -197,7 +197,7 @@ def test_the_gate_still_names_the_shape_it_was_written_for():
     app, window = _boot()
     try:
         field = _encoder_field(app, window)
-        field.setMinimumWidth(900)          # the floor `src/ui/pages/tab_6.py` used to state
+        field.setMinimumWidth(900)          # the floor `src/ui/pages/encoder_options.py` used to state
         field.setFixedWidth(900)            # the text-driven width `src/ui/ProcessTab.py` used to set
         _settle(app)
         too_wide, _hard_floor = _page_overflows(app, window)
@@ -218,9 +218,9 @@ def test_the_encoder_command_field_follows_its_column():
     try:
         field = _encoder_field(app, window)
         page = field.parentWidget()
-        while page is not None and page.objectName() != "tab_6":
+        while page is not None and page.objectName() != "encoderOptions":
             page = page.parentWidget()
-        assert page is not None, "the Encoder Options page root (tab_6) is gone"
+        assert page is not None, "the Encoder Options page root (encoderOptions) is gone"
 
         assert field.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Expanding, (
             "the encoder-command field must follow its column; a text- or fixed-width policy is the defect this gate "

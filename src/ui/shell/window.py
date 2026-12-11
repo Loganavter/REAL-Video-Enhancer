@@ -618,11 +618,11 @@ class MainWindowShell:
             queue=self.procPage_page.renderQueueTab_page._handles,
             settings=self.settingsPage_page._handles,
             home=self.homePage_page._handles,
-            output=self.settingsPage_page.tab_2_page._handles,
-            render_settings=self.settingsPage_page.tab_3_page._handles,
-            app_settings=self.settingsPage_page.tab_4_page._handles,
-            encoder=self.procPage_page.tab_6_page._handles,
-            logs=self.procPage_page.tab_5_page._handles,
+            output=self.settingsPage_page.output_settings_page._handles,
+            render_settings=self.settingsPage_page.render_settings_page._handles,
+            app_settings=self.settingsPage_page.rve_settings_page._handles,
+            encoder=self.procPage_page.encoder_options_page._handles,
+            logs=self.procPage_page.logs_page._handles,
             advanced=self.settingsPage_page.advancedSettings_page._handles,
             download=self.downloadPage_page._handles,
             menu=MenuHandles(
@@ -868,7 +868,7 @@ class MainWindowShell:
         wired here: the settings tab holds the pending value and calls `_font_family_chosen` from its Apply harvest,
         which is where `UiFont.set_family` repaints the built tree - no page is rebuilt.
         """
-        combo = self.settingsPage_page.tab_4_page.font_family
+        combo = self.settingsPage_page.rve_settings_page.font_family
         combo.setCurrentIndex(max(0, combo.findData(family)))
 
     def _font_family_chosen(self, window) -> None:
@@ -877,7 +877,7 @@ class MainWindowShell:
         The first entry's data is ``""`` (the app's own face), which is a real choice and is applied exactly like a
         named family - only a missing item (``None``) is a no-op.
         """
-        combo = self.settingsPage_page.tab_4_page.font_family
+        combo = self.settingsPage_page.rve_settings_page.font_family
         family = combo.itemData(combo.currentIndex())
         if family is None:
             return
@@ -910,7 +910,7 @@ class MainWindowShell:
         from src.ui.settings_store import validate_theme
         from sli_ui_toolkit.theme import ThemeManager
 
-        combo = self.settingsPage_page.tab_4_page.theme
+        combo = self.settingsPage_page.rve_settings_page.theme
         stored = validate_theme(getattr(getattr(window, "settings", None), "settings", {}).get("theme"))
         current = getattr(ThemeManager.get_instance(), "current_theme", None) or stored
         name = current if current in ("dark", "light") else stored
@@ -927,7 +927,7 @@ class MainWindowShell:
 
         from src.ui.settings_store import validate_theme
 
-        combo = self.settingsPage_page.tab_4_page.theme
+        combo = self.settingsPage_page.rve_settings_page.theme
         chosen = validate_theme(combo.itemData(combo.currentIndex()))
         manager = ThemeManager.get_instance()
         if getattr(manager, "current_theme", None) != chosen:
@@ -962,7 +962,7 @@ class MainWindowShell:
         """
         from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
-        tab = self.settingsPage_page.tab_4_page
+        tab = self.settingsPage_page.rve_settings_page
         slider = tab.ui_scale
         slider.setValue(int(round(UiScale.get_instance().factor() * 100)))
         self._ui_scale_readout(window)
@@ -985,7 +985,7 @@ class MainWindowShell:
         values = getattr(settings, "settings", None)
         stored = values.get("ui_scale") if isinstance(values, dict) else None
         factor = float(validate_ui_scale(stored or DEFAULT_UI_SCALE))
-        slider = self.settingsPage_page.tab_4_page.ui_scale
+        slider = self.settingsPage_page.rve_settings_page.ui_scale
         blocked = slider.blockSignals(True)
         try:
             slider.setValue(int(round(factor * 100)))
@@ -995,7 +995,7 @@ class MainWindowShell:
 
     def _ui_scale_readout(self, window) -> None:
         """State the factor beside the track: the slider's own value is 50..250 and says nothing to a user."""
-        tab = self.settingsPage_page.tab_4_page
+        tab = self.settingsPage_page.rve_settings_page
         tab.uiScaleValue.setText(_scale_text(tab.ui_scale.value() / 100.0))
 
     def _ui_scale_changed(self, window) -> None:
@@ -1003,7 +1003,7 @@ class MainWindowShell:
         from src.ui.settings_store import validate_ui_scale
         from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
-        tab = self.settingsPage_page.tab_4_page
+        tab = self.settingsPage_page.rve_settings_page
         slider = tab.ui_scale
         self._ui_scale_readout(window)
         if slider.isSliderDown():

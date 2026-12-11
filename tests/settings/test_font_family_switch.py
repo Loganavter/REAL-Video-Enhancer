@@ -11,7 +11,7 @@ measured against. The bundled Fira Mono is always listed and reachable, but choo
 first launch.
 
 Red before the change: `grep -n "font" src/ui/*.py` found no selector, no persisted key and no apply, so on the
-pre-change tree `DEFAULT_FONT_FAMILY` does not import, `Tab4Page` has no `font_family` control, and `UiFont.family()`
+pre-change tree `DEFAULT_FONT_FAMILY` does not import, `RveSettingsPage` has no `font_family` control, and `UiFont.family()`
 never changes when the combo does. Every test below fails there for that reason (measured on the pre-change tree with
 the same file: 10 failed; after: 10 passed).
 
@@ -100,7 +100,7 @@ def _other_family(qapp, default: str) -> str:
 
 
 def _combo(builder):
-    return builder.settingsPage_page.tab_4_page.font_family
+    return builder.settingsPage_page.rve_settings_page.font_family
 
 
 def _body_label(window):
@@ -254,7 +254,7 @@ def test_a_row_choice_is_pending_and_the_apply_effect_repaints_the_built_tree(qa
         combo = _combo(builder)
         page_root = builder.settingsPage
         page = builder.settingsPage_page
-        tab = builder.settingsPage_page.tab_4_page
+        tab = builder.settingsPage_page.rve_settings_page
         label = window.findChild(Text, BODY_LABEL)
         assert label is not None, f"the shell did not build the {BODY_LABEL!r} label"
         assert _resolved_family(label) == _resolved_application_family()
@@ -276,7 +276,7 @@ def test_a_row_choice_is_pending_and_the_apply_effect_repaints_the_built_tree(qa
         assert window.findChild(Text, BODY_LABEL) is label, "the label was rebuilt instead of repainted"
         assert builder.settingsPage is page_root
         assert builder.settingsPage_page is page
-        assert builder.settingsPage_page.tab_4_page is tab
+        assert builder.settingsPage_page.rve_settings_page is tab
         assert _combo(builder) is combo
         assert settings.settings["font_family"] == DEFAULT_FONT_FAMILY, "the effect wrote the store"
     finally:

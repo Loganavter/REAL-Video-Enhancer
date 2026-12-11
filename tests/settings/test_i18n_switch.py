@@ -225,14 +225,14 @@ def test_the_settings_page_headings_follow_the_switch(i18n_state, qapp):
 
 
 def test_the_language_row_offers_both_languages(i18n_state, qapp):
-    """The picker built by `tab_4` carries the code as item data and the endonym as its text.
+    """The picker built by `rveSettings` carries the code as item data and the endonym as its text.
 
     Applying the choice is `SettingsTab.applyLanguageSetting` (the glue owns the setting, the page owns the control);
     this test pins the control half - the codes the glue will read back through `currentData()`.
     """
     i18n_state.configure_i18n("en")
     shell, _window = _build_shell(qapp)
-    combo = shell.settingsPage_page.tab_4_page.language
+    combo = shell.settingsPage_page.rve_settings_page.language
 
     assert [combo.itemText(index) for index in range(combo.count())] == ["English", "Русский"]
     assert [combo.itemData(index) for index in range(combo.count())] == ["en", "ru"]
@@ -379,7 +379,7 @@ def test_a_language_switch_does_not_wipe_a_runtime_pane(i18n_state, qapp):
 
     `HomeTab.retranslate` called `changeLogText.setHtml(QCoreApplication.translate(... <an empty Qt document> ...))`:
     a catalogue key that could never be translated, and on every switch it replaced the user's notes with a blank page.
-    `tab_5.retranslate` did the same to the render log. Measured 2026-11-24 while translating the UI; the empty document
+    `logs.retranslate` did the same to the render log. Measured 2026-11-24 while translating the UI; the empty document
     is gone and a switch now leaves both panes alone.
     """
     i18n_state.configure_i18n("en")
@@ -390,7 +390,7 @@ def test_a_language_switch_does_not_wipe_a_runtime_pane(i18n_state, qapp):
         i18n_state.emit_language_changed("ru")
         assert "survive a switch" in panel.toPlainText(), (
             "a language switch replaced the changelog with an empty document instead of leaving it alone")
-        log = shell.procPage_page.tab_5_page.renderOutput
+        log = shell.procPage_page.logs_page.renderOutput
         log.append("frame 1 rendered")
         i18n_state.emit_language_changed("en")
         visible = log.text() if hasattr(log, "text") else log.toPlainText()

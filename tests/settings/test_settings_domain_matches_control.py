@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-PAGE = Path(__file__).resolve().parents[2] / "src" / "ui" / "pages" / "tab_2.py"
+PAGE = Path(__file__).resolve().parents[2] / "src" / "ui" / "pages" / "output_settings.py"
 
 KEY = "scene_change_detection_threshold"
 

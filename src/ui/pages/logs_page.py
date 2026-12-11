@@ -1,4 +1,4 @@
-"""Page `tab_5` (QWidget), split out of the Designer-generated mainwindow.py.
+"""Page `logs_page` (QWidget), split out of the Designer-generated mainwindow.py.
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
@@ -35,16 +35,16 @@ except ImportError:  # pragma: no cover - the merged tree provides it
 CONSOLE_INSET_PX = 10
 
 
-class Tab5Page:
-    """`tab_5` - placed by its parent with `addTab`."""
+class LogsPage:
+    """`logs_page` - placed by its parent with `addTab`."""
 
-    page_id = "tab_5"
+    page_id = "logs"
 
     def build(self):
         """Build the widget tree and return the page root."""
-        self.tab_5 = SurfacePanel(background_token="surface.page")
-        self.tab_5.setObjectName(u"tab_5")
-        self.horizontalLayout_10 = QHBoxLayout(self.tab_5)
+        self.logs = SurfacePanel(background_token="surface.page")
+        self.logs.setObjectName(u"logs")
+        self.horizontalLayout_10 = QHBoxLayout(self.logs)
         self.horizontalLayout_10.setObjectName(u"horizontalLayout_10")
         # The page root already carries the page's inset: a layout margin ON TOP put the console 9 px further in than
         # the Render Queue tab's table (measured 2026-12-09: 18,18 against 9,9), so the frame moved when the user
@@ -65,7 +65,7 @@ class Tab5Page:
         # square" the owner kept seeing was a plate whose corners had text in them (2026-12-09). The queue's table does
         # this the right way round: a plate, and content inset from it by the same pad everywhere. So: a SurfacePanel
         # owns the frame, the console paints nothing and sits inside the pad. One pad constant for both tabs.
-        self.console_frame = SurfacePanel(self.tab_5, background_token="dialog.background",
+        self.console_frame = SurfacePanel(self.logs, background_token="dialog.background",
                                           radius=scaled_px(CONTENT_PLATE_RADIUS_PX))
         self.console_frame.setObjectName(u"consoleFrame")
         self.console_layout = QVBoxLayout(self.console_frame)
@@ -85,7 +85,7 @@ class Tab5Page:
         # The console keeps PageUp/PageDown/Home/End for itself and leaves Up/Down/Tab to navigation. The helper is
         # parented to the pane, so it survives after this plain page builder is discarded.
         if ReadOnlyScrollKeys is not None:
-            self._render_output_keys = ReadOnlyScrollKeys(self.renderOutput, self.tab_5)
+            self._render_output_keys = ReadOnlyScrollKeys(self.renderOutput, self.logs)
 
         sizePolicy10 = QSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         sizePolicy10.setHorizontalStretch(0)
@@ -105,10 +105,10 @@ class Tab5Page:
         self._handles = LogsHandles(renderOutput=self.renderOutput)
         # The page pass needs a QObject to walk; the relay is that object and forwards
         # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
-        i18n.bind_page(self, self.tab_5)
+        i18n.bind_page(self, self.logs)
         self.retranslate()
-        self.tab_5.nav_rows = self.nav_rows
-        return self.tab_5
+        self.logs.nav_rows = self.nav_rows
+        return self.logs
 
     # -- keyboard navigation -------------------------------------------------------------------------
 

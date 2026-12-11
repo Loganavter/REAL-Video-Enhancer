@@ -84,7 +84,7 @@ def _glue(qapp, tmp_path, monkeypatch):
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
-    from src.ui.pages.tab_6 import Tab6Page
+    from src.ui.pages.encoder_options import EncoderOptionsPage
     import src.ui.GPUDetect as GPUDetect
 
     # The card's int8 policy is not this file's subject; the real probe shells out to nvidia-smi / torch.
@@ -98,7 +98,7 @@ def _glue(qapp, tmp_path, monkeypatch):
     _ROOTS.append(general.build())
     settings_page = SettingsPagePage()
     _ROOTS.append(settings_page.build())
-    tab6 = Tab6Page()
+    tab6 = EncoderOptionsPage()
     _ROOTS.append(tab6.build())
     download = DownloadPagePage()
     _ROOTS.append(download.build())
@@ -106,9 +106,9 @@ def _glue(qapp, tmp_path, monkeypatch):
     handles = types.SimpleNamespace(
         general=general._handles,
         settings=settings_page._handles,
-        output=settings_page.tab_2_page._handles,
-        render_settings=settings_page.tab_3_page._handles,
-        app_settings=settings_page.tab_4_page._handles,
+        output=settings_page.output_settings_page._handles,
+        render_settings=settings_page.render_settings_page._handles,
+        app_settings=settings_page.rve_settings_page._handles,
         advanced=settings_page.advancedSettings_page._handles,
         encoder=tab6._handles,
         download=download._handles,
@@ -159,7 +159,7 @@ def _spy_writes(monkeypatch, store):
 
 
 def _toggle_preview(page) -> None:
-    box = page.tab_4_page._handles.preview_enabled
+    box = page.rve_settings_page._handles.preview_enabled
     box.setChecked(not box.isChecked())
 
 
@@ -243,7 +243,7 @@ def test_apply_applies_the_four_effects_and_the_preview_toggle_in_order(qapp, tm
     from src.ui import i18n, typography
 
     tab, _store, page, _window = _glue(qapp, tmp_path, monkeypatch)
-    tab4 = page.tab_4_page
+    tab4 = page.rve_settings_page
     calls: list[str] = []
 
     monkeypatch.setattr(ThemeManager, "set_theme",
@@ -277,7 +277,7 @@ def test_apply_applies_the_four_effects_and_the_preview_toggle_in_order(qapp, tm
 def test_discard_reseeds_the_widgets_and_leaves_the_store_and_the_file_untouched(qapp, tmp_path, monkeypatch):
     tab, store, page, _window = _glue(qapp, tmp_path, monkeypatch)
     path = Path(store.settingsFile)
-    box = page.tab_4_page._handles.preview_enabled
+    box = page.rve_settings_page._handles.preview_enabled
     applied = box.isChecked()
     _toggle_preview(page)
     before = path.read_bytes()

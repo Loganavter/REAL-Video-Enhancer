@@ -38,7 +38,7 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent, QWheelEvent  # noqa: E402
 from sli_ui_toolkit.widgets import DoubleSpinBox, Stepper  # noqa: E402
 
-from src.ui.pages.tab_3 import Tab3Page  # noqa: E402
+from src.ui.pages.render_settings import RenderSettingsPage  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 ROWS = ("ncnn_gpu_id", "pytorch_gpu_id")
@@ -62,7 +62,7 @@ def pages(qapp):
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)
 
-    render = Tab3Page()
+    render = RenderSettingsPage()
     render_root = render.build()
     render.apply_gpu_counts(**COUNTS)
     render_root.resize(900, 700)

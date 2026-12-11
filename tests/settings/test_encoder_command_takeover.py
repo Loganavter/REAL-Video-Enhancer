@@ -40,7 +40,7 @@ def _glue(qapp, tmp_path, monkeypatch, stored: dict[str, str]):
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
-    from src.ui.pages.tab_6 import Tab6Page
+    from src.ui.pages.encoder_options import EncoderOptionsPage
     import src.ui.GPUDetect as GPUDetect
 
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card runs int8"))
@@ -52,7 +52,7 @@ def _glue(qapp, tmp_path, monkeypatch, stored: dict[str, str]):
     _ROOTS.append(general.build())
     settings_page = SettingsPagePage()
     _ROOTS.append(settings_page.build())
-    tab6 = Tab6Page()
+    tab6 = EncoderOptionsPage()
     _ROOTS.append(tab6.build())
     download = DownloadPagePage()
     _ROOTS.append(download.build())
@@ -60,9 +60,9 @@ def _glue(qapp, tmp_path, monkeypatch, stored: dict[str, str]):
     handles = types.SimpleNamespace(
         general=general._handles,
         settings=settings_page._handles,
-        output=settings_page.tab_2_page._handles,
-        render_settings=settings_page.tab_3_page._handles,
-        app_settings=settings_page.tab_4_page._handles,
+        output=settings_page.output_settings_page._handles,
+        render_settings=settings_page.render_settings_page._handles,
+        app_settings=settings_page.rve_settings_page._handles,
         advanced=settings_page.advancedSettings_page._handles,
         encoder=tab6._handles,
         download=download._handles,

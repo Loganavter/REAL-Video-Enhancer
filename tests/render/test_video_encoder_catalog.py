@@ -20,7 +20,7 @@ import pytest
 
 from src.models import VideoEncoderCatalog as catalog
 
-PAGE = Path(__file__).resolve().parents[2] / "src" / "ui" / "pages" / "tab_6.py"
+PAGE = Path(__file__).resolve().parents[2] / "src" / "ui" / "pages" / "encoder_options.py"
 
 #: What the builder produced for a stored class before this table existed. bytes, not taste.
 OLD_BUILDER = {
@@ -152,6 +152,6 @@ def test_every_encoder_the_settings_row_offers_exists_in_the_table():
         text = node.args[1]
         if isinstance(text, ast.Constant) and isinstance(text.value, str):
             offered.append(text.value)
-    assert offered, "tab_6 no longer names its encoders in `self.encoder.setItemText`; move this pin"
+    assert offered, "encoderOptions no longer names its encoders in `self.encoder.setItemText`; move this pin"
     missing = [name for name in offered if catalog.spec(name) is None]
     assert missing == [], f"the row offers encoders the table cannot answer for: {missing}"

@@ -1,6 +1,6 @@
 """The speed row offers the selected encoder's real ladder, and the value it stores is one that encoder can run.
 
-The defect this file pins (measured 2026-12-08): `tab_6.retranslate` wrote ONE fixed five-item list
+The defect this file pins (measured 2026-12-08): `encoderOptions.retranslate` wrote ONE fixed five-item list
 (`fastest`, `fast`, `medium`, `slow`, `placebo`) into `video_encoder_speed` for every codec, and nothing
 repopulated it on `encoder.currentIndexChanged`. The row therefore named presets the selected encoder does
 not have and hid the ones it does: on NVENC it showed `placebo` where the option is `-preset p7`, on SVT-AV1
@@ -31,7 +31,7 @@ if "resources_rc" not in sys.modules:
 
 from src.models import VideoEncoderCatalog as catalog  # noqa: E402
 
-#: The ten encoders the row offers, in the row's own order (`tab_6.retranslate`).
+#: The ten encoders the row offers, in the row's own order (`encoderOptions.retranslate`).
 ENCODERS = (
     "libx264",
     "libx265",
@@ -87,7 +87,7 @@ def glue(qapp, tmp_path, monkeypatch):
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
-    from src.ui.pages.tab_6 import Tab6Page
+    from src.ui.pages.encoder_options import EncoderOptionsPage
     from src.ui.settings_store import Settings
     import src.ui.GPUDetect as GPUDetect
 
@@ -102,7 +102,7 @@ def glue(qapp, tmp_path, monkeypatch):
     _ROOTS.append(general.build())
     settings_page = SettingsPagePage()
     _ROOTS.append(settings_page.build())
-    tab6 = Tab6Page()
+    tab6 = EncoderOptionsPage()
     _ROOTS.append(tab6.build())
     download = DownloadPagePage()
     _ROOTS.append(download.build())
@@ -110,9 +110,9 @@ def glue(qapp, tmp_path, monkeypatch):
     handles = types.SimpleNamespace(
         general=general._handles,
         settings=settings_page._handles,
-        output=settings_page.tab_2_page._handles,
-        render_settings=settings_page.tab_3_page._handles,
-        app_settings=settings_page.tab_4_page._handles,
+        output=settings_page.output_settings_page._handles,
+        render_settings=settings_page.render_settings_page._handles,
+        app_settings=settings_page.rve_settings_page._handles,
         advanced=settings_page.advancedSettings_page._handles,
         encoder=tab6._handles,
         download=download._handles,

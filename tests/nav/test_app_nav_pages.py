@@ -442,12 +442,12 @@ def test_settings_strip_row_enters_tab_and_reset_is_last_row(qapp, nav_cleanup):
     button = _tab_button(host)
     button.setFocus(focus_reason())
     QTest.keyClick(button, Qt.Key.Key_Down)
-    assert page.tab_4.isAncestorOf(_focus()), "Down from the settings strip missed the active tab"
+    assert page.rveSettings.isAncestorOf(_focus()), "Down from the settings strip missed the active tab"
     assert host.currentIndex() == 0
 
     page.resetSettingsBtn.setFocus(focus_reason())
     QTest.keyClick(page.resetSettingsBtn, Qt.Key.Key_Up)
-    assert page.tab_4.isAncestorOf(_focus()), "Up from the last row must return to the active tab"
+    assert page.rveSettings.isAncestorOf(_focus()), "Up from the last row must return to the active tab"
 
     host.setCurrentIndex(2)
     _settle(qapp)
@@ -465,8 +465,8 @@ def test_page_widgets_declare_rows_for_the_shell(qapp, nav_cleanup):
 
     proc = _proc(qapp, nav_cleanup)
     settings = _settings(qapp, nav_cleanup)
-    for widget in (proc.procPage, proc.generalSettings, proc.tab_6, proc.renderQueueTab,
-                   proc.tab_5, settings.settingsPage):
+    for widget in (proc.procPage, proc.generalSettings, proc.encoderOptions, proc.renderQueueTab,
+                   proc.logs, settings.settingsPage):
         getter = getattr(widget, "nav_rows", None)
         assert callable(getter), f"{_label(widget)} does not declare nav_rows"
         assert [row for row in getter() if row is not None], f"{_label(widget)} declares no row"
@@ -499,11 +499,11 @@ def test_page_widgets_declare_rows_for_the_shell(qapp, nav_cleanup):
 
 
 def test_log_pane_owns_its_scroll_keys_when_the_islands_helper_is_merged(qapp, nav_cleanup):
-    """Steer follow-up: tab_5.py installs `ReadOnlyScrollKeys` when the islands cell's module is present."""
-    from src.ui.pages import tab_5
+    """Steer follow-up: logs_page.py installs `ReadOnlyScrollKeys` when the islands cell's module is present."""
+    from src.ui.pages import logs_page
 
     page = _proc(qapp, nav_cleanup)
-    if getattr(tab_5, "ReadOnlyScrollKeys", None) is not None:
-        assert page.tab_5_page._render_output_keys is not None
+    if getattr(logs_page, "ReadOnlyScrollKeys", None) is not None:
+        assert page.logs_page._render_output_keys is not None
     else:
-        assert not hasattr(page.tab_5_page, "_render_output_keys")
+        assert not hasattr(page.logs_page, "_render_output_keys")
