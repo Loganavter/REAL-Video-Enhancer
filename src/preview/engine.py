@@ -75,6 +75,13 @@ The rules, and where each comes from:
    no tail started (or a tail that failed to build) a press inside the produced band wrote a display ask
    (`use_cases/seek.py`) that no gate could admit, and the press was abandoned at 1.5 s with the pane empty
    (`producer-surface.md` §D, D2).
+9. **The phase is the engine's reading of the clip's numbers.** `Progressed` carries what only the page can see - how
+   much of the clip is produced, how long it is, how far a press may reach, where the transport stands, the frame
+   clock, whether anything is showable, and whether the shown item failed - and `EngineState.phase` names
+   `IDLE`/`READY`/`PLAYING`/`BUFFERING` from them. `BUFFERING` is a growing file (`source is TAIL`) that is playing
+   with the transport at the produced edge: `produced < duration` (there are frames still to write) and the playhead
+   no further than half a frame behind the reach. It is the ONE place that name is returned (wave W4c1); `CLOSED` is
+   the pane's lifecycle latch and stays the controller's. The page still owns every fact; only the decision moved.
 
 An ask the page CLOSES without an answer (`start_loan`, `clear_pending`, a transport toggle) says so
 (`LoanClosed`): the page's field and the engine's loan are one fact read twice, and a close that reached only the page
@@ -110,6 +117,8 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from . import decision
+from .session import SEEK_SLACK
+from .state import PreviewPhase, frame_interval
 
 __all__ = [
     "AskLoan",
@@ -127,6 +136,7 @@ __all__ = [
     "OwnerNamed",
     "PauseToggled",
     "Press",
+    "Progressed",
     "SerialMinted",
     "SetPaused",
     "SetSerial",
@@ -135,6 +145,7 @@ __all__ = [
     "SourceOpened",
     "TabChanged",
     "TailChanged",
+    "phase_of",
     "step",
 ]
 
@@ -176,6 +187,17 @@ class EngineState:
       `FrameArrived.half_frame` carries the pane's own tolerance so the two use one rule - wave W4b);
     * `covered` - the source the queue tab covers, i.e. what leaving the queue tab restores (rule 4). It is `NONE`
       whenever no tab switch is covering anything.
+    * `produced` / `duration` / `reach` / `playhead` / `fps` - the clip's own numbers as the page reports them
+      (`Progressed`): how much the backend has produced, how long the clip is, the furthest moment a press may ask for
+      (`None` = the produced edge), where the transport stands and the frame clock the edge's half frame comes from.
+      They are the phase's inputs and nothing else; the engine does not paint from them.
+    * `showable` - the page's "something can be shown or answered" (`ProcessTab`'s `has_picture`: a frame is up, a
+      painter exists, or a render can answer). It is NOT `has_picture`, which is "an ADMITTED picture is on screen";
+      the phase's IDLE is the page's broader question. `None` = "not reported": the engine then reads `has_picture`.
+    * `failed` - the shown queue item's job ended in failure (B.4). A fact the caption reads; nothing derives from it.
+
+    The phase is a READING, not a field: `phase()` derives it from the facts above, so there is no second copy to keep
+    in step (wave W4c1).
     """
 
     source: Source = Source.NONE
@@ -198,6 +220,65 @@ class EngineState:
     #: The display block may feed THIS job's pictures (`JobStarted.display_attached and rendering`). It is what a
     #: tail that fails to build falls back to (rule 8): the block can answer a press while the file cannot be read.
     feed: bool = False
+    #: The clip's numbers (`Progressed`), the phase's inputs - see the class docstring.
+    produced: float = 0.0
+    duration: float = 0.0
+    reach: float | None = None
+    playhead: float = 0.0
+    fps: float = 0.0
+    showable: bool | None = None
+    failed: bool = False
+
+    def reachable(self) -> float:
+        """The furthest content time this backend can show: the reported reach, else the produced edge.
+
+        The same fallback `PreviewState.seekable_ceiling` makes; the phase's edge question and a press's ceiling are
+        readings of one number, so the engine does not invent a second one.
+        """
+        if self.reach is not None:
+            return max(0.0, float(self.reach))
+        return max(0.0, float(self.produced))
+
+    def pictured(self) -> bool:
+        """Whether there is anything to show: the page's report, else the engine's own admitted picture."""
+        if self.showable is not None:
+            return bool(self.showable)
+        return bool(self.has_picture) or self.source is not Source.NONE
+
+    def phase(self) -> PreviewPhase:
+        """This state's phase, derived (rule 9) - `IDLE`/`READY`/`PLAYING`/`BUFFERING`."""
+        return phase_of(
+            pictured=self.pictured(),
+            playing=not self.paused,
+            growing=self.source is Source.TAIL,
+            produced=self.produced,
+            duration=self.duration,
+            reach=self.reach,
+            playhead=self.playhead,
+            fps=self.fps,
+        )
+
+
+def phase_of(*, pictured: bool, playing: bool, growing: bool, produced: float, duration: float,
+             reach: float | None, playhead: float, fps: float) -> PreviewPhase:
+    """The ONE phase rule (rule 9), over plain facts so the engine's state and the view state read the same table.
+
+    `pictured` is "something can be shown or answered", `playing` the inverse of the hold, `growing` "this is a file
+    still being written" (only a tail has a produced edge), and `reach` the furthest moment the backend can show
+    (`None` = the produced edge). `BUFFERING` is playing a growing file with frames still to write and the transport no
+    more than half a frame behind the reach - the pane is at the edge, waiting. `CLOSED` is deliberately not here: it
+    is the pane's lifecycle latch (the controller's), not a reading of the clip.
+    """
+    if not pictured:
+        return PreviewPhase.IDLE
+    if not playing:
+        return PreviewPhase.READY
+    if growing and float(duration) > 0.0 and float(produced) < float(duration) - SEEK_SLACK:
+        ceiling = max(0.0, float(produced) if reach is None else float(reach))
+        # `decision.older_than` is the one comparison: "the playhead is not more than half a frame behind the edge".
+        if not decision.older_than(playhead, ceiling, frame_interval(float(fps)) / 2.0):
+            return PreviewPhase.BUFFERING
+    return PreviewPhase.PLAYING
 
 
 # --- events: one frozen dataclass per real thing that happens --------------------------------------------
@@ -254,6 +335,28 @@ class FrameShown:
     """
 
     moment: float = 0.0
+
+
+@dataclass(frozen=True)
+class Progressed:
+    """The page's periodic reading of the clip: the phase's facts, and the shown item's failure (wave W4c1).
+
+    Only the page can see these (`ProcessTab._push_preview_state` reads them once per tick): how much the renderer has
+    produced, the clip's length, the reach a press may ask for, where the transport stands, the frame clock, whether
+    anything is showable and whether the shown queue item's job failed. The event carries FACTS, never a phase: the
+    engine derives the phase (`EngineState.phase`) from them, and this is their one writer.
+
+    `showable=None` means "not reported" (a hand-built caller from before the fact): the engine then reads its own
+    `has_picture`. `reach=None` means "the produced edge".
+    """
+
+    produced: float = 0.0
+    duration: float = 0.0
+    reach: float | None = None
+    playhead: float = 0.0
+    fps: float = 0.0
+    showable: bool | None = None
+    failed: bool = False
 
 
 @dataclass(frozen=True)
@@ -440,7 +543,7 @@ class Clear:
 
 
 Event = (JobStarted | FrameArrived | FrameShown | Press | PauseToggled | TabChanged | OwnerNamed | JobFinished
-         | Cleared | SerialMinted | SourceOpened | LoanAsked | LoanClosed | TailChanged)
+         | Cleared | SerialMinted | SourceOpened | LoanAsked | LoanClosed | TailChanged | Progressed)
 Effect = SetSource | SetSerial | SetPaused | AskLoan | Clear
 
 
@@ -479,6 +582,8 @@ def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, .
         return _loan_closed(state, event)
     if isinstance(event, TailChanged):
         return _tail_changed(state, event)
+    if isinstance(event, Progressed):
+        return _progressed(state, event)
     raise TypeError(f"step() does not know {type(event).__name__}")
 
 
@@ -626,6 +731,27 @@ def _tail_changed(state: EngineState, event: TailChanged) -> tuple[EngineState, 
     return replace(state, source=fallback,
                    covered=fallback if state.covered is Source.TAIL else state.covered,
                    open_frame=None if state.open_frame is Source.TAIL else state.open_frame), (SetSource(fallback),)
+
+
+def _progressed(state: EngineState, event: Progressed) -> tuple[EngineState, tuple[Effect, ...]]:
+    """Rule 9: the page's reading of the clip is the phase's input; it is a fact, so it performs nothing.
+
+    The ONE writer of `produced`/`duration`/`reach`/`playhead`/`fps`/`showable`/`failed`. A tick that changes no number
+    returns the SAME state, so the shadow's identity comparison still reads "nothing happened".
+    """
+    new = replace(
+        state,
+        produced=max(0.0, float(event.produced)),
+        duration=max(0.0, float(event.duration)),
+        reach=None if event.reach is None else max(0.0, float(event.reach)),
+        playhead=max(0.0, float(event.playhead)),
+        fps=max(0.0, float(event.fps)),
+        showable=state.showable if event.showable is None else bool(event.showable),
+        failed=bool(event.failed),
+    )
+    if new == state:
+        return state, ()
+    return new, ()
 
 
 def _pressed(state: EngineState, event: Press) -> tuple[EngineState, tuple[Effect, ...]]:

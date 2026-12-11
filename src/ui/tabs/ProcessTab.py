@@ -71,7 +71,7 @@ from ...preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
 from ...preview.engine import (Cleared, FrameArrived, FrameShown, LoanAsked, LoanClosed, OwnerNamed,
-                             Press, SerialMinted, Source, SourceOpened)
+                             Press, Progressed, SerialMinted, Source, SourceOpened)
 from ...preview.shadow import MismatchView, source_of
 from ...preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL
 from ...preview.use_cases import present, seek, supply, transport
@@ -1958,6 +1958,32 @@ class ProcessTab:
     def _shadow_owner_view(self) -> MismatchView:
         """A `MismatchView` for an OWNERSHIP event: the policy's name, the page's hold and its generation."""
         return self._shadow_view(source=self._shadow_policy_source())
+
+    def _shadow_progressed(self, *, produced: float, duration: float, reach: float | None, playhead: float,
+                           fps: float, showable: bool, failed: bool) -> None:
+        """Tell the engine the clip's numbers (wave W4c1): the phase's facts, as ONE event.
+
+        The page is the only reader of the renderer's counters and of the row's status, so it reports them; the engine
+        is the one place the phase is derived from them (`EngineState.phase`). Nothing is performed for the event - a
+        reading has no effect - and a page with no engine has nothing to tell.
+        """
+        if getattr(self, "_shadow", None) is None:
+            return
+        self._shadow_observe(
+            Progressed(produced=float(produced), duration=float(duration), reach=reach,
+                       playhead=float(playhead), fps=float(fps), showable=bool(showable), failed=bool(failed)),
+            MismatchView())
+
+    def _engine_phase(self):
+        """The phase the ENGINE names for the facts just pushed, or `None` when this page carries no engine.
+
+        `None` is "not reported", not a phase: the controller then falls back to the same rule over its own snapshot
+        (a hand-built page with no engine, or the command path between two pushes). The answer is READ, never stored
+        here - the controller is the one writer of `PreviewState.phase`. Logic: `PreviewHost.phase`.
+        """
+        if getattr(self, "_shadow", None) is None:
+            return None
+        return self._ensure_host().phase()
 
     def _shadow_half_frame(self) -> float:
         """The pane's own tolerance (half its learned result cadence), 0.0 when the pane cannot say."""
@@ -4771,6 +4797,12 @@ class ProcessTab:
         controller.register_backend(
             kind, backend_for(self, kind, tail=tail, decoder=decoder, host_playable=bool(has_picture)))
         controller.set_backend(kind)
+        # The clip's NUMBERS are the phase's facts (wave W4c1): one event, one writer, and the ENGINE names the phase
+        # from them. The page keeps the facts (it is the only reader of the renderer's counters); the decision moved.
+        reach = self._preview_seek_ceiling(owner, duration)
+        failed = self._queue_pane_failed()
+        self._shadow_progressed(produced=max(0.0, produced), duration=duration, reach=reach,
+                                playhead=max(0.0, playhead), fps=fps, showable=has_picture, failed=failed)
         # Why the fill and the thumb can differ, in words the report can print: an open press is the only case where the
         # thumb is a REQUEST and the fill is the picture. Without this the report could only say "they differ", which is
         # what a screenshot already says.
@@ -4794,14 +4826,16 @@ class ProcessTab:
             frames_done=frames_done,
             output_frames=output_frames,
             fps=fps,
-            seek_ceiling=self._preview_seek_ceiling(owner, duration),
+            seek_ceiling=reach,
             mode=mode,
             zoom=zoom,
             zoom_fit=bool(getattr(self, "_preview_zoom_fit", True)),
-            failed=self._queue_pane_failed(),
+            failed=failed,
             # The queue item is being played as its own SOURCE (nothing renders): the plate and the disabled transport
             # belong to the moments that do not exist while a run writes, not to a file nobody has touched.
             source_preview=self._queue_source_preview(),
+            # … and the phase is the ENGINE's answer to those facts, not a second derivation here (wave W4c1).
+            phase=self._engine_phase(),
         )
         # The state is now this tick's truth, and it is the ONE reading the per-second line prints (plan P5): the same
         # numbers the bars paint, so the file cannot describe a pane the user is not looking at.

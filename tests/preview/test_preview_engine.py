@@ -30,6 +30,7 @@ from src.preview.engine import (
     OwnerNamed,
     PauseToggled,
     Press,
+    Progressed,
     SerialMinted,
     SetPaused,
     SetSerial,
@@ -93,6 +94,7 @@ EVERY_EVENT = (
     SourceOpened(Source.FILE),
     SourceOpened(Source.QUEUE),
     LoanAsked(Source.FEED, 9, 2.0, 5, 0.02),
+    Progressed(produced=1.0, duration=9.0, reach=4.0, playhead=1.0, fps=24.0, showable=True, failed=False),
     TailChanged(available=True),
     TailChanged(available=False),
 )

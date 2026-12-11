@@ -181,6 +181,21 @@ class PreviewHost(QObject):
         """Replace the engine: a fresh one per job; `None` leaves a page that cannot decide a frame (`NoPresenter`)."""
         self._shadow = engine
 
+    def phase(self):
+        """The ENGINE's phase for the facts the page last reported, or `None` when this page carries no engine.
+
+        A phase is a READING of `EngineState`, not a stored field: the page hands the engine its numbers (one
+        `Progressed`) and passes this answer to the controller, so the page-side derivation is only the no-engine and
+        command-between-pushes fallback (wave W4c1).
+        """
+        shadow = self._shadow
+        if shadow is None:
+            return None
+        try:
+            return shadow.state.phase()
+        except Exception:
+            return None
+
     def owner(self):
         """The one owner snapshot: read the page's inputs once, answer the pure policy."""
         return owner_of(inputs_of(self._page))
