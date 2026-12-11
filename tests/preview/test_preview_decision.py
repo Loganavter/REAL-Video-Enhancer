@@ -153,7 +153,7 @@ def test_the_sink_asks_the_one_reader_and_names_its_reason():
     """
     seen: list[decision.Picture] = []
 
-    def decide(picture):
+    def decide(picture, *, name_only=False):
         seen.append(picture)
         return decision.may_paint(picture, _state(permitted=False, panning=True))
 

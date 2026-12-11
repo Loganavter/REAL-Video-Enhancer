@@ -2014,17 +2014,24 @@ class ProcessTab:
             pair_required=bool(pair_required),
         )
 
-    def _admit_picture(self, picture):
+    def _admit_picture(self, picture, *, name_only: bool = False):
         """THE commit gate: hand one `decision.Picture` to the ONE comparison and answer its verdict.
 
         The sink calls this (through `build_sink`) and so does every route that asks a name question. The snapshot's
         moment is `None` on purpose: the pane's own moment baseline is the PANE's fact, read by the pane itself, so
         this commit gate owns source, permission, the empty field, the epoch and the hold - never a second baseline.
 
-        The transport facts are read ONCE here: the page's hold and pending ask, plus - for a hand-built page whose
-        start effects were only observed - the engine's own loan, which is the same ask. The display bridge therefore
-        needs no second entry point: it hands this method the feed picture and the one answer covers it.
+        `name_only=True` is a producer's "may this SOURCE produce at all" question (the sink's `accepts`): it has no
+        picture identity, so the hold and the ask's answer are not its to answer - only source, permission, the empty
+        field and the epoch. The transport facts are read ONCE here: the page's hold and pending ask, plus - for a
+        hand-built page whose start effects were only observed - the engine's own loan, which is the same ask. The
+        display bridge therefore needs no second entry point: it hands this method the feed picture and the one answer
+        covers it.
         """
+        if name_only:
+            state = self._pane_decision_state(paused=False, seek_pending=False, seek_generation=None,
+                                             names_seek=False)
+            return decision.may_paint(decision.Picture(source=picture.source, epoch=picture.epoch), state)
         seek_pending = bool(getattr(self, "_display_seek_pending", False))
         seek_generation = getattr(self, "_seek_generation", None)
         shadow = getattr(self, "_shadow", None)

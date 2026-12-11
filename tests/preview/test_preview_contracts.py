@@ -641,7 +641,10 @@ def test_the_owner_table_and_the_sinks_policy_are_one_decision(shape, fields, ki
             PreviewBackendKind.QUEUE_FILE: QUEUE,
         }.get(kind)
 
-    sink = PreviewSink(active_source=tab._active_picture_source, commit=lambda *a, **k: None)
+    # W3: the sink asks the ONE comparison, so the page may NAME the feed while the comparison refuses it (a pan).
+    # The expected name above is therefore the ADMITTED source, not merely the page's painter name.
+    sink = PreviewSink(active_source=tab._active_picture_source, commit=lambda *a, **k: None,
+                       decide=tab._admit_picture)
     for name in (FEED, TAIL, QUEUE, FILE, POSTER):
         assert sink.accepts(name) is (name == expected), f"{shape}: {name} vs policy {expected}"
 
