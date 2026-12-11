@@ -22,8 +22,8 @@ itself. The sink:
   publish failed, a block never attached), `ensure_poster()` decodes frame 0 of the source locally, off the GUI thread,
   and shows it. A picture, or the last picture - never nothing, while a render is alive.
 
-The sink is deliberately small and belongs to `src/preview/` (PREVIEWER_RULES.md §9: a new function that decides what
-to show goes here, not into `ProcessTab`); the page passes the pane-API commit callable, so the QImage path and the YUV
+The sink is deliberately small and belongs to `src/preview/`: a new function that decides what to show goes here, in
+the one presenter, not into `ProcessTab`; the page passes the pane-API commit callable, so the QImage path and the YUV
 planes path both flow through the same decision without duplicating it.
 """
 

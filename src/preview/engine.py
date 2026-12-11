@@ -8,9 +8,10 @@ the places where two slices disagreed for a frame: two painters on one pane (`37
 (`48455ff9`), the queue hand-back (`f17cbfff`), the one-frame loan (`b3e4b7b1`).
 
 `step(state, event)` is that question as ONE function over ONE frozen state and ONE event, returning the next state
-plus the effects a caller must perform. This wave does NOT wire it into `ProcessTab`: phase 3 runs it in shadow beside
-the page's own decision and writes the disagreements to `preview-log.txt` (`engine mismatch`), and the page adopts it
-only when a real session shows none that is unexplained.
+plus the effects a caller must perform. The page ADOPTS it (3f steps 1-2): a picture's admission is the engine's verdict
+(`PreviewHost.decide`, asked at both result funnels and inside the display bridge) and the sink's painter name is
+`state.source`. The events whose effects the page performs itself are still only OBSERVED (`PreviewHost.observe`), and a
+disagreement between the two sides is what `shadow` writes to `preview-log.txt` (`engine mismatch`).
 
 No Qt, no page, no clock, no I/O: `state` is built from the page's raw facts by its caller, an event is one frozen
 dataclass per real thing that happens, and an effect is a frozen dataclass whose `kind` names the log line. That is
@@ -19,8 +20,8 @@ what makes the rules below a table a test can read.
 The rules, and where each comes from:
 
 1. **Acceptance is serial equality plus source equality.** A frame is admitted only when `event.serial == state.serial`
-   AND `event.source == state.source` (plan P2's passport; `PREVIEWER_RULES.md` §1). A refused picture is a NO-OP:
-   the SAME state object and no effect - a refusal has nothing to undo and nothing to say.
+   AND `event.source == state.source` - the frame's own passport, checked against the pane's (plan P2). A refused
+   picture is a NO-OP: the SAME state object and no effect - a refusal has nothing to undo and nothing to say.
 2. **A served press mints; a refused press is not a press.** `Press(served=True)` mints the epoch after the one the
    press was made under and returns `SetSerial`; a press no route could answer returns the same state and no effects.
    A refused press must not bump the serial (the passport would then admit a frame the press never asked for) and must
@@ -41,9 +42,11 @@ The rules, and where each comes from:
 4. **A tab switch moves the pane and never starts it.** `TabChanged(queue_shows_item=True)` makes the queue the
    painter (`QUEUE`) and holds; leaving restores what the queue covered - `FILE` when the job's file is readable,
    `FEED` while a render can feed it - and holds. A switch is never a play.
-5. **A clear empties the picture AND the ask.** `Cleared()` drops `has_picture`/`moment`, the open-frame allowance and
-   the outstanding loan, and leaves `source` and `serial` exactly as they were. There is no second admission rule in
-   here: what may paint after a clear is what the page asks for next.
+5. **A clear empties the picture, the ask, and the painter it named.** `Cleared()` drops `has_picture`/`moment`, the
+   open-frame allowance, the outstanding loan - and, because the page's clear drops the SINK's painter as well, the
+   source, which becomes `NONE`. `serial` is untouched: only a mint moves an epoch. What may paint after a clear is
+   what the page asks for next, and that is a tab switch, a start or an owner read - each of which names a painter. An
+   ask does not: `LoanAsked` records a loan, it does not name who paints.
    That is what the page does: `ProcessTab._clear_pane` is only reached where NOTHING may paint (the empty Render
    Queue field, whose `_queue_field_is_empty` refuses every publication; an item that would not open; no render owner
    at all), it drops the sink's painter (`PreviewSink.clear`: `_current_source = None`) and the pair
@@ -72,14 +75,17 @@ own gate (`_result_refusal`: a moment older than the picture, or than the ask, i
 
 `EngineState.covered` is the one field the rules need that the page has no name for yet: `source` becomes `QUEUE`
 while the queue tab shows its item, so "what leaving restores" has to be remembered somewhere else. It carries the
-same `Source` enum - it is not a new boolean describing a picture (the moratorium, `PREVIEWER_RULES.md` §7), it is
-"which source the queue tab is covering".
+same `Source` enum - it is not a new boolean describing a picture (the moratorium, `harness/docs/CODE_PATTERNS.md` §11
+"ask the pane; do not add a flag"), it is "which source the queue tab is covering".
 
 Every source change made while held asks for exactly one frame of the new source (`AskLoan`) - that follows from rule
 3 rather than adding to it: a held pane can only ever paint through the loan, so a switch that did not ask would leave
 the pane blank until the next press.
 
-No behaviour change is claimed for this wave: nothing imports this module yet.
+The page imports this module: `ProcessTab` builds one `PreviewHost` per page and the host owns that page's engine, so a
+verdict given here is the shipped decision, not a second opinion beside it. `PreviewHost.decide` answers `None` only for
+a page with no engine (`set_shadow(None)`), which is the harness contract for the old no-engine path - not the shipped
+page's state.
 """
 
 from __future__ import annotations
@@ -352,8 +358,8 @@ class Clear:
     kind: str = field(default="clear", init=False)
 
 
-Event = (JobStarted | FrameArrived | Press | PauseToggled | TabChanged | JobFinished | Cleared | SerialMinted
-         | SourceOpened | LoanAsked)
+Event = (JobStarted | FrameArrived | Press | PauseToggled | TabChanged | OwnerNamed | JobFinished | Cleared
+         | SerialMinted | SourceOpened | LoanAsked)
 Effect = SetSource | SetSerial | SetPaused | AskLoan | Clear
 
 
