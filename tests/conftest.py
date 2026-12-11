@@ -193,6 +193,39 @@ def pytest_collection_finish(session):
     _rebind_app_src_modules()
 
 
+#: The host UI face this suite's RENDERED pins were measured in (offscreen, the Linux CI host): the app asks Qt for no
+#: family, so the face - and every advance, wrap band and column count derived from it - is a property of the HOST, not
+#: of this code. The rows that compare such numbers say so by taking `pinned_face`, which skips when the runtime
+#: resolves another face: a pin that was measured in "Noto Sans" cannot hold in "Segoe UI", and a failure there says
+#: nothing about the layout.
+PINNED_UI_FACE = "Noto Sans"
+
+
+@pytest.fixture
+def pinned_face(qapp):
+    """Skip the calling row unless this runtime resolves the face its pixel pins were measured in.
+
+    The rows that take this fixture compare a RENDERED measurement (``required_width`` == 367, a wrap band of 2, a
+    two-line pair, the model names fitting a 1600 px column) with a number captured on the host this suite was measured
+    on. Those numbers are the face's, not the layout's: Qt resolves an unstated family to the desktop default, and a
+    different face moves every one of them by a few percent. The probe is the resolved family itself, so it needs no
+    platform name and no toolkit import.
+
+    Restored by: running on a host whose default face resolves to :data:`PINNED_UI_FACE`, or re-measuring the pins in
+    whatever face the new host resolves.
+    """
+    from PySide6.QtGui import QFontInfo
+
+    family = QFontInfo(qapp.font()).family()
+    if family != PINNED_UI_FACE:
+        pytest.skip(
+            f"this row pins pixel numbers RENDERED in the host UI face {PINNED_UI_FACE!r}; this runtime resolves "
+            f"{family!r}, so its widths, wrap bands and column counts move and the pin cannot hold. Run the suite on "
+            f"a host whose default face resolves to {PINNED_UI_FACE!r} (or re-measure these pins there)."
+        )
+    return family
+
+
 @pytest.fixture(scope="session")
 def qapp():
     """One ``QApplication`` for the session, built on demand.

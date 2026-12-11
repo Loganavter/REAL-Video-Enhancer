@@ -252,9 +252,14 @@ def test_an_unknown_key_is_ignored_and_never_written(tmp_path):
 
 
 def test_an_unreadable_file_is_not_rewritten(tmp_path):
-    """F9: a decode failure keeps the defaults, names the class and leaves the bytes alone - with no backup either."""
+    """F9: a decode failure keeps the defaults, names the class and leaves the bytes alone - with no backup either.
+
+    The payload is undecodable in the platform's own codec, not only in UTF-8: the store opens the file in TEXT mode,
+    so its decoder is the locale's (`cp1251` on a Russian Windows, `utf-8` here). `0x81`/`0x98` are undefined in every
+    single-byte Windows page and in the UTF-8/932/936 pages, so the file is genuinely unreadable where the test runs.
+    """
     path = tmp_path / "settings.txt"
-    payload = b"precision,float32\n\xff\xfe not utf-8\n"
+    payload = b"precision,float32\n\x81\x98 not decodable\n"
     path.write_bytes(payload)
 
     settings = make(tmp_path)

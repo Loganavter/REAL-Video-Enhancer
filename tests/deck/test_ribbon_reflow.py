@@ -446,7 +446,7 @@ def test_a_card_resize_reflows_even_when_the_ribbon_host_width_is_pinned(languag
 # --- 4c. the actual card at a narrow splitter: three rows' worth of names, none elided -------------
 
 
-def test_the_narrow_card_keeps_every_name_whole(language, qapp):
+def test_the_narrow_card_keeps_every_name_whole(language, qapp, pinned_face):
     """At the tightest cards each arrangement allows, no caption elides - and the shares are what keep it so.
 
     One row of three costs 3 x (82 + 12) = 282 px of usable width (a 306 px card) now that every cell pays for its own

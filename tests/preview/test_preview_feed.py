@@ -450,13 +450,23 @@ class _PaneStub:
         pass
 
 
+class _TabStub(types.SimpleNamespace):
+    """The tab the frame handler is bound to.
+
+    A class, not a bare `SimpleNamespace`: PySide keeps a connected bound method's receiver by WEAK reference, and a
+    `SimpleNamespace` instance has no `__weakref__` slot, so `signal.connect(types.MethodType(...))` raises
+    `TypeError: cannot create weak reference to 'types.SimpleNamespace' object` on PySide6 6.8 (measured on the Windows
+    run; 6.12 tolerates it). A plain subclass supports the weak reference on both.
+    """
+
+
 def test_the_panes_frame_handler_takes_the_picture_and_identity_from_the_feed():
     """`picture_changed` carries nothing: the slot must read both off the feed, and its default argument is what
     lets a no-argument signal reach a handler that also serves a caller holding the image already."""
     reader = _StubReader()
     feed = _feed(reader)
     pane = _PaneStub()
-    tab = types.SimpleNamespace(
+    tab = _TabStub(
         _feed=feed,
         _display=reader,
         page_handles=types.SimpleNamespace(proc=types.SimpleNamespace(previewLabel=pane)),
@@ -507,7 +517,7 @@ def test_the_identity_is_read_off_the_block_the_writer_fills():
         image = feed.image()
         assert isinstance(image, QImage)
         assert (image.width(), image.height()) == (width, height)
-        assert image.pixelColor(0, 0) == QColor(pixels[0], pixels[1], pixels[2])
+        assert _rgb(image.pixelColor(0, 0)) == _rgb(QColor(pixels[0], pixels[1], pixels[2]))
         assert feed.shown() == ("seq", 1)
         assert feed.shown_time() == pytest.approx(2.5)
         assert feed.dropped() == 0
@@ -518,7 +528,7 @@ def test_the_identity_is_read_off_the_block_the_writer_fills():
         assert feed.poll() is True
         assert feed.shown() == ("seq", 2)
         assert feed.shown_time() is None
-        assert feed.image().pixelColor(0, 0) == QColor(second[0], second[1], second[2])
+        assert _rgb(feed.image().pixelColor(0, 0)) == _rgb(QColor(second[0], second[1], second[2]))
         assert feed.dropped() == 0, "the first picture was read before the second landed"
 
         assert feed.poll() is False, "an unchanged sequence is no picture"
@@ -548,9 +558,9 @@ def test_the_pair_is_read_off_the_block_the_writer_fills():
 
         assert feed.poll() is True
         image = feed.image()
-        assert image.pixelColor(0, 0) == QColor(result[0], result[1], result[2])
+        assert _rgb(image.pixelColor(0, 0)) == _rgb(QColor(result[0], result[1], result[2]))
         assert feed.original() is not None, "the same publication carried the original"
-        assert feed.original().pixelColor(0, 0) == QColor(original[0], original[1], original[2])
+        assert _rgb(feed.original().pixelColor(0, 0)) == _rgb(QColor(original[0], original[1], original[2]))
         assert feed.original_index() == 41
         assert feed.shown_time() == pytest.approx(2.5)
 
@@ -558,12 +568,23 @@ def test_the_pair_is_read_off_the_block_the_writer_fills():
         second = bytes(((index * 31 + 5) & 0xFF) for index in range(picture))
         _write_frame(block, seq=2, width=width, height=height, pixels=second, media_time=None)
         assert feed.poll() is True
-        assert feed.image().pixelColor(0, 0) == QColor(second[0], second[1], second[2])
+        assert _rgb(feed.image().pixelColor(0, 0)) == _rgb(QColor(second[0], second[1], second[2]))
         assert feed.original() is None
         assert feed.original_index() is None
     finally:
         feed.detach()
         _drop_block(block)
+
+
+def _rgb(color: QColor) -> tuple[int, int, int, int]:
+    """The pixel's four channel values, without Qt's colour-SPEC tag.
+
+    `QImage.pixelColor` answers a colour that carries the image's own colour space - `ExtendedRgb` on some Qt builds -
+    while `QColor(r, g, b)` is plain `Rgb`, and `QColor.__eq__` compares the spec as well as the values: the same
+    pixel then compares UNEQUAL to the colour it obviously is (measured on PySide6 6.8, where the rows above failed
+    with `QColor(5, 36, 67) != QColor(5, 36, 67)`). The channel values are what these rows are about.
+    """
+    return color.getRgb()
 
 
 def _write_frame(block, *, seq: int, width: int, height: int, pixels: bytes,

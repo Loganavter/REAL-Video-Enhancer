@@ -565,7 +565,7 @@ def test_the_model_names_are_dropped_when_the_column_cannot_hold_them(qapp):
         "the tooltip must still name the model the row could not print")
 
 
-def test_a_wide_column_paints_the_model_names(qapp):
+def test_a_wide_column_paints_the_model_names(qapp, pinned_face):
     """The other side: when the column holds the full line, the row prints it - the names are not reserved for hover."""
     table, _queue, row, _job_ = _table_row(qapp, width=1600, **_job_with_models().__dict__)
     painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]

@@ -100,7 +100,18 @@ def test_a_path_that_is_a_directory_is_readable_as_a_failure_not_a_crash(tmp_pat
     assert any("IsADirectoryError" in line and str(target) in line for line in logged), logged
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-0 file; the failure cannot be staged")
+#: A mode-0 file stages the failure only where permission BITS are enforced (POSIX, as a non-root user): Windows reads
+#: a file whose read bits are cleared, and root reads a mode-0 file, so the `PermissionError` never happens there.
+#: Restored by: a POSIX host running as a non-root user.
+CAN_STAGE_UNREADABLE = hasattr(os, "geteuid") and os.geteuid() != 0
+
+
+@pytest.mark.skipif(
+    not CAN_STAGE_UNREADABLE,
+    reason="the row stages an unreadable file with chmod(0o000), which only denies the read where POSIX permission "
+           "bits are enforced and the user is not root; this runtime cannot stage that failure. Run as a non-root "
+           "user on a POSIX host.",
+)
 def test_a_file_the_process_cannot_read_keeps_the_defaults(tmp_path, monkeypatch):
     path = tmp_path / "settings.txt"
     path.write_text("precision,float32\n", encoding="utf-8")

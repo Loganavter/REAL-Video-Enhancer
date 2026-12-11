@@ -18,6 +18,15 @@ import sys
 
 import pytest
 
+#: The instrument IS a `SIGUSR1` handler (`faulthandler.register(signal.SIGUSR1, ...)`), and `fault_stack.install`
+#: answers `None` where the signal does not exist. A platform without it has nothing to install, fire or prune, so the
+#: rows below cannot hold there. Restored by: a platform that defines `signal.SIGUSR1` (POSIX).
+needs_sigusr1 = pytest.mark.skipif(
+    not hasattr(signal, "SIGUSR1"),
+    reason="the hang instrument registers a SIGUSR1 handler through faulthandler; this platform has no SIGUSR1, so "
+           "there is no dump to take. Run on a POSIX platform (or one that defines signal.SIGUSR1).",
+)
+
 
 def _fresh(tmp_path):
     from src.ui.devtools import fault_stack
@@ -28,6 +37,7 @@ def _fresh(tmp_path):
     return fault_stack
 
 
+@needs_sigusr1
 def test_a_real_signal_writes_the_threads_stacks(tmp_path):
     fault_stack = _fresh(tmp_path)
     path = fault_stack.install(str(tmp_path))
@@ -43,6 +53,7 @@ def test_a_real_signal_writes_the_threads_stacks(tmp_path):
     assert "Thread 0x" in text or "Current thread" in text, f"not a faulthandler dump: {text[:200]!r}"
 
 
+@needs_sigusr1
 def test_a_launch_that_never_hangs_leaves_nothing_behind(tmp_path):
     fault_stack = _fresh(tmp_path)
     root = tmp_path / fault_stack.DUMP_DIRNAME
@@ -58,6 +69,7 @@ def test_a_launch_that_never_hangs_leaves_nothing_behind(tmp_path):
     assert kept.exists(), "a real dump from an earlier launch was deleted"
 
 
+@needs_sigusr1
 def test_installing_twice_is_a_no_op(tmp_path):
     fault_stack = _fresh(tmp_path)
     first = fault_stack.install(str(tmp_path))
@@ -65,6 +77,7 @@ def test_installing_twice_is_a_no_op(tmp_path):
     assert first is not None and second is None, "a second install would open a second file for one process"
 
 
+@needs_sigusr1
 def test_the_dump_directory_is_created_on_demand(tmp_path):
     fault_stack = _fresh(tmp_path)
     assert not (tmp_path / fault_stack.DUMP_DIRNAME).exists()

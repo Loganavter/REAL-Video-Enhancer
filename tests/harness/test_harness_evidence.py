@@ -6,6 +6,7 @@ retraction from harness/docs/RESEARCH-LEDGER.md turned into a rule that can no l
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -21,6 +22,17 @@ from harness import (  # noqa: E402
     require_config_pair, run, shared_calibration, suspicious_identity,
 )
 from harness.astcheck import dead_stores, used_before_assignment  # noqa: E402
+
+#: `run` kills a timed-out child by PROCESS GROUP (`os.killpg(os.getpgid(pid), SIGKILL)`), which is a POSIX capability:
+#: Windows has no `killpg`, so a timeout there cannot end the child early and the wall-clock half of the row cannot hold.
+#: Restored by: a platform that provides `os.killpg`/`os.getpgid`.
+CAN_KILL_PROCESS_GROUP = hasattr(os, "killpg") and hasattr(os, "getpgid")
+
+
+def _say(text: str) -> list[str]:
+    """A command that prints `text` on any platform: `echo` is a shell builtin here and an absent binary on Windows."""
+    return [sys.executable, "-c", f"print({text!r})"]
+
 
 MODEL_2X = Path("/home/jorj/Загрузки/REAL-2/REAL-Video-Enhancer-RVE-2.4.2/custom_models/"
                 "2x-Futsuu-Anime(1).pth")
@@ -136,19 +148,22 @@ def test_results_table_refuses_an_error_row():
     assert len(t.rows) == 1 and len(t.skipped) == 1
 
 
+@pytest.mark.skipif(not CAN_KILL_PROCESS_GROUP, reason=(
+    "run() ends a timed-out child with os.killpg(os.getpgid(pid), SIGKILL) - a POSIX process group; this platform has "
+    "none, so the child outlives the timeout and the wall-clock assertion cannot hold. Run on a POSIX host."))
 def test_run_timeout_kills_the_group_and_is_an_error():
-    r = run(["sleep", "5"], timeout=0.3)
+    r = run([sys.executable, "-c", "import time; time.sleep(5)"], timeout=0.3)
     assert r.timed_out and r.status == "error" and r.error_kind == "timeout"
     assert r.wall_s < 3
 
 
 def test_run_parse_failure_is_an_error_not_an_empty_result():
-    r = run(["echo", "not json"], parse=json.loads)
+    r = run(_say("not json"), parse=json.loads)
     assert r.status == "error" and r.error_kind == "unparsed"
 
 
 def test_run_ok_and_parsed_is_claimable():
-    r = run(["echo", '{"a": 1}'], parse=json.loads)
+    r = run(_say('{"a": 1}'), parse=json.loads)
     assert r.status == "ok" and r.parsed == {"a": 1}
 
 
@@ -477,7 +492,7 @@ def test_measured_provenance_cannot_be_deleted_after_emit():
 
 
 def test_a_parse_that_produced_nothing_is_not_claimable():
-    s = run(["echo", "ptxas info: nothing here"], parse=parse_ptxas)
+    s = run(_say("ptxas info: nothing here"), parse=parse_ptxas)
     assert s.status == "ok" and s.parsed.missing
     assert not claimable(s)
 

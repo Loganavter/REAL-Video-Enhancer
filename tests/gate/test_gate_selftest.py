@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -30,6 +31,19 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 #: The page tolerances are this application's data; the comparison model lives in the toolkit.
 BASELINE_JSON = ROOT / "harness" / "ui-diff-baseline.json"
+
+#: Every fixture's provenance claim is checked byte-for-byte against `git show <sha>:<path>`, so the history half needs
+#: a real clone: a `git` binary on PATH AND a `.git` directory. A `git archive` bundle (what a shipped snapshot is) has
+#: neither, and there is nothing to compare an authored body with. Restored by: cloning the repository and installing
+#: git.
+HAS_GIT_HISTORY = shutil.which("git") is not None and (ROOT / ".git").exists()
+NO_HISTORY_REASON = (
+    "this row verifies a fixture's body byte-for-byte against the commit it cites (`git show`); `git` is not on PATH "
+    "or this checkout has no `.git` directory (a `git archive` bundle carries no history). Clone the repository and "
+    "install git to run it."
+)
+needs_history = pytest.mark.skipif(not HAS_GIT_HISTORY, reason=NO_HISTORY_REASON)
+
 
 #: `#@rule: qss-on-adapter` and `#@findings: 1` - the machine-readable half of the header.
 _DIRECTIVE_RE = re.compile(r"^#\s*@(?P<key>[a-z]+):\s*(?P<value>.+)$")
@@ -105,6 +119,8 @@ def verify_fixture(path: Path) -> dict[str, str]:
     if provenance == "NONE":
         assert header.get("provenance-note"), f"{path}: `NONE` must say why there is no history to cite"
     else:
+        if not HAS_GIT_HISTORY:
+            pytest.skip(f"{path.name}: {NO_HISTORY_REASON}")
         assert body == history_slice(provenance), (
             f"{path}: the body is not the lines {provenance} names - an authored fixture may not claim history")
     return header
@@ -135,6 +151,7 @@ def test_every_astcheck_rule_has_a_fixture() -> None:
     assert covered == {"dead store", "used before assignment", "unreachable code"}
 
 
+@needs_history
 def test_the_ui_diff_ratchet_has_a_fixture() -> None:
     data = json.loads((FIXTURES / "ui_diff" / "page_budget_growth_2026_11_21.json").read_text(encoding="utf-8"))
     assert data["provenance"].startswith("harness/docs/wsp/verified/logs/ui-page-diff-2026-11-21.json")

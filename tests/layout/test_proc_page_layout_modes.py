@@ -324,7 +324,7 @@ def test_every_measured_cell_has_no_page_scroll_and_both_panes_usable(qapp, proc
         win.close()
 
 
-def test_one_point_zero_is_unchanged_at_the_design_window(qapp, process_state):
+def test_one_point_zero_is_unchanged_at_the_design_window(qapp, process_state, pinned_face):
     """The identity gate: the shipped 1.0 page - 500 / the preview remainder, a 1061x868 body, no scroll, a 367 px strip.
 
     The body is a RENDERED measurement, so it stays a pinned number: the 2026-12-10 geometry wave (the window's 8 px

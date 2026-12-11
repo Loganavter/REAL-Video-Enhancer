@@ -98,6 +98,16 @@ def _display_name(model: str) -> str:
     return model[:cut].lower().replace(" ", "-")
 
 
+def _joined(*parts: str) -> Path:
+    """A path the owner module JOINED (`os.path.join(directory, name)`), compared as a PATH.
+
+    The fixtures below spell the absolute directories `/fixed/Videos` and `/old/place/Videos`; the NAME in them is
+    appended by the shipped code with `os.path.join`, so the separator is the host's (`\\` on Windows). Comparing the
+    resulting strings would pin POSIX spelling; comparing `Path` objects pins the join, which is what the behaviour is.
+    """
+    return Path(*parts)
+
+
 def _page(field: str = "", *, upscale: bool = True) -> SimpleNamespace:
     """The General page's handle group, as far as the path derivation reads it."""
     return SimpleNamespace(
@@ -217,7 +227,7 @@ def test_a_derived_path_is_refilled_when_the_options_change(tmp_path):
     window = _window(tmp_path, field="", settings=settings)
 
     first = window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos")
-    assert first == "/fixed/Videos/clip_rife-4.25_realesrgan-x4_48.0fps_2880x2160.mkv"
+    assert Path(first) == _joined("/fixed/Videos", "clip_rife-4.25_realesrgan-x4_48.0fps_2880x2160.mkv")
     assert _field_of(window).text() == first
     assert output_path.stored_path(settings) == "", "a derived default must never be stored as the user's choice"
 
@@ -225,7 +235,7 @@ def test_a_derived_path_is_refilled_when_the_options_change(tmp_path):
     # so the field follows - this is the behaviour that made the name encode the job.
     window.page_handles.general.upscaleCheckBox = _Check(False)
     second = window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos")
-    assert second == "/fixed/Videos/clip_rife-4.25_48.0fps_1440x1080.mkv"
+    assert Path(second) == _joined("/fixed/Videos", "clip_rife-4.25_48.0fps_1440x1080.mkv")
     assert _field_of(window).text() == second
 
 
@@ -239,7 +249,7 @@ def test_an_empty_field_is_filled_from_the_directory_default(tmp_path):
 
     shown = window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos")
 
-    assert shown.startswith("/fixed/Videos/")
+    assert Path(shown).parent == Path("/fixed/Videos")
     assert _field_of(window).text() == shown
     assert output_path.stored_path(settings) == ""
 
@@ -310,7 +320,7 @@ def test_a_path_chosen_for_another_input_does_not_name_this_one(tmp_path):
 
     shown = window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos")
 
-    assert shown == "/fixed/Videos/clip_rife-4.25_realesrgan-x4_48.0fps_2880x2160.mkv", shown
+    assert Path(shown) == _joined("/fixed/Videos", "clip_rife-4.25_realesrgan-x4_48.0fps_2880x2160.mkv"), shown
     assert _field_of(window).text() == shown
     assert output_path.stored_path(settings) == other, "the other input's choice was erased, not just refused"
     assert output_path.chosen_for(settings, "/videos/old.mkv") == other
@@ -354,7 +364,7 @@ def test_a_typed_path_is_tied_to_the_input_it_is_shown_for(tmp_path):
     assert output_path.stored_input(settings) == "/videos/clip.mkv", "the choice was never tied to its input"
 
     second = window.setDefaultOutputFile("/videos/other.mkv", "/fixed/Videos")
-    assert second.startswith("/fixed/Videos/other_"), second
+    assert Path(second).parent == Path("/fixed/Videos") and Path(second).name.startswith("other_"), second
 
 
 def test_changing_the_upscale_scale_re_derives_the_name(tmp_path):
@@ -429,7 +439,7 @@ def test_an_old_settings_file_with_only_the_directory_key_still_feeds_the_fallba
     window = _window(tmp_path, field="", settings=old)
     shown = window.setDefaultOutputFile("/videos/clip.mkv", output_path.stored_directory(old))
 
-    assert shown.startswith("/old/place/Videos/"), f"the existing user's folder was lost: {shown}"
+    assert Path(shown).parent == Path("/old/place/Videos"), f"the existing user's folder was lost: {shown}"
 
 
 def test_clearing_the_field_hands_the_name_back_to_the_derivation(tmp_path):
@@ -442,7 +452,7 @@ def test_clearing_the_field_hands_the_name_back_to_the_derivation(tmp_path):
 
     assert output_path.user_set(settings) is False
     window = _window(tmp_path, field="", settings=settings)
-    assert window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos").startswith("/fixed/Videos/")
+    assert Path(window.setDefaultOutputFile("/videos/clip.mkv", "/fixed/Videos")).parent == Path("/fixed/Videos")
 
 
 # --- 5. the Encoder row is GONE, and the folder is the last export's -------------------------------------------
@@ -587,7 +597,9 @@ def test_the_option_change_handler_lands_on_the_guarded_owner():
 def test_only_the_owner_module_writes_the_path_field():
     """The grep form of the invariant (the repo's "a second writer is the defect" test)."""
     writers = sorted(
-        str(path.relative_to(ROOT))
+        # `as_posix`: the ONE writer is named below in a repo-relative POSIX path, and `str(Path)` spells the same
+        # file with backslashes on Windows.
+        path.relative_to(ROOT).as_posix()
         for path in (ROOT / "src").rglob("*.py")
         if "outputFileText.setText(" in path.read_text(encoding="utf-8")
     )

@@ -291,7 +291,7 @@ def test_the_body_scrolls_to_its_content_at_a_raised_factor(qapp, process_state,
 # --- the strip ---------------------------------------------------------------------------------------------------
 
 
-def test_the_english_strip_fits_the_column_it_scales_with(qapp, process_state):
+def test_the_english_strip_fits_the_column_it_scales_with(qapp, process_state, pinned_face):
     """The strip's need grows with the same factor as the column, so English still fits at 1.5 and 2.0."""
     for factor, expected_need in STRIP_ENGLISH.items():
         shell, window = _shell(qapp, factor)
@@ -309,7 +309,7 @@ def test_the_english_strip_fits_the_column_it_scales_with(qapp, process_state):
             window.close()
 
 
-def test_the_russian_strip_overflows_and_the_host_carries_the_last_tab(qapp, process_state):
+def test_the_russian_strip_overflows_and_the_host_carries_the_last_tab(qapp, process_state, pinned_face):
     """At 1.5 in Russian the labels outgrow the column; the strip's own row must carry the last tab, not hide it."""
     from src.ui.devtools.layout_audit import audit
 
