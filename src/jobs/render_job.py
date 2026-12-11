@@ -558,7 +558,11 @@ class RenderJobController(QObject):
         # is the only video in the queue" (owner, 2026-11-24). The frame is replaced by the next job's first frame;
         # nothing stale is left behind. A pass that did NOT finish its clip is the other half of the rule and is
         # cleared at the end of `finish` (a stop is not a pause).
-        if pane_keeps_its_frame(self.return_codes):
+        # THE PASS'S ONE VERDICT, read once and carried by the event: `pane_keeps_its_frame` answers "may this pass leave
+        # a result on the pane", and the engine's rule 6 asks the same question (`JobFinished.completed`). Computed here
+        # rather than three times, so the log, the clear and the shadow cannot disagree.
+        completed = pane_keeps_its_frame(self.return_codes)
+        if completed:
             log("preview: keeping the last painted frame at the end of the job")
         host.parent.enableProcessPage()
         finished_ok = all(code in COMPLETED_EXIT_CODES for code in self.return_codes) or self._host_field("userKilled")
@@ -590,11 +594,12 @@ class RenderJobController(QObject):
         # clip was complete has no result to feed. The pane is emptied instead, so the plate and the picture cannot
         # contradict each other (measured 2026-12-08: the last frame stayed under "Video is not processed yet"). The
         # host seam is skipped on a harness double that has no page method - the double's own pins are about order.
-        if not pane_keeps_its_frame(self.return_codes):
+        if not completed:
             clear = getattr(host, "_clear_incomplete_job_pane", None)
             if callable(clear):
                 clear()
-        host._shadow_observe(JobFinished(readable=host._shadow_job_readable()), host._shadow_view())
+        host._shadow_observe(JobFinished(readable=host._shadow_job_readable(), completed=completed),
+                             host._shadow_view())
 
     # -- the job's painters and the start hold ---------------------------------------------------------
 

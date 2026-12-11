@@ -350,3 +350,39 @@ start. With one predicate the shortcut, the menu and the button cannot disagree.
   keyboard-only (the transport row kept one control on 2026-12-09), so their parity is `enabled_for` and their keys, with
   no widget; (4) the queue row's reveal/open-folder and the pane's LMB compare are not pane verbs - the first reads the
   row, the second is a gesture the controller answers - and the table names them as such instead of inventing gates.
+
+## Previewer wave W4a: a finish says whether the pass COMPLETED, not whether a file exists
+
+`JobFinished` carried one fact, `readable` ("a file is there"), and rule 6 read it as "hand the pane over to that
+file". The page read a different fact: `render_job.pane_keeps_its_frame` over the pass's exit codes. A pass killed
+from outside (`-15`), cancelled, or crashed still leaves a PARTIAL file at the output path, so the two answered one
+question two ways: the engine painted the fragment as the result while the page cleared it and showed the job's input.
+B.3's event payload and C6's agreement are the same change.
+
+**The event.** `JobFinished` gains `completed: bool` (the page's verdict, computed by `pane_keeps_its_frame`), and
+rule 6 hands over only when `readable and completed`. `readable` stays: it is the separate file fact the hand-over
+still needs. `RenderJobController.finish` reads the verdict **once** (`render_job.py`, the pass's own exit codes) and
+uses that one value for the log line, the stop-clear and the event, so the three cannot drift.
+
+**The gate** (`tests/preview/test_preview_stop_clears_pane.py`) sweeps the exit-code sets `[]`, `[0]`, `[0, 0]`,
+`[-15]`, `[1]`, `[3221225477]`, `[0, -15]`, asserting for every row that the engine's answer (does the source become
+`FILE`?) equals `pane_keeps_its_frame`. Red-before on the W3.5 tip: `[-15]`, `[1]` and `[0, -15]` failed with
+`AssertionError` - the engine handed over, the page cleared. Green after: the engine refuses those rows and the
+subsequent `Cleared` (the page's own stop path) drops its picture, which is the page's answer.
+
+**The second spelling, retired.** `use_cases/job.py`'s export branch re-spelled the exit-code rule
+(`all(code == 0 or code == 3221225477) or user_killed`) although it had already computed `completed`. It now asks
+`completed`, so a stopped export no longer opens its fragment for a moment before the stop-clear replaces it with the
+job's input. That retires the only caller of `PreviewHostPort.user_killed`, so the method and its `READS` entry go -
+the port-liveness gate fails on a method nobody calls, and deleting a dead surface is its shrink direction.
+
+**Acceptance.** `tests/preview tests/contracts`: 721 passed / 4 skipped. Full suite: **3293 passed / 66 skipped /
+1 xfailed** (baseline W3.5 tip 3279/66/1; +14 tests: 7 gate rows, 5 finish-verdict rows, 2 engine table rows).
+
+**Deviations from the brief's file list.** (1) The finish route that emits `JobFinished` and consults the rule lives
+in `src/jobs/render_job.py::RenderJobController.finish` (phase 5b-4 moved it out of `ProcessTab`), so `ProcessTab.py`
+needed no edit; `_shadow_job_readable` stays the file fact there. (2) `src/preview/port.py` lost the now-dead
+`user_killed` method (two lines + its `READS` entry) to keep gate 3 honest, as above. (3) The pause adjacency, named
+not fixed: the page's stop-hold is written through `PreviewHost.set_held` (state only, no `PauseToggled`), so on a
+pass killed while PLAYING the shadow can log one `event=finish paused` line even though the exit-code verdict agrees.
+That is the hold's own state fact (B.2/B.4 territory, W4b/W4c), not the hand-over; `LIVE-PROOF WANTED` in DONE.md.

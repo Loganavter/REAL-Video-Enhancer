@@ -187,10 +187,12 @@ class _Widget:
 class _FinishHost:
     """The page as `finish` calls it: every call is recorded, and the clear is the fact this file asserts."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, readable: bool = False) -> None:
         self.calls: list[str] = []
+        self.events: list = []
         self.settings = None
         self.userKilled = False
+        self._readable = readable
         self.parent = SimpleNamespace(enableProcessPage=lambda: self.calls.append("enableProcessPage"))
         self.page_handles = SimpleNamespace(
             general=SimpleNamespace(outputFileText=_Widget(), inputFileText=_Widget()))
@@ -218,20 +220,21 @@ class _FinishHost:
         self.calls.append("popup")
 
     def _shadow_observe(self, event, view) -> None:
+        self.events.append(event)
         self.calls.append(f"shadow:{type(event).__name__}")
 
     def _shadow_view(self):
         return None
 
     def _shadow_job_readable(self) -> bool:
-        return False
+        return self._readable
 
     def _clear_incomplete_job_pane(self) -> None:
         self.calls.append("clear_incomplete_job_pane")
 
 
-def _finished(monkeypatch, return_codes):
-    host = _FinishHost()
+def _finished(monkeypatch, return_codes, *, readable: bool = False):
+    host = _FinishHost(readable=readable)
     controller = RenderJobController(host)
     controller.return_codes = list(return_codes)
     controller.currentRenderOptions = SimpleNamespace(isPreview=True, outputPath="/out/partial.mp4")
@@ -569,9 +572,27 @@ def test_the_engine_and_the_page_answer_a_finished_pass_the_same_way(return_code
     """
     state = EngineState(source=Source.TAIL, serial=7, paused=True, has_picture=True, moment=4.0,
                         picture_serial=7)
-    finished, _effects = step(state, JobFinished(readable=True))
+    finished, _effects = step(state, JobFinished(readable=True, completed=pane_keeps_its_frame(return_codes)))
     hands_over = finished.source is Source.FILE
     keeps = pane_keeps_its_frame(return_codes)
     assert hands_over == keeps, (
         f"codes {return_codes}: the engine {'handed the pane to the file' if hands_over else 'kept the picture'} "
         f"while pane_keeps_its_frame says {'keep' if keeps else 'clear'}")
+
+
+@pytest.mark.parametrize("return_codes,expected", [([-15], False), ([1], False), ([0, -15], False),
+                                                   ([0], True), ([], True)],
+                         ids=["-15", "1", "0-and-15", "0", "no-job"])
+def test_finish_reports_the_page_verdict_on_the_finished_event(monkeypatch, return_codes, expected):
+    """The event carries `pane_keeps_its_frame`'s answer, not only "a file is there".
+
+    A killed pass still leaves a PARTIAL file, so `readable` is True for every row here; `completed` is what the
+    engine's rule 6 reads, and the page's own clear puts the job's INPUT up for the rows where it is False.
+    """
+    host, _controller = _finished(monkeypatch, return_codes, readable=True)
+    event = host.events[-1]
+    assert isinstance(event, JobFinished), f"the shadow was told about {type(event).__name__}, not the finish"
+    assert event.readable is True, "the partial file of a killed pass is still a readable file"
+    assert event.completed is expected, f"codes {return_codes}: completed={event.completed!r}"
+    assert ("clear_incomplete_job_pane" in host.calls) is (not expected), (
+        f"codes {return_codes}: the pane was cleared by the same verdict the event carries: {host.calls}")
