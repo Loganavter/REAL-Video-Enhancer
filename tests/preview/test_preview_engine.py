@@ -1,8 +1,7 @@
 """The previewer engine is one table: `step(state, event)` -> (state, effects), and no Qt anywhere in the way.
 
-Why this file exists. `src/preview/engine.py` is the phase-3 shadow of the page's own decisions (plan
-plan-previewer-engine-2026-12-03): a frozen state, one frozen event per real thing that happens, and the effects a
-caller must perform. The point of the module is that its rules can be READ as a table, so this file is the table -
+Why this file exists. `src/preview/engine.py` is the page's picture-admission decision as one pure function: a frozen
+state, one frozen event per real thing that happens, and the effects a caller must perform. The point of the module is that its rules can be READ as a table, so this file is the table -
 every rule of the module docstring is a row here, and the two invariants that a row cannot express (`serial` never
 decreases; `moment` moves only on an admitted frame or an explicit clear) are swept over every event the engine knows.
 
@@ -741,3 +740,41 @@ def test_the_field_filling_after_the_tab_was_entered_admits_the_items_first_pict
     admitted, _ = step(filled, FrameArrived(source=Source.QUEUE, serial=3, moment=1.0))
     assert admitted is not filled, "the field's first picture was refused after the field filled"
     assert admitted.moment == pytest.approx(1.0)
+
+
+def test_the_event_union_names_every_event_the_step_dispatches():
+    """The `Event` sum type must be the whole sum, and it was one short: `OwnerNamed` was missing.
+
+    `OwnerNamed` is dispatched by `step()`, exported by `__all__` and pinned by the row above, but the union at the end
+    of the declarations named ten events while `step()` handled eleven - so a reader of the TYPE (a checker, an editor,
+    the next event added beside it) was told a lie about what the function accepts.
+
+    Both sets are derived from the module instead of being written out here: an event is a dataclass the module declares
+    that `step()` does not answer with `TypeError`; a non-event (an effect, the state itself) raises exactly that.
+    """
+    import dataclasses
+    from typing import get_args
+
+    from src.preview import engine as module
+
+    declared = set(get_args(module.Event))
+    candidates = {
+        value for value in vars(module).values()
+        if isinstance(value, type)
+        and dataclasses.is_dataclass(value)
+        and value.__module__ == module.__name__
+        and value is not module.EngineState
+    }
+    handled = set()
+    for candidate in candidates:
+        try:
+            module.step(module.EngineState(), candidate())
+        except TypeError:
+            continue                    # `step()` does not know this class: an effect, not an event
+        handled.add(candidate)
+
+    assert handled, "the dispatch probe found no event at all - the module changed shape"
+    assert declared == handled, (
+        "the Event union and the events step() dispatches disagree: "
+        f"only in the union {sorted(c.__name__ for c in declared - handled)}, "
+        f"missing from the union {sorted(c.__name__ for c in handled - declared)}")

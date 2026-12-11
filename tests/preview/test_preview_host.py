@@ -1,4 +1,4 @@
-"""`PreviewHost`: one transport hold, one writer, one presenter (phase 5b-6, plan-previewer-engine-2026-12-03).
+"""`PreviewHost`: one transport hold, one writer, one presenter (phase 5b-6).
 
 Why this file exists. Phase 5b-6 moved the presenter's state out of `ProcessTab`: the hold (`_preview_paused`), the
 one presenter (`_sink`), the shadow engine and the owner snapshot now live on `PreviewHost`, and the page keeps

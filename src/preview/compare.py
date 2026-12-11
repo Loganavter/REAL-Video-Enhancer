@@ -334,7 +334,7 @@ class CompareController(QObject):
         made on a mode entry and the lookup that will present its answer name ONE moment. The pane names nothing before
         its first picture (a queue item, a compare opened on an empty pane), which is why the page's clock is the
         fallback - never the other order: a tab clock read first is how the supply was sent to 0.0 while the pane
-        showed 0.167 (`PREVIEWER_RULES.md` §1, measured 2026-11-27).
+        showed 0.167 (`harness/docs/CODE_PATTERNS.md` §4 "one clock: the pane's", measured 2026-11-27).
         """
         shown = self.shown_time()
         if shown is not None:

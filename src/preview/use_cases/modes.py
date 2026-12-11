@@ -65,8 +65,9 @@ def pair_required(tab) -> bool:
     """Whether the pane's current mode paints a PAIR (`sbs`/`split`) or one surface (`single`).
 
     Asked of the PANE, because the pane is where the mode lives: a tab-side copy of the mode would be a second answer
-    to "what is on screen" (`PREVIEWER_RULES.md` §1, §7). A host with no compare pane at all (`proc_page.py` falls
-    back to an `ImageLabel` on a GPU-less box) has no modes and therefore no pair requirement.
+    to "what is on screen" (`harness/docs/CODE_PATTERNS.md` §4 "one clock: the pane's", §11 "ask the pane; do not add a
+    flag"). A host with no compare pane at all (`proc_page.py` falls back to an `ImageLabel` on a GPU-less box) has no
+    modes and therefore no pair requirement.
     """
     pane = _pane(tab)
     mode_of = getattr(pane, "view_mode", None)
