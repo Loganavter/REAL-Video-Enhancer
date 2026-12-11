@@ -1,6 +1,6 @@
 """The previewer engine is one table: `step(state, event)` -> (state, effects), and no Qt anywhere in the way.
 
-Why this file exists. `src/ui/preview/engine.py` is the phase-3 shadow of the page's own decisions (plan
+Why this file exists. `src/preview/engine.py` is the phase-3 shadow of the page's own decisions (plan
 plan-previewer-engine-2026-12-03): a frozen state, one frozen event per real thing that happens, and the effects a
 caller must perform. The point of the module is that its rules can be READ as a table, so this file is the table -
 every rule of the module docstring is a row here, and the two invariants that a row cannot express (`serial` never
@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from src.ui.preview.engine import (
+from src.preview.engine import (
     AskLoan,
     Clear,
     Cleared,
@@ -655,7 +655,7 @@ def test_a_press_an_old_frame_and_the_new_one():
 
 def test_the_engine_imports_the_standard_library_only():
     """No Qt, no page, no I/O: the decision must be readable (and testable) with no window at all."""
-    tree = ast.parse((_ROOT / "src" / "ui" / "preview" / "engine.py").read_text(encoding="utf-8"))
+    tree = ast.parse((_ROOT / "src" / "preview" / "engine.py").read_text(encoding="utf-8"))
     imported = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -689,7 +689,7 @@ def test_a_job_started_from_the_queue_tab_keeps_the_queue_as_the_painter():
     without the one fact a fresh engine cannot know: the Render Queue tab owns the pane at that moment. `queue_owns`
     carries it, so the queue item's first picture is not judged against the painter the tab covered.
     """
-    from src.ui.preview.engine import EngineState, FrameArrived, JobStarted, SetSource, Source, step
+    from src.preview.engine import EngineState, FrameArrived, JobStarted, SetSource, Source, step
 
     state, effects = step(EngineState(), JobStarted(rendering=True, display_attached=True, queue_owns=True))
     assert state.source is Source.QUEUE, "a job started from the queue tab must keep the queue as the painter"
@@ -710,7 +710,7 @@ def test_an_owner_change_without_a_tab_switch_is_carried_by_owner_named():
     the engine used to keep the old painter (`source=file->queue`, `engine=refuse page=admit`). `OwnerNamed` carries
     the fact the page observed; it adopts the painter, keeps the picture and the epoch, and touches no `covered`.
     """
-    from src.ui.preview.engine import EngineState, OwnerNamed, SetSource, Source, step
+    from src.preview.engine import EngineState, OwnerNamed, SetSource, Source, step
 
     state = EngineState(source=Source.FILE, serial=4, paused=True, has_picture=True, moment=0.042)
     next_state, effects = step(state, OwnerNamed(source=Source.QUEUE))

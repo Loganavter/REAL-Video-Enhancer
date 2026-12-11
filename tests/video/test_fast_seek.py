@@ -1,6 +1,6 @@
 """The one-shot seek's own arithmetic: which size the picture comes back at, and what a short payload means.
 
-`ffmpeg -ss <t> -i <file> -frames:v 1` is the press path for a long GOP (see `src/ui/video/fast_seek.py`). The size
+`ffmpeg -ss <t> -i <file> -frames:v 1` is the press path for a long GOP (see `src/preview/transport/fast_seek.py`). The size
 rule is the poster's: the pane's box, capped, aspect kept, never upscaled - a 4K frame is 24.9 MB of RGB the pane
 would throw away.
 """
@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from src.ui.video import fast_seek
+from src.preview.transport import fast_seek
 
 
 def test_the_picture_has_the_panes_aspect_inside_the_cap():

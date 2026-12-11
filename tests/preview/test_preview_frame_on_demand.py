@@ -66,9 +66,9 @@ pytest.importorskip("PySide6")
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
-from src.ui.video.channel import DisplayReader  # noqa: E402
-from src.ui.video.frames import FrameRef  # noqa: E402
-from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
+from src.preview.transport.channel import DisplayReader  # noqa: E402
+from src.preview.transport.frames import FrameRef  # noqa: E402
+from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 # Leave the suite's path order as it was (see `test_seek_ceiling.py`): the app modules are imported and bound now.
 sys.path[:] = _ORIGINAL_SYS_PATH

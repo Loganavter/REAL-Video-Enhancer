@@ -23,7 +23,7 @@ for entry in (str(ROOT), str(ROOT / "src")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
-from src.ui.video.channel import BOX_FAILED, BOX_READY, BOX_REQUESTED, DisplayBoxWriter  # noqa: E402
+from src.preview.transport.channel import BOX_FAILED, BOX_READY, BOX_REQUESTED, DisplayBoxWriter  # noqa: E402
 from src.utils.DisplayChannel import DisplayBoxState  # noqa: E402
 
 

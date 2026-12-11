@@ -22,8 +22,8 @@ from __future__ import annotations
 
 import time
 
-from ...video import telemetry
-from ...video.decode import forward_walk_is_cheap
+from ..transport import telemetry
+from ..transport.decode import forward_walk_is_cheap
 from ..inputs import inputs_of
 from ..owner import owner_of
 from ..sink import FILE, QUEUE
@@ -68,7 +68,7 @@ def _log(message: str, level: str = "info") -> None:
     `level="debug"` is the per-call detail of this module (one line per press); the shared policy drops it unless
     `RVE_LOG_DEBUG=1`.
     """
-    from ....Util import log
+    from ...Util import log
 
     log(message, level=level)
 

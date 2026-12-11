@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui.preview.inputs import PreviewInputs, inputs_of
+from src.preview.inputs import PreviewInputs, inputs_of
 
 
 class _Process:

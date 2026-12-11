@@ -10,7 +10,7 @@ under the name it already has in the tab. The logic of each concern lives here s
 
 P2's other half (`seek`, `transport`, `job`) is another owner's files, not re-exported here.
 
-Nothing is imported here on purpose: a re-export would make `import src.ui.preview.use_cases.present` pull `modes` (and
+Nothing is imported here on purpose: a re-export would make `import src.preview.use_cases.present` pull `modes` (and
 with it the app's `Util`) as a side effect. Callers import the module they need.
 """
 

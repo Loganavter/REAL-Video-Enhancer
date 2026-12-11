@@ -47,7 +47,7 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("sli_ui_toolkit")
 
-# `ProcessTab` is not imported here, but the toolkit's theme and `src.ui.preview` are; stub the app's optional runtime
+# `ProcessTab` is not imported here, but the toolkit's theme and `src.preview` are; stub the app's optional runtime
 # imports exactly as the sibling control-surface tests do, so this module never depends on the interpreter's extras.
 for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
                       ("pypresence", {"Presence": object})):
@@ -66,12 +66,12 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
 
-from src.ui.preview import timeline as timeline_module  # noqa: E402
-from src.ui.preview.backends import NoBackend  # noqa: E402
-from src.ui.preview.controller import PreviewController  # noqa: E402
-from src.ui.preview.controls import PreviewControls  # noqa: E402
-from src.ui.preview.state import PreviewBackendKind, PreviewCommand, PreviewPhase, PreviewState  # noqa: E402
-from src.ui.preview.timeline import PreviewTimeline, TRACK_STEPS  # noqa: E402
+from src.preview import timeline as timeline_module  # noqa: E402
+from src.preview.backends import NoBackend  # noqa: E402
+from src.preview.controller import PreviewController  # noqa: E402
+from src.preview.controls import PreviewControls  # noqa: E402
+from src.preview.state import PreviewBackendKind, PreviewCommand, PreviewPhase, PreviewState  # noqa: E402
+from src.preview.timeline import PreviewTimeline, TRACK_STEPS  # noqa: E402
 
 #: The clip of the live run that found this (`scratch/seek-clip.mp4`): ~8.75 s, and the press landed at 16 % of it.
 CLIP = 8.75

@@ -45,7 +45,7 @@ except ModuleNotFoundError:  # pragma: no cover
 pytest.importorskip("PySide6")
 
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
-from src.ui.preview.engine import (  # noqa: E402
+from src.preview.engine import (  # noqa: E402
     FrameArrived,
     JobFinished,
     JobStarted,
@@ -57,9 +57,9 @@ from src.ui.preview.engine import (  # noqa: E402
     TabChanged,
     Cleared,
 )
-from src.ui.preview.shadow import MismatchView, ShadowEngine, source_of  # noqa: E402
-from src.ui.preview.sink import FEED, QUEUE  # noqa: E402
-from src.ui.video import telemetry  # noqa: E402
+from src.preview.shadow import MismatchView, ShadowEngine, source_of  # noqa: E402
+from src.preview.sink import FEED, QUEUE  # noqa: E402
+from src.preview.transport import telemetry  # noqa: E402
 
 # The recording pane and the page double are the SAME helpers the contracts suite uses: one lead, one page shape.
 _TESTS_DIR = str(Path(__file__).resolve().parent)
@@ -619,9 +619,9 @@ def test_the_observed_event_sequence_is_logged_at_level_two_only(monkeypatch):
     The tracer is opt-in: level 2 writes one `engine event` line per observed event; level 1 writes none, because one
     line per frame is the flood the default level exists to avoid.
     """
-    from src.ui.video import telemetry          # the module the shadow itself imports
-    from src.ui.preview.engine import FrameArrived, JobStarted, Source
-    from src.ui.preview.shadow import MismatchView, ShadowEngine
+    from src.preview.transport import telemetry          # the module the shadow itself imports
+    from src.preview.engine import FrameArrived, JobStarted, Source
+    from src.preview.shadow import MismatchView, ShadowEngine
 
     lines: list[str] = []
     monkeypatch.setattr(telemetry, "event", lambda kind, **fields: lines.append(kind))
@@ -642,8 +642,8 @@ def test_the_page_names_an_owner_change_that_happened_without_a_tab_switch():
     `_shadow_owner_named` compares the POLICY's painter with the engine's and sends `OwnerNamed` on a change. It is
     idempotent: the same painter twice is not an event, so a page tick cannot flood the engine with the same fact.
     """
-    from src.ui.preview.engine import Source
-    from src.ui.preview.shadow import ShadowEngine
+    from src.preview.engine import Source
+    from src.preview.shadow import ShadowEngine
     from src.ui.ProcessTab import ProcessTab
 
     tab = object.__new__(ProcessTab)
@@ -693,7 +693,7 @@ def test_an_empty_queue_field_is_the_queue_s_but_admits_no_picture(qapp):
     engine cannot treat "the queue tab is current" as "the item paints". `TabChanged.queue_empty` carries the
     difference, and the engine admits no frame while it is set.
     """
-    from src.ui.preview.sink import QUEUE as QUEUE_NAME
+    from src.preview.sink import QUEUE as QUEUE_NAME
 
     pane = _RecordingPane()
     rows = []

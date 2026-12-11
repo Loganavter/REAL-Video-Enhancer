@@ -75,8 +75,8 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 
 from src.ui import i18n  # noqa: E402
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
-from src.ui.preview.source_register import SourceRegister  # noqa: E402
-from src.ui.preview.use_cases import supply  # noqa: E402
+from src.preview.source_register import SourceRegister  # noqa: E402
+from src.preview.use_cases import supply  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 
@@ -532,7 +532,7 @@ def test_the_start_loan_is_asked_again_and_the_returned_frame_paints_the_pane():
 def test_the_start_loan_written_before_the_renderer_attaches_is_the_baseline():
     """The mechanism the retry exists for, measured on BOTH sides of the real contract (not on a stub).
 
-    The GUI's slot (`src.ui.video.channel.DisplayReader.request_seek`, what the start writes) and the writer's reader
+    The GUI's slot (`src.preview.transport.channel.DisplayReader.request_seek`, what the start writes) and the writer's reader
     (`backend/src/utils/DisplayChannel.SeekState`, what the render process runs) are the shipped classes here: the
     request written before the process attached becomes the BASELINE the writer never acts on, and the very next
     generation is acted on. Without the retry the still at 0 s is therefore never decoded - the pane stays empty while
@@ -544,7 +544,7 @@ def test_the_start_loan_written_before_the_renderer_attaches_is_the_baseline():
     import os
 
     from backend.src.utils.DisplayChannel import SeekState
-    from src.ui.video.channel import DisplayReader
+    from src.preview.transport.channel import DisplayReader
 
     name = f"/rve-loan-test-{os.getpid()}"
     reader = DisplayReader("rve_loan_display", box=(32, 18), seek_name=name)

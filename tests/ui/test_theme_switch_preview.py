@@ -51,14 +51,14 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
 
 from src.ui import toolkit_theme  # noqa: E402
-from src.ui.preview.actions import (  # noqa: E402
+from src.preview.actions import (  # noqa: E402
     ACTIONS,
     PLAY_PLATE_VARIANT,
     build_button,
     play_plate_palette,
 )
-from src.ui.preview.controls import PreviewControls, glyph_ink  # noqa: E402
-from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
+from src.preview.controls import PreviewControls, glyph_ink  # noqa: E402
+from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 PANE_SIZE = (621, 721)
 #: The play plate's tint: the toolkit's "surface" custom background (`variants._derive_tint_bordered`, 0.18 normal).

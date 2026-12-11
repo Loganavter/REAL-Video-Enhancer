@@ -265,7 +265,7 @@ def test_an_old_reader_still_gets_the_result_out_of_a_pair_payload():
 
 def test_a_pair_round_trip_through_a_real_block_hands_over_both_images_and_the_index():
     pytest.importorskip("PySide6")
-    from src.ui.video.channel import DisplayReader  # the app's reader, not the backend's channel
+    from src.preview.transport.channel import DisplayReader  # the app's reader, not the backend's channel
 
     name = _name("pair-roundtrip")
     channel = DC.DisplayChannel(name, box=(2, 2))
@@ -532,7 +532,7 @@ def test_the_readers_seq_names_the_accepted_picture_and_latest_seq_names_the_liv
     `seq == 2` after a publication nobody polled. Green after: one accepted `seq`, one explicit `latest_seq`.
     """
     pytest.importorskip("PySide6")
-    from src.ui.video.channel import DisplayReader  # the app's reader, not the backend's channel
+    from src.preview.transport.channel import DisplayReader  # the app's reader, not the backend's channel
 
     name = _name("reader-seq")
     channel = DC.DisplayChannel(name, box=(4, 4))

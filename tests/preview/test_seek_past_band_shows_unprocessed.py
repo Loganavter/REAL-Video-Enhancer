@@ -42,7 +42,7 @@ def _process_tab():
 
 
 def test_the_band_test_is_a_frame_of_tolerance_around_the_edge():
-    from src.ui.preview.use_cases.seek import _past_the_produced_band
+    from src.preview.use_cases.seek import _past_the_produced_band
 
     tab = types.SimpleNamespace(fps=24.0)
     assert _past_the_produced_band(tab, 5.0, 10.0) is False, "inside the produced band"

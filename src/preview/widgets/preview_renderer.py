@@ -64,8 +64,8 @@ from PySide6.QtGui import (
     QShader,
 )
 
-from src.ui.video import telemetry
-from src.ui.video.frames import PLANAR_FORMATS, SAMPLE_BYTES, plane_geometry
+from ..transport import telemetry
+from ..transport.frames import PLANAR_FORMATS, SAMPLE_BYTES, plane_geometry
 
 SHADER_DIR = "shaders"
 

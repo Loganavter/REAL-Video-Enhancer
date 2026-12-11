@@ -50,10 +50,10 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
 from sli_ui_toolkit.ui.widgets.buttons.layers.focus import FocusLayer  # noqa: E402
 
-from src.ui.preview.actions import ACTIONS  # noqa: E402
-from src.ui.preview.controls import PreviewControls  # noqa: E402
-from src.ui.preview.state import PreviewPhase, PreviewState  # noqa: E402
-from src.ui.preview.timeline import TRACK_STEPS  # noqa: E402
+from src.preview.actions import ACTIONS  # noqa: E402
+from src.preview.controls import PreviewControls  # noqa: E402
+from src.preview.state import PreviewPhase, PreviewState  # noqa: E402
+from src.preview.timeline import TRACK_STEPS  # noqa: E402
 from src.ui.queue_rows import RenderQueueTable  # noqa: E402
 
 

@@ -55,8 +55,8 @@ except ModuleNotFoundError:  # pragma: no cover
 
 pytest.importorskip("PySide6")
 
-from src.ui.preview.source_register import SourceRegister  # noqa: E402
-from src.ui.preview.use_cases import modes, present, supply  # noqa: E402
+from src.preview.source_register import SourceRegister  # noqa: E402
+from src.preview.use_cases import modes, present, supply  # noqa: E402
 
 # Leave the suite's path order as it was (the house pattern): the app modules are imported and bound now.
 sys.path[:] = _ORIGINAL_SYS_PATH

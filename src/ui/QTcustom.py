@@ -162,7 +162,7 @@ class UpdateGUIThread(QThread):
     It used to read a 640x360 thumbnail the renderer published through a shared-memory block. That channel is gone
     (owner, 2026-11-23: "какая нахуй миниатюра? Я думал этот код удален уже как день"), and the pane is fed at full
     resolution from the preview file the renderer writes anyway. It is also the tick of the export's display channel
-    (`src/ui/video/channel.py`, 2026-11-24): one `seq` per tick, only while the pane is visible and the transport runs.
+    (`src/preview/transport/channel.py`, 2026-11-24): one `seq` per tick, only while the pane is visible and the transport runs.
     What is left is the clock - the log box, FPS/ETA, the status label and the pane's two painters run on it, and a
     render with no preview target used to freeze them.
     """

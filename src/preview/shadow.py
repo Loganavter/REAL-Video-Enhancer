@@ -46,7 +46,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from ..video import telemetry
+from .transport import telemetry
 from .engine import (
     Cleared,
     OwnerNamed,

@@ -35,7 +35,7 @@ from .render_log import (
     annotate_build_line,
     engine_build_history_path,
 )
-from .video import telemetry
+from ..preview.transport import telemetry
 from . import shared_flag
 from . import i18n
 
@@ -44,7 +44,7 @@ from .QTcustom import (
     RegularQTPopup,
     UpdateGUIThread,
 )
-from .video.channel import (
+from ..preview.transport.channel import (
     DEFAULT_DISPLAY_BOX,
     DISPLAY_BOX_SHARED_MEMORY_ID,
     DISPLAY_STATE_SHARED_MEMORY_ID,
@@ -60,25 +60,25 @@ from .video.channel import (
     DisplayReader,
     format_eta,
 )
-from .preview.display_bridge import DisplayBridge, owner_policy
-from .preview.compare import COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES, CompareController
-from .preview.file_bridge import FileBridge, TailBridge
-from .preview.host import PreviewHost
-from .preview.inputs import inputs_of
-from .preview.queue_pane import QueuePaneController
-from .preview.render_job import RenderJobController
-from .preview.owner import owner_of
-from .preview.session import SEEK_WATCH_TIMEOUT_S as SESSION_SEEK_WATCH_TIMEOUT_S
-from .preview.source_register import ResultPicture
-from .preview.frame import FrameRef
+from ..preview.display_bridge import DisplayBridge, owner_policy
+from ..preview.compare import COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES, CompareController
+from ..preview.file_bridge import FileBridge, TailBridge
+from ..preview.host import PreviewHost
+from ..preview.inputs import inputs_of
+from ..preview.queue_pane import QueuePaneController
+from ..preview.render_job import RenderJobController
+from ..preview.owner import owner_of
+from ..preview.session import SEEK_WATCH_TIMEOUT_S as SESSION_SEEK_WATCH_TIMEOUT_S
+from ..preview.source_register import ResultPicture
+from ..preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
-from .preview.engine import (Cleared, FrameArrived, JobFinished, JobStarted, LoanAsked, OwnerNamed,
+from ..preview.engine import (Cleared, FrameArrived, JobFinished, JobStarted, LoanAsked, OwnerNamed,
                              Press, SerialMinted, Source, SourceOpened, TabChanged)
-from .preview.shadow import MismatchView, source_of
-from .preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL
-from .preview.use_cases import job, present, seek, supply, transport
-from .preview.state import PreviewBackendKind
+from ..preview.shadow import MismatchView, source_of
+from ..preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL
+from ..preview.use_cases import job, present, seek, supply, transport
+from ..preview.state import PreviewBackendKind
 from ..constants import (
     BACKEND_PATH,
     PYTHON_EXECUTABLE_PATH,
@@ -155,7 +155,7 @@ class _FrameRelay(QObject):
     def report(self, text: str) -> None:
         """One decoder trace line, delivered on the GUI thread (the decoder emits it from its own thread)."""
         try:
-            from .video import telemetry
+            from ..preview.transport import telemetry
 
             telemetry.event("decode", what=str(text))
         except Exception:
@@ -167,7 +167,7 @@ class _FrameRelay(QObject):
         # "the decoder skipped this moment" from "the offer path dropped it". Both look identical in the register
         # (2026-11-27: `compare gap wanted=15.641` with no offer of 15.641 at all).
         try:
-            from .video import telemetry
+            from ..preview.transport import telemetry
 
             if telemetry.level() >= 2:
                 telemetry.event("source delivered", pts=round(float(getattr(frame, "pts", 0.0) or 0.0), 3))
@@ -888,7 +888,7 @@ def _display_commit(page, source: str, moment, image) -> None:
             # records the picture that stands (or answers) as the pane's position. A display picture's identity is
             # the channel's `seq`, not a frame index, so no index is claimed here; the producers that number
             # frames report theirs in `_on_preview_frame`.
-            from .preview.session import Painted
+            from ..preview.session import Painted
 
             session_of = getattr(page, "_press_session", None)
             if callable(session_of):
@@ -1396,7 +1396,7 @@ class ProcessTab:
         #: its owner is the presenter's state object (phase 5b-6): `PreviewHost` holds the hold, the sink and the
         #: shadow, and this page reaches them through the accessors below. `PreviewHost.set_paused` is the ONE writer.
         self._host = PreviewHost(self)
-        #: The control surface's one source of truth (`src/ui/preview/`): the page feeds it facts, the bars render it.
+        #: The control surface's one source of truth (`src/preview/`): the page feeds it facts, the bars render it.
         #: Built in `_install_preview_controls` (QConnect) once the page's widgets exist; `None` on a page without a
         #: preview surface (the raster fallback or a stub in a test).
         self._preview_controller = None
@@ -2471,7 +2471,7 @@ class ProcessTab:
         page's glue business, not the page's (the page does not know `processSettingsContainer`).
         """
         from .queue_rows import QUEUE_THUMB_H_PX, QUEUE_THUMB_W_PX, queue_row_painter, queue_tooltip
-        from .video import fast_seek
+        from ..preview.transport import fast_seek
 
         queue = self.parent.renderQueue
         paint = queue_row_painter(queue)
@@ -3501,7 +3501,7 @@ class ProcessTab:
         are not, and an eviction says nothing at all (2026-11-27).
         """
         try:
-            from .video import telemetry
+            from ..preview.transport import telemetry
 
             if telemetry.level() < 2:
                 return
@@ -3583,7 +3583,7 @@ class ProcessTab:
             return False
         from PySide6.QtCore import QThreadPool, QRunnable, QTimer
 
-        from .video import fast_seek
+        from ..preview.transport import fast_seek
 
         box = self._pane_display_box()
         # The picture's aspect comes from the FILE being shown: the render's options for the finished file, the JOB's
@@ -3708,7 +3708,7 @@ class ProcessTab:
         """
         from types import SimpleNamespace
 
-        from .preview.facts import clip_duration
+        from ..preview.facts import clip_duration
 
         owner = _owner_of(self) if owner is None else owner
         if owner.kind is PreviewBackendKind.QUEUE_FILE:
@@ -3947,7 +3947,7 @@ class ProcessTab:
 
     def _produced_seconds_now(self, owner, duration: float) -> float:
         """What the render has produced, in seconds, by the one derivation the strip itself uses."""
-        from .preview.facts import produced_seconds
+        from ..preview.facts import produced_seconds
 
         total = float(getattr(self, "max_value", 0) or 0)
         produced = 0.0
@@ -4026,7 +4026,7 @@ class ProcessTab:
             readable = False
         if not readable:
             return False
-        from .preview.host import hold
+        from ..preview.host import hold
 
         hold(self, True)
         self._start_preview_playback(source)
@@ -4245,7 +4245,7 @@ class ProcessTab:
         pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
         if pane is None or not hasattr(pane, "set_view_mode"):
             return
-        from .preview.controller import PreviewController
+        from ..preview.controller import PreviewController
 
         controller = PreviewController(self)
         controller.set_logger(log)
@@ -4260,7 +4260,7 @@ class ProcessTab:
         if zoom_changed is not None and hasattr(zoom_changed, "connect"):
             zoom_changed.connect(self._on_preview_zoom_changed)
         try:
-            from .preview.controls import PreviewControls
+            from ..preview.controls import PreviewControls
 
             controls = PreviewControls(pane, pane=pane)
         except Exception as exc:
@@ -4363,9 +4363,9 @@ class ProcessTab:
         goes through the bridge and keeps `wanted` set until the answer lands.
         """
         try:
-            from .preview.inputs import inputs_of
-            from .preview.owner import owner_of
-            from .preview.state import PreviewBackendKind
+            from ..preview.inputs import inputs_of
+            from ..preview.owner import owner_of
+            from ..preview.state import PreviewBackendKind
 
             if owner_of(inputs_of(self)).kind is not PreviewBackendKind.DISPLAY_FEED:
                 return
@@ -4402,9 +4402,9 @@ class ProcessTab:
         existing does not make it the painter.
         """
         try:
-            from .preview.inputs import inputs_of
-            from .preview.owner import owner_of
-            from .preview.state import PreviewBackendKind
+            from ..preview.inputs import inputs_of
+            from ..preview.owner import owner_of
+            from ..preview.state import PreviewBackendKind
 
             return owner_of(inputs_of(self)).kind is PreviewBackendKind.QUEUE_FILE
         except Exception:  # pragma: no cover - a hand-built tab with no inputs keeps the old behaviour
@@ -4430,7 +4430,7 @@ class ProcessTab:
         `set_seek_ceiling` were deleted with it, audit 2026-11-27 §6.6), so nothing pushes a reach into a widget: the
         value is published through `PreviewState.seek_ceiling` on every state push and the transport clamps with it.
         """
-        from .preview.facts import reach_seconds
+        from ..preview.facts import reach_seconds
 
         produced = self._produced_for_band(owner.kind, duration, fraction=self._live_produced_fraction(),
                                            rendering=True)
@@ -4450,7 +4450,7 @@ class ProcessTab:
         screenshot of an export at frame 67/493 with a fully blue strip). The feed can seek anywhere on demand, but that
         is the CEILING (`_preview_seek_ceiling`), not the produced share.
         """
-        from .preview.facts import produced_seconds
+        from ..preview.facts import produced_seconds
 
         if kind is PreviewBackendKind.QUEUE_FILE and self._queue_output_missing():
             # THE QUEUE ITEM HAS NO OUTPUT YET: the pane is showing the job's INPUT, and an input is not "produced" -
@@ -4595,7 +4595,7 @@ class ProcessTab:
             self._publish_pane_progress(duration, produced, playhead)
         if controller is None:
             return
-        from .preview.backends import backend_for
+        from ..preview.backends import backend_for
 
         options = getattr(self, "currentRenderOptions", None)
         source_frames = int(getattr(options, "videoFrameCount", 0) or 0)
@@ -4742,7 +4742,7 @@ class ProcessTab:
     # -- the queue pane: the Render Queue tab's pane is now owned by `self._queue` -------------------------
     #
     # The old names stay as thin delegators: tests, Qt wiring and the other page paths reach them by name. The logic,
-    # the state and the comments moved to `src/ui/preview/queue_pane.py`; the `host_*` methods below are the page-side
+    # the state and the comments moved to `src/preview/queue_pane.py`; the `host_*` methods below are the page-side
     # operations the controller calls (the six public ones first: pause/show_picture/open_playback/close_playback/
     # pane_box/source_name).
 
@@ -5125,7 +5125,7 @@ class ProcessTab:
     def observe_painted(self, pts, index) -> None:
         session_of = getattr(self, "_press_session", None)
         if callable(session_of):
-            from .preview.session import Painted
+            from ..preview.session import Painted
 
             try:
                 session_of().observe(Painted(media_time=pts, index=index))
@@ -5241,7 +5241,7 @@ class ProcessTab:
         """
         session = self._preview_session_existing()
         if session is None:
-            from .preview.session import PreviewSession
+            from ..preview.session import PreviewSession
 
             session = PreviewSession()
             self._preview_session_local = session

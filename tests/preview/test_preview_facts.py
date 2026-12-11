@@ -1,4 +1,4 @@
-"""The preview's numbers are derived in ONE place (`src/ui/preview/facts.py`), and this pins each derivation.
+"""The preview's numbers are derived in ONE place (`src/preview/facts.py`), and this pins each derivation.
 
 The owner's 2026-11-26 screenshot is the case: an export at frame 67 of 493 with a fully blue strip and "finished"
 above it, because the pane reported the whole clip as produced for a `DISPLAY_FEED` while the render stood at 14 %.
@@ -37,13 +37,13 @@ if _ROOT in sys.path:
     sys.path.remove(_ROOT)
 sys.path.insert(0, _ROOT)
 
-from src.ui.preview.facts import (  # noqa: E402
+from src.preview.facts import (  # noqa: E402
     clip_duration,
     frame_ratio,
     produced_seconds,
     reach_seconds,
 )
-from src.ui.preview.state import PreviewBackendKind, PreviewState  # noqa: E402
+from src.preview.state import PreviewBackendKind, PreviewState  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 
@@ -433,7 +433,7 @@ class _NoPySide6:
         return None
 
 sys.meta_path.insert(0, _NoPySide6())
-import src.ui.preview.facts as facts
+import src.preview.facts as facts
 print(facts.__file__)
 print(facts.produced_seconds.__name__, facts.reach_seconds.__name__)
 """
@@ -448,5 +448,5 @@ def test_the_facts_module_imports_without_qt():
     completed = subprocess.run([sys.executable, "-c", _NO_QT_SCRIPT], cwd=_ROOT, env=env,
                                capture_output=True, text=True, timeout=120)
     assert completed.returncode == 0, completed.stderr
-    assert completed.stdout.splitlines()[0].endswith(os.path.join("src", "ui", "preview", "facts.py"))
+    assert completed.stdout.splitlines()[0].endswith(os.path.join("src", "preview", "facts.py"))
     assert completed.stdout.splitlines()[1] == "produced_seconds reach_seconds"

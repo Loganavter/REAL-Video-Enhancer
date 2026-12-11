@@ -35,7 +35,7 @@ from PySide6.QtGui import QBrush, QColor, QGuiApplication, QPainter, QPen
 from sli_ui_toolkit.theme import ThemeManager
 from sli_ui_toolkit.ui.widgets.atomic.slider import Slider
 
-from ..video import telemetry as _telemetry
+from .transport import telemetry as _telemetry
 from .state import PreviewBackendKind, PreviewState
 
 #: The toolbar's slider range: a 0..1000 integer track is finer than a millisecond at any realistic clip length.

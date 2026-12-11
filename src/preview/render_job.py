@@ -25,13 +25,13 @@ import time
 
 from PySide6.QtCore import QObject
 
-from ...Util import log
-from ...constants import PLATFORM
-from .. import output_path as output_path_io
-from ..inference_limit import backend_environment, limit_process
-from ..render_failure import describe_exit, describe_failure
-from ..render_log import LiveStatus, RenderLogFilter
-from ..video.channel import format_eta
+from ..Util import log
+from ..constants import PLATFORM
+from ..ui import output_path as output_path_io
+from ..ui.inference_limit import backend_environment, limit_process
+from ..ui.render_failure import describe_exit, describe_failure
+from ..ui.render_log import LiveStatus, RenderLogFilter
+from .transport.channel import format_eta
 from .engine import JobFinished, JobStarted, SerialMinted
 from .inputs import inputs_of
 from .owner import owner_of
@@ -411,7 +411,7 @@ class RenderJobController(QObject):
             # what the backend actually printed (owner, 2026-11-25: "логично тогда иметь условно файл logs-terminal.txt").
             terminal_log = None
             try:
-                from ..terminal_log import TerminalLog
+                from ..ui.terminal_log import TerminalLog
 
                 terminal_log = TerminalLog()
             except Exception as exc:

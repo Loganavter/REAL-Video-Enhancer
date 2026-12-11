@@ -18,8 +18,8 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from src.ui.preview.pair import PairWriter, Half  # noqa: E402
-from src.ui.video import telemetry  # noqa: E402
+from src.preview.pair import PairWriter, Half  # noqa: E402
+from src.preview.transport import telemetry  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 

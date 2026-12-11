@@ -42,8 +42,8 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
-from src.ui.preview.source_register import SourceRegister  # noqa: E402
-from src.ui.preview.use_cases import job, present, supply, transport  # noqa: E402
+from src.preview.source_register import SourceRegister  # noqa: E402
+from src.preview.use_cases import job, present, supply, transport  # noqa: E402
 
 FPS = 24.0
 LEAD_FRAMES = 12                     # ProcessTab.COMPARE_LEAD_FRAMES
@@ -393,7 +393,7 @@ def test_the_two_halves_are_distinct_pictures_although_the_32x18_hash_can_collid
                                   Qt.AspectRatioMode.IgnoreAspectRatio,
                                   Qt.TransformationMode.FastTransformation)
 
-    from src.ui.widgets.video_preview import VideoPreviewSurface
+    from src.preview.widgets.video_preview import VideoPreviewSurface
 
     fingerprint = VideoPreviewSurface._fingerprint
 
@@ -451,7 +451,7 @@ def test_a_refused_press_leaves_an_earlier_loan_alone():
     A press nothing could answer therefore cancelled the one-frame loan an EARLIER press had in flight; its answer
     then arrived with the pending flag gone. A refusal is a no-op for a loan it did not ask for.
     """
-    from src.ui.preview.use_cases import seek as seek_uc
+    from src.preview.use_cases import seek as seek_uc
 
     class _Ticket:
         def refused(self, reason: str) -> None:

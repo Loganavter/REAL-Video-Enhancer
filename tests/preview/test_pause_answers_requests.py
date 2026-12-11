@@ -213,8 +213,8 @@ def _feed_tab(*, paused: bool, moment: float = 4.0) -> tuple[ProcessTab, list]:
 
 
 def _owner_kind(tab: ProcessTab) -> str:
-    from src.ui.preview.inputs import inputs_of
-    from src.ui.preview.owner import owner_of
+    from src.preview.inputs import inputs_of
+    from src.preview.owner import owner_of
 
     return owner_of(inputs_of(tab)).kind.value
 

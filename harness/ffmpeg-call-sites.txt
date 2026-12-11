@@ -9,5 +9,5 @@ backend/src/utils/TileProbe.py	1
 src/integrations/DownloadDeps.py	2
 src/ui/ProcessTab.py	3
 src/ui/dialogs/queue_properties.py	4
-src/ui/preview/render_job.py	1
+src/preview/render_job.py	1
 src/ui/video_scan.py	1

@@ -33,7 +33,7 @@ from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from src.ui.rhi_surface import configure_rhi_widget  # noqa: E402
-from src.ui.widgets.video_preview import VideoPreviewSurface, mip_minify_enabled  # noqa: E402
+from src.preview.widgets.video_preview import VideoPreviewSurface, mip_minify_enabled  # noqa: E402
 
 #: The owner's real case: a 1440x1080 frame in a 421-wide pane is 3.42x minification (`_fit_scale` = 0.2924).
 FRAME_SIZE = (1440, 1080)

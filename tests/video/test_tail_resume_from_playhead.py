@@ -45,10 +45,10 @@ sys.modules.pop("src.constants", None)
 
 pytest.importorskip("PySide6")
 
-from src.ui.preview.file_bridge import TailBridge  # noqa: E402
-from src.ui.preview.sink import TAIL  # noqa: E402
-from src.ui.video import tail as tail_module  # noqa: E402
-from src.ui.video.tail import LiveTailThread  # noqa: E402
+from src.preview.file_bridge import TailBridge  # noqa: E402
+from src.preview.sink import TAIL  # noqa: E402
+from src.preview.transport import tail as tail_module  # noqa: E402
+from src.preview.transport.tail import LiveTailThread  # noqa: E402
 
 # The fake demuxer and its file format are the tail suite's own: one definition, so a change to the file layout
 # cannot leave two test files disagreeing about what a "frame" is. `_Host` is the four-accessor page double the

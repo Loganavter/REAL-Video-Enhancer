@@ -28,7 +28,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from src.ui.video.tail import LiveTailThread, TailReader
+from src.preview.transport.tail import LiveTailThread, TailReader
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRATCH = os.path.join(ROOT, "scratch")
@@ -709,8 +709,8 @@ def test_media_time_is_content_time_not_the_file_timeline(qapp, scratch_dir, mon
 
 def _presenter(*, paused=False, edge=None, interval=1.0 / 24.0):
     """A `LiveTailThread` driven by a fake clock, with a fake reader whose newest written frame is `edge`."""
-    from src.ui.video.frames import FrameRef
-    from src.ui.video.tail import LiveTailThread
+    from src.preview.transport.frames import FrameRef
+    from src.preview.transport.tail import LiveTailThread
 
     class _Clock:
         now = 100.0
@@ -753,8 +753,8 @@ def test_the_stop_line_carries_what_the_per_second_line_never_reached(monkeypatc
     second stale, and the line that DOES land could not tell "the source could not keep the rate" from "the pacer
     mis-accounted". The stop must carry the drop total, the streak that fired, and the age of the picture it froze on.
     """
-    from src.ui.video.tail import LiveTailThread
-    from src.ui.video import tail as tail_module
+    from src.preview.transport.tail import LiveTailThread
+    from src.preview.transport import tail as tail_module
 
     events: list[tuple[str, dict]] = []
     monkeypatch.setattr(tail_module.telemetry, "event", lambda kind, **kw: events.append((kind, kw)))
@@ -785,7 +785,7 @@ def test_a_run_of_late_frames_catches_up_to_live_instead_of_freezing():
     `present_ms=-` (nothing presented) and `late_ms` growing 116 -> 185 -> 358 ms, because a skip does not move the
     anchor. So a short run of drops catches up: the clock re-anchors on the frame in hand and that frame is presented.
     """
-    from src.ui.video.tail import LiveTailThread
+    from src.preview.transport.tail import LiveTailThread
 
     tail, clock, emitted, frame = _presenter(edge=10.0)
     tail._present(frame(1.0))                 # anchors the clock at 1.0 s of media, 100.0 s of wall

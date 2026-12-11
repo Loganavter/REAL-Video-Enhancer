@@ -174,7 +174,7 @@ def source_fill(tab, playhead: float) -> None:
             # 285 requests reached the decoder, 28 pump runs executed). Blocking here is what keeps the request that
             # matters: the strict-miss ask is always the playhead, so the pending is the pane's own frame.
             try:
-                from ...video import telemetry
+                from ..transport import telemetry
 
                 if telemetry.level() >= 2:
                     telemetry.event("compare fill blocked", aged_ms=round(aged * 1000.0, 1),
@@ -316,7 +316,7 @@ def source_fill(tab, playhead: float) -> None:
         if getattr(tab, "_source_fill_gave_up", None) != key:
             tab._source_fill_gave_up = key
             try:
-                from ...video import telemetry
+                from ..transport import telemetry
 
                 # One line per abandoned moment: "asked and never answered" must not read as "never asked".
                 telemetry.event("compare fill gave up", target=key, tries=int(tries))
@@ -330,7 +330,7 @@ def source_fill(tab, playhead: float) -> None:
     #: silence as a dead decoder (see `present.sync_compare_source`).
     tab._source_last_ask_mono = time.monotonic()
     try:
-        from ...video import telemetry
+        from ..transport import telemetry
 
         if telemetry.level() >= 2:
             telemetry.event("compare ask", target=round(float(target), 3), span=int(bool(span)),

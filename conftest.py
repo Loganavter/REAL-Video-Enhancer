@@ -1,7 +1,7 @@
 """Test-session isolation for the app's two log files (owner report, 2026-12-03).
 
 Every pytest run happens in the checkout, and the app writes its own record into the CURRENT directory: `log.txt`
-(`src/Util.py::log`) and `preview-log.txt` (`src/ui/video/telemetry.py`). A test that drives a render therefore
+(`src/Util.py::log`) and `preview-log.txt` (`src/preview/transport/telemetry.py`). A test that drives a render therefore
 appended to the same two files the owner's own session uses, and a seek diagnosis read a test double's
 `/out/render.mkv` as his output path. The suite now points both at a per-session temp directory.
 

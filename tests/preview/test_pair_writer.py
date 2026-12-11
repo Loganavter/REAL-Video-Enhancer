@@ -24,10 +24,10 @@ pytest.importorskip("PySide6")
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from src.ui.preview.pair import MAX_PAIR_STALE_S, CommittedPair, Half, PairWriter  # noqa: E402
-from src.ui.preview.source_register import ResultPicture, SourcePicture  # noqa: E402
-from src.ui.video import telemetry  # noqa: E402
-from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
+from src.preview.pair import MAX_PAIR_STALE_S, CommittedPair, Half, PairWriter  # noqa: E402
+from src.preview.source_register import ResultPicture, SourcePicture  # noqa: E402
+from src.preview.transport import telemetry  # noqa: E402
+from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 #: The tolerance the pane states to the writer: half a frame at the scene's 24 fps (`SOURCE_HALF_FRAME_S`).
 HALF_FRAME_S = 0.5 / 24.0
@@ -502,7 +502,7 @@ def test_the_pair_writer_is_the_only_code_that_feeds_the_renderer():
                 offenders.append(f"{path.relative_to(root)}:{number}: {stripped}")
     assert offenders == [], f"the renderer has a second writer: {offenders}"
 
-    pair_source = (root / "ui" / "preview" / "pair.py").read_text()
+    pair_source = (root / "preview" / "pair.py").read_text()
     assert "_sink.set_frame(" in pair_source and "_sink.set_original(" in pair_source, (
         "the writer is what hands the halves over")
 

@@ -51,14 +51,14 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 
 from src.ui import shared_flag  # noqa: E402
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
-from src.ui.video.channel import (  # noqa: E402
+from src.preview.transport.channel import (  # noqa: E402
     DISPLAY_FLAG_HAS_ORIGINAL,
     DISPLAY_FMT_RGB888,
     DISPLAY_HEADER,
     DISPLAY_HEADER_SIZE,
     DISPLAY_TIME_UNSET,
 )
-from src.ui.video.feed import PreviewFeed  # noqa: E402
+from src.preview.transport.feed import PreviewFeed  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 

@@ -21,7 +21,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from src.ui.widgets.video_preview import (  # noqa: E402
+from src.preview.widgets.video_preview import (  # noqa: E402
     VideoPreviewSurface,
     samples_nearest_for,
     wheel_zoom_factor,
@@ -111,7 +111,7 @@ def test_the_mip_chain_has_a_switch_so_an_ab_runs_on_one_build(monkeypatch):
     instantiate (`QRhiWidget: QRhi is not supported on this platform`). What IS pinned here is the policy the two live
     arms depend on, so a stale env cannot silently turn the fix off.
     """
-    from src.ui.widgets.video_preview import mip_minify_enabled
+    from src.preview.widgets.video_preview import mip_minify_enabled
 
     monkeypatch.delenv("RVE_MIP_MINIFY", raising=False)
     assert mip_minify_enabled() is True, "the fix is on by default"
@@ -369,7 +369,7 @@ def test_the_divider_fades_over_a_second_and_leaves_the_grip_at_twenty_percent(s
 
     from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
-    from src.ui.widgets.video_preview import DIVIDER_FADE_S, DIVIDER_REST_ALPHA
+    from src.preview.widgets.video_preview import DIVIDER_FADE_S, DIVIDER_REST_ALPHA
 
     source = QImage(640, 360, QImage.Format.Format_RGBA8888)
     source.fill(QColor("#204060"))
@@ -450,8 +450,8 @@ def test_a_compare_mode_paints_only_when_the_two_halves_are_one_moment(surface):
     """
     import time as _time
 
-    from src.ui.preview.pair import MAX_PAIR_STALE_S
-    from src.ui.widgets.video_preview import PAIR_SYNC_SLACK_S
+    from src.preview.pair import MAX_PAIR_STALE_S
+    from src.preview.widgets.video_preview import PAIR_SYNC_SLACK_S
 
     source = QImage(640, 360, QImage.Format.Format_RGBA8888)
     source.fill(QColor("#204060"))

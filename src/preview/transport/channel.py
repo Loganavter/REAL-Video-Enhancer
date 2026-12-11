@@ -192,7 +192,7 @@ class DisplayBoxWriter:
     """
 
     def __init__(self, name: str | None = None) -> None:
-        from .. import shared_flag
+        from ...ui import shared_flag
 
         self.name = str(name or DISPLAY_BOX_SHARED_MEMORY_ID)
         self._shm = None
@@ -232,7 +232,7 @@ class DisplayBoxWriter:
         return DISPLAY_BOX.unpack_from(self._shm.buf, 0)
 
     def release(self) -> None:
-        from .. import shared_flag
+        from ...ui import shared_flag
 
         segment, self._shm = self._shm, None
         self.attached = False
@@ -354,7 +354,7 @@ class DisplayReader(QObject):
     # -- attach / release ---------------------------------------------------------------------------
 
     def _open(self) -> None:
-        from .. import shared_flag
+        from ...ui import shared_flag
 
         # A slot holds the pair (result then original), so the block is sized for BOTH pictures: the pair is what keeps
         # the two halves of a compare at one moment, and a block that could only hold the result would make every
@@ -442,7 +442,7 @@ class DisplayReader(QObject):
 
     def release(self) -> None:
         """Close and unlink both blocks; safe twice and never raises."""
-        from .. import shared_flag
+        from ...ui import shared_flag
 
         self._want = False
         for attribute in ("_status_shm", "_seek_shm", "_shm"):

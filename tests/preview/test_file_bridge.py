@@ -38,10 +38,10 @@ except ModuleNotFoundError:  # pragma: no cover
 
 pytest.importorskip("PySide6")
 
-from src.ui.preview.file_bridge import FileBridge, TailBridge  # noqa: E402
-from src.ui.preview.sink import FILE, TAIL  # noqa: E402
-import src.ui.video.decode as decode_module  # noqa: E402
-import src.ui.video.tail as tail_module  # noqa: E402
+from src.preview.file_bridge import FileBridge, TailBridge  # noqa: E402
+from src.preview.sink import FILE, TAIL  # noqa: E402
+import src.preview.transport.decode as decode_module  # noqa: E402
+import src.preview.transport.tail as tail_module  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 

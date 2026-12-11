@@ -134,8 +134,8 @@ def test_the_full_frame_box_is_the_same_picture_as_today():
 
 
 def _usecase_method(module: str, name: str):
-    """The FunctionDef `name` from `src/ui/preview/use_cases/<module>.py` (bodies that left the tab in P2)."""
-    path = ROOT / "src" / "ui" / "preview" / "use_cases" / f"{module}.py"
+    """The FunctionDef `name` from `src/preview/use_cases/<module>.py` (bodies that left the tab in P2)."""
+    path = ROOT / "src" / "preview" / "use_cases" / f"{module}.py"
     for node in _statements(path).body:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             return node
@@ -143,8 +143,8 @@ def _usecase_method(module: str, name: str):
 
 
 def _preview_method(module: str, owner: str, name: str):
-    """The FunctionDef `owner.name` from `src/ui/preview/<module>.py` (bodies that left the tab in phase 5b)."""
-    path = ROOT / "src" / "ui" / "preview" / f"{module}.py"
+    """The FunctionDef `owner.name` from `src/preview/<module>.py` (bodies that left the tab in phase 5b)."""
+    path = ROOT / "src" / "preview" / f"{module}.py"
     for node in _statements(path).body:
         if isinstance(node, ast.ClassDef) and node.name == owner:
             for item in node.body:

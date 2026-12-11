@@ -13,7 +13,7 @@ What matters, and what this module owns, is that an icon is resolved the SAME wa
 * **theme ink**: the glyph is recoloured with the theme's text token, so one file serves both themes.
 
 Two private copies of this engine existed (`src/ui/shell/window.py::_themed_icon` for the rail,
-`src/ui/preview/controls.py::_TintedGlyphEngine` for the preview toolbar); this is the one they both delegate to, so a
+`src/preview/controls.py::_TintedGlyphEngine` for the preview toolbar); this is the one they both delegate to, so a
 third control cannot invent a third resolution.
 """
 

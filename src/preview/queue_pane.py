@@ -28,7 +28,7 @@ import time
 
 from PySide6.QtCore import QObject
 
-from ...Util import log
+from ..Util import log
 from .engine import OwnerNamed, Source, SourceOpened, TabChanged
 from .shadow import MismatchView
 from .sink import QUEUE as QUEUE_SOURCE
@@ -408,7 +408,7 @@ class QueuePaneController(QObject):
         opened on the container's own PTS names every picture two frames late. It also makes the frame ORDINAL
         right, which is what the `.srcpts` sidecar is indexed by.
         """
-        from ..video.decode import VideoDecoder
+        from .transport.decode import VideoDecoder
 
         #: The queue reader's decode budget. The codec pool is capped so decode never competes with inference
         #: (`VideoDecoder(codec_threads=2)`), but a PRESS is a short burst on a FINISHED file, and the walk from the
@@ -428,7 +428,7 @@ class QueuePaneController(QObject):
         # 6049 ms with NOTHING in either file saying whether the pump ran, was busy, or never got the seek (owner,
         # 2026-12-03) - the same blind spot the preview's trace closed for the source decoder. The handler drops the
         # line below level 2, so level 1 pays nothing.
-        from ..video import telemetry
+        from .transport import telemetry
 
         def report(line: str) -> None:
             if telemetry.level() >= 2:

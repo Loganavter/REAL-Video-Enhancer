@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import pytest
 
-from src.ui.video import telemetry
-from src.ui.widgets.video_preview import pair_distance_frames
+from src.preview.transport import telemetry
+from src.preview.widgets.video_preview import pair_distance_frames
 
 
 @pytest.mark.parametrize("fps", [24.0, 30.0, 60.0])

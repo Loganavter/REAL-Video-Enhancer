@@ -58,11 +58,11 @@ pytest.importorskip("PySide6")
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
-from src.ui.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
-from src.ui.preview.use_cases import job, present  # noqa: E402
-from src.ui.preview.use_cases import transport  # noqa: E402
-from src.ui.video.frames import FrameRef  # noqa: E402
-from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
+from src.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
+from src.preview.use_cases import job, present  # noqa: E402
+from src.preview.use_cases import transport  # noqa: E402
+from src.preview.transport.frames import FrameRef  # noqa: E402
+from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 
@@ -299,7 +299,7 @@ def test_the_job_end_hand_over_opens_the_finished_file_held_and_only_play_starts
     output = tmp_path / "finished.mkv"
     output.write_bytes(b"not empty")
     _Decoder.made.clear()
-    monkeypatch.setattr("src.ui.video.decode.VideoDecoder", _Decoder)
+    monkeypatch.setattr("src.preview.transport.decode.VideoDecoder", _Decoder)
 
     tab = _tab(preview=preview, paused=False, alive=False)
     tab.currentRenderOptions = SimpleNamespace(isPreview=bool(preview), outputPath=str(output))
@@ -335,7 +335,7 @@ def test_the_hand_over_keeps_the_moment_that_was_on_screen_not_the_produced_edge
     output = tmp_path / "finished.mkv"
     output.write_bytes(b"not empty")
     _Decoder.made.clear()
-    monkeypatch.setattr("src.ui.video.decode.VideoDecoder", _Decoder)
+    monkeypatch.setattr("src.preview.transport.decode.VideoDecoder", _Decoder)
 
     tab = _tab(preview=False, paused=True, alive=False)
     tab.currentRenderOptions = SimpleNamespace(isPreview=False, outputPath=str(output))
@@ -358,7 +358,7 @@ def test_an_unnamed_pane_still_falls_back_to_the_produced_edge(monkeypatch, tmp_
     output = tmp_path / "finished.mkv"
     output.write_bytes(b"not empty")
     _Decoder.made.clear()
-    monkeypatch.setattr("src.ui.video.decode.VideoDecoder", _Decoder)
+    monkeypatch.setattr("src.preview.transport.decode.VideoDecoder", _Decoder)
 
     tab = _tab(preview=False, paused=True, alive=False)
     tab.currentRenderOptions = SimpleNamespace(isPreview=False, outputPath=str(output))
@@ -510,7 +510,7 @@ def test_the_queue_panes_decoder_names_content_time_like_the_compare_source(monk
             self.opened = _Signal()
             self.error = _Signal()
 
-    monkeypatch.setattr("src.ui.video.decode.VideoDecoder", _Recorder)
+    monkeypatch.setattr("src.preview.transport.decode.VideoDecoder", _Recorder)
     tab = _tab(preview=False, alive=True, reader=_Reader())
 
     decoder = tab._new_queue_decoder()

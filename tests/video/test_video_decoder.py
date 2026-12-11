@@ -14,7 +14,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from src.ui.video.decode import VideoDecoder
+from src.preview.transport.decode import VideoDecoder
 
 
 def _pyav_installed() -> bool:
@@ -39,7 +39,7 @@ def test_a_name_whose_millisecond_rounding_goes_up_still_finds_its_own_frame():
     while the render's own `-ss` path (ceil) returned 3.212s - one frame earlier, on half of all presses. The slack is
     the exact inverse of that rounding, not a fudge: half a millisecond.
     """
-    from src.ui.video.decode import frame_belongs_to
+    from src.preview.transport.decode import frame_belongs_to
 
     assert frame_belongs_to(3.212, 3.21154) is True, "the frame whose PTS rounded UP to 3.212 is the one named"
     assert frame_belongs_to(3.170, 3.21154) is True, "and so is the frame before it - the walk still lands on 3.212"
@@ -54,7 +54,7 @@ def test_a_one_off_request_picks_the_same_frame_the_render_returns():
     frame behind the upscale forever. Measured on the owner's clip (2026-11-25): ask 8.105s, frames at 8.091 and 8.133;
     the result was the 8.133 frame while the compare showed 8.091.
     """
-    from src.ui.video.decode import frame_at_or_after, frame_belongs_to
+    from src.preview.transport.decode import frame_at_or_after, frame_belongs_to
 
     ask = 8.105
     assert frame_at_or_after(8.091, ask) is False, "the frame the ask lands inside is not the one `-ss` returns"
@@ -106,7 +106,7 @@ def test_a_name_a_few_milliseconds_off_its_frame_still_picks_that_frame():
     exact to ~0.1 ms per frame but drifts a few ms over eight seconds). The compare asked 8.136 and a plain ceil picked
     the NEXT frame at 8.175 - 0.9 of a frame. Half a frame of tolerance is the inverse of "a name is a frame's time".
     """
-    from src.ui.video.decode import frame_at_or_after
+    from src.preview.transport.decode import frame_at_or_after
 
     interval = 1.0 / 23.976
     name = 8.136
@@ -128,7 +128,7 @@ def test_an_exact_name_never_accepts_the_frame_before_it():
     proves time equality is not frame equality. Our streaming names are real source PTS now, so the slack belongs only
     to the fitted name of a seek answer.
     """
-    from src.ui.video.decode import frame_at_or_after
+    from src.preview.transport.decode import frame_at_or_after
 
     interval = 1.0 / 23.976
     name = 12.554208                                   # a frame's own pts

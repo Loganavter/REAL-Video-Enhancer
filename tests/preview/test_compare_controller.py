@@ -1,7 +1,7 @@
 """The compare's owner: the ask's record, the arrival's offer, and the presentation the page asks for.
 
 Phase 5b-5 moved `_on_original_requested` / `_on_original_frame` / `_sync_compare_source` / `_source_fill` / the press
-ticket helpers out of `ProcessTab` into `src/ui/preview/compare.py`. The four contract suites
+ticket helpers out of `ProcessTab` into `src/preview/compare.py`. The four contract suites
 (`test_compare_source_lag`, `test_compare_presentation`, `test_preview_contracts`, `test_queue_pane_compare`) pin the
 PAGE's behaviour unchanged; this module pins the new object's own contract, which those suites cannot see:
 
@@ -53,12 +53,12 @@ except ModuleNotFoundError:  # pragma: no cover
 from PySide6.QtGui import QImage  # noqa: E402
 
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
-from src.ui.preview import compare as compare_module  # noqa: E402
-from src.ui.preview.compare import COMPARE_LEAD_FRAMES, CompareController  # noqa: E402
-from src.ui.preview.source_register import SourceRegister  # noqa: E402
-from src.ui.preview.use_cases import supply  # noqa: E402
-from src.ui.preview.use_cases import transport  # noqa: E402
-from src.ui.video import telemetry  # noqa: E402
+from src.preview import compare as compare_module  # noqa: E402
+from src.preview.compare import COMPARE_LEAD_FRAMES, CompareController  # noqa: E402
+from src.preview.source_register import SourceRegister  # noqa: E402
+from src.preview.use_cases import supply  # noqa: E402
+from src.preview.use_cases import transport  # noqa: E402
+from src.preview.transport import telemetry  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 

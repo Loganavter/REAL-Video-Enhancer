@@ -850,8 +850,8 @@ def _preview_owner_answer(window):
     if tab is None:
         return None
     try:
-        from src.ui.preview.inputs import inputs_of
-        from src.ui.preview.owner import owner_of
+        from ..preview.inputs import inputs_of
+        from ..preview.owner import owner_of
 
         owner = owner_of(inputs_of(tab))
     except Exception:
@@ -1317,7 +1317,7 @@ def install(window) -> None:
         """
         from PySide6.QtWidgets import QApplication
 
-        from src.ui.preview.state import PreviewCommand
+        from ..preview.state import PreviewCommand
 
         report = {"stamp": _stamp(), "kind": "mode", "requested": spec, "error": None}
         tab = getattr(window, "processTab", None)

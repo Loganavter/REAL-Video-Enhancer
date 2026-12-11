@@ -34,10 +34,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui.preview.inputs import PreviewInputs, inputs_of
-from src.ui.preview.owner import Owner, owner_of
-from src.ui.preview.session import Painted
-from src.ui.preview.state import PreviewBackendKind, PreviewState
+from src.preview.inputs import PreviewInputs, inputs_of
+from src.preview.owner import Owner, owner_of
+from src.preview.session import Painted
+from src.preview.state import PreviewBackendKind, PreviewState
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -543,7 +543,7 @@ def test_the_page_builds_exactly_one_owner_per_snapshot(monkeypatch):
     5b-6 moved the read into `PreviewHost.owner`, so the patched name is the host module's - the SAME rule, at the one
     place it is now asked.
     """
-    from src.ui.preview import host as host_module
+    from src.preview import host as host_module
 
     calls: list[object] = []
     real = host_module.owner_of
@@ -691,7 +691,7 @@ def test_a_painted_frame_is_closed_by_the_session_and_not_by_the_page(monkeypatc
     """
     pytest.importorskip("PySide6")
     order: list[str] = []
-    monkeypatch.setattr("src.ui.video.telemetry.note_seek", lambda ms, **kw: order.append("page"))
+    monkeypatch.setattr("src.preview.transport.telemetry.note_seek", lambda ms, **kw: order.append("page"))
     tab, painted = _frame_slot_tab(pts=1.5, index=7, order=order)
     frame = SimpleNamespace(buffer=bytes(12), width=2, height=2, stride=6, format="rgb24", pts=1.5, index=7)
 

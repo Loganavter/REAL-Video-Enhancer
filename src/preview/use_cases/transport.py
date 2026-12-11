@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import time
 
-from ...video import telemetry
+from ..transport import telemetry
 from ..inputs import inputs_of
 from ..owner import owner_of
 from ..state import PreviewBackendKind
@@ -53,7 +53,7 @@ def _log(message: str, level: str = "info") -> None:
     `level="debug"` is the per-arrival detail (one line per pair arrival); the transport's own state changes stay
     at `info`.
     """
-    from ....Util import log
+    from ...Util import log
 
     log(message, level=level)
 
@@ -164,7 +164,7 @@ def on_original_frame(tab, frame) -> None:
     """The source frame from the decoder, cropped to the box THE RENDER used, then handed to the pane.
 
     The crop is applied here rather than in the decoder because the decoder exposes no crop and the surface
-    (`src/ui/widgets/video_preview.py`) is another lane's file: `QImage.copy` of the same rectangle is the same
+    (`src/preview/widgets/video_preview.py`) is another lane's file: `QImage.copy` of the same rectangle is the same
     pixels, and the surface then scales it to the rendered frame's size - which is what makes the two pictures
     comparable. Without the crop the compare shows the whole source (black bars included) and the eye reads the
     letterbox as a scale difference.
@@ -179,7 +179,7 @@ def on_original_frame(tab, frame) -> None:
 
     # The parser is module-level in `ProcessTab` and a lazy import keeps this module free of a cycle while the
     # page imports its use cases.
-    from ...ProcessTab import crop_region
+    from ...ui.ProcessTab import crop_region
 
     image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
                    QImage.Format.Format_RGB888).copy()

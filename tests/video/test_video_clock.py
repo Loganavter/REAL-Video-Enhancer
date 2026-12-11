@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.ui.video.clock import PlaybackClock
+from src.preview.transport.clock import PlaybackClock
 
 
 def test_position_before_the_first_start_is_zero():
