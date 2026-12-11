@@ -39,7 +39,7 @@ __all__ = ["on_preview_seek", "request_display_seek", "set_display_ask", "settle
 _UNSET = object()
 
 
-def set_display_ask(tab, *, pending: bool, generation=_UNSET, fraction: float | None = None,
+def set_display_ask(tab, *, pending: bool | None, generation=_UNSET, fraction: float | None = None,
                     why: str = "", holder=None) -> bool:
     """THE one writer of the pane's open ask (`_display_seek_pending`) and the generation it names.
 
@@ -49,7 +49,10 @@ def set_display_ask(tab, *, pending: bool, generation=_UNSET, fraction: float | 
     Every transition now goes through this function, which writes the field and ANNOUNCES the fact to the engine:
 
     * `pending=True` + `fraction` - `LoanAsked` (the same announcement `request_display_seek` used to make separately);
-    * `pending=False` - `LoanClosed`, so the engine's loan cannot outlive the page's ask.
+    * `pending=False` - `LoanClosed`, so the engine's loan cannot outlive the page's ask;
+    * `pending=None` - name the generation the ask went out with WITHOUT opening or closing one. An export's press
+      (`hold=False`) does not park the pane, but it does write the block's slot, and every picture it answers names that
+      generation - so the field is still this writer's to set, and the ask it is not opening stays as it was.
 
     `generation` is written only when the caller has one; the arm of a press happens BEFORE the block's write, which is
     the order the publish gate needs (`RenderVideo` publishes a forced frame only while `wanted` is set). `holder` is the
@@ -57,11 +60,15 @@ def set_display_ask(tab, *, pending: bool, generation=_UNSET, fraction: float | 
     announcement still goes to the page, which owns the engine. Returns whether the ask's state CHANGED, so a close that
     closes nothing is visible to the caller and to a test.
     """
-    pending = bool(pending)
     holder = tab if holder is None else holder
+    if pending is None:
+        if generation is not _UNSET:
+            holder._seek_generation = generation
+        return False
+    pending = bool(pending)
     was = bool(getattr(tab, "_display_seek_pending", False)) if holder is tab else \
         bool(getattr(holder, "_display_seek_pending", False))
-    if pending and generation is not _UNSET:
+    if generation is not _UNSET:
         holder._seek_generation = generation
     holder._display_seek_pending = pending
     if not pending:
@@ -473,8 +480,10 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
         set_display_ask(tab, pending=True, fraction=fraction, why="press")
         chain.set_wanted(True)
     generation = chain.request_seek(target)
-    if held_ask:
-        set_display_ask(tab, pending=True, generation=generation or None, fraction=fraction, why="press")
+    # ONE call for the slot's generation in both cases: a held ask is already open (the arm above) and this names the
+    # generation it went out with; an export's un-held press names it too, without touching the ask.
+    set_display_ask(tab, pending=True if held_ask else None, generation=generation or None,
+                    fraction=fraction if held_ask else None, why="press")
     spot = getattr(tab, "_press", None)
     if spot is not None and spot.open:
         # "Can this be answered" is known now, in milliseconds: a produced frame exists or it does not. No stopwatch
