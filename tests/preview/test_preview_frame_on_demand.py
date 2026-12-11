@@ -66,6 +66,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
+from page_presenter import install_presenter  # noqa: E402
 from src.preview.transport.channel import DisplayReader  # noqa: E402
 from src.preview.transport.frames import FrameRef  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
@@ -246,6 +247,9 @@ def _tab(*, pane=None, preview: bool = True, paused: bool = True, alive: bool = 
     tab.currentRenderOptions = CLIP
     if reader is not None and hasattr(reader, "display_frame"):
         reader.display_frame.connect(tab._on_display_frame)
+    # W3b: the page paints, so it owns the shipped presenter (primed from the fields above). A test that assigns an
+    # owner field AFTER this line primes again, once the page is in the state it will paint from.
+    install_presenter(tab)
     return tab
 
 
