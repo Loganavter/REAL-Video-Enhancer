@@ -42,9 +42,11 @@ The rules, and where each comes from:
 4. **A tab switch moves the pane and never starts it.** `TabChanged(queue_shows_item=True)` makes the queue the
    painter (`QUEUE`) and holds; leaving restores what the queue covered - `FILE` when the job's file is readable,
    `FEED` while a render can feed it - and holds. A switch is never a play.
-5. **A clear empties the picture AND the ask.** `Cleared()` drops `has_picture`/`moment`, the open-frame allowance and
-   the outstanding loan, and leaves `source` and `serial` exactly as they were. There is no second admission rule in
-   here: what may paint after a clear is what the page asks for next.
+5. **A clear empties the picture, the ask, and the painter it named.** `Cleared()` drops `has_picture`/`moment`, the
+   open-frame allowance, the outstanding loan - and, because the page's clear drops the SINK's painter as well, the
+   source, which becomes `NONE`. `serial` is untouched: only a mint moves an epoch. What may paint after a clear is
+   what the page asks for next, and that is a tab switch, a start or an owner read - each of which names a painter. An
+   ask does not: `LoanAsked` records a loan, it does not name who paints.
    That is what the page does: `ProcessTab._clear_pane` is only reached where NOTHING may paint (the empty Render
    Queue field, whose `_queue_field_is_empty` refuses every publication; an item that would not open; no render owner
    at all), it drops the sink's painter (`PreviewSink.clear`: `_current_source = None`) and the pair

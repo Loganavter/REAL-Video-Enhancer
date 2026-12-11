@@ -2142,7 +2142,12 @@ class ProcessTab:
         process = getattr(self, "renderProcess", None)
         if process is not None and process.poll() is None:
             source = str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
-            if source:
+            # ... EXCEPT while a moment is PARKED: the dark "not processed" plate is a picture the page chose for
+            # that time (`_show_unprocessed`), and its recovery is the bounded re-ask from this tick
+            # (`_reask_parked_moment`). Asking for the fallback there would paint frame 0 of the clip over the band
+            # the strip says is unproduced - the decode the plate exists to avoid (measured 2026-12-08) - and
+            # `ensure_poster` would also drop the sink's cleared latch.
+            if source and getattr(self, "_parked_moment", None) is None:
                 try:
                     self._preview_sink().ensure_poster(
                         source, generation=int(getattr(self, "_result_generation", 0)))
@@ -3892,12 +3897,27 @@ class ProcessTab:
         streaming frames, so the dark plate outlived the production - the render reached that time, the picture existed,
         and the pane stayed empty until the owner pressed again (measured 2026-12-10). `_reask_parked_moment` asks the
         block for that one frame the first time the produced edge reaches it.
+
+        The pane and the PRESENTER are emptied by one event: the sink drops its painter (`PreviewSink.clear`) and the
+        engine is told (`Cleared`), because a sink that still names a painter over an empty pane is the disagreement
+        every later frame and the poster fallback are then judged against. The fallback stays off while the moment is
+        parked (`_update_run_card`), since the plate IS the picture the page chose for that time.
         """
         self._preview_playhead = float(moment)
         self._pane_moment_known = True
         self._parked_moment = float(moment)
         self._parked_asks = 0
         self._parked_asked_at = 0.0
+        sink = getattr(self, "_sink", None)
+        if sink is not None:
+            try:
+                # The same explicit empty `_clear_pane` performs (`sink.clear`): the painter goes with the picture, so
+                # no producer can present over the plate. The way back is the plate's own recovery - the bounded
+                # re-ask of the parked moment - and not the poster fallback, which `_update_run_card` holds off
+                # while a moment is parked.
+                sink.clear()
+            except Exception as error:
+                log(f"preview: could not clear the presenter for {moment:.3f}s ({error})")
         pane = self.pane() if callable(getattr(self, "pane", None)) else None
         setter = getattr(pane, "set_frame", None)
         if callable(setter):
@@ -3905,6 +3925,7 @@ class ProcessTab:
                 setter(None)
             except Exception as error:
                 log(f"preview: could not clear the pane for {moment:.3f}s ({error})")
+        self._shadow_observe(Cleared(), self._shadow_owner_view())
         self._sync_preview_transport()
 
     #: How many times the tick may ask a parked pane for the moment it stands on. The placeholder is honest while the
