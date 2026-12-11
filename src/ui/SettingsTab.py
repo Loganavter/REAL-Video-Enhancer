@@ -9,9 +9,9 @@ from ..Util import currentDirectory, open_folder, log
 # `settings.txt` has its own owner since P3 of the seam plan (`src/ui/settings_store.py`). Re-exported because the
 # window's entry point and `ProcessTab` import `Settings` from this module, and that edge is not this move's subject.
 from .settings_store import Settings, validate_theme, validate_ui_scale
-from ..VideoInfo import VideoLoader
-from ..encode_plan import EncodeFacts, EncodePlan, SourceFacts, describe_encode, resolve_encode_plan
-from ..video_probe import is_probeable_input
+from ..media.VideoInfo import VideoLoader
+from ..media.encode_plan import EncodeFacts, EncodePlan, SourceFacts, describe_encode, resolve_encode_plan
+from ..media.video_probe import is_probeable_input
 from .pages.handles import WindowHandles
 from .pages.tab_6 import populate_video_encoder_speed
 from . import i18n

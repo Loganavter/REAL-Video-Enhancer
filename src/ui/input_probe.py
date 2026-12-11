@@ -33,7 +33,7 @@ class InputProbeThread(QThread):
         self._path = str(path)
 
     def run(self) -> None:  # noqa: D102 - QThread
-        from ..VideoInfo import VideoLoader
+        from ..media.VideoInfo import VideoLoader
 
         try:
             loader = VideoLoader(self._path)

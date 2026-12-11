@@ -6,7 +6,7 @@ backend/src/pytorch/DRBA/models/utils/tools.py	1
 backend/src/utils/Int8Probe.py	4
 backend/src/utils/MediaCount.py	3
 backend/src/utils/TileProbe.py	1
-src/DownloadDeps.py	2
+src/integrations/DownloadDeps.py	2
 src/ui/ProcessTab.py	3
 src/ui/dialogs/queue_properties.py	4
 src/ui/preview/render_job.py	1

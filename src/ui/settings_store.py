@@ -219,7 +219,7 @@ class Settings:
         # `0..13`, libx264's `veryfast`...), imported here rather than at module scope so this store keeps importing
         # the standard library alone: `src/VideoEncoderCatalog.py` is pure Python too, and a store test that only
         # needs a file must not pull in the app.
-        from ..VideoEncoderCatalog import stored_values as stored_encoder_speeds
+        from ..models.VideoEncoderCatalog import stored_values as stored_encoder_speeds
 
         encoder_speeds = tuple(stored_encoder_speeds())
 

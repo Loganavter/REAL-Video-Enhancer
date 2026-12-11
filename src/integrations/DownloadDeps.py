@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Optional
 
-from .constants import (
+from ..constants import (
     PLATFORM,
     PYTHON_DIRECTORY,
     PYTHON_EXECUTABLE_PATH,
@@ -15,15 +15,15 @@ from .constants import (
     USE_LOCAL_BACKEND,
     IS_STEAM
 )
-from .version import version, backend_dev_version
-from .Util import (
+from ..version import version, backend_dev_version
+from ..Util import (
     FileHandler,
     log,
     extractTarGZ,
     removeFolder,
     subprocess_popen_without_terminal
 )
-from .ui.QTcustom import (
+from ..ui.QTcustom import (
     DownloadProgressPopup,
     DisplayCommandOutputPopup,
     RegularQTPopup,
@@ -165,7 +165,7 @@ class Python(Dependency):
         is_update = not output == PYTHON_VERSION
 
         if is_update:
-            from .ui.dialogs.toolkit_dialogs import confirm
+            from ..ui.dialogs.toolkit_dialogs import confirm
 
             if confirm(
                 None,

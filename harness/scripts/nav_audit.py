@@ -316,7 +316,7 @@ def _shell(app):
     """
     from PySide6.QtWidgets import QMainWindow
 
-    from src.core.app_navigation import install
+    from src.ui.navigation.app_navigation import install
     from src.ui import i18n, toolkit_boot, toolkit_theme
     from src.ui.shell.window import MainWindowShell
 

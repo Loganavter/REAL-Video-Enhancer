@@ -23,7 +23,7 @@ from pathlib import Path as _Path
 
 # THE APP ROOT GOES FIRST for `src.*`. Two `src` packages exist (this tree and `backend/src`), and a namespace package
 # resolves a submodule by scanning the parent path in order: with the backend first, `src.version` is the backend's and
-# the app's `src.core` import falls over. Every module that imports the app's `src.*` at module level states this.
+# the app's `src.*` imports fall over. Every module that imports the app's `src.*` at module level states this.
 _ROOT = str(_Path(__file__).resolve().parents[2])
 if _ROOT in _sys.path:
     _sys.path.remove(_ROOT)
@@ -36,7 +36,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 
 from sli_ui_toolkit.managers import NavigationManager
-from src.core.app_navigation import install
+from src.ui.navigation.app_navigation import install
 
 ROOT = Path(__file__).resolve().parents[2]
 ENTRY = ROOT / "REAL-Video-Enhancer.py"

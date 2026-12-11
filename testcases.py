@@ -1,4 +1,4 @@
-from src.ModelHandler import (
+from src.models.ModelHandler import (
     ncnnInterpolateModels,
     pytorchInterpolateModels,
     ncnnUpscaleModels,

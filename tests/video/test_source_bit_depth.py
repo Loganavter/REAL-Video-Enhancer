@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from backend.src.utils.pixel_depth import source_bit_depth as backend_depth
-from src.video_probe import source_bit_depth as gui_depth
+from src.media.video_probe import source_bit_depth as gui_depth
 
 REPO = Path(__file__).resolve().parents[2]
 

@@ -1,6 +1,6 @@
 """Page-side helpers for the app's one navigation graph.
 
-The shell (`src/core/app_navigation.py`) is the ONLY registrar: it builds one `ToolbarRowsSection` per current
+The shell (`src/ui/navigation/app_navigation.py`) is the ONLY registrar: it builds one `ToolbarRowsSection` per current
 top-level page from a callable `nav_rows()` provider and calls `decorate_navigation(section)` for nested islands.
 This module has no registration code — a second `NavigationManager.register()` here would put the same controls into
 two graph nodes and break the neighbour chain. What it owns is:

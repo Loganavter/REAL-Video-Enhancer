@@ -1194,7 +1194,7 @@ class ProcPagePage:
         the queue by Right, left back to it by Left), and the page scroller hands its arrows to the rows instead of
         scrolling itself into a dead end.
         """
-        from src.core.page_navigation import claim_page_scroll_keys, decorate_nested
+        from ..navigation.page_navigation import claim_page_scroll_keys, decorate_nested
 
         self._nav_section = section
         decorate_nested(section, self.nav_nested, tag="process")

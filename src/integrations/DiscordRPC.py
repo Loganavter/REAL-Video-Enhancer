@@ -1,7 +1,7 @@
 from pypresence import Presence
 import os
-from .Util import log
-from .constants import IS_FLATPAK, has_network
+from ..Util import log
+from ..constants import IS_FLATPAK, has_network
 
 
 class DiscordRPC:

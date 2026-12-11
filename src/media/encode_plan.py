@@ -20,8 +20,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from src.GenerateFFMpegCommand import FFMpegCommand
-from src.video_probe import is_hdr_signal, source_bit_depth
+from .GenerateFFMpegCommand import FFMpegCommand
+from .video_probe import is_hdr_signal, source_bit_depth
 
 #: The settings page stores what the combo SHOWS; the encoder needs the ffmpeg name.
 PIXEL_FORMAT_ITEMS: dict[str, str] = {

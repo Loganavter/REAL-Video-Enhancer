@@ -6,7 +6,7 @@ and stop the add with a message when it answers False. The block is the same eve
 function (P3 of the seam plan): the window still decides which slots are on and what the message says, and this decides
 what "download the pair" means.
 
-`download_model` is `src.DownloadModels.DownloadModel` in the app - injected, because that module builds a Qt popup and
+`download_model` is `src.integrations.DownloadModels.DownloadModel` in the app - injected, because that module builds a Qt popup and
 this one has to stay exercisable without a display.
 """
 

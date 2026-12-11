@@ -93,11 +93,11 @@ from ..constants import (
 from ..Util import (
     log,
 )
-from ..DownloadModels import DownloadModel
+from ..integrations.DownloadModels import DownloadModel
 from .SettingsTab import Settings
 from .render_command import build_command as build_render_command
-from ..DiscordRPC import DiscordRPC
-from ..ModelHandler import getModels
+from ..integrations.DiscordRPC import DiscordRPC
+from ..models.ModelHandler import getModels
 from .RenderQueue import RenderOptions
 from .pages.handles import WindowHandles
 from .dialogs.queue_properties import QueuePropertiesDialog
@@ -2305,7 +2305,7 @@ class ProcessTab:
         if backend.split(" ")[0].strip().lower() not in ("ncnn", "pytorch", "tensorrt", "directml"):
             return None
         try:
-            from ..ModelHandler import getModels
+            from ..models.ModelHandler import getModels
 
             _interpolate, upscale_models, _deblur, _denoise, _decompress, _scene = getModels(backend)
             entry = upscale_models.get(model)
@@ -2391,7 +2391,7 @@ class ProcessTab:
         `populateModels` owns the fill, so no page lists the catalogue itself and there is no second merge.
         A scan that changed nothing leaves the lists untouched (a cancelled or failed import, a re-imported name).
         """
-        from ..ModelHandler import rescanCustomModels
+        from ..models.ModelHandler import rescanCustomModels
 
         if not rescanCustomModels():
             return False

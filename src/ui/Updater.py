@@ -19,7 +19,7 @@ from ..constants import (
     has_network,
     
 )
-from ..DownloadDeps import DownloadDependencies
+from ..integrations.DownloadDeps import DownloadDependencies
 from ..version import version, backend_dev_version
 from ..Util import FileHandler, networkCheck, log
 

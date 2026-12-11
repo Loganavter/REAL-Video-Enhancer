@@ -486,7 +486,7 @@ def test_a_custom_upscale_model_states_no_native_factor():
     # `RegularQTPopup`, which on a hover path blocks the UI thread forever (a hung test run, 2026-12-02).
     assert tab._model_native_scale("nonsense-backend", "x.pth") is None, "an unknown backend must not pop a dialog"
     # A table entry that DOES declare a factor still answers it.
-    from src.ModelHandler import getModels
+    from src.models.ModelHandler import getModels
 
     _interp, upscale_models, *_ = getModels("tensorrt")
     declared = next((name for name, entry in upscale_models.items() if entry[3] != "custom"), None)

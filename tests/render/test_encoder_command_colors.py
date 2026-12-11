@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from src.GenerateFFMpegCommand import FFMpegCommand
+from src.media.GenerateFFMpegCommand import FFMpegCommand
 
 PAGE = Path(__file__).resolve().parents[2] / "src" / "ui" / "pages" / "tab_6.py"
 
