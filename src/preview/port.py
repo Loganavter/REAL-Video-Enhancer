@@ -79,9 +79,9 @@ ALLOWED_PAGE_READS: dict[str, frozenset[str]] = {
         "_set_preview_paused", "currentRenderOptions", "fps",
     }),
     "src.preview.display_bridge": frozenset({
-        "START_LOAN_RETRY_S", "_decide_frame", "_press", "_preview_paused", "_seek_pressed_at",
-        "_shadow_loan_asked", "_sink", "commit", "currentFrame", "page_handles", "pane_visible", "paused",
-        "policy_source",
+        "START_LOAN_RETRY_S", "_admit_picture", "_decide_frame", "_press", "_preview_paused",
+        "_result_generation", "_seek_pressed_at", "_shadow_loan_asked", "commit", "currentFrame",
+        "page_handles", "pane_visible", "paused",
     }),
     "src.preview.file_bridge": frozenset({
         "_live_tail", "_pane_frame_stats", "_press_session", "_preview_duration", "_preview_paused",

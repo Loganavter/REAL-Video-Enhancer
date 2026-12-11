@@ -62,6 +62,7 @@ from ...ui.text import typography
 from ...ui.text.i18n import tr
 from ...ui.theme.toolkit_theme import picture_surface_colour
 from ..transport import telemetry
+from .. import decision
 from ..pair import CommittedPair, Half, PairWriter
 from ..source_register import ResultPicture, SourcePicture
 from ...ui.widgets.playback_strip import rgba, strip_colours
@@ -344,23 +345,36 @@ class VideoPreviewSurface(QRhiWidget):
             # empty right half - the mirror image of the same defect (measured 2026-11-27: `frame gui_ms=-` then
             # `pair lone half=source why=no-result-on-screen` and `draw mode=sbs half=lone:source`).
             return
-        reason = self._result_refusal(moment, generation)
+        reason = self._picture_refusal(moment, generation)
         if reason is not None:
             self._refuse_result(moment, generation, reason)
             return
         self._accept_result(moment, result.picture, generation)
 
-    def _result_refusal(self, moment: float | None, generation: int) -> str | None:
-        """Why this result must not paint, or `None` when it is the next picture of this generation."""
-        if generation < self._result_generation:
-            return "older generation"
-        if moment is None and self._view_mode != "single":
-            return "no moment while a pair is required"
-        if (generation == self._result_generation and self._result_moment is not None
-                and moment is not None
-                and moment < self._result_moment - self.source_half_frame_s()):
-            return "older than the picture on screen"
-        return None
+    def _picture_refusal(self, moment: float | None, generation: int) -> str | None:
+        """Why this result must not paint, or `None` when it is the next picture of this generation.
+
+        The pane's two rules are not its own any more: `preview.decision.may_paint` compares the picture's own triple
+        with the pane's current state, so the same answer that admitted it at the sink cannot differ here. The pane
+        supplies only what it owns - the epoch on screen, the refusal baseline and the pair requirement.
+        """
+        picture = decision.Picture(source="result", epoch=int(generation), moment=moment)
+        state = decision.PaneState(
+            painter="result",
+            permitted=True,
+            queue_empty=False,
+            panning=False,
+            epoch=int(self._result_generation),
+            moment=None if self._result_moment is None else float(self._result_moment),
+            half_frame=self.source_half_frame_s(),
+            paused=False,
+            seek_pending=False,
+            seek_generation=None,
+            names_seek=False,
+            pair_required=self._view_mode != "single",
+        )
+        verdict = decision.may_paint(picture, state)
+        return None if verdict.paint else verdict.why
 
     def source_half_frame_s(self) -> float:
         """Half the pane's own result cadence: the largest source distance that is still THE SAME picture.
@@ -471,7 +485,7 @@ class VideoPreviewSurface(QRhiWidget):
         if image is None:
             self._accept_result(None, None, current)
             return
-        reason = self._result_refusal(media_time, current)
+        reason = self._picture_refusal(media_time, current)
         if reason is not None:
             self._refuse_result(media_time, current, reason)
             return
@@ -507,7 +521,7 @@ class VideoPreviewSurface(QRhiWidget):
             color_range=color_range,
         )
         generation = int(self._result_generation if result_generation is None else result_generation)
-        reason = self._result_refusal(pts, generation)
+        reason = self._picture_refusal(pts, generation)
         if reason is not None:
             self._refuse_result(pts, generation, reason)
             return

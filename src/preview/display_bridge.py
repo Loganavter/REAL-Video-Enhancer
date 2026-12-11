@@ -6,8 +6,8 @@ one of them had writers in the render loop, the tick, the pause toggle, the stri
 owns those facts and the gates that read them: "is there a picture, may it be shown, did it answer the ask".
 
 What stays on the host (``ProcessTab``) is everything this object may not own: the transport, the compare, the
-queue, the job lifecycle and ``_preview_paused``. The bridge reaches the host through five accessors only -
-``pane()``, ``commit(source, moment, image)``, ``policy_source()``, ``paused()`` and ``pane_visible()`` - plus the
+queue, the job lifecycle and ``_preview_paused``. The bridge reaches the host through four accessors only -
+``pane()``, ``commit(source, moment, image)``, ``paused()`` and ``pane_visible()`` - plus the
 existing use cases, which remain the single writers of the facts they own. No ``ProcessTab`` import: the host is
 handed in at construction, so the object is testable with a small double.
 """
@@ -19,6 +19,7 @@ import time
 from PySide6.QtCore import QObject
 
 from .diagnostics import log
+from . import decision
 from .transport.channel import (
     DEFAULT_DISPLAY_BOX,
     DISPLAY_BOX_SHARED_MEMORY_ID,
@@ -28,31 +29,10 @@ from .transport.channel import (
     DisplayReader,
 )
 from .transport.feed import PreviewFeed
-from .inputs import inputs_of
-from .owner import owner_of
 from .sink import FEED
 from .use_cases import seek as seek_use_case
 
-__all__ = ["DisplayBridge", "owner_policy"]
-
-
-class _OwnerPolicy:
-    """The sink-less half of ``policy_source()``: the owner table's answer to "may this producer paint".
-
-    The page used to spell this as ``elif not _owner_of(self).may_paint``. The question is the owner's, so it stays
-    one read of the same pure function; the bridge only asks the policy object, never the page's transport.
-    """
-
-    def __init__(self, host) -> None:
-        self._host = host
-
-    def accepts(self, source: str) -> bool:
-        return bool(owner_of(inputs_of(self._host)).may_paint)
-
-
-def owner_policy(host) -> _OwnerPolicy:
-    """The policy object the host returns from ``policy_source()`` when there is no sink."""
-    return _OwnerPolicy(host)
+__all__ = ["DisplayBridge"]
 
 
 class DisplayBridge(QObject):
@@ -114,14 +94,6 @@ class DisplayBridge(QObject):
     def pane(self):
         """The widget the result is painted on; the page owns the handle."""
         return self._host.pane()
-
-    def policy_source(self):
-        """The one presenter that decides whether a producer may paint (a sink, or the owner table)."""
-        getter = getattr(self._host, "policy_source", None)
-        if callable(getter):
-            return getter()
-        sink = getattr(self._host, "_sink", None)
-        return sink if sink is not None else owner_policy(self._host)
 
     def paused(self) -> bool:
         """Whether the transport holds a frame - read from the host, never written here."""
@@ -218,7 +190,9 @@ class DisplayBridge(QObject):
         """Whether the picture on hand is the answer to the seek the pane asked for.
 
         Identity, not proximity, and it fails CLOSED: a producer that names generations can only close a seek on the
-        generation it asked for, so a named streaming frame is refused even though its media time is present.
+        generation it asked for, so a named streaming frame is refused even though its media time is present. The
+        answer is EXACTLY the generation the pane asked for (`==`, engine rule A9) - an answer to a newer ask belongs
+        to another ask, and `>=` admitted it while the engine refused it (W3).
         """
         if not self.picture_names_its_seek():
             return True                     # an older producer: a named picture is all the evidence there is
@@ -229,7 +203,7 @@ class DisplayBridge(QObject):
         if wanted is None:
             return True
         try:
-            return int(answer) >= int(wanted)
+            return int(answer) == int(wanted)
         except (TypeError, ValueError):
             return True
 
@@ -389,30 +363,22 @@ class DisplayBridge(QObject):
                 image = getter()
         if image is None:
             return None                     # no picture arrived: no FrameArrived for the shadow either
-        # 3f STEP 2 (adopted): the HOLD, the pending seek and the ask's answer are the ENGINE's decision; the page
-        # builds the one `FrameArrived` and applies it. `None` means this page has no engine, and then the gates below
-        # are the page's own - the same ones a harness tab has always used.
         holding = self.paused()
         pending = bool(self._field("_display_seek_pending", False))
-        decide = getattr(self._host, "_decide_frame", None)
-        verdict = decide(FEED, self.shown_time(), self.picture_seek_answer()) if callable(decide) else None
-        if verdict is True:
-            self.commit(FEED, self.shown_time(), image)
-        elif verdict is False:
-            if pending and not self.picture_answers_seek():
-                # A streamed frame while a seek is pending: the page notes it once per press.
-                self._refused_stream = True
+        # THE comparison decides first: the page's one `may_paint(triple)` answer, which already owns the hold, the
+        # pending seek and the ask's generation. The engine below only LEARNS about an admitted picture; on a page
+        # with no engine (`_decide_frame` answers None) this is the whole gate, as it was before the adoption.
+        verdict = self._admit(FEED, self.shown_time(), self.picture_seek_answer(), holding, pending)
+        if not verdict.paint:
+            self._refused_stream = bool(pending and verdict.code == "seek")
             return False
-        else:
-            policy = self.policy_source()
-            if not policy.accepts(FEED):
-                return False
-            if holding and not pending:
-                return False
-            if pending and not self.picture_answers_seek():
-                self._refused_stream = True
-                return False
-            self.commit(FEED, self.shown_time(), image)
+        decide = getattr(self._host, "_decide_frame", None)
+        if callable(decide) and decide(FEED, self.shown_time(), self.picture_seek_answer()) is False:
+            # The engine's event application refused a picture the page's comparison admitted: the presenter's own
+            # state machine is still the adopter this phase (W3b removes its fallback), and a disagreement is a
+            # refusal until the two are one.
+            return False
+        self.commit(FEED, self.shown_time(), image)
         if holding:
             # That was the requested frame (a held pane gets no other published ones): hold again from here, and let
             # the renderer stop staging for a picture nobody is following.
@@ -420,6 +386,33 @@ class DisplayBridge(QObject):
             self._set("_display_seek_pending", False)
             self.set_wanted(False)
         return True
+
+    def _admit(self, source, moment, seek_answer, holding: bool, pending: bool):
+        """The one comparison: the page builds the snapshot, the bridge supplies only the transport's own facts.
+
+        A hand-built harness host has no page method, so the snapshot is assembled from the bridge's own fields and the
+        SAME `preview.decision.may_paint` answers - there is no second gate either way.
+        """
+        build = getattr(self._host, "_admit_picture", None)
+        if callable(build):
+            epoch = int(getattr(self._host, "_result_generation", 0) or 0)
+            return build(decision.Picture(source=source, epoch=epoch, moment=moment, seek_answer=seek_answer))
+        state = decision.PaneState(
+            painter=source,
+            permitted=True,
+            queue_empty=False,
+            panning=False,
+            epoch=0,
+            moment=None,
+            half_frame=0.0,
+            paused=bool(holding),
+            seek_pending=bool(pending),
+            seek_generation=self._field("_seek_generation"),
+            names_seek=self.picture_names_its_seek(),
+            pair_required=False,
+        )
+        return decision.may_paint(decision.Picture(source=source, epoch=0, moment=moment,
+                                                   seek_answer=seek_answer), state)
 
     # -- the one-frame loan -------------------------------------------------------------------------
 
