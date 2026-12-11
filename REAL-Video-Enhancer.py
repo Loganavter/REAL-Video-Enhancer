@@ -521,7 +521,7 @@ class MainWindow(QMainWindow):
                                 f"{self.videoWidth * scale}x{self.videoHeight * scale}"),
                 "Frame Count:": (f"{self.videoFrameCount}",
                                  f"{int(round(self.videoFrameCount * interpolateTimes, 0))}"),
-                "Encoder:": (f"{self.videoEncoder}", f"{self.settings.settings['encoder']}"),
+                "Encoder:": (f"{self.videoEncoder}", self.settingsTab.effective_encoder()),
                 "Container:": (f"{self.videoContainer}", f"{self.settings.settings['video_container']}"),
                 "Color Space:": (f"{self.colorSpace}", f"{self.colorSpace}"),
                 "Pixel Format:": (f"{self.settingsTab.in_pix_fmt}", f"{out_pix_fmt}"),

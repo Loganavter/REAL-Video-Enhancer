@@ -1010,6 +1010,7 @@ class Render:
                 # own defect and 0.168% -> 0.216% at depth 2.
                 engine_ref=getattr(self, "upscaleOption", None),
                 certify=certify,
+                ffmpeg_path=self._probe_ffmpeg_path(),
             )
             log(result.stats())
             if certify and not result.use_int8:

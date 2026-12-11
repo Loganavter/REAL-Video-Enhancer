@@ -75,9 +75,31 @@ class BackendHandler:
 
     @staticmethod
     def _backend_stamp() -> str:
-        """What the cached backend list depends on: the entry point and the interpreter it runs under."""
+        """What the cached backend list depends on: entry point, interpreter and installed packages.
+
+        The portable interpreter's mtime/size do not change when `pip install torch` finishes, so a probe
+        cached while the backend deps were still being installed used to stay "no backends" forever.
+        """
         parts = []
         for path in (os.path.join(BACKEND_PATH, "rve-backend.py"), PYTHON_EXECUTABLE_PATH):
+            try:
+                stat = os.stat(path)
+                parts.append(f"{stat.st_mtime_ns}:{stat.st_size}")
+            except OSError:
+                parts.append("missing")
+        root = os.path.dirname(PYTHON_EXECUTABLE_PATH)
+        site_packages = [os.path.join(root, "Lib", "site-packages")]
+        lib_dir = os.path.join(root, "lib")
+        if os.path.isdir(lib_dir):
+            try:
+                site_packages += [
+                    os.path.join(lib_dir, name, "site-packages")
+                    for name in os.listdir(lib_dir)
+                    if name.startswith("python")
+                ]
+            except OSError:
+                pass
+        for path in site_packages:
             try:
                 stat = os.stat(path)
                 parts.append(f"{stat.st_mtime_ns}:{stat.st_size}")
@@ -90,8 +112,11 @@ class BackendHandler:
         try:
             with open(path, encoding="utf-8") as handle:
                 data = json.load(handle)
-            if data.get("stamp") == stamp and isinstance(data.get("backends"), list):
-                return data["backends"], data.get("output", "")
+            backends = data.get("backends")
+            # An EMPTY list is a failed/early probe, not a verdict: backend deps may still be installing.
+            # Keep re-probing until the backend actually reports something (a real miss costs one probe).
+            if data.get("stamp") == stamp and isinstance(backends, list) and backends:
+                return backends, data.get("output", "")
         except (OSError, ValueError):
             pass
         return None

@@ -36,6 +36,7 @@ the pixel gate's reference.
 
 from __future__ import annotations
 
+import os
 import time
 
 from dataclasses import dataclass
@@ -67,7 +68,16 @@ from PySide6.QtGui import (
 from ..transport import telemetry
 from ..transport.frames import PLANAR_FORMATS, SAMPLE_BYTES, plane_geometry
 
-SHADER_DIR = "shaders"
+#: The baked `.qsb` files are owned by `src/ui/widgets/shaders`: that is where
+#: `harness/scripts/build_shaders.sh` bakes them and what `build.py` ships. This
+#: module moved to `src/preview/widgets/` and the old relative lookup then asked
+#: for `src/preview/widgets/shaders/`, which does not exist (a black pane live).
+SHADER_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "ui",
+    "widgets",
+    "shaders",
+)
 
 #: The planar formats this renderer uploads as three textures.
 YUV_FORMATS = PLANAR_FORMATS
@@ -1258,9 +1268,7 @@ def _floats(values) -> bytes:
 
 
 def _shader(name: str) -> QShader:
-    import os
-
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), SHADER_DIR, name)
+    path = os.path.join(SHADER_DIR, name)
     with open(path, "rb") as handle:
         shader = QShader.fromSerialized(handle.read())
     if not shader.isValid():

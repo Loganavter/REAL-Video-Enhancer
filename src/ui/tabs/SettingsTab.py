@@ -761,6 +761,24 @@ class SettingsTab:
         self.takeBackEncoderCommand()
         self.updateFFMpegCommand()
 
+    def effective_encoder(self) -> str:
+        """The codec that will ENCODE, for the info/queue cards.
+
+        `settings['encoder']` is the row's value and is the truth only while the app
+        generates the line. Once a custom command is active it is what executes, so the
+        card must read its `-c:v` (owner: the queue said `libx264` while the ffmpeg log
+        and the output file said `hevc_nvenc`, 2026-12-11).
+        """
+        if self.encoder_command_user:
+            text = self.page_handles.encoder.EncoderCommand.text()
+            tokens = text.split()
+            for flag in ("-c:v", "-codec:v", "-vcodec"):
+                if flag in tokens:
+                    index = tokens.index(flag)
+                    if index + 1 < len(tokens):
+                        return tokens[index + 1]
+        return str(self.settings.settings.get("encoder", ""))
+
     def publishEncoderSource(self) -> None:
         """Tell the General page's info pane WHICH encoder fact will run (settings audit 2026-11-27, F5).
 

@@ -226,7 +226,10 @@ def log(message: str, level: str = "info"):
     if not log_policy().level_enabled(level):
         return
     try:
-        with open(log_file(), "a") as f:
+        # UTF-8 explicitly: on a Russian Windows the locale default is cp1251, and a
+        # single character outside it (a linter arrow, a check mark) made every log
+        # line raise "charmap codec can't encode characters" instead of being written.
+        with open(log_file(), "a", encoding="utf-8", errors="replace") as f:
             f.write(message + "\n")
     except Exception as e:
         print(f"An error occurred while logging: {e}", file=sys.stderr)
@@ -324,19 +327,27 @@ def getCPUInfo() -> str:
     # return platform.processor() + " " + str(psutil.cpu_count(logical=False)) + " cores" + platform.
     try:
         if PLATFORM == "win32":
+            # `wmic` was removed from Windows 11 24H2+, so the old probe raised
+            # FileNotFoundError [WinError 2] on every launch. The registry value is
+            # the name Task Manager shows, needs no child process and works on every
+            # supported Windows build.
             try:
-                # Run the 'wmic' command to get CPU information
-                result = subprocess.run(
-                    ["wmic", "cpu", "get", "name"],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                )
-                # Split the result by lines and return the second line which contains the CPU name
-                return result.stdout.split("\n")[2].strip()
-            except Exception as e:
-                print(f"An error occurred while getting CPU brand: {e}")
-                return "X86_64 CPU" if CPU_ARCH == "x86_64" else "ARM64 CPU"
+                import winreg
+
+                with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+                ) as key:
+                    name, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+                name = str(name).strip()
+                if name:
+                    return name
+            except OSError:
+                pass
+            name = platform.processor().strip()
+            if name:
+                return name
+            return "X86_64 CPU" if CPU_ARCH == "x86_64" else "ARM64 CPU"
         elif PLATFORM == "linux":
             # /proc/cpuinfo's `model name` IS what py-cpuinfo reports, without its probe: measured 2026-11-22, the
             # library costs 1.1 s on the startup path (it shells out to `lscpu` and parses more than the name).

@@ -35,6 +35,11 @@ with suppress_stdout_stderr():
     from torch.export.exported_program import ExportedProgram
     from .torch_utils import TorchUtils
 
+def _has_non_ascii(path) -> bool:
+    """PyTorch's C++ file APIs are not Unicode-safe on Windows; Python's are."""
+    return any(ord(char) > 127 for char in str(path))
+
+
 def _normalize_example_inputs(example_inputs):
     # Accept torch.Tensor or sequence of tensors; always return a tuple of args
     if isinstance(example_inputs, torch.Tensor):
@@ -251,19 +256,60 @@ class TorchTensorRTHandler:
         """Saves a TensorRT engine to the specified path."""
         trt_engine_name += self.trt_path_appendix
         trt_engine_path = os.path.join(self.model_parent_path, trt_engine_name)
+        os.makedirs(os.path.dirname(trt_engine_path), exist_ok=True)
 
         from .RawTRTEngine import RawTRTEngine
         if isinstance(trt_engine, RawTRTEngine):
             # the plan is already on disk next to the engine name; nothing to serialise
             log(f"raw TensorRT plan kept at {os.path.basename(trt_engine.plan_path)}")
             return
-        torch_tensorrt.save(
-                trt_engine,
-                trt_engine_path,
-                output_format="torchscript",
-                inputs=tuple(example_inputs),
-        )
+        if _has_non_ascii(trt_engine_path):
+            # PyTorch 2.9's C++ path handling cannot resolve a non-ASCII Windows path:
+            # torch.jit.save reports "Parent directory ... does not exist" for
+            # C:\Users\Джорж\... even though it exists (measured 2026-12-11 after a
+            # 387 s engine build). Serialise into an ASCII temp file, then move the
+            # finished bytes with Python's Unicode-safe file APIs.
+            import shutil
+            import tempfile
+
+            fd, temp_path = tempfile.mkstemp(prefix="rve-trt-", suffix=".engine")
+            os.close(fd)
+            try:
+                torch_tensorrt.save(
+                    trt_engine,
+                    temp_path,
+                    output_format="torchscript",
+                    inputs=tuple(example_inputs),
+                )
+                try:
+                    os.replace(temp_path, trt_engine_path)
+                except OSError:
+                    shutil.copyfile(temp_path, trt_engine_path)
+                    os.remove(temp_path)
+            finally:
+                if os.path.exists(temp_path):
+                    os.remove(temp_path)
+        else:
+            torch_tensorrt.save(
+                    trt_engine,
+                    trt_engine_path,
+                    output_format="torchscript",
+                    inputs=tuple(example_inputs),
+            )
         TorchUtils.clear_cache()
+
+    @staticmethod
+    def load_engine_path(path: str) -> torch.jit.ScriptModule:
+        """Load a torchscript engine from any path.
+
+        Same Windows defect as `save_engine`: `torch.jit.load(<non-ASCII path>)` fails
+        with errno 2 even when the file is there. Passing a Python file object feeds
+        PyTorch's reader through a valid descriptor instead of its own path lookup.
+        """
+        if _has_non_ascii(path):
+            with open(path, "rb") as handle:
+                return torch.jit.load(handle)
+        return torch.jit.load(path)
 
     # ONE LOAD PER ENGINE PER PROCESS (measured 2026-11-20): the probe loads the engine as its reference and
     # the render path loads the same file again 3 s later, so the start-up paid 0.11 s twice for a 32 MB plan.
@@ -290,7 +336,7 @@ class TorchTensorRTHandler:
             return engine
         _t_load = time.time()
         log(f"Loading TensorRT engine from {trt_engine_path}.")
-        loaded = torch.jit.load(trt_engine_path).eval()
+        loaded = TorchTensorRTHandler.load_engine_path(trt_engine_path).eval()
         log(f"TensorRT engine loaded in {time.time() - _t_load:.2f} seconds "
             f"({os.path.basename(trt_engine_path)}).")
         TorchTensorRTHandler._engine_cache[trt_engine_path] = loaded

@@ -287,14 +287,23 @@ def _statistic(a, b, bar=8.0):
 def probe(clip: str, model_path: str, width: int, height: int, frames: int = 16,
           bar: float = 0.1, gate_threshold: float = GATE_THRESHOLD,
           filter_statistic: str = "block_mean", adversarial: int = 0,
-          max_chain: int = 3, engine_ref=None, certify: bool = True) -> Int8ProbeResult:
+          max_chain: int = 3, engine_ref=None, certify: bool = True,
+          ffmpeg_path: str = "ffmpeg") -> Int8ProbeResult:
     """Calibrate the body on this video; with ``certify=False`` do nothing else.
+
+    ``ffmpeg_path`` is the bundled executable the render uses. The module used to
+    hard-code ``"ffmpeg"``, which is not on PATH on a clean Windows install: the
+    probe died with WinError 2, the Fast/int8 preset silently fell back to fp16,
+    and the render status looked like a backend failure (measured 2026-12-11).
 
     ``certify=False`` is what the render path asks for: the calibration frames are the part the body cannot
     work without, the verdict is the part whose population moved with the configuration (see the module
     docstring) and which the shipped Fast preset overrides anyway. Skipping it removes the reference
     forwards and the quantised twin, which is where most of the probe's wall clock went.
     """
+
+    global FF
+    FF = ffmpeg_path or FF
     try:
         import torch
         from ..pytorch.spandrel.architectures.Compact.__arch.srvgg import SRVGGNetCompact
