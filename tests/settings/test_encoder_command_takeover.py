@@ -1,0 +1,216 @@
+"""A row the command is built from must win over a line typed in an older session.
+
+`encoder_command` exists so a hand-edited line survives a restart. It could outlive its reason: once the stored value
+was non-empty at launch, `encoder_command_user` stayed True and `updateFFMpegCommand` refused to write the field. Every
+later change of Video Encoder / Speed / Quality / Pixel Format rebuilt a command it then threw away, so the rows moved
+and the command - which is what the render actually runs - did not. Measured 2026-12-08 on a live instance: the rows
+read x265_nvenc / p7 / Medium while the field (and the render) still carried `-c:v hevc_nvenc -cq:v 10 -preset p1` from
+an older build, which is the "the combos change nothing" report.
+
+The construction below mirrors `test_settings_three_answers._glue` on purpose: the shipped pages, the real `SettingsTab`
+glue and a windowless owner. It is a copy rather than an import because it pins a different fact and must keep working
+if that module's fixtures are reshaped.
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("sli_ui_toolkit")
+
+if "resources_rc" not in sys.modules:
+    sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+
+from src.ui.settings_store import Settings  # noqa: E402
+
+#: A line only a person could have typed: it names an encoder the row does not, at a quality the rows do not show.
+MANUAL = "-c:v hevc_nvenc -cq:v 10 -preset p1 -pix_fmt yuv420p10le -c:a copy -c:s copy"
+
+_ROOTS: list[object] = []
+
+
+def _glue(qapp, tmp_path, monkeypatch, stored: dict[str, str]):
+    from src.ui import toolkit_boot, toolkit_theme
+    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+    from src.ui.pages.download_page import DownloadPagePage
+    from src.ui.pages.general_settings import GeneralSettingsPage
+    from src.ui.pages.settings_page import SettingsPagePage
+    from src.ui.pages.tab_6 import Tab6Page
+    import src.ui.GPUDetect as GPUDetect
+
+    monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card runs int8"))
+    UiScale.get_instance().set_factor(1.0)
+    toolkit_boot.ensure()
+    toolkit_theme.install(qapp)
+
+    general = GeneralSettingsPage()
+    _ROOTS.append(general.build())
+    settings_page = SettingsPagePage()
+    _ROOTS.append(settings_page.build())
+    tab6 = Tab6Page()
+    _ROOTS.append(tab6.build())
+    download = DownloadPagePage()
+    _ROOTS.append(download.build())
+
+    handles = types.SimpleNamespace(
+        general=general._handles,
+        settings=settings_page._handles,
+        output=settings_page.tab_2_page._handles,
+        render_settings=settings_page.tab_3_page._handles,
+        app_settings=settings_page.tab_4_page._handles,
+        advanced=settings_page.advancedSettings_page._handles,
+        encoder=tab6._handles,
+        download=download._handles,
+    )
+    handles.download.pytorch_version.addItems(["2.9.0", "2.8.0", "2.6.0"])
+    handles.download.pytorch_backend.addItems(["CUDA", "ROCm", "xpu"])
+
+    store = Settings(settings_file=str(tmp_path / "settings.txt"), default_output_folder="/fixed/Videos")
+    for key, value in stored.items():
+        store.writeSetting(key, value)
+
+    class _FakeWindow:
+        def __init__(self):
+            self.page_handles = handles
+            self.settings = store
+            self.shell = types.SimpleNamespace(
+                settingsPage_page=settings_page,
+                procPage_page=types.SimpleNamespace(generalSettings_page=general),
+            )
+            self.refreshes = 0
+
+        def updateVideoGUIText(self):
+            self.refreshes += 1
+
+        def switchToSettingsPage(self):
+            pass
+
+    from src.ui.SettingsTab import SettingsTab
+
+    window = _FakeWindow()
+    tab = SettingsTab(window, halfPrecisionSupport=True, pytorch_gpu_count=1, ncnn_gpu_count=1)
+    return tab, store
+
+
+def _field(tab) -> str:
+    return tab.page_handles.encoder.EncoderCommand.text()
+
+
+def _frozen(tmp_path, monkeypatch, qapp):
+    """The state the report came from: a manual line in the file, and the rows on their own values."""
+    return _glue(qapp, tmp_path, monkeypatch, {
+        "encoder": "x265_nvenc",
+        "video_encoder_speed": "p7",
+        "video_quality": "Medium",
+        "video_pixel_format": "yuv420p (10 bit)",
+        "encoder_command": MANUAL,
+    })
+
+
+def test_a_manual_command_is_shown_and_kept_when_no_row_is_touched(tmp_path, monkeypatch, qapp):
+    """The setting's own reason: a typed line survives a restart, so a launch alone must not drop it."""
+    tab, store = _frozen(tmp_path, monkeypatch, qapp)
+    assert tab.encoder_command_user is True
+    assert _field(tab) == MANUAL
+    assert store.settings["encoder_command"] == MANUAL
+
+
+def test_the_speed_row_takes_the_command_back(tmp_path, monkeypatch, qapp):
+    tab, store = _frozen(tmp_path, monkeypatch, qapp)
+    speed = tab.page_handles.encoder.video_encoder_speed
+    assert speed.currentText() == "p7"
+
+    speed.setCurrentText("p3")
+
+    assert tab.encoder_command_user is False, "the row changed and the field is still frozen on the manual line"
+    command = _field(tab)
+    assert "-preset p3" in command, command
+    assert MANUAL not in command
+    assert store.settings["encoder_command"] == MANUAL, (
+        "the removal is pending: a row handler wrote the store before Apply")
+    tab.applySettings()
+    assert store.settings["encoder_command"] == "", "Apply kept the manual line in the dict"
+
+
+def test_the_quality_row_takes_the_command_back(tmp_path, monkeypatch, qapp):
+    tab, store = _frozen(tmp_path, monkeypatch, qapp)
+    quality = tab.page_handles.encoder.video_quality
+
+    quality.setCurrentText("Low")
+
+    command = _field(tab)
+    assert "-cq:v 28" in command or "-crf 28" in command, f"Low did not reach the command: {command}"
+    assert store.settings["encoder_command"] == MANUAL, "a row handler wrote the store before Apply"
+    tab.applySettings()
+    assert store.settings["encoder_command"] == ""
+
+
+def test_the_pixel_format_row_takes_the_command_back(tmp_path, monkeypatch, qapp):
+    tab, store = _frozen(tmp_path, monkeypatch, qapp)
+
+    tab.page_handles.encoder.video_pixel_format.setCurrentText("yuv420p")
+
+    command = _field(tab)
+    assert "-pix_fmt yuv420p" in command and "yuv420p10le" not in command, command
+    assert store.settings["encoder_command"] == MANUAL, "a row handler wrote the store before Apply"
+    tab.applySettings()
+    assert store.settings["encoder_command"] == ""
+
+
+def test_the_encoder_row_takes_the_command_back_and_rebuilds_from_the_new_codec(tmp_path, monkeypatch, qapp):
+    tab, store = _frozen(tmp_path, monkeypatch, qapp)
+
+    tab.page_handles.encoder.encoder.setCurrentText("libx264")
+
+    command = _field(tab)
+    assert "-c:v libx264" in command and "hevc_nvenc" not in command, command
+    assert store.settings["encoder_command"] == MANUAL, "a row handler wrote the store before Apply"
+    tab.applySettings()
+    assert store.settings["encoder_command"] == ""
+
+
+def test_loading_an_input_clip_does_not_take_the_command_back(tmp_path, monkeypatch, qapp):
+    """The command is encoder settings, not a property of the clip: opening a file must not drop a typed line."""
+    tab, store = _frozen(tmp_path, monkeypatch, qapp)
+
+    tab.page_handles.general.inputFileText.setText("/fixed/clip.mkv")
+
+    assert tab.encoder_command_user is True
+    assert _field(tab) == MANUAL
+    assert store.settings["encoder_command"] == MANUAL
+
+
+def test_the_encoder_arrows_go_pale_while_the_command_is_the_users(tmp_path, monkeypatch, qapp):
+    """The combo's chevron is the field's affordance, so it says who owns the line right now.
+
+    A hand-edited command means the three encoder rows no longer build it: their arrows go pale (the combos still
+    work - a pick takes the line back and the ink returns). A saved manual line does the same at startup.
+    """
+    tab, _store = _glue(qapp, tmp_path, monkeypatch, {"encoder": "libx264"})
+    combos = [tab.page_handles.encoder.encoder, tab.page_handles.encoder.video_quality,
+              tab.page_handles.encoder.video_pixel_format]
+    assert [combo.chevron_muted() for combo in combos] == [False, False, False], (
+        "a generated command must keep the arrows at full ink")
+
+    tab.page_handles.encoder.EncoderCommand.setText("ffmpeg -i in.mkv -c:v libx264 out.mkv")
+    tab.onEncoderCommandEdited()
+    assert [combo.chevron_muted() for combo in combos] == [True, True, True], (
+        "a hand-edited command must pale the arrows that no longer build it")
+
+    tab.takeBackEncoderCommand()
+    assert [combo.chevron_muted() for combo in combos] == [False, False, False], (
+        "a row taking the line back must restore the arrows")
+
+
+def test_a_saved_manual_command_opens_with_the_arrows_pale(tmp_path, monkeypatch, qapp):
+    """The state survives a restart: the stored line is shown AND the arrows say it is not theirs."""
+    tab, _store = _frozen(tmp_path, monkeypatch, qapp)
+    combos = [tab.page_handles.encoder.encoder, tab.page_handles.encoder.video_quality,
+              tab.page_handles.encoder.video_pixel_format]
+    assert _field(tab) == MANUAL, "the saved manual line is not shown"
+    assert [combo.chevron_muted() for combo in combos] == [True, True, True]

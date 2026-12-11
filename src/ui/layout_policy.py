@@ -16,7 +16,7 @@ Why a pure function and not page code: the decision is the thing to review, and 
 (5 factors x 3 window widths) without a display. The Qt half only applies the returned pair.
 
 The measured table (research cell, 2026-11-24; windows 1050/1163/1366, viewports 952/1065/1268 at 1.0 ... 896/1009/
-1212 at 2.0) is pinned in `harness/tests/test_layout_policy.py`. The interesting cells are 1.5 at 1163 (the column
+1212 at 2.0) is pinned in `tests/test_layout_policy.py`. The interesting cells are 1.5 at 1163 (the column
 yields to 693 so the preview keeps 320), 1.75 at 1050 (the first stack) and 2.0 at 1163 (the design window stacks:
 647 px is what the column could keep, 3 px under its 650 content floor).
 """

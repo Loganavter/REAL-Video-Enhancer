@@ -2,7 +2,7 @@
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
-were removed - so this page answers to `harness/tests/test_toolkit_native.py`: the toolkit's controls and type scale,
+were removed - so this page answers to `tests/test_toolkit_native.py`: the toolkit's controls and type scale,
 `layout.addStretch()` instead of a `QSpacerItem`, and no new `name_<N>` object name or wrapper `QWidget` beyond the
 counts that gate records.
 """
@@ -188,7 +188,7 @@ class AdvancedSettingsPage:
         self.upscaleContainer.setSizePolicy(sizePolicy2)
         # The section follows its column and its content: no floor. The Designer stated 351x128 px, and a width floor
         # is exactly what a section inside a page-wide scroll area may not state - below it the section is wider than
-        # the box it is given (`harness/tests/test_page_overflow.py`). The height had no separate job: the layout's own
+        # the box it is given (`tests/test_page_overflow.py`). The height had no separate job: the layout's own
         # minimum keeps the section at its content's height.
         self.verticalLayout_16 = QVBoxLayout(self.upscaleContainer)
         scale_layout(self.verticalLayout_16, spacing=0)

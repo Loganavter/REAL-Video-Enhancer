@@ -50,7 +50,7 @@ The rules this module enforces:
    a name it never chose. `store_user_path` refuses such a value on the way in, so the writer cannot recreate one.
 
 The keys are `output_file_path` (the choice record; empty means "derive one") and `output_folder_location` (the
-LAST EXPORT FOLDER - the directory fallback, maintained by `record_export`, never edited by a control). `harness/tests/test_output_path_owner.py` pins each rule above, red before the change; `harness/tests/test_output_path_concat.py`
+LAST EXPORT FOLDER - the directory fallback, maintained by `record_export`, never edited by a control). `tests/test_output_path_owner.py` pins each rule above, red before the change; `tests/test_output_path_concat.py`
 pins rule 7 and the folder/file arithmetic of rule 1.
 
 Qt-free on purpose: the rules are string arithmetic over a settings dict, so they are testable without a window, and

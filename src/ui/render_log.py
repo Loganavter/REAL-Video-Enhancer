@@ -25,7 +25,7 @@ Three more rules make the pane read like a status report rather than a profiler 
   timed in that GPU/precision/model slot, and says so plainly when there is no history.
 
 The filter is a pure function of the line stream (no Qt, no state outside the instance), so the rules are asserted
-directly in `harness/tests/test_render_log.py` and `harness/tests/test_log_live_status.py` against lines captured from
+directly in `tests/test_render_log.py` and `tests/test_log_live_status.py` against lines captured from
 a real backend run.
 """
 

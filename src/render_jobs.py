@@ -5,7 +5,7 @@
     100% end for 5m1s, 18hr ago. Duration: 7min
     50% failed after 3m12s. killed by SIGTERM (stopped from outside the app)
 
-Kept Qt-free so `harness/tests/test_render_jobs.py` can run on the portable interpreter; the painting half lives in
+Kept Qt-free so `tests/test_render_jobs.py` can run on the portable interpreter; the painting half lives in
 `src/ui/queue_rows.py`.
 """
 

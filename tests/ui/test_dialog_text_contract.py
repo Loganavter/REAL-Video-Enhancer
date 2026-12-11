@@ -1,0 +1,78 @@
+"""The dialog text contract: one size channel, one conversion owner, one appended line at a time.
+
+Three findings of `inv-toolkit-text-contract-2026-12-01` (D8, D9, D10) lived in the same class family: a blanket
+font pass erased a declared variant, a local regex duplicated the toolkit's HTML flattening (and lost entities), and
+the live output popup rebuilt its whole console on every worker line. All three are visible to a user reading a
+dialog, and all three are pinned here.
+
+Everything is offscreen; no worker thread is started (``blocking=False``).
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("sli_ui_toolkit")
+
+from PySide6.QtGui import QFontInfo  # noqa: E402
+
+if "resources_rc" not in sys.modules:
+    sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+
+
+@pytest.fixture()
+def factor_one():
+    from sli_ui_toolkit.ui.managers import UiScale
+
+    scale = UiScale.get_instance()
+    before = scale.factor()
+    scale.set_factor(1.0)
+    try:
+        yield
+    finally:
+        scale.set_factor(before)
+
+
+def test_a_declared_title_variant_survives_the_dialog_font_pass(qapp, factor_one):
+    from sli_ui_toolkit.widgets import Text
+
+    from src.ui.dialogs.toolkit_dialogs import SettingUpBackendPopup
+
+    dialog = SettingUpBackendPopup(command=[], title="A title", blocking=False)
+    try:
+        dialog.show()
+        qapp.processEvents()
+        titles = [label for label in dialog.findChildren(Text) if label.text() == "A title"]
+        assert len(titles) == 1
+        title = titles[0]
+        assert title.variant() == "group-title"
+        # 13 design px, bold - NOT the 16 px body size the blanket pass used to pin.
+        assert QFontInfo(title.font()).pixelSize() == 13
+        assert title.font().bold()
+    finally:
+        dialog.close()
+
+
+def test_the_console_uses_one_html_conversion_owner(qapp):
+    from src.ui.dialogs.toolkit_dialogs import ConsoleSurface
+
+    console = ConsoleSurface()
+    console.setHtml("<p>A &amp; B</p><p>Second</p>")
+    assert console.toPlainText() == "A & B\nSecond", "a local regex strip loses entities the toolkit resolves"
+
+
+def test_progress_appends_one_line_instead_of_rebuilding_the_console(qapp):
+    from src.ui.dialogs.toolkit_dialogs import DisplayCommandOutputPopup
+
+    popup = DisplayCommandOutputPopup(command="", blocking=False)
+    try:
+        popup.setProgress("line one")
+        popup.setProgress("line two")
+        assert popup.totalCommandOutput == "line one\nline two\n"
+        assert popup.plainTextEdit.toPlainText() == "line one\nline two"
+    finally:
+        popup.close()

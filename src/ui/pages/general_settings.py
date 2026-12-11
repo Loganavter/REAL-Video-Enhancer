@@ -2,7 +2,7 @@
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
-were removed - so this page answers to `harness/tests/test_toolkit_native.py`: the toolkit's controls and type scale,
+were removed - so this page answers to `tests/test_toolkit_native.py`: the toolkit's controls and type scale,
 `layout.addStretch()` instead of a `QSpacerItem`, and no new `name_<N>` object name or wrapper `QWidget` beyond the
 counts that gate records.
 """
@@ -1660,7 +1660,7 @@ class GeneralSettingsPage:
         # A GRID with ONE cell per stage: a band is the stage's Button and the gutter under it. Everything INSIDE the
         # cell - the 2 px rail, its 8 px gap, the three rows and the chevron column - is a REGION of that one Button,
         # so the plate the pointer lights is the cell and not the three rows (`QSpacerItem` may not come back to this
-        # page - `harness/tests/test_toolkit_native.py::test_no_new_spacer_items`). Every stage shares the same rows,
+        # page - `tests/test_toolkit_native.py::test_no_new_spacer_items`). Every stage shares the same rows,
         # so two stage names can never sit at different heights.
         self.infoRibbonLayout = QGridLayout(ribbon_host)
         scale_layout(self.infoRibbonLayout, margins=(0, 0, 0, 0))

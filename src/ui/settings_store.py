@@ -12,7 +12,7 @@ the defaults know and a value `allowedSettings` accepts (`"ANY"` accepts everyth
 
 Python-only on purpose: this module imports the standard library at module scope. The two app values it needs
 (`currentDirectory()` and the default output folder) are resolved inside `__init__` - and can be passed in instead -
-so the store can be exercised without PySide6, `src.Util` or a window. `harness/tests/test_settings_store.py` pins
+so the store can be exercised without PySide6, `src.Util` or a window. `tests/test_settings_store.py` pins
 the written bytes against a capture of the pre-move class.
 """
 

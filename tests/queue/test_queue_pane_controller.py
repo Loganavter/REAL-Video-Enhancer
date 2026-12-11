@@ -1,0 +1,596 @@
+"""`QueuePaneController` owns the queue pane's five inputs and its own frame gate (plan P5b-1).
+
+The page's behaviour tests (`test_queue_pane.py`, `test_queue_pane_compare.py`) are the contract for WHAT the
+Render Queue tab does; these three pin the extraction itself:
+
+(a) the controller is the ONLY writer of the five fields `inputs()` reports - a page double records every direct
+    assignment to those names and must stay untouched after the controller changed its own state;
+(b) `enter()`/`leave()` ask the host to pause exactly once each, and the pane's source goes from the queue item to
+    the render file on the hand-back;
+(c) `on_frame` refuses a picture after the queue tab was left (a decoder's queued delivery is not a painter).
+
+The host here is a plain double with the declared surface (plus the thin internal hooks the moved methods call); no
+window, no app construction and no real decoder - only the patch that lets `new_decoder` build a fake one.
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+_ROOT = str(Path(__file__).resolve().parents[2])
+_ORIGINAL_SYS_PATH = list(sys.path)
+if _ROOT in sys.path:
+    sys.path.remove(_ROOT)
+sys.path.insert(0, _ROOT)
+sys.modules.pop("src.constants", None)
+
+# The app's optional runtime imports: stub them ONLY when the interpreter does not have them.
+try:  # pragma: no cover - the branch taken depends on the interpreter
+    import cpuinfo  # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    _cpuinfo = types.ModuleType("cpuinfo")
+    _cpuinfo.get_cpu_info = lambda *args, **kwargs: {}
+    sys.modules["cpuinfo"] = _cpuinfo
+try:  # pragma: no cover
+    import pypresence  # noqa: F401
+except ModuleNotFoundError:  # pragma: no cover
+    _presence = types.ModuleType("pypresence")
+    _presence.Presence = object
+    sys.modules["pypresence"] = _presence
+
+pytest.importorskip("PySide6")
+
+from src.ui.video import decode as video_decode  # noqa: E402
+from src.ui.preview.queue_pane import QueuePaneController  # noqa: E402
+from src.ui.preview.sink import FILE, QUEUE as QUEUE_SOURCE  # noqa: E402
+
+sys.path[:] = _ORIGINAL_SYS_PATH
+
+
+#: The five fields the controller's `inputs()` reports; a host double must never be written through them.
+_INPUT_FIELDS = ("_queue_pane_owns", "_queue_pane_path", "_queue_pane_input",
+                 "_queue_pane_output", "_queue_pane_decoder")
+
+
+class _Signal:
+    def __init__(self) -> None:
+        self.slots: list = []
+
+    def connect(self, slot) -> None:
+        self.slots.append(slot)
+
+    def emit(self, *args) -> None:
+        for slot in list(self.slots):
+            slot(*args)
+
+
+class _Decoder:
+    """A decoder that answers one held frame at its seek - the route a queue item is shown through."""
+
+    #: Every decoder the controller built in this test (`decoder` fixture clears it), with the path it was asked for.
+    instances: list = []
+
+    def __init__(self, *args, **kwargs) -> None:
+        type(self).instances.append(self)
+        self.frame_ready = _Signal()
+        self.opened = _Signal()
+        self.error = _Signal()
+        self.path: str | None = None
+        self.seeks: list[float] = []
+        self.closed = False
+
+    def open(self, path: str) -> bool:
+        self.path = str(path)
+        return True
+
+    def pause(self) -> None:
+        pass
+
+    def seek(self, seconds: float) -> None:
+        self.seeks.append(float(seconds))
+        self.frame_ready.emit(SimpleNamespace(buffer=bytes(12), width=2, height=2, stride=6,
+                                              format="rgb24", pts=float(seconds), index=0))
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _Tail:
+    """The live tail as the hand-back reads it: seek, pause and its produced head."""
+
+    def __init__(self) -> None:
+        self.seeks: list[tuple[float, bool]] = []
+        self.paused = []
+
+    def seek(self, seconds: float, *, attempt_past_edge: bool = False) -> None:
+        self.seeks.append((float(seconds), bool(attempt_past_edge)))
+
+    def set_paused(self, paused: bool) -> None:
+        self.paused.append(bool(paused))
+
+
+class _Host:
+    """The controller's host: declares the six public methods and records what the controller asks for.
+
+    `__setattr__` records any write to the five input names on the host - exactly the second writer test (a) forbids.
+    """
+
+    def __init__(self, *, jobs=None, released: str | None = None, playhead: float = 0.0) -> None:
+        object.__setattr__(self, "jobs", list(jobs or []))
+        object.__setattr__(self, "pauses", [])
+        object.__setattr__(self, "pictures", [])
+        object.__setattr__(self, "playbacks", [])
+        object.__setattr__(self, "writes", [])
+        object.__setattr__(self, "released", released)
+        object.__setattr__(self, "playhead", float(playhead))
+        object.__setattr__(self, "live_tail", None)
+        object.__setattr__(self, "preview_decoder", None)
+        object.__setattr__(self, "painted", [])
+        object.__setattr__(self, "controller", None)
+
+    def __setattr__(self, name, value) -> None:
+        if name in _INPUT_FIELDS:
+            self.writes.append(name)
+        object.__setattr__(self, name, value)
+
+    # -- the six declared public host methods -------------------------------------------------------
+
+    def pause(self) -> None:
+        self.pauses.append(True)
+
+    def show_picture(self, source, moment, image, **_kwargs) -> None:
+        self.pictures.append((source, moment))
+
+    def open_playback(self, path, position) -> None:
+        self.playbacks.append((path, position))
+        # The page's finished-file playback publishes its first held frame when it is re-opened.
+        self.show_picture(FILE, position, object())
+
+    def close_playback(self) -> None:
+        pass
+
+    def pane_box(self) -> tuple[int, int]:
+        return (960, 540)
+
+    def source_name(self) -> str:
+        return ""
+
+    # -- the thin internal hooks the moved methods call ---------------------------------------------
+
+    def facts(self):
+        return SimpleNamespace(
+            has_queue=True, has_sink=False, sink_source=None,
+            live_tail=self.live_tail, preview_decoder=self.preview_decoder,
+            preview_playhead=self.playhead, playback_path=None, playback_tail=False,
+            source_decoder=None, source_decoder_path=None, rendering=False,
+            form_input="", form_output="", display_attached=False,
+        )
+
+    def queue_jobs(self):
+        return self.jobs
+
+    def selection(self):
+        return self.controller.selection()
+
+    def show_item(self, path) -> None:
+        self.controller.show_item(path)
+
+    def new_decoder(self):
+        return self.controller.new_decoder()
+
+    def repaint_owner(self) -> None:
+        self.controller.repaint_render_owner()
+
+    def follow_source(self) -> None:
+        pass
+
+    def reset_press(self) -> None:
+        pass
+
+    def wire_strip(self) -> None:
+        pass
+
+    def sync_transport(self) -> None:
+        pass
+
+    def observe_owner(self, event, view=None) -> None:
+        pass
+
+    def observe_source_opened(self) -> None:
+        pass
+
+    def begin_frame(self) -> None:
+        pass
+
+    def observe_frame(self, source) -> None:
+        pass
+
+    def observe_painted(self, pts, index) -> None:
+        self.painted.append((pts, index))
+
+    def clear_pane(self) -> None:
+        pass
+
+    def update_wanted(self) -> None:
+        pass
+
+    def mint_generation(self) -> int:
+        return 0
+
+    def forget_source_crop(self) -> None:
+        pass
+
+    def stop_source_decoder(self) -> None:
+        pass
+
+    def open_source_decoder(self) -> bool:
+        return False
+
+    def compare_mode_active(self) -> bool:
+        return False
+
+    def stop_playback_tail(self) -> None:
+        pass
+
+    def render_head(self, tail) -> float:
+        return 8.0
+
+    def clip_duration(self) -> float:
+        return 20.0
+
+    def produced_fraction(self) -> float:
+        return 0.0
+
+    def request_seek(self, fraction) -> bool:
+        return False
+
+    def hold_render(self) -> None:
+        pass
+
+    def item_is_the_job(self) -> bool:
+        return False
+
+    def shown_time(self):
+        return None
+
+    def sink_accepts(self, source) -> bool:
+        return True
+
+    def push_state(self) -> None:
+        pass
+
+
+@pytest.fixture()
+def decoder(monkeypatch):
+    _Decoder.instances = []
+    monkeypatch.setattr(video_decode, "VideoDecoder", _Decoder)
+    return _Decoder
+
+
+def _job(path: str):
+    return SimpleNamespace(inputFile=path, outputPath="", state=SimpleNamespace(status="pending"))
+
+
+def test_the_controller_is_the_only_writer_of_its_inputs_fields(decoder):
+    """(a) After the controller changes every input field, the host double records no direct assignment."""
+    host = _Host(jobs=[_job("/in/a.mkv")])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_path = "/in/a.mkv"
+
+    controller.enter()                      # writes owns, path, input, output and the decoder
+
+    assert host.writes == [], f"the host was written through the input names: {host.writes}"
+    owns, path, shown_input, output, queue_decoder = controller.inputs()
+    assert (owns, path, shown_input, output) == (True, "/in/a.mkv", "/in/a.mkv", None)
+    assert queue_decoder is not None, "show_item opened the controller's one decoder"
+
+
+def test_enter_and_leave_pause_once_and_move_the_pane_source(decoder):
+    """(b) One pause per ownership change; the pane shows the item, then the render's file on the hand-back."""
+    host = _Host(jobs=[_job("/in/a.mkv")], released="/out/render.mkv")
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_path = "/in/a.mkv"
+    controller._queue_pane_released_playback = host.released
+
+    controller.enter()
+    assert host.pauses == [True], "enter() asks the host to pause exactly once"
+
+    controller.leave()
+    assert host.pauses == [True, True], "leave() asks for exactly one more pause"
+
+    assert host.pictures == [(QUEUE_SOURCE, pytest.approx(0.0)), (FILE, pytest.approx(0.0))], (
+        f"the pane's source must go item -> render file, got {host.pictures}")
+    assert host.playbacks == [("/out/render.mkv", pytest.approx(0.0))], (
+        "the hand-back re-opens the render file the queue tab set aside")
+
+
+def test_the_hand_back_restores_the_pane_moment_not_the_render_head():
+    """Measured 2026-12-08: leaving the queue tab on a live render jumped the picture to the render head.
+
+    `repaint_render_owner` asked `render_head(tail)` (the produced edge) while the pane's own moment - untouched by
+    the queue item - stood elsewhere, so a switch with nothing to do with the previewer looked like a restart. The
+    hand-back now seeks where the pane stood; the head is only the fallback for a pane with no moment yet.
+    """
+    host = _Host(playhead=3.0)
+    host.live_tail = _Tail()
+    controller = QueuePaneController(host)
+    host.controller = controller
+
+    controller.repaint_render_owner()
+
+    assert host.live_tail.seeks == [(3.0, False)], (
+        f"the hand-back must keep the pane's moment 3.0s (the render head is 8.0s), got {host.live_tail.seeks}")
+    assert host.live_tail.paused == [True], "the hand-back holds, it never plays"
+
+
+def test_a_pane_standing_on_frame_zero_keeps_zero_instead_of_jumping_to_the_head():
+    """(2026-12-09, the owner's log) `playhead 0.000s -> 4.963s` on leaving the queue tab.
+
+    A render that has just started stands on frame 0, and 0 was read as "no moment yet", so the hand-back seeked the
+    picture forward to the produced edge. The flag says a moment EXISTS; a known 0 is a position like any other.
+    """
+    host = _Host(playhead=0.0)
+    host.live_tail = _Tail()
+    host.facts = lambda: SimpleNamespace(
+        live_tail=host.live_tail, preview_decoder=None, display_attached=False,
+        preview_playhead=0.0, pane_moment_known=True, playback_path=None)
+    controller = QueuePaneController(host)
+    host.controller = controller
+
+    controller.repaint_render_owner()
+
+    assert host.live_tail.seeks == [], f"a known 0 must not become a seek, got {host.live_tail.seeks}"
+    assert host.live_tail.paused == [True], "the hand-back still holds the tail"
+
+
+def test_the_hand_back_falls_back_to_the_render_head_when_the_pane_has_no_moment():
+    """A pane that has never painted has no moment to keep; the produced head is then the honest landing."""
+    host = _Host(playhead=0.0)
+    host.live_tail = _Tail()
+    controller = QueuePaneController(host)
+    host.controller = controller
+
+    controller.repaint_render_owner()
+
+    assert host.live_tail.seeks == [(8.0, True)], host.live_tail.seeks
+
+
+def test_a_frame_after_the_handover_is_refused():
+    """(c) A decoder's queued delivery after the queue tab was left cannot paint the pane."""
+    host = _Host()
+    controller = QueuePaneController(host)
+    host.controller = controller
+    assert controller.owns() is False
+
+    frame = SimpleNamespace(buffer=bytes(12), width=2, height=2, stride=6, pts=1.5, index=0)
+    controller.on_frame(frame)
+
+    assert host.pictures == [], "a pane the controller does not own refused the late picture"
+
+
+def test_a_one_shot_still_lands_where_a_decoded_frame_lands():
+    """The paused press's still is a PICTURE like the decoder's - it must move the same playhead and close the press.
+
+    `show_still` exists so the one-shot (`video/fast_seek.py`) paints through the queue pane's own bookkeeping
+    instead of a second publication point: the frame gate, the per-path playhead, `observe_painted` and the state
+    push. Without that, a still would paint while the bar stayed on the previous moment.
+    """
+    host = _Host()
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_path = "/out/job.mkv"
+
+    controller.show_still(12.5, image=object(), index=301)
+
+    assert host.pictures == [(QUEUE_SOURCE, 12.5)], "a still uses the queue pane's own publication point"
+    assert controller.playhead() == pytest.approx(12.5), "the still moves the item's playhead"
+    assert controller._queue_pane_positions["/out/job.mkv"] == pytest.approx(12.5), (
+        "and the per-path memory, which is what a tab switch returns to")
+    assert host.painted == [(12.5, 301)], "the press closes on the picture"
+
+
+def test_a_still_after_the_handover_is_refused_like_a_frame():
+    """The one-shot runs on a worker: a tab switch between the press and the picture must drop it, not paint it."""
+    host = _Host()
+    controller = QueuePaneController(host)
+    host.controller = controller
+
+    controller.show_still(3.0, image=object())
+
+    assert host.pictures == [] and host.painted == []
+
+
+def _done_job(input_path: str, output_path: str):
+    return SimpleNamespace(inputFile=input_path, outputPath=output_path,
+                           state=SimpleNamespace(status="done"))
+
+
+def test_a_finished_job_hands_over_to_its_output_at_the_same_moment(decoder, tmp_path):
+    """The pane shows a job's INPUT while it renders and its OUTPUT once it is done - at the SAME clip moment.
+
+    The two are different paths, so the output had no remembered playhead and the pane opened it at 0 s: the owner
+    read that as "at the end of the render it seeks itself back to the start" (2026-12-04). The moment carries.
+    The sequence is the real one: the item is asked for while it runs, then asked for again once it is done.
+    """
+    output = tmp_path / "out.mkv"
+    output.write_bytes(b"x")
+    job = SimpleNamespace(inputFile="/in/a.mkv", outputPath=str(output),
+                          state=SimpleNamespace(status="running"))
+    host = _Host(jobs=[job])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.show_item("/in/a.mkv")                   # while it runs: the INPUT goes on the pane
+    assert controller.current_path() == "/in/a.mkv"
+
+    job.state.status = "done"                           # the render finishes
+    # The finish PASSES the moment the pane stands on: the output is a new path with no memory of its own.
+    controller.show_item("/in/a.mkv", position=12.5)
+
+    assert controller.current_path() == str(output), "a done job is shown as its produced file"
+    assert controller._queue_pane_position == pytest.approx(12.5), "the moment on the pane carries over"
+    assert host.pictures and host.pictures[-1][1] == pytest.approx(12.5), (
+        f"and the picture is asked at that moment, not at 0: {host.pictures}")
+
+
+def test_another_item_still_starts_at_its_own_playhead(decoder, tmp_path):
+    """The carry-over is for the SAME job's hand-over, never for a selection: another file starts where it stood."""
+    first = tmp_path / "a.mkv"
+    second = tmp_path / "b.mkv"
+    first.write_bytes(b"x")
+    second.write_bytes(b"x")
+    host = _Host(jobs=[_done_job("/in/a.mkv", str(first)), _done_job("/in/b.mkv", str(second))])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_position = 12.5
+    host.shown_time = lambda: 12.5
+
+    controller.show_item("/in/a.mkv")                   # the item that was on the pane
+    controller.show_item("/in/b.mkv")                   # another row
+
+    assert controller.current_path() == str(second)
+    assert controller._queue_pane_position == pytest.approx(0.0), (
+        "another job's file has no carried moment: it opens at its own remembered playhead (0 here)")
+
+
+def test_the_carried_moment_is_what_the_pane_shows(decoder, tmp_path):
+    """While a job renders the picture comes from the DISPLAY route, so a scrub moves the pane, not the queue counter.
+
+    Carrying `_queue_pane_position` alone would therefore hand over at the frame the queue decoder last held (0.042 s
+    in the owner's session) while the person was looking at 10 s. The finish passes the page's own playhead, which is
+    the picture the eye is on.
+    """
+    output = tmp_path / "out.mkv"
+    output.write_bytes(b"x")
+    job = SimpleNamespace(inputFile="/in/a.mkv", outputPath=str(output),
+                          state=SimpleNamespace(status="running"))
+    host = _Host(jobs=[job])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.show_item("/in/a.mkv")         # while it runs: the input on the pane
+    controller._queue_pane_position = 0.042   # the queue decoder's own last frame
+
+    job.state.status = "done"
+    controller.show_item("/in/a.mkv", position=10.3)
+
+    assert controller.current_path() == str(output)
+    assert host.pictures[-1][1] == pytest.approx(10.3), (
+        f"the hand-over stands where the pane stood, not where its decoder's counter was: {host.pictures}")
+
+
+# --- a cancelled item: the placeholder, and no file read ---------------------------------------------
+
+class _NeverBuilt:
+    """A decoder that fails the test if it is built: a cancelled item must not be opened at all."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        raise AssertionError("a cancelled queue item must not be read")
+
+    # The controller wires these before it opens anything; a refusal must happen before that anyway.
+    class _Sig:
+        def connect(self, *_args, **_kwargs) -> None:
+            raise AssertionError("a cancelled queue item must not be read")
+
+    frame_ready = opened = error = trace = _Sig()
+
+
+def _cancelled_job(input_path: str, output_path: str = ""):
+    return SimpleNamespace(inputFile=input_path, outputPath=output_path,
+                           state=SimpleNamespace(status="cancelled"))
+
+
+def _host_that_records_the_clear(jobs):
+    host = _Host(jobs=jobs)
+    cleared: list = []
+    host.clear_pane = lambda: cleared.append(True)
+    return host, cleared
+
+
+def test_a_stopped_item_answers_its_input_and_never_its_output():
+    """`job_paths` is the ONE resolver: the OUTPUT only for a `done` job with a readable file.
+
+    A stopped pass leaves a PARTIAL output, and a partial file presented as the clip is a fragment whose produced
+    prefix shows and whose rest is the plate (measured 2026-12-11). Both stopped statuses fall back to the input, which
+    is the whole video in the original.
+    """
+    host = _Host()
+    controller = QueuePaneController(host)
+
+    assert controller.job_paths(_cancelled_job("/in/a.mkv", "/out/a.mkv")) == ("/in/a.mkv", "/in/a.mkv"), (
+        "a cancelled job must not resolve to its partial output")
+    assert controller.job_paths(SimpleNamespace(inputFile="/in/a.mkv", outputPath="/out/a.mkv",
+                                                state=SimpleNamespace(status="failed"))) == ("/in/a.mkv", "/in/a.mkv")
+    assert controller.job_paths(SimpleNamespace(inputFile="/in/a.mkv", outputPath="",
+                                                state=SimpleNamespace(status="pending"))) == ("/in/a.mkv", "/in/a.mkv"), (
+        "a pending item shows its input: it is what the job will process")
+
+
+def test_entering_the_queue_tab_on_a_stopped_item_shows_its_input(decoder, tmp_path):
+    """A stopped item shows the WHOLE clip, in the original - never the partial output its attempt left behind.
+
+    Measured 2026-12-11: the pane painted the partial file, so its produced prefix showed frames and the rest showed
+    the plate - a fragment presented as the clip. `job_paths` answers the OUTPUT only for a `done` job, so a stopped
+    one opens its INPUT and the whole video is browseable with no result beside it.
+    """
+    output = tmp_path / "a.mkv"
+    output.write_bytes(b"partial")
+    job = SimpleNamespace(inputFile="/in/a.mkv", outputPath=str(output),
+                          state=SimpleNamespace(status="cancelled"))
+    host = _Host(jobs=[job])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_path = "/in/a.mkv"
+
+    controller.enter()
+
+    assert decoder.instances[-1].path == "/in/a.mkv", (
+        f"the pane opened {[d.path for d in decoder.instances]!r} instead of the clip itself")
+    assert controller.current_path() == "/in/a.mkv"
+    assert controller._queue_pane_output is None, "a stopped job has no result to compare against"
+    assert host.pictures and host.pictures[-1][0] == QUEUE_SOURCE, host.pictures
+
+
+def test_selecting_a_failed_row_shows_the_input_not_the_fragment(decoder, tmp_path):
+    """The cross leaves `failed`; the same rule applies, and the row stays the selection with its memory."""
+    output = tmp_path / "out.mkv"
+    output.write_bytes(b"partial")
+    job = SimpleNamespace(inputFile="/in/a.mkv", outputPath=str(output),
+                          state=SimpleNamespace(status="failed"))
+    host = _Host(jobs=[job])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.on_row_changed(0)
+
+    assert decoder.instances[-1].path == "/in/a.mkv", (
+        f"a failed row opened {[d.path for d in decoder.instances]!r}")
+    assert controller._queue_pane_input == "/in/a.mkv"
+    assert controller._queue_pane_output is None, "a failed job has no result to compare against"
+    assert controller.current_path() == "/in/a.mkv", "the selection memory survives - it is the row, not a picture"
+
+
+def test_a_rendering_item_still_shows_its_input_while_it_runs(decoder):
+    """The other side of the rule: a job in flight shows what it processes - the pane is how you watch it start."""
+    host = _Host(jobs=[_job("/in/a.mkv")])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.on_row_changed(0)
+
+    assert controller.current_path() == "/in/a.mkv"
+    assert controller._queue_pane_decoder is not None

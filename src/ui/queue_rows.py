@@ -1933,7 +1933,7 @@ class QueueRowsView(SurfaceScrollArea):
     pixmap that it BLITS on scroll (`scrollContentsBy`), so a scroll event renders one exposed strip (0.9 row paints and
     ~2.6 ms against the widget path's 14.2 and ~21 ms on the same box). The pixel contract is the row's own: the same
     `QueueRowButton`, rendered onto the host's grabbed backdrop, is identical to the composited row within 8 levels in
-    both looks (`harness/tests/test_queue_virtualisation.py`).
+    both looks (`tests/test_queue_virtualisation.py`).
 
     The painted path is PAINTING ONLY: the rows it draws are hidden widgets, so hover plates, per-region tooltips, the
     keyboard walk and the press that selects a row are the widget path's and do not exist here yet. A host that turns it

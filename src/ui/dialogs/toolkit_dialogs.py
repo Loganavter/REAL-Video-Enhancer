@@ -20,7 +20,7 @@ Import policy
 -------------
 ``src.ui.QTcustom`` is imported near the top of ``REAL-Video-Enhancer.py``, *before* ``toolkit_boot.ensure()`` runs.
 This module therefore boots the toolkit path itself (the same resolver the app uses) and then imports the toolkit.
-If neither is available the module still imports - ``harness/tests`` imports ``UpdateGUIThread`` from ``QTcustom`` on
+If neither is available the module still imports - ``tests`` imports ``UpdateGUIThread`` from ``QTcustom`` on
 interpreters without the toolkit - but constructing a dialog raises a clear ``RuntimeError`` instead of an
 ``ImportError`` three imports deep.
 

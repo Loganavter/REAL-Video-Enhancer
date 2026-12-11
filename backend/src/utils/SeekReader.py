@@ -158,7 +158,7 @@ class SeekReader:
     `forward_limit_seconds` is where a forward move stops being worth a walk: the walk decodes and pipes
     the frames in between, so it costs a frame per skipped frame, while a re-open costs one spawn
     (start-up + demux seek + decoder init, plus the one frame it does send). Measured on this machine by
-    `harness/tests/test_seek_reader.py` with one spawn per request against a warm resident walk:
+    `tests/test_seek_reader.py` with one spawn per request against a warm resident walk:
 
     | read size | spawn | walk per frame | break-even |
     |---|---|---|---|
