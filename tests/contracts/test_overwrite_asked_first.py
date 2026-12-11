@@ -104,7 +104,7 @@ def test_run_asks_before_it_touches_the_pane():
     The body moved to `preview/render_job.py::RenderJobController.start` (phase 5b-4), so the ORDER is asserted where
     it now lives and the page's `run` is asserted to reach it.
     """
-    body = _function("start", Path("src/preview/render_job.py"))
+    body = _function("start", Path("src/jobs/render_job.py"))
     asked = [
         node.lineno
         for node in ast.walk(body)

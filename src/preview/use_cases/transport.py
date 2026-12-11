@@ -177,9 +177,9 @@ def on_original_frame(tab, frame) -> None:
     """
     from PySide6.QtGui import QImage
 
-    # The parser is module-level in `ProcessTab` and a lazy import keeps this module free of a cycle while the
-    # page imports its use cases.
-    from ...ui.tabs.ProcessTab import crop_region
+    # The box rule is pure and lives in the preview package (`preview/crop.py`); the page's own parser
+    # (`parse_borders_line`) stays on the page, where the render log is read.
+    from ..crop import crop_region
 
     image = QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
                    QImage.Format.Format_RGB888).copy()

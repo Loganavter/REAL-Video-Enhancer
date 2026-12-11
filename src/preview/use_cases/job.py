@@ -63,7 +63,7 @@ def on_job_finished(tab) -> None:
     tab._restoreQueueAfterPreview()
     # `pane_keeps_its_frame` is imported here, not at module level: `render_job` imports THIS module, and the predicate
     # is that module's, so the call is made after both are loaded. One rule, not a second copy of "what is complete".
-    from ..render_job import pane_keeps_its_frame
+    from ...jobs.render_job import pane_keeps_its_frame
 
     completed = pane_keeps_its_frame(getattr(tab, "return_codes", ()))
     if tab.currentRenderOptions.isPreview:

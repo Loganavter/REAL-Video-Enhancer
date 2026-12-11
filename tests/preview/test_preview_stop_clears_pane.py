@@ -57,8 +57,8 @@ if "resources_rc" not in sys.modules:
 
 from src.ui.tabs import ProcessTab as process_tab_module
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
-from src.preview import render_job  # noqa: E402
-from src.preview.render_job import RenderJobController, pane_keeps_its_frame  # noqa: E402
+from src.jobs import render_job  # noqa: E402
+from src.jobs.render_job import RenderJobController, pane_keeps_its_frame  # noqa: E402
 from src.preview.state import PreviewBackendKind, PreviewPhase, PreviewState  # noqa: E402
 from src.preview.timeline import position_unprocessed  # noqa: E402
 from src.ui.render.render_log import LEVEL_STATUS, LogLine  # noqa: E402
