@@ -33,7 +33,7 @@ keeps:
 def _supply_compare_source(self) -> None:
     supply.supply_compare_source(self)
 
-# src/ui/preview/use_cases/supply.py — the logic, testable with a SimpleNamespace owner
+# src/preview/use_cases/supply.py — the logic, testable with a SimpleNamespace owner
 def supply_compare_source(tab) -> None:
     ...
 ```
@@ -56,7 +56,7 @@ function-taking-owner shape.
 A second writer is the defect; wrong values are only its symptom. Wherever one datum decides what a user sees or what the
 renderer does, exactly one function may write it, and a test must fail when a second appears.
 
-- The pane's painted pair: `src/ui/preview/pair.py` (planned; today `VideoPreviewSurface._commit_*`) — nothing else calls
+- The pane's painted pair: `src/preview/pair.py` (planned; today `VideoPreviewSurface._commit_*`) — nothing else calls
   `renderer.set_frame`/`set_original`.
 - The compare's source cache: `SourceRegister` — producers only `offer`, the presenter only asks.
 - The generation token: minted by the thing that actually changed (a job, a file, a seek that was *asked for*), never by an
@@ -73,7 +73,7 @@ A worked example with three owners in sequence: **the scrubber's thumb has one a
 drag is live, then the last seek it emitted (closed by the picture arriving within three frames, by a forward ask being
 passed, by a refusal past the reach, or by a 3 s bound), then the state's playhead. Reading it as one question is what
 fixed "the thumb stays at 16 % while the fill runs to 98 %": the press landed, the moves never became asks, so a stuck
-`_scrubbing` owned the thumb and the state fought it (`src/ui/preview/timeline.py`, 2026-11-27).
+`_scrubbing` owned the thumb and the state fought it (`src/preview/timeline.py`, 2026-11-27).
 
 ## 3. A token at landing sites, never at attempt sites
 

@@ -150,7 +150,7 @@ many times a per-event sweep ran). The same field went from 21 and 22 with ~26 m
 
 ## The preview pane has its own measurement file
 
-`src/ui/video/telemetry.py` writes the pane's numbers to `preview-log.txt` in the app's working directory (override with
+`src/preview/transport/telemetry.py` writes the pane's numbers to `preview-log.txt` in the app's working directory (override with
 `RVE_PREVIEW_LOG_FILE`), never into `log.txt`. One record per line, appended and flushed, with a header per process:
 
 ```
@@ -175,7 +175,7 @@ own text (the live matrix's rows do).
 
 `pair_off` is paints whose halves were more than a frame and a half apart **in the pane's own cadence** (the counter used a hard-coded 24 fps until 2026-11-27, which read a two-frame gap at 60 fps as 0); `pair_lone` counts paints that showed ONE half and are in `pair_off`'s denominator, so a pane painting alone reads as such instead of as a perfect pair.
 
-**A press is one record with a lifecycle** (`src/ui/video/press.py`), and that is the unit to read. Before it, the log
+**A press is one record with a lifecycle** (`src/preview/transport/press.py`), and that is the unit to read. Before it, the log
 could say where a seek was asked to go and - on the happy path - where it landed, while four of the owner's own
 sessions pressed four times each and produced no line about the result at all. Now:
 
