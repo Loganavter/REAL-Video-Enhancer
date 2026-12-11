@@ -128,6 +128,8 @@ def test_the_page_derives_no_phase_and_the_engine_names_buffering_once():
     page_source = (ROOT / "src" / "ui" / "tabs" / "ProcessTab.py").read_text(encoding="utf-8")
     assert "Progressed(" in page_source, "the page no longer reports the clip's numbers to the engine"
     assert "phase=self._engine_phase()" in page_source, "the page no longer hands the ENGINE's phase to the state"
+    assert "self._shadow_hold_sync()" in page_source, (
+        "the phase reads the engine's hold: a state-only hold write must be reconciled at the next push")
 
 
 class _Surface:
