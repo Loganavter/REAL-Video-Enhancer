@@ -58,11 +58,13 @@ ALLOWED_UPWARD_IMPORTS = {
     },
 }
 
-#: The page-attribute reads the package still makes with `getattr`, per module: 175 at the wave's tip (87 distinct
-#: fields). The ratchet may only go DOWN; moving a module onto the port lowers it and deletes its entry in
-#: `ALLOWED_PAGE_READS` in the same commit.
-GETATTR_READ_BASELINE = 175
-GETATTR_FIELD_BASELINE = 87
+#: The page-attribute reads the package still makes with `getattr`, per module: 165 reads over 83 distinct fields at
+#: the merge point (measured 2026-12-11 by this module's own `_page_reads`, from 182/87 before the port). The ratchet
+#: may only go DOWN, and it starts at what the tree actually does - a baseline above the current count is slack a
+#: later change can spend without the gate noticing. Moving a module onto the port lowers the count and deletes its
+#: `ALLOWED_PAGE_READS` entry in the same commit.
+GETATTR_READ_BASELINE = 165
+GETATTR_FIELD_BASELINE = 83
 
 
 # -- reading the tree -----------------------------------------------------------------------------
