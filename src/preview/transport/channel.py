@@ -41,18 +41,9 @@ from PySide6.QtGui import QImage
 DISPLAY_HEADER = struct.Struct("<IHHBBBI d I")
 DISPLAY_HEADER_SIZE = DISPLAY_HEADER.size
 DISPLAY_OFFSET_SEQ = 0
-DISPLAY_OFFSET_WIDTH = 4
-DISPLAY_OFFSET_HEIGHT = 6
-DISPLAY_OFFSET_FMT = 8
-DISPLAY_OFFSET_TIME = 15
 #: The `time` value the writer packs when it cannot name the picture.
 DISPLAY_TIME_UNSET = -1.0
 DISPLAY_OFFSET_WANTED = 9
-#: The writer's byte at 10, its reserved word at 11, and the pair's index word after the time; named so neither side
-#: spells a gap by hand.
-DISPLAY_OFFSET_FLAGS = 10
-DISPLAY_OFFSET_RESERVED = 11
-DISPLAY_OFFSET_ORIGINAL_INDEX = 23
 #: `flags` bit 0: the newest picture ANSWERS a seek, and `reserved` holds that request's generation. It exists because
 #: "the first picture with a media time" is no longer the seek's answer - the streaming path names every frame it
 #: draws, so an in-flight streaming frame (the playhead) satisfied that rule first and the pane showed it
@@ -179,7 +170,6 @@ BOX_IDLE = 0
 BOX_REQUESTED = 1
 BOX_READY = 2
 BOX_FAILED = 3
-
 
 
 class DisplayBoxWriter:

@@ -39,19 +39,18 @@ from __future__ import annotations
 
 import dataclasses
 import os
-from collections import OrderedDict
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Callable
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QRegion
+from PySide6.QtGui import QColor, QRegion
 from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
 from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
-from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea, Text
+from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea
 
 from ..render_jobs import fps_text, percentage, short_duration, state_text, task_rate
-from .queue_previews import (PREVIEW_PRIORITY_BACKGROUND, PREVIEW_PRIORITY_VISIBLE, QueuePreviewCache,
+from .queue_previews import (PREVIEW_PRIORITY_VISIBLE, QueuePreviewCache,
                              QueueThumbnailCache)  # noqa: F401 - the old cache name is part of the API
 from . import queue_trace
 from .toolkit_theme import BARE_VARIANT
@@ -61,9 +60,6 @@ from src.ui.icons import themed_icon, themed_lazy
 # -- the row's design geometry (DESIGN px; resolved through `scaled_px` at build/scale time) ---------------------
 #: The row: two text lines and a thumbnail, so the height is the thumb plus the row's own 4 px air top and bottom.
 QUEUE_ROW_HEIGHT_PX = 44
-#: The page's name for the same number (`general_settings.INFO_QUEUE_ROW_HEIGHT_PX` re-exports it): one row is one
-#: Button, and how tall it is belongs to the row, not to the card that shows four of them.
-INFO_QUEUE_ROW_HEIGHT_PX = QUEUE_ROW_HEIGHT_PX
 #: The thumbnail ("a ~64 px rounded thumbnail", owner 2026-12-02), a 16:9 crop of that width.
 QUEUE_THUMB_W_PX = 64
 QUEUE_THUMB_H_PX = 36
@@ -2775,8 +2771,6 @@ class QueueRowsView(SurfaceScrollArea):
         return queue_row_text(job, untitled=self._translate(QUEUE_UNTITLED), translate=self._translate,
                               selected=selected, tooltip=tooltip)
 
-    def _untitled(self) -> str:
-        return self._translate(QUEUE_UNTITLED)
 
     def _translate(self, key: str) -> str:
         from . import i18n
@@ -3880,11 +3874,6 @@ class RenderQueueTable(QWidget):
             return
         self.setSelectedRows(())
 
-    def isSelected(self, row: int) -> bool:  # noqa: N802 - QListWidget spelling
-        return int(row) in self.selectedRows()
-
-    def selectedItems(self) -> list[str]:  # noqa: N802 - QListWidget spelling
-        return [self._items[row] for row in self.selectedRows()]
 
     def selectedCount(self) -> int:  # noqa: N802 - QListWidget spelling
         return len(self.selectedRows())

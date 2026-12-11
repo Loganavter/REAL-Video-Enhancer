@@ -13,8 +13,7 @@ from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QSize, Qt)
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout,
     QWidget)
-import resources_rc
-import resources_rc
+import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page body is a toolkit scroll area and its tab strip the toolkit's tab host: a stock `QScrollArea`/`QTabWidget`
 # paints through the widget style (so the page QSS styled them) while these paint themselves and read theme tokens.
 # `Button` is the toolkit's `QPushButton`; the page imports no compatibility adapter.

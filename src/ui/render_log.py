@@ -356,11 +356,6 @@ class BuildSlot:
         return " ".join(part for part in (self.model, self.precision) if part) or "engine"
 
 
-def build_key(engine_name: str, *, gpu: str = "") -> str:
-    """:meth:`BuildSlot.key` for a bare engine name (the history's dictionary key)."""
-    return build_slot(engine_name, gpu=gpu).key
-
-
 def format_duration(seconds: float) -> str:
     """``48 s`` / ``4 min 10 s`` / ``1 h 03 min`` - the shape the build hint and its estimate both read."""
     total = int(round(max(0.0, float(seconds))))

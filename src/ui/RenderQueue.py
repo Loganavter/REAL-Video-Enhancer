@@ -298,7 +298,7 @@ class RenderOptions:
         
 
 
-from dataclasses import dataclass as _dataclass, field as _field
+from dataclasses import dataclass as _dataclass
 from time import monotonic as _monotonic, time as _wallclock
 
 
@@ -801,12 +801,6 @@ class RenderQueue:
             landed = list(range(insert_at, insert_at + len(carried)))
             self._refresh(landed, current=landed[0])
             return True
-
-    def remove(self):
-        return self.removeSelected()
-
-    def moveitem(self, direction="up"):
-        return self.moveSelected(direction)
 
 
 def batch_add_message(added: int, *, total: int | None = None) -> str:

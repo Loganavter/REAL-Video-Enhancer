@@ -6,11 +6,9 @@ from typing import TYPE_CHECKING
 from types import SimpleNamespace
 from threading import Thread
 import re
-from time import sleep
-from multiprocessing import shared_memory
 
 from PySide6 import QtGui
-from PySide6.QtGui import QImage, QPixmap, QPainter, QPainterPath, QColor
+from PySide6.QtGui import QImage, QPixmap, QPainter, QPainterPath
 from PySide6.QtCore import (
     QEvent,
     QObject,
@@ -18,15 +16,13 @@ from PySide6.QtCore import (
     QPointF,
     QRect,
     QRectF,
-    QSize,
     Qt,
     QThread,
-    QUrl,
     Slot,
 )
 
 from .RenderQueue import RenderQueue
-from ..render_jobs import fps_number, short_duration
+from ..render_jobs import fps_number
 from .render_log import (
     BuildHistory,
     LiveStatus,
@@ -37,7 +33,6 @@ from .render_log import (
 )
 from ..preview.transport import telemetry
 from . import shared_flag
-from . import i18n
 
 from .AnimationHandler import AnimationHandler
 from .QTcustom import (
@@ -61,7 +56,8 @@ from ..preview.transport.channel import (
     format_eta,
 )
 from ..preview.display_bridge import DisplayBridge, owner_policy
-from ..preview.compare import COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES, CompareController
+from ..preview.compare import (COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES,  # noqa: F401 - re-exported to tests
+                               CompareController)
 from ..preview.file_bridge import FileBridge, TailBridge
 from ..preview.host import PreviewHost
 from ..preview.inputs import inputs_of
@@ -73,27 +69,20 @@ from ..preview.source_register import ResultPicture
 from ..preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
-from ..preview.engine import (Cleared, FrameArrived, JobFinished, JobStarted, LoanAsked, OwnerNamed,
-                             Press, SerialMinted, Source, SourceOpened, TabChanged)
+from ..preview.engine import (Cleared, FrameArrived, LoanAsked, OwnerNamed,
+                             Press, SerialMinted, Source, SourceOpened)
 from ..preview.shadow import MismatchView, source_of
 from ..preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL
-from ..preview.use_cases import job, present, seek, supply, transport
+from ..preview.use_cases import present, seek, supply, transport
 from ..preview.state import PreviewBackendKind
 from ..constants import (
-    BACKEND_PATH,
-    PYTHON_EXECUTABLE_PATH,
-    MODELS_PATH,
-    CUSTOM_MODELS_PATH,
     PAUSED_STATE_SHARED_MEMORY_ID,
-    INPUT_TEXT_FILE,
     FFMPEG_PATH,
-    CWD,
     PLATFORM,
 )
 from ..Util import (
     log,
 )
-from ..integrations.DownloadModels import DownloadModel
 from .SettingsTab import Settings
 from .render_command import build_command as build_render_command
 from ..integrations.DiscordRPC import DiscordRPC
@@ -566,10 +555,10 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
                          seq=(seq if seq is not None else index),
                          pts=moment, index=index, path_key=_frame_path_key(page, source))
         try:
-            admitted = sink().present(source, frame=frame,
-                                      commit=lambda: commit(moment, image, generation))
+            sink().present(source, frame=frame,
+                         commit=lambda: commit(moment, image, generation))
         except Exception:
-            admitted = False
+            pass
         return
     setter = getattr(pane, "set_result", None)
     if callable(setter):
@@ -632,12 +621,12 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
         frame = FrameRef(source=source, serial=generation, seq=index,
                          pts=pts, index=index, path_key=_frame_path_key(page, source))
         try:
-            admitted = sink().present(source, frame=frame,
-                                      commit=lambda: commit_planes(planes, strides, width, height, index=index,
+            sink().present(source, frame=frame,
+                         commit=lambda: commit_planes(planes, strides, width, height, index=index,
                                                                    pts=pts, format=format, color_space=color_space,
                                                                    color_range=color_range, gui_ms=gui_ms))
         except Exception:
-            admitted = False
+            pass
         return
     setter = getattr(pane, "set_frame_planes", None)
     if not callable(setter):
@@ -3006,10 +2995,6 @@ class ProcessTab:
         )  # need quit and wait to allow process to exit safely
         self.workerThread.start()
 
-    def splitListIntoStringWithNewLines(self, string_list: list[str]):
-        # Join the strings with newline characters
-        return "\n".join(string_list)
-        # Set the text to the QTextEdit
 
     def questionToOverride(self):
         from src.ui.dialogs.toolkit_dialogs import confirm
@@ -3313,9 +3298,6 @@ class ProcessTab:
         except Exception:
             return True
 
-    def _refresh_pane_panning(self) -> None:
-        """Mirror the pane's gesture into the one input `inputs_of` reads. Logic: `_mirror_pane_panning`."""
-        _mirror_pane_panning(self)
 
     def _end_pan(self) -> None:
         """End a gesture on the pane when the page ends what it was showing. Logic: `_end_pane_pan`."""
@@ -4970,9 +4952,6 @@ class ProcessTab:
         except Exception:
             return False
 
-    def _queue_job_paths(self, job) -> tuple[str, str]:
-        """`(input, shown)` for a queue job: its OUTPUT when `done` and that file exists, else its INPUT."""
-        return self._ensure_queue().job_paths(job)
 
     def _show_queue_item(self, path: str, position: float | None = None) -> None:
         """One decoder on the selected file, held at its remembered playhead (`self._queue_pane_positions`).
@@ -4987,8 +4966,6 @@ class ProcessTab:
         """Build the queue decoder at the pane's box; `None` when this build has no `max_size` (an older decoder)."""
         return self._ensure_queue().new_decoder()
 
-    def _on_queue_pane_opened(self, duration: float, fps: float, frames_total: float) -> None:
-        self._ensure_queue().on_decoder_opened(duration, fps, frames_total)
 
     def _on_queue_pane_frame(self, frame) -> None:
         """One frame from the queue decoder: painted only while the queue tab still owns the pane."""
@@ -5546,9 +5523,6 @@ class ProcessTab:
         """Close the decoder, its thread and the register it filled. Logic: `compare.stop_source_decoder`."""
         self._ensure_compare().stop_source_decoder()
 
-    def _on_preview_opened(self, duration: float, fps: float, frames_total: float) -> None:
-        """A file opened; the body and the duration moved to `FileBridge.on_opened` (phase 5b-3)."""
-        self._file_bridge.on_opened(duration, fps, frames_total)
 
     def _pane_frame_report(self, stats) -> None:
         """One line per second: what the tail/decoder handed the pane and where it stopped.
@@ -5667,8 +5641,6 @@ class ProcessTab:
 
         return rounded_pixmap
 
-    def modelNameToFile(self):
-        pass
 
     def _engine_history(self) -> BuildHistory:
         """The recorded build durations, loaded once per process from beside `settings.txt`."""

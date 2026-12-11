@@ -37,7 +37,6 @@ if TYPE_CHECKING:  # pragma: no cover - annotations only; this module must impor
         RichTextView,
         SurfaceScrollArea,
         Text,
-        TextListWidget,
         ToastProgressBar,
         TopTabHost,
     )

@@ -27,8 +27,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QIconEngine, QKeySequence, QPainter, QPen, QPixmap, QRegion, QShortcut
+from PySide6.QtCore import QEvent, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QRegion, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
@@ -40,7 +40,6 @@ from sli_ui_toolkit.widgets import Button, ButtonFamily, Layer, Text
 
 from .actions import (
     ACTIONS,
-    BOTTOM,
     ActionSpec,
     actions_for,
     build_button,

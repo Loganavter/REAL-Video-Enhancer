@@ -789,12 +789,6 @@ class SettingUpBackendPopup(ToolkitDialog):
     def setOutput(self, output) -> None:  # noqa: N802
         self.output = output
 
-    def getReturnCode(self):  # noqa: N802
-        return self.return_code
-
-    def getOutput(self):  # noqa: N802
-        return self.output
-
 
 # --------------------------------------------------------------------------------------------------------------------
 # 4. DisplayCommandOutputPopup - modal command runner with a live console

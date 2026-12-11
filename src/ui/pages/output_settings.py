@@ -12,13 +12,12 @@ from __future__ import annotations
 from PySide6.QtCore import (QCoreApplication, QSize, Qt)
 from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout,
     QWidget)
-import resources_rc
-import resources_rc
+import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `CustomLineEdit` for a
 # `QLineEdit`, `Button` for a `QPushButton`, `CheckBox` for a `QCheckBox`, `ComboBox` for a `QComboBox` and
 # `DoubleSpinBox` for a `QDoubleSpinBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
-from sli_ui_toolkit.widgets import (CheckBox, ComboBox, CustomLineEdit, DoubleSpinBox, SurfacePanel,
+from sli_ui_toolkit.widgets import (CheckBox, ComboBox, DoubleSpinBox, SurfacePanel,
     SurfaceScrollArea, Text)
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.typography import apply, BODY_PT
@@ -36,10 +35,6 @@ STOCK_SCROLLBAR_WIDTH = 8
 #: defaults to centre, which would move every value to the middle of its box.
 SPIN_ALIGNMENT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 
-#: The output path field's MINIMUM height in DESIGN px: the Designer's ``(0, 25)``. A design value, so it is resolved
-#: through `scaled_px()` at construction and on every factor change - the toolkit field re-pins its own height on a
-#: scale change, and the page's floor has to follow it.
-ROW_MIN_HEIGHT_PX = 25
 
 #: The scene-change threshold's design row: the Designer's ``75x30`` value field.
 FIELD_WIDTH_PX = 75

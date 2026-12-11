@@ -14,12 +14,12 @@ import os
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import (QCoreApplication, QElapsedTimer, QEvent, QObject, QRect, QRectF, QSettings,
+from PySide6.QtCore import (QCoreApplication, QElapsedTimer, QEvent, QObject, QRectF, QSettings,
     QSize, QStandardPaths, Qt, QTimer)
 from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainterPath, QShortcut
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QGridLayout, QHBoxLayout,
     QSizePolicy, QSpacerItem, QStyle, QVBoxLayout, QWidget)
-import resources_rc
+import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `CustomLineEdit` for a
 # `QLineEdit`, `Button` for a `QPushButton`, `CheckBox` for a `QCheckBox`, `ComboBox` for a `QComboBox` and
 # `DoubleSpinBox` for a `QDoubleSpinBox`. Nothing here needs a Qt-shaped compatibility adapter.
@@ -31,8 +31,7 @@ from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.widgets.tile_preview import TilePreview
 from src.ui.typography import apply, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
-from src.ui.queue_rows import (INFO_QUEUE_ROW_HEIGHT_PX as _QUEUE_ROW_HEIGHT_PX, QueueRowColors,
-                              QueueRowMetrics, queue_row_colors, render_queue)
+from src.ui.queue_rows import (QueueRowMetrics, queue_row_colors, render_queue)
 from src.ui.render_jobs import fps_number, task_rate
 from src.ui.pages.handles import GeneralSettingsHandles
 from src.ui.scale_follower import ScaleFollower
@@ -119,7 +118,6 @@ INFO_FPS_LABEL_GAP_PX = 6
 #: Digits the fps number's column always reserves: a render that climbs 9 -> 10 -> 100 must not move the plate.
 INFO_FPS_DIGITS = 3
 INFO_ACTION_GAP_PX = 6
-INFO_TAG_RADIUS_PX = 3
 INFO_TAG_INSET_X_PX = 6
 INFO_TAG_INSET_Y_PX = 3
 INFO_PILL_RADIUS_PX = 9
@@ -131,7 +129,6 @@ INFO_BAR_HEIGHT_PX = 6
 #: what the empty card says. Four rows is the card's whole budget in the info column: the box is exactly
 #: `INFO_QUEUE_ROWS * row_height` and the fifth row scrolls inside it.
 INFO_QUEUE_ROWS = 4
-INFO_QUEUE_ROW_HEIGHT_PX = _QUEUE_ROW_HEIGHT_PX
 
 #: The card's two sentences, as catalogue KEYS (translated at build/retranslate time, never stored translated).
 INFO_QUEUE_EMPTY = "The render queue is empty."
@@ -419,28 +416,6 @@ def _as_int(text: str) -> int:
         return max(0, int(float(str(text).strip())))
     except (TypeError, ValueError):
         return 0
-
-
-def _upscale_tag(resolution_in: str, resolution_out: str) -> int | None:
-    """The whole upscale factor between two ``WxH`` strings, or ``None`` when they do not state one.
-
-    The tag is the one fact the headline adds: the resolution is the panel's reason to exist, and "2x upscale" is the
-    multiplier the output size carries. A non-integer ratio (or a source size that is not one) states no tag rather
-    than a rounded lie.
-    """
-    try:
-        in_w, in_h = (int(part) for part in str(resolution_in).lower().split("x", 1))
-        out_w, out_h = (int(part) for part in str(resolution_out).lower().split("x", 1))
-    except (TypeError, ValueError):
-        return None
-    if in_w <= 0 or in_h <= 0 or out_w <= 0 or out_h <= 0:
-        return None
-    if out_w % in_w or out_h % in_h:
-        return None
-    width_ratio, height_ratio = out_w // in_w, out_h // in_h
-    if width_ratio != height_ratio or width_ratio <= 1:
-        return None
-    return width_ratio
 
 
 @dataclass(frozen=True)

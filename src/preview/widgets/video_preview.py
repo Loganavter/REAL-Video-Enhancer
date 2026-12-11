@@ -50,7 +50,6 @@ import time
 
 from dataclasses import dataclass
 
-import os
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage

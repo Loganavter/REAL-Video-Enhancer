@@ -1492,7 +1492,7 @@ def install(window) -> None:
         """
         from PySide6.QtCore import QPoint
         from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSlider, QComboBox,
-                                       QLabel, QLineEdit, QWidget)
+                                       QLineEdit, QWidget)
 
         kinds = (QAbstractButton, QComboBox, QLineEdit, QAbstractSlider, QAbstractItemView)
         rows = []
@@ -1605,7 +1605,7 @@ def install(window) -> None:
         receives no mouse events (`delivered: []`, measured 2026-12-08). The list says whether the handed window is the
         shown one or whether a second top-level (a rebuilt shell, a dialog host) is.
         """
-        from PySide6.QtWidgets import QApplication, QWidget
+        from PySide6.QtWidgets import QApplication
 
         rows = []
         for widget in QApplication.topLevelWidgets():
@@ -1650,7 +1650,7 @@ def install(window) -> None:
         inside the same hidden tile - says so). The state is what a test cares about, so this sets it through the widget's
         own API and answers before/after, which also makes the press-versus-state distinction visible at the call site.
         """
-        report_was_visible = show_window()
+        show_window()
         from PySide6.QtWidgets import QWidget
 
         matches = window.findChildren(QWidget, name)
@@ -1692,8 +1692,8 @@ def install(window) -> None:
         offscreen tests deliver their own events - this routes the click the way the platform does, through the widget
         the hit-test finds.
         """
-        report_was_visible = show_window()
-        from PySide6.QtCore import QPoint, QPointF, Qt
+        show_window()
+        from PySide6.QtCore import QPoint, Qt
         from PySide6.QtGui import QCursor
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QWidget
@@ -1742,7 +1742,6 @@ def install(window) -> None:
         # The geometry chain: a painted list is three widgets deep, and a press that never reaches the rows widget looks
         # exactly like "the click was ignored".
         chain = []
-        node = widget
         rows = getattr(widget, "_rows", None)
         # A toolkit `Button` carries `_rows` too - a LIST of content rows, not the painted rows widget. Reading
         # `.x()` off it raised, and the exception took the whole poll loop (the channel) down with it (measured
@@ -2096,7 +2095,7 @@ def install(window) -> None:
         runs, it is what the app's own preview button is driven with, and it cannot silently hit a neighbour - which is
         what a proof that "the press happened during the read" needs.
         """
-        from PySide6.QtWidgets import QAbstractButton, QWidget
+        from PySide6.QtWidgets import QWidget
 
         matches = window.findChildren(QWidget, name)
         widget = next((candidate for candidate in matches if candidate.isVisibleTo(window)),
@@ -2352,7 +2351,6 @@ def install(window) -> None:
         keeps running the old modules: this answer names the file each module came from, the git commit of every repo
         involved, and whether the functions the fix added exist in the loaded copy.
         """
-        import inspect as _inspect
         import subprocess as _subprocess
         import sys as _sys
 

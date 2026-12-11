@@ -9,14 +9,12 @@ counts that gate records.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QVBoxLayout)
-import resources_rc
+import resources_rc  # noqa: F401 - registers the compiled Qt resources
 
-from sli_ui_toolkit.widgets import SurfacePanel, ConsoleView
+from sli_ui_toolkit.widgets import SurfacePanel
 from src.ui.widgets.in_window_menus import InWindowConsoleView
 from src.ui.layout_metrics import CONTENT_PLATE_RADIUS_PX, scale_layout
-import resources_rc
 from src.ui.typography import apply, SMALL_PT
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 from src.ui.pages.handles import LogsHandles

@@ -45,15 +45,6 @@ class AnimationHandler:
     def fadeOutAnimation(self, qObject: QWidget, n=None):
         self._fade(qObject, 1.0, 0.0)
 
-    def fade_to_color(self, color):
-        self.animation = QPropertyAnimation(self, b"styleSheet")
-        self.animation.setDuration(5000)  # Duration in milliseconds
-        self.animation.setStartValue(self.styleSheet())
-        self.animation.setEndValue(color)
-        self.animation.setEasingCurve(QEasingCurve.InOutQuad)
-        self.animation.start()
-
-        self.animation.start()
 
     def dropDownAnimation(self, widget: QWidget, duration=200):
         # disabled on purpose: the body below is kept for when the animation comes back. The

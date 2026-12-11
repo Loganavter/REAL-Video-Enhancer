@@ -1710,10 +1710,6 @@ class FpsChart(QWidget):
         """What this chart draws (the model's own copy, so a test can compare the two)."""
         return self._series
 
-    def set_series(self, series: FpsSeries) -> None:
-        self._series = series
-        self._cursor = None
-        self.update()
 
     def cursor(self) -> ChartCursor | None:
         """The crosshair the next paint would draw, or None when the pointer is outside the chart."""
@@ -1974,7 +1970,6 @@ def _paint_crosshair(painter: QPainter, cursor: ChartCursor, plot_rect: QRectF) 
     painter.drawRoundedRect(cursor.readout, 3.0, 3.0)
     painter.setPen(QPen(_chart_token("line"), 1))
     painter.drawText(cursor.readout, int(Qt.AlignmentFlag.AlignCenter), cursor.text)
-
 
 
 class QueuePropertiesDialog(ToolkitDialog):

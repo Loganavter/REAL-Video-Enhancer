@@ -2,7 +2,6 @@ import os
 from PySide6.QtWidgets import QMainWindow
 from .QTcustom import RegularQTPopup, NetworkCheckPopup, remove_combobox_item_by_text
 from ..integrations.DownloadDeps import DownloadDependencies
-from .Updater import ApplicationUpdater
 from ..constants import IS_FLATPAK, PLATFORM, CWD, USE_LOCAL_BACKEND, HOME_PATH, PLATFORM, IS_FLATPAK, CWD, CPU_ARCH
 from ..models.BuiltInTorchVersions import TorchVersion
 from .GPUDetect import GPUDetect
@@ -23,7 +22,6 @@ class DownloadTab:
         self.downloadDeps = DownloadDependencies()
         self.backends = backends
         self.skip_info_popup = skip_info_popup
-        self.applicationUpdater = ApplicationUpdater()
 
         self.has_enough_space = True
         if IS_FLATPAK:

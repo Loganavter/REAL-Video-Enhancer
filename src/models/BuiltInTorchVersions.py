@@ -1,6 +1,4 @@
-import requests
 from dataclasses import dataclass
-from ..ui.SettingsTab import Settings
 
 @dataclass
 class TorchVersion:

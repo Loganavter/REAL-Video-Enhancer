@@ -33,34 +33,6 @@ import os
 import subprocess
 
 
-def run_executable(exe_path):
-    try:
-        # Run the executable and wait for it to complete
-        result = subprocess.run(exe_path, check=True, capture_output=True, text=True)
-
-        # Print the output of the executable
-        print("STDOUT:", result.stdout)
-
-        # Print any error messages
-        print("STDERR:", result.stderr)
-
-        # Print the exit code
-        print("Exit Code:", result.returncode)
-
-    except subprocess.CalledProcessError as e:
-        print("An error occurred while running the executable.")
-        print("Exit Code:", e.returncode)
-        print("Output:", e.output)
-        print("Error:", e.stderr)
-        return False
-    except FileNotFoundError:
-        print("The specified executable was not found.")
-        return False
-    except Exception as e:
-        print("An unexpected error occurred:", str(e))
-        return False
-    return True
-
 @dataclass
 class Dependency(ABC):
     updatable: bool
@@ -246,8 +218,6 @@ class VCRedList(Dependency):
                 )
 
 
-
-
 class DownloadDependencies:
     """
     Downloads platform specific dependencies python and ffmpeg to their respective locations and creates the directories
@@ -255,10 +225,6 @@ class DownloadDependencies:
     """
     def __init__(self, use_torch_nightly:bool = False):
         self.use_torch_nightly = use_torch_nightly
-    def download_all_deps(self):
-        for dep in Dependency.__subclasses__():
-            d = dep()
-            d.download()
 
     def pip(
         self,

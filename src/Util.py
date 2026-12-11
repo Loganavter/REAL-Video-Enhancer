@@ -1,5 +1,4 @@
 import os
-import warnings
 import requests
 import stat
 import tarfile
@@ -12,10 +11,8 @@ import distro
 import webbrowser
 import zipfile
 import sys
-import time
-from functools import wraps
 
-from .constants import CWD, IS_FLATPAK, PLATFORM, HOME_PATH, CPU_ARCH
+from .constants import CWD, PLATFORM, HOME_PATH, CPU_ARCH
 
 
 class FileHandler:
@@ -121,20 +118,6 @@ class FileHandler:
         if not os.path.exists(dir):
             os.mkdir(dir)
 
-    @staticmethod
-    def getUnusedFileName(base_file_name: str, outputDirectory: str, extension: str):
-        """
-        Returns an unused file name by adding an iteration number to the file name.
-        """
-        iteration = 0
-        output_file = base_file_name
-        while os.path.isfile(base_file_name):
-            output_file = os.path.join(
-                outputDirectory,
-                f"{base_file_name}_({iteration}).{extension}",
-            )
-            iteration += 1
-        return output_file
     @staticmethod
     def getDefaultOutputFolder() -> str:
         """
@@ -268,8 +251,6 @@ try:
         pass
 except Exception:
     pass                                    # a read-only tree keeps the old behaviour rather than failing to start
-
-
 
 
 def getAvailableDiskSpace() -> float:
@@ -415,11 +396,6 @@ def makeExecutable(file_path):
     os.chmod(file_path, st.st_mode | stat.S_IEXEC)
 
 
-def warnAndLog(message: str):
-    warnings.warn(message)
-    log("WARN: " + message)
-
-
 def createDirectory(dir: str):
     if not os.path.exists(dir):
         os.mkdir(dir)
@@ -434,17 +410,6 @@ def removeFile(file):
         os.remove(file)
     except Exception:
         print("Failed to remove file!")
-
-
-def downloadFile(link, downloadLocation):
-    response = requests.get(
-        link,
-        stream=True,
-    )
-
-    with open(downloadLocation, "wb") as f:
-        for chunk in response.iter_content(chunk_size=1024):
-            f.write(chunk)
 
 
 def extractTarGZ(file):
@@ -476,78 +441,6 @@ def errorAndLog(message: str):
     raise os.error("ERROR: " + message)
 
 
-def checkForWritePermissions(dir):
-    """
-    Checks for write permissions in the current directory.
-
-    Also reads the flatpak-info file to see if the directory is in the current allowed r/w dirs.
-    Args:
-        - the directory to check if permissions are in
-    """
-    if not os.path.isdir(dir):
-        return False
-
-    i = 2  # change this to 1 to debug flatpak
-    if IS_FLATPAK or i == 1:
-        with open("/.flatpak-info", "r") as f:
-            result = f.readlines()
-
-        directories_with_permissions = []
-        for i in result:
-            if "filesystems=" in i:
-                i = i.split(";")
-                s = []
-                for e in i:
-                    if len(e) > 0 and i != "\n":
-                        s.append(e)
-                for j in s:
-                    j = j.replace("filesystems=", "")
-                    if j == "xdg-download":
-                        j = f"{HOME_PATH}/Downloads"
-                    j = j.replace("xdg-", f"{HOME_PATH}/")
-                    j = j.replace("~", f"{HOME_PATH}")
-                    directories_with_permissions.append(j)
-        for i in directories_with_permissions:
-            if dir[-1] != "/":
-                dir += "/"
-            log(
-                f"Checking dir: {i.lower()} is in or equal to Selected Dir: {dir.lower()}"
-            )
-
-            if (
-                i.lower() in dir.lower()
-                or "io.github.tntwise.real-video-enhancer" in dir.lower()
-                and ":ro" not in i
-            ):
-                return True
-            else:
-                if "/run/user/1000/doc/" in dir:
-                    dir = dir.replace("/run/user/1000/doc/", "").split("/")
-                    permissions_dir = ""
-                    for index in range(len(dir)):
-                        if index != 0:
-                            permissions_dir += f"{dir[index]}/"
-                    if HOME_PATH not in permissions_dir:
-                        dir = f"{HOME_PATH}/{permissions_dir}"
-                    else:
-                        dir = f"/{permissions_dir}"
-
-                log(
-                    f"Checking dir: {i.lower()} is in or equal to Selected Dir: {dir.lower()}"
-                )
-                if (
-                    i.lower() in dir.lower()
-                    or "io.github.tntwise.real-video-enhancer" in dir.lower()
-                    and ":ro" not in i
-                ):
-                    return True
-
-        return False
-    else:
-        if os.access(dir, os.R_OK) and os.access(dir, os.W_OK):
-            return True
-        return False
-
 def open_folder(folder):
     if PLATFORM == "win32":
         os.startfile(folder)
@@ -566,43 +459,3 @@ class subprocess_popen_without_terminal(subprocess.Popen):
                 kwargs["startupinfo"] = subprocess.STARTUPINFO()
                 kwargs["startupinfo"].dwFlags |= subprocess.STARTF_USESHOWWINDOW
         super().__init__(*args, **kwargs)
-    
-
-def create_independent_process(target_func, *args, **kwargs):
-    """
-    Creates a completely independent process that won't interfere with PyQt's main application
-    """
-    import os
-    import sys
-    from multiprocessing import Process, set_start_method
-
-    # Force the 'spawn' method on all platforms for complete process isolation
-    try:
-        set_start_method('spawn', force=True)
-    except RuntimeError:
-        # Method already set, ignore
-        pass
-    
-    # Set environment variables to avoid Qt conflicts
-    env = os.environ.copy()
-    env['QT_PLUGIN_PATH'] = ''
-    env['QT_QPA_PLATFORM_PLUGIN_PATH'] = ''
-    
-    # Create process with isolated environment
-    process = Process(target=target_func, args=args, kwargs=kwargs)
-    
-    # Set process to daemon so it terminates with main process
-    process.daemon = True
-    
-    return process
-
-def print_execution_time(func):
-    @wraps(func)
-    def wrapper(*args, **kwargs):
-        start = time.time()
-        result = func(*args, **kwargs)
-        end = time.time()
-        print(f"{func.__name__} : {end - start:.6f} seconds")
-        return result
-    return wrapper
-

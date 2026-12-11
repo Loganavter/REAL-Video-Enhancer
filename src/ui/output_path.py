@@ -421,9 +421,3 @@ def apply_chosen(general, derivation: Derivation, settings) -> str:
     return path
 
 
-def reset_path(general, settings) -> None:
-    """The settings were reset: the path goes back to the empty field and to the derivation."""
-    store_user_path(settings, "")
-    show_path(general, "")
-
-
