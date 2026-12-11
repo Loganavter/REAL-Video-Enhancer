@@ -236,7 +236,9 @@ def test_the_ask_has_exactly_the_write_sites_the_table_lists():
     cited = set()
     for row in rows:
         assert len(row) == 3, row
-        path, _, number = row[0].strip("`").rpartition(":")
+        cited_token = re.search(r"`([^`]+)`", row[0])
+        assert cited_token, f"a row's site carries no `file:line`: {row[0]!r}"
+        path, _, number = cited_token.group(1).rpartition(":")
         assert path.startswith("src/") and number.isdigit(), f"a row's site is not file:line: {row[0]!r}"
         cited.add((path, int(number)))
     measured = {(name, number) for name, number, line in _source_lines(ASK_FIELD)

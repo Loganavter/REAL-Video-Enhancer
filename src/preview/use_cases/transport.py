@@ -92,7 +92,11 @@ def on_preview_pause_toggled(tab, paused: bool) -> None:
     presenter's state object (`PreviewHost`), which calls this for the effects.
     """
     telemetry.event("transport", paused=int(bool(paused)))
-    tab._display_seek_pending = False
+    # The ask's ONE writer: a transport toggle closes the page's ask, and the engine's loan goes with it (`LoanClosed`).
+    # Before this the page's flag was cleared here and the engine kept its copy, which `_admit_picture` read back.
+    from .seek import set_display_ask
+
+    set_display_ask(tab, pending=False, why="transport")
     # One line per change, with the owner: the pane can be painted by three different things, and "the button did
     # nothing" needs to be answerable from log.txt alone.
     owner = "tail" if getattr(tab, "_live_tail", None) is not None else (

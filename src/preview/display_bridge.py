@@ -136,6 +136,10 @@ class DisplayBridge(QObject):
         else:
             setattr(self, name, value)
 
+    def _ask_holder(self):
+        """The object the ask's field lives on: the host in the harness mode, this bridge otherwise (as `_field` does)."""
+        return self._host if self._host_backed else self
+
     def chain(self):
         """The feed when there is one, else the reader - both answer the same poll/wanted/status calls."""
         return self._field("_feed") or self._field("_display")
@@ -390,9 +394,10 @@ class DisplayBridge(QObject):
         self.commit(FEED, self.shown_time(), image)
         if holding:
             # That was the requested frame (a held pane gets no other published ones): hold again from here, and let
-            # the renderer stop staging for a picture nobody is following.
+            # the renderer stop staging for a picture nobody is following. The ask's ONE writer closes it (and tells
+            # the engine) BEFORE `set_wanted`, whose owner read includes the pending ask.
             self._set("_display_loan_paid", True)
-            self._set("_display_seek_pending", False)
+            seek_use_case.set_display_ask(self._host, pending=False, why="answer", holder=self._ask_holder())
             self.set_wanted(False)
         return True
 
@@ -448,7 +453,7 @@ class DisplayBridge(QObject):
 
     def start_loan(self, fraction) -> None:
         """Begin this job's question (called from the start hold): a previous job's intent must not survive."""
-        self._set("_display_seek_pending", False)
+        seek_use_case.set_display_ask(self._host, pending=False, why="new-loan", holder=self._ask_holder())
         # The intent is recorded BEFORE the ask: the first write can fail outright (the reader is not attached yet
         # right after `Popen`), and a renewal keyed on "the ask went out" would then never run.
         self._set("_display_loan_fraction", None if fraction is None else float(fraction))
@@ -466,7 +471,7 @@ class DisplayBridge(QObject):
 
     def clear_pending(self) -> None:
         """Drop a pending seek without touching the loan (a new job, or the end of one)."""
-        self._set("_display_seek_pending", False)
+        seek_use_case.set_display_ask(self._host, pending=False, why="cleared", holder=self._ask_holder())
 
     def _renew_start_loan(self) -> None:
         """Ask again for the one frame a HELD pane stands on, while no picture answers the ask.

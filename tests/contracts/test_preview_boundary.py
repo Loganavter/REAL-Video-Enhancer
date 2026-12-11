@@ -58,13 +58,16 @@ ALLOWED_UPWARD_IMPORTS = {
     },
 }
 
-#: The page-attribute reads the package still makes with `getattr`, per module: 167 reads over 85 distinct fields at
-#: the merge point plus W3 (measured 2026-12-11 by this module's own `_page_reads`, from 166/84 before the wave). The
+#: The page-attribute reads the package still makes with `getattr`, per module: 169 reads over 86 distinct fields at
+#: the merge point plus W3 and W4b (measured 2026-12-11 by this module's own `_page_reads`, from 166/84 before W3).
+#: W4b added two in `use_cases/seek.py`: the ask's one writer reads the page's current ask (so a close that closes
+#: nothing is visible) and calls the page's close seam (`_shadow_loan_closed`), whose "is there an engine" guard lives
+#: where the engine is owned. The
 #: ratchet may only go DOWN after this entry. W3 added two reads and retired one field: `DisplayBridge` asks the page's
 #: `_admit_picture` (the one comparison) and `_refuse_picture` (the sink still counts and names a refusal decided before
 #: a commit), while `policy_source` lost its last caller. `_result_generation` was already read elsewhere.
-GETATTR_READ_BASELINE = 167
-GETATTR_FIELD_BASELINE = 85
+GETATTR_READ_BASELINE = 169
+GETATTR_FIELD_BASELINE = 86
 
 
 # -- reading the tree -----------------------------------------------------------------------------
@@ -519,6 +522,9 @@ def test_a_page_with_no_presenter_raises_instead_of_deciding():
 PAGE_DOUBLE_BASELINE: dict[str, int] = {
     "tests/control/test_control_start_refusal.py": 1,
     "tests/deck/test_video_info_pipeline.py": 3,
+    #: Wave W4b: the ask's one writer is a use case + bridge pair, so its behavioural gate drives a hand-built page
+    #: (`_feed_page`). One double, named here rather than hidden in a helper file.
+    "tests/preview/test_preview_ask.py": 1,
     "tests/preview/test_compare_controller.py": 1,
     "tests/preview/test_compare_source_lag.py": 2,
     "tests/preview/test_parked_moment_production.py": 1,

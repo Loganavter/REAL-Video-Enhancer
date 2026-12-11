@@ -74,6 +74,10 @@ The rules, and where each comes from:
    (`use_cases/seek.py`) that no gate could admit, and the press was abandoned at 1.5 s with the pane empty
    (`producer-surface.md` §D, D2).
 
+An ask the page CLOSES without an answer (`start_loan`, `clear_pending`, a transport toggle) says so
+(`LoanClosed`): the page's field and the engine's loan are one fact read twice, and a close that reached only the page
+left the engine's copy for the next picture to read.
+
 The loan also carries the SEEK GENERATION it went out with (`AskLoan.seek`, `EngineState.loan_seek`) and the moment
 it asked for (`loan_target`), because the page's held pane admits only the picture its ask names - and a moment it has
 not passed. The ask is a fact the page WRITES, so the page announces it (`LoanAsked`): `_request_display_seek` (the
@@ -114,6 +118,7 @@ __all__ = [
     "JobFinished",
     "JobStarted",
     "LoanAsked",
+    "LoanClosed",
     "OwnerNamed",
     "PauseToggled",
     "Press",
@@ -275,6 +280,21 @@ class LoanAsked:
 
 
 @dataclass(frozen=True)
+class LoanClosed:
+    """The page CLOSED its open ask without a picture answering it: a new job's loan, a clear, a transport toggle.
+
+    The ask is one fact with two readers (the page's `_display_seek_pending` and the engine's `loan_pending`), and until
+    this event the page's close told the engine nothing: `start_loan` and `clear_pending` cleared the field while the
+    engine's loan stayed open, and `ProcessTab._admit_picture` read the engine's copy back
+    (`if not seek_pending and shadow.state.loan_pending ...`) - a closed ask resurrected for the next picture, which
+    then answered no ask and was refused. `source` names WHOSE ask (the page's is `FEED`); a close of another owner's
+    loan is that owner's fact and a no-op here.
+    """
+
+    source: Source = Source.FEED
+
+
+@dataclass(frozen=True)
 class OwnerNamed:
     """The page's painter changed WITHOUT a tab switch: the Render Queue tab is already current when its field fills.
 
@@ -393,7 +413,7 @@ class Clear:
 
 
 Event = (JobStarted | FrameArrived | Press | PauseToggled | TabChanged | OwnerNamed | JobFinished | Cleared
-         | SerialMinted | SourceOpened | LoanAsked | TailChanged)
+         | SerialMinted | SourceOpened | LoanAsked | LoanClosed | TailChanged)
 Effect = SetSource | SetSerial | SetPaused | AskLoan | Clear
 
 
@@ -426,6 +446,8 @@ def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, .
         return _source_opened(state, event)
     if isinstance(event, LoanAsked):
         return _loan_asked(state, event)
+    if isinstance(event, LoanClosed):
+        return _loan_closed(state, event)
     if isinstance(event, TailChanged):
         return _tail_changed(state, event)
     raise TypeError(f"step() does not know {type(event).__name__}")
@@ -501,6 +523,18 @@ def _loan_asked(state: EngineState, event: LoanAsked) -> tuple[EngineState, tupl
         return state, ()                 # nobody can answer an ask of nobody: no loan, no line
     return replace(state, loan_pending=True, loan_source=event.source, loan_seek=event.seek,
                    loan_target=event.target_s, half_frame=max(0.0, float(event.half_frame))), ()
+
+
+def _loan_closed(state: EngineState, event: LoanClosed) -> tuple[EngineState, tuple[Effect, ...]]:
+    """Rule 3: the page closed the ask it wrote; the loan it opened goes with it, and nothing else moves.
+
+    An idempotent close: a state with no open loan (or another owner's) is a no-op returning the SAME object, so the
+    shadow's identity comparison still reads "nothing happened".
+    """
+    if not state.loan_pending or state.loan_source is not event.source:
+        return state, ()
+    return replace(state, loan_pending=False, loan_source=Source.NONE, loan_seek=None,
+                   loan_target=None), ()
 
 
 def _serial_minted(state: EngineState, event: SerialMinted) -> tuple[EngineState, tuple[Effect, ...]]:
