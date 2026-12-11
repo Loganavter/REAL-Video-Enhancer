@@ -154,7 +154,7 @@ class PreviewSink(QObject):
         """Wire the page's named refusal reason once (the page owns the wiring, the sink owns the decision)."""
         self._refusal_reason = reason
 
-    def _verdict(self, picture):
+    def _verdict(self, picture, *, name_only: bool = False):
         """The ONE comparison for this picture: the page's decision when it supplied one, else the same rules here.
 
         A hand-wired sink (`PreviewSink(active_source=..., current_serial=...)`, which every harness builds) gets the
@@ -164,7 +164,9 @@ class PreviewSink(QObject):
         decide = self._decide
         if callable(decide):
             try:
-                return decide(picture)
+                return decide(picture, name_only=name_only)
+            except TypeError:
+                return decide(picture)      # a one-argument harness decision: the same function, no name-only seam
             except Exception:
                 return decision.Verdict(False, "source", "source")
         active = self.active_source()
@@ -219,7 +221,8 @@ class PreviewSink(QObject):
         name question, not a picture's identity.
         """
         serial = self._page_serial()
-        verdict = self._verdict(decision.Picture(source=source, epoch=0 if serial is None else int(serial)))
+        verdict = self._verdict(decision.Picture(source=source, epoch=0 if serial is None else int(serial)),
+                                name_only=True)
         if verdict.paint:
             return True
         self._refuse(source, verdict)

@@ -357,7 +357,7 @@ def test_a_pan_refusal_is_named_by_the_sink_with_one_counter():
     try:
         panning = [True]
 
-        def decide(picture):
+        def decide(picture, *, name_only=False):
             return decision.may_paint(picture, decision.PaneState(
                 painter=FEED, permitted=not panning[0], queue_empty=False, panning=panning[0],
                 epoch=int(picture.epoch), moment=None, half_frame=0.0, paused=False, seek_pending=False,
