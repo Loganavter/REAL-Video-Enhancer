@@ -59,6 +59,7 @@ from src.ui.tabs import ProcessTab as process_tab_module
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.jobs import render_job  # noqa: E402
 from src.jobs.render_job import RenderJobController, pane_keeps_its_frame  # noqa: E402
+from src.preview.engine import EngineState, JobFinished, Source, step  # noqa: E402
 from src.preview.state import PreviewBackendKind, PreviewPhase, PreviewState  # noqa: E402
 from src.preview.timeline import position_unprocessed  # noqa: E402
 from src.ui.render.render_log import LEVEL_STATUS, LogLine  # noqa: E402
@@ -547,3 +548,30 @@ def test_a_stopped_preview_does_not_open_its_partial_output():
     job_use_case.on_job_finished(finished)
     assert finished.opened == "/out/full.mp4", "a completed preview still hands its finished file to the pane"
     assert finished._preview_playhead == 0.0, "it opens held at 0 s"
+
+
+# --- 7. the engine and the page give ONE answer to a finished pass (wave W4a) ---------------------
+
+#: The exit-code sets a pass can end with, including the ones the brief names: no job ran, a clean job, two clean jobs,
+#: a kill from outside, a plain failure, the Windows ncnn crash code `finish` already accepts, and a pass of two jobs
+#: where one was killed.
+PASS_EXIT_CODE_SETS = ([], [0], [0, 0], [-15], [1], [3221225477], [0, -15])
+
+
+@pytest.mark.parametrize("return_codes", PASS_EXIT_CODE_SETS, ids=lambda codes: f"codes={codes}")
+def test_the_engine_and_the_page_answer_a_finished_pass_the_same_way(return_codes):
+    """The gate: rule 6's hand-over and `pane_keeps_its_frame` are one verdict, row by row.
+
+    Red before (wave W4a, on the W3.5 tip): the engine read only `readable`, so a pass killed from outside (`-15`), a
+    cancelled or crashed one still has a PARTIAL file at the output path and rule 6 handed the pane to it while the
+    page cleared the pane - two answers to one question. The event now carries the page's verdict (`completed`), and
+    the engine hands over only when the pass completed AND there is a file to hand over to.
+    """
+    state = EngineState(source=Source.TAIL, serial=7, paused=True, has_picture=True, moment=4.0,
+                        picture_serial=7)
+    finished, _effects = step(state, JobFinished(readable=True))
+    hands_over = finished.source is Source.FILE
+    keeps = pane_keeps_its_frame(return_codes)
+    assert hands_over == keeps, (
+        f"codes {return_codes}: the engine {'handed the pane to the file' if hands_over else 'kept the picture'} "
+        f"while pane_keeps_its_frame says {'keep' if keeps else 'clear'}")
