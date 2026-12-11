@@ -37,8 +37,8 @@ if _ROOT in sys.path:
 sys.path.insert(0, _ROOT)
 sys.modules.pop("src.constants", None)
 
-from src.preview import render_job  # noqa: E402
-from src.preview.render_job import RenderJobController  # noqa: E402
+from src.jobs import render_job  # noqa: E402
+from src.jobs.render_job import RenderJobController  # noqa: E402
 from src.preview.source_register import SourceRegister  # noqa: E402
 from src.preview.use_cases import seek  # noqa: E402
 

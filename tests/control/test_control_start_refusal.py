@@ -244,7 +244,7 @@ def test_the_click_path_still_reaches_the_question():
     to `preview/render_job.py::RenderJobController.start` (phase 5b-4), so the slot's LINK is asserted on the page and
     the question itself where it now lives.
     """
-    from src.preview.render_job import RenderJobController
+    from src.jobs.render_job import RenderJobController
 
     run_source = inspect.getsource(ProcessTab.run)
     assert "_ensure_job().start(" in run_source, "the button's slot no longer reaches the render start"

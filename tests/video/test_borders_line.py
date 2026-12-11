@@ -23,6 +23,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "backend" / "src" / "render_video.py"
 GLUE = ROOT / "src" / "ui" / "tabs" / "ProcessTab.py"
+#: The crop rule moved out of the tab with the boundary wave (2026-12-11) - the preview use case that crops the
+#: decoded source is not allowed to import the page, so the rectangle lives with it.
+CROP = ROOT / "src" / "preview" / "crop.py"
 
 
 def _load(path: Path, name: str, **namespace):
@@ -41,7 +44,7 @@ def _load(path: Path, name: str, **namespace):
 #: The shipped functions, exactly as written: the parser is compiled with only `re` in scope, which is all it uses.
 format_borders_line = _load(BACKEND, "format_borders_line")
 parse_borders_line = _load(GLUE, "parse_borders_line", re=re)
-crop_region = _load(GLUE, "crop_region")
+crop_region = _load(CROP, "crop_region")
 
 
 # -- the format -------------------------------------------------------------
@@ -143,8 +146,10 @@ def _usecase_method(module: str, name: str):
 
 
 def _preview_method(module: str, owner: str, name: str):
-    """The FunctionDef `owner.name` from `src/preview/<module>.py` (bodies that left the tab in phase 5b)."""
-    path = ROOT / "src" / "preview" / f"{module}.py"
+    """The FunctionDef `owner.name` from `src/<module>.py` among the packages the bodies moved to."""
+    path = next(candidate for candidate in (ROOT / "src" / "preview" / f"{module}.py",
+                                            ROOT / "src" / "jobs" / f"{module}.py")
+                if candidate.is_file())
     for node in _statements(path).body:
         if isinstance(node, ast.ClassDef) and node.name == owner:
             for item in node.body:

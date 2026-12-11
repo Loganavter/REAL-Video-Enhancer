@@ -457,7 +457,7 @@ class CompareController(QObject):
             self.stop_source_decoder()
         from PySide6.QtCore import QThread
 
-        from ..ui.tabs.ProcessTab import _FrameRelay
+        from .transport.relay import FrameRelay
         from .transport.decode import VideoDecoder
 
         # ITS OWN THREAD, which `decode.py` is written for ("the caller moves it to a QThread") and nothing did:
@@ -484,9 +484,9 @@ class CompareController(QObject):
         decoder.moveToThread(thread)
         thread.start()
         self._source_thread = thread
-        # Through the relay, not straight into this controller: see `_FrameRelay` (the connection is made from the
+        # Through the relay, not straight into this controller: see `transport/relay.py` (the connection is made from the
         # decoder's own thread, and the page's widgets may only be touched on the GUI one).
-        relay = _FrameRelay(self.on_frame)
+        relay = FrameRelay(self.on_frame)
         self._compare_relay = relay
         decoder.frame_ready.connect(relay.deliver)
         decoder.trace.connect(relay.report)          # queued: the pump runs on the decoder's thread

@@ -23,9 +23,11 @@ TIMEOUT_S = 20.0
 
 
 def _ffmpeg_path() -> str:
-    from ...ui.tabs import ProcessTab
+    # The app's configured binary, from the neutral constants module - not from the page class: the transport layer
+    # used to read `ProcessTab.FFMPEG_PATH`, which made a pure seek helper depend on the widget package's module.
+    from ...constants import FFMPEG_PATH
 
-    return str(getattr(ProcessTab, "FFMPEG_PATH", "ffmpeg"))
+    return str(FFMPEG_PATH)
 
 
 def frame_size(video_size, box, *, cap: int = CAP_PX) -> tuple[int, int]:

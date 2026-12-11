@@ -7,7 +7,7 @@ backend/src/utils/Int8Probe.py	4
 backend/src/utils/MediaCount.py	3
 backend/src/utils/TileProbe.py	1
 src/integrations/DownloadDeps.py	1
-src/preview/render_job.py	1
+src/jobs/render_job.py	1
 src/ui/dialogs/queue_properties.py	4
 src/ui/files/video_scan.py	1
 src/ui/tabs/ProcessTab.py	3
