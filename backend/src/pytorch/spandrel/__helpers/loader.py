@@ -101,9 +101,11 @@ class ModelLoader:
         )
 
     def _load_torchscript(self, path: str | Path) -> StateDict:
-        return torch.jit.load(  # type: ignore
-            path, map_location=self.device
-        ).state_dict()
+        # torch.jit.load takes the name into C++, which cannot resolve a non-ASCII
+        # Windows path (measured 2026-12-11); the helper hands it a file object there.
+        from ...unicode_paths import load_jit
+
+        return load_jit(path, map_location=self.device).state_dict()
 
     def _load_safetensors(self, path: str | Path) -> StateDict:
         return load_file(path, device=str(self.device))

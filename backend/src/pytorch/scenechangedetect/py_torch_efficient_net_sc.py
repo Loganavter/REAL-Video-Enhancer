@@ -17,7 +17,11 @@ class InferenceSceneChangeDetectEfficientNet:
         self.threshold = threshold * .1
         model_dtype = TorchUtils.handle_precision(model_dtype)
         model_device = TorchUtils.handle_device(model_device)
-        self.model = torch.jit.load(model_path, map_location=model_device).to(dtype=model_dtype)
+        # torch.jit.load takes the name into C++, which cannot resolve a non-ASCII
+        # Windows path (measured 2026-12-11); the helper hands it a file object there.
+        from ..unicode_paths import load_jit
+
+        self.model = load_jit(model_path, map_location=model_device).to(dtype=model_dtype)
         self.model.eval()
             
         
