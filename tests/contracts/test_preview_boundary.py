@@ -514,6 +514,128 @@ def test_a_page_with_no_presenter_is_counted_as_the_retired_fallback():
         reset_no_presenter_verdicts()
 
 
+# -- gate 7: the page doubles (wave W3b) ----------------------------------------------------------
+
+#: The measured `__new__(ProcessTab)` surface at the W3b merge point, per test file (52 sites / 32 files).
+#:
+#: A page double is a page built without its constructor: the test drives the shipped methods but the presenter the
+#: page would build in `__init__` is missing - which is exactly the "no presenter" fallback W3b retires. The baseline
+#: may only go DOWN. A file above its number fails, a file with a double that is not listed fails (the surface grew),
+#: and an entry whose file no longer builds one fails (a stale allowance). Deliberate no-presenter pins (this file's
+#: own counter row) are excluded by name, never by a wildcard.
+PAGE_DOUBLE_BASELINE: dict[str, int] = {
+    "tests/control/test_control_start_refusal.py": 1,
+    "tests/deck/test_video_info_pipeline.py": 3,
+    "tests/preview/test_compare_controller.py": 1,
+    "tests/preview/test_compare_source_lag.py": 2,
+    "tests/preview/test_parked_moment_production.py": 1,
+    "tests/preview/test_pause_answers_requests.py": 1,
+    "tests/preview/test_preview_after_start.py": 1,
+    "tests/preview/test_preview_contracts.py": 2,
+    "tests/preview/test_preview_controls.py": 2,
+    "tests/preview/test_preview_decision.py": 1,
+    "tests/preview/test_preview_frame_on_demand.py": 1,
+    "tests/preview/test_preview_host.py": 1,
+    "tests/preview/test_preview_owner.py": 1,
+    "tests/preview/test_preview_playhead_held.py": 1,
+    "tests/preview/test_preview_shadow.py": 2,
+    "tests/preview/test_preview_state_matrix.py": 1,
+    "tests/preview/test_preview_state_tick.py": 1,
+    "tests/preview/test_preview_stop_clears_pane.py": 2,
+    "tests/preview/test_seek_past_band_shows_unprocessed.py": 3,
+    "tests/preview/test_unprocessed_preview.py": 1,
+    "tests/queue/test_overwrite_asked_at_add.py": 3,
+    "tests/queue/test_queue_pane.py": 2,
+    "tests/queue/test_queue_pane_compare.py": 1,
+    "tests/queue/test_queue_start_overwrite.py": 1,
+    "tests/queue/test_queue_task_state.py": 1,
+    "tests/queue/test_run_card_lifecycle.py": 3,
+    "tests/seek/test_preview_seek_held.py": 1,
+    "tests/seek/test_seek_ceiling.py": 2,
+    "tests/settings/test_general_settings_info.py": 1,
+    "tests/settings/test_process_readouts_language.py": 1,
+    "tests/telemetry/test_log_live_status.py": 4,
+    "tests/video/test_display_wiring.py": 3,
+}
+
+#: This file builds a bare page to pin the fallback's counter (and, after the deletion, its raise): that is the pin of
+#: the gate, not a harness double, so it stays out of the ratchet.
+_PAGE_DOUBLE_GATE_FILE = "tests/contracts/test_preview_boundary.py"
+
+TESTS = ROOT / "tests"
+
+
+def _page_double_sites(path: Path) -> list[int]:
+    """The line numbers of every `__new__(ProcessTab)` spelling in one file.
+
+    Three spellings name the same thing - `object.__new__(ProcessTab)`, `ProcessTab.__new__(...)` (a subclass call that
+    still skips `__init__`) and the bare `__new__(ProcessTab)` - and a gate that only knew the first would miss a
+    second way back in.
+    """
+    found: list[int] = []
+    for node in ast.walk(_parse(path)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        named = False
+        if isinstance(func, ast.Attribute) and func.attr == "__new__":
+            value = func.value
+            named = (isinstance(value, ast.Name) and value.id == "ProcessTab") or any(
+                isinstance(arg, ast.Name) and arg.id == "ProcessTab" for arg in node.args)
+        elif isinstance(func, ast.Name) and func.id == "__new__":
+            named = any(isinstance(arg, ast.Name) and arg.id == "ProcessTab" for arg in node.args)
+        if named:
+            found.append(node.lineno)
+    return found
+
+
+def _page_double_counts(root: Path | None = None) -> dict[str, int]:
+    """`{repo-relative test file: page-double count}` over `tests/`, the gate's own file excluded."""
+    base = TESTS if root is None else root
+    counts: dict[str, int] = {}
+    for path in sorted(base.rglob("*.py")):
+        relative = path.relative_to(ROOT).as_posix()
+        if relative == _PAGE_DOUBLE_GATE_FILE:
+            continue
+        sites = _page_double_sites(path)
+        if sites:
+            counts[relative] = len(sites)
+    return counts
+
+
+def _page_double_problems(measured: dict[str, int], baseline: dict[str, int]) -> list[str]:
+    """The shrink-only verdict, as a pure function so the gate can be shown red on a synthetic probe."""
+    problems: list[str] = []
+    for name in sorted(set(measured) - set(baseline)):
+        problems.append(f"{name}: {measured[name]} page double(s) not in the baseline (the surface grew)")
+    for name in sorted(set(measured) & set(baseline)):
+        if measured[name] > baseline[name]:
+            problems.append(f"{name}: {measured[name]} page double(s) > baseline {baseline[name]}")
+    for name in sorted(set(baseline) - set(measured)):
+        problems.append(f"{name}: baseline entry has no page double any more (delete it)")
+    return problems
+
+
+def test_the_page_double_surface_only_shrinks():
+    """W3b's ratchet: a new page double fails, a file above its number fails, a stale entry fails."""
+    measured = _page_double_counts()
+    problems = _page_double_problems(measured, PAGE_DOUBLE_BASELINE)
+    assert problems == [], "the page-double surface moved:\n" + "\n".join(problems)
+    assert sum(measured.values()) <= sum(PAGE_DOUBLE_BASELINE.values()), "the baseline may only go down"
+
+
+def test_the_page_double_ratchet_can_be_shown_red():
+    """A ratchet that cannot fail pins nothing: a probe file with one page double is caught by name."""
+    probe = TESTS / "contracts" / "_probe_page_double.py"
+    probe.write_text("class ProcessTab:\n    pass\n\npage = object.__new__(ProcessTab)\n", encoding="utf-8")
+    try:
+        measured = _page_double_counts()
+        problems = _page_double_problems(measured, PAGE_DOUBLE_BASELINE)
+        assert any("_probe_page_double.py" in problem for problem in problems), problems
+    finally:
+        probe.unlink(missing_ok=True)
+
+
 # -- the seam gate 1 is built on: the package's logging -----------------------------------------------------------------
 
 
