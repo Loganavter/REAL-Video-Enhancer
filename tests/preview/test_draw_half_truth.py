@@ -20,7 +20,7 @@ if "resources_rc" not in sys.modules:
 
 @pytest.fixture()
 def pane(qapp):
-    from src.ui.widgets.video_preview import VideoPreviewSurface
+    from src.preview.widgets.video_preview import VideoPreviewSurface
 
     widget = VideoPreviewSurface()
     widget.resize(400, 300)
@@ -30,7 +30,7 @@ def pane(qapp):
 
 @pytest.fixture()
 def draws(monkeypatch):
-    from src.ui.video import telemetry
+    from src.preview.transport import telemetry
 
     captured: list[dict] = []
 

@@ -663,7 +663,7 @@ class ProcPagePage:
             label_bisect.cut(self.previewLabel)
             self.preview_label_is_surface = False
         else:
-            from src.ui.widgets.video_preview import VideoPreviewSurface
+            from ...preview.widgets.video_preview import VideoPreviewSurface
 
             self.previewLabel = VideoPreviewSurface(self.previewSubContainer)
             self.previewLabel.setObjectName(u"previewLabel")
@@ -1120,7 +1120,7 @@ class ProcPagePage:
         rows: list[list] = []
         controls = None
         try:
-            from src.ui.preview.controls import PreviewControls
+            from ...preview.controls import PreviewControls
 
             controls = self.previewSubContainer.findChild(PreviewControls)
         except Exception:  # a page built without the control module keeps the picture row

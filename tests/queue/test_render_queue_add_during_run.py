@@ -129,7 +129,7 @@ def test_a_cancelled_pass_takes_no_row_at_all():
     The pass used to take the next pending row as soon as the killed process ended, so "cancel" cancelled one job and
     started the next one. The latch is read at the TOP of the loop, before anything is taken or marked.
     """
-    from src.ui.preview.render_job import RenderJobController
+    from src.preview.render_job import RenderJobController
 
     queue, _rows = _queue("a", "b")
     class _Host:
@@ -151,7 +151,7 @@ def test_a_paused_pass_holds_the_queue_until_it_is_resumed_or_cancelled():
     The backend's paused flag stops the job that is RUNNING; between jobs the pass was free to start the next one, which
     is what a pause looked like from the queue's side.
     """
-    from src.ui.preview.render_job import RenderJobController
+    from src.preview.render_job import RenderJobController
 
     queue, _rows = _queue("a")
     class _Host:
@@ -339,7 +339,7 @@ def _calls(node: ast.AST, name: str) -> bool:
 def _render_loop() -> ast.FunctionDef:
     # The pass moved into the job controller (phase 5b-4), so the assertion follows the body: `ProcessTab.
     # renderToPipeThread` is the delegator the worker target still resolves on a hand-wired tab.
-    tree = ast.parse((ROOT / "src" / "ui" / "preview" / "render_job.py").read_text(encoding="utf-8"))
+    tree = ast.parse((ROOT / "src" / "preview" / "render_job.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and node.name == "RenderJobController":
             for item in node.body:

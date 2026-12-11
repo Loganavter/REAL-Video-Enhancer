@@ -17,7 +17,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 ROOT = Path(__file__).resolve().parents[2]
-TAIL = ROOT / "src" / "ui" / "video" / "tail.py"
+TAIL = ROOT / "src" / "preview" / "transport" / "tail.py"
 
 
 def _method(cls_name: str, name: str) -> ast.FunctionDef:

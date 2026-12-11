@@ -55,11 +55,11 @@ except ModuleNotFoundError:  # pragma: no cover
 pytest.importorskip("PySide6")
 
 
-from src.ui.preview.backends import HostPlaybackBackend  # noqa: E402
-from src.ui.preview.controller import PreviewController  # noqa: E402
-from src.ui.preview.session import PreviewSession  # noqa: E402
-from src.ui.preview.state import PreviewBackendKind, PreviewCommand  # noqa: E402
-from src.ui.preview.use_cases import job, seek, transport  # noqa: E402
+from src.preview.backends import HostPlaybackBackend  # noqa: E402
+from src.preview.controller import PreviewController  # noqa: E402
+from src.preview.session import PreviewSession  # noqa: E402
+from src.preview.state import PreviewBackendKind, PreviewCommand  # noqa: E402
+from src.preview.use_cases import job, seek, transport  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 

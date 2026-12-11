@@ -1,7 +1,7 @@
 # The Logs block: emitter audit and policy
 
 The Logs tab (`src/ui/pages/tab_5.py` -> `ConsoleView`) is a **pure consumer**. `RenderJobController.worker`
-reads the backend child's merged stdout/stderr line by line (`src/ui/preview/render_job.py:290`), runs every line
+reads the backend child's merged stdout/stderr line by line (`src/preview/render_job.py:290`), runs every line
 through `src/ui/render_log.py:RenderLogFilter`, and appends what survives to `renderLogLines`; `syncRenderConsole`
 (`src/ui/ProcessTab.py:5818`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
 policy for the block belongs at the backend emitters, and that is where this change puts it.

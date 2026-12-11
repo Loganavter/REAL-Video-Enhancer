@@ -220,7 +220,7 @@ def test_the_preview_verb_applies_the_tested_rule():
 
 # --- P5: the preview pane's whole state in ONE answer ------------------------------------------------
 
-from src.ui.preview.session import PreviewSession  # noqa: E402  (after the module under test, as the file's style)
+from src.preview.session import PreviewSession  # noqa: E402  (after the module under test, as the file's style)
 
 
 class _Clock:

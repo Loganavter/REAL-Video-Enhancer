@@ -45,9 +45,9 @@ except ModuleNotFoundError:  # pragma: no cover
 
 pytest.importorskip("PySide6")
 
-from src.ui.video import decode as video_decode  # noqa: E402
-from src.ui.preview.queue_pane import QueuePaneController  # noqa: E402
-from src.ui.preview.sink import FILE, QUEUE as QUEUE_SOURCE  # noqa: E402
+from src.preview.transport import decode as video_decode  # noqa: E402
+from src.preview.queue_pane import QueuePaneController  # noqa: E402
+from src.preview.sink import FILE, QUEUE as QUEUE_SOURCE  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 

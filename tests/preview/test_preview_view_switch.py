@@ -28,7 +28,7 @@ from PySide6.QtGui import QColor, QFontInfo, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from src.ui import typography  # noqa: E402
-from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
+from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 PANE_SIZE = (800, 600)
 FRAME_SIZE = (1600, 900)
@@ -123,7 +123,7 @@ def test_the_pane_paints_no_fit_or_one_to_one_notice() -> None:
     Red before: a `previewZoomBadge` QLabel sat over the top-left of the picture and read "Fit"/"100%"/"2.0x" - the
     owner asked for it to be removed, so its absence is the pinned behaviour, not an oversight.
     """
-    from src.ui.widgets.video_preview import VideoPreviewSurface
+    from src.preview.widgets.video_preview import VideoPreviewSurface
 
     source = __import__("inspect").getsource(VideoPreviewSurface)
     assert "previewZoomBadge" not in source

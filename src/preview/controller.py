@@ -371,7 +371,7 @@ class PreviewController(QObject):
         pane (79 `preview command` rows in one scrub of the owner's strip, measured 2026-12-08). `RVE_LOG_DEBUG=1`
         brings it back unchanged.
         """
-        from ...Util import log_policy
+        from ..Util import log_policy
 
         if not log_policy().level_enabled("debug"):
             return

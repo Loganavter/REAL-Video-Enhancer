@@ -27,8 +27,8 @@ import ast
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PANE_FILE = ROOT / "src" / "ui" / "widgets" / "video_preview.py"
-PAIR_FILE = ROOT / "src" / "ui" / "preview" / "pair.py"
+PANE_FILE = ROOT / "src" / "preview" / "widgets" / "video_preview.py"
+PAIR_FILE = ROOT / "src" / "preview" / "pair.py"
 SRC = ROOT / "src"
 
 PANE_CLASS = "VideoPreviewSurface"

@@ -18,8 +18,8 @@ if str(ROOT) not in sys.path:
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from src.ui.video import telemetry  # noqa: E402
-from src.ui.video.press import PressTicket  # noqa: E402
+from src.preview.transport import telemetry  # noqa: E402
+from src.preview.transport.press import PressTicket  # noqa: E402
 
 
 class _Lines:
@@ -36,8 +36,8 @@ class _Lines:
 
 def _capture(monkeypatch) -> _Lines:
     lines = _Lines()
-    monkeypatch.setattr("src.ui.video.press.telemetry.event", lines.event)
-    monkeypatch.setattr("src.ui.video.press.telemetry.note_seek", lines.note_seek)
+    monkeypatch.setattr("src.preview.transport.press.telemetry.event", lines.event)
+    monkeypatch.setattr("src.preview.transport.press.telemetry.note_seek", lines.note_seek)
     return lines
 
 

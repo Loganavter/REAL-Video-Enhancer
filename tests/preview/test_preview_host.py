@@ -52,10 +52,10 @@ pytest.importorskip("PySide6")
 
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
 from src.ui.pages.handles import ProcPageHandles  # noqa: E402
-from src.ui.preview.compare import CompareController  # noqa: E402
-from src.ui.preview.display_bridge import DisplayBridge  # noqa: E402
-from src.ui.preview.file_bridge import FileBridge, TailBridge  # noqa: E402
-from src.ui.preview.host import PreviewHost  # noqa: E402
+from src.preview.compare import CompareController  # noqa: E402
+from src.preview.display_bridge import DisplayBridge  # noqa: E402
+from src.preview.file_bridge import FileBridge, TailBridge  # noqa: E402
+from src.preview.host import PreviewHost  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 
@@ -129,7 +129,7 @@ def test_the_transport_hold_has_exactly_one_assignment_in_the_source():
                 hits.append(f"{path.relative_to(REPO)}:{number}")
 
     assert len(hits) == 1, f"the transport hold must be written in ONE place, got {hits}"
-    assert hits[0].startswith("src/ui/preview/host.py:"), f"the ONE writer must be PreviewHost, got {hits[0]}"
+    assert hits[0].startswith("src/preview/host.py:"), f"the ONE writer must be PreviewHost, got {hits[0]}"
 
 
 def test_set_paused_writes_once_and_marks_the_seconds():
@@ -238,6 +238,6 @@ def test_the_hidden_pause_button_is_gone_from_the_page_tree_and_its_glue():
     assert "previewPauseButton" not in names, "the page's handle table must not carry the deleted transport"
 
     for relative in ("src/ui/pages/proc_page.py", "src/ui/pages/handles.py", "src/ui/ProcessTab.py",
-                     "src/ui/preview/use_cases/transport.py"):
+                     "src/preview/use_cases/transport.py"):
         text = (REPO / relative).read_text(encoding="utf-8")
         assert "previewPauseButton" not in text, f"{relative} still names the deleted button"

@@ -15,7 +15,7 @@ import dataclasses
 
 import pytest
 
-from src.ui.video.frames import FrameQueue, FrameRef, frame_pts, pack_frame
+from src.preview.transport.frames import FrameQueue, FrameRef, frame_pts, pack_frame
 
 
 def ref(pts: float, index: int | None = None) -> FrameRef:

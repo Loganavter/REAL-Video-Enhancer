@@ -43,7 +43,7 @@ from src.ui.queue_rows import (  # noqa: E402
     QueueRowMetrics,
     RenderQueueTable,
 )
-from src.ui.video import fast_seek  # noqa: E402
+from src.preview.transport import fast_seek  # noqa: E402
 
 
 def _settle(qapp, rounds: int = 8) -> None:

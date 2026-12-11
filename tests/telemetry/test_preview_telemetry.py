@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from src.ui.video import telemetry
+from src.preview.transport import telemetry
 
 
 @pytest.fixture(autouse=True)

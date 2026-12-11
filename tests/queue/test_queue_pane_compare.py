@@ -61,10 +61,10 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QObject, Signal  # noqa: E402
 
-from src.ui.video import decode as video_decode  # noqa: E402
+from src.preview.transport import decode as video_decode  # noqa: E402
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
-from src.ui.preview.source_register import SourceRegister  # noqa: E402
-from src.ui.preview.use_cases import supply  # noqa: E402
+from src.preview.source_register import SourceRegister  # noqa: E402
+from src.preview.use_cases import supply  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
 sys.path[:] = _ORIGINAL_SYS_PATH

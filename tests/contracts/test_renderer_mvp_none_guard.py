@@ -22,7 +22,7 @@ import pathlib
 import pytest
 
 _REPO = pathlib.Path(__file__).resolve().parents[2]
-_SOURCE = _REPO / "src" / "ui" / "widgets" / "preview_renderer.py"
+_SOURCE = _REPO / "src" / "preview" / "widgets" / "preview_renderer.py"
 
 
 def _uses_mvp_as_value(node: ast.AST) -> bool:

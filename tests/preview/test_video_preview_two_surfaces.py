@@ -24,8 +24,8 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt  # noqa: E
 from PySide6.QtGui import QColor, QImage, QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from src.ui.widgets.video_preview import VIEW_MODES, VideoPreviewSurface  # noqa: E402
-from src.ui.preview.source_register import ResultPicture, SourcePicture  # noqa: E402
+from src.preview.widgets.video_preview import VIEW_MODES, VideoPreviewSurface  # noqa: E402
+from src.preview.source_register import ResultPicture, SourcePicture  # noqa: E402
 
 FRAME_SIZE = (1600, 900)
 PANE_SIZE = (800, 600)
@@ -359,8 +359,8 @@ def test_a_zoom_writes_a_draw_line_at_the_default_telemetry_level(surface, monke
     because the line followed the PICTURES only. "The gesture did nothing" and "the widget consumed it but the log follows
     pictures" were therefore indistinguishable at a normal telemetry level, which is how this very defect was reported.
     """
-    from src.ui.video import telemetry
-    from src.ui.widgets.preview_renderer import PreviewDrawn
+    from src.preview.transport import telemetry
+    from src.preview.widgets.preview_renderer import PreviewDrawn
 
     events = []
     monkeypatch.setattr(telemetry, "level", lambda: 0)
@@ -402,8 +402,8 @@ def test_a_repaint_with_an_unchanged_signature_still_counts_as_a_paint(surface):
     Red before: `_on_rhi_draw` never called `note_paint`, so both passes left `paints` at 0 and the first assertion
     failed with `0 != 1`.
     """
-    from src.ui.video import telemetry
-    from src.ui.widgets.preview_renderer import PreviewDrawn
+    from src.preview.transport import telemetry
+    from src.preview.widgets.preview_renderer import PreviewDrawn
 
     painted = PreviewDrawn(mode="sbs", half="pair", drew_original=True)
     surface.set_original(_picture(*FRAME_SIZE, colour="#402060"))
@@ -427,8 +427,8 @@ def test_the_draw_line_names_the_half_and_whether_this_pass_uploaded_it(surface,
 
     Red before: `PreviewDrawn` had no `uploaded` field, so constructing the first record raised `TypeError`.
     """
-    from src.ui.video import telemetry
-    from src.ui.widgets.preview_renderer import PreviewDrawn
+    from src.preview.transport import telemetry
+    from src.preview.widgets.preview_renderer import PreviewDrawn
 
     events = []
     monkeypatch.setattr(telemetry, "event", lambda name, **fields: events.append((name, fields)))
@@ -628,7 +628,7 @@ def test_the_last_step_names_both_halves_in_one_line(surface):
     therefore prints, at the draw: its own media time and index, the source's, a cheap pixel fingerprint of each, and
     the ask -> on-screen milliseconds. `result_t` is what makes "one frame behind" a subtraction.
     """
-    from src.ui.video import telemetry
+    from src.preview.transport import telemetry
 
     lines: list[str] = []
     telemetry.set_writer(lambda line, _which: lines.append(line))

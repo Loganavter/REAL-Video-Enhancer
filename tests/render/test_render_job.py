@@ -1,7 +1,7 @@
 """The render job's owner: the start's order, the finish's order, and the one result token.
 
 Phase 5b-4 moved `ProcessTab.run` / `renderToPipeThread` / `guiChangesOnRenderCompletion` / the start hold and the run
-card into `src/ui/preview/render_job.py`. The three contract suites (`test_process_tab_queue_start`,
+card into `src/preview/render_job.py`. The three contract suites (`test_process_tab_queue_start`,
 `test_run_card_lifecycle`, `test_preview_after_start`) pin the PAGE's behaviour unchanged; this module pins the new
 object's own contract, which those suites cannot see:
 
@@ -37,10 +37,10 @@ if _ROOT in sys.path:
 sys.path.insert(0, _ROOT)
 sys.modules.pop("src.constants", None)
 
-from src.ui.preview import render_job  # noqa: E402
-from src.ui.preview.render_job import RenderJobController  # noqa: E402
-from src.ui.preview.source_register import SourceRegister  # noqa: E402
-from src.ui.preview.use_cases import seek  # noqa: E402
+from src.preview import render_job  # noqa: E402
+from src.preview.render_job import RenderJobController  # noqa: E402
+from src.preview.source_register import SourceRegister  # noqa: E402
+from src.preview.use_cases import seek  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 

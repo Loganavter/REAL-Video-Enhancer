@@ -48,7 +48,7 @@ from PySide6.QtWidgets import QMainWindow, QStackedWidget  # noqa: E402
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
+from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 #: The geometry every other splitter gate uses (`test_splitter_drag_cost.py`).
 WINDOW_SIZE = (1163, 900)

@@ -7,7 +7,7 @@ from ..constants import IS_FLATPAK, has_network
 class DiscordRPC:
     def start_discordRPC(self):
         # `constants.has_network()` - a CACHED TCP connect - not `Util.networkCheck()`'s `requests.head(timeout=1)`.
-        # This runs on the GUI thread, inside the render start (`src/ui/preview/render_job.py:243`), and `requests`
+        # This runs on the GUI thread, inside the render start (`src/preview/render_job.py:243`), and `requests`
         # gives its timeout to EVERY socket step (DNS, TCP, TLS, proxy), so the call measured 5.40 s of frozen UI at
         # `start:` on this host (2026-12-07, channel latency) - the owner's "при запуске инференса вся аппа подвисает".
         # The question the probe asks is "is a connection possible", and a connect answers it in at most its timeout.

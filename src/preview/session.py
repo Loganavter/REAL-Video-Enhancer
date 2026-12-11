@@ -32,7 +32,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from ..video.press import PressTicket
+from .transport.press import PressTicket
 from .state import PreviewCommand
 
 __all__ = ["JobChanged", "Painted", "PreviewSession", "SEEK_SLACK", "SEEK_WATCH_TIMEOUT_S", "Settled"]

@@ -7,7 +7,7 @@ backend's stdout. This file pins the replacement: a second, pid-scoped shared-me
 Three contracts are asserted here, and none of them needs a render, torch or a GPU:
 
 * **the two copies agree** - the backend writer (`backend/src/utils/DisplayChannel.py`) and the pane's
-  reader (`src/ui/video/channel.py`) declare the same struct, offsets, phase/engine tables and name;
+  reader (`src/preview/transport/channel.py`) declare the same struct, offsets, phase/engine tables and name;
 * **write -> read round trip** - a hand-written block read through the shipped `DisplayReader.status`,
   field for field, and a partial update leaves the fields it did not name alone;
 * **a half-written record answers `None`** - the writer's odd generation is what marks a record in
@@ -36,8 +36,8 @@ sys.modules.pop("src.constants", None)
 pytest.importorskip("PySide6")
 
 from src.utils import DisplayChannel as DC  # noqa: E402
-from src.ui.video import channel as CH  # noqa: E402
-from src.ui.video.feed import PreviewFeed  # noqa: E402
+from src.preview.transport import channel as CH  # noqa: E402
+from src.preview.transport.feed import PreviewFeed  # noqa: E402
 
 _counter = 0
 

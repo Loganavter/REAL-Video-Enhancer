@@ -114,7 +114,7 @@ def test_a_live_export_band_shows_progress_not_the_whole_clip():
     from the first frame and the owner's rule ("серая - ещё не проапскейленное") never showed (2026-11-26, screenshot of
     a render at frame 67/493).
     """
-    from src.ui.preview.state import PreviewBackendKind
+    from src.preview.state import PreviewBackendKind
 
     tab = _tab()
     tab.currentFrame, tab.max_value = 67, 493

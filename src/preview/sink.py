@@ -22,7 +22,7 @@ itself. The sink:
   publish failed, a block never attached), `ensure_poster()` decodes frame 0 of the source locally, off the GUI thread,
   and shows it. A picture, or the last picture - never nothing, while a render is alive.
 
-The sink is deliberately small and belongs to `src/ui/preview/` (PREVIEWER_RULES.md §9: a new function that decides what
+The sink is deliberately small and belongs to `src/preview/` (PREVIEWER_RULES.md §9: a new function that decides what
 to show goes here, not into `ProcessTab`); the page passes the pane-API commit callable, so the QImage path and the YUV
 planes path both flow through the same decision without duplicating it.
 """
@@ -36,7 +36,7 @@ from typing import Callable
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 from PySide6.QtGui import QImage
 
-from ..video import telemetry
+from .transport import telemetry
 from .frame import FrameRef
 
 #: The four real producers, plus the local poster the sink itself supplies.

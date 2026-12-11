@@ -7,7 +7,7 @@ first thing measured is the thing that can be wrong in the most ways (texture up
 The pane carries **two surfaces, one playhead** (`set_view_mode`, 2026-11-24): the render result and the source
 picture, shown as `single` (today's pane), `sbs` (result right, original left, half the width each) or `split` (one
 picture, the original left of a vertical divider). They are two draws inside the SAME RHI pass - one clear per frame.
-The pane paints NO strip and takes NO seek: `src/ui/preview/controls.py` builds the one transport bar (its scrubber is
+The pane paints NO strip and takes NO seek: `src/preview/controls.py` builds the one transport bar (its scrubber is
 `PreviewTimeline`), and a seek reaches the host through the controller in seconds. The pane's own painted strip, its
 four gesture guards and its fraction-valued `seekRequested`/`seekBlocked` were the second implementation of both and
 are deleted (audit 2026-11-27 §6.6; CODE_PATTERNS §2 "one writer per fact").
@@ -25,7 +25,7 @@ Decisions encoded here, each from a measurement or an owner call:
   the tests use.
 
 Since the phase-0 seam of `plan-rve-preview-controls-frame-path-2026-11-25` the RHI side lives in
-`src/ui/widgets/preview_renderer.py`: `PreviewRenderer` owns the textures, samplers, SRBs, pipelines, uploads and the
+`src/preview/widgets/preview_renderer.py`: `PreviewRenderer` owns the textures, samplers, SRBs, pipelines, uploads and the
 pass; this class owns the widget API, the zoom/pan/mvp geometry and the frame/state bookkeeping. It hands the renderer
 one `PreviewScene` per paint and receives what was drawn back through `on_draw`.
 
@@ -38,7 +38,7 @@ also the page's pane-shape probe (`hasattr(pane, "set_frame")` tells this surfac
 fallback, `pages/proc_page.py`) and the only entry point a pre-`set_result` harness double gets. The SOURCE half has
 its own guarded API, `set_source(SourcePicture)`, and `set_original` is that same guard in the old two-argument form.
 
-What reaches the renderer is NOT decided here: `src/ui/preview/pair.py` owns the painted pair - a compare mode paints a
+What reaches the renderer is NOT decided here: `src/preview/pair.py` owns the painted pair - a compare mode paints a
 pair or holds the last one, one documented hard limit is the only way a half is shown alone, and nothing else in the
 tree calls `renderer.set_frame`/`set_original`. This file keeps the identity guards, the geometry and the hand-over.
 """
@@ -59,14 +59,14 @@ from PySide6.QtWidgets import QLabel, QRhiWidget
 from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
-from src.ui import typography
-from src.ui.i18n import tr
-from src.ui.toolkit_theme import picture_surface_colour
-from src.ui.video import telemetry
-from src.ui.preview.pair import CommittedPair, Half, PairWriter
-from src.ui.preview.source_register import ResultPicture, SourcePicture
-from src.ui.widgets.playback_strip import rgba, strip_colours
-from src.ui.widgets.preview_renderer import (
+from ...ui import typography
+from ...ui.i18n import tr
+from ...ui.toolkit_theme import picture_surface_colour
+from ..transport import telemetry
+from ..pair import CommittedPair, Half, PairWriter
+from ..source_register import ResultPicture, SourcePicture
+from ...ui.widgets.playback_strip import rgba, strip_colours
+from .preview_renderer import (
     PreviewDrawn,
     PreviewFrame,
     PreviewRenderer,
@@ -139,7 +139,7 @@ SPLIT_GRAB_PX = 9
 #: arrives ~20 ms after its result, the gate holds, and the hold times out on the paints whose source is slower still
 #: (`pair_off` 20-27 of 27 in the bad seconds); at one and a half the gate paints a one-frame-old neighbour instead
 #: (`pair_sub` 7-9 of 20-27, `pair_ahead` 0 - a constant lag, never a wobble). It is the pane's own tolerance now;
-#: WHEN a pair may paint at all is the policy of `src/ui/preview/pair.py`, not a number here.
+#: WHEN a pair may paint at all is the policy of `src/preview/pair.py`, not a number here.
 PAIR_SYNC_SLACK_S = 0.0625
 
 #: Half a frame at the scene's 24 fps: the pane REFUSES a source snapshot further than this from the result's own
@@ -1126,7 +1126,7 @@ class VideoPreviewSurface(QRhiWidget):
     def set_strip_visible(self, visible: bool) -> None:
         """RETIRED with the pane's painted strip: inert on purpose, and the only survivor of that organ.
 
-        The shipped window is the one `src/ui/preview/controls.py` builds - a transport bar with a real scrubber
+        The shipped window is the one `src/preview/controls.py` builds - a transport bar with a real scrubber
         (`PreviewTimeline`) - and it is installed by `ProcessTab._install_preview_controls`, which still makes this
         call because that file belongs to another lane in this wave. Two RHI pixel tests also call it to keep chrome
         out of their sampled rect. Three callers, one method: it is kept as a NAMED entry point so no caller logs a
@@ -1190,7 +1190,7 @@ class VideoPreviewSurface(QRhiWidget):
         A QSS string holds the colours it was built with, therefore `_on_theme_changed` builds it again; the labels are
         stock ``QLabel``s, so a stylesheet here is not the toolkit-QSS the painter pipeline forbids.
         """
-        from src.ui.toolkit_theme import token_color
+        from ...ui.toolkit_theme import token_color
 
         palette = self.palette()
         back = token_color("dialog.background") or palette.color(palette.ColorRole.Window)

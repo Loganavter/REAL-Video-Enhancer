@@ -18,8 +18,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
-from src.ui.preview.controls import PreviewControls
-from src.ui.preview.state import PreviewCommand, PreviewPhase, PreviewState
+from src.preview.controls import PreviewControls
+from src.preview.state import PreviewCommand, PreviewPhase, PreviewState
 
 PANE = (520, 320)
 #: 4.171 s into a 20.563 s clip: every seek lands on a number the test can state, and a 10 s jump still fits.

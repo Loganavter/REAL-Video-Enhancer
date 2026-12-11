@@ -27,8 +27,8 @@ if _SEARCH not in sys.path:
 
 import seek_profile  # noqa: E402
 
-from src.ui.preview.use_cases import seek  # noqa: E402
-from src.ui.video import press, telemetry  # noqa: E402
+from src.preview.use_cases import seek  # noqa: E402
+from src.preview.transport import press, telemetry  # noqa: E402
 
 
 # --- synthetic collaborators ------------------------------------------------------------------------------------

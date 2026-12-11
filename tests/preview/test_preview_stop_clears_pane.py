@@ -57,10 +57,10 @@ if "resources_rc" not in sys.modules:
 
 from src.ui import ProcessTab as process_tab_module  # noqa: E402
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
-from src.ui.preview import render_job  # noqa: E402
-from src.ui.preview.render_job import RenderJobController, pane_keeps_its_frame  # noqa: E402
-from src.ui.preview.state import PreviewBackendKind, PreviewPhase, PreviewState  # noqa: E402
-from src.ui.preview.timeline import position_unprocessed  # noqa: E402
+from src.preview import render_job  # noqa: E402
+from src.preview.render_job import RenderJobController, pane_keeps_its_frame  # noqa: E402
+from src.preview.state import PreviewBackendKind, PreviewPhase, PreviewState  # noqa: E402
+from src.preview.timeline import position_unprocessed  # noqa: E402
 from src.ui.render_log import LEVEL_STATUS, LogLine  # noqa: E402
 
 CLIP = 20.0
@@ -528,7 +528,7 @@ def test_a_stopped_preview_does_not_open_its_partial_output():
     preview's output is a PARTIAL file - so its produced prefix painted as frames and the plate stood past the killed
     edge, a fragment presented as the clip. The completed case keeps its hand-over untouched.
     """
-    from src.ui.preview.use_cases import job as job_use_case
+    from src.preview.use_cases import job as job_use_case
 
     stopped = SimpleNamespace(_preview_playhead=4.0, _preview_paused=False, return_codes=[-15],
                               currentRenderOptions=SimpleNamespace(isPreview=True, outputPath="/out/partial.mp4"),

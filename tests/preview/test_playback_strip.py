@@ -4,7 +4,7 @@ The owner's report (2026-11-24): *"bring the playback strip with the seeker to t
 reason there is no basic time display there."* The answer shipped in two parts, and only ONE of them still lives in
 the pane:
 
-* the transport bar (`src/ui/preview/controls.py` + `preview/timeline.py`) is the strip and the time display now - its
+* the transport bar (`src/preview/controls.py` + `preview/timeline.py`) is the strip and the time display now - its
   readout, its formatter and its produced band are pinned in `test_preview_controls.py`;
 * the pane keeps only the compare boundary (the `sbs` seam and the `split` divider), whose colours still come from
   `playback_strip.strip_colours()` through `ThemeManager` rather than from literal RGBA tuples.
@@ -32,7 +32,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
 
 from src.ui.widgets import playback_strip as strip  # noqa: E402
-from src.ui.widgets.video_preview import DIVIDER_REST_ALPHA, VideoPreviewSurface  # noqa: E402
+from src.preview.widgets.video_preview import DIVIDER_REST_ALPHA, VideoPreviewSurface  # noqa: E402
 
 PANE_SIZE = (800, 600)
 FRAME_SIZE = (1600, 900)

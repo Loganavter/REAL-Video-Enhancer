@@ -106,7 +106,7 @@ def sync_compare_source(tab, *, paint: bool = False) -> None:
             why = getattr(register, "last_refusal", None)
             if why and _first_gap_for(tab, why):
                 try:
-                    from ...video import telemetry
+                    from ..transport import telemetry
 
                     if telemetry.level() >= 1:
                         telemetry.event("compare gap", **{k: v for k, v in why.items() if v is not None})
@@ -140,7 +140,7 @@ def _note_ask(tab, pane, moment, *, moment_was_named: bool, snapshot, generation
     undeduped line would measure the call rate instead of the decision.
     """
     try:
-        from ...video import telemetry
+        from ..transport import telemetry
 
         if telemetry.level() < 2:
             return
@@ -346,7 +346,7 @@ def _log_pair_gap(tab, moment, index, result_moment) -> None:
     leaves the left half blank with nothing in the log to explain it.
     """
     try:
-        from ...video import telemetry
+        from ..transport import telemetry
 
         if telemetry.level() < 1:
             return

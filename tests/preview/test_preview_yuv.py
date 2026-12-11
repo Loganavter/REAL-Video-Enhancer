@@ -25,7 +25,7 @@ import inspect
 
 import pytest
 
-from src.ui.video.frames import (
+from src.preview.transport.frames import (
     FORMATS,
     PLANAR_FORMATS,
     SAMPLE_BYTES,
@@ -207,7 +207,7 @@ def _textbook_bt709(y_code: float, u_code: float, v_code: float, *, depth: int, 
 
 def test_the_cpu_matrix_reproduces_bt709_limited_range_known_triples():
     """Black, white, and a saturated red - the three triples whose values a wrong matrix or range breaks first."""
-    from src.ui.widgets.preview_renderer import yuv_code_to_rgb
+    from src.preview.widgets.preview_renderer import yuv_code_to_rgb
 
     triples = {
         "black": (64.0, 512.0, 512.0),
@@ -225,7 +225,7 @@ def test_the_cpu_matrix_reproduces_bt709_limited_range_known_triples():
 
 
 def test_the_cpu_matrix_handles_pc_range_differently_from_tv():
-    from src.ui.widgets.preview_renderer import yuv_code_to_rgb
+    from src.preview.widgets.preview_renderer import yuv_code_to_rgb
 
     for depth, peak in ((10, 1023.0), (8, 255.0)):
         tv_black = yuv_code_to_rgb(16.0 * peak / 255.0 if depth == 8 else 64.0, 128.0 if depth == 8 else 512.0,
@@ -255,7 +255,7 @@ def test_the_cpu_matrix_handles_pc_range_differently_from_tv():
 
 def test_the_upload_bundle_normalises_by_the_code_maximum_not_by_65535():
     """The 10-bit trap, in one assertion: an R16 sample is code/65535, and the multiplier must undo exactly that."""
-    from src.ui.widgets.preview_renderer import yuv_uniform_floats
+    from src.preview.widgets.preview_renderer import yuv_uniform_floats
 
     luma_x, luma_y = yuv_uniform_floats("bt709", "tv", depth=10)[:2]
     assert luma_x == pytest.approx(65535.0 / 876.0)
@@ -268,7 +268,7 @@ def test_the_upload_bundle_normalises_by_the_code_maximum_not_by_65535():
 
 
 def test_a_file_tagged_bt2020_gets_its_own_matrix():
-    from src.ui.widgets.preview_renderer import yuv_uniform_floats
+    from src.preview.widgets.preview_renderer import yuv_uniform_floats
 
     bt709 = yuv_uniform_floats("bt709", "tv", depth=10)
     bt2020 = yuv_uniform_floats("bt2020nc", "tv", depth=10)
@@ -299,7 +299,7 @@ def test_the_baked_shaders_are_present_and_valid():
 @pytest.fixture()
 def pane(qapp):
     pytest.importorskip("PySide6")
-    from src.ui.widgets.video_preview import VideoPreviewSurface
+    from src.preview.widgets.video_preview import VideoPreviewSurface
 
     surface = VideoPreviewSurface()
     surface.resize(320, 180)
@@ -317,7 +317,7 @@ def _planes_for(width: int, height: int, *, fill: int = 0) -> tuple[tuple[bytes,
 
 
 def test_the_pane_ingests_a_planes_frame_without_a_qimage(pane):
-    from src.ui.widgets.preview_renderer import PreviewFrame
+    from src.preview.widgets.preview_renderer import PreviewFrame
 
     planes, strides = _planes_for(64, 48, fill=17)
     pane.set_frame_planes(planes, strides, 64, 48, index=7, pts=1.25,
@@ -354,7 +354,7 @@ def test_the_rgba_wrapper_is_unchanged_and_clears_a_standing_planes_frame(pane):
 def test_set_frame_keeps_its_public_signature():
     """The host calls this; the planes path is additive and may not reshape the existing API."""
     pytest.importorskip("PySide6")
-    from src.ui.widgets.video_preview import VideoPreviewSurface
+    from src.preview.widgets.video_preview import VideoPreviewSurface
 
     names = list(inspect.signature(VideoPreviewSurface.set_frame).parameters)
     assert names == ["self", "image", "gui_ms", "index", "seq", "media_time", "generation"]
@@ -366,7 +366,7 @@ def test_set_frame_keeps_its_public_signature():
 
 def test_the_renderer_accepts_both_shapes_and_refuses_a_broken_plane_set():
     pytest.importorskip("PySide6")
-    from src.ui.widgets.preview_renderer import PreviewFrame, PreviewRenderer
+    from src.preview.widgets.preview_renderer import PreviewFrame, PreviewRenderer
 
     renderer = PreviewRenderer()
     planes, strides = _planes_for(8, 8)
@@ -388,7 +388,7 @@ def test_the_renderer_accepts_both_shapes_and_refuses_a_broken_plane_set():
 
 def test_a_10_bit_plane_set_uploads_three_bytes_a_pixel_and_rgba_uploads_four():
     pytest.importorskip("PySide6")
-    from src.ui.widgets.preview_renderer import PreviewFrame, PreviewRenderer
+    from src.preview.widgets.preview_renderer import PreviewFrame, PreviewRenderer
 
     planes, strides = _planes_for(320, 180)
     ten_bit = PreviewFrame(format="yuv420p10le", width=320, height=180, planes=planes, strides=strides)
@@ -517,7 +517,7 @@ def test_one_pass_uploads_the_three_planes_with_their_strides_and_draws_once():
     from PySide6.QtCore import QRectF, QSize
     from PySide6.QtGui import QColor
 
-    from src.ui.widgets.preview_renderer import PreviewFrame, PreviewRenderer, PreviewScene
+    from src.preview.widgets.preview_renderer import PreviewFrame, PreviewRenderer, PreviewScene
 
     renderer = PreviewRenderer()
     width, height = 16, 12
@@ -569,7 +569,7 @@ def test_the_rgba_fallback_still_uploads_one_image_and_generates_mips():
     from PySide6.QtCore import QRectF, QSize
     from PySide6.QtGui import QColor, QImage
 
-    from src.ui.widgets.preview_renderer import PreviewFrame, PreviewRenderer, PreviewScene
+    from src.preview.widgets.preview_renderer import PreviewFrame, PreviewRenderer, PreviewScene
 
     renderer = PreviewRenderer()
     sentinel = _Handle()
@@ -610,7 +610,7 @@ def test_the_compare_modes_draw_a_planes_result_and_an_rgb24_source_in_one_pass(
     from PySide6.QtCore import QRectF, QSize
     from PySide6.QtGui import QColor, QImage
 
-    from src.ui.widgets.preview_renderer import PreviewFrame, PreviewRenderer, PreviewScene
+    from src.preview.widgets.preview_renderer import PreviewFrame, PreviewRenderer, PreviewScene
 
     renderer = PreviewRenderer()
     width, height = 16, 12
@@ -671,7 +671,7 @@ def test_the_chroma_sampler_is_never_nearest_even_when_the_luma_one_is():
     samplers are chosen per role, not one per view.
     """
     pytest.importorskip("PySide6")
-    from src.ui.widgets.preview_renderer import plane_samplers
+    from src.preview.widgets.preview_renderer import plane_samplers
 
     assert plane_samplers(nearest=True) == (True, False), "luma nearest, chroma filtered"
     assert plane_samplers(nearest=False) == (False, False), "the fit view filters both"

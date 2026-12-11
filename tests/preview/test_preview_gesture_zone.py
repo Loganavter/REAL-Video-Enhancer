@@ -44,8 +44,8 @@ from PySide6.QtGui import QColor, QImage, QMouseEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from src.ui.preview.controls import PreviewControls  # noqa: E402
-from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
+from src.preview.controls import PreviewControls  # noqa: E402
+from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 PANE_SIZE = (800, 600)
 FRAME_SIZE = (1600, 900)

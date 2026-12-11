@@ -18,8 +18,8 @@ import time
 
 from PySide6.QtCore import QObject
 
-from ...Util import log
-from ..video.channel import (
+from ..Util import log
+from .transport.channel import (
     DEFAULT_DISPLAY_BOX,
     DISPLAY_BOX_SHARED_MEMORY_ID,
     DISPLAY_STATE_SHARED_MEMORY_ID,
@@ -27,7 +27,7 @@ from ..video.channel import (
     STATUS_STATE_SHARED_MEMORY_ID,
     DisplayReader,
 )
-from ..video.feed import PreviewFeed
+from .transport.feed import PreviewFeed
 from .inputs import inputs_of
 from .owner import owner_of
 from .sink import FEED
@@ -253,7 +253,7 @@ class DisplayBridge(QObject):
         # The pane's own box, announced through its own record: the writer fits into it and answers with what the
         # allocated block really holds. Created with the state so the FIRST frame is already the right size.
         try:
-            from ..video.channel import DisplayBoxWriter
+            from .transport.channel import DisplayBoxWriter
 
             writer = DisplayBoxWriter(DISPLAY_BOX_SHARED_MEMORY_ID)
             self._set("_display_box_writer", writer)

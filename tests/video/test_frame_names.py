@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.ui.video.frame_names import SIDECAR_SUFFIX, names_path, read_names, write_names
+from src.preview.transport.frame_names import SIDECAR_SUFFIX, names_path, read_names, write_names
 
 
 def test_the_sidecar_lives_beside_the_output_and_round_trips(tmp_path):
@@ -49,7 +49,7 @@ def test_a_still_writing_list_is_read_as_far_as_it_goes(tmp_path):
 
 def test_the_tail_names_an_output_picture_by_the_renderers_time(tmp_path):
     """The tail's own lookup: the list wins for the frames it covers, the container's PTS past its end."""
-    from src.ui.video.tail import TailReader
+    from src.preview.transport.tail import TailReader
 
     output = str(tmp_path / "clip.mkv")
     write_names(output, [0.0, 0.042, 20.604])

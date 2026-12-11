@@ -31,8 +31,8 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtGui import QImage  # noqa: E402
 
-from src.ui.preview.frame import FrameRef  # noqa: E402
-from src.ui.preview.sink import FEED, FILE, POSTER, QUEUE, TAIL, PreviewSink  # noqa: E402
+from src.preview.frame import FrameRef  # noqa: E402
+from src.preview.sink import FEED, FILE, POSTER, QUEUE, TAIL, PreviewSink  # noqa: E402
 
 
 def _image(colour: str = "#a03060") -> QImage:
@@ -146,7 +146,7 @@ def test_an_explicit_clear_beats_a_decode_already_in_flight():
 
 def test_the_sink_logs_a_refusal_once_per_source_and_the_poster_states():
     """Permanent logging: a refused source and every poster step reach the pane's file, without a per-frame flood."""
-    from src.ui.video import telemetry
+    from src.preview.transport import telemetry
 
     lines: list[str] = []
     telemetry.set_writer(lambda line, which: lines.append(line))
@@ -196,7 +196,7 @@ def test_a_failed_poster_is_attempted_once_per_path():
     A path the provider cannot decode must be tried once and logged once; a DIFFERENT path has not been tried and gets
     its own single attempt. The injected runner is synchronous: no Qt pool thread may outlive this sink.
     """
-    from src.ui.video import telemetry
+    from src.preview.transport import telemetry
 
     lines: list[str] = []
     telemetry.set_writer(lambda line, which: lines.append(line))
@@ -281,7 +281,7 @@ def test_a_clear_keeps_a_pre_clear_serial_from_repainting():
 
 def test_a_serial_refusal_is_logged_once_per_change():
     """One `source decision why=serial` line per (frame serial, pane serial), never 24 lines a second."""
-    from src.ui.video import telemetry
+    from src.preview.transport import telemetry
 
     lines: list[str] = []
     telemetry.set_writer(lambda line, which: lines.append(line))
@@ -347,7 +347,7 @@ def test_a_pan_refusal_is_named_by_the_sink_with_one_counter():
     The display bridge asks `accepts(FEED)` before it commits, so that gate - not only `present` - must count and
     name the refusal; repeated frames still write one line per (source, active, why) change.
     """
-    from src.ui.video import telemetry
+    from src.preview.transport import telemetry
 
     lines: list[str] = []
     telemetry.set_writer(lambda line, which: lines.append(line))

@@ -6,7 +6,7 @@ testable without a window or a decoder on the interpreter. ``decode`` and ``tail
 their signals (and PyAV at call time only), so they are imported on first use: importing the package
 stays possible on an interpreter without Qt, which is where the pure-half tests run.
 
-One surface consumes all four: `VideoPreviewSurface` (``src/ui/widgets/video_preview.py``) pushes
+One surface consumes all four: `VideoPreviewSurface` (``src/preview/widgets/video_preview.py``) pushes
 decoder output into a `FrameQueue`, asks a `PlaybackClock` what is due, and uploads the frame the
 queue hands back. Nothing in here touches a widget.
 """

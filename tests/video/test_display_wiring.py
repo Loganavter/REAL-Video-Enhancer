@@ -65,8 +65,8 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 
 from src.ui import shared_flag  # noqa: E402
 from src.ui.ProcessTab import COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES, ProcessTab  # noqa: E402
-from src.ui.preview.source_register import SourcePicture, SourceRegister  # noqa: E402
-from src.ui.video.channel import (  # noqa: E402
+from src.preview.source_register import SourcePicture, SourceRegister  # noqa: E402
+from src.preview.transport.channel import (  # noqa: E402
     DEFAULT_DISPLAY_BOX,
     DISPLAY_FMT_RGB888,
     DISPLAY_TIME_UNSET,
@@ -79,7 +79,7 @@ from src.ui.video.channel import (  # noqa: E402
     DisplayReader,
 )
 from src.ui.render_command import RenderPaths, build_command  # noqa: E402
-from src.ui.video.frames import FrameRef  # noqa: E402
+from src.preview.transport.frames import FrameRef  # noqa: E402
 from src.ui.RenderQueue import RenderOptions  # noqa: E402
 
 # Leave the suite's path order as it was: these modules are imported (and bound) now; the app's `src.constants` stays
@@ -343,7 +343,7 @@ def test_a_publication_carries_both_halves_across_the_wire_to_the_pane():
     Breaks it: dropping the second payload copy in `DisplayReader.poll`, or the `_publication_pair` branch in
     `_on_display_frame` (the fill is asked and the left half comes from a second decode).
     """
-    from src.ui.video.feed import PreviewFeed               # the page's chain over the block
+    from src.preview.transport.feed import PreviewFeed               # the page's chain over the block
     from src.utils.DisplayChannel import DisplayChannel      # the backend's writer: the real publisher
 
     name = _segment_name("pair")
@@ -596,7 +596,7 @@ def test_a_press_that_replaces_an_unanswered_one_says_so(monkeypatch):
     never came. Two presses through the real routing are enough to pin it.
     """
     events = []
-    monkeypatch.setattr("src.ui.video.telemetry.event", lambda kind, **kw: events.append((kind, kw)))
+    monkeypatch.setattr("src.preview.transport.telemetry.event", lambda kind, **kw: events.append((kind, kw)))
     reader = _Reader()
     tab = _tab(preview=False, paused=True, alive=True, reader=reader)
     tab.currentFrame, tab.max_value = 95, 100   # the presses below land inside the produced band
@@ -626,7 +626,7 @@ def test_four_presses_leave_four_records_and_no_silence(monkeypatch):
     says it was replaced. This is the pin for "the log can finally be read instead of reconstructed".
     """
     events = []
-    monkeypatch.setattr("src.ui.video.telemetry.event", lambda kind, **kw: events.append((kind, kw)))
+    monkeypatch.setattr("src.preview.transport.telemetry.event", lambda kind, **kw: events.append((kind, kw)))
     reader = _Reader()
     tab = _tab(preview=False, paused=True, alive=True, reader=reader)
     tab.currentFrame, tab.max_value = 95, 100   # the presses below land inside the produced band
@@ -732,8 +732,8 @@ def _tail_runs(tab: ProcessTab, job) -> bool:
     (`_preview_enabled`, `_followable`) plus its kind. Nothing about painting is re-derived here - a test that
     re-derived `may_seek_any` from `attached` would be the second copy this phase deletes.
     """
-    from src.ui.preview.inputs import inputs_of
-    from src.ui.preview.owner import owner_of
+    from src.preview.inputs import inputs_of
+    from src.preview.owner import owner_of
 
     if not tab._preview_enabled() or not tab._followable(job):
         return False
@@ -744,8 +744,8 @@ def _tail_runs(tab: ProcessTab, job) -> bool:
 
 def test_an_export_whose_pane_is_fed_by_the_display_starts_no_tail():
     """The invariant is not "the display wins by arriving later": this job's tail is never built."""
-    from src.ui.preview.inputs import inputs_of
-    from src.ui.preview.owner import owner_of
+    from src.preview.inputs import inputs_of
+    from src.preview.owner import owner_of
 
     tab = _painters(preview=False, reader=_Reader())
     assert owner_of(inputs_of(tab)).may_seek_any is True, "the block feeds this pane, so no tail may run beside it"
@@ -759,8 +759,8 @@ def test_a_preview_still_follows_its_own_file():
     Even with a usable block: the block is a preview's REACH (`may_seek_any`), not its painter, so the job's kind
     alone decides this branch.
     """
-    from src.ui.preview.inputs import inputs_of
-    from src.ui.preview.owner import owner_of
+    from src.preview.inputs import inputs_of
+    from src.preview.owner import owner_of
 
     tab = _painters(preview=True, reader=_Reader())
     assert owner_of(inputs_of(tab)).may_seek_any is True, "the block only extends the reach here"
@@ -769,8 +769,8 @@ def test_a_preview_still_follows_its_own_file():
 
 def test_an_export_without_a_usable_display_block_keeps_the_tail_as_its_fallback():
     """A pane with no block would otherwise stay black on a plain render (the reason the tail was added)."""
-    from src.ui.preview.inputs import inputs_of
-    from src.ui.preview.owner import owner_of
+    from src.preview.inputs import inputs_of
+    from src.preview.owner import owner_of
 
     tab = _painters(preview=False, reader=None)
     assert owner_of(inputs_of(tab)).may_seek_any is False, "nothing can render a frame on demand for this pane"
@@ -1105,7 +1105,7 @@ def test_the_compare_decoder_is_really_opened_and_then_asked(monkeypatch):
     tab.currentRenderOptions = SimpleNamespace(inputFile="/tmp/clip.mkv")
     tab._compare_from_tick = True                     # the pane's own ask, not the 100 ms tick's reroute
     monkeypatch.setattr("PySide6.QtCore.QThread", _FakeThread)
-    monkeypatch.setattr("src.ui.video.decode.VideoDecoder", _FakeDecoder)
+    monkeypatch.setattr("src.preview.transport.decode.VideoDecoder", _FakeDecoder)
 
     assert tab._open_source_decoder() is True
     assert isinstance(tab._source_decoder, _FakeDecoder), (
@@ -1244,7 +1244,7 @@ def test_every_frame_the_decoder_offers_is_counted_as_an_arrival():
 
     # The decoder's arrival path now lives in the use case (`preview/use_cases/transport.py`); the tab keeps a
     # delegator, so the check follows the BODY, not the delegator that replaced it.
-    from src.ui.preview.use_cases import transport as transport_use_case
+    from src.preview.use_cases import transport as transport_use_case
 
     source = inspect.getsource(transport_use_case.on_original_frame)
     assert "_compare_fill_note_arrival" in source, (
@@ -1447,7 +1447,7 @@ def test_a_named_streaming_frame_no_longer_closes_the_seek(monkeypatch):
     apart, and a picture that is not the answer must not be painted either: that flash is half the report.
     """
     notes = []
-    monkeypatch.setattr("src.ui.video.telemetry.note_seek",
+    monkeypatch.setattr("src.preview.transport.telemetry.note_seek",
                         lambda ms, **kw: notes.append((ms, kw)))
     tab, calls = _seek_tab(4.046, seek_answer=None, seek_generation=7, target_s=1.888)
 
@@ -1477,7 +1477,7 @@ def test_a_streaming_frame_does_not_close_a_seek(monkeypatch):
     to be evidence at all - and an unnamed one never does.
     """
     notes = []
-    monkeypatch.setattr("src.ui.video.telemetry.note_seek",
+    monkeypatch.setattr("src.preview.transport.telemetry.note_seek",
                         lambda ms, **kw: notes.append((ms, kw)))
     tab, calls = _seek_tab(None)
     ProcessTab._on_display_frame(tab, QImage(2, 2, QImage.Format.Format_RGB888))
@@ -1494,7 +1494,7 @@ def test_the_stamped_picture_closes_the_seek_with_its_own_time(monkeypatch):
     rule - `test_a_named_streaming_frame_no_longer_closes_the_seek` is.
     """
     notes = []
-    monkeypatch.setattr("src.ui.video.telemetry.note_seek",
+    monkeypatch.setattr("src.preview.transport.telemetry.note_seek",
                         lambda ms, **kw: notes.append((ms, kw)))
     tab, _calls = _seek_tab(1.139)
     ProcessTab._on_display_frame(tab, QImage(2, 2, QImage.Format.Format_RGB888))
@@ -1515,7 +1515,7 @@ def test_the_pane_announces_a_resize_once_and_only_when_it_changed():
     renderer re-fit every 100 ms for nothing.
     """
     from src.utils.DisplayChannel import DisplayBoxState
-    from src.ui.video.channel import DisplayBoxWriter
+    from src.preview.transport.channel import DisplayBoxWriter
 
     class _SizedPane:
         def __init__(self):
@@ -1817,7 +1817,7 @@ def test_a_display_frame_is_dropped_while_the_pane_pans(monkeypatch):
     """
     image = QImage(2, 2, QImage.Format.Format_RGB888)
     events: list[tuple] = []
-    monkeypatch.setattr("src.ui.video.telemetry.event", lambda kind, **kw: events.append((kind, kw)))
+    monkeypatch.setattr("src.preview.transport.telemetry.event", lambda kind, **kw: events.append((kind, kw)))
 
     panning = _Pane()
     panning.is_panning = lambda: True

@@ -58,13 +58,13 @@ from PySide6.QtGui import QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
-from src.ui.preview.controls import UNPROCESSED_NOTE, PreviewControls  # noqa: E402
-from src.ui.preview.state import (  # noqa: E402
+from src.preview.controls import UNPROCESSED_NOTE, PreviewControls  # noqa: E402
+from src.preview.state import (  # noqa: E402
     PreviewBackendKind,
     PreviewPhase,
     PreviewState,
 )
-from src.ui.preview.timeline import (  # noqa: E402
+from src.preview.timeline import (  # noqa: E402
     PreviewTimeline,
     not_ready,
     output_missing,
@@ -226,7 +226,7 @@ def test_an_empty_pane_with_an_unfinished_output_shows_the_pair(qapp, controls):
     is not "past the band" - the old predicate hid the caption while the pane was already the dark matte. The one
     `not_ready` state names it: an unfinished output with nothing on the pane is not ready, so BOTH painters come up.
     """
-    from src.ui.preview.timeline import not_ready
+    from src.preview.timeline import not_ready
 
     stopped = _state(produced=CLIP / 2.0, playhead=0.0, picture=False)
     assert position_unprocessed(stopped) is False, "the moment is inside the produced band"

@@ -11,7 +11,7 @@ caller moves it to a `QThread` (started with its default `run()`, so the thread 
 starts that thread; every tick then runs there, and frames reach the surface as `frame_ready`
 signal deliveries. The class itself never blocks, never sleeps and never touches a widget.
 
-Pacing: no audio, so the PTS clock owns time (`src/ui/video/clock.py`, reused rather than duplicated).
+Pacing: no audio, so the PTS clock owns time (`src/preview/transport/clock.py`, reused rather than duplicated).
 A tick decodes at most ``max_frames_per_tick`` frames: frames already due are published at once, the
 first frame still in the future is held and the next tick is scheduled for the moment it falls due.
 A decoder that cannot keep up therefore falls behind the picture, not the GUI - the consumer's

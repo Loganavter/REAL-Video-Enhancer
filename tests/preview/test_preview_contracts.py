@@ -44,11 +44,11 @@ pytest.importorskip("PySide6")
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
-from src.ui.preview.sink import FEED, FILE, POSTER, QUEUE, TAIL, PreviewSink  # noqa: E402
-from src.ui.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
-from src.ui.preview.state import PreviewBackendKind  # noqa: E402
-from src.ui.preview.use_cases import present  # noqa: E402
-from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
+from src.preview.sink import FEED, FILE, POSTER, QUEUE, TAIL, PreviewSink  # noqa: E402
+from src.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
+from src.preview.state import PreviewBackendKind  # noqa: E402
+from src.preview.use_cases import present  # noqa: E402
+from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 # The owner table is the single source of truth for scenario 9; import it, never retype it.
 _TESTS_DIR = str(Path(__file__).resolve().parent)
@@ -798,7 +798,7 @@ def test_a_publication_whose_original_is_another_moment_paints_the_result_and_a_
     pane.set_source(SourcePicture(moment=2.0, picture=_picture("#a0b0c0"), origin="decoder", generation=0))
     assert pane.original_shown_time() == pytest.approx(2.0)
     events: list[tuple[str, dict]] = []
-    monkeypatch.setattr("src.ui.video.telemetry.event",
+    monkeypatch.setattr("src.preview.transport.telemetry.event",
                         lambda kind, **kw: events.append((kind, kw)))
 
     tab._feed = _PairFeed(_picture("#304050"), 1.0, original=_picture("#506070"), original_index=24)

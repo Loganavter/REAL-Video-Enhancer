@@ -26,7 +26,7 @@ from PySide6 import QtGui
 from PySide6.QtCore import QObject
 from PySide6.QtGui import QImage
 
-from ...Util import log
+from ..Util import log
 from .engine import Source, SourceOpened
 from .session import Painted
 from .shadow import MismatchView
@@ -243,7 +243,7 @@ class TailBridge(_FileFollower):
         path = self._field("_live_tail_path")
         if not path:
             return
-        from ..video.tail import LiveTailThread
+        from .transport.tail import LiveTailThread
 
         try:
             box = self._call("_pane_display_box")
@@ -337,7 +337,7 @@ class FileBridge(_FileFollower):
         Replaces the old ``QMediaPlayer`` stub, which handed a plain QWidget to ``setVideoOutput`` (no surface at all)
         and wired the scrollbar with two different time units - it could not have shown a frame.
         """
-        from ..video.decode import VideoDecoder
+        from .transport.decode import VideoDecoder
 
         try:
             self.stop()

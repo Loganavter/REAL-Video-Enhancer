@@ -38,8 +38,8 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtGui import QImage  # noqa: E402
 
-from src.ui.preview.display_bridge import DisplayBridge  # noqa: E402
-from src.ui.preview.sink import FEED  # noqa: E402
+from src.preview.display_bridge import DisplayBridge  # noqa: E402
+from src.preview.sink import FEED  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 

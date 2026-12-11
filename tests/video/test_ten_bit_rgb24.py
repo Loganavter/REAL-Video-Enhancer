@@ -143,7 +143,7 @@ def _rgb(ref):
 
 def test_a_ten_bit_limited_range_picture_lands_on_h273_white_grey_and_black():
     """940 -> 255, 502 -> 127.5, 64 -> 0. The scaler produced 253 / 126 / 0."""
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     for code, want in ((940, 255.0), (502, 127.5), (64, 0.0)):
         y, cb, cr = _grey(8, 8, code)
@@ -164,7 +164,7 @@ def test_an_eight_bit_limited_range_picture_lands_on_h273_white_grey_and_black()
     this path is the one that answers the same numbers whichever flags a PyAV build passes. On the
     old code the stub's `to_ndarray("rgb24")` raises, so this test cannot pass by measuring swscale.
     """
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     for code, want in ((235, 255.0), (126, 127.5), (16, 0.0)):
         y, cb, cr = _grey(8, 8, code, dtype="uint8")
@@ -183,7 +183,7 @@ def test_an_eight_bit_chroma_centre_is_neutral_and_the_span_is_224_not_219():
     The span is the one arithmetic detail a copy of the luma formula gets wrong: 219 instead of 224
     puts blue on 13 here, five levels dark, and no luma-only test can see it.
     """
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     y, cb, cr = _grey(8, 8, 126, dtype="uint8", chroma_code=128)
     neutral = _rgb(pack_frame(_PlanarFrame(y, cb, cr, format_name="yuv420p"), 0, "rgb24",
@@ -201,7 +201,7 @@ def test_an_eight_bit_chroma_centre_is_neutral_and_the_span_is_224_not_219():
 
 def test_a_ten_bit_ramp_matches_the_textbook_formula_and_reaches_full_white():
     """Every step of 64..940 within one level of H.273, and the two ends are exactly 0 and 255."""
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     width, height = 876, 2
     codes = np.arange(64, 64 + width, dtype=np.uint16)          # 876 codes: tv black..tv white
@@ -220,7 +220,7 @@ def test_a_ten_bit_ramp_matches_the_textbook_formula_and_reaches_full_white():
 
 def test_an_eight_bit_ramp_matches_the_textbook_formula_and_reaches_full_white():
     """Every step of 16..235 within one level of H.273, and the two ends are exactly 0 and 255."""
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     width, height = 220, 2
     codes = np.arange(16, 16 + width, dtype=np.uint8)           # 220 codes: tv black..tv white
@@ -243,7 +243,7 @@ def test_eight_bit_422_and_444_are_covered_too():
     A subsampling borrowed from the 4:2:0 entry crops the chroma of a 4:2:2 frame to half its rows,
     which shows up as a green cast on the lower half - so each layout gets its own plane shape here.
     """
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     for name, hsub, vsub in (("yuv422p", 2, 1), ("yuv444p", 1, 1)):
         width, height = 8, 4
@@ -259,7 +259,7 @@ def test_eight_bit_422_and_444_are_covered_too():
 
 def test_the_array_fallback_gives_the_same_pixel_as_the_plane_views():
     """A frame without PyAV's plane views takes the stacked-array path, at both depths."""
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     for dtype, name, code in (("uint16", "yuv420p10le", 940), ("uint8", "yuv420p", 235)):
         y, cb, cr = _grey(8, 8, code, dtype=dtype)
@@ -277,7 +277,7 @@ def test_p010_is_read_as_a_ten_bit_code_in_the_high_bits():
     A p010 white read as a 16-bit sample is black; read with a `>> 2` shift, 3760 becomes code 940 and
     a black word becomes a white one - both are pinned here so the shift cannot drift.
     """
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     def p010_grey(code):
         # Every p010 sample is shifted, chroma included: neutral 10-bit code 512 is the word 32768.
@@ -298,7 +298,7 @@ def test_p010_is_read_as_a_ten_bit_code_in_the_high_bits():
 
 def test_p010_array_fallback_applies_the_same_shift():
     """A p010 frame without plane views (`to_ndarray`) reads the words and shifts them too."""
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     y, cb, cr = _grey(8, 8, 940 << 6, chroma_code=512 << 6, dtype="uint16")
     frame = _PlanarFrame(y, cb, cr, format_name="p010le", planes=False)
@@ -311,7 +311,7 @@ def test_p010_array_fallback_applies_the_same_shift():
 
 def test_full_range_ten_bit_uses_its_own_span():
     """pc range is a different affine: 0 -> 0 and 1023 -> 255, and mid-code is the scale midpoint."""
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     for code, want in ((0, 0.0), (1023, 255.0), (512, 127.5)):
         y, cb, cr = _grey(8, 8, code)
@@ -324,7 +324,7 @@ def test_full_range_ten_bit_uses_its_own_span():
 
 def test_full_range_eight_bit_uses_its_own_span():
     """8-bit pc: 0 -> 0 and 255 -> 255, with the chroma centred on 128 over a 255 span."""
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     for code, want in ((0, 0.0), (255, 255.0)):
         y, cb, cr = _grey(8, 8, code, dtype="uint8")
@@ -341,7 +341,7 @@ def test_a_chroma_step_is_filtered_not_replicated():
     Nearest replication was measured at 3.37 % of pixels more than 8 levels off the filtered tap's
     1.43 % (pane pixel gate, 2026-11-25), and the compare's source half draws through this path.
     """
-    from src.ui.video.frames import pack_frame
+    from src.preview.transport.frames import pack_frame
 
     width, height = 8, 4
     y = np.full((height, width), 502, np.uint16)
@@ -359,14 +359,14 @@ def test_a_chroma_step_is_filtered_not_replicated():
 
 def test_an_unknown_format_falls_back_to_the_scaler_and_says_so_once(caplog, monkeypatch):
     """An uncovered format keeps the picture and names itself ONCE, not once per frame at 30 fps."""
-    from src.ui.video import frames
-    from src.ui.video.frames import rgb24_buffer
+    from src.preview.transport import frames
+    from src.preview.transport.frames import rgb24_buffer
 
     monkeypatch.setattr(frames, "_reported_fallbacks", set())
     rgb = np.full((4, 4, 3), 7, np.uint8)
     frame = _ScalerFrame(4, 4, rgb, format_name="yuv420p12le")     # not in the table
 
-    with caplog.at_level(logging.INFO, logger="src.ui.video.frames"):
+    with caplog.at_level(logging.INFO, logger="src.preview.transport.frames"):
         first = rgb24_buffer(frame, color_space="bt709", color_range="tv")
         second = rgb24_buffer(frame, color_space="bt709", color_range="tv")
 
@@ -378,14 +378,14 @@ def test_an_unknown_format_falls_back_to_the_scaler_and_says_so_once(caplog, mon
 
 def test_a_packed_rgb_frame_is_not_reported_as_a_fallback(caplog, monkeypatch):
     """`rgb24` in, `rgb24` out is a copy, not a dark conversion: it must not fill the log."""
-    from src.ui.video import frames
-    from src.ui.video.frames import rgb24_buffer
+    from src.preview.transport import frames
+    from src.preview.transport.frames import rgb24_buffer
 
     monkeypatch.setattr(frames, "_reported_fallbacks", set())
     rgb = np.full((4, 4, 3), 9, np.uint8)
     frame = _ScalerFrame(4, 4, rgb, format_name="rgb24")
 
-    with caplog.at_level(logging.INFO, logger="src.ui.video.frames"):
+    with caplog.at_level(logging.INFO, logger="src.preview.transport.frames"):
         assert rgb24_buffer(frame) == rgb.tobytes()
 
     assert not caplog.records, "a packed RGB frame needs no conversion and deserves no note"
@@ -397,8 +397,8 @@ def test_the_depth_tables_are_the_ones_the_shader_uses():
     A copy that may drift silently is the defect; this assertion is what makes it a pinned one.
     """
     pytest.importorskip("numpy")
-    renderer = pytest.importorskip("src.ui.widgets.preview_renderer")
-    from src.ui.video import frames
+    renderer = pytest.importorskip("src.preview.widgets.preview_renderer")
+    from src.preview.transport import frames
 
     assert frames._RGB_MATRICES == renderer.YUV_MATRICES
     assert frames._RANGE_CODES_8 == renderer._RANGE_CODES[8]

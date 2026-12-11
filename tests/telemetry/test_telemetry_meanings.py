@@ -24,7 +24,7 @@ import types
 
 import pytest
 
-from src.ui.video import telemetry
+from src.preview.transport import telemetry
 
 # The app's optional runtime imports, stubbed only when the interpreter lacks them (the same pattern as
 # `test_process_readouts_language.py`): `ProcessTab` is where the compare-fill line is written.

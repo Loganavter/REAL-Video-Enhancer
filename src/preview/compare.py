@@ -29,7 +29,7 @@ import time
 
 from PySide6.QtCore import QObject
 
-from ...Util import log
+from ..Util import log
 from .source_register import SourceRegister
 from .use_cases import present, supply, transport
 
@@ -380,7 +380,7 @@ class CompareController(QObject):
             except Exception:
                 mode = None
         try:
-            from ..video import telemetry
+            from .transport import telemetry
 
             telemetry.event("compare source ask failed",
                             wanted=f"{float(seconds):.3f}", answer="none", reason=str(reason),
@@ -457,8 +457,8 @@ class CompareController(QObject):
             self.stop_source_decoder()
         from PySide6.QtCore import QThread
 
-        from ..ProcessTab import _FrameRelay
-        from ..video.decode import VideoDecoder
+        from ..ui.ProcessTab import _FrameRelay
+        from .transport.decode import VideoDecoder
 
         # ITS OWN THREAD, which `decode.py` is written for ("the caller moves it to a QThread") and nothing did:
         # on the GUI thread a 1440p source frame costs 12.5 ms of decode + a 6.2 MB pack, and the paint queue

@@ -24,7 +24,7 @@ if "resources_rc" not in sys.modules:
 
 @pytest.fixture()
 def pane(qapp):
-    from src.ui.widgets.video_preview import VideoPreviewSurface
+    from src.preview.widgets.video_preview import VideoPreviewSurface
 
     widget = VideoPreviewSurface()
     widget.resize(400, 300)
@@ -41,7 +41,7 @@ def _picture(widget) -> None:
 
 def test_an_unnamed_result_keeps_the_generation_guard(pane):
     """With no moment on screen there is nothing to match, so the generation still refuses a stranger's picture."""
-    from src.ui.preview.source_register import SourcePicture
+    from src.preview.source_register import SourcePicture
 
     source = QImage(64, 64, QImage.Format.Format_RGBA8888)
     source.fill(Qt.GlobalColor.blue)
@@ -65,8 +65,8 @@ def test_the_source_decision_is_logged_once_per_change(pane):
     The three numbers that decide an LMB flash - the moment on screen, the pane's generation, the producer's offer -
     are in `preview-log.txt` by default, so "the flash did nothing" is answered from the file.
     """
-    from src.ui.preview.source_register import ResultPicture, SourcePicture
-    from src.ui.video import telemetry
+    from src.preview.source_register import ResultPicture, SourcePicture
+    from src.preview.transport import telemetry
 
     lines: list[str] = []
     telemetry.set_writer(lambda line, which: lines.append(line))

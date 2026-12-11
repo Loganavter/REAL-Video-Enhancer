@@ -70,11 +70,11 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from src.ui.ProcessTab import COMPARE_POOL_FRAMES, ProcessTab, _pane_result  # noqa: E402
-from src.ui.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
-from src.ui.video.frames import FrameRef  # noqa: E402
-from src.ui.widgets import video_preview as pane_module  # noqa: E402
-from src.ui.preview.pair import MAX_PAIR_STALE_S  # noqa: E402
-from src.ui.widgets.video_preview import VideoPreviewSurface  # noqa: E402
+from src.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
+from src.preview.transport.frames import FrameRef  # noqa: E402
+from src.preview.widgets import video_preview as pane_module  # noqa: E402
+from src.preview.pair import MAX_PAIR_STALE_S  # noqa: E402
+from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 # Leave the suite's path order as it was (the house pattern): the app modules are imported and bound now.
 sys.path[:] = _ORIGINAL_SYS_PATH
@@ -439,7 +439,7 @@ def test_a_strip_drag_holds_the_last_matched_pair_and_bounds_the_gap(clock):
 
     Pins the preview audit §6.3 (a drag clears the register 10-60x/second and every source offer is then refused as the wrong
     generation) plus the plan's P0 row. Written as the INTENDED behaviour: after the pair writer exists
-    (`src/ui/preview/pair.py`, one `CommittedPair`), the committed pair is what the pane draws, so a refused neighbour
+    (`src/preview/pair.py`, one `CommittedPair`), the committed pair is what the pane draws, so a refused neighbour
     cannot take the source half away from a picture that is still on screen.
 
     Was RED until `79ea250c`: the refusal path cleared the widget-side source, so the left half went blank for ~1.3 s of
@@ -641,7 +641,7 @@ def _completion_tab(pane, monkeypatch):
     tab.setStatus = lambda status: None
     tab.syncRenderConsole = lambda: None
     tab._restoreQueueAfterPreview = lambda: None
-    monkeypatch.setattr("src.ui.video.decode.VideoDecoder", _FakeDecoder)
+    monkeypatch.setattr("src.preview.transport.decode.VideoDecoder", _FakeDecoder)
     # The render row's own state machine is chrome, not the seam: `test_display_wiring` neutralises the same writer.
     monkeypatch.setattr(ProcessTab, "_set_render_controls", lambda self, state: None)
     return tab
@@ -771,7 +771,7 @@ def test_a_refused_press_leaves_the_generation_and_the_register_untouched(monkey
     probe below is that exact shape.
     """
     events: list[tuple[str, dict]] = []
-    monkeypatch.setattr("src.ui.video.telemetry.event", lambda kind, **fields: events.append((kind, fields)))
+    monkeypatch.setattr("src.preview.transport.telemetry.event", lambda kind, **fields: events.append((kind, fields)))
     pane = _surface("sbs", playhead=2.0)
     paints = _Paints(pane)
     # A preview with NO usable block: the documented refusal, "preview-without-a-block".

@@ -56,7 +56,7 @@ def set_view_mode(tab, mode: str) -> None:
         # The log helper lives in the app's `Util`, which drags the runtime's optional imports (`cpuinfo`, `requests`):
         # it is imported where it is used so this module stays importable as plain policy. Same line, same stream as the
         # host's own ("preview: view mode ... failed"), because a mode the pane refused must be legible in `log.txt`.
-        from ....Util import log
+        from ...Util import log
 
         log(f"preview: view mode {mode} failed ({exc})")
 

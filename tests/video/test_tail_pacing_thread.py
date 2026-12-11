@@ -24,7 +24,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QCoreApplication, QObject, QThread, Signal  # noqa: E402
 
-from src.ui.video.tail import LiveTailThread  # noqa: E402
+from src.preview.transport.tail import LiveTailThread  # noqa: E402
 
 
 class _FakeReader(QObject):
@@ -77,7 +77,7 @@ def test_pacing_runs_in_the_reader_thread_not_the_gui(qapp, monkeypatch):
     there), so `presented_in is gui_thread` and the assertion below fails. Green after: the hop is
     explicit, `_present` runs in the loop thread, and the recorded thread is the tail itself.
     """
-    monkeypatch.setattr("src.ui.video.tail.TailReader", _FakeReader)
+    monkeypatch.setattr("src.preview.transport.tail.TailReader", _FakeReader)
     gui_thread = QCoreApplication.instance().thread()
     tail = _RecordingTail("/fake/clip.mkv", paused=False)
     try:

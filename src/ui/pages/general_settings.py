@@ -2948,7 +2948,7 @@ class GeneralSettingsPage:
     @staticmethod
     def _task_elapsed_text(state) -> str:
         """The task's own run time in the card's `h:mm:ss` shape, from the state's per-task clock."""
-        from src.ui.video.channel import format_eta
+        from ...preview.transport.channel import format_eta
 
         return format_eta(max(0.0, float(state.elapsed())))
 

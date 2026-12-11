@@ -25,7 +25,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QCoreApplication, QObject, Signal  # noqa: E402
 
-from src.ui.video.tail import LiveTailThread  # noqa: E402
+from src.preview.transport.tail import LiveTailThread  # noqa: E402
 
 
 class _ScriptedReader(QObject):
@@ -90,7 +90,7 @@ def _run(qapp, tail, until, timeout: float = 6.0) -> None:
 
 def test_frames_are_presented_at_the_files_own_rate(qapp, monkeypatch):
     _ScriptedReader.script = [0.0, 0.2, 0.4]
-    monkeypatch.setattr("src.ui.video.tail.TailReader", _ScriptedReader)
+    monkeypatch.setattr("src.preview.transport.tail.TailReader", _ScriptedReader)
     tail = _RecordingTail("/fake/growing.mkv", paused=False)
     try:
         tail.start()
@@ -106,7 +106,7 @@ def test_frames_are_presented_at_the_files_own_rate(qapp, monkeypatch):
 
 def test_a_starved_render_freezes_the_picture_and_stops(qapp, monkeypatch):
     _ScriptedReader.script = [0.0, 0.2]
-    monkeypatch.setattr("src.ui.video.tail.TailReader", _ScriptedReader)
+    monkeypatch.setattr("src.preview.transport.tail.TailReader", _ScriptedReader)
     tail = _RecordingTail("/fake/growing.mkv", paused=False)
     stopped: list[int] = []
     tail.reached_edge.connect(lambda: stopped.append(1))
@@ -124,7 +124,7 @@ def test_a_starved_render_freezes_the_picture_and_stops(qapp, monkeypatch):
 
 def test_play_again_reads_on_from_the_held_picture(qapp, monkeypatch):
     _ScriptedReader.script = [0.0, 0.2]
-    monkeypatch.setattr("src.ui.video.tail.TailReader", _ScriptedReader)
+    monkeypatch.setattr("src.preview.transport.tail.TailReader", _ScriptedReader)
     tail = _RecordingTail("/fake/growing.mkv", paused=False)
     stopped: list[int] = []
     tail.reached_edge.connect(lambda: stopped.append(1))

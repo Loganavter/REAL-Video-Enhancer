@@ -28,9 +28,9 @@ import time
 
 import pytest
 
-import src.ui.preview.session as session_module
-from src.ui.preview.session import JobChanged, Painted, PreviewSession, SEEK_WATCH_TIMEOUT_S, Settled
-from src.ui.preview.state import PreviewCommand
+import src.preview.session as session_module
+from src.preview.session import JobChanged, Painted, PreviewSession, SEEK_WATCH_TIMEOUT_S, Settled
+from src.preview.state import PreviewCommand
 
 CLIP_S = 20.0
 REACH_S = 12.0

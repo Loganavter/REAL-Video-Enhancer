@@ -41,7 +41,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from src.ui.video import telemetry
+from .transport import telemetry
 
 __all__ = ["CommittedPair", "Half", "MAX_PAIR_STALE_S", "PairWriter"]
 
