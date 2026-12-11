@@ -494,8 +494,8 @@ now safe: a close reaches both copies, so there is nothing stale to resurrect.
 
 ### Acceptance
 
-`tests/preview tests/contracts`: **733 passed / 4 skipped** (721 before the wave; the 12 new tests are the six baseline
-rows and the six ask/moment rows). Full suite: **3302 passed / 66 skipped / 1 xfailed** on this tree, after the gate
+`tests/preview tests/contracts`: **737 passed / 4 skipped** (721 before the wave; the 16 new tests are the six baseline
+rows, the six ask rows and the four moment rows). Full suite: **3302 passed / 66 skipped / 1 xfailed** on this tree, after the gate
 entries below (W4a's tip was 3294 / 65 / 1; the difference is the new modules plus three tier-table rows).
 
 Gates the wave had to move, each named instead of absorbed:
