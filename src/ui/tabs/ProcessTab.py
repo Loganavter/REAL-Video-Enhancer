@@ -121,6 +121,24 @@ def parse_borders_line(line: object) -> tuple[int, int, int, int] | None:
     return tuple(int(group) for group in match.groups())
 
 
+#: How many pictures were decided by a page with NO presenter - `_decide_frame` answering `None` (wave W3b).
+#: `None` used to mean "this page has no engine, keep the older gates", and a hand-built harness page took that
+#: branch silently: a double that never built a presenter read exactly like a migrated one. The fallback is being
+#: retired, so the count is the surface: it must reach zero, and a test in a migrated directory may not move it.
+_NO_PRESENTER_VERDICTS = 0
+
+
+def no_presenter_verdicts() -> int:
+    """How many times `_decide_frame` answered `None` in this process (the retired "no presenter" fallback)."""
+    return _NO_PRESENTER_VERDICTS
+
+
+def reset_no_presenter_verdicts() -> None:
+    """Zero the counter, so a test that asserts a page never took the fallback starts from a known read."""
+    global _NO_PRESENTER_VERDICTS
+    _NO_PRESENTER_VERDICTS = 0
+
+
 #: The compare's two frame constants (`COMPARE_LEAD_FRAMES`, `COMPARE_POOL_FRAMES`) live with the object that reads
 #: them now (`preview/compare.py`, phase 5b-5), and are re-exported here because the harness and the page's own code
 #: import them from this module by name. `COMPARE_FILL_WINDOW_S` below is likewise the same number as
@@ -1963,8 +1981,10 @@ class ProcessTab:
         picture. The display feed names no stamp and keeps the page's number, which is what its own seek generation
         is checked against.
         """
+        global _NO_PRESENTER_VERDICTS
         shadow = getattr(self, "_shadow", None)
         if shadow is None:
+            _NO_PRESENTER_VERDICTS += 1
             return None
         named = source_of(source)
         event = FrameArrived(source=named,

@@ -484,6 +484,36 @@ def test_the_one_comparison_gate_can_be_shown_red():
     assert _decision_edge_problems(adapter, "def accepts(self, source):\n    return True\n") == []
 
 
+# -- gate 6: the retired "no presenter" fallback (wave W3b) ---------------------------------------
+
+
+def test_a_page_with_no_presenter_is_counted_as_the_retired_fallback():
+    """`_decide_frame` answering `None` must be VISIBLE: that is the fallback the wave retires.
+
+    A page that paints owns a `ShadowEngine`; a page that does not used to keep its older gates, and nothing counted
+    it, so a double that never built a presenter read like a migrated one. The counter (read by the per-test gate in
+    `tests/conftest.py`) is the measurement. Red-before: delete the increment in `ProcessTab._decide_frame` and this
+    row fails, which is also how a migrated test that silently kept the fallback is caught.
+    """
+    # The app's compiled Qt resources are absent in a source checkout; the page's import chain names the module but
+    # never reads a resource here (the layout tests stub it the same way).
+    if "resources_rc" not in sys.modules:
+        import types
+        sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+    from src.ui.tabs.ProcessTab import (
+        ProcessTab, no_presenter_verdicts, reset_no_presenter_verdicts)
+
+    reset_no_presenter_verdicts()
+    try:
+        page = object.__new__(ProcessTab)                 # no `_host`, no `_shadow`: no presenter
+        assert page._decide_frame("feed", 0.0) is None, "a presenter-less page keeps its old gates"
+        assert no_presenter_verdicts() == 1, "the no-presenter answer must be counted, not inferred"
+        reset_no_presenter_verdicts()
+        assert no_presenter_verdicts() == 0, "the accessor must read the counter a test resets"
+    finally:
+        reset_no_presenter_verdicts()
+
+
 # -- the seam gate 1 is built on: the package's logging -----------------------------------------------------------------
 
 

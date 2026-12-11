@@ -67,6 +67,14 @@ if "pypresence" not in sys.modules:
     _presence.Presence = object
     sys.modules["pypresence"] = _presence
 
+# `resources_rc` is pyside6-rcc's generated module: a source checkout (and a worker cell) has the `.qrc` but not the
+# compiled module, so a page import is a collection ERROR that depends on which test file happened to stub it first.
+# The layout tests each stub it locally; doing it once here makes every file runnable on its own.
+if "resources_rc" not in sys.modules:
+    import types as _types
+
+    sys.modules["resources_rc"] = _types.ModuleType("resources_rc")
+
 #: ``faulthandler.dump_traceback_later`` default, overridable so the hang probe can use 1 s.
 HANG_SECONDS = 300
 
@@ -290,6 +298,55 @@ def _hang_guard(request):
         yield
     finally:
         faulthandler.cancel_dump_traceback_later()
+
+
+# --- the retired "no presenter" fallback (wave W3b) ---------------------------------------------------------
+#
+# `ProcessTab._decide_frame` used to answer `None` for a page with no `ShadowEngine`, and the frame routes then kept
+# the page's OLDER gates. A hand-built harness page took that branch silently, so a double that never built a presenter
+# read exactly like a migrated one. The wave migrates those doubles and then deletes the fallback. Until it does, this
+# gate makes the fallback VISIBLE: a test in a migrated directory whose page answered `None` fails, named.
+
+#: The test directories already migrated onto a real presenter. Grows one directory per migration commit; becomes
+#: `("tests",)` before the fallback is deleted. An empty tuple means "nothing migrated yet" (the gate is inert).
+MIGRATED_NO_FALLBACK_DIRS: tuple[str, ...] = ()
+
+#: Tests that exercise the no-presenter path ON PURPOSE, with the reason. A named allowance, never a wildcard:
+#: `test_preview_shadow.py` is the file the plan retires together with the fallback (it compares the two decisions).
+NO_FALLBACK_EXEMPT: frozenset[str] = frozenset({
+    "tests/preview/test_preview_shadow.py",
+    # The boundary gate's own mechanism row: it drives a page with no presenter to prove the counter fires, and in
+    # the last commit it asserts the same page RAISES instead. It is the pin of the gate, not a migrated double.
+    "tests/contracts/test_preview_boundary.py::test_a_page_with_no_presenter_is_counted_as_the_retired_fallback",
+})
+
+
+def _node_file(node) -> str:
+    """The repo-relative test file of one collected item (`tests/<type>/<file>.py`), POSIX separators."""
+    return str(getattr(node, "nodeid", "")).split("::", 1)[0].replace(os.sep, "/")
+
+
+@pytest.fixture(autouse=True)
+def _no_presenter_fallback(request):
+    """Fail a test in a migrated directory when its page took `_decide_frame`'s "no presenter" answer.
+
+    The counter is process-wide and monotonic, so the window is the test's own: the delta must be zero. An empty
+    `MIGRATED_NO_FALLBACK_DIRS` keeps the gate inert until the first migration commit arms it.
+    """
+    name = _node_file(request.node)
+    if (not MIGRATED_NO_FALLBACK_DIRS or name in NO_FALLBACK_EXEMPT
+            or not any(name.startswith(directory + "/") for directory in MIGRATED_NO_FALLBACK_DIRS)):
+        yield
+        return
+    from src.ui.tabs.ProcessTab import no_presenter_verdicts
+
+    before = no_presenter_verdicts()
+    yield
+    after = no_presenter_verdicts()
+    assert after == before, (
+        f"{request.node.nodeid} is in a migrated directory but its page took `_decide_frame`'s "
+        f'"no presenter" fallback {after - before} time(s): give the double a real engine/port setup '
+        f"instead of letting the page keep its older gates")
 
 
 # --- markers, assigned from the file path -------------------------------------------------------------------
