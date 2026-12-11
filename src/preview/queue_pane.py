@@ -338,7 +338,7 @@ class QueuePaneController(QObject):
         # item the pane was showing (measured 2026-12-10: the pane stayed empty until another row was chosen). Only
         # while this tab OWNS the pane: a selection remembered for later must not claim the painter early.
         if self.owns():
-            self._host.observe_owner(OwnerNamed(source=Source.QUEUE))
+            self._host.observe_owner(OwnerNamed(source=Source.QUEUE, queue_empty=False))
         if path != getattr(self, "_queue_pane_path", None):
             # Another item on the pane is another job: a press that was open on the previous file cannot answer here.
             self._reset_press_for_job()
