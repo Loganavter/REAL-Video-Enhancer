@@ -160,6 +160,20 @@ def test_a_held_bridge_refuses_a_streaming_frame_and_admits_the_loans_answer():
     assert reader.wants[-1] is False, "the hold resumes after its one frame"
 
 
+def test_an_answer_to_a_newer_ask_is_not_this_asks_answer():
+    """A9: an answer is the generation the pane asked for, exactly - a NEWER answer belongs to another ask.
+
+    Red before: `picture_answers_seek` answered `answer >= wanted`, so the bridge admitted generation 8 for ask 7
+    while the engine's rule refused it. The two spellings of one question are the defect this wave removes.
+    """
+    bridge, host, _reader, _feed = _bridge(paused=True, answer=8)
+    bridge._seek_generation = 7
+    bridge._display_seek_pending = True
+
+    assert bridge.present() is False, "a picture answering a newer ask is not this ask's answer"
+    assert host.commits == []
+
+
 def test_close_releases_the_reader_and_a_later_present_is_a_no_op():
     """(c) No block outlives its pass: the reader is released and nothing can commit afterwards."""
     bridge, host, reader, _feed = _bridge()
