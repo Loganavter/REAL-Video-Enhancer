@@ -130,10 +130,6 @@ def write_verbs() -> tuple[str, ...]:
     return _verbs("write")
 
 
-#: Import-time snapshots, kept for callers that only print them. Anything that GATES a request calls the functions.
-READ_VERBS = read_verbs()
-WRITE_VERBS = write_verbs()
-
 _ANNOTATIONS_READ = {
     "readOnlyHint": True,
     "destructiveHint": False,
@@ -472,7 +468,7 @@ TOOLS: list[dict] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "verb": {"type": "string", "description": "a read verb from READ_VERBS, with its argument, e.g. 'audit:'"},
+                "verb": {"type": "string", "description": "a read verb from read_verbs(), with its argument, e.g. 'audit:'"},
                 "timeout_s": {"type": "number", "default": 15},
             },
             "required": ["verb"],

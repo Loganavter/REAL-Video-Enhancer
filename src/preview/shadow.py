@@ -54,7 +54,6 @@ from .engine import (
     EngineState,
     JobFinished,
     JobStarted,
-    LoanAsked,
     PauseToggled,
     Press,
     SetSerial,

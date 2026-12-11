@@ -17,7 +17,6 @@ import pathlib
 
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QWidget
 
 from ..render_jobs import failure_reason, fps_number, fps_text, percentage, short_duration, state_text, task_rate
 

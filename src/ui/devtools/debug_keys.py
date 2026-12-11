@@ -24,8 +24,8 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QObject, Qt
-from PySide6.QtGui import QCursor, QKeySequence, QShortcut
+from PySide6.QtCore import QObject
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QWidget
 
 #: Environment variable that DISARMS the debug keys (`RVE_UI_DEBUG_KEYS=0`). They used to be opt-in, and the owner

@@ -13,8 +13,7 @@ from PySide6.QtCore import (QCoreApplication, QSize, Qt)
 from PySide6.QtGui import (QColor)
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem,
     QVBoxLayout, QWidget)
-import resources_rc
-import resources_rc
+import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `Button` for a `QPushButton`
 # and `ComboBox` for a `QComboBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.widgets import Button, ComboBox, OverlayScrollArea, SurfacePanel, Text

@@ -16,11 +16,9 @@ from dataclasses import dataclass, replace
 
 from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QPoint, QSize, Qt,
     QTimer, Signal)
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout,
     QWidget)
-import resources_rc
-import resources_rc
+import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from src.ui.layout_policy import (BODY_INSET_PX, COLUMN_DESIGN_PX, PANE_FLOOR_PX,
                                   PANE_GAP_PX,
     SIDE, STACK, column_floor_for_factor, layout_decision)
@@ -39,7 +37,7 @@ from src.ui.pages.logs_page import LogsPage
 from src.ui.pages.handles import ProcPageHandles
 from src.ui import i18n
 from src.ui.icons import themed_lazy
-from src.ui.typography import apply, CAPTION_PT
+from src.ui.typography import apply
 from src.ui.scale_follower import ScaleFollower
 from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_button, tab_style
 
@@ -52,7 +50,7 @@ from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_button, tab_style
 # `DoubleSpinBox` for a `QDoubleSpinBox`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px
 from sli_ui_toolkit.widgets import (Button, DoubleSpinBox, ImageLabel, MinimalistScrollBar, OverlayScrollArea,
-                                    Splitter, SurfacePanel, TabStyle, Text, TopTabHost)
+                                    Splitter, SurfacePanel, Text, TopTabHost)
 from src.ui.layout_metrics import scale_layout
 
 #: Qt's spin-box text alignment (`QAbstractSpinBox().alignment()` is AlignLeft|AlignVCenter); the toolkit field
@@ -645,7 +643,6 @@ class ProcPagePage:
         # The pane is the GPU surface (plan-rve-video-preview-widget-2026-11-23): a full-resolution frame with zoom,
         # the strip and its markers, all in one QRhi pass. `RVE_UI_RASTER_PREVIEW=1` keeps the old pixmap label for one
         # A/B - the fallback exists because a first QRhiWidget changes the window's compositing path on this stack.
-        import os as _preview_env
 
         from src.ui.rhi_surface import gpu_preview_available
 
@@ -673,7 +670,6 @@ class ProcPagePage:
             configure_rhi_widget(self.previewLabel)
             # The pane is opaque (an RHI widget cannot alpha-blend with its siblings) and shows this colour wherever no
             # frame is drawn: the same token the plate under it uses, so an empty pane reads as part of the page.
-            from sli_ui_toolkit.theme import ThemeManager
 
             # The matte, in BOTH themes: a video on a paper-white page reads as a silhouette, so the picture keeps its
             # dark surface even when everything around it is light (the light theme's stated twist).

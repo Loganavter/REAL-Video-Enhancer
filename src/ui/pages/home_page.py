@@ -13,9 +13,8 @@ from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QSize, Qt)
 from PySide6.QtGui import (QPixmap)
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem,
     QWidget)
-import resources_rc
-import resources_rc
-from src.ui.typography import apply, BODY_PT, DISPLAY_PT, GROUP_TITLE_PT, label_px
+import resources_rc  # noqa: F401 - registers the compiled Qt resources
+from src.ui.typography import apply, BODY_PT, DISPLAY_PT, label_px
 
 # Layer B3 (2026-11-21): the logo is the page's only stock pixmap label, and `ImageLabel` is its toolkit counterpart
 # (Qt-shaped already: `setPixmap`/`setScaledContents`/`setText`). The Designer's `QLabel` paints a pixmap-only label at
@@ -24,7 +23,8 @@ from src.ui.typography import apply, BODY_PT, DISPLAY_PT, GROUP_TITLE_PT, label_
 #
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `Button` where it had a
 # `QPushButton`. Nothing here needs a Qt-shaped compatibility adapter.
-from sli_ui_toolkit.widgets import Button, ImageLabel, RichTextView, SurfacePanel, Text
+from sli_ui_toolkit.widgets import (Button, ImageLabel, RichTextView,  # noqa: F401 - re-exported to tests
+                                      SurfacePanel, Text)
 from src.ui.widgets.in_window_menus import InWindowRichTextView
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 

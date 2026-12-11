@@ -13,7 +13,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from harness.tests.test_ffmpeg_call_sites import BASELINE, load_baseline, scan  # noqa: E402
+from tests.gate.test_ffmpeg_call_sites import BASELINE, load_baseline, scan  # noqa: E402
 
 HEADER = (
     "# Files that may spawn ffmpeg/ffprobe, and how many spawn sites each has.\n"

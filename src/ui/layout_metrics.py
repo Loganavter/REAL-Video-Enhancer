@@ -30,8 +30,6 @@ from PySide6.QtWidgets import QApplication, QLayout, QStyle, QWidget
 #: A queue ROW keeps its own card radius; the plate's corners sit outside the row inset, so nesting is unaffected.
 CONTENT_PLATE_RADIUS_PX = 10
 
-_UNSET = -1
-
 
 def _style_metric(orientation_horizontal: bool) -> int:
     from PySide6.QtWidgets import QApplication

@@ -24,10 +24,6 @@ def enabled() -> bool:
     return bool(os.environ.get("RVE_UI_CAPTURE_DIR"))
 
 
-def _slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", (text or "page").lower()).strip("-") or "page"
-
-
 def _page_stack(window):
     """The nav stack: the typed handle when the window carries one, else the stack's object name.
 
@@ -49,7 +45,6 @@ def steps(window) -> list[tuple[str, object]]:
     One owner for page enumeration: the capture walker and the layout dumper must visit the same pages in the same
     order, or their tables stop describing the same interface.
     """
-    from PySide6.QtWidgets import QTabWidget
 
     stack = _page_stack(window)
     if stack is None:

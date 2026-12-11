@@ -26,7 +26,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only; importing this module needs no Qt
-    from PySide6.QtWidgets import QWidget
+    pass
 
 _NAV_ATTR = "_app_navigation"
 _RAIL_BUTTON_NAMES = ("homeBtn", "processBtn", "settingsBtn", "downloadBtn")

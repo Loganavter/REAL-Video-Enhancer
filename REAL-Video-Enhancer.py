@@ -251,17 +251,10 @@ class MainWindow(QMainWindow):
         end_time = time.time()
         log("Dependency download time: " + str(end_time - start_time))
         
-        #popupthread = create_independent_process(IndependentQTPopup, "Checking for dependency updates...")
-        #popupthread.start() 
-
         start_time = time.time()
         startup_io.update_available_dependencies()
         end_time = time.time()
         log("Dependency update time: " + str(end_time - start_time))
-        #try:
-        #    popupthread.terminate()
-        #except Exception:
-        #    pass
 
         start_time = time.time()
         self.backends, self.fullOutput = startup_io.available_backends(backendHandler)

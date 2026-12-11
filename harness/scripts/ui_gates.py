@@ -646,7 +646,7 @@ def check_page_process_http(paths: Iterable[str | Path]) -> list[Finding]:
 
     The page layer's contract is "build widgets, format text, emit signals". A page that fetches an update or shells
     out to ffmpeg runs blocking work on the GUI thread and makes the module untestable without the network or the
-    binary - and every such call already has a home: the backend, `src/ui/Updater.py`, or a dialog. This is green
+    binary - and every such call already has a home: the backend, `src/ui/DownloadTab.py`, or a dialog. This is green
     today and is meant to stay that way, which is the one direction a ratchet is allowed to go.
 
     `src/ui/dialogs` is out of scope on purpose: `toolkit_dialogs.DownloadProgressPopup` is the app's download, and

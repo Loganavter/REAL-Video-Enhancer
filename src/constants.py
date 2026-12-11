@@ -1,6 +1,5 @@
 import os
 import sys
-import requests
 import platform
 from PySide6.QtCore import QDir
 def networkCheck(hostname="https://raw.githubusercontent.com", timeout: float = 1.0) -> bool:
@@ -39,7 +38,6 @@ def has_network() -> bool:
     return _NETWORK_CACHE
 
 LOCKFILE = QDir.tempPath() + "/REAL-Video-Enhancer.lock"
-
 
 
 PLATFORM = sys.platform  # win32, darwin, linux
@@ -105,11 +103,6 @@ LIBS_NAME = "_internal" if PLATFORM == "win32" else "lib"
 # dirs
 MODELS_PATH = os.path.join(CWD, "models")
 CUSTOM_MODELS_PATH = os.path.join(CWD, "custom_models")
-VIDEOS_PATH = (
-    os.path.join(HOME_PATH, "Desktop")
-    if PLATFORM == "darwin"
-    else os.path.join(HOME_PATH, "Videos")
-)
 BACKEND_PATH = "/app/bin/backend" if IS_FLATPAK else os.path.join(CWD, "backend")
 TEMP_DOWNLOAD_PATH = os.path.join(CWD, "temp")
 # exes
@@ -141,7 +134,6 @@ LIBS_PATH = os.path.join(
 IS_INSTALLED = os.path.isfile(FFMPEG_PATH) and os.path.isfile(PYTHON_EXECUTABLE_PATH)
 
 PAUSED_STATE_SHARED_MEMORY_ID = "/paused_state" + str(os.getpid())
-INPUT_TEXT_FILE = os.path.join(CWD, f"INPUT{os.getpid()}.txt")
 if (
     "--swap-flatpak-checks" in sys.argv
 ):  # swap check down here as to not interfere with directories

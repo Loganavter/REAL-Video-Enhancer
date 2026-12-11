@@ -24,11 +24,11 @@ reachable only through `getattr(..., None)` and failed silently. The window now 
 
 from __future__ import annotations
 
-from PySide6.QtCore import QCoreApplication, QMetaObject, QObject, QRect, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPalette
+from PySide6.QtCore import QMetaObject, QObject, QRect, QSize, Qt
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QSpacerItem,
     QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
-import resources_rc
+import resources_rc  # noqa: F401 - registers the compiled Qt resources
 
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from sli_ui_toolkit.widgets import Button, SurfacePanel
@@ -39,7 +39,6 @@ from src.ui.scale_follower import ScaleFollower
 from src.ui.settings_store import window_rect, window_was_maximized
 from src.ui.pages.home_page import HomePagePage
 from src.ui.pages.more_page import MorePagePage
-from src.ui.layout_policy import COLUMN_PLATE_TOKEN
 from src.ui.pages.proc_page import ProcPagePage
 from src.ui.pages.settings_page import SettingsPagePage
 from src.ui.pages.download_page import DownloadPagePage
@@ -60,16 +59,6 @@ WINDOW_DEFAULT_PX = (1163, 700)
 #: The window's minimum in DESIGN px: 1050x700 at 1.0, exactly as the Designer stated it.
 WINDOW_MIN_PX = (1050, 700)
 
-#: The ceiling the minimum stops at: a 1366x768 laptop's client area, the narrowest panel class this app supports (its
-#: 1.0 minimum is already 1050 px wide, so it cannot go below that). The minimum is a USABILITY floor, not a CONTENT
-#: floor: the process page body scrolls (wave 2), so content wider or taller than the window is reachable instead of
-#: clipped - which is what lets this number stop growing. Scaling the whole 1050 design px to 2.0 would state a
-#: 2100x1400 minimum, a window no laptop can fit, and a minimum larger than the screen is a window the user cannot make
-#: usable at all. At the cap the rail (110 design px at 2.0), the page insets (40) and the 1000 px process column still
-#: fit inside 1366 px, so the cap does not force a horizontal scroll on the column itself; the squeezed preview at 2.0
-#: is the owner's accepted trade. The HEIGHT stops at its 1.0 value for the same reason: a 768 px panel leaves about
-#: 700 px of client area after decorations, and rows that do not fit scroll.
-WINDOW_MIN_CEILING_PX = (1366, 700)
 
 #: The nav rail's width in DESIGN px - the four buttons' shared maximum, because the rail is as wide as its buttons -
 #: and their icon box. The rail width is resolved through `scaled_px()` (55 -> 82 -> 110): it is a geometry the shell
@@ -87,7 +76,7 @@ UNBOUNDED_PX = 16777215
 
 #: The rail's plate token (measured 2026-12-09). It used to be `surface.page`, which is also the page and the window
 #: backdrop, so the plate was invisible and the four buttons read as lying on the page. It is the SAME token the page's
-#: own column plate wears (`layout_policy.COLUMN_PLATE_TOKEN`): the rail and the area right of it are the same kind of
+#: own column plate wears (`surface.column`): the rail and the area right of it are the same kind of
 #: surface - but not the SAME one: the original 2.4.2 look puts the rail on the page itself (`#leftMenuSubContainer`
 #: #16191d) and the settings column on the second accent (`#bottomMenuSubContainer` #2c313c), so a rail wearing the
 #: column's token reads as the workspace and the column as nothing in particular. One step apart, measured 2026-12-09.

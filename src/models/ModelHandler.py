@@ -1,6 +1,5 @@
 import json
 import os
-import re
 from dataclasses import dataclass
 
 from ..Util import createDirectory, log, errorAndLog
@@ -644,9 +643,6 @@ ncnnSceneChangeModels = {
 }
 
 
-
-
-
 # -- the user's models tree: one reader, published into the live tables in place -------------------------------
 # The lists the combos are filled from are the module-level dicts `getModels` hands out by reference. They are built
 # ONCE at import (that is why an import used to need a restart), so a re-scan must write into the SAME objects:
@@ -845,10 +841,6 @@ class ModelFacts:
     scale: int
     #: `"catalog"` (the tables state it), `"probe"` (the loader measured it) or `"unknown"` (nothing could).
     source: str = "catalog"
-
-    @property
-    def is_custom(self) -> bool:
-        return str(self.arch or "") == "custom"
 
 
 #: Which table a kind of model comes from, per `getModels`'s order: (index, label).

@@ -18,7 +18,7 @@ from typing import Any
 
 from PySide6.QtWidgets import QWidget
 
-from sli_ui_toolkit.ui.inspector.contract import FieldKind, InspectField, WidgetInspection
+from sli_ui_toolkit.ui.inspector.contract import WidgetInspection
 from sli_ui_toolkit.ui.inspector.extract import from_getters, from_qt_props
 from sli_ui_toolkit.ui.inspector.registry import register_family
 

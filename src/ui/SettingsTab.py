@@ -30,14 +30,6 @@ def qualityPresetLabelToValue(label: str) -> str:
     return QUALITY_PRESET_LABELS.get(label, "best")
 
 
-def qualityPresetValueToLabel(value: str) -> str:
-    """Maps a saved --quality_preset value back to its combo box label."""
-    for label, mappedValue in QUALITY_PRESET_LABELS.items():
-        if mappedValue == value:
-            return label
-    return "Best quality"
-
-
 # --- the controls' side of a stored value (settings audit 2026-11-27, F4) --------------------------------
 #
 # A stored value is a string, and each control reports it through a different read: a translated combo keeps its
@@ -178,7 +170,6 @@ def hide_int8_preset_if_unsupported(parent, settings) -> None:
     applyQualityPresetTooltip(
         combo, extra="Not offered on this card: it needs an NVIDIA card whose int8 tensor cores our kernels can target "
                     "(Ampere / RTX 30-series or newer).")
-
 
 
 #: What the unsaved-changes prompt can answer. `stay` is the closed/escape case too: a dialog dismissed without a

@@ -1,64 +1,22 @@
-import sys
 import os
-import subprocess
-import requests
 import time
 
-import re
-import html
 
 from PySide6.QtCore import QThread, Signal, QMutex, QMutexLocker
-from PySide6 import QtWidgets, QtCore, QtGui
-from PySide6.QtGui import QIcon
 from PySide6.QtCore import (
-    QCoreApplication,
-    QDate,
-    QDateTime,
-    QLocale,
-    QMetaObject,
-    QObject,
-    QPoint,
-    QRect,
-    QSize,
-    QTime,
-    QUrl,
-    Qt,QTimer
+    Qt
 )
 from PySide6.QtGui import (
     QBrush,
-    QColor,
-    QConicalGradient,
-    QCursor,
-    QFont,
-    QFontDatabase,
-    QGradient,
-    QIcon,
-    QImage,
-    QKeySequence,
-    QLinearGradient,
-    QPalette,
-    QPixmap,
-    QRadialGradient,
-    QTransform
+    QColor
 )
 from PySide6.QtWidgets import (
-    QApplication,
-    QDialog,
-    QHBoxLayout,
     QLabel,
     QPushButton,
-    QSizePolicy,
-    QVBoxLayout,
-    QWidget,
-    QSpacerItem,
-    QCheckBox,
     QComboBox,
-    QGridLayout,
-    QMainWindow,
 )
-from multiprocessing import Process
-from ..constants import PLATFORM, has_network
-from ..Util import log, networkCheck, subprocess_popen_without_terminal
+from ..constants import has_network
+from ..Util import networkCheck
 
 # W5: the seven popups are toolkit-backed. Their bodies live in `src/ui/dialogs/toolkit_dialogs.py`; this is the
 # import surface the app already uses, plus the two thread classes the dialogs own and the ANSI helper that used to

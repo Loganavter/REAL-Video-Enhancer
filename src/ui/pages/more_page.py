@@ -10,8 +10,7 @@ counts that gate records.
 from __future__ import annotations
 
 from PySide6.QtWidgets import QGridLayout
-import resources_rc
-import resources_rc
+import resources_rc  # noqa: F401 - registers the compiled Qt resources
 
 from sli_ui_toolkit.widgets import SurfacePanel
 

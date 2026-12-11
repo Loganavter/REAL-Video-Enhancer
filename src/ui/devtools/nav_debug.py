@@ -56,7 +56,6 @@ TRACKED_KEYS = {
     Qt.Key.Key_Escape: "Escape",
 }
 
-ARROWS = {Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_Left, Qt.Key.Key_Right}
 
 #: How many lines the HUD keeps (the log keeps everything).
 LINES = 10

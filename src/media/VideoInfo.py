@@ -2,7 +2,7 @@ import subprocess
 import re
 import os
 from ..constants import FFMPEG_PATH
-from .video_probe import duration_seconds, is_probeable_input
+from .video_probe import duration_seconds
 
 class RVEBackendWrapper:
     def __init__(self, input_file: str):

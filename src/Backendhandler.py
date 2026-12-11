@@ -1,11 +1,7 @@
 import json
 import os
 
-from .constants import BACKEND_PATH, PYTHON_EXECUTABLE_PATH, PYTHON_DIRECTORY, PLATFORM, IS_INSTALLED, IS_FLATPAK, CWD
-from .Util import (
-    FileHandler
-)
-from .version import version
+from .constants import BACKEND_PATH, PYTHON_EXECUTABLE_PATH
 
 
 class BackendHandler:
@@ -21,7 +17,6 @@ class BackendHandler:
         (and flashed a "Setting Up Backend" window on every launch). The dialog stays for the real setup, where there is
         something to watch.
         """
-        import json
         import subprocess
 
         from .ui.QTcustom import TextOutputPopup
