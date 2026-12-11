@@ -679,6 +679,9 @@ def _frame_slot_tab(pts: float, index: int, order: list[str]):
     tab._tail_origin_logged = True
     tab._preview_session = lambda: _Session()
     tab._push_preview_state = lambda: None
+    # W3b: the page paints, so it owns the shipped presenter (primed from the fields above).
+    from page_presenter import install_presenter
+    install_presenter(tab)
     return tab, painted
 
 

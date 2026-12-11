@@ -70,6 +70,7 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from src.ui.tabs.ProcessTab import COMPARE_POOL_FRAMES, ProcessTab, _pane_result  # noqa: E402
+from page_presenter import install_presenter  # noqa: E402
 from src.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
 from src.preview.transport.frames import FrameRef  # noqa: E402
 from src.preview.widgets import video_preview as pane_module  # noqa: E402
@@ -291,6 +292,8 @@ class _Tab:
         # The decoder is the only stub a tab row needs: its ask is a tuple, not a picture.
         tab._asked: list[tuple[float, bool]] = []
         tab._on_original_requested = lambda seconds, *, span=False: tab._asked.append((float(seconds), bool(span)))
+        # W3b: the page paints, so it owns the shipped presenter (primed from the fields above).
+        install_presenter(tab)
         return tab
 
 

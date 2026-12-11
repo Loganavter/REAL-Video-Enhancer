@@ -48,6 +48,7 @@ from src.preview.sink import FEED, FILE, POSTER, QUEUE, TAIL, PreviewSink  # noq
 from src.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
 from src.preview.state import PreviewBackendKind  # noqa: E402
 from src.preview.use_cases import present  # noqa: E402
+from page_presenter import install_presenter  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 # The owner table is the single source of truth for scenario 9; import it, never retype it.
@@ -312,6 +313,9 @@ def _tab(pane: _RecordingPane, *, reader: _Reader | None = None, preview: bool =
         decode_runner=queued.append,
     )
     tab._poster_jobs = queued
+    # W3b: the page paints, so it owns the shipped presenter. Priming it from the double's own facts keeps the
+    # frames below subject to the engine the live page runs, instead of the old "no presenter" fallback.
+    install_presenter(tab)
     return tab
 
 
