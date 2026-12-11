@@ -20,8 +20,8 @@ what makes the rules below a table a test can read.
 The rules, and where each comes from:
 
 1. **Acceptance is serial equality plus source equality.** A frame is admitted only when `event.serial == state.serial`
-   AND `event.source == state.source` (plan P2's passport; `PREVIEWER_RULES.md` §1). A refused picture is a NO-OP:
-   the SAME state object and no effect - a refusal has nothing to undo and nothing to say.
+   AND `event.source == state.source` - the frame's own passport, checked against the pane's (plan P2). A refused
+   picture is a NO-OP: the SAME state object and no effect - a refusal has nothing to undo and nothing to say.
 2. **A served press mints; a refused press is not a press.** `Press(served=True)` mints the epoch after the one the
    press was made under and returns `SetSerial`; a press no route could answer returns the same state and no effects.
    A refused press must not bump the serial (the passport would then admit a frame the press never asked for) and must
@@ -73,8 +73,8 @@ own gate (`_result_refusal`: a moment older than the picture, or than the ask, i
 
 `EngineState.covered` is the one field the rules need that the page has no name for yet: `source` becomes `QUEUE`
 while the queue tab shows its item, so "what leaving restores" has to be remembered somewhere else. It carries the
-same `Source` enum - it is not a new boolean describing a picture (the moratorium, `PREVIEWER_RULES.md` §7), it is
-"which source the queue tab is covering".
+same `Source` enum - it is not a new boolean describing a picture (the moratorium, `harness/docs/CODE_PATTERNS.md` §11
+"ask the pane; do not add a flag"), it is "which source the queue tab is covering".
 
 Every source change made while held asks for exactly one frame of the new source (`AskLoan`) - that follows from rule
 3 rather than adding to it: a held pane can only ever paint through the loan, so a switch that did not ask would leave

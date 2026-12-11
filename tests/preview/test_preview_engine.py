@@ -1,8 +1,7 @@
 """The previewer engine is one table: `step(state, event)` -> (state, effects), and no Qt anywhere in the way.
 
-Why this file exists. `src/preview/engine.py` is the phase-3 shadow of the page's own decisions (plan
-plan-previewer-engine-2026-12-03): a frozen state, one frozen event per real thing that happens, and the effects a
-caller must perform. The point of the module is that its rules can be READ as a table, so this file is the table -
+Why this file exists. `src/preview/engine.py` is the page's picture-admission decision as one pure function: a frozen
+state, one frozen event per real thing that happens, and the effects a caller must perform. The point of the module is that its rules can be READ as a table, so this file is the table -
 every rule of the module docstring is a row here, and the two invariants that a row cannot express (`serial` never
 decreases; `moment` moves only on an admitted frame or an explicit clear) are swept over every event the engine knows.
 
