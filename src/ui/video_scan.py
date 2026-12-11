@@ -9,7 +9,7 @@ Two changes, both measured (20 copies of a 2 s clip): one batch process reads th
 for the same 20 files one process at a time, and the work runs on a thread, so the window keeps painting, the wheel
 keeps scrolling, and each record arrives as progress.
 
-This half has no Qt at all, so `harness/tests/test_video_scan.py` can drive it on the portable interpreter; the
+This half has no Qt at all, so `tests/test_video_scan.py` can drive it on the portable interpreter; the
 `QThread` wrapper lives in `batch_probe.py`.
 """
 

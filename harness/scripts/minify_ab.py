@@ -6,7 +6,7 @@ bilinear tap. The fix is a mip chain + trilinear (`RVE_MIP_MINIFY`), and the acc
 PSNR and SSIM of each arm against a proper downscale, plus how far the picture moves when the sampling phase shifts by
 half an output pixel (the shimmer that no single-frame score can see).
 
-The pictures come from `harness/tests/test_preview_minify_rhi.py`, which grabs the pane IN PROCESS (`grabFrame()`) under
+The pictures come from `tests/test_preview_minify_rhi.py`, which grabs the pane IN PROCESS (`grabFrame()`) under
 a leased X display - the control channel cannot capture a QRhiWidget (both `grab()` and `grabFrame()` time out there).
 The reference is built with the repo's own `bin/ffmpeg` from the same chart file the pane was fed.
 

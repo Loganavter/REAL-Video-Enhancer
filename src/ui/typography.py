@@ -24,7 +24,7 @@ the fixture is `8d607cad`.
                bold on
 
 So the explicit point sizes that actually appear are 25, 15, 13, 12 and 10 (plus the two widgets the Designer never
-sized - they keep the application default, which is why ``pt=None`` is supported). ``harness/tests/
+sized - they keep the application default, which is why ``pt=None`` is supported). ``tests/
 test_typography_parity.py`` pins each page's use back to this fixture; a drifted size fails the suite.
 
 ``GROUP_TITLE_PT`` is 15 and ``CAPTION_PT`` is 10 because that is what the fixture says - the group names are the
@@ -34,7 +34,7 @@ Scale (2026-11-24): every number below is a **design** value. ``font``/``apply``
 ``UiFont``, which multiplies it by the live ``UiScale`` factor exactly once, and ``apply`` keeps the widget subscribed
 to ``font_changed``/``scale_changed`` so a later family or scale change right here reaches it. Before this, the module
 built a plain ``QFont`` once: ``UiScale.set_factor(2.0)`` reached the toolkit's own widgets and nothing in RVE
-(``harness/tests/test_typography_scale.py`` is the pin).
+(``tests/test_typography_scale.py`` is the pin).
 
 The one place the two scales meet is ``label_px``/``CONTROL_RATIO``: Qt resolves point sizes at 96 dpi, so a 12 pt
 label is 16 px, while a control is pinned to 12 px - the label is 16/12 = 1.33x the control. That 33 % gap is

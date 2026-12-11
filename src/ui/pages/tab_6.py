@@ -2,7 +2,7 @@
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
-were removed - so this page answers to `harness/tests/test_toolkit_native.py`: the toolkit's controls and type scale,
+were removed - so this page answers to `tests/test_toolkit_native.py`: the toolkit's controls and type scale,
 `layout.addStretch()` instead of a `QSpacerItem`, and no new `name_<N>` object name or wrapper `QWidget` beyond the
 counts that gate records.
 """
@@ -38,7 +38,7 @@ ENCODER_HEADER_MAX_HEIGHT_PX = 100
 ENCODER_ROW_HEIGHT_PX = 50
 
 #: The encoder-command field's floor: about 30 characters, so the field stays usable in a narrow column and the page
-#: never has to honour a floor it cannot fit (`harness/tests/test_page_overflow.py`). It used to be 900 px - wider than
+#: never has to honour a floor it cannot fit (`tests/test_page_overflow.py`). It used to be 900 px - wider than
 #: the column itself - and the field was drawn over the preview pane (owner, 2026-11-24). A design value: the floor
 #: grows with the row it guards, so a raised factor does not leave it narrower than the text it must show.
 ENCODER_COMMAND_MIN_WIDTH = 200
@@ -275,7 +275,7 @@ class Tab6Page:
         # row's width and scrolls its own text to the caret. A width driven by the text - or a 900 px floor, which is
         # what this page used to state - is a control outside its page: the layout gives it the minimum, and the field
         # paints past the column and under the preview pane (owner, 2026-11-24; the gate is
-        # `harness/tests/test_page_overflow.py`). The tooltip carries the whole command, because the field shows only
+        # `tests/test_page_overflow.py`). The tooltip carries the whole command, because the field shows only
         # the part that fits.
         self.EncoderCommand.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.EncoderCommand.setMinimumWidth(scaled_px(ENCODER_COMMAND_MIN_WIDTH))

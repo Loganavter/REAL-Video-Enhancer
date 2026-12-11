@@ -3,7 +3,7 @@
 Hand-maintained since 2026-11-23: the tree started as the Designer's compiled `mainwindow.py`, and the splitter plus its
 fixture were removed together with the parity gates. What remains is this file's own: the central widget, the nav rail,
 the window metrics and the page stack the five `src/ui/pages/` pages land in. The Designer is not a reference here any
-more - the toolkit and `harness/tests/test_toolkit_native.py` are.
+more - the toolkit and `tests/test_toolkit_native.py` are.
 
 No stylesheet lives here any more. The window-wide QSS block (`QMainWindow`, `#centralwidget`, the nav rail's plate,
 `QPushButton` and its `:checked`/`:hover`/`:disabled` rules, the tab bar and the scrollbars) was the Designer's way of

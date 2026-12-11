@@ -27,7 +27,7 @@ the one behind it". A pair below its bar is an offender and the exit code is 1.
     python3 harness/scripts/theme_contrast_audit.py --json harness/artifacts/theme/audit.json
 
 The run writes a machine-readable artifact (`--json`) plus one PNG crop per measured case under
-`harness/artifacts/theme/<theme>/`. PySide6 lives in the app's interpreter; `harness/tests/test_theme_contrast.py` skips
+`harness/artifacts/theme/<theme>/`. PySide6 lives in the app's interpreter; `tests/test_theme_contrast.py` skips
 where it is absent, like `test_ui_theme.py` does.
 
 A native tooltip surface (`QToolTip`) is a separate top-level window and is NOT what the app shows (it installs the
@@ -62,7 +62,7 @@ RING_WIDTH = 1
 
 DEFAULT_ARTIFACTS = _ROOT / "harness" / "artifacts" / "theme"
 
-#: The cases the owner's report names by hand (`harness/tests/test_theme_contrast.py` drives exactly these).
+#: The cases the owner's report names by hand (`tests/test_theme_contrast.py` drives exactly these).
 NAMED = (
     "tooltip",
     "checkbox_checked",

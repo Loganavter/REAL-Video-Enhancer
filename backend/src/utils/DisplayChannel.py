@@ -52,7 +52,7 @@ bytes so the block is 16.
 
 The render status (``STATUS``, `StatusChannel`) lives in a **second, pid-scoped segment**
 (``/status_state<pid>``) instead of a block appended to this header. Why: the header above is a pixel
-contract whose offsets are pinned byte for byte by `harness/tests/test_display_channel.py` and whose
+contract whose offsets are pinned byte for byte by `tests/test_display_channel.py` and whose
 payload slots start at ``HEADER_SIZE`` - growing it moves every payload, and one wrong offset draws a
 torn picture instead of raising. A status record is a handful of counters written once per frame; it
 does not deserve that blast radius. One extra attach per process buys an untouched frame contract and

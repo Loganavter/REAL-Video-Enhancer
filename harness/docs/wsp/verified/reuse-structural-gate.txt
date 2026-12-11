@@ -208,10 +208,10 @@ $PY harness/scripts/gate_sweep.py /tmp/on.mkv /tmp/off.mkv --out /tmp/damage.jso
 $PY harness/scripts/reuse_coarse_cost.py
 
 # 5. the gate's own units
-$PY -m pytest harness/tests/test_reference_gate.py -q -p no:cacheprovider -o addopts="" -k coarse
+$PY -m pytest tests/test_reference_gate.py -q -p no:cacheprovider -o addopts="" -k coarse
 ```
 
-Clean runs of this note's commands: `harness/tests` 471 passed / 6 skipped, `backend/tests` 12 passed.
+Clean runs of this note's commands: `tests` 471 passed / 6 skipped, `backend/tests` 12 passed.
 
 Records: `records/reuse-structural-gate.jsonl` (the reuse share and the gate's own noise floor, emitted from the
 render log this note commits). The pair tables are not registered as records: their population is an 80-frame cut of

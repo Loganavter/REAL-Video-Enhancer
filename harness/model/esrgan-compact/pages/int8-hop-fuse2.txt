@@ -29,7 +29,7 @@ rather than against a dp4a sketch.
 gated only the two CUDA arms against each other (`if diff_pair:`), which is exactly the check that cannot catch a
 shared defect: two arms agreeing on the wrong arithmetic isolate nothing. The strict gate against the Triton pair is
 restored in `harness/model/esrgan-compact/scripts/hop_fuse2_launch.py` and its position before any timing is pinned by
-`harness/tests/test_hop_fuse2_contract.py`, so **a re-run of this probe now refuses instead of reporting a time**.
+`tests/test_hop_fuse2_contract.py`, so **a re-run of this probe now refuses instead of reporting a time**.
 The numbers above are the artefact of the defective build, kept because they are the evidence for why the gate is
 strict; they are history, not reproducible behaviour.
 

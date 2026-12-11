@@ -492,7 +492,7 @@ STOCK_WIDGETS = {
 def check_stock_widgets(paths: Iterable[str | Path]) -> list[Finding]:
     """A page module that builds a STOCK widget class instead of its toolkit counterpart.
 
-    The counters in `harness/tests/test_page_primitives.py` pin what a page builds today; this check is the ratchet
+    The counters in `tests/test_page_primitives.py` pin what a page builds today; this check is the ratchet
     above them: the count of stock constructions per class may only go down. It is the enforcement of the rule "no QSS
     and no Q* widget except what the toolkit provides" - without it, a regeneration quietly reintroduces `QLabel`.
     """

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# live_matrix.sh — the PIXEL half of harness/tests/test_preview_state_matrix.py.
+# live_matrix.sh — the PIXEL half of tests/test_preview_state_matrix.py.
 #
 # The offscreen rows prove what the pane holds; these rows prove what reached the screen, on a leased display, by
 # driving the app's own control channel. One line per row:
@@ -566,7 +566,7 @@ printf '%s\n' "$WINDOW5" > "$ART/row5-window.txt"
 # script refuses to fake it.
 row "refused press" "generation and register unchanged" \
     "not arrangeable through the control channel: the live refusals need a pane with no register" \
-    "$ROOT/harness/tests/test_preview_state_matrix.py" UNPROVEN
+    "$ROOT/tests/test_preview_state_matrix.py" UNPROVEN
 
 # --- row 6: render end -> finished file -----------------------------------------------------------------------------
 

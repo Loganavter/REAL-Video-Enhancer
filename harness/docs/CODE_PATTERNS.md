@@ -115,7 +115,7 @@ moves, the commit must show the line changing in a real run.
 
 The previewer's 462 tests were green while the worst defect (a compare mode painting half a picture) was live: they pin
 arithmetic and wiring, never states. Every pane change adds a row to
-`harness/tests/test_preview_state_matrix.py` — state | expectation — and, where pixels are needed, one step in
+`tests/test_preview_state_matrix.py` — state | expectation — and, where pixels are needed, one step in
 `harness/scripts/live_matrix.sh`:
 
 ```

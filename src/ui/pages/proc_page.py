@@ -2,7 +2,7 @@
 
 Hand-maintained since 2026-11-23: the tree is the Designer's, the controls are the toolkit's. The Designer is no longer
 a reference in this tree - the fixture, the splitter that emitted these pages and every "matches the Designer" gate
-were removed - so this page answers to `harness/tests/test_toolkit_native.py`: the toolkit's controls and type scale,
+were removed - so this page answers to `tests/test_toolkit_native.py`: the toolkit's controls and type scale,
 `layout.addStretch()` instead of a `QSpacerItem`, and no new `name_<N>` object name or wrapper `QWidget` beyond the
 counts that gate records.
 """
@@ -933,7 +933,7 @@ class ProcPagePage:
         self.generalSettings_page.infoRunActions.addLayout(self.onRenderButtonsContiainer)
         # NO retained boxes (owner, 2026-11-24, asked directly): keeping the boxes of the hidden pause/kill pair made
         # the row stable across states, but it also reserved their 84 px - and nothing is hidden in any state now, so no
-        # policy may claim a box (`harness/tests/test_render_row_geometry.py` pins all three states).
+        # policy may claim a box (`tests/test_render_row_geometry.py` pins all three states).
         #
         # ONE bar, and it is the run card's (`GeneralSettingsPage.infoProgress`, row 2 of the card): the page's
         # `_render_run_status` is its only writer, from the same frame/total pair the card's counter line states. The

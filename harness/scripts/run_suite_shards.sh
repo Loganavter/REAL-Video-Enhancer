@@ -9,7 +9,7 @@
 # Usage:
 #   harness/scripts/run_suite_shards.sh [shards] [-- extra pytest args]
 #   harness/scripts/run_suite_shards.sh 4
-#   harness/scripts/run_suite_shards.sh 3 -- harness/tests/test_splitter_live_preview.py
+#   harness/scripts/run_suite_shards.sh 3 -- tests/test_splitter_live_preview.py
 #
 # Defaults: shards = 4 (the host has 6 cores; every extra process is a QApplication over the same offscreen platform).
 # Balanced by FILE SIZE, not by count: one 40 KB file is worth ten small ones.
@@ -26,8 +26,8 @@ cd "$ROOT" || exit 2
 RESULTS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rve-suite-XXXXXX")" || exit 2
 trap 'rm -rf "$RESULTS_DIR"' EXIT
 
-mapfile -t FILES < <(ls harness/tests/test_*.py)
-[ "${#FILES[@]}" -gt 0 ] || { echo "no test files under harness/tests" >&2; exit 2; }
+mapfile -t FILES < <(ls tests/test_*.py)
+[ "${#FILES[@]}" -gt 0 ] || { echo "no test files under tests" >&2; exit 2; }
 
 # Round-robin over files largest-first: the biggest file lands in the emptiest shard.
 mapfile -t SORTED < <(for f in "${FILES[@]}"; do printf '%s %s\n' "$(stat -c %s "$f")" "$f"; done | sort -rn | cut -d' ' -f2-)

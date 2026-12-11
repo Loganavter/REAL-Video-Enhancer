@@ -286,7 +286,7 @@ def would_ask_for_overwrite(output_path) -> bool:
 
     Module level and widget-free so a control verb can ask it without building the tab (`capture_server.
     start_render_job`). `askForOverwrite` asks THIS, so the two answers cannot disagree; that agreement is pinned by
-    `harness/tests/test_control_start_refusal.py`.
+    `tests/test_control_start_refusal.py`.
 
     The rule it exists for: a control verb runs on the GUI thread, so it may never open a modal - it asks this instead,
     refuses, and lets the caller decide.
@@ -1675,7 +1675,7 @@ class ProcessTab:
         """Start the render pass on its own plain thread - the ONE place `Thread` is constructed.
 
         `Thread` resolves in THIS module, so a harness that fakes `ProcessTab.Thread` still controls the pass
-        (`harness/tests/test_process_tab_queue_start.py`); the job controller only supplies the target.
+        (`tests/test_process_tab_queue_start.py`); the job controller only supplies the target.
         """
         Thread(target=target).start()
 
@@ -2843,7 +2843,7 @@ class ProcessTab:
         # No width is driven from the encoder command's text: the field belongs to its row and scrolls its own text
         # (`src/ui/pages/tab_6.py`). Sizing it to `fontMetrics().horizontalAdvance(text)` gave it a ~900 px width in a
         # ~480 px column, so it was painted outside the page and over the preview pane (owner, 2026-11-24; the gate is
-        # `harness/tests/test_page_overflow.py`).
+        # `tests/test_page_overflow.py`).
         # connect up pausing
         self._set_render_controls("idle")
         self.page_handles.proc.killRenderButton.clicked.connect(self.killRenderProcess)
@@ -2992,7 +2992,7 @@ class ProcessTab:
         tick starves the GUI event loop rather than the tick thread (that is the 2026-11-22 freeze `syncRenderConsole`
         was written for).
 
-        The contract is pinned by `harness/tests/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`
+        The contract is pinned by `tests/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`
         (real thread, real `updateProcessTab`, both hooks recording `threading.get_ident()`). It is why the page may touch
         widgets from `updateProcessTab` at all; re-measure it before moving the tick, since P6 lands last behind it.
         """
@@ -5885,7 +5885,7 @@ class ProcessTab:
 
         It runs ON THE GUI THREAD: the tick is a plain-callable connection (the page is not a `QObject`), and PySide
         queues such a delivery to the thread that owns the `QApplication` - measured, and pinned by
-        `harness/tests/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`. That is the licence for
+        `tests/test_preview_state_tick.py::test_the_tick_body_runs_on_the_gui_thread`. That is the licence for
         the widget writes below, and `_tick_press_deadline` (plan P4) rides the same clock.
 
         It used to be called with a 640x360 thumbnail from shared memory. The picture now has two routes, both starting

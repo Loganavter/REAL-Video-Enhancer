@@ -17,7 +17,7 @@ harness/
     verdicts.py   the verdict registry loader
     scripts/      114 shared instruments: probes, sweeps, benches and the record emitters
     model/esrgan-compact/  the model lane: 78 pages, 97 record files, 144 instruments, its logs and docs
-    tests/        the suite: 294 files (two moved to sli-ui-toolkit with the tools they pin; one added for the task-state provider,
+    tests/        the suite: 289 files (two moved to sli-ui-toolkit with the tools they pin; one added for the task-state provider,
                    one for the shipped reuse truth, one for the encoder fact row, one for the tab plates,
                    one for the output colour metadata bsf, one for the two-path output record, one for the reuse seed's shape,
                    one for the one bit-depth rule, one for the one frame count and the one duration, one for the
@@ -27,17 +27,17 @@ harness/
 ## The tests are ours too
 
 At the same base commit `backend/tests/` held one file - `unit_tests/test_frame.py`, the only test in the
-repository - and no workflow ran pytest. The 293 files that exist today were written between 2026-11-15 and
+repository - and no workflow ran pytest. The 288 files that exist today were written between 2026-11-15 and
 2026-11-20 for the same measurements the harness records, so they live here and `backend/tests/unit_tests/` keeps
-the upstream one. `harness/tests/conftest.py` puts the repository root and `backend/` on `sys.path`, which used to
+the upstream one. `tests/conftest.py` puts the repository root and `backend/` on `sys.path`, which used to
 be every caller's private `PYTHONPATH`.
 
 Two interpreters, because the environment splits the dependencies: the app's python has torch and no PyYAML, the
 system one has PyYAML and no torch. Both runs are green on what they can collect:
 
 ```bash
-pytest harness/tests -q                       # system: 2959 passed, 65 skipped, 1 xfailed (torch files; 2026-12-08)
-<app>/python/python/bin/python3 -m pytest harness/tests -q   # the torch half (not re-measured 2026-12-08)
+pytest tests -q                       # system: 2959 passed, 65 skipped, 1 xfailed (torch files; 2026-12-08)
+<app>/python/python/bin/python3 -m pytest tests -q   # the torch half (not re-measured 2026-12-08)
 ```
 
 **The full run is ~370-425 s and its tail is broad, not one monster** (measured 2026-12-08; `--durations=25` on

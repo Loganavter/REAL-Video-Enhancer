@@ -996,8 +996,8 @@ class PreviewWatch:
     rule until 2026-11-27. `what` only names the job in the sentences a failed verdict carries.
 
     Pure on purpose: `tick()` reads a window-like object and the real file, so a fake window/process/button proves
-    the rule offscreen (``harness/tests/test_control_preview_verb.py``,
-    ``harness/tests/test_control_verbs_invariants.py``) and the verbs apply exactly that rule.
+    the rule offscreen (``tests/test_control_preview_verb.py``,
+    ``tests/test_control_verbs_invariants.py``) and the verbs apply exactly that rule.
     """
 
     output_path: str

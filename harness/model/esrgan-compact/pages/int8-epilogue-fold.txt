@@ -95,7 +95,7 @@ because it reassociates fp32 arithmetic.
 backed them calls `body_prologue_kernel` explicitly (`harness/model/esrgan-compact/scripts/epilogue_control.py:78`), and
 the 8-round chain session measured that kernel on the unhaloed buffer layout. Neither instrument
 compiled or launched `hop_padded_kernel`, which has different loads and a padded store; its fold
-has not been timed or certified here. A cheap AST test (`harness/tests/test_int8_body_flags.py`)
+has not been timed or certified here. A cheap AST test (`tests/test_int8_body_flags.py`)
 pins the wiring only.
 
 LIVE-PROOF WANTED: run one interleaved, same-session A/B with `RVE_HOP_HALO=1` (at least 3 rounds,
@@ -126,7 +126,7 @@ that survives the noise.
 
 **Decision: the default stays 0.** The fold is a different-arithmetic change (fp32 reassociation), so
 it needs a measured win to justify itself, and 0.3% inside the round spread is not one. The knob stays,
-the wiring is pinned by `harness/tests/test_int8_body_flags.py`, and a future session that sees a
+the wiring is pinned by `tests/test_int8_body_flags.py`, and a future session that sees a
 larger effect on another card can flip it with this table as the baseline to beat.
 
 ## Not covered

@@ -1,7 +1,7 @@
 """Regenerate `harness/docs/wsp/READING.md` from the corpus.
 
 The guide`s tables are derived (verdicts.yaml + the records/pages tree), the prose is a template in this
-file. Run it after any verdict, record file or page lands; `harness/tests/test_wsp_reading.py` then
+file. Run it after any verdict, record file or page lands; `tests/test_wsp_reading.py` then
 verifies the result against the files, so a stale guide fails the suite instead of rotting quietly.
 
     python3 harness/scripts/gen_wsp_reading.py            # from the repository root
@@ -109,7 +109,7 @@ A("")
 A("This guide is an entry point, not a conclusion. It tells you where a number lives, how to tell whether it is "
   "still current, and how to answer \"did we measure or build X\" without reasoning from commit dates. "
   "Every count and id in the tables below is generated from the files and pinned by "
-  "`harness/tests/test_wsp_reading.py`; re-run that test after editing this page.")
+  "`tests/test_wsp_reading.py`; re-run that test after editing this page.")
 A("")
 A("## 1. The four layers, and who owns truth")
 A("")
@@ -531,7 +531,7 @@ A("3. A verdict in `verdicts.yaml` with `status`, `scope`, `date`, `statement`, 
   "a superseding verdict also needs `superseded_by` resolving to a current one.")
 A("4. If the finding is about production, an executable `path:line` in the §7 table and a status from the fixed "
   "vocabulary — never a comment, page or verdict as the code evidence.")
-A("5. `PYTHONPATH=. python3 -m harness.cli verdicts` green, `python3 -m pytest harness/tests/test_wsp_reading.py -q "
+A("5. `PYTHONPATH=. python3 -m harness.cli verdicts` green, `python3 -m pytest tests/test_wsp_reading.py -q "
   "-o addopts=\"\"` green after updating the generated tables, and every page citation by id, never by a ledger "
   "line number.")
 A("")

@@ -10,7 +10,7 @@ for a while, silently).
 These dataclasses are the typed edge instead, and they are now the ONLY way to a page widget: the window copies
 nothing. Every field is **required** (no defaults): a page that stops building one cannot construct its handles, so
 the loss is a `TypeError` at page build rather than a `None` at first use. Glue reads
-`self.page_handles.<group>.<name>`, and `harness/tests/test_page_handles.py` derives the expected names from the
+`self.page_handles.<group>.<name>`, and `tests/test_page_handles.py` derives the expected names from the
 glue's own source.
 
 `PageSelector` exists because `QStackedWidget` only speaks indices while the capture walker names stems

@@ -5,7 +5,7 @@ table cannot drift from what the app paints, and PySide6 lives in the app's venv
 portable interpreter without Qt), so the audit is a script first and a test second:
 
     <app venv>/bin/python harness/scripts/ui_theme_audit.py      # this run
-    pytest harness/tests/test_ui_theme.py                        # wherever PySide6 is installed
+    pytest tests/test_ui_theme.py                        # wherever PySide6 is installed
 
 Problems it reports: a QPalette role mapped to a colour `toolkit_theme.qt_palette()` does not have; a token the toolkit
 palette does not define (a silent no-op); a token missing from the built palette, or resolved to a different colour.

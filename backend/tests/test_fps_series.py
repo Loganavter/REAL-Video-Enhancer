@@ -104,7 +104,7 @@ def test_the_stride_divides_a_whole_run_into_about_two_hundred_samples():
 
 # --- the report's own wiring -------------------------------------------------------------------------
 # `RenderVideo` imports torch at module scope and this interpreter has none; the code under test never touches it, so
-# a bare module stub is enough to import the real class (the same trick `harness/tests/test_render_status_truth.py`
+# a bare module stub is enough to import the real class (the same trick `tests/test_render_status_truth.py`
 # uses). The stubs are removed again so a later test that genuinely needs torch still skips instead of importing a fake.
 
 _STUBBED = []

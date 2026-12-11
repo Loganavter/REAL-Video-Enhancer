@@ -31,7 +31,7 @@ The policy, in full - this module is the only place that decides it, and the onl
   policy, not a pair.
 
 The writer is Qt-free on purpose (the sink is duck-typed and the frame payloads are opaque here): its whole policy is
-testable with a recording sink and a fake clock, which is how `harness/tests/test_pair_writer.py` proves it.
+testable with a recording sink and a fake clock, which is how `tests/test_pair_writer.py` proves it.
 """
 
 from __future__ import annotations

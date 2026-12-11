@@ -59,9 +59,9 @@ python3 harness/scripts/gen_wsp_reading.py --check   # READING.md is generated i
 python3 harness/scripts/check_report_locators.py --fix   # REPORT.md's `path:line` anchors after moving code
 ```
 
-`harness/tests/conftest.py` puts the repo root and `backend/` on `sys.path`; there is no `PYTHONPATH` to set. The tier
+`tests/conftest.py` puts the repo root and `backend/` on `sys.path`; there is no `PYTHONPATH` to set. The tier
 gate requires **every** test file to have a `TYPE_MARKERS` entry and the README counts to match the tree, so a new test
-file edits `harness/tests/conftest.py` and `harness/README.md` too. A clone cell has no `pytest-randomly`, so its runs
+file edits `tests/conftest.py` and `harness/README.md` too. A clone cell has no `pytest-randomly`, so its runs
 need `-o addopts=""`.
 
 ## The instruments (`harness/scripts/` + the model lane, ~190 files)

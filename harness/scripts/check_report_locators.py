@@ -49,7 +49,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DOC = "REPORT.md"
 DEFAULT_README = "harness/README.md"
 DEFAULT_LEDGER = "harness/docs/RESEARCH-LEDGER.md"
-TEST_DIR = "harness/tests"
+TEST_DIR = "tests"
 RECORDS_GLOBS = ("harness/docs/wsp/verified/records/*.jsonl",
                  "harness/model/esrgan-compact/records/*.jsonl")
 CLAIMS_GLOBS = ("harness/docs/claims-*.txt",
@@ -493,7 +493,9 @@ def count_test_files(root: Path) -> tuple[int, int]:
     """(files in the suite, test modules). "Files" is every `*.py` in the suite (conftest included); "modules" is
     `test_*.py`, the pair the README states as "N files / M files that exist today"."""
     tests = root / TEST_DIR
-    files = sorted(p for p in tests.glob("*.py"))
+    # Grouped by type under `tests/`: the suite's own modules are conftest + every `test_*.py`, wherever they
+    # sit; `tools/` and `fixtures/` are helper trees and are not counted.
+    files = sorted(p for p in tests.rglob("*.py") if not {"tools", "fixtures"} & set(p.parts))
     modules = [p for p in files if p.name.startswith("test_")]
     return len(files), len(modules)
 

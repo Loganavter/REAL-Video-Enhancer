@@ -7,10 +7,10 @@ module that exists.
 
 Shapes resolved:
 
-* absolute ``backend.src.*`` (``harness/tests``, the Qt app): the target lives
+* absolute ``backend.src.*`` (``tests``, the Qt app): the target lives
   under ``backend/src/``;
 * absolute ``src.*``: the backend is run with ``backend/`` as its working
-  directory and ``harness/tests/conftest.py`` puts both the repo root and
+  directory and ``tests/conftest.py`` puts both the repo root and
   ``backend/`` on ``sys.path``, so for a file under ``backend/`` or ``harness/``
   ``src.x`` means ``backend/src/x``. Files under the app's ``src/`` resolve to
   ``src/``;
@@ -94,7 +94,7 @@ def check_file(rel: str, text: str, files: dict[str, bytes]) -> list[tuple[int, 
         if module.split(".")[0] == "src":
             target = module.split(".")[1:]
             # `src` is a namespace package over both trees when the root and backend/
-            # are on sys.path (see harness/tests/conftest.py), so either root answers.
+            # are on sys.path (see tests/conftest.py), so either root answers.
             return [BACKEND_SRC.split("/") + target, APP_SRC.split("/") + target]
         return []
 
@@ -124,7 +124,7 @@ def check_file(rel: str, text: str, files: dict[str, bytes]) -> list[tuple[int, 
         elif module[0] == "src":
             target = module[1:]
             # `src` is a namespace package over both trees when the root and backend/
-            # are on sys.path (see harness/tests/conftest.py), so either root answers.
+            # are on sys.path (see tests/conftest.py), so either root answers.
             candidates = [
                 BACKEND_SRC.split("/") + target,
                 APP_SRC.split("/") + target,

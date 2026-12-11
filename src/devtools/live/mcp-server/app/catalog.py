@@ -39,7 +39,7 @@ INSTRUCTIONS = (
 #: cannot drive a verb the app answers - measured 2026-11-26, `preview:` refused with "is not a write verb" while
 #: `hold:`/`release:`/`wheel:` were unreachable, which is what pushed live checks of the preview's gestures into
 #: hand-driven `xdotool`. A verb this table does not classify is exposed by BOTH lists (reachable, never silently lost),
-#: and `harness/tests/test_control_wheel_verb.py` fails until it is classified here.
+#: and `tests/test_control_wheel_verb.py` fails until it is classified here.
 VERB_KINDS = {
     "where": "read", "state": "read", "probe": "read", "probe_at": "read", "audit": "read", "grab": "read",
     "tail": "read", "stack": "read", "focus": "read", "tooltip": "read",
