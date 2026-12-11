@@ -58,14 +58,13 @@ ALLOWED_UPWARD_IMPORTS = {
     },
 }
 
-#: The page-attribute reads the package still makes with `getattr`, per module: 166 reads over 84 distinct fields at
-#: the merge point (measured 2026-12-11 by this module's own `_page_reads`, from 182/87 before the port). The ratchet
-#: may only go DOWN, and it starts at what the tree actually does - a baseline above the current count is slack a
-#: later change can spend without the gate noticing. Moving a module onto the port lowers the count and deletes its
-#: `ALLOWED_PAGE_READS` entry in the same commit. Wave W2 added exactly one read, and this number is that read:
-#: `use_cases/seek.name_display_painter` asks the page to announce the display painter (`_shadow_observe`, D2).
-GETATTR_READ_BASELINE = 166
-GETATTR_FIELD_BASELINE = 84
+#: The page-attribute reads the package still makes with `getattr`, per module: 167 reads over 85 distinct fields at
+#: the merge point plus W3 (measured 2026-12-11 by this module's own `_page_reads`, from 166/84 before the wave). The
+#: ratchet may only go DOWN after this entry. W3 added two reads and retired one field: `DisplayBridge` asks the page's
+#: `_admit_picture` (the one comparison) and `_refuse_picture` (the sink still counts and names a refusal decided before
+#: a commit), while `policy_source` lost its last caller. `_result_generation` was already read elsewhere.
+GETATTR_READ_BASELINE = 167
+GETATTR_FIELD_BASELINE = 85
 
 
 # -- reading the tree -----------------------------------------------------------------------------
@@ -412,6 +411,9 @@ DECISION_MODULE = "src.preview.decision"
 #: picture, it does not decide anything itself. Delete the method and this entry together.
 ALLOWED_DECISION_EDGES = {
     "src.preview.sink": frozenset({"accepts"}),
+    # The page's frame slot asks the presenter's name-only adapter before running a producer's non-paint side
+    # effects (the playhead, the pair); the adapter asks `decision.may_paint`. The page holds no rule of its own.
+    "src.ui.tabs.ProcessTab": frozenset({"accepts"}),
 }
 
 #: The predicate names the four re-askings used. A definition of either outside the decision module is the

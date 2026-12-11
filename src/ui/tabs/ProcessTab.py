@@ -461,7 +461,7 @@ def _end_pane_pan(page) -> None:
 
 def _pane_result(page, pane, moment, image, *, source: str | None = None, index: int | None = None,
                  seq: int | None = None, gui_ms: float | None = None, decided: bool = False,
-                 epoch: int | None = None) -> None:
+                 epoch: int | None = None, seek_answer: int | None = None) -> None:
     """Hand one RESULT picture to the pane, stamped with the epoch it was PRODUCED in.
 
     Module-level because `_on_display_frame`/`_on_preview_frame` are also driven through minimal harness tabs
@@ -503,7 +503,8 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
         # the file-backed sources - the realpath of the file it belongs to.
         frame = FrameRef(source=source, serial=generation,
                          seq=(seq if seq is not None else index),
-                         pts=moment, index=index, path_key=_frame_path_key(page, source))
+                         pts=moment, index=index, path_key=_frame_path_key(page, source),
+                         seek_answer=seek_answer)
         try:
             sink().present(source, frame=frame,
                          commit=lambda: commit(moment, image, generation))
@@ -606,6 +607,10 @@ def _owner_table_source(tab, inputs=None, owner=None):
         # `may_paint` is a PERMISSION, not a producer: after the job the block may still be attached and the owner
         # still says the feed may paint, but the process that wrote it is gone. The snapshot's `rendering` is the ONE
         # read of that fact - the second `poll()` here was A21's defect.
+        return FEED
+    if owner.kind is PreviewBackendKind.DISPLAY_FEED:
+        # The KIND names the feed even when the PERMISSION is withdrawn (a pan): the name must survive so the one
+        # comparison can refuse the picture with the gesture's own reason instead of reporting an erased painter.
         return FEED
     return {
         PreviewBackendKind.LIVE_TAIL: TAIL,
@@ -758,7 +763,8 @@ def _display_commit(page, source: str, moment, image) -> None:
         named = bridge.shown()
         seq = named[1] if named else None
         media_time = bridge.shown_time()
-        _pane_result(page, pane, media_time, image, source=FEED, seq=seq, decided=True)
+        _pane_result(page, pane, media_time, image, source=FEED, seq=seq, decided=True,
+                     seek_answer=bridge.picture_seek_answer())
         # ONE publication, two halves (plan P4b): when the renderer sent the input frame it composited, this
         # picture's source half comes from THAT picture - no register lookup, no second decode, no asking the
         # source decoder for a moment the renderer has just handed over. The presentation rules (the pane's own
@@ -2038,15 +2044,21 @@ class ProcessTab:
         )
         return decision.may_paint(picture, state)
 
-    def _may_paint_source(self, source: str, *, epoch=None) -> bool:
-        """Whether the one comparison admits a picture naming `source` at the page's current epoch.
+    def _refuse_picture(self, source, verdict) -> None:
+        """Let the ONE presenter count and name a refusal the bridge decided before it could commit.
 
-        The question a producer asks BEFORE its non-paint work (a playhead, a pair) - the answer, not a second gate.
+        The refusal belongs to the sink (one counter, one `sink drop why=...` line), even when the picture never
+        reaches it: the display route asks the comparison first, and a pan would otherwise stand the feed down
+        silently. The sink holds no second rule here - it is handed the verdict it must report.
         """
-        return self._admit_picture(
-            decision.Picture(source=source,
-                             epoch=int(getattr(self, "_result_generation", 0) if epoch is None else epoch))
-        ).paint
+        sink = getattr(self, "_sink", None)
+        record = getattr(sink, "refuse", None)
+        if not callable(record):
+            return
+        try:
+            record(source, verdict)
+        except Exception:
+            pass
 
     def _active_picture_source(self):
         """The painter's NAME for the sink: the ENGINE's answer once it has spoken, else the owner table's.
@@ -5231,7 +5243,7 @@ class ProcessTab:
         if sink is None:
             return True
         try:
-            return bool(self._may_paint_source(source))
+            return bool(sink.accepts(source))
         except Exception:
             return False
 
@@ -5623,9 +5635,9 @@ class ProcessTab:
         stats["got"] += 1
         sink = getattr(self, "_sink", None)
         if sink is not None:
-            # ONE gate: the same comparison the sink will ask at commit. A frame it does not admit is dropped here,
-            # before its side effects (the playhead, the pair) could run for a picture nobody shows.
-            if not self._may_paint_source(source, epoch=epoch):
+            # ONE gate: the sink's name-only adapter asks the same `decision.may_paint`. A frame it does not admit is
+            # dropped here, before its side effects (the playhead, the pair) could run for a picture nobody shows.
+            if not sink.accepts(source):
                 stats["kind"] += 1
                 self._pane_frame_report(stats)
                 return

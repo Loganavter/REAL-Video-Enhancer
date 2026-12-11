@@ -123,15 +123,17 @@ def may_paint(picture: Picture, pane: PaneState) -> Verdict:
         return Verdict(False, "panning" if pane.panning else "source", "panning" if pane.panning else "source")
     if int(picture.epoch) < int(pane.epoch):
         return Verdict(False, "epoch", "older generation")
-    if pane.paused and picture.source == "feed":
-        # A held pane paints exactly the one frame its ask asked for; a streaming frame is not that answer.
-        if not pane.seek_pending:
-            return Verdict(False, "held", "the transport holds the pane")
-        if pane.names_seek:
+    if picture.source == "feed":
+        # A picture of an OPEN ask may paint only if it is that ask's answer, whether or not the pane is held: a
+        # streamed frame while a press is pending is the flash the ask exists to stop (A9, `==`).
+        if pane.seek_pending and pane.names_seek:
             if picture.seek_answer is None:
                 return Verdict(False, "seek", "a streaming frame answers no ask")
             if pane.seek_generation is not None and int(picture.seek_answer) != int(pane.seek_generation):
                 return Verdict(False, "seek", "not this ask's answer")
+        if pane.paused and not pane.seek_pending:
+            # A held pane paints exactly the one frame its ask asked for.
+            return Verdict(False, "held", "the transport holds the pane")
     if pane.pair_required and picture.moment is None:
         return Verdict(False, "moment", "no moment while a pair is required")
     if (int(picture.epoch) == int(pane.epoch) and pane.moment is not None and picture.moment is not None

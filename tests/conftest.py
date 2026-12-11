@@ -446,6 +446,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_preview_gesture_zone.py": "preview",
     "test_preview_view_switch.py": "preview",
     "test_preview_engine.py": "preview",
+    "test_preview_decision.py": "preview",
     "test_preview_facts.py": "preview",
     "test_preview_feed.py": "preview",
     "test_preview_frame_on_demand.py": "preview",

@@ -32,3 +32,7 @@ class FrameRef:
     pts: float | None = None    # content time of this picture, seconds
     index: int | None = None    # frame index when the producer names one
     path_key: str | None = None # realpath of the file it belongs to, never a raw path
+    #: The display seek generation this picture answers (`None` = a streaming frame). The display route names every
+    #: picture it publishes, and the pane's held gate compares this number with the open ask EXACTLY (engine rule A9).
+    #: It travels with the picture so the sink's one comparison sees the same ask the bridge did.
+    seek_answer: int | None = None
