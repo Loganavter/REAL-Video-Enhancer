@@ -112,7 +112,7 @@ def test_an_artifact_without_a_digest_is_not_stored():
 
 
 def test_a_parse_with_every_field_missing_is_not_claimable():
-    r = run(["echo", "ptxas info: nothing here"], parse=parse_ptxas)
+    r = run([sys.executable, "-c", "print('ptxas info: nothing here')"], parse=parse_ptxas)
     assert r.status == "ok" and r.parsed.missing
     assert not claimable(r)
 

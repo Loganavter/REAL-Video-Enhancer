@@ -162,7 +162,8 @@ import time
 
 
 def _sleep_proc() -> subprocess.Popen:
-    return subprocess.Popen(["sleep", "60"])
+    """A live process to point a fake instance at: `sleep` is a POSIX binary, so the sleeper is this interpreter."""
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 
 
 def _reap(proc: subprocess.Popen) -> None:
@@ -172,7 +173,7 @@ def _reap(proc: subprocess.Popen) -> None:
 
 
 def _dead_pid() -> int:
-    proc = subprocess.Popen(["true"])
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
     proc.wait(timeout=15)
     return proc.pid
 

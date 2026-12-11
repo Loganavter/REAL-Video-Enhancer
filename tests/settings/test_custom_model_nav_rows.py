@@ -142,7 +142,7 @@ def _press(widget, key: int, qapp, rounds: int = 6):
     return _focus()
 
 
-def test_the_pair_is_one_line_at_the_shipped_width(page, qapp):
+def test_the_pair_is_one_line_at_the_shipped_width(page, qapp, pinned_face):
     first, second = _pair(page)
     assert _band(page) == 1, (
         f"the pair is stacked at {WIDE} px (first y={first.mapToGlobal(QPoint(0, 0)).y()}, "
@@ -150,7 +150,7 @@ def test_the_pair_is_one_line_at_the_shipped_width(page, qapp):
     assert first.mapToGlobal(QPoint(0, 0)).y() == second.mapToGlobal(QPoint(0, 0)).y()
 
 
-def test_right_lands_on_the_second_button_and_left_returns(page, qapp):
+def test_right_lands_on_the_second_button_and_left_returns(page, qapp, pinned_face):
     first, second = _pair(page)
     assert _press(first, Qt.Key.Key_Right, qapp) is second, (
         "Right from the first model button did not land on the second: the pair is still read as a column")
@@ -158,7 +158,7 @@ def test_right_lands_on_the_second_button_and_left_returns(page, qapp):
         "Left from the second model button did not return to the first")
 
 
-def test_down_and_up_leave_the_pair_as_one_unit(page, qapp):
+def test_down_and_up_leave_the_pair_as_one_unit(page, qapp, pinned_face):
     first, second = _pair(page)
     below = _press(first, Qt.Key.Key_Down, qapp)
     assert below is not second and below is not first, (
@@ -171,7 +171,7 @@ def test_down_and_up_leave_the_pair_as_one_unit(page, qapp):
     assert above is page.upscaleModelComboBox, f"Up left the pair for {_label(above)}, not the row above"
 
 
-def test_the_reflow_restates_the_rows_in_both_directions(page, qapp):
+def test_the_reflow_restates_the_rows_in_both_directions(page, qapp, pinned_face):
     """Narrow stacks the pair (two rows) and wide folds it again - the section reads its provider live."""
     first, second = _pair(page)
     root = page._test_root

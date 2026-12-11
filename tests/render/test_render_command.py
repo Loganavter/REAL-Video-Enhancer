@@ -13,6 +13,7 @@ paths are a `RenderPaths` and the settings are a mapping with the two attributes
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -34,6 +35,17 @@ PATHS = RenderPaths(
     custom_models_path="/opt/rve/models/custom",
     paused_shared_memory_id="paused_state_shm",
 )
+
+#: The paths the builder JOINS are spelled by `os.path.join`, not by one platform: `--backend_path`, every model file
+#: and the report are `os.path.join`ed in `src/ui/render/render_command.py`, so a golden written with `/` would only hold
+#: on POSIX. These helpers state the join in the golden the same way the builder states it in the command.
+BACKEND_SCRIPT = os.path.join(PATHS.backend_path, "rve-backend.py")
+
+
+def _model(name: str) -> str:
+    """A model file in the shipped models folder (`os.path.join(paths.models_path, name)`)."""
+    return os.path.join(PATHS.models_path, name)
+
 
 BASE_SETTINGS = {
     "precision": "float16",
@@ -75,7 +87,7 @@ def options(**overrides):
 MINIMAL = ['/opt/rve/python/bin/python',
  '-W',
  'ignore',
- '/opt/rve/backend/rve-backend.py',
+ BACKEND_SCRIPT,
  '-i',
  '/in/clip.mkv',
  '-o',
@@ -110,7 +122,7 @@ MINIMAL = ['/opt/rve/python/bin/python',
 EVERYTHING = ['/opt/rve/python/bin/python',
  '-W',
  'ignore',
- '/opt/rve/backend/rve-backend.py',
+ BACKEND_SCRIPT,
  '-i',
  '/in/clip.mkv',
  '-o',
@@ -136,24 +148,24 @@ EVERYTHING = ['/opt/rve/python/bin/python',
  '--ffmpeg_path',
  '/opt/rve/bin/ffmpeg',
  '--upscale_model',
- '/opt/rve/models/custom/upscale.pth',
+ os.path.join(PATHS.custom_models_path, 'upscale.pth'),
  '--override_upscale_scale',
  '2',
  '--tilesize',
  '256',
  '--interpolate_model',
- '/opt/rve/models/interp.pth',
+ _model('interp.pth'),
  '--interpolate_factor',
  '2',
  '--slomo_mode',
  '--dynamic_scaled_optical_flow',
  '--ensemble',
  '--extra_restoration_models',
- '/opt/rve/models/deblur.pth',
+ _model('deblur.pth'),
  '--extra_restoration_models',
- '/opt/rve/models/denoise.pth',
+ _model('denoise.pth'),
  '--extra_restoration_models',
- '/opt/rve/models/decompress.pth',
+ _model('decompress.pth'),
  '--preview_render',
  '--border_detect',
  '--tensorrt_dynamic_shapes',
@@ -165,7 +177,7 @@ EVERYTHING = ['/opt/rve/python/bin/python',
  '--scene_detect_threshold',
  '3.5',
  '--scene_detect_model',
- '/opt/rve/models/scene.pth',
+ _model('scene.pth'),
  '--benchmark',
  '--UHD_mode',
  '--overwrite',
@@ -239,7 +251,7 @@ def test_a_custom_upscale_arch_reads_the_custom_model_folder():
         options(upscaleModelFile="mine.pth", upscaleModelArch="custom", overrideUpscaleScale=4),
         FakeSettings(), paths=PATHS, notice=lambda _m: None,
     )
-    assert command[command.index("--upscale_model") + 1] == "/opt/rve/models/custom/mine.pth"
+    assert command[command.index("--upscale_model") + 1] == os.path.join(PATHS.custom_models_path, "mine.pth")
 
 
 def test_a_registered_upscale_arch_reads_the_shipped_model_folder():
@@ -247,7 +259,7 @@ def test_a_registered_upscale_arch_reads_the_shipped_model_folder():
         options(upscaleModelFile="shipped.pth", upscaleModelArch="swinir", overrideUpscaleScale=2),
         FakeSettings(), paths=PATHS, notice=lambda _m: None,
     )
-    assert command[command.index("--upscale_model") + 1] == "/opt/rve/models/shipped.pth"
+    assert command[command.index("--upscale_model") + 1] == os.path.join(PATHS.models_path, "shipped.pth")
 
 
 def test_an_unknown_quality_preset_falls_back_to_best():

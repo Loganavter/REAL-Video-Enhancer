@@ -8,7 +8,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from harness import db
+import pytest
+
+# `harness/db.py` parses the verdict registry with PyYAML at import time. A cell whose interpreter has no PyYAML cannot
+# import it at all, so these rows are skipped rather than collected as an error. Restored by: installing PyYAML.
+pytest.importorskip("yaml", reason="harness/db.py reads verdicts.yaml through PyYAML; install PyYAML to run these rows")
+
+from harness import db  # noqa: E402
 
 RECORD_NAMES = (
     "alpha-measured.jsonl",

@@ -66,8 +66,11 @@ def test_an_absolute_path_is_a_violation(monkeypatch, tmp_path):
     verified = tmp_path / "verified"
     records = verified / "records"
     records.mkdir(parents=True)
+    # An ABSOLUTE path outside the tree the gate is pointed at, built from this host's own anchor: `/home/...` is not
+    # absolute on Windows (no drive), so the checker would read it as a repo-relative path and report it as missing.
+    outside = tmp_path.parent / "someone-elses-disk" / "scratch" / "render.mkv"
     (records / "lane.jsonl").write_text(
-        json.dumps({"id": "X2", "artifact": "/home/someone/scratch/render.mkv"}) + "\n", encoding="utf-8")
+        json.dumps({"id": "X2", "artifact": str(outside)}) + "\n", encoding="utf-8")
     monkeypatch.setattr(check_artifacts, "ROOT", tmp_path)
     monkeypatch.setattr(check_artifacts, "VERIFIED", verified)
     monkeypatch.setattr(check_artifacts, "RECORDS", records)

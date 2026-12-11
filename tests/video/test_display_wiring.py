@@ -201,6 +201,17 @@ def test_the_process_tab_points_the_command_at_its_own_block():
 
 # --- the reader ------------------------------------------------------------------------------------
 
+def _rgb(color: QColor) -> tuple[int, int, int, int]:
+    """The pixel's four channel values, without Qt's colour-SPEC tag.
+
+    `QImage.pixelColor` answers a colour that carries the image's own colour space - `ExtendedRgb` on some Qt builds -
+    while `QColor(r, g, b)` is plain `Rgb`, and `QColor.__eq__` compares the spec as well as the values: the same
+    pixel then compares UNEQUAL to the colour it obviously is (measured on PySide6 6.8, where every pixel assertion
+    below failed with `QColor(5, 36, 67) != QColor(5, 36, 67)`). The channel values are what these rows are about.
+    """
+    return color.getRgb()
+
+
 def _write_frame(block, *, seq: int, width: int, height: int, pixels: bytes) -> None:
     """Write a header and one payload the way the renderer does: payload into `seq & 1`... then seq + 1.
 
@@ -241,8 +252,8 @@ def test_the_reader_turns_a_hand_written_block_into_a_qimage_of_the_announced_si
         assert isinstance(image, QImage)
         assert seen == [image]
         assert (image.width(), image.height()) == (width, height)
-        assert image.pixelColor(0, 0) == QColor(pixels[0], pixels[1], pixels[2])
-        assert image.pixelColor(width - 1, height - 1) == QColor(*pixels[-3:])
+        assert _rgb(image.pixelColor(0, 0)) == _rgb(QColor(pixels[0], pixels[1], pixels[2]))
+        assert _rgb(image.pixelColor(width - 1, height - 1)) == _rgb(QColor(*pixels[-3:]))
         # the reader re-asserts the request byte after a frame
         assert block.buf[DISPLAY_OFFSET_WANTED] == 1
 
@@ -254,7 +265,7 @@ def test_the_reader_turns_a_hand_written_block_into_a_qimage_of_the_announced_si
         _write_frame(block, seq=2, width=width, height=height, pixels=second)
         image = reader.poll()
         assert image is not None
-        assert image.pixelColor(0, 0) == QColor(second[0], second[1], second[2])
+        assert _rgb(image.pixelColor(0, 0)) == _rgb(QColor(second[0], second[1], second[2]))
     finally:
         if reader is not None:
             reader.release()
@@ -277,12 +288,12 @@ def test_the_reader_and_the_real_writer_and_seek_reader_agree_byte_for_byte():
         assert channel.publish(first, 3, 2) is True
         image = reader.poll()
         assert image is not None
-        assert image.pixelColor(0, 0) == QColor(first[0], first[1], first[2])
+        assert _rgb(image.pixelColor(0, 0)) == _rgb(QColor(first[0], first[1], first[2]))
         second = bytes(((value + 90) & 0xFF) for value in range(18))
         assert channel.publish(second, 3, 2) is True
         image = reader.poll()
         assert image is not None
-        assert image.pixelColor(0, 0) == QColor(second[0], second[1], second[2])
+        assert _rgb(image.pixelColor(0, 0)) == _rgb(QColor(second[0], second[1], second[2]))
 
         # The seek answer: the real writer names the generation it answers, the real reader reports it beside the
         # picture. Without it the pane's only rule was "the first picture with a media time", and the streaming path
@@ -383,7 +394,7 @@ def test_a_publication_carries_both_halves_across_the_wire_to_the_pane():
         moment, picture, origin = pane.sources[-1]
         assert moment == pytest.approx(3.5), "one publication: the halves name ONE moment"
         assert origin == "publication"
-        assert picture.pixelColor(0, 0) == QColor(200, 210, 220), "the ORIGINAL half, not the result"
+        assert _rgb(picture.pixelColor(0, 0)) == _rgb(QColor(200, 210, 220)), "the ORIGINAL half, not the result"
         assert asked == [], "the renderer sent both halves: no second decode for this picture"
         assert len(tab._source_register) == 0, "nothing was offered to the register for this picture"
     finally:

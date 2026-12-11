@@ -16,7 +16,19 @@ import subprocess
 import sys
 import textwrap
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+#: These rows read the segment's presence at its path under the POSIX shared-memory filesystem, and `multiprocessing`
+#: places it there. A platform without `/dev/shm` has no such path to watch (Windows backs `SharedMemory` with the
+#: paging file and names segments differently), so the lifecycle cannot be observed this way. Restored by: a POSIX
+#: shared-memory filesystem at `/dev/shm`.
+needs_dev_shm = pytest.mark.skipif(
+    not os.path.isdir("/dev/shm"),
+    reason="these rows watch the flag's segment at /dev/shm/<name>; this platform has no /dev/shm (Windows names "
+           "shared-memory segments outside the filesystem). Run on a POSIX host.",
+)
 
 #: Runs a create/release sequence in a child, prints the segment's presence, and exits - the tracker speaks at exit.
 _SCRIPT = textwrap.dedent(
@@ -57,6 +69,7 @@ def _run(mode: str) -> subprocess.CompletedProcess:
     )
 
 
+@needs_dev_shm
 def test_the_shipped_lifecycle_releases_the_flag_without_a_tracker_warning():
     result = _run("shipped")
     assert result.returncode == 0, result.stderr
@@ -66,6 +79,7 @@ def test_the_shipped_lifecycle_releases_the_flag_without_a_tracker_warning():
     assert "No such file or directory" not in result.stderr
 
 
+@needs_dev_shm
 def test_an_attach_to_an_existing_flag_reuses_it_and_releases_it():
     name = "/rve-flag-attach-" + str(os.getpid())
     path = "/dev/shm/" + name.lstrip("/")
@@ -83,6 +97,7 @@ def test_an_attach_to_an_existing_flag_reuses_it_and_releases_it():
     assert not os.path.exists(path)
 
 
+@needs_dev_shm
 def test_the_old_shape_is_what_printed_the_warning():
     # A discriminating control: the same sequence with the default `track=True` DOES warn. Without this, the test above
     # would pass even if the tracker had simply stopped complaining.

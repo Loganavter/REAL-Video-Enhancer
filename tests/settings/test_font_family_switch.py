@@ -39,6 +39,18 @@ BODY_LABEL = "customModelImportLabel"
 FAMILY_PREFERENCES = ("DejaVu Sans", "Liberation Sans", "Noto Sans", "FreeSans")
 
 
+def _settings_lines(tmp_path) -> list[bytes]:
+    """The settings file split into its LINES, as bytes.
+
+    The store writes in text mode, so the file carries the host's separator (CRLF on Windows) and the host's codec
+    (`cp1251` on a Russian Windows), and `default_output_folder` puts a user path into it. What this file asserts is
+    the `font_family` KEY - an ASCII line with an empty value - so it is read as bytes and split into lines instead of
+    decoded under UTF-8, which is the host's codec only by accident (measured on the Windows run: the file's Cyrillic
+    user path raised UnicodeDecodeError before the key could be looked at).
+    """
+    return (tmp_path / "settings.txt").read_bytes().splitlines()
+
+
 def _settings(tmp_path):
     """The app's settings owner over a temp file, exactly as the window's owner constructs it."""
     from src.ui.settings.settings_store import Settings
@@ -162,7 +174,7 @@ def test_the_key_round_trips_through_the_settings_file(tmp_path):
 
     settings = _settings(tmp_path)
     assert settings.settings["font_family"] == DEFAULT_FONT_FAMILY
-    assert "font_family,\n" in (tmp_path / "settings.txt").read_text(encoding="utf-8")
+    assert b"font_family," in _settings_lines(tmp_path)
 
     reread = Settings(
         settings_file=str(tmp_path / "settings.txt"),
@@ -224,8 +236,16 @@ def test_a_garbled_stored_family_falls_back_to_the_default(qapp, tmp_path, font_
 
 def test_the_selector_lists_the_machines_families_under_the_default(qapp, tmp_path, font_state):
     """The row offers the app's default and then exactly what this machine reports, the bundled face first."""
+    from PySide6.QtGui import QFontDatabase
+
     from src.ui.text.typography import available_families
 
+    if len(QFontDatabase.families()) <= 1:
+        pytest.skip(
+            "this row needs a SECOND family to offer: the runtime's font database reports "
+            f"{len(QFontDatabase.families())} families, so the row can only list the bundled one and the switch has "
+            "nothing to switch to. Restored by: a runtime whose font database exposes more than one family."
+        )
     builder, window = _build(qapp, _settings(tmp_path))
     try:
         combo = _combo(builder)
@@ -267,7 +287,7 @@ def test_a_row_choice_is_pending_and_the_apply_effect_repaints_the_built_tree(qa
         assert font_state.family() == _application_family(), "a row change applied the face before Apply"
         assert _resolved_family(label) == _resolved_application_family()
         assert settings.settings["font_family"] == DEFAULT_FONT_FAMILY, "a row change persisted the face"
-        assert "font_family,\n" in (tmp_path / "settings.txt").read_text(encoding="utf-8")
+        assert b"font_family," in _settings_lines(tmp_path)
 
         builder._font_family_chosen(window)   # the Apply effect
         _settle(qapp)

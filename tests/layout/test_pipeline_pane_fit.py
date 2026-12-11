@@ -108,7 +108,7 @@ def test_the_pane_fits_the_column_with_a_real_plan(qapp, factor_state, factor):
         window.close()
 
 
-def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, factor_state):
+def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, factor_state, pinned_face):
     """At a narrow splitter the pipeline CARD stacks, and every stage name on it stays whole.
 
     This is the case the scrollbar/empty-pane gates missed. The old pinned-size gesture (`13fb148a`) held the tab host

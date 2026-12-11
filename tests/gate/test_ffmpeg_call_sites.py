@@ -50,7 +50,9 @@ def scan() -> dict[str, int]:
             continue
         count = len(SPAWN.findall(text))
         if count:
-            found[str(path.relative_to(ROOT))] = count
+            # `as_posix`: the baseline file spells every entry with `/`, and it is an allow-list of FILES, not of
+            # one host's separators (`str(Path)` would spell them `\` on Windows).
+            found[path.relative_to(ROOT).as_posix()] = count
     return found
 
 

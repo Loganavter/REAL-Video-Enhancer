@@ -492,7 +492,7 @@ def test_the_pair_writer_is_the_only_code_that_feeds_the_renderer():
     for path in sorted(root.rglob("*.py")):
         if path.name == "pair.py":
             continue                              # the one writer
-        for number, line in enumerate(path.read_text().splitlines(), start=1):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
             stripped = line.strip()
             if stripped.startswith("#") or stripped.startswith("def ") or stripped.startswith("they are"):
                 continue
@@ -502,7 +502,7 @@ def test_the_pair_writer_is_the_only_code_that_feeds_the_renderer():
                 offenders.append(f"{path.relative_to(root)}:{number}: {stripped}")
     assert offenders == [], f"the renderer has a second writer: {offenders}"
 
-    pair_source = (root / "preview" / "pair.py").read_text()
+    pair_source = (root / "preview" / "pair.py").read_text(encoding="utf-8")
     assert "_sink.set_frame(" in pair_source and "_sink.set_original(" in pair_source, (
         "the writer is what hands the halves over")
 
@@ -589,7 +589,7 @@ def test_no_call_site_forces_a_paint():
     for path in sorted(root.rglob("*.py")):
         if path.name == "pair.py":
             continue                              # the writer's own refresh is not a call site
-        for number, line in enumerate(path.read_text().splitlines(), start=1):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
             if re.search(r"\.paint\([^)]*\bforce\s*=\s*True", line):
                 offenders.append(f"{path.relative_to(root)}:{number}: {line.strip()}")
     assert offenders == [], f"a caller still promises to remember force: {offenders}"

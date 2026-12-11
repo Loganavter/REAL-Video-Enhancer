@@ -40,6 +40,16 @@ from src.ui.text import i18n
 from src.ui.pages import general_settings as gs  # noqa: E402
 from src.ui.widgets.tile_preview import TilePreview  # noqa: E402
 
+#: `Qt.MotionPreference` (and `QStyleHints.motionPreference()`) landed in Qt 6.12; the app's shipped venv is PySide6 6.8,
+#: which has no such enum - the product guards for that, and `test_reduced_motion_survives_a_runtime_without_the_motion_preference`
+#: below pins the older runtime on purpose. This row drives the enum ITSELF, so it needs the runtime that has it.
+#: Restored by: a PySide6 >= 6.12 interpreter.
+needs_motion_preference = pytest.mark.skipif(
+    not hasattr(Qt, "MotionPreference"),
+    reason="this row passes Qt.MotionPreference values straight into the gate; the enum does not exist before "
+           "Qt 6.12 (the shipped PySide6 6.8 venv has no motionPreference()). Run on PySide6 >= 6.12.",
+)
+
 #: tile id -> the effect its face previews. The app says "Decompress"; TilePreview calls that effect
 #: "compression" (the same picture the mockup draws as an 8x8 before/after wipe).
 TILES = (
@@ -257,6 +267,7 @@ def test_open_scrolls_the_deck_to_the_top(qapp):
     assert ensure_calls, "the ensureWidgetVisible half never ran"
 
 
+@needs_motion_preference
 def test_reduced_motion_pins_previews_and_stops_deck_frames(qapp, monkeypatch):
     # The gate itself, spelled three ways.
     assert gs.reduced_motion(preference=Qt.MotionPreference.ReducedMotion) is True

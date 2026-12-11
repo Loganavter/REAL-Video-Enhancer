@@ -20,6 +20,21 @@ import pytest
 _SCRIPT = Path(__file__).resolve().parents[2] / "harness" / "scripts" / "check_report_locators.py"
 _ROOT = Path(__file__).resolve().parents[2]
 
+#: The verdict counts (and the `N current` half of the ledger claim) are read from `verdicts.yaml` through PyYAML; the
+#: checker degrades to the two file counts when it is absent, so a row that needs the `current` claim cannot find it.
+#: The probe IMPORTS the module the checker imports, so a present-but-unimportable `yaml` reads as absent too.
+#: Restored by: installing PyYAML for this interpreter.
+try:
+    import yaml as _yaml  # noqa: F401 - the checker's own dependency; its presence is the capability this row needs
+    HAS_YAML = True
+except ImportError:
+    HAS_YAML = False
+needs_yaml = pytest.mark.skipif(
+    not HAS_YAML,
+    reason="this row breaks the ledger's `N current` claim, which the checker can only read with PyYAML "
+           "(without it, `count_verdicts` answers None and the claim is never produced). Install PyYAML.",
+)
+
 
 def _load_checker():
     spec = importlib.util.spec_from_file_location("check_report_locators_under_test", _SCRIPT)
@@ -197,6 +212,7 @@ def test_the_old_record_count_is_caught(checker):
     assert not records.ok and records.claimed == "1525" and records.actual == actual
 
 
+@needs_yaml
 def test_counts_are_rewritten_from_the_files(checker):
     """Only the STALE counts change, and a rewrite restores the live ledger exactly.
 

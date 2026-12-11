@@ -150,7 +150,7 @@ def _split(page, kind: str) -> tuple[int, int, int, int]:
 
 
 @pytest.mark.parametrize("factor", FACTORS)
-def test_the_two_inline_pairs_state_one_width_rule(factor, language, qapp):
+def test_the_two_inline_pairs_state_one_width_rule(factor, language, qapp, pinned_face):
     """Row-to-row: the same container, the same two shares and the same gutter in both pairs."""
     page = _page(qapp, language, factor=factor)
 
@@ -252,7 +252,7 @@ def test_the_custom_model_pair_states_the_inline_pair_rule(factor, language, qap
                 f"{button.objectName()} is {button.width()} px on a {line_width} px line - it does not own the line")
 
 
-def test_the_custom_model_pair_wraps_at_the_cards_own_width(language, qapp):
+def test_the_custom_model_pair_wraps_at_the_cards_own_width(language, qapp, pinned_face):
     """The same widgets wrap by measurement, not by a literal: a 900 px page keeps one line, the column stacks.
 
     This is the owner's two screenshots in one test: the wide page has room for both captions under the label, the

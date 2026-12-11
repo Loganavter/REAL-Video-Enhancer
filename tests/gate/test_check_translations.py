@@ -53,7 +53,9 @@ def test_a_missing_key_is_reported(checker, tmp_path):
     root = _tree(tmp_path, QT_CALL % "Not in the table")
     keys = checker.collect_code_keys(root, roots=("src",))
     assert "Not in the table" in keys
-    assert keys["Not in the table"] == {"src/page.py"}
+    # The checker reports repo-relative paths as `str(Path)` spells them, so the expectation is the same join:
+    # `src/page.py` on POSIX is `src\\page.py` on Windows, and both name the one file.
+    assert keys["Not in the table"] == {str(Path("src") / "page.py")}
 
 
 def test_a_value_without_letters_is_not_a_translation_key(checker, tmp_path):

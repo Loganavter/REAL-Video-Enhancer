@@ -126,7 +126,9 @@ def test_the_transport_hold_has_exactly_one_assignment_in_the_source():
     for path in (REPO / "src").rglob("*.py"):
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
             if pattern.search(line):
-                hits.append(f"{path.relative_to(REPO)}:{number}")
+                # `as_posix`, because the ONE writer is named in a repo-relative POSIX path below: `str(Path)` spells
+                # the same file with backslashes on Windows.
+                hits.append(f"{path.relative_to(REPO).as_posix()}:{number}")
 
     assert len(hits) == 1, f"the transport hold must be written in ONE place, got {hits}"
     assert hits[0].startswith("src/preview/host.py:"), f"the ONE writer must be PreviewHost, got {hits[0]}"
