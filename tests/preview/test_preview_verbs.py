@@ -12,8 +12,9 @@ overflow menu emitted unconditionally. C7 is the transport row of the state matr
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORT = ROOT / "REPORT.md"
@@ -71,3 +72,80 @@ def test_the_site_table_pins_its_columns_and_every_site():
     assert sites == SITES, f"the measured site list moved:\n{sites}"
     assert "output_missing" in REPORT.read_text(encoding="utf-8"), (
         "the table must name the state C7 is about, or the wave's first row is unreadable")
+
+
+# -- C7: the unprocessed queue item, pressed from the keyboard -------------------------------------
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtCore import Qt                                    # noqa: E402
+from PySide6.QtTest import QTest                                 # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget              # noqa: E402
+
+from src.preview.controls import PreviewControls                 # noqa: E402
+from src.preview.state import (                                  # noqa: E402
+    PreviewBackendKind,
+    PreviewPhase,
+    PreviewState,
+)
+
+PANE = (520, 320)
+
+
+def _app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture()
+def pane():
+    _app()
+    widget = QWidget()
+    widget.resize(*PANE)
+    widget.show()
+    yield widget
+    widget.close()
+    widget.deleteLater()
+    _app().processEvents()
+
+
+@pytest.fixture()
+def controls(pane):
+    widget = PreviewControls(pane, pane=pane)
+    yield widget
+    widget.deleteLater()
+    _app().processEvents()
+
+
+def _output_missing() -> PreviewState:
+    """A queue item whose job has written nothing, while its render runs: the C7 state."""
+    return PreviewState(phase=PreviewPhase.READY, backend=PreviewBackendKind.QUEUE_FILE, duration=10.0,
+                        produced=0.0, playhead=0.0, played=0.0, fps=24.0, picture=True)
+
+
+def _emitted(controls):
+    seen: list[tuple[object, object]] = []
+    controls.commandRequested.connect(lambda command, value: seen.append((command, value)))
+    return seen
+
+
+@pytest.mark.parametrize("key,modifier", [
+    (Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier),
+    (Qt.Key.Key_Comma, Qt.KeyboardModifier.NoModifier),
+    (Qt.Key.Key_Period, Qt.KeyboardModifier.NoModifier),
+    (Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier),
+    (Qt.Key.Key_End, Qt.KeyboardModifier.NoModifier),
+])
+def test_an_unprocessed_queue_item_answers_no_transport_key(controls, pane, key, modifier):
+    """C7: the bar's button is disabled, so the keyboard must not start the same verb.
+
+    `output_missing` is a state the buttons did not know: the play button was force-disabled in `set_state`, but the
+    catalog's `Space` route and the pane's arrows emitted anyway. One predicate makes the shortcut and the button agree.
+    """
+    controls.set_state(_output_missing())
+    assert controls.button("play").isEnabled() is False, "the bar already refuses the transport"
+    pane.setFocus(Qt.FocusReason.OtherFocusReason)
+    _app().processEvents()
+    seen = _emitted(controls)
+    QTest.keyClick(pane, key, modifier)
+    _app().processEvents()
+    assert seen == [], f"the keyboard started a verb the bar refuses: {seen}"
