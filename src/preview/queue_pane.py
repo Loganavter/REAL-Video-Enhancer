@@ -31,6 +31,7 @@ from PySide6.QtCore import QObject
 from .diagnostics import log
 from .engine import OwnerNamed, Source, TabChanged
 from .sink import QUEUE as QUEUE_SOURCE
+from .transport import telemetry
 
 __all__ = ["QueuePaneController"]
 
@@ -380,8 +381,11 @@ class QueuePaneController(QObject):
             # a new job gets its own honest line instead of inheriting the previous job's silence.
             self._host.forget_source_crop()
             self._queue_compare_no_result_for = None
-            # A queue item is a different file: its frames are a new result generation.
-            self._host.mint_generation()
+            # A queue item is a different file: its frames are a new result generation. The decoder is stamped with
+            # that epoch HERE, where the instance is born: its frames travel with the number, and a decoder a later
+            # row replaced keeps its own (`producer-surface.md` §D, D1).
+            minted = self._host.mint_generation()
+            decoder.produced_epoch = None if minted is None else int(minted)
             # Plan P3d: the seek below publishes this decoder's own held picture; the engine admits that one open.
             self._host.observe_source_opened()
         decoder = self._queue_pane_decoder
@@ -420,15 +424,14 @@ class QueuePaneController(QObject):
                                    codec_threads=decode_threads)
         except TypeError:              # a decoder without the cap: full resolution, still one painter
             decoder = VideoDecoder(pixel_format="rgb24", content_time=True)
-        decoder.frame_ready.connect(self.on_frame)
+        decoder.frame_ready.connect(
+            lambda frame, decoder=decoder: self.on_frame(frame, epoch=getattr(decoder, "produced_epoch", None)))
         decoder.opened.connect(self.on_decoder_opened)
         decoder.error.connect(lambda message: log(f"queue pane: {message}"))
         # The decoder's own census (`request`/`pump`/`walk`/`rewind`) at level 2. A queue-item press was measured at
         # 6049 ms with NOTHING in either file saying whether the pump ran, was busy, or never got the seek (owner,
         # 2026-12-03) - the same blind spot the preview's trace closed for the source decoder. The handler drops the
         # line below level 2, so level 1 pays nothing.
-        from .transport import telemetry
-
         def report(line: str) -> None:
             if telemetry.level() >= 2:
                 telemetry.event("queue decoder", what=line)
@@ -444,18 +447,28 @@ class QueuePaneController(QObject):
     def on_decoder_opened(self, duration: float, fps: float, frames_total: float) -> None:
         self._queue_pane_duration = float(duration) or 0.0
 
-    def on_frame(self, frame) -> None:
-        """One frame from the queue decoder: painted only while the queue tab still owns the pane.
+    def on_frame(self, frame, epoch=None) -> None:
+        """One frame from the queue decoder: painted only while the queue tab still owns the pane, in ITS epoch.
 
         `frame_ready` is delivered queued, so a decoder closed by a tab switch can deliver a frame it emitted before
         the close. That frame has no owner any more and is dropped: the hand-back is the rule, not the delivery order.
         The raw ownership flag is the right read HERE and only here: this is a FRAME gate (does the picture that just
         arrived still have a painter), while every decision about the pane reads the owner's kind.
+
+        `epoch` is the producing DECODER INSTANCE's stamp (`show_item` sets it at birth). A row change makes a new
+        instance the painter in the same call, so the superseded decoder's queued picture must be refused on its own
+        number - the sink's epoch check used to be satisfied by construction, because the number was minted at
+        delivery (`producer-surface.md` §D, D1).
         """
         if not self._may_paint():
             return
         if frame is None:
             return                      # no picture arrived: no FrameArrived for the shadow either
+        if not self._epoch_is_current(epoch):
+            telemetry.event("producer dropped", source=QUEUE_SOURCE, why="epoch",
+                            epoch="-" if epoch is None else int(epoch),
+                            pane_epoch="-" if self._epoch_now() is None else int(self._epoch_now()))
+            return
         from PySide6.QtGui import QImage
 
         path_started = time.perf_counter()
@@ -464,7 +477,7 @@ class QueuePaneController(QObject):
         raw = bytes(frame.buffer)
         image = QImage(raw, frame.width, frame.height, frame.stride, QImage.Format.Format_RGB888)
         self.show_still(getattr(frame, "pts", None), image, index=getattr(frame, "index", None),
-                        gui_ms=(time.perf_counter() - path_started) * 1000.0)
+                        gui_ms=(time.perf_counter() - path_started) * 1000.0, epoch=epoch)
 
     def reopen_at_current(self) -> None:
         """Re-open the item's decoder at the CURRENT box, held where it stands.
@@ -489,7 +502,7 @@ class QueuePaneController(QObject):
         self._stop_queue_decoder()
         self.show_item(path, position)
 
-    def show_still(self, pts, image, *, index=None, gui_ms: float | None = None) -> None:
+    def show_still(self, pts, image, *, index=None, gui_ms: float | None = None, epoch=None) -> None:
         """Paint ONE picture through the queue pane's OWN bookkeeping - the decoder's frames and a one-shot still.
 
         A paused press is answered by `ffmpeg -ss` when the GOP is long (`video/fast_seek.py`), and that picture must
@@ -498,7 +511,7 @@ class QueuePaneController(QObject):
         """
         if not self._may_paint():
             return
-        self._host.show_picture(QUEUE_SOURCE, pts, image, index=index, gui_ms=gui_ms)
+        self._host.show_picture(QUEUE_SOURCE, pts, image, index=index, gui_ms=gui_ms, epoch=epoch)
         moment = float(pts or 0.0)
         self._queue_pane_position = moment
         path = getattr(self, "_queue_pane_path", None)
@@ -510,6 +523,22 @@ class QueuePaneController(QObject):
         # The queue's numbers reach the bar through the SNAPSHOT: the pane's hidden strip is fed from that same
         # snapshot inside the host's state push, so no queue-specific `set_progress` overwrites the next owner's.
         self._host.push_state()
+
+    def _epoch_now(self) -> int | None:
+        """The page's current result epoch, or `None` when this host cannot name one (a hand-built double)."""
+        try:
+            return int(self._host.generation())
+        except AttributeError:
+            return None
+        except (TypeError, ValueError):
+            return None
+
+    def _epoch_is_current(self, epoch) -> bool:
+        """Whether a picture stamped `epoch` belongs to the pane's epoch NOW (a page that cannot say keeps the old rule)."""
+        if epoch is None:
+            return True
+        current = self._epoch_now()
+        return True if current is None else int(epoch) == current
 
     def _may_paint(self) -> bool:
         """Whether a picture arriving now still has a painter: the sink's answer when it exists, else ownership."""

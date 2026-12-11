@@ -37,8 +37,10 @@ from src.preview.engine import (
     Source,
     SourceOpened,
     TabChanged,
+    TailChanged,
     step,
 )
+from src.preview.state import PreviewBackendKind
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -90,6 +92,8 @@ EVERY_EVENT = (
     SourceOpened(Source.FILE),
     SourceOpened(Source.QUEUE),
     LoanAsked(Source.FEED, 9, 2.0, 5, 0.02),
+    TailChanged(available=True),
+    TailChanged(available=False),
 )
 
 
@@ -245,10 +249,36 @@ TABLE = (
         dict(has_picture=False, moment=None, source=Source.NONE, paused=False), ("clear",), False,
     ),
     (
-        "a preview start ASKS for the next serial (the page mints), names the tail, holds and asks its first frame",
+        "a preview start names the block it HAS (the tail names itself when it is built, rule 8), holds, asks",
         EMPTY, JobStarted(preview=True, display_attached=True, rendering=True),
-        dict(source=Source.TAIL, serial=0, paused=True, loan_pending=True, has_picture=False, moment=None),
+        dict(source=Source.FEED, serial=0, paused=True, loan_pending=True, has_picture=False, moment=None,
+             feed=True),
         ("set_serial", "set_source", "ask_loan"), False,
+    ),
+    (
+        "a preview start with no block has nobody to paint until the tail reports itself",
+        EMPTY, JobStarted(preview=True, display_attached=False, rendering=True),
+        dict(source=Source.NONE, serial=0, paused=True, feed=False),
+        ("set_serial", "ask_loan"), False,
+    ),
+    (
+        "rule 8: the tail that is built NAMES itself - the start could not",
+        replace(EMPTY, source=Source.FEED, feed=True, serial=3, paused=True),
+        TailChanged(available=True),
+        dict(source=Source.TAIL), ("set_source",), False,
+    ),
+    (
+        "rule 8: a tail that fails to build hands the pane back to the block this job has",
+        replace(EMPTY, source=Source.TAIL, feed=True, serial=3, paused=True,
+                loan_pending=True, loan_source=Source.TAIL),
+        TailChanged(available=False),
+        dict(source=Source.FEED, feed=True), ("set_source",), False,
+    ),
+    (
+        "rule 8: a tail that was never named says nothing on a failure (the ordinary start-then-fail)",
+        replace(EMPTY, source=Source.FEED, feed=True, serial=3, paused=True),
+        TailChanged(available=False),
+        dict(source=Source.FEED), (), True,
     ),
     (
         "an export start with a block names the feed and holds (the epoch moves when the page mints)",
@@ -268,8 +298,8 @@ TABLE = (
     (
         "rule 7: a start does not move the picture - the old one stays and the new epoch refuses it",
         replace(PLAYING_TAIL, moment=6.5), JobStarted(preview=True, display_attached=True, rendering=True),
-        dict(source=Source.TAIL, serial=7, paused=True, has_picture=True, moment=6.5),
-        ("set_serial", "set_paused", "ask_loan"), False,
+        dict(source=Source.FEED, serial=7, paused=True, has_picture=True, moment=6.5),
+        ("set_serial", "set_source", "set_paused", "ask_loan"), False,
     ),
     (
         "rule 4 + a start under the queue tab: only what the queue covers changes",
@@ -335,6 +365,7 @@ def test_the_serial_never_decreases_over_a_long_sequence():
     state = EMPTY
     script = (
         JobStarted(preview=True, display_attached=True, rendering=True),
+        TailChanged(available=True),
         SerialMinted(serial=1),
         FrameArrived(source=Source.TAIL, serial=1, moment=0.1),
         Press(serial=1, target_s=0.5, served=True),
@@ -778,3 +809,29 @@ def test_the_event_union_names_every_event_the_step_dispatches():
         "the Event union and the events step() dispatches disagree: "
         f"only in the union {sorted(c.__name__ for c in declared - handled)}, "
         f"missing from the union {sorted(c.__name__ for c in handled - declared)}")
+
+
+def test_a_preview_start_that_has_no_tail_names_the_block_the_page_can_actually_use():
+    """D2 (`producer-surface.md` §D): a start must not name a tail that does not exist.
+
+    The reproduction, and why it matters: `JobStarted(preview=True, display_attached=True, rendering=True)` names
+    `TAIL` on the strength of `rendering` alone, but nothing says a tail was started. The page's own seed table names
+    `FEED` for a press inside the produced band (`owner_of`: `may_paint` is the feed's permission), so the press writes
+    a display ask (`use_cases/seek.py`) that the engine then refuses for its source - and the press is abandoned at
+    1.5 s with an empty pane. The missing fact is "is there a tail at all"; `TailBridge.ensure` is the object that
+    knows, and it clears `_live_tail_wanted` on failure without telling the engine.
+    """
+    from test_preview_owner import _snap
+
+    from src.preview.owner import owner_of
+
+    state, _ = step(EngineState(), JobStarted(preview=True, display_attached=True, rendering=True))
+    seed = owner_of(_snap(display_attached=True, is_preview=True, paused=True, seek_pending=True, rendering=True))
+    assert seed.kind is PreviewBackendKind.NONE and seed.may_paint is True, (
+        "the page's seed table names the feed for a press inside the produced band")
+    assert state.source is Source.FEED, (
+        f"the start names {state.source.value!r} while the page's seed names 'feed': a press then writes a display "
+        "ask no gate will ever admit")
+
+    admitted, _ = step(state, FrameArrived(source=Source.FEED, serial=state.serial, moment=0.0, seek_answer=1))
+    assert admitted is not state, "the display answer to the press is refused by the source gate"
