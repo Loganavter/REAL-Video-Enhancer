@@ -71,7 +71,7 @@ from ...preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
 from ...preview.engine import (Cleared, FrameArrived, FrameShown, LoanAsked, LoanClosed, OwnerNamed,
-                             Press, Progressed, SerialMinted, Source, SourceOpened)
+                             PauseToggled, Press, Progressed, SerialMinted, Source, SourceOpened)
 from ...preview.shadow import MismatchView, source_of
 from ...preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL
 from ...preview.use_cases import present, seek, supply, transport
@@ -1958,6 +1958,27 @@ class ProcessTab:
     def _shadow_owner_view(self) -> MismatchView:
         """A `MismatchView` for an OWNERSHIP event: the policy's name, the page's hold and its generation."""
         return self._shadow_view(source=self._shadow_policy_source())
+
+    def _shadow_hold_sync(self) -> None:
+        """Tell the engine the page's hold when the two differ - a state-only write it did not hear.
+
+        `PreviewHost.set_held` is the hold's write for a job start/stop and the queue's tab switch: state only, by
+        design, because it may run on the render's worker thread. Every ordinary path then announces the hold with a
+        job/tab event, but a stopped pass's hand-over (`hold(tab, True)` then a file open, whose `JobFinished` carries
+        no completed result) does not. The phase reads the engine's `paused`, so a stale copy would paint PLAYING over
+        a held pane (measured in the wave's own review, not live). The page owns the flag and reports it; the engine
+        still holds it.
+        """
+        shadow = getattr(self, "_shadow", None)
+        if shadow is None:
+            return
+        try:
+            paused = bool(self._preview_paused)
+            if bool(shadow.state.paused) == paused:
+                return
+        except Exception:
+            return
+        self._shadow_observe(PauseToggled(paused=paused), MismatchView(paused=paused))
 
     def _shadow_progressed(self, *, produced: float, duration: float, reach: float | None, playhead: float,
                            fps: float, showable: bool, failed: bool) -> None:
@@ -4706,6 +4727,9 @@ class ProcessTab:
         """
         # The painter can change without a tab switch (the queue field fills while its tab is already current).
         self._shadow_owner_named()
+        # ... and the HOLD can be written state-only (a job start/stop): the phase reads the engine's `paused`, so it
+        # must be the page's hold before the phase is asked for (wave W4c1).
+        self._shadow_hold_sync()
         controller = getattr(self, "_preview_controller", None)
         pane = getattr(getattr(self, "page_handles", None), "proc", None)
         pane = getattr(pane, "previewLabel", None)
