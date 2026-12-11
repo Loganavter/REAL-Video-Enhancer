@@ -24,6 +24,7 @@ from typing import TypeVar, Union, Optional, Dict
 
 T = TypeVar("T")
 from ..utils.frame import Frame
+from ..pytorch.unicode_paths import staged_paths
 
 
 def checked_cast(t: type[T], value: object) -> T:
@@ -3965,9 +3966,12 @@ class UpscaleWithNCNNMode:
       self.net.opt.blob_vkallocator = self.blob_vkallocator
       self.net.opt.staging_vkallocator = self.staging_vkallocator
       self.net.opt.workspace_vkallocator = self.blob_vkallocator
-      # Load model param and bin
-      self.net.load_param(modelPath + ".param")
-      self.net.load_model(modelPath + ".bin")
+      # Load model param and bin. ncnn opens both names in its own C++ with the
+      # platform's ANSI code page, so a non-ASCII path is staged to an ASCII one
+      # (the two staged names share a directory; both files are read in full here).
+      with staged_paths(modelPath + ".param", modelPath + ".bin") as (param_path, bin_path):
+        self.net.load_param(param_path)
+        self.net.load_model(bin_path)
 
     def NCNNImageMatFromNP(self, npArray: np.array):
         return ncnn.Mat.from_pixels(

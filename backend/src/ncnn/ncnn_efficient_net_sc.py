@@ -6,6 +6,10 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:      # the runtime import is lazy (inside __init__, where the backend is chosen)
     import ncnn
+
+from ..pytorch.unicode_paths import staged_paths
+
+
 class InferenceSceneChangeDetectEfficientNetNCNN:
     """
     NCNN-based scene change detector using EfficientNet.
@@ -40,8 +44,11 @@ class InferenceSceneChangeDetectEfficientNetNCNN:
         # Expecting model_path to be the base path (e.g., "model" for "model.param" and "model.bin")
         param_path = os.path.join(model_path, os.path.basename(model_path) + ".param") 
         bin_path = os.path.join(model_path, os.path.basename(model_path) + ".bin")
-        self.net.load_param(param_path)
-        self.net.load_model(bin_path)
+        # ncnn opens these names in its own C++ (ANSI code page on Windows); stage
+        # both to ASCII names for the duration of the two loads.
+        with staged_paths(param_path, bin_path) as (staged_param, staged_bin):
+            self.net.load_param(staged_param)
+            self.net.load_model(staged_bin)
 
         # Store input/output layer names (adjust based on actual model)
         self.input_name = "in0"
