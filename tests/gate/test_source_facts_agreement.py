@@ -40,8 +40,8 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {"brand_raw":
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-from src.encode_plan import SourceFacts, describe_encode, resolve_encode_plan  # noqa: E402
-from src.video_probe import source_bit_depth  # noqa: E402
+from src.media.encode_plan import SourceFacts, describe_encode, resolve_encode_plan  # noqa: E402
+from src.media.video_probe import source_bit_depth  # noqa: E402
 
 #: A 10-bit bt709 clip with auto-HDR ON: the delivery keeps 10 bits because the SOURCE does, and the tags are
 #: the source's. This is the configuration where the card used to say `8 bit`.

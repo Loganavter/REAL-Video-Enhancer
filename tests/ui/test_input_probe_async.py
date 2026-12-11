@@ -61,7 +61,7 @@ def test_a_valid_file_is_probed_once_and_the_loader_comes_back(qapp, monkeypatch
         seen.append(path)
         return _FakeLoader(path)
 
-    monkeypatch.setattr("src.VideoInfo.VideoLoader", fake_loader)
+    monkeypatch.setattr("src.media.VideoInfo.VideoLoader", fake_loader)
     thread = input_probe.InputProbeThread("/fixed/clip.mkv")
     spy = QSignalSpy(thread.probed)
     thread.start()
@@ -75,7 +75,7 @@ def test_a_valid_file_is_probed_once_and_the_loader_comes_back(qapp, monkeypatch
 
 
 def test_an_invalid_file_answers_none(qapp, monkeypatch):
-    monkeypatch.setattr("src.VideoInfo.VideoLoader", lambda path: _FakeLoader(path, valid=False))
+    monkeypatch.setattr("src.media.VideoInfo.VideoLoader", lambda path: _FakeLoader(path, valid=False))
     thread = input_probe.InputProbeThread("/fixed/still.png")
     spy = QSignalSpy(thread.probed)
     thread.start()
@@ -90,7 +90,7 @@ def test_a_backend_that_will_not_start_answers_none_instead_of_killing_the_threa
         def __init__(self, path):
             raise RuntimeError("the backend interpreter is missing")
 
-    monkeypatch.setattr("src.VideoInfo.VideoLoader", _Boom)
+    monkeypatch.setattr("src.media.VideoInfo.VideoLoader", _Boom)
     thread = input_probe.InputProbeThread("/fixed/clip.mkv")
     spy = QSignalSpy(thread.probed)
     thread.start()

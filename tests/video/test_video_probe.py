@@ -15,7 +15,7 @@ import os
 
 import pytest
 
-from src.video_probe import duration_seconds, is_probeable_input
+from src.media.video_probe import duration_seconds, is_probeable_input
 
 
 def test_a_real_file_is_probeable(tmp_path):
@@ -66,7 +66,7 @@ def test_hdr_mode_follows_the_signal_not_the_bit_depth():
     bt2020 pipe that the bt709 encoder converted back on the CPU: 14 fps against 25 with the flag off, frame 93.0 vs
     40.1 ms per frame. The bit depth still decides the DELIVERY (10-bit output); it must not decide this.
     """
-    from src.video_probe import hdr_mode_wanted
+    from src.media.video_probe import hdr_mode_wanted
 
     assert hdr_mode_wanted("True", False, 10) is False, "a 10-bit SDR clip must not take the HDR pipeline"
     assert hdr_mode_wanted("True", False, 12) is False
@@ -78,7 +78,7 @@ def test_hdr_mode_follows_the_signal_not_the_bit_depth():
 
 def test_hdr_is_pq_or_hlg_with_bt2020_primaries():
     """The signal itself: PQ (`smpte2084`) or HLG (`arib-std-b67`) plus bt2020 primaries, nothing else."""
-    from src.video_probe import is_hdr_signal
+    from src.media.video_probe import is_hdr_signal
 
     assert is_hdr_signal("smpte2084", "bt2020") is True
     assert is_hdr_signal("arib-std-b67", "bt2020") is True
@@ -92,7 +92,7 @@ def test_hdr_is_pq_or_hlg_with_bt2020_primaries():
 
 def test_source_bit_depth_reads_the_pixel_format_name():
     """The delivery depth comes from the source: `p10le` is 10, a 12-bit name is 12, `nv12` stays 8."""
-    from src.video_probe import source_bit_depth
+    from src.media.video_probe import source_bit_depth
 
     assert source_bit_depth("yuv420p") == 8
     assert source_bit_depth("yuv420p10le") == 10

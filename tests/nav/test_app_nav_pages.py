@@ -20,7 +20,7 @@ from pathlib import Path as _Path
 
 # THE APP ROOT GOES FIRST for `src.*`. Two `src` packages exist (this tree and `backend/src`), and a namespace package
 # resolves a submodule by scanning the parent path in order: with the backend first, `src.version` is the backend's and
-# the app's `src.core` import falls over. Every module that imports the app's `src.*` at module level states this.
+# the app's `src.*` imports fall over. Every module that imports the app's `src.*` at module level states this.
 _ROOT = str(_Path(__file__).resolve().parents[2])
 if _ROOT in _sys.path:
     _sys.path.remove(_ROOT)
@@ -225,7 +225,7 @@ def test_the_startup_page_answers_arrows_without_a_switch(qapp, nav_cleanup):
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QMainWindow, QWidget
 
-    from src.core.app_navigation import install as install_navigation
+    from src.ui.navigation.app_navigation import install as install_navigation
     from src.ui.shell.window import MainWindowShell
 
     _toolkit(qapp)

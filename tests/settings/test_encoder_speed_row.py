@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src import VideoEncoderCatalog as catalog  # noqa: E402
+from src.models import VideoEncoderCatalog as catalog  # noqa: E402
 
 #: The ten encoders the row offers, in the row's own order (`tab_6.retranslate`).
 ENCODERS = (

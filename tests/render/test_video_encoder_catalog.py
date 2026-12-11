@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from src import VideoEncoderCatalog as catalog
+from src.models import VideoEncoderCatalog as catalog
 
 PAGE = Path(__file__).resolve().parents[2] / "src" / "ui" / "pages" / "tab_6.py"
 
@@ -114,7 +114,7 @@ def test_the_builder_runs_the_ladder_token_the_row_shows(codec):
     still matched the five legacy class names, so choosing `veryslow` or `p1` ran the builder's own `medium`
     instead - the row would have offered values the encoder never received.
     """
-    from src.GenerateFFMpegCommand import FFMpegCommand
+    from src.media.GenerateFFMpegCommand import FFMpegCommand
 
     for _label, token in catalog.options(codec):
         command = FFMpegCommand(codec, token, "High", "yuv420p", False, None, None, None).build_command()
@@ -129,7 +129,7 @@ def test_the_builder_runs_the_ladder_token_the_row_shows(codec):
 
 @pytest.mark.parametrize("codec", ("prores", "ffv1", "utvideo"))
 def test_a_codec_without_a_speed_control_carries_no_speed_flag(codec):
-    from src.GenerateFFMpegCommand import FFMpegCommand
+    from src.media.GenerateFFMpegCommand import FFMpegCommand
 
     command = FFMpegCommand(codec, "medium", "High", "yuv420p", False, None, None, None).build_command()
     for flag in ("-preset", "-cpu-used", "-deadline"):

@@ -240,7 +240,7 @@ class HomePagePage:
         `home` and `download` were the only pages with no declaration at all, so the navigation graph never registered
         them and every arrow did nothing (measured 2026-12-04: 8/8 and 15/15 focusable controls were dead ends).
         """
-        from src.core.page_navigation import bands_with_focus
+        from ..navigation.page_navigation import bands_with_focus
 
         return bands_with_focus(self.homePage)
 

@@ -59,7 +59,7 @@ class _Process:
 def _loader(monkeypatch, text: str = PROBE_TEXT):
     """A `VideoLoader` over one probe text - no subprocess, no backend runtime."""
     import src.Util
-    from src.VideoInfo import VideoLoader
+    from src.media.VideoInfo import VideoLoader
 
     monkeypatch.setattr(src.Util, "subprocess_popen_without_terminal", lambda *_a, **_k: _Process(text))
     loader = VideoLoader("clip.mkv")

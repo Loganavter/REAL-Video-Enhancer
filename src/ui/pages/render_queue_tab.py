@@ -115,7 +115,7 @@ class RenderQueueTabPage:
 
     def decorate_navigation(self, section) -> None:
         """Shell seam: the table is the one slot's nested island, never a second registered section."""
-        from src.core.page_navigation import decorate_nested
+        from ..navigation.page_navigation import decorate_nested
 
         decorate_nested(section, self.nav_nested, tag="render-queue")
 

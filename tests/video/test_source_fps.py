@@ -145,7 +145,7 @@ def test_the_window_reads_the_ratio_and_computes_its_length_with_it(monkeypatch)
             self.stderr = _Pipe("")
 
     import src.Util
-    from src.VideoInfo import VideoLoader
+    from src.media.VideoInfo import VideoLoader
 
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")

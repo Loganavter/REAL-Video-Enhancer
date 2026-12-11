@@ -1,5 +1,5 @@
 
-from src import VideoEncoderCatalog as catalog
+from src.models import VideoEncoderCatalog as catalog
 
 
 class FFMpegCommand:

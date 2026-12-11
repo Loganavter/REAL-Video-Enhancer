@@ -50,7 +50,7 @@ if "pypresence" not in sys.modules:
     sys.modules["pypresence"] = types.ModuleType("pypresence")
     sys.modules["pypresence"].Presence = object  # type: ignore[attr-defined]
 
-from src import ModelHandler  # noqa: E402
+from src.models import ModelHandler  # noqa: E402
 from src.ui.ProcessTab import ProcessTab  # noqa: E402
 from src.ui.pages.general_settings import GeneralSettingsPage  # noqa: E402
 
@@ -255,9 +255,9 @@ def _render_window(page) -> SimpleNamespace:
 
     from src.ui.RenderQueue import RenderOptions
     from src.ui.use_cases import models as model_io
-    # The extracted method reads the module-level HDR rule (`src.video_probe.hdr_mode_wanted`); the fake namespace below
+    # The extracted method reads the module-level HDR rule (`src.media.video_probe.hdr_mode_wanted`); the fake namespace below
     # is this test's stand-in for the module's globals, so every helper the method calls is provided here.
-    from src.video_probe import hdr_mode_wanted
+    from src.media.video_probe import hdr_mode_wanted
 
     def _refuse(_message, _parent=None, timeout=0):  # a dialog must never open in this run
         raise AssertionError("getCurrentRenderOptions tried to open a dialog")
@@ -385,7 +385,7 @@ def test_a_custom_model_scale_is_probed_once_and_cached(models_tree, monkeypatch
     """
     import os
 
-    from src import ModelHandler
+    from src.models import ModelHandler
 
     model_path = os.path.join(str(models_tree), "2x-Futsuu-Anime(1).pth")
     with open(model_path, "wb") as handle:
@@ -409,7 +409,7 @@ def test_a_model_nothing_can_read_claims_no_scale(models_tree, monkeypatch):
     """A probe that cannot name a scale leaves the entry at `0` (unknown), never at the historical 4."""
     import os
 
-    from src import ModelHandler
+    from src.models import ModelHandler
 
     model_path = os.path.join(str(models_tree), "mystery.pth")
     with open(model_path, "wb") as handle:
@@ -422,7 +422,7 @@ def test_a_model_nothing_can_read_claims_no_scale(models_tree, monkeypatch):
 
 def test_a_model_nothing_can_read_claims_no_scale():
     """An unreadable file answers `0` (unknown), never the historical 4."""
-    from src import ModelHandler
+    from src.models import ModelHandler
 
     assert ModelHandler._custom_model_scale("model.pth", "/nowhere/model.pth") == 0
 
@@ -437,7 +437,7 @@ def test_one_reader_answers_what_a_model_IS(models_tree, monkeypatch):
     """
     import os
 
-    from src import ModelHandler
+    from src.models import ModelHandler
 
     # A shipped model: the catalogue states its scale. The name comes FROM the table (the catalogue changes), and the
     # entry states a factor - that is the case the probe must never override.

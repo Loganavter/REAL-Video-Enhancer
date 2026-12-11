@@ -24,7 +24,7 @@ from src.ui.scale_follower import ScaleFollower
 from src.ui.pages.handles import EncoderHandles
 from src.ui import i18n
 from src.ui.layout_metrics import scale_layout
-from src import VideoEncoderCatalog as catalog
+from src.models import VideoEncoderCatalog as catalog
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
 #: not the toolkit's default 10: measured on the settings rows, the 2 px difference narrowed every row. The value used

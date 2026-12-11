@@ -23,7 +23,7 @@ from pathlib import Path
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
 # `src.*` or `backend.src.*` does not build its own path any more.
 
-from src import VideoEncoderCatalog  # noqa: E402
+from src.models import VideoEncoderCatalog  # noqa: E402
 from src.ui import settings_store  # noqa: E402
 from src.ui.settings_store import Settings  # noqa: E402
 

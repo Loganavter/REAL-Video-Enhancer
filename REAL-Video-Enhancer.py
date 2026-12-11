@@ -23,8 +23,8 @@ from PySide6.QtGui import QIcon
 
 from PySide6 import QtSvg  # Import the QtSvg module so svg icons can be used on windows
 from src.version import version
-from src.ModelHandler import getModels, getModelDisplayName
-from src.video_probe import hdr_mode_wanted, source_bit_depth
+from src.models.ModelHandler import getModels, getModelDisplayName
+from src.media.video_probe import hdr_mode_wanted, source_bit_depth
 
 # other imports
 from src.Util import (
@@ -41,8 +41,8 @@ createDirectory(os.path.join(CWD, "python"))
 createDirectory(os.path.join(CWD, "bin"))
 
 
-from src.DownloadModels import DownloadModel
-from src.DownloadDeps import Python, DownloadDependencies
+from src.integrations.DownloadModels import DownloadModel
+from src.integrations.DownloadDeps import Python, DownloadDependencies
 from src.ui.ProcessTab import ProcessTab
 from src.ui.DownloadTab import DownloadTab
 from src.ui.SettingsTab import SettingsTab, Settings
@@ -57,7 +57,7 @@ from src.Backendhandler import BackendHandler
 from src.ui.AnimationHandler import AnimationHandler
 from src.ui.QTcustom import RegularQTPopup, NotificationOverlay, TextOutputPopup
 from src.ui.RenderQueue import RenderQueue, RenderOptions, batch_add_message
-from src.VideoInfo import VideoLoader
+from src.media.VideoInfo import VideoLoader
 
 svg = (
     QtSvg.QSvgRenderer()
@@ -404,7 +404,7 @@ class MainWindow(QMainWindow):
         # install() too (idempotent); this is what makes the live harness — which builds MainWindow directly
         # instead of running main() — walk the same rail as the shipped app.
         try:
-            from src.core.app_navigation import install as _install_app_navigation
+            from src.ui.navigation.app_navigation import install as _install_app_navigation
             _install_app_navigation(self)
         except Exception as _nav_exc:
             log(f"[nav] graph install failed: {_nav_exc}")
@@ -417,7 +417,7 @@ class MainWindow(QMainWindow):
         the page switch itself down — showing the page is the primary job of these slots.
         """
         try:
-            from src.core.app_navigation import install
+            from src.ui.navigation.app_navigation import install
             nav = install(self)
             if nav is not None and nav.switch_page(page_name) is not None:
                 return
@@ -673,7 +673,7 @@ class MainWindow(QMainWindow):
             # The CEILING a model offers is the model's own scale, from the one reader that knows it (catalogue, or the
             # loader's measurement for a custom file). 0 = unknown, and then the field keeps its historical 4 - a limit
             # on a spin box, not a claim about what the model does.
-            from src.ModelHandler import model_facts
+            from src.models.ModelHandler import model_facts
 
             chosen = self.page_handles.general.upscaleModelComboBox.currentText()
             backend_for_facts = self.page_handles.general.backendComboBox.currentText()
@@ -720,7 +720,7 @@ class MainWindow(QMainWindow):
         # number used to be a per-consumer guess: the catalogue wrote `4` for every custom entry and every reader
         # believed it. `model_facts` answers the catalogue's value or the loader's measurement (cached), and `0` when
         # nothing could measure it - every consumer below handles that zero instead of inventing a number.
-        from src.ModelHandler import model_facts
+        from src.models.ModelHandler import model_facts
 
         if interpolate:
             interpolate_facts = model_facts("interpolate", interpolate, backend)
@@ -1736,7 +1736,7 @@ def main(file_to_open=None):
     # NavigationManager registration order. Idempotent — MainWindow installs the same graph for the other
     # entry points that construct it directly (live harness, tests).
     try:
-        from src.core.app_navigation import install as _install_app_navigation
+        from src.ui.navigation.app_navigation import install as _install_app_navigation
         _install_app_navigation(window)
     except Exception as _nav_exc:
         log(f"[nav] graph install failed: {_nav_exc}")

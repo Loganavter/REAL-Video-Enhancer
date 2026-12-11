@@ -3,9 +3,9 @@ import os
 import re
 from dataclasses import dataclass
 
-from .Util import createDirectory, log, errorAndLog
-from .constants import CUSTOM_MODELS_PATH
-from .ui.QTcustom import RegularQTPopup
+from ..Util import createDirectory, log, errorAndLog
+from ..constants import CUSTOM_MODELS_PATH
+from ..ui.QTcustom import RegularQTPopup
 
 """
 Key value pairs of the model name in the GUI
@@ -795,7 +795,7 @@ def _probe_model_scale(path: str) -> tuple[int, str]:
     """`(scale, detail)` from the bundled interpreter's spandrel load; `(0, why)` when nothing could be measured."""
     import subprocess
 
-    from .constants import CWD, PYTHON_EXECUTABLE_PATH
+    from ..constants import CWD, PYTHON_EXECUTABLE_PATH
 
     if not os.path.isfile(PYTHON_EXECUTABLE_PATH):
         return 0, "the bundled interpreter is not installed (a source checkout cannot load a model)"

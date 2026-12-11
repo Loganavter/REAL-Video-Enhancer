@@ -1601,7 +1601,7 @@ class GeneralSettingsPage:
 
     def decorate_navigation(self, section) -> None:
         """Shell seam: attach the deck and the queue table to their row slots, not as extra registered sections."""
-        from src.core.page_navigation import decorate_nested
+        from ..navigation.page_navigation import decorate_nested
 
         decorate_nested(section, self.nav_nested, tag="general")
 
