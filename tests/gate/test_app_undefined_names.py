@@ -51,24 +51,25 @@ def test_no_undefined_name_in_the_app():
     )
 
 
-def test_the_gate_sees_the_names_it_claims_to():
+def test_the_gate_sees_the_names_it_claims_to(tmp_path):
     """A guard on the guard: pyflakes must have READ the target files, not skipped them all.
 
     Breaks it: a typo in `TARGETS`, a vendored directory swallowing the tree, or a pyflakes version that prints nothing
     for any input - the first test would then pass on an empty offender list.
+
+    The probe lives in `tmp_path`, not in the tree. It used to be written into `harness/tests/`, a directory that is
+    EMPTY and therefore UNTRACKED: a clone does not have it, `write_text` raised `FileNotFoundError`, the clause below
+    caught it as "pyflakes is not installed", and the guard skipped while reporting the wrong reason. That is how one
+    test's outcome came to differ between a clone and the shared checkout (measured 2026-12-11: 3253/66/1 against
+    3254/65/1 for the same commit).
     """
-    sample = ROOT / "harness" / "tests" / "_pyflakes_probe_sample.py"
+    sample = tmp_path / "_pyflakes_probe_sample.py"
+    sample.write_text("def broken():\n    return undefined_for_this_probe\n", encoding="utf-8")
     try:
-        sample.write_text("def broken():\n    return undefined_for_this_probe\n", encoding="utf-8")
         result = subprocess.run([sys.executable, "-m", "pyflakes", str(sample)],
                                 cwd=ROOT, capture_output=True, text=True, timeout=120)
-    except FileNotFoundError:                     # pragma: no cover
-        pytest.skip("pyflakes is not installed for this interpreter")
-    finally:
-        try:
-            sample.unlink()
-        except OSError:
-            pass
+    except FileNotFoundError:                     # pragma: no cover - the interpreter always exists
+        pytest.skip(f"the interpreter cannot run pyflakes: {sys.executable} is missing")
     if "No module named pyflakes" in result.stderr:
         pytest.skip("pyflakes is not installed for this interpreter")
     assert "undefined name 'undefined_for_this_probe'" in result.stdout, (
