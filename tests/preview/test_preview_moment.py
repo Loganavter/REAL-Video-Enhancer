@@ -56,8 +56,9 @@ class _RefusingPane:
     `shown_moment()`/`shown_time()` name the picture that stayed, and `set_result`/`set_frame` record the refusal.
     """
 
-    def __init__(self, moment: float = 1.0) -> None:
+    def __init__(self, moment: float = 1.0, half_frame: float = 0.5 / 24.0) -> None:
         self.moment = float(moment)
+        self.half_frame = float(half_frame)
         self.offers: list[object] = []
 
     def set_result(self, result) -> None:
@@ -73,7 +74,7 @@ class _RefusingPane:
         return self.moment
 
     def source_half_frame_s(self) -> float:
-        return 0.5 / 24.0
+        return float(self.half_frame)
 
     def set_progress(self, **kwargs) -> None:
         pass
@@ -169,6 +170,31 @@ def test_the_engine_uses_the_panes_tolerance_not_its_own_stale_copy():
     verdict = may_paint(Picture(source="feed", epoch=4, moment=behind, seek_answer=5),
                         tabbed_pane_state(moment=1.0, half_frame=pane_half, epoch=4))
     assert verdict.paint is False, "the pane's own rule is the one the engine must agree with"
+
+
+def test_the_page_passes_the_cadence_the_pane_has_now_not_the_ones_its_ask_named():
+    """The ask records a tolerance; the pane's cadence can change before the answer. The engine must use the CURRENT.
+
+    Red on `0ed74f1a` through the page: `_shadow_loan_asked` left the pane's old half frame in the engine, the pane then
+    learned a slower cadence, and a picture 50 ms behind the standing one was refused by the engine and admitted by the
+    pane - the pane's own rule said "same picture" and the engine kept the pane on the old one.
+    """
+    pane = _RefusingPane(moment=1.0, half_frame=0.5 / 24.0)
+    tab = _feed_page(pane=pane, paused=False)
+    assert tab._decide_frame("feed", 1.0) is True
+    tab._ensure_host().set_paused(True)                 # the hold (no mint: the epoch is unchanged)
+    tab._seek_generation = 3
+    tab._shadow_loan_asked(0.0)                         # the ask, recorded with the 24 fps half frame
+    pane.half_frame = 0.5 / 6.0                         # ... the pane learns a 6 fps cadence afterwards
+    behind = 1.0 - 0.05
+    engine = tab._decide_frame("feed", behind, seek_answer=3)
+    pane_verdict = may_paint(
+        Picture(source="feed", epoch=0, moment=behind),
+        tab._pane_decision_state(paused=True, seek_pending=True, moment=1.0, half_frame=pane.half_frame))
+    assert engine is pane_verdict.paint, (
+        f"the engine answered {engine} with the tolerance its ask recorded and the pane answered "
+        f"{pane_verdict.paint} ({pane_verdict.code}) with the one it has now")
+    assert engine is True, "the pane holds this picture: a 50 ms step inside its current half frame"
 
 
 def tabbed_pane_state(*, moment, half_frame, epoch):
