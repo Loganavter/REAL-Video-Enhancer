@@ -77,6 +77,7 @@ from PySide6.QtGui import QColor, QImage, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
+from page_presenter import install_presenter  # noqa: E402
 from src.preview.transport.tail import LiveTailThread  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
@@ -514,6 +515,8 @@ def _live_tab(pane: VideoPreviewSurface, thread: LiveTailThread) -> ProcessTab:
     tab.renderProcess = None
     tab.currentFrame = 9
     tab.max_value = 10
+    # W3b: the page paints, so it owns the shipped presenter (primed from the fields above).
+    install_presenter(tab)
     return tab
 
 
