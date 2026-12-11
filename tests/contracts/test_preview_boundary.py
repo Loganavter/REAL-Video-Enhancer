@@ -399,6 +399,89 @@ def test_modules_that_left_the_package_keep_their_upward_edges_named():
     assert stale == [], "a stale allowance (the edge is gone; delete the entry):\n" + "\n".join(stale)
 
 
+# -- gate 5: the one comparison -------------------------------------------------------------------
+
+#: The ONE module allowed to define the comparison. W3's whole point: a picture's admission is one function's
+#: answer (`preview.decision.may_paint`), not four predicates that can disagree for a frame.
+DECISION_MODULE = "src.preview.decision"
+
+#: The decision edges still spelled outside that module, each a NAME-only adapter that delegates to it.
+#:
+#: Shrink-only: an entry whose call no longer exists fails the gate, and a new spelling fails it too. The sink keeps
+#: `accepts` for producers with non-paint work (a playhead, a pair) - it asks the same `may_paint` with a name-only
+#: picture, it does not decide anything itself. Delete the method and this entry together.
+ALLOWED_DECISION_EDGES = {
+    "src.preview.sink": frozenset({"accepts"}),
+}
+
+#: The predicate names the four re-askings used. A definition of either outside the decision module is the
+#: regression this gate exists for; `_result_refusal` may not be defined anywhere any more (the pane calls the one
+#: function directly).
+_FORBIDDEN_DECISION_DEFS = ("may_paint", "_result_refusal")
+
+
+def _decision_edge_problems(path: Path, source: str) -> list[str]:
+    """The definition/call sites of the three old predicates in one module's source.
+
+    A pure `(path, source) -> problems` function so the gate can be shown red on deliberately broken source: a gate
+    that cannot fail pins nothing (`CODE_PATTERNS.md` §9).
+    """
+    dotted = _dotted(path)
+    allowed = set(ALLOWED_DECISION_EDGES.get(dotted, set()))
+    problems: list[str] = []
+    for node in ast.walk(ast.parse(source, filename=str(path))):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name == "_result_refusal":
+                problems.append(f"{dotted}:{node.lineno}: defines _result_refusal (the pane must ask the one reader)")
+            elif node.name in _FORBIDDEN_DECISION_DEFS and dotted != DECISION_MODULE:
+                problems.append(f"{dotted}:{node.lineno}: defines {node.name} outside {DECISION_MODULE}")
+            elif node.name == "accepts" and node.name not in allowed and dotted != DECISION_MODULE:
+                problems.append(f"{dotted}:{node.lineno}: defines accepts outside {DECISION_MODULE} (no rule here)")
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+              and node.func.attr == "accepts" and node.func.attr not in allowed):
+            problems.append(f"{dotted}:{node.lineno}: calls .accepts() outside the one comparison")
+    return problems
+
+
+def test_the_three_old_predicates_live_only_in_the_one_comparison():
+    """W3's gate: `may_paint`, `sink.accepts` and `_result_refusal` are not re-defined per module.
+
+    Red before: `_result_refusal` was defined in `widgets/video_preview.py`, `sink.accepts` decided source and epoch,
+    and `_active_picture_source` re-ANDed `may_paint` into the name. The use-before-delete proof is the diff itself;
+    this gate keeps the deleted spellings from coming back.
+    """
+    problems: list[str] = []
+    for path in sorted((ROOT / "src").rglob("*.py")):
+        problems.extend(_decision_edge_problems(path, path.read_text(encoding="utf-8")))
+    assert problems == [], "the one comparison was re-spelled:\n" + "\n".join(problems)
+
+    # The shrink-only half: every allowance must still name a live spelling, or it is slack a later change spends.
+    stale: list[str] = []
+    for module, names in ALLOWED_DECISION_EDGES.items():
+        path = ROOT.joinpath(*module.split(".")).with_suffix(".py")
+        source = path.read_text(encoding="utf-8") if path.is_file() else ""
+        for name in names:
+            if f"def {name}(" not in source and f".{name}(" not in source:
+                stale.append(f"{module}: {name} is allowlisted but no longer spelled")
+    assert stale == [], "a stale allowance (delete the entry):\n" + "\n".join(stale)
+
+
+def test_the_one_comparison_gate_can_be_shown_red():
+    """A gate that cannot fail pins nothing: a second `may_paint`/`_result_refusal`/`accepts` is caught by name."""
+    other = ROOT / "src" / "preview" / "_gate_probe.py"
+    broken = "def may_paint(triple):\n    return True\n\ndef _result_refusal():\n    return None\n"
+    problems = _decision_edge_problems(other, broken)
+    assert any("may_paint" in problem for problem in problems), problems
+    assert any("_result_refusal" in problem for problem in problems), problems
+
+    call = "def f(sink):\n    return sink.accepts('feed')\n"
+    assert any(".accepts()" in problem for problem in _decision_edge_problems(other, call))
+
+    # The allowlisted adapter is the one exception, and only in its own module.
+    adapter = ROOT / "src" / "preview" / "sink.py"
+    assert _decision_edge_problems(adapter, "def accepts(self, source):\n    return True\n") == []
+
+
 # -- the seam gate 1 is built on: the package's logging -----------------------------------------------------------------
 
 
