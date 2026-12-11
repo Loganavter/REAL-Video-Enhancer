@@ -400,24 +400,23 @@ counts once), so a table entry can be checked against the tree with one grep.
 ### The moment baselines
 
 <!-- wave-w4b-baselines -->
-| baseline | mentions | written at | read by | answers |
-|---|---|---|---|---|
-| `EngineState.moment` | 8 | `src/preview/engine.py:461`, `src/preview/engine.py:744`, `src/preview/engine.py:747` | `src/preview/engine.py` | "has the pane passed this picture?" for the engine's own admission (`_not_passed`) and the moment its hand-over and tab asks name |
-| `VideoPreviewSurface._result_moment` | 10 | `src/preview/widgets/video_preview.py:247`, `src/preview/widgets/video_preview.py:436`, `src/preview/widgets/video_preview.py:444` | `src/preview/widgets/video_preview.py`, `src/preview/engine.py` | the SAME question as the row above, for the pane's own `_picture_refusal` (`decision.may_paint`) |
-| `VideoPreviewSurface._shown_time` | 8 | `src/preview/widgets/video_preview.py:451` | `src/preview/widgets/video_preview.py` | "which moment is the picture on screen?" - `shown_moment()`/`shown_time()`, the compare's clock and `_result_playhead`'s first answer |
-| `ProcessTab._preview_playhead` | 40 | `src/ui/tabs/ProcessTab.py:797`, `src/ui/tabs/ProcessTab.py:1376`, `src/ui/tabs/ProcessTab.py:3963`, `src/ui/tabs/ProcessTab.py:4141`, `src/preview/use_cases/seek.py:490`, `src/preview/use_cases/job.py:87`, `src/preview/use_cases/job.py:137`, `src/preview/file_bridge.py:193`, `src/jobs/render_job.py:281`, `src/jobs/render_job.py:324`, `src/jobs/render_job.py:662` | `src/ui/tabs/ProcessTab.py`, `src/preview/port.py`, `src/preview/backends.py`, `src/preview/file_bridge.py`, `src/preview/compare.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/preview/use_cases/job.py`, `src/jobs/render_job.py` | "where does the transport stand?" - Play resumes from it, the marker falls back to it, the compare uses it when the pane names nothing |
-| `QueueItem._queue_pane_position` | 16 | `src/preview/queue_pane.py:54`, `src/preview/queue_pane.py:80`, `src/preview/queue_pane.py:396`, `src/preview/queue_pane.py:516` | `src/preview/queue_pane.py`, `src/ui/tabs/ProcessTab.py`, `src/preview/use_cases/seek.py`, `src/preview/port.py` | "where does the QUEUE item's picture stand?" - a position in the item's own file, not in the render's timeline |
+| baseline | role | mentions | written at | read by | answers |
+|---|---|---|---|---|---|
+| `VideoPreviewSurface._shown_time` | owner | 13 | `src/preview/widgets/video_preview.py:249`, `src/preview/widgets/video_preview.py:438`, `src/preview/widgets/video_preview.py:446`, `src/preview/widgets/video_preview.py:453` | `src/preview/widgets/video_preview.py` | "which moment is the picture on screen?" - THE owner: `shown_moment()` feeds the pane's refusal (`decision.may_paint`), the compare's clock, `_result_playhead` and (through `_note_shown_moment`) the page's playhead and the engine |
+| `EngineState.moment` | derived | 8 | `src/preview/engine.py:487`, `src/preview/engine.py:500`, `src/preview/engine.py:503`, `src/preview/engine.py:794`, `src/preview/engine.py:797` | `src/preview/engine.py` | the engine's COPY of the row above: written by an admission (`FrameArrived`) and corrected to the pane's own moment (`FrameShown`); its rule is `decision.older_than` and its tolerance is `FrameArrived.half_frame` - the pane's, at that picture |
+| `ProcessTab._preview_playhead` | derived | 42 | `src/ui/tabs/ProcessTab.py:556`, `src/ui/tabs/ProcessTab.py:1418`, `src/ui/tabs/ProcessTab.py:4015`, `src/ui/tabs/ProcessTab.py:4193`, `src/preview/use_cases/seek.py:490`, `src/preview/use_cases/job.py:87`, `src/preview/use_cases/job.py:137`, `src/preview/file_bridge.py:193`, `src/jobs/render_job.py:281`, `src/jobs/render_job.py:324`, `src/jobs/render_job.py:662` | `src/ui/tabs/ProcessTab.py`, `src/preview/port.py`, `src/preview/backends.py`, `src/preview/file_bridge.py`, `src/preview/compare.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/preview/use_cases/job.py`, `src/jobs/render_job.py` | "where does the transport stand?" - Play resumes from it, the marker falls back to it. Its PICTURE half is read back from the owner (`ProcessTab.py:556`, `_note_shown_moment`); the other writes are position intents (a job start/stop, a parked moment, a held ask) |
+| `QueueItem._queue_pane_position` | position | 16 | `src/preview/queue_pane.py:54`, `src/preview/queue_pane.py:80`, `src/preview/queue_pane.py:396`, `src/preview/queue_pane.py:516` | `src/preview/queue_pane.py`, `src/ui/tabs/ProcessTab.py`, `src/preview/use_cases/seek.py`, `src/preview/port.py` | "where does the QUEUE item's picture stand?" - a position in the item's own file, a DIFFERENT timeline, not the refusal's baseline |
 
-Two PROXIES are named and not counted as writers: `ProcessTab.py:1090` binds the page's `_display_seek_pending` name to
-the bridge's field, and `ProcessTab.py:1506` is the queue controller's `_queue_pane_position` setter. Neither writes a
-value of its own; the tables list transitions.
+Before the wave the table had five rows: `VideoPreviewSurface._result_moment` was the pane's SECOND copy of its own
+`_shown_time` (same number, same writer, read only by the refusal), the engine kept a third copy with a tolerance of its
+own (`EngineState.half_frame`, written only by `LoanAsked`, so `0.0` until a press), and the page copied the READER's
+`shown_time()` into its playhead without asking the pane whether it had accepted the picture. W4b deletes the pane's
+copy and makes the other two derive: `_shown_time` is the one owner, `EngineState.moment` follows it, and the page's
+playhead reads it back.
 
-Three of those answer ONE question ("is this picture older than the one on screen"): `EngineState.moment`,
-`_result_moment` and - for the compare's fill - `_shown_time`. The pane alone keeps the answer twice
-(`_result_moment` for the refusal, `_shown_time` for `shown_moment()`), and the engine keeps a third copy plus its own
-tolerance (`EngineState.half_frame`, written only by `LoanAsked`, so it stays `0.0` until a press asks for a frame).
-`_preview_playhead` and `_queue_pane_position` are not the refusal's baselines; they are the transport's position and
-the queue item's own file time, and the table says so instead of deleting them.
+Three of those rows answer ONE question ("is this picture older than the one on screen"). `_preview_playhead` and
+`_queue_pane_position` are not the refusal's baselines: they are the transport's position and the queue item's own file
+time, and the table says so instead of deleting them.
 
 The measured `_shown_time` count is scoped to the widget: `PreviewFeed` carries a field of the same name for the
 picture IT accepted off the wire, a different object and a different fact.

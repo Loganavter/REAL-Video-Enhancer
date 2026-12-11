@@ -49,7 +49,6 @@ PANE_PICTURE_FACTS = {
     "_pending_frame_obj": "_accept_result",     # the planes payload handed to the pair writer
     "_shown": "_accept_result",                 # ("frame"|"seq", n) - the result's identity on screen
     "_shown_time": "_accept_result",            # the result's media time - the pane's one clock
-    "_result_moment": "_accept_result",         # the accepted result's moment (the refusal baseline)
     "_result_frame_seconds": "_accept_result",  # the pane's learned cadence (source tolerance = half of it)
     "_result_generation": "_accept_result",     # the generation of the result on screen
     "_result_gap": "_accept_result",            # "the half on screen is a gap" (cleared by an acceptance)
@@ -65,7 +64,6 @@ FACT_MEANING = {
     "_pending_frame_obj": "the planes payload offered to the pair writer",
     "_shown": "the identity of the result picture on screen",
     "_shown_time": "the media time of the result picture on screen (the pane's one clock)",
-    "_result_moment": "the accepted result's moment",
     "_result_frame_seconds": "the pane's learned result cadence",
     "_result_generation": "the generation of the result on screen",
     "_result_gap": "whether the result half on screen is a gap",

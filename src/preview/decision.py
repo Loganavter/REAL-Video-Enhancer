@@ -46,7 +46,7 @@ from dataclasses import dataclass
 
 from .inputs import PreviewInputs
 
-__all__ = ["PaneState", "Picture", "Verdict", "may_paint", "queue_field_empty"]
+__all__ = ["PaneState", "Picture", "Verdict", "may_paint", "older_than", "queue_field_empty"]
 
 
 @dataclass(frozen=True)
@@ -110,6 +110,23 @@ def queue_field_empty(inputs: PreviewInputs) -> bool:
     return bool(inputs.queue_owns and not inputs.queue_has_item and not inputs.rendering)
 
 
+def older_than(moment, pane_moment, half_frame) -> bool:
+    """Whether `moment` is a picture the pane has already PASSED: behind the one on screen by more than half a frame.
+
+    THE one spelling of the moment rule (wave W4b). `may_paint` and the engine's own admission (`engine._not_passed`,
+    `engine._at_or_after_the_ask`) both call it, because they used to spell it twice with two different tolerances: the
+    pane's `half_frame` is its learned result cadence, while the engine's `EngineState.half_frame` was written only by a
+    `LoanAsked` and stayed `0.0` until somebody pressed - so one picture 10 ms behind the pane was refused by the engine
+    and admitted by the pane, and the copy that moved last named a moment the other never showed.
+
+    An unknown moment on either side is not a pass: a pane with no picture has nothing to be behind, and a picture with
+    no time (a streaming frame) is judged by the ask, not by the moment.
+    """
+    if moment is None or pane_moment is None:
+        return False
+    return float(moment) < float(pane_moment) - max(0.0, float(half_frame))
+
+
 def may_paint(picture: Picture, pane: PaneState) -> Verdict:
     """May `picture` paint into a pane in state `pane`? One comparison; every refusal names its reason."""
     if pane.queue_empty:
@@ -136,7 +153,6 @@ def may_paint(picture: Picture, pane: PaneState) -> Verdict:
             return Verdict(False, "held", "the transport holds the pane")
     if pane.pair_required and picture.moment is None:
         return Verdict(False, "moment", "no moment while a pair is required")
-    if (int(picture.epoch) == int(pane.epoch) and pane.moment is not None and picture.moment is not None
-            and float(picture.moment) < float(pane.moment) - max(0.0, float(pane.half_frame))):
+    if int(picture.epoch) == int(pane.epoch) and older_than(picture.moment, pane.moment, pane.half_frame):
         return Verdict(False, "moment", "older than the picture on screen")
     return _ADMIT

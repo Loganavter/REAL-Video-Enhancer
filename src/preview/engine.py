@@ -107,6 +107,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
+from . import decision
+
 __all__ = [
     "AskLoan",
     "Clear",
@@ -115,6 +117,7 @@ __all__ = [
     "EngineState",
     "Event",
     "FrameArrived",
+    "FrameShown",
     "JobFinished",
     "JobStarted",
     "LoanAsked",
@@ -166,7 +169,8 @@ class EngineState:
     * `has_picture` / `moment` / `picture_serial` - a picture is on the pane, where in content time it is, and the
       epoch it was minted in. `moment` moves only on an admitted frame or an explicit clear (rule 7), and
       `picture_serial` is what makes the pane's "older than the picture" gate an IN-EPOCH rule: a mint resets the
-      pane's baseline (`VideoPreviewSurface._accept_result` drops `_result_moment` when the generation rises);
+      pane's baseline (`VideoPreviewSurface._accept_result` drops its shown moment when the generation rises, and
+      `FrameArrived.half_frame` carries the pane's own tolerance so the two use one rule - wave W4b);
     * `covered` - the source the queue tab covers, i.e. what leaving the queue tab restores (rule 4). It is `NONE`
       whenever no tab switch is covering anything.
     """
@@ -221,12 +225,32 @@ class FrameArrived:
     `seek_answer` is the seek generation the picture answers, or `None` when it answers no request (a streamed
     frame). It is a fact of the display route, which names every picture it publishes; the decoder/tail routes name
     none and pass `None`.
+
+    `half_frame` is the PANE's tolerance at the instant this picture is judged (`VideoPreviewSurface.
+    source_half_frame_s`, half its learned result cadence), so the engine's moment rule and `decision.may_paint` use
+    ONE number. `None` - a hand-built caller from before W4b - keeps the tolerance the state was seeded with
+    (`LoanAsked`), which is the historical behaviour.
     """
 
     source: Source = Source.NONE
     serial: int = 0
     moment: float | None = None
     seek_answer: int | None = None
+    half_frame: float | None = None
+
+
+@dataclass(frozen=True)
+class FrameShown:
+    """The pane ACCEPTED the picture it was offered, at `moment`: the engine's baseline follows the pane's.
+
+    A picture is ADMITTED by `FrameArrived` and SHOWN by the pane's own `set_result`, which can still refuse it (a pan,
+    an empty field, a pair without a moment - rules the engine does not model). The engine's `moment` used to move at
+    admission, so a picture the pane refused left the engine one picture ahead of the screen and it then refused the
+    pane's OWN moment as "older". The page announces what the pane actually holds, once, in the same function that moves
+    its playhead - so the baseline has one owner (the picture on screen) and the engine's copy is derived from it.
+    """
+
+    moment: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -412,8 +436,8 @@ class Clear:
     kind: str = field(default="clear", init=False)
 
 
-Event = (JobStarted | FrameArrived | Press | PauseToggled | TabChanged | OwnerNamed | JobFinished | Cleared
-         | SerialMinted | SourceOpened | LoanAsked | LoanClosed | TailChanged)
+Event = (JobStarted | FrameArrived | FrameShown | Press | PauseToggled | TabChanged | OwnerNamed | JobFinished
+         | Cleared | SerialMinted | SourceOpened | LoanAsked | LoanClosed | TailChanged)
 Effect = SetSource | SetSerial | SetPaused | AskLoan | Clear
 
 
@@ -426,6 +450,8 @@ def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, .
     """
     if isinstance(event, FrameArrived):
         return _frame_arrived(state, event)
+    if isinstance(event, FrameShown):
+        return _frame_shown(state, event)
     if isinstance(event, Press):
         return _pressed(state, event)
     if isinstance(event, OwnerNamed):
@@ -461,6 +487,20 @@ def _frame_arrived(state: EngineState, event: FrameArrived) -> tuple[EngineState
     return replace(state, has_picture=True, moment=event.moment, picture_serial=int(event.serial),
                    loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None,
                    open_frame=None), ()
+
+
+def _frame_shown(state: EngineState, event: FrameShown) -> tuple[EngineState, tuple[Effect, ...]]:
+    """Rule 7: the picture on screen is the pane's, so its moment is the pane's - the engine's copy derives from it.
+
+    Only a picture that is actually there moves the baseline (`has_picture`): a `FrameShown` from a pane that accepted
+    nothing is the page's mistake, and the engine keeps what it had rather than inventing an empty screen.
+    """
+    if not state.has_picture:
+        return state, ()
+    moment = float(event.moment)
+    if state.moment is not None and float(state.moment) == moment:
+        return state, ()
+    return replace(state, moment=moment), ()
 
 
 def _frame_admitted(state: EngineState, event: FrameArrived) -> bool:
@@ -500,21 +540,31 @@ def _frame_admitted(state: EngineState, event: FrameArrived) -> bool:
     return _not_passed(state, event)
 
 
+def _tolerance(state: EngineState, event: FrameArrived) -> float:
+    """The tolerance this picture is judged by: the PANE's when the caller supplied it, else the state's (W4b).
+
+    `state.half_frame` is the one a `LoanAsked` named - it belongs to the ask, not to the picture on screen, and it
+    stays `0.0` until somebody presses. The pane's own answer (`source_half_frame_s`) is what `may_paint` uses, so the
+    picture carries it.
+    """
+    if event.half_frame is not None:
+        return max(0.0, float(event.half_frame))
+    return max(0.0, float(state.half_frame))
+
+
 def _not_passed(state: EngineState, event: FrameArrived) -> bool:
-    """The pane's "older than the picture on screen" gate, within one epoch (`preview.decision.may_paint`)."""
-    if not state.has_picture or state.moment is None or event.moment is None:
+    """The pane's "older than the picture on screen" gate - `decision.older_than`, the one spelling (W4b)."""
+    if not state.has_picture:
         return True
     if int(state.picture_serial) != int(event.serial):
         # A mint resets the pane's baseline: the standing picture belongs to the previous epoch.
         return True
-    return float(event.moment) >= float(state.moment) - max(0.0, float(state.half_frame))
+    return not decision.older_than(event.moment, state.moment, _tolerance(state, event))
 
 
 def _at_or_after_the_ask(state: EngineState, event: FrameArrived) -> bool:
     """An unnamed ask admits a named answer only at or after the moment it asked for (the pane's own gate)."""
-    if state.loan_target is None or event.moment is None:
-        return True
-    return float(event.moment) >= float(state.loan_target) - max(0.0, float(state.half_frame))
+    return not decision.older_than(event.moment, state.loan_target, _tolerance(state, event))
 
 
 def _loan_asked(state: EngineState, event: LoanAsked) -> tuple[EngineState, tuple[Effect, ...]]:
