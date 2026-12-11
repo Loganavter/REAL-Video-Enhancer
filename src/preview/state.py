@@ -3,7 +3,8 @@
 One frozen state object is the single source of truth for every control: the transport, the view modes, the zoom, the
 compare hold, the timeline bands and the frame statistics. Widgets never own any of it; they render a `PreviewState`
 and send a `PreviewCommand`. The state has a `phase` and a `backend` kind instead of loose booleans, so "playing a live
-tail at its produced edge" (BUFFERING) is a state, not a combination three handlers must agree on.
+tail at its produced edge" (BUFFERING) is a state, not a combination three handlers must agree on. The phase's
+DERIVATION is the engine's (`engine.phase_of`, wave W4c1): this module only stores the answer and the facts it reads.
 
 Frame statistics are TWO facts on purpose: `source_frames`/`frames_done` are the container's video packets (the reader
 is passthrough; 493 on the owner's clip), `output_frames` is what the writer's CFR rebuild will emit (495, two of them
@@ -15,6 +16,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import Enum
+
+#: The frame rate an unknown clip is timed by (the historical default of `PreviewState.frame_interval`).
+DEFAULT_FPS = 24.0
+
+
+def frame_interval(fps: float) -> float:
+    """One frame's length at `fps`, or the 24 fps default when the rate is unknown.
+
+    ONE spelling for both readers of the frame clock: the view state's `frame_interval()` and the engine's phase
+    derivation (wave W4c1), so "half a frame" cannot mean two different numbers.
+    """
+    return 1.0 / fps if fps > 0 else 1.0 / DEFAULT_FPS
 
 
 class PreviewPhase(Enum):
@@ -112,7 +125,7 @@ class PreviewState:
         return replace(self, **fields)
 
     def frame_interval(self) -> float:
-        return 1.0 / self.fps if self.fps > 0 else 1.0 / 24.0
+        return frame_interval(self.fps)
 
     def has_picture(self) -> bool:
         return self.phase in (PreviewPhase.READY, PreviewPhase.PLAYING, PreviewPhase.BUFFERING)
@@ -158,15 +171,6 @@ class PreviewState:
         wherever the decoder stands. The scrubber's report names this so a screenshot can be read without guessing.
         """
         return self.duration > 0.0 and self.produced >= self.duration - 1e-6
-
-    def at_produced_edge(self, tolerance: float | None = None) -> bool:
-        """Whether the playhead has reached the furthest moment this backend can show.
-
-        A growing file's edge is the produced band; a finished file's edge is its duration. `tolerance` defaults to
-        half a frame, so a player that lands on the last produced frame is at the edge instead of a hair before it.
-        """
-        span = self.frame_interval() / 2.0 if tolerance is None else max(0.0, float(tolerance))
-        return self.playhead >= self.seekable_ceiling() - span
 
     def is_growing(self) -> bool:
         """A live tail over a file the renderer is still writing (the one backend with a real produced edge)."""

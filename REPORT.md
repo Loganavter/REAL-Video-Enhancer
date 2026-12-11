@@ -3,7 +3,7 @@
 The Logs tab (`src/ui/pages/tab_5.py` -> `ConsoleView`) is a **pure consumer**. `RenderJobController.worker`
 reads the backend child's merged stdout/stderr line by line (`src/jobs/render_job.py:290`), runs every line
 through `src/ui/render/render_log.py:RenderLogFilter`, and appends what survives to `renderLogLines`; `syncRenderConsole`
-(`src/ui/tabs/ProcessTab.py:5932`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
+(`src/ui/tabs/ProcessTab.py:5966`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
 policy for the block belongs at the backend emitters, and that is where this change puts it.
 
 One shared module, `backend/src/utils/LogPolicy.py`, is imported by both processes (`src/Util.py` loads it by path
@@ -403,8 +403,8 @@ counts once), so a table entry can be checked against the tree with one grep.
 | baseline | role | mentions | written at | read by | answers |
 |---|---|---|---|---|---|
 | `VideoPreviewSurface._shown_time` | owner | 13 | `src/preview/widgets/video_preview.py:249`, `src/preview/widgets/video_preview.py:438`, `src/preview/widgets/video_preview.py:446`, `src/preview/widgets/video_preview.py:453` | `src/preview/widgets/video_preview.py` | "which moment is the picture on screen?" - THE owner: `shown_moment()` feeds the pane's refusal (`decision.may_paint`), the compare's clock, `_result_playhead` and (through `_note_shown_moment`) the page's playhead and the engine |
-| `EngineState.moment` | derived | 8 | `src/preview/engine.py:490`, `src/preview/engine.py:503`, `src/preview/engine.py:506`, `src/preview/engine.py:797`, `src/preview/engine.py:800` | `src/preview/engine.py` | the engine's COPY of the row above: written by an admission (`FrameArrived`) and corrected to the pane's own moment (`FrameShown`); its rule is `decision.older_than` and its tolerance is `FrameArrived.half_frame` - the pane's, at that picture |
-| `ProcessTab._preview_playhead` | derived | 42 | `src/ui/tabs/ProcessTab.py:557`, `src/ui/tabs/ProcessTab.py:1419`, `src/ui/tabs/ProcessTab.py:4016`, `src/ui/tabs/ProcessTab.py:4194`, `src/preview/use_cases/seek.py:499`, `src/preview/use_cases/job.py:87`, `src/preview/use_cases/job.py:137`, `src/preview/file_bridge.py:193`, `src/jobs/render_job.py:281`, `src/jobs/render_job.py:324`, `src/jobs/render_job.py:662` | `src/ui/tabs/ProcessTab.py`, `src/preview/port.py`, `src/preview/backends.py`, `src/preview/file_bridge.py`, `src/preview/compare.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/preview/use_cases/job.py`, `src/jobs/render_job.py` | "where does the transport stand?" - Play resumes from it, the marker falls back to it. Its PICTURE half is read back from the owner (`ProcessTab.py:557`, `_note_shown_moment`); the other writes are position intents (a job start/stop, a parked moment, a held ask) |
+| `EngineState.moment` | derived | 8 | `src/preview/engine.py:595`, `src/preview/engine.py:608`, `src/preview/engine.py:611`, `src/preview/engine.py:923`, `src/preview/engine.py:926` | `src/preview/engine.py` | the engine's COPY of the row above: written by an admission (`FrameArrived`) and corrected to the pane's own moment (`FrameShown`); its rule is `decision.older_than` and its tolerance is `FrameArrived.half_frame` - the pane's, at that picture |
+| `ProcessTab._preview_playhead` | derived | 42 | `src/ui/tabs/ProcessTab.py:557`, `src/ui/tabs/ProcessTab.py:1419`, `src/ui/tabs/ProcessTab.py:4042`, `src/ui/tabs/ProcessTab.py:4220`, `src/preview/use_cases/seek.py:499`, `src/preview/use_cases/job.py:87`, `src/preview/use_cases/job.py:137`, `src/preview/file_bridge.py:193`, `src/jobs/render_job.py:281`, `src/jobs/render_job.py:324`, `src/jobs/render_job.py:662` | `src/ui/tabs/ProcessTab.py`, `src/preview/port.py`, `src/preview/backends.py`, `src/preview/file_bridge.py`, `src/preview/compare.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/preview/use_cases/job.py`, `src/jobs/render_job.py` | "where does the transport stand?" - Play resumes from it, the marker falls back to it. Its PICTURE half is read back from the owner (`ProcessTab.py:557`, `_note_shown_moment`); the other writes are position intents (a job start/stop, a parked moment, a held ask) |
 | `QueueItem._queue_pane_position` | position | 16 | `src/preview/queue_pane.py:54`, `src/preview/queue_pane.py:80`, `src/preview/queue_pane.py:396`, `src/preview/queue_pane.py:516` | `src/preview/queue_pane.py`, `src/ui/tabs/ProcessTab.py`, `src/preview/use_cases/seek.py`, `src/preview/port.py` | "where does the QUEUE item's picture stand?" - a position in the item's own file, a DIFFERENT timeline, not the refusal's baseline |
 
 Before the wave the table had five rows: `VideoPreviewSurface._result_moment` was the pane's SECOND copy of its own
@@ -510,3 +510,79 @@ Gates the wave had to move, each named instead of absorbed:
 * `src/preview/port.py`: `use_cases.seek`'s allowlist gained `_display_seek_pending` (the writer reads it), and
   `REPORTS` gained `_shadow_loan_closed`.
 * `harness/README.md` test counts: 293/291 -> 296/294 (`check_report_locators.py --fix`).
+
+## Previewer wave W4c1: the phase is the engine's
+
+Wave W4a made a finish carry the page's exit-code verdict; W4b made the open ask an event and the moment one
+baseline. This part moves the **phase**. `BUFFERING` was declared a state in `state.py` and derived from
+`PreviewState`'s numbers in `PreviewController._derived_phase` (on the pre-wave tree, `916e1e7c`) - a
+page-side rule over a page-side snapshot. The engine, which is supposed to be the one decision, could not name it at
+all: it had `has_picture`, `paused` and `source`, and no band, no length, no reach. The phase is now
+`engine.phase_of`, and `EngineState` carries the facts it reads.
+
+### What the phase needs, and where it lived
+
+<!-- wave-w4c1-phase -->
+| fact | read today | written by | engine has it? |
+|---|---|---|---|
+| `produced` | `src/ui/tabs/ProcessTab.py:4717` `produced_fraction = self._live_produced_fraction()` | `ProcessTab._live_produced_fraction` over `currentFrame/max_value`, then `preview.facts.produced_seconds` | **yes** - `EngineState.produced`, one writer `Progressed` |
+| `duration` | `src/ui/tabs/ProcessTab.py:4716` `duration = float(self._clip_duration(owner) or 0.0)` | `ProcessTab._clip_duration` over the probe's/decoder's own length | **yes** - `EngineState.duration`, one writer `Progressed` |
+| the reach | `src/ui/tabs/ProcessTab.py:4802` `reach = self._preview_seek_ceiling(owner, duration)` | `ProcessTab._preview_seek_ceiling` -> `preview.facts.reach_seconds` | **yes** - `EngineState.reach` (`None` = the produced edge), one writer `Progressed` |
+| the buffering edge | `src/ui/tabs/ProcessTab.py:4820` `playhead=max(0.0, playhead)` | `ProcessTab._push_preview_state`'s playhead and the probe's fps | **yes** - `EngineState.playhead` and `EngineState.fps`, one writer `Progressed` |
+| `failed` | `src/ui/tabs/ProcessTab.py:4803` `failed = self._queue_pane_failed()` | `ProcessTab._queue_pane_failed` over the row's own status, by input path | **yes** - `EngineState.failed`, one writer `Progressed` |
+
+The edge comparison itself was page-side too: `PreviewState.at_produced_edge` measured the playhead against
+`seekable_ceiling()` with half a frame of slack. That reading is now `phase_of`'s, and the method is deleted: a second
+spelling of one rule is how two definitions start. Its "half a frame" is the same `state.frame_interval()` number both
+readers call (one helper, `state.frame_interval(fps)`).
+
+### The red (measured before the change, on `8dff7e05` - `916e1e7c` plus one docs commit)
+
+The disagreeing moment: a preview's tail playing at the produced edge (`produced=12.0`, `duration=20.0`,
+`playhead=12.0`, 24 fps). The page said `BUFFERING`; the engine's own facts - all it owned - could only say
+`PLAYING`:
+
+```
+E       AssertionError: one moment, two phases: page=buffering engine=playing
+E       assert <PreviewPhase.BUFFERING: 'buffering'> == <PreviewPhase.PLAYING: 'playing'>
+```
+
+That is the wave's whole subject: the engine could not express the state, so two names for one moment were possible
+by construction.
+
+### The shape
+
+* **`EngineState` gained the facts** (`produced`, `duration`, `reach`, `playhead`, `fps`, `failed`) and one derived
+  reading, `phase()` -> `phase_of(...)` -> `IDLE`/`READY`/`PLAYING`/`BUFFERING`. `showable` carries the PAGE's
+  `has_picture` ("a host exists or a frame is up"), which is deliberately NOT the engine's `has_picture` ("an
+  admitted picture is on screen"): the phase's IDLE is the broader question, and the page remains the fact's source.
+* **`Progressed` is the ONE writer** of those facts (rule 9 in `engine.py`): the page reports the clip's numbers and
+  the row's failure; the event performs nothing. A tick that changes no number returns the SAME state object.
+* **`phase_of` is the ONE place `BUFFERING` is returned.** `BUFFERING` = playing a growing file (`source is TAIL`)
+  that still has frames to write (`produced < duration - SEEK_SLACK`, the session's one slack) with the playhead no
+  more than half a frame behind the reach - `decision.older_than(playhead, reach, half)`, the one comparison.
+* **`controller.py` stopped deriving it.** `_derived_phase` now applies `engine.phase_of` to the controller's own
+  snapshot (the command-between-pushes and no-engine path); the shipped page passes the ENGINE's answer to
+  `observe(phase=...)`, read from `PreviewHost.phase()`. `PreviewPhase.BUFFERING` is not named in `controller.py` at
+  all. `CLOSED` stays the controller's lifecycle latch: a late state push cannot reopen a released pane.
+* **`failed` (B.4)** is a state fact now, not a caption's private copy: the same `Progressed` writes it. Nothing in
+  the engine paints from it - the recon's B.4 is page-owned - so it is carried for the reader that will need it.
+* The page-side hold is still the engine's `paused` (one writer `PauseToggled`; a start/stop hold is followed by
+  `JobStarted`/`JobFinished`). A hold written through `PreviewHost.set_held` with NO event remains invisible to the
+  engine - the W4b note's named adjacency - and is reported by the shadow's own `pause` line rather than fixed here.
+
+### Acceptance
+
+`tests/preview tests/contracts`: **746 passed / 4 skipped** (737 before the wave; the nine new tests are the table
+and its three gates, the page/engine phase pair, the two derived-reading rows, the failed fact, and the engine's own
+`Progressed` sweep row). Full suite: **3318 passed / 66 skipped / 1 xfailed**, exit 0
+(`/tmp/opencode/w4c1-full-final.log`), the nine new tests being exactly the delta on W4b's final 3309 / 66 / 1. The
+journaled `test_preview_ui_image` flake passed in this run and is not "fixed" by the wave.
+
+Gates the wave had to move, each named instead of absorbed:
+
+* `tests/conftest.py::TYPE_MARKERS` gained `test_preview_phase.py: preview` (the tier gate refuses an untyped file).
+* `REPORT.md`'s W4b baseline row for `EngineState.moment` and `ProcessTab._preview_playhead` had their cited write
+  sites re-measured (the engine and page grew above them); the Logs block's `syncRenderConsole` locator moved with
+  them. `harness/scripts/check_report_locators.py --fix` rewrote both and the `harness/README.md` test counts
+  (296/294 -> 297/295).

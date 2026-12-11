@@ -6,9 +6,9 @@ or the page's surface port, updates the state once, and emits `stateChanged`. A 
 answers with ONE `status` line - never an exception, never silence.
 
 `observe(**facts)` is the other half: the page reports what it sees (the playhead a frame carried, the produced share,
-the probe's source-frame count, whether a painter owns the pane). The controller merges those facts and re-derives the
-phase (`PLAYING -> BUFFERING` when a live tail reaches the produced edge, back when new frames land). Both entry points
-end in the same single `stateChanged`.
+the probe's source-frame count, whether a painter owns the pane). The controller merges those facts and takes the
+phase from the ENGINE (`engine.phase_of`, fed through `Progressed`), so `PLAYING -> BUFFERING` at a growing file's
+produced edge is one rule in one module. Both entry points end in the same single `stateChanged`.
 
 A seek is the exception to "the controller decides": `PreviewSession` owns the press record, the epoch and the ONE
 clamp against the reach. The controller supplies the session's inputs (the selected backend as its clock, the state's
@@ -27,7 +27,8 @@ import logging
 from PySide6.QtCore import QObject, Signal
 
 from .backends import NoBackend, PlaybackBackend
-from .session import SEEK_SLACK, PreviewSession
+from .engine import phase_of
+from .session import PreviewSession
 from .state import (
     MAX_ZOOM,
     MIN_ZOOM,
@@ -130,7 +131,7 @@ class PreviewController(QObject):
             self._has_picture = bool(has_picture)
         if fields:
             self._state = self._state.with_(**fields)
-        self._state = self._state.with_(phase=self._derived_phase() if phase is None else phase)
+        self._state = self._state.with_(phase=self._resolve_phase(phase))
         self._emit()
 
     def refresh(self) -> None:
@@ -338,20 +339,38 @@ class PreviewController(QObject):
 
     # -- internals ---------------------------------------------------------------------------------
 
-    def _derived_phase(self) -> PreviewPhase:
+    def _resolve_phase(self, phase: PreviewPhase | None) -> PreviewPhase:
+        """The phase a write lands on: the caller's (the page passes the ENGINE's), else this snapshot's own reading.
+
+        A closed pane stays closed: `close()` is a lifecycle latch, not a reading, and a late state push must not
+        reopen a released pane.
+        """
         if self._state.phase is PreviewPhase.CLOSED:
             return PreviewPhase.CLOSED
-        if not self._has_picture:
-            return PreviewPhase.IDLE
-        if not self._playing:
-            return PreviewPhase.READY
+        if phase is not None:
+            return phase
+        return self._derived_phase()
+
+    def _derived_phase(self) -> PreviewPhase:
+        """This snapshot's phase by the ENGINE's rule (`engine.phase_of`) - the one place `BUFFERING` is named.
+
+        The page hands the engine its facts (`Progressed`) and passes the engine's own answer into `observe`; this path
+        is what a COMMAND re-emits between two pushes, and what a caller with no engine (a hand-built controller)
+        reads. It applies the same function to the same numbers, so the page never spells the edge rule again.
+        """
         state = self._state
-        if (state.is_growing() and state.duration > 0.0
-                and state.produced < state.duration - SEEK_SLACK
-                and state.at_produced_edge()):
-            # Playing a growing file AT its produced edge: the clock is honest, the frames are not all written yet.
-            return PreviewPhase.BUFFERING
-        return PreviewPhase.PLAYING
+        if state.phase is PreviewPhase.CLOSED:
+            return PreviewPhase.CLOSED
+        return phase_of(
+            pictured=bool(self._has_picture),
+            playing=bool(self._playing),
+            growing=state.is_growing(),
+            produced=float(state.produced),
+            duration=float(state.duration),
+            reach=state.seek_ceiling,
+            playhead=float(state.playhead),
+            fps=float(state.fps),
+        )
 
     def _emit(self) -> None:
         # ONE signal per real change: the page pushes its facts ten times a second, and a repaint of both bars for an
