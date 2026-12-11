@@ -352,8 +352,8 @@ class Clear:
     kind: str = field(default="clear", init=False)
 
 
-Event = (JobStarted | FrameArrived | Press | PauseToggled | TabChanged | JobFinished | Cleared | SerialMinted
-         | SourceOpened | LoanAsked)
+Event = (JobStarted | FrameArrived | Press | PauseToggled | TabChanged | OwnerNamed | JobFinished | Cleared
+         | SerialMinted | SourceOpened | LoanAsked)
 Effect = SetSource | SetSerial | SetPaused | AskLoan | Clear
 
 

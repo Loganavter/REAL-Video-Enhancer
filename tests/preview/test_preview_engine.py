@@ -741,3 +741,41 @@ def test_the_field_filling_after_the_tab_was_entered_admits_the_items_first_pict
     admitted, _ = step(filled, FrameArrived(source=Source.QUEUE, serial=3, moment=1.0))
     assert admitted is not filled, "the field's first picture was refused after the field filled"
     assert admitted.moment == pytest.approx(1.0)
+
+
+def test_the_event_union_names_every_event_the_step_dispatches():
+    """The `Event` sum type must be the whole sum, and it was one short: `OwnerNamed` was missing.
+
+    `OwnerNamed` is dispatched by `step()`, exported by `__all__` and pinned by the row above, but the union at the end
+    of the declarations named ten events while `step()` handled eleven - so a reader of the TYPE (a checker, an editor,
+    the next event added beside it) was told a lie about what the function accepts.
+
+    Both sets are derived from the module instead of being written out here: an event is a dataclass the module declares
+    that `step()` does not answer with `TypeError`; a non-event (an effect, the state itself) raises exactly that.
+    """
+    import dataclasses
+    from typing import get_args
+
+    from src.preview import engine as module
+
+    declared = set(get_args(module.Event))
+    candidates = {
+        value for value in vars(module).values()
+        if isinstance(value, type)
+        and dataclasses.is_dataclass(value)
+        and value.__module__ == module.__name__
+        and value is not module.EngineState
+    }
+    handled = set()
+    for candidate in candidates:
+        try:
+            module.step(module.EngineState(), candidate())
+        except TypeError:
+            continue                    # `step()` does not know this class: an effect, not an event
+        handled.add(candidate)
+
+    assert handled, "the dispatch probe found no event at all - the module changed shape"
+    assert declared == handled, (
+        "the Event union and the events step() dispatches disagree: "
+        f"only in the union {sorted(c.__name__ for c in declared - handled)}, "
+        f"missing from the union {sorted(c.__name__ for c in handled - declared)}")
