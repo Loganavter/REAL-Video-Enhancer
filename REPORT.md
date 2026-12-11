@@ -320,3 +320,33 @@ one status line for it, and the gate must not invent a yes.
 C7 is the transport row on a queue item whose job has written nothing: `output_missing` is a state the buttons did not
 know, so `Space` (and the comma/period steps, and the arrows) started a transport the bar itself would not let a pointer
 start. With one predicate the shortcut, the menu and the button cannot disagree.
+
+### What W3.5 changed, and what it proved
+
+* **One module, one answer:** `src/preview/verbs.py::can_run(verb, state, value=None)` (with `verdict(...)` for the
+  reason). `actions.enabled_for` asks it for a spec's verb; the scrubber's `setEnabled` asks it for `SEEK_TO`; every
+  catalog shortcut, pane key and overflow entry goes through `PreviewControls._emit`/`_emit_verb`; the control channel's
+  `mode:` asks `preview_mode_report` before dispatching.
+* **Deleted, not shadowed:** the catalog's `_picture`/`_timeline` predicates and its per-spec `enabled_when` field; the
+  extra `if output_missing(state): play.setEnabled(False)` write in `set_state`; the shortcut, pane-key and menu handlers
+  that emitted without a gate; the direct `SET_MODE` dispatch in `set_view_mode`. `output_missing` moved into `verbs.py`
+  and is re-exported by `timeline`, so the transport gate and the "not processed yet" plate read one definition.
+* **C7 first:** `test_an_unprocessed_queue_item_answers_no_transport_key` was committed red on `edbcf67e` - Space, `,`,
+  `.`, Right and End all emitted while the play button was disabled - and is green with the predicate.
+* **The gate:** `tests/contracts/test_preview_boundary.py::test_no_module_spells_its_own_verb_gate` scans every module
+  under `src/` and fails a second `can_run`/`output_missing`/`_picture`/`_timeline` definition, a `setEnabled` that is not
+  `enabled_for`/`can_run`, a `commandRequested.emit` outside `_emit_verb`, or a `SET_MODE` dispatch outside
+  `preview_mode_report`; its sibling shows every spelling red on a synthetic probe. The behavioural half is
+  `tests/preview/test_preview_verbs.py`: the `(verb, state)` matrix (8 states x 11 site verbs) plus one parity test per
+  site, including the control channel's `mode:` report and Qt's refusal of a click on a disabled play button.
+* **Suite on this tree:** 3279 passed / 66 skipped / 1 xfailed (journaled `w3.5-full`; baseline `edbcf67e` was
+  3254 passed / 65 skipped / 1 xfailed, and the extra file is the new test module). The README's test-file count moved
+  292 -> 293 with it.
+* **Deviations from the plan's wording:** (1) the shortcuts are not in `ProcessTab.py` - both the catalog chords and the
+  pane's transport keys are built in `src/preview/controls.py::_build_shortcuts`, so the wiring changed there and
+  `ProcessTab` needed no edit; (2) the control channel's `click:<preview_id>` cannot ask `can_run` separately - it goes
+  through Qt to the widget, which `enabled_for` already disabled, so that row's answer IS the button's; `mode:` is the
+  channel's own direct path and asks the predicate itself; (3) two catalog specs (`step_back`, `step_forward`) are
+  keyboard-only (the transport row kept one control on 2026-12-09), so their parity is `enabled_for` and their keys, with
+  no widget; (4) the queue row's reveal/open-folder and the pane's LMB compare are not pane verbs - the first reads the
+  row, the second is a gesture the controller answers - and the table names them as such instead of inventing gates.
