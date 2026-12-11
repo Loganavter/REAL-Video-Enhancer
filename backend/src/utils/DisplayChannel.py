@@ -4,8 +4,10 @@ This is *not* the deleted 640x360 thumbnail channel. The pane sizes this block t
 render starts, and the renderer publishes into it only while the pane says it wants frames
 (``wanted != 0``) - a run with no viewer attached pays one byte read per frame and nothing else.
 
-Layout (little-endian, the invariant both sides copy verbatim; the reader's copy lives in
-``src/ui/video/channel.py``, the writer's here)::
+Layout (little-endian; described once as field tables in ``display_layout.py`` beside this file, and derived
+from there by both this writer and the pane's reader, whose byte-identical copy of the description lives in
+``src/preview/transport/display_layout.py`` - the table below is this module's map of it, not a second
+authority)::
 
     offset  size  field
     0       4     seq      uint32   bumped AFTER the payload is in place; the newest complete
@@ -39,16 +41,18 @@ clear both halves-readers answer "none" and the slot is one picture, as it alway
 
 Before this layout the block was two slots of one picture each and the pair travelled in a SECOND segment
 (``/image_source<pid>``), published one call after the result - two blocks, no way to tell that the halves
-belonged to the same moment. The pane still reads that source block during this wave (phase 4b moves it to
-the pair); the display block is the one that now holds both.
+belonged to the same moment. That segment is gone: the display block now holds both halves, and no reader
+in the tree opens it (the pair's flag says whether a slot holds the original).
 
 The writer fills slot ``seq & 1``, then writes the header with ``seq + 1``. Two slots exist so the
-reader can read the slot the writer is not filling; the reader validates by reading ``seq`` before and
-after the copy and retrying a torn read.
+reader can read the slot the writer is not filling; the reader re-reads ``seq`` after the copy and drops
+the picture when it moved, so a publication that landed mid-copy costs a tick instead of a mixed frame.
 
 The seek request block (16 bytes, `SeekState`) rides on the same machinery: ``<dI`` =
-``requested_seconds`` (double) + ``generation`` (uint32), newest wins, one slot, 4 trailing reserved
-bytes so the block is 16.
+``requested_seconds`` (double) + ``generation`` (uint32), newest wins, one slot. Its 4 trailing bytes are
+no longer spare: they carry the seqlock word `display_layout.publish_seek` writes (odd while the payload
+is written, the next even value last), which is what lets `SeekState.pending` refuse a half-written pair
+instead of pairing one request's seconds with another request's generation.
 
 The render status (``STATUS``, `StatusChannel`) lives in a **second, pid-scoped segment**
 (``/status_state<pid>``) instead of a block appended to this header. Why: the header above is a pixel
@@ -62,7 +66,7 @@ The status record is a seqlock: ``generation`` is bumped to an ODD value before 
 and to the next EVEN value after they are in place, and the even value is written LAST. A reader takes
 ``generation`` before and after the fields and only accepts an even generation that did not move; a
 writer that starts or finishes between those two reads makes the value move (or turns it odd), so a
-mixed record is refused rather than reported.
+mixed record is refused rather than reported. The seek request block uses the same pattern (see above).
 """
 
 from __future__ import annotations
@@ -72,96 +76,98 @@ import math
 import struct
 import threading
 
+from . import display_layout as _layout
+
 #: `flags` bit 0: the picture in the newest slot is the answer to a seek request, and `reserved` holds that
 #: request's generation. The pane needs the pair because a sequence number proves a NEW picture, not the ONE it asked
 #: for: the streaming path names every frame it draws, so "the first picture with a media time" stopped meaning "the
 #: seek's answer" the day streaming frames got names (measured 2026-11-24: a press at 1.888 s closed on the streaming
 #: frame at 4.046 s, +2.158 s off, because that frame carried a time too).
-DISPLAY_FLAG_SEEK_ANSWER = 0x01
+DISPLAY_FLAG_SEEK_ANSWER = _layout.FLAG_SEEK_ANSWER
 
 #: `flags` bit 1: the slot holds the ORIGINAL picture after the result. The renderer has both halves at the
 #: same moment (`frame` and the `source_frame` it came from), and one publication is the only way to promise the
 #: pane that the halves belong to the same moment: published separately, a poll could pair a result with a
 #: different frame's original. The bit is off for a single picture (a forced seek frame has no pair) and for a
 #: block too small to hold two pictures - the result is still the first half, so it always survives.
-DISPLAY_FLAG_HAS_ORIGINAL = 0x02
+DISPLAY_FLAG_HAS_ORIGINAL = _layout.FLAG_HAS_ORIGINAL
 
 #: How many pictures one slot can hold: the result, then the original. One, not two, when the flag is off.
-PICTURES_PER_SLOT = 2
+PICTURES_PER_SLOT = _layout.PICTURES_PER_SLOT
 
-#: The header. `<` = little-endian, standard sizes, no padding - 27 bytes. The first `I` is the reserved word
-#: (4 bytes), the trailing `d` is the frame's media time and the last `I` is the original's frame index, so a
-#: reader that assumed a 15-byte header would read the slots 12 bytes early; both sides must derive
-#: `HEADER_SIZE` from this struct, never hard-code it.
-HEADER = struct.Struct("<IHHBBBI d I")
-HEADER_SIZE = HEADER.size
+#: The header, derived from `display_layout.HEADER_FIELDS` (27 bytes: four-byte seq, two shorts, three bytes,
+#: the reserved word, the media time, then the pair's index). A reader that assumed a 15-byte header would read
+#: the slots 12 bytes early; both sides derive `HEADER_SIZE` from the field table, never hard-code it.
+HEADER = _layout.HEADER
+HEADER_SIZE = _layout.HEADER_SIZE
 
-OFFSET_SEQ = 0
-OFFSET_WIDTH = 4
-OFFSET_HEIGHT = 6
-OFFSET_FMT = 8
-OFFSET_WANTED = 9
-OFFSET_FLAGS = 10
-OFFSET_RESERVED = 11
-OFFSET_TIME = 15
-OFFSET_ORIGINAL_INDEX = 23
+OFFSET_SEQ = _layout.HEADER_OFFSETS["seq"]
+OFFSET_WIDTH = _layout.HEADER_OFFSETS["width"]
+OFFSET_HEIGHT = _layout.HEADER_OFFSETS["height"]
+OFFSET_FMT = _layout.HEADER_OFFSETS["fmt"]
+OFFSET_WANTED = _layout.HEADER_OFFSETS["wanted"]
+OFFSET_FLAGS = _layout.HEADER_OFFSETS["flags"]
+OFFSET_RESERVED = _layout.HEADER_OFFSETS["reserved"]
+OFFSET_TIME = _layout.HEADER_OFFSETS["time"]
+OFFSET_ORIGINAL_INDEX = _layout.HEADER_OFFSETS["original_index"]
 
 #: `time` value meaning "the writer cannot name this picture". Media times are >= 0, so -1 is free.
-TIME_UNSET = -1.0
+TIME_UNSET = _layout.TIME_UNSET
 
 #: `fmt` value of the payload: three interleaved 8-bit channels - the one format a pane can blit.
-FMT_RGB888 = 1
-RGB_BYTES_PER_PIXEL = 3
+FMT_RGB888 = _layout.FMT_RGB888
+RGB_BYTES_PER_PIXEL = _layout.BYTES_PER_PIXEL
 
-#: The seek request: `requested_seconds` then `generation`. 12 bytes of struct inside a 16-byte block.
-SEEK_STRUCT = struct.Struct("<dI")
+#: The seek request: `requested_seconds` then `generation`, the 12-byte payload of the 16-byte block.
+SEEK_STRUCT = _layout.SEEK_PAYLOAD
 
 #: The pane's announced box: `gen u32, req_w u16, req_h u16, real_w u16, real_h u16, state u8, flags u8, pad 2`.
 #: The pane WRITES a request (what resolution it wants the writer to fit into) and this side ANSWERS with what it
 #: really fits - a slot can be smaller than the request. Request and fact are separate states on purpose: a single
 #: "make it bigger" flag cannot say "requested but not ready", and that is the state a stale picture hides in.
-BOX_STRUCT = struct.Struct("<IHHHHBBxx")
-BOX_IDLE, BOX_REQUESTED, BOX_READY, BOX_FAILED = 0, 1, 2, 3
-SEEK_BLOCK_SIZE = 16
-UINT32_MAX = 0xFFFFFFFF
+BOX_STRUCT = _layout.BOX
+BOX_IDLE, BOX_REQUESTED, BOX_READY, BOX_FAILED = (
+    _layout.BOX_IDLE, _layout.BOX_REQUESTED, _layout.BOX_READY, _layout.BOX_FAILED)
+SEEK_BLOCK_SIZE = _layout.SEEK_BLOCK_SIZE
+UINT32_MAX = _layout.UINT32_MAX
 
 #: The render-status record (32 bytes, its own pid-scoped segment - see the module docstring): the seqlock
 #: `generation`, the render loop's two frame counters, the ETA the backend prints, the FPS it prints, the
 #: phase/engine codes a reader turns into the words the pane shows, and the reuse gate's two counters.
 #: `<` keeps standard sizes and no padding; the two reserved bytes sit where they always did, so the fields
 #: after them only APPENDED to the record instead of moving the ones the pane already read.
-STATUS = struct.Struct("<IIIffBB2xII")
-STATUS_SIZE = STATUS.size
+STATUS = _layout.STATUS
+STATUS_SIZE = _layout.STATUS_SIZE
 #: The record's fields WITHOUT `generation`: what a writer packs between its odd and even marker.
-STATUS_FIELDS = struct.Struct("<IIffBB2xII")
-STATUS_FIELDS_OFFSET = 4
+STATUS_FIELDS = _layout.STATUS_FIELDS
+STATUS_FIELDS_OFFSET = _layout.STATUS_FIELDS_OFFSET
 
-STATUS_OFFSET_GENERATION = 0
-STATUS_OFFSET_FRAMES_RENDERED = 4
-STATUS_OFFSET_FRAMES_TOTAL = 8
-STATUS_OFFSET_ETA = 12
-STATUS_OFFSET_FPS = 16
-STATUS_OFFSET_PHASE = 20
-STATUS_OFFSET_ENGINE = 21
-STATUS_OFFSET_RESERVED = 22
+STATUS_OFFSET_GENERATION = _layout.STATUS_OFFSETS["generation"]
+STATUS_OFFSET_FRAMES_RENDERED = _layout.STATUS_OFFSETS["frames_rendered"]
+STATUS_OFFSET_FRAMES_TOTAL = _layout.STATUS_OFFSETS["frames_total"]
+STATUS_OFFSET_ETA = _layout.STATUS_OFFSETS["eta"]
+STATUS_OFFSET_FPS = _layout.STATUS_OFFSETS["fps"]
+STATUS_OFFSET_PHASE = _layout.STATUS_OFFSETS["phase"]
+STATUS_OFFSET_ENGINE = _layout.STATUS_OFFSETS["engine"]
+STATUS_OFFSET_RESERVED = _layout.STATUS_OFFSETS["reserved"]
 #: The reuse gate's counters, as the gate reports them: `processed` is how many frames it has judged (the
 #: denominator), `reused` how many it served from the cached result. Zero means "no gate has judged a frame
 #: yet" - the pane shows no reuse figure rather than "0 of 0".
-STATUS_OFFSET_PROCESSED = 24
-STATUS_OFFSET_REUSED = 28
+STATUS_OFFSET_PROCESSED = _layout.STATUS_OFFSETS["processed"]
+STATUS_OFFSET_REUSED = _layout.STATUS_OFFSETS["reused"]
 
 #: `eta_seconds` meaning "the renderer cannot estimate it (yet)". A remaining time is never negative.
-ETA_UNSET = -1.0
+ETA_UNSET = _layout.ETA_UNSET
 
 #: What the render is doing, as a byte. The pane maps a code to the word it shows (`PHASE_NAMES`).
-PHASE_IDLE = 0
-PHASE_PREPARING = 1
-PHASE_BUILDING_ENGINE = 2
-PHASE_RENDERING = 3
-PHASE_FINALISING = 4
-PHASE_DONE = 5
-PHASE_FAILED = 6
-PHASE_PAUSED = 7
+PHASE_IDLE = _layout.PHASE_IDLE
+PHASE_PREPARING = _layout.PHASE_PREPARING
+PHASE_BUILDING_ENGINE = _layout.PHASE_BUILDING_ENGINE
+PHASE_RENDERING = _layout.PHASE_RENDERING
+PHASE_FINALISING = _layout.PHASE_FINALISING
+PHASE_DONE = _layout.PHASE_DONE
+PHASE_FAILED = _layout.PHASE_FAILED
+PHASE_PAUSED = _layout.PHASE_PAUSED
 
 PHASE_NAMES = {
     PHASE_IDLE: "Idle",
@@ -175,12 +181,12 @@ PHASE_NAMES = {
 }
 
 #: Which upscaler produced the picture, as a byte. The name is the backend's own `--backend` token.
-ENGINE_UNKNOWN = 0
-ENGINE_PYTORCH = 1
-ENGINE_TENSORRT = 2
-ENGINE_NCNN = 3
-ENGINE_ONNX = 4
-ENGINE_DIRECTML = 5
+ENGINE_UNKNOWN = _layout.ENGINE_UNKNOWN
+ENGINE_PYTORCH = _layout.ENGINE_PYTORCH
+ENGINE_TENSORRT = _layout.ENGINE_TENSORRT
+ENGINE_NCNN = _layout.ENGINE_NCNN
+ENGINE_ONNX = _layout.ENGINE_ONNX
+ENGINE_DIRECTML = _layout.ENGINE_DIRECTML
 
 ENGINE_NAMES = {
     ENGINE_UNKNOWN: "unknown",
@@ -191,23 +197,13 @@ ENGINE_NAMES = {
     ENGINE_DIRECTML: "directml",
 }
 
-_ENGINE_CODES = {
-    "pytorch": ENGINE_PYTORCH,
-    "tensorrt": ENGINE_TENSORRT,
-    "ncnn": ENGINE_NCNN,
-    "onnx": ENGINE_ONNX,
-    "directml": ENGINE_DIRECTML,
-}
-
-
-def engine_code(backend: object) -> int:
-    """The `engine` byte for a backend name (`--backend`/`self.backend`); unknown names stay `ENGINE_UNKNOWN`."""
-    return _ENGINE_CODES.get(str(backend or "").strip().lower(), ENGINE_UNKNOWN)
+#: The name-to-code map is the description's: `--backend` tokens are the wire values, not a second table.
+engine_code = _layout.engine_code
 
 
 def status_state_id(pid: int | None = None) -> str:
     """The status block's name: one per GUI process, the same pid-scoped convention as the paused flag."""
-    return "/status_state" + str(os.getpid() if pid is None else int(pid))
+    return _layout.STATUS_STATE_PREFIX + str(os.getpid() if pid is None else int(pid))
 
 
 def _open_block(name: str, size: int):
@@ -478,12 +474,17 @@ class DisplayBoxState:
 
 
 class SeekState:
-    """The reader of the GUI's newest-wins seek request (16 bytes, `SEEK_STRUCT` at offset 0).
+    """The reader of the GUI's newest-wins seek request (16 bytes, `SEEK_STRUCT` at offset 0, seqlock at 12).
 
     The GUI writes `(seconds, generation + 1)` into one slot; the backend renders that frame once the
     generation it sees differs from the last one it acted on. One slot and no queue on purpose: a newer
     request overwrites an older one, and a render loop that never looks pays for one 12-byte read at the
     start of an iteration.
+
+    The read is a seqlock read (`display_layout.read_seek`), the same rule the pane applies to the status
+    record: an odd sequence means the GUI is inside the record, and a sequence that moved between the two
+    probes means one landed while the pair was copied - either answer is `None`, never a request whose
+    seconds and generation belong to different presses (`DisplayChannel.py` was the side with no guard).
     """
 
     def __init__(self, name: str | None):
@@ -502,13 +503,17 @@ class SeekState:
     def generation(self) -> int:
         if not self.attached:
             return 0
-        return int(SEEK_STRUCT.unpack_from(self._shm.buf, 0)[1])
+        record = _layout.read_seek(self._shm.buf)
+        return 0 if record is None else int(record[1])
 
     def pending(self) -> float | None:
         """The requested time when a request newer than the last acted one is waiting, else None."""
         if not self.attached:
             return None
-        seconds, generation = SEEK_STRUCT.unpack_from(self._shm.buf, 0)
+        record = _layout.read_seek(self._shm.buf)
+        if record is None:
+            return None
+        seconds, generation = record
         generation = int(generation)
         if generation == self.last_generation:
             return None
@@ -622,13 +627,14 @@ class StatusChannel:
                 pass
 
 
-def write_seek(segment, seconds: float, generation: int) -> None:
-    """Write one seek request into `segment` (a `SharedMemory` or a `SeekState`'s block).
+def write_seek(segment, seconds: float, generation: int) -> int:
+    """Write one seek request into `segment` (a `SharedMemory` or a `SeekState`'s block); returns the generation.
 
-    The GUI writes these same bytes itself; this helper exists so the writer and the tests share one
-    definition of the layout instead of two `struct.pack_into` calls that can drift.
+    The GUI writes these same bytes itself, through the identical `display_layout.publish_seek`: the record is
+    the payload plus the 4-byte seqlock word in the block's tail, so a writer that stopped in the middle leaves
+    an odd sequence and every reader refuses the pair instead of mixing two presses.
     """
     target = getattr(segment, "_shm", None)
     if target is None:
         target = segment
-    SEEK_STRUCT.pack_into(target.buf, 0, float(seconds), int(generation) & UINT32_MAX)
+    return _layout.publish_seek(target.buf, seconds, generation)

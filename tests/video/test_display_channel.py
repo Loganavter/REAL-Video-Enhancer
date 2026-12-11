@@ -67,7 +67,9 @@ def _frame(seed: int, width: int = 2, height: int = 2) -> bytes:
 
 
 def test_the_header_is_the_literal_struct_and_wanted_sits_at_offset_nine():
-    assert DC.HEADER.format == "<IHHBBBI d I"
+    # Whitespace in a struct format is decoration; the layout is now generated from the field table, so the
+    # pin compares the canonical spelling and every offset/size below still pins the wire itself.
+    assert DC.HEADER.format.replace(" ", "") == "<IHHBBBIdI"
     # the literal struct: 4 + 2 + 2 + 1 + 1 + 1 + 4 + 8 + 4 - the `I` is the reserved word, the `d` the picture's
     # time, the trailing `I` the original's source frame
     assert DC.HEADER.size == DC.HEADER_SIZE == 27
@@ -323,11 +325,20 @@ def test_a_newer_generation_is_distinguishable_and_newest_wins():
         state.close()
 
 
-def test_write_seek_never_touches_the_reserved_tail():
+def test_write_seek_leaves_a_sealed_even_marker_in_the_tail():
+    """The 4 bytes after the payload were reserved padding; they are the seqlock marker now.
+
+    A writer brackets the payload with an odd marker and then an even one, so a reader can tell a
+    half-written request from a complete one (display_layout.read_seek). The old rule - the tail is never
+    touched - was the contract of a block nobody had to guard; this one is stronger and is checked by the
+    reader on both sides.
+    """
     state = DC.SeekState(_name("tail"))
     try:
         DC.write_seek(state, 1.0, 1)
-        assert bytes(state._shm.buf[12:16]) == b"\x00\x00\x00\x00"
+        marker = int.from_bytes(bytes(state._shm.buf[12:16]), "little")
+        assert marker % 2 == 0, f"a completed write must leave an even marker, got {marker}"
+        assert marker >= 2, f"a completed write must have advanced the marker, got {marker}"
     finally:
         state.close()
 
