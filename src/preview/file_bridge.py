@@ -27,10 +27,11 @@ from PySide6.QtCore import QObject
 from PySide6.QtGui import QImage
 
 from .diagnostics import log
-from .engine import Source, SourceOpened
+from .engine import Source, SourceOpened, TailChanged
 from .session import Painted
 from .shadow import MismatchView
 from .sink import FILE, TAIL
+from .transport import telemetry
 
 __all__ = ["TailBridge", "FileBridge"]
 
@@ -82,7 +83,30 @@ class _FileFollower(QObject):
             return float(getter() or 0.0)
         return float(self._call("_live_produced_fraction", default=0.0) or 0.0)
 
-    def commit_planes(self, frame, source: str, gui_ms: float, *, pane=None, planes_frame=None) -> None:
+    def epoch_now(self) -> int | None:
+        """The page's current result epoch, or `None` when this page cannot name one (a hand-built tab)."""
+        value = self._call("generation", default=None)
+        if value is None:
+            value = self._field("_result_generation", None)
+        try:
+            return None if value is None else int(value)
+        except (TypeError, ValueError):
+            return None
+
+    def epoch_is_current(self, epoch) -> bool:
+        """Whether a picture stamped `epoch` belongs to the pane's epoch NOW.
+
+        The producer instance carries the stamp from its birth (and `next_result_generation` re-stamps the instances
+        the page still paints from), so a superseded decoder's queued frame keeps the OLD number and is refused here,
+        before it can paint or move the playhead (`producer-surface.md` §D, D1). A page that cannot name an epoch
+        keeps the historical behaviour: nothing is refused on identity alone.
+        """
+        if epoch is None:
+            return True
+        current = self.epoch_now()
+        return True if current is None else int(epoch) == current
+
+    def commit_planes(self, frame, source: str, gui_ms: float, *, pane=None, planes_frame=None, epoch=None) -> None:
         """Hand an admitted picture to the page's one painter (planes or QImage, whichever the producer sent).
 
         The page owns the pane API, its generation and the sink's commit; this is the one call into it. A hand-built
@@ -91,12 +115,12 @@ class _FileFollower(QObject):
         """
         commit = getattr(self._host, "commit_planes", None)
         if callable(commit):
-            return commit(frame, source, gui_ms, pane=pane, planes_frame=planes_frame)
+            return commit(frame, source, gui_ms, pane=pane, planes_frame=planes_frame, epoch=epoch)
         if pane is None:
             pane = self.pane()
         if planes_frame is None:
             planes_frame = str(getattr(frame, "format", "") or "") in ("yuv420p10le", "yuv420p")
-        generation = int(getattr(self._host, "_result_generation", 0) or 0)
+        generation = epoch if epoch is not None else int(getattr(self._host, "_result_generation", 0) or 0)
         if planes_frame:
             setter = getattr(pane, "set_frame_planes", None)
             if not callable(setter):
@@ -149,14 +173,23 @@ class _FileFollower(QObject):
 
     # -- the post-gate half of `_on_preview_frame`, moved verbatim --------------------------------------
 
-    def _on_frame(self, frame, source: str) -> None:
-        """The arrival after the page's admission gate: the moment, the paint, the playhead and the pair."""
+    def _on_frame(self, frame, source: str, epoch=None) -> None:
+        """The arrival after the page's admission gate: the moment, the paint, the playhead and the pair.
+
+        `epoch` is the producing INSTANCE's stamp. A frame from an instance the page has already replaced cannot move
+        the picture or the playhead: the identity gate comes before every side effect (`producer-surface.md` §D, D1).
+        """
+        if not self.epoch_is_current(epoch):
+            telemetry.event("producer dropped", source=source, why="epoch",
+                            epoch="-" if epoch is None else int(epoch),
+                            pane_epoch="-" if self.epoch_now() is None else int(self.epoch_now()))
+            return
         path_started = time.perf_counter()
         pane = self.pane()
         planes_frame = str(getattr(frame, "format", "") or "") in ("yuv420p10le", "yuv420p")
         if hasattr(pane, "set_frame") or hasattr(pane, "set_result"):
             self.commit_planes(frame, source, (time.perf_counter() - path_started) * 1000.0,
-                               pane=pane, planes_frame=planes_frame)
+                               pane=pane, planes_frame=planes_frame, epoch=epoch)
             self._host_set("_preview_playhead", float(getattr(frame, "pts", 0.0) or 0.0))
             # ... and a painted frame IS a moment - frame 0 included. Without this the flag stayed False for a
             # preview render (only the feed path set it) and the queue tab's hand-back seeked the pane to the
@@ -252,7 +285,13 @@ class TailBridge(_FileFollower):
             # is unusable on the host's RHI backend.
             tail = LiveTailThread(path, paused=self.paused(), target_size=box,
                                   pixel_format="yuv420p10le")
-            tail.frame_ready.connect(lambda frame: self._call("_on_preview_frame", frame, source=TAIL))
+            # The instance's epoch, captured where the instance is born: a frame it emitted before a successor
+            # replaced it keeps THIS number and is refused, instead of being stamped with the successor's epoch at
+            # delivery (`producer-surface.md` §D, D1).
+            tail.produced_epoch = self.epoch_now()
+            tail.frame_ready.connect(
+                lambda frame, tail=tail: self._call("_on_preview_frame", frame, source=TAIL,
+                                                    epoch=getattr(tail, "produced_epoch", None)))
             tail.error.connect(lambda message: log(f"preview tail: {message}"))
             # A press the file could not answer must be legible in log.txt: "it did nothing" and "it snapped to the
             # end of the upscale" are the same silence from the outside (owner, 2026-11-24).
@@ -267,8 +306,10 @@ class TailBridge(_FileFollower):
             self._set("_live_tail", tail)
             self._set("_live_tail_wanted", False)
             # Plan P3d: the tail's first picture is a newly opened decoder's own frame - the one a held pane admits
-            # without an ask.
+            # without an ask. And the tail NAMES itself (wave W2, D2): a start can only name the block, because the
+            # tail does not exist when the job starts.
             self._call("_shadow_observe", SourceOpened(Source.TAIL), MismatchView())
+            self._call("_shadow_observe", TailChanged(available=True), MismatchView())
             # Playback continues where the picture stands - but only where FRAMES EXIST. A seek past the produced edge is
             # answered on demand by the renderer's display channel (it decodes one frame), which does NOT write that
             # frame to the output; the file therefore holds nothing after the edge, and a tail asked to start there
@@ -291,6 +332,9 @@ class TailBridge(_FileFollower):
             self._call("_sync_preview_transport")
         except Exception as exc:  # a preview that cannot follow must not take the render down
             self._set("_live_tail_wanted", False)
+            # The engine heard "the tail exists" nowhere: it named the block at the start. Say the failure anyway,
+            # so the two sides cannot drift if a tail is stopped and never rebuilt inside one job (D2).
+            self._call("_shadow_observe", TailChanged(available=False), MismatchView())
             log(f"preview tail failed: {exc}")
 
     def stop(self) -> None:
@@ -304,10 +348,15 @@ class TailBridge(_FileFollower):
             except Exception:
                 pass
             self._set("_live_tail", None)
+            # Whoever paints next is named by its own event (the hand-over's `JobFinished`, a start, a tab); what the
+            # engine must not keep is a tail that is gone (D2). The stop also runs on the render's worker thread
+            # (`end_painters`), where the shadow must not be written: the GUI-thread question is the page's.
+            if bool(self._call("_on_gui_thread", default=True)):
+                self._call("_shadow_observe", TailChanged(available=False), MismatchView())
         self._call("_sync_preview_transport")
 
-    def on_frame(self, frame) -> None:
-        """One frame from the loop: named TAIL here, so a queued frame keeps its name at the hand-over."""
+    def on_frame(self, frame, epoch=None) -> None:
+        """One frame from the loop: named TAIL here, so a queued frame keeps its NAME and its EPOCH at the hand-over."""
         # A stopped tail has no owner: a frame it emitted before the stop arrives queued, and nobody paints it.
         if self._field("_live_tail") is None:
             return
@@ -320,7 +369,7 @@ class TailBridge(_FileFollower):
                 named = float(getattr(frame, "pts", 0.0) or 0.0)
                 log(f"preview: file timeline starts at {float(origin):.3f}s; picture names are CONTENT times "
                     f"(this one is {named:.3f}s = {named + float(origin):.3f}s in the file)")
-        self._on_frame(frame, TAIL)
+        self._on_frame(frame, TAIL, epoch)
 
 
 class FileBridge(_FileFollower):
@@ -355,13 +404,19 @@ class FileBridge(_FileFollower):
             # event loop a paint between frames.
             decoder = VideoDecoder(pixel_format="yuv420p10le", content_time=True,
                                    max_size=self._call("_pane_display_box"), max_frames_per_tick=1)
-            decoder.frame_ready.connect(lambda frame: self._call("_on_preview_frame", frame, source=FILE))
+            decoder.frame_ready.connect(
+                lambda frame, decoder=decoder: self._call(
+                    "_on_preview_frame", frame, source=FILE,
+                    epoch=getattr(decoder, "produced_epoch", None)))
             decoder.opened.connect(self.on_opened)
             decoder.error.connect(lambda message: log(f"preview decoder: {message}"))
             if not decoder.open(str(path)):
                 log(f"preview decoder: cannot open {path}")
                 return
             self._set("_preview_decoder", decoder)
+            # The decoder's epoch, read AFTER `open` (which mints the file's own generation through `on_opened`): its
+            # frames travel with this number, and `next_result_generation` re-stamps it while it is still current.
+            decoder.produced_epoch = self.epoch_now()
             # Plan P3d: this decoder publishes ITS OWN first picture (the seek/play below), and a held pane admits
             # that one - the engine buys exactly one frame for the open (`why=paused` in the 2026-12-03 session).
             self._call("_shadow_observe", SourceOpened(Source.FILE), MismatchView())
@@ -404,8 +459,8 @@ class FileBridge(_FileFollower):
         # side by side - пролаг больше секунды").
         self._call("_warm_source_decoder")
 
-    def on_frame(self, frame) -> None:
+    def on_frame(self, frame, epoch=None) -> None:
         """One frame from the finished-file decoder: named FILE, whatever a tail is doing at the same time."""
         if self._field("_preview_decoder") is None:
             return
-        self._on_frame(frame, FILE)
+        self._on_frame(frame, FILE, epoch)

@@ -140,6 +140,7 @@ def test_an_explicit_clear_beats_a_decode_already_in_flight():
     # The page asks for the fallback again (a new render): the decode is allowed and paints.
     sink._poster_frame = _image()
     sink._poster_path = "/in/clip.mkv"
+    sink._poster_epoch = 5           # the cached frame's own epoch (the sink records it when it requests a decode)
     sink.ensure_poster("/in/clip.mkv", generation=5)
     assert posters == [5]
 
