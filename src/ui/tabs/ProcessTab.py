@@ -70,7 +70,7 @@ from ...preview.source_register import ResultPicture
 from ...preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
-from ...preview.engine import (Cleared, FrameArrived, LoanAsked, LoanClosed, OwnerNamed,
+from ...preview.engine import (Cleared, FrameArrived, FrameShown, LoanAsked, LoanClosed, OwnerNamed,
                              Press, SerialMinted, Source, SourceOpened)
 from ...preview.shadow import MismatchView, source_of
 from ...preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL
@@ -511,14 +511,56 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
                          commit=lambda: commit(moment, image, generation))
         except Exception:
             pass
+        _note_shown_moment(page, pane, moment, source)
         return
     setter = getattr(pane, "set_result", None)
     if callable(setter):
         setter(ResultPicture(moment=moment, picture=image, generation=generation))
+        _note_shown_moment(page, pane, moment, source)
         return
     legacy = getattr(pane, "set_frame", None)
     if callable(legacy):
         legacy(image, gui_ms=gui_ms, index=index, seq=seq, media_time=moment, generation=generation)
+
+
+def _note_shown_moment(page, pane, offered, source=None) -> None:
+    """THE page's picture-moment write: what the PANE accepted, not what the producer offered (wave W4b).
+
+    The page copied `media_time` (the reader's number for a display picture, the offered pts for a decoder's) into
+    `_preview_playhead` and called it "the picture's own time". When the pane REFUSED that picture - its own moment
+    rule, a pair without a moment - the page's marker moved to a moment no picture stood at, and the engine, which had
+    admitted the picture before the pane saw it, kept that moment as its baseline too. One picture, two baselines.
+
+    The pane is the owner (`VideoPreviewWidget._shown_time`, written only by `_accept_result`), so this function reads
+    it back: the pane's shown moment when it can name one, the offer as the fallback for a double that cannot. It also
+    tells the engine (`FrameShown`), because the engine's copy is DERIVED from this one.
+
+    `source` is the producer's name: the page's `_preview_playhead` is the RENDER's position, so a QUEUE item's picture
+    moves the ENGINE's baseline (a queue frame's moment is the item's own file time) and leaves the render's marker
+    alone - the queue keeps its own position (`preview/queue_pane.py`). Writing it here for every source moved the
+    render's marker to the item's 1 s on the tab hand-back (measured by
+    `test_entering_the_queue_tab_refuses_the_render_and_leaving_repairs_the_render_file`).
+    """
+    moment = None
+    reader = getattr(pane, "shown_moment", None)
+    if callable(reader):
+        try:
+            moment = reader()
+        except Exception:
+            moment = None
+    if moment is None and offered is not None:
+        moment = float(offered)
+    if moment is None:
+        return
+    if source != QUEUE_SOURCE:
+        page._preview_playhead = float(moment)
+        page._pane_moment_known = True
+    try:
+        getattr(page, "_shadow_frame_shown")(float(moment))
+    except AttributeError:
+        pass                        # a page double with no presenter seam: there is no engine to tell
+    except Exception:
+        pass                        # a diagnostic beside the picture must never change the picture
 
 
 def _publication_pair(feed) -> tuple[object | None, int | None]:
@@ -579,6 +621,7 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
                                                                    color_range=color_range, gui_ms=gui_ms))
         except Exception:
             pass
+        _note_shown_moment(page, pane, pts, source)
         return
     setter = getattr(pane, "set_frame_planes", None)
     if not callable(setter):
@@ -790,12 +833,11 @@ def _display_commit(page, source: str, moment, image) -> None:
                 page._source_fill(float(media_time))
             except Exception:
                 pass
-        if media_time is not None:
-            # The picture's own time IS the pane's position. Without this the feed's pane left the position at
-            # 0.0 and Play then started the file at its beginning instead of where the render stood (measured
-            # 2026-11-25: an export at 21 % and a Play that replayed from 0.000 s).
-            page._preview_playhead = float(media_time)
-            page._pane_moment_known = True
+        # The picture's own time IS the pane's position - and the pane is the one that knows it (W4b): the moment is
+        # read back from the pane by `_note_shown_moment` inside the publication funnel, so a picture the pane refused
+        # cannot move the marker. Without the write at all the feed's pane left the position at 0.0 and Play started
+        # the file at its beginning instead of where the render stood (measured 2026-11-25: an export at 21 % and a
+        # Play that replayed from 0.000 s), so the funnel's write is load-bearing.
         # The pair paints together: the source for this moment is already in the pool, so it is handed over in the
         # same repaint instead of letting the source's own arrival repaint the picture a moment later - which is
         # the "one drawn, then the other" the owner sees (2026-11-26). A publication that carried its own original
@@ -1948,6 +1990,12 @@ class ProcessTab:
                       getattr(self, "_seek_generation", None), self._shadow_half_frame()),
             MismatchView())
 
+    def _shadow_frame_shown(self, moment: float) -> None:
+        """Tell the engine which moment the pane ACCEPTED (wave W4b): its baseline derives from the picture on screen."""
+        if getattr(self, "_shadow", None) is None:
+            return
+        self._shadow_observe(FrameShown(moment=float(moment)), MismatchView())
+
     def _shadow_loan_closed(self, why: str = "") -> None:
         """Tell the engine the page CLOSED its ask (wave W4b): the close reaches both copies, or neither.
 
@@ -1982,7 +2030,11 @@ class ProcessTab:
         event = FrameArrived(source=named,
                              serial=int(getattr(self, "_result_generation", 0) if serial is None else serial),
                              moment=None if moment is None else float(moment),
-                             seek_answer=None if seek_answer is None else int(seek_answer))
+                             seek_answer=None if seek_answer is None else int(seek_answer),
+                             # W4b: the pane's OWN tolerance at this picture, so the engine's moment rule and the
+                             # pane's `decision.may_paint` judge with one number (the engine used to keep a copy that
+                             # only a `LoanAsked` ever wrote, and stayed 0.0 until somebody pressed).
+                             half_frame=self._shadow_half_frame())
         return self._ensure_host().decide(event)
 
     def _owner(self):

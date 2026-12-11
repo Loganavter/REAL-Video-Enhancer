@@ -30,19 +30,18 @@ ANCHOR = "<!-- wave-w4b-baselines -->"
 #: name is shared with another object - the module the row is about. The test reads the NUMBERS out of the table; only
 #: the identity of a row lives here, because that is the part a reader may not silently change.
 BASELINES = {
-    #: The engine's field is spelled `moment=` inside a `replace(...)`, never `state.moment`, so its write sites are
-    #: found by the argument name; the mention pattern finds the READS (`_not_passed`, the asks it names).
-    "`EngineState.moment`": dict(pattern=r"\bstate\.moment\b", scope="src/preview/engine.py",
-                                 writes=r"\bmoment\s*="),
-    "`VideoPreviewSurface._result_moment`": dict(pattern=r"_result_moment", scope=None),
-    #: The widget's own field. `PreviewFeed` carries a same-named field for the picture IT accepted off the wire; the
-    #: row is the PANE's baseline, so it is scoped to the module that owns the refusal.
+    #: THE owner (wave W4b): the moment of the picture the pane ACCEPTED. `PreviewFeed` carries a same-named field for
+    #: the picture IT read off the wire; the row is the PANE's baseline, so it is scoped to the module that owns it.
     "`VideoPreviewSurface._shown_time`": dict(pattern=r"_shown_time",
-                                              scope="src/preview/widgets/video_preview.py"),
-    "`ProcessTab._preview_playhead`": dict(pattern=r"_preview_playhead", scope=None),
+                                              scope="src/preview/widgets/video_preview.py", role="owner"),
+    #: The engine's field is spelled `moment=` inside a `replace(...)`, never `state.moment`, so its write sites are
+    #: found by the argument name; the mention pattern finds the READS (`_not_passed`, `FrameShown`, the asks).
+    "`EngineState.moment`": dict(pattern=r"\bstate\.moment\b", scope="src/preview/engine.py",
+                                 writes=r"\bmoment\s*=", role="derived"),
+    "`ProcessTab._preview_playhead`": dict(pattern=r"_preview_playhead", scope=None, role="derived"),
     #: The queue item's own file time. Word-bounded: `_queue_pane_positions` (the remembered position per path) is
-    #: a different field.
-    "`QueueItem._queue_pane_position`": dict(pattern=r"_queue_pane_position\b", scope=None),
+    #: a different field. It answers a different question (another file's timeline), so it is not the refusal's.
+    "`QueueItem._queue_pane_position`": dict(pattern=r"_queue_pane_position\b", scope=None, role="position"),
 }
 
 #: The field the ask table is about, and the spellings that WRITE it: `self.<field> = ...`, `_set("<field>", ...)`,
@@ -149,14 +148,19 @@ def _is_proxy(line: str) -> bool:
 # -- the baseline table -----------------------------------------------------------------------------
 
 def test_the_table_pins_every_baseline():
-    """Five rows on this tree, in this order, five columns - the plan's three undercount is stated, not absorbed."""
+    """Four rows on the fixed tree (five before it, named in the section's prose), six columns, one owner."""
     header, *body = _tables()[0]
-    assert header == ["baseline", "mentions", "written at", "read by", "answers"], header
+    assert header == ["baseline", "role", "mentions", "written at", "read by", "answers"], header
     assert len(body) == len(BASELINES), f"the baseline table has {len(body)} rows: {[row[0] for row in body]}"
     names = [row[0] for row in body]
     assert names == list(BASELINES), f"the measured baseline list moved:\n{names}"
     for row in body:
         assert len(row) == len(header), f"a row has {len(row)} cells: {row}"
+    roles = {row[0]: row[1] for row in body}
+    assert roles == {name: spec["role"] for name, spec in BASELINES.items()}, f"a row changed its role: {roles}"
+    owners = [name for name, role in roles.items() if role == "owner"]
+    assert owners == ["`VideoPreviewSurface._shown_time`"], (
+        f"the refusal's baseline must have ONE owner (the picture on screen), found {owners}")
 
 
 def test_every_count_is_the_tree():
@@ -165,9 +169,9 @@ def test_every_count_is_the_tree():
         field = row[0].strip("`")
         spec = BASELINES[row[0]]
         hits = _source_lines(spec["pattern"], spec["scope"])
-        assert int(row[1]) == len(hits), (
-            f"{field}: the table says {row[1]} lines, the tree has {len(hits)}")
-        named = {cell.strip().strip("`") for cell in row[3].split(",")}
+        assert int(row[2]) == len(hits), (
+            f"{field}: the table says {row[2]} lines, the tree has {len(hits)}")
+        named = {cell.strip().strip("`") for cell in row[4].split(",")}
         assert named == _modules(hits), (
             f"{field}: the table names {sorted(named)}, the tree touches {sorted(_modules(hits))}")
 
@@ -178,7 +182,7 @@ def test_every_cited_write_site_is_a_real_one_and_no_other_exists():
         field = row[0].strip("`")
         spec = BASELINES[row[0]]
         cited: set[tuple[str, int]] = set()
-        for cell in row[2].split(","):
+        for cell in row[3].split(","):
             path, _, number = cell.strip().strip("`").rpartition(":")
             assert path and number.isdigit(), f"{field}: {cell!r} is not a file:line"
             cited.add((path, int(number)))
