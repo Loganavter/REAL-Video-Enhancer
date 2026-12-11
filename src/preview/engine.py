@@ -63,6 +63,14 @@ The rules, and where each comes from:
    state - there is nothing to hand over to.
 7. **Two counters never lie.** `serial` never decreases and `moment` changes only on an admitted frame or an explicit
    clear: a job start, a press, a tab switch, a mint, an open and a pause all leave the picture where it stood.
+8. **A start names what EXISTS, and a tail that is built names itself.** `JobStarted` is emitted when the pane is
+   handed a new job, which is before the tail thread exists - so a start names the display block when that block may
+   serve the job (the feed's permission is the page's, `owner.may_paint`), and `NONE` otherwise. The tail is named by
+   the tail: `TailChanged(available=True)` when `TailBridge.ensure` builds the loop, `TailChanged(available=False)` on
+   its failure and on its stop. Before this, a preview's start named `TAIL` on the strength of `rendering` alone; with
+   no tail started (or a tail that failed to build) a press inside the produced band wrote a display ask
+   (`use_cases/seek.py`) that no gate could admit, and the press was abandoned at 1.5 s with the pane empty
+   (`producer-surface.md` §D, D2).
 
 The loan also carries the SEEK GENERATION it went out with (`AskLoan.seek`, `EngineState.loan_seek`) and the moment
 it asked for (`loan_target`), because the page's held pane admits only the picture its ask names - and a moment it has
@@ -114,6 +122,7 @@ __all__ = [
     "Source",
     "SourceOpened",
     "TabChanged",
+    "TailChanged",
     "step",
 ]
 
@@ -172,6 +181,9 @@ class EngineState:
     moment: float | None = None
     picture_serial: int = 0
     covered: Source = Source.NONE
+    #: The display block may feed THIS job's pictures (`JobStarted.display_attached and rendering`). It is what a
+    #: tail that fails to build falls back to (rule 8): the block can answer a press while the file cannot be read.
+    feed: bool = False
 
 
 # --- events: one frozen dataclass per real thing that happens --------------------------------------------
@@ -309,6 +321,19 @@ class Cleared:
     """The pane was emptied on purpose (a stop, a job change handled by the page, an explicit clear)."""
 
 
+@dataclass(frozen=True)
+class TailChanged:
+    """The live tail exists (`available=True`) or does not (`False`: never built, its build failed, or it stopped).
+
+    The tail is created on the GUI tick after (`TailBridge.ensure`) the job start, and its build can fail - the page
+    learns both from the same object, so it reports both here. A tail that exists is the pane's painter; one that does
+    not leaves the display block (when this job has one) as the fallback, which is the only thing that can answer a
+    press inside the produced band (`producer-surface.md` §D, D2).
+    """
+
+    available: bool = True
+
+
 # --- effects: what the caller must do, named for the log ------------------------------------------------
 
 
@@ -359,7 +384,7 @@ class Clear:
 
 
 Event = (JobStarted | FrameArrived | Press | PauseToggled | TabChanged | OwnerNamed | JobFinished | Cleared
-         | SerialMinted | SourceOpened | LoanAsked)
+         | SerialMinted | SourceOpened | LoanAsked | TailChanged)
 Effect = SetSource | SetSerial | SetPaused | AskLoan | Clear
 
 
@@ -392,6 +417,8 @@ def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, .
         return _source_opened(state, event)
     if isinstance(event, LoanAsked):
         return _loan_asked(state, event)
+    if isinstance(event, TailChanged):
+        return _tail_changed(state, event)
     raise TypeError(f"step() does not know {type(event).__name__}")
 
 
@@ -480,6 +507,31 @@ def _source_opened(state: EngineState, event: SourceOpened) -> tuple[EngineState
     return replace(state, open_frame=event.source), ()
 
 
+def _tail_changed(state: EngineState, event: TailChanged) -> tuple[EngineState, tuple[Effect, ...]]:
+    """Rule 8: a tail that exists is the painter; one that fails to build (or stops) hands back to the block."""
+    fallback = Source.FEED if state.feed else Source.NONE
+    if state.source is Source.QUEUE:
+        # The Render Queue tab owns the pane: the tail is only what leaving restores, so it changes `covered`.
+        if event.available:
+            if state.covered is Source.TAIL:
+                return state, ()
+            return replace(state, covered=Source.TAIL), ()
+        if state.covered is not Source.TAIL:
+            return state, ()
+        return replace(state, covered=fallback), ()
+    if event.available:
+        if state.source is Source.TAIL:
+            return state, ()
+        return replace(state, source=Source.TAIL), (SetSource(Source.TAIL),)
+    if state.source is not Source.TAIL:
+        # The tail was never named (the ordinary case: a start names the feed and the tail failed to build), so
+        # there is nothing to correct and nothing to say.
+        return state, ()
+    return replace(state, source=fallback,
+                   covered=fallback if state.covered is Source.TAIL else state.covered,
+                   open_frame=None if state.open_frame is Source.TAIL else state.open_frame), (SetSource(fallback),)
+
+
 def _pressed(state: EngineState, event: Press) -> tuple[EngineState, tuple[Effect, ...]]:
     """Rule 2: a served press mints the next serial; a refusal is a no-op (no mint, no cancelled loan)."""
     if not event.served:
@@ -555,14 +607,18 @@ def _tab_changed(state: EngineState, event: TabChanged) -> tuple[EngineState, tu
 
 
 def _job_started(state: EngineState, event: JobStarted) -> tuple[EngineState, tuple[Effect, ...]]:
-    """A new job is a new epoch and a held pane: mint, name the painter, hold, and ask for its first frame.
+    """Rule 8: a new job is a new epoch and a held pane: mint, name what EXISTS, hold, and ask for its first frame.
 
     The picture already on the pane is NOT touched (rule 7): a start does not clear, it replaces the epoch, so the old
     picture is refused by rule 1 on its own and the pane's own clear rules decide what a hold shows.
     """
+    # The display block can serve this job when it is attached and the renderer can answer. A PREVIEW has one too (a
+    # press inside the produced band is served by the block, `owner.may_paint`), so `preview` does NOT name the tail
+    # here: the tail is named by the tail (`TailChanged`, rule 8), which is the object that knows whether it exists.
+    feed = bool(event.display_attached and event.rendering)
     if event.preview:
-        shape = Source.TAIL if event.rendering else Source.NONE
-    elif event.display_attached and event.rendering:
+        shape = Source.FEED if feed else Source.NONE
+    elif feed:
         shape = Source.FEED
     else:
         shape = Source.NONE
@@ -576,7 +632,7 @@ def _job_started(state: EngineState, event: JobStarted) -> tuple[EngineState, tu
     covered = shape
     if event.queue_owns:
         # A fresh engine has no history: the queue tab is the painter NOW, and `covered` is what leaving restores.
-        new = replace(state, serial=serial, source=Source.QUEUE, covered=covered, paused=True,
+        new = replace(state, serial=serial, source=Source.QUEUE, covered=covered, paused=True, feed=feed,
                       loan_pending=True, loan_source=Source.QUEUE, loan_seek=None, loan_target=None)
         effects: list[Effect] = [SetSerial(next_serial), SetSource(Source.QUEUE)]
         if not state.paused:
@@ -585,13 +641,13 @@ def _job_started(state: EngineState, event: JobStarted) -> tuple[EngineState, tu
         return new, tuple(effects)
     if state.source is Source.QUEUE:
         # The queue tab still owns the pane: only what it covers changes (leaving must restore the new shape).
-        new = replace(state, serial=serial, covered=covered, paused=True,
+        new = replace(state, serial=serial, covered=covered, paused=True, feed=feed,
                       loan_pending=True, loan_source=Source.QUEUE, loan_seek=None, loan_target=None)
         effects: list[Effect] = [SetSerial(next_serial)]
         if not state.paused:
             effects.append(SetPaused(True))
         return new, tuple(effects)
-    new = replace(state, serial=serial, source=shape, covered=covered, paused=True,
+    new = replace(state, serial=serial, source=shape, covered=covered, paused=True, feed=feed,
                   loan_pending=True, loan_source=shape, loan_seek=None, loan_target=None)
     effects = [SetSerial(next_serial)]
     if shape != state.source:

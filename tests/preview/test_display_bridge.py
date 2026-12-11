@@ -173,3 +173,54 @@ def test_close_releases_the_reader_and_a_later_present_is_a_no_op():
     # The feed cannot emit after the block is released, so the next `present()` carries no picture.
     assert bridge.present() is None
     assert host.commits == [], "a closed bridge has no block to poll and cannot paint"
+
+
+def _loan_bridge(written, *, clock, current_frame=5):
+    """A bridge whose one-frame loan has gone out and whose renderer has produced (`currentFrame > 0`)."""
+    host = types.SimpleNamespace(currentFrame=current_frame, _press=None, _seek_pressed_at=None)
+    bridge = DisplayBridge(host, clock=clock)
+    bridge._display_seek_pending = True
+    bridge._display_loan_fraction = 0.0
+    bridge._display_loan_at = 0.0
+    bridge._display_loan_paid = False
+    bridge._display_loan_asks = 0
+    return bridge
+
+
+def test_the_start_loan_keeps_asking_until_the_renderer_can_answer_it(monkeypatch):
+    """D3 (`producer-surface.md` §D): the repair is bounded at three asks, and the pane stays empty after them.
+
+    A render whose block attaches late (the recorded engine build alone is 62 s, `engine-build-times.json`) finds the
+    first write already spent as its attach-time baseline; three re-asks one second apart stop before it can act, the
+    loan stays pending, and the held pane refuses every picture until a person presses - which is exactly "the preview
+    is empty and pressing does nothing". The repair keeps asking while the loan is unpaid, backing off so it can never
+    supersede its own answer.
+    """
+    import src.preview.display_bridge as display_bridge
+
+    written: list[tuple] = []
+    monkeypatch.setattr(display_bridge.seek_use_case, "request_display_seek",
+                        lambda tab, fraction, *, hold: written.append((float(fraction), bool(hold))) or True)
+    clock = [0.0]
+    bridge = _loan_bridge(written, clock=lambda: clock[0])
+
+    for _ in range(20):
+        clock[0] += 1.1
+        bridge._renew_start_loan()
+
+    assert len(written) >= 4, f"the loan stopped asking before the renderer could answer: {len(written)} writes"
+    assert bridge._field("_display_loan_paid") is False
+    assert bridge._field("_display_seek_pending") is True, "the held pane still has its ask outstanding"
+    assert bridge._field("_display_loan_asks") == len(written)
+
+    # ... and it backs off rather than polling the renderer: after the fourth ask the next one is seconds away.
+    before = len(written)
+    clock[0] += 1.1
+    bridge._renew_start_loan()
+    assert len(written) == before, "the renewal must not become a one-second poll"
+
+    # An answered loan stops the renewal: a picture that names the ask closes it.
+    bridge._display_loan_paid = True
+    clock[0] += 100.0
+    bridge._renew_start_loan()
+    assert len(written) == before

@@ -259,6 +259,12 @@ def test_the_still_at_zero_is_the_previews_tail_first_frame():
     tab._live_tail = SimpleNamespace(produced_seconds=0.0)
     tab.max_value = 200
     tab._hold_pane_at_the_start()
+    # The tail NAMES itself when it is built (wave W2): a start can only name what already exists, and this tab's
+    # tail exists now - the same event `TailBridge.ensure` emits on the GUI tick in the shipped page.
+    from src.preview.engine import TailChanged
+    from src.preview.shadow import MismatchView
+
+    tab._shadow_observe(TailChanged(available=True), MismatchView())
 
     frame = FrameRef(buffer=bytes(2 * 2 * 3), width=2, height=2, format="rgb24", stride=6, pts=0.0, index=0)
     tab._on_preview_frame(frame)

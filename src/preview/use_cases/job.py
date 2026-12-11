@@ -39,6 +39,9 @@ def next_result_generation(tab) -> int:
     """
     port = PreviewHostPort(tab)
     tab._result_generation = port.minted(port.generation() + 1)
+    # The producers that are still the page's painter produce THIS epoch from now on; a replaced instance keeps its
+    # old stamp, which is what makes a superseded producer's queued frame refusable (wave W2).
+    port.mark_producers(tab._result_generation)
     register = port.source_register()
     if register is not None:
         register.clear()

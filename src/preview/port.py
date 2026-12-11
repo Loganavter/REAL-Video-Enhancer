@@ -52,6 +52,7 @@ READS: tuple[str, ...] = (
     "compare_playhead",
     "ensure_host",
     "generation",
+    "mark_producers",
     "minted",
     "playhead",
     "preview_label",
@@ -103,8 +104,8 @@ ALLOWED_PAGE_READS: dict[str, frozenset[str]] = {
         "_preview_duration", "_preview_paused", "_preview_playback_path", "_preview_playhead",
         "_queue_item_is_the_job", "_queue_pane_decoder", "_queue_pane_output", "_queue_pane_path",
         "_queue_pane_position", "_seek_fast_frame", "_seek_generation", "_seek_pressed_at",
-        "_shadow_loan_asked", "_source_fill", "currentFrame", "fps", "isPreview", "max_value", "page_handles",
-        "renderProcess", "videoFrameCount",
+        "_shadow_loan_asked", "_shadow_observe", "_source_fill", "currentFrame", "fps", "isPreview", "max_value",
+        "page_handles", "renderProcess", "videoFrameCount",
     }),
     "src.preview.use_cases.supply": frozenset({
         "_compare_fill_stats", "_compare_source_path", "_log_queue_compare_no_result", "_preview_paused",
@@ -163,6 +164,29 @@ class PreviewHostPort:
         """Write the new generation back. The port is the only place that spells the page's field."""
         self._host._result_generation = int(value)
         return int(value)
+
+    def mark_producers(self, serial: int) -> None:
+        """Stamp every producer instance the page is CURRENTLY painting from with the new epoch (wave W2).
+
+        A mint is the page's statement that pictures produced from now on belong to a new epoch. The instances that
+        may produce those pictures are exactly the ones the page holds - the live tail, the finished file's decoder
+        and the queue item's decoder - and each carries the stamp its frames travel with (`produced_epoch`). An
+        instance the page has REPLACED is not in these fields any more, so it is never re-stamped: its queued frames
+        keep the epoch they were produced under and are refused by the producer's own gate and by the sink, which is
+        the whole point of the stamp (`producer-surface.md` section D, D1).
+
+        The POSTER is deliberately not here: its epoch is captured when its decode is REQUESTED, so a cached frame
+        decoded for an older epoch can never be re-shown under a newer one (`PreviewSink.ensure_poster`).
+        """
+        stamp = int(serial)
+        for holder in (getattr(self._host, "_live_tail", None),
+                       getattr(self._host, "_preview_decoder", None),
+                       getattr(self._host, "_queue_pane_decoder", None)):
+            if holder is not None:
+                try:
+                    holder.produced_epoch = stamp
+                except Exception:
+                    pass
 
     def source_register(self):
         """The page's compare register, or `None` when the page carries none (a hand-built harness page)."""

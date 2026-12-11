@@ -3,7 +3,7 @@
 The Logs tab (`src/ui/pages/tab_5.py` -> `ConsoleView`) is a **pure consumer**. `RenderJobController.worker`
 reads the backend child's merged stdout/stderr line by line (`src/jobs/render_job.py:290`), runs every line
 through `src/ui/render/render_log.py:RenderLogFilter`, and appends what survives to `renderLogLines`; `syncRenderConsole`
-(`src/ui/tabs/ProcessTab.py:5768`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
+(`src/ui/tabs/ProcessTab.py:5782`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
 policy for the block belongs at the backend emitters, and that is where this change puts it.
 
 One shared module, `backend/src/utils/LogPolicy.py`, is imported by both processes (`src/Util.py` loads it by path
@@ -192,3 +192,58 @@ render-loop).
 `src/ui/render/render_log.py` drops `host timeline:` / `fp16 engine GPU:` unconditionally, so `RVE_LOG_DEBUG=1` restores the
 int8 and profile rows in the block but not those two (they are emitted by `upscale_torch.py`, outside this task's
 scope). When that file is gated, the filter should also read `RVE_LOG_DEBUG` and stop dropping the per-frame class.
+
+## W2 — the producer identity: the interpolation answer and the open edges
+
+This section is wave W2's record (`docs/dev/recon/previewer-decision-2026-12-11/`), not part of the Logs audit above.
+
+### Does an interpolated frame's display publication carry the same index as its `.srcpts` line?
+
+No, not when interpolation is on. The two identities are minted for different pictures, and the condition is exact:
+
+* **The display publication carries the BASE picture of an input iteration, never an interpolated one.** The render
+  loop calls `_publish_display` once per iteration (render_video.py, the call at line 2008), after the model/upscale
+  path and before the override resize. The interpolated frames yielded by `interpolateOption` are only written to the
+  export (the loop at lines 1862-1877); they are never offered to the display channel. A REUSED picture is the base
+  one: `_reuse_picture` replaces `frame` before the publish, so the publication still names one picture.
+* **The index the stager receives is the output counter BEFORE this block's pictures are queued:**
+  `original_index=frames_rendered` (render_video.py line 2009), and `frames_rendered` advances by
+  `ceilInterpolateFactor` only after the block is written (line 2091). `DisplayStager.submit_pair` copies that number
+  with the payload it staged (DisplayStager.py lines 240-242), and `_publish_display` publishes the PREVIOUS staged
+  picture (lines 1560-1570), so the number always travels with the picture it belongs to - the one-frame staging
+  delays which block is published, not what its index means.
+* **The `.srcpts` line index is the picture's ordinal in the FILE, in write order.** One line is appended per queued
+  picture: each interpolated frame at line 1877, the base picture at line 2052, each held CFR filler at line 2075.
+  The readers resolve a picture by that ordinal (`tail.py` `_name_for(index)` and `decode.py`'s
+  `self._names[index]`), i.e. by the sidecar's line number.
+
+So with `interpolateFactor = F > 1` the base picture of a block is written to the file AFTER its `F - 1` interpolated
+predecessors: its sidecar line index is `frames_rendered + (F - 1)`, while the header published `frames_rendered`.
+With `F == 1` the two agree. The CFR filler keeps the *counter* in step (it advances `frames_rendered` by the same
+number of lines it appends), so it does not add a second mismatch; the interpolation ordering does.
+
+The mismatch is in the COMPARE's source-half index (`PreviewFeed.original_index`, used to pair the result with the
+input frame it was composited from), not in the preview picture's own identity: W2's stamp is the frame's content
+time and the producer instance's epoch, and no gate reads `original_index`. It is therefore recorded here and not
+fixed in this wave - fixing it means publishing the interpolated pictures or naming them from the block's first
+ordinal, both outside W2's identity stamp. A forced (seek) publication passes no `original_index` and writes no
+`.srcpts` line at all (it is not written to the export); that is correct by design.
+
+### What W2 changed, and the edge that is still open
+
+* Every app-side producer stamps its pictures with the epoch of the INSTANCE that produced them: the live tail at
+  `TailBridge.ensure`, the finished file at `FileBridge.start` (after the open's mint), the queue decoder at
+  `QueueItem.show_item`, and the poster when its decode is REQUESTED. The delivery funnel (`_pane_result`,
+  `_pane_result_planes`, `commit_planes`, `show_picture`) uses the stamp instead of minting the page's current
+  generation, and `next_result_generation` re-stamps the instances the page still paints from - so a REPLACED
+  instance can never carry a live epoch, and its queued frame is refused before it paints or moves the playhead.
+* The held picture is now reconciled against the epoch and the source: a seek's mint keeps it (same file, same
+  source), a new source drops it. The poster's epoch is the one it was requested in, so a cached frame is never
+  re-committed under a newer number.
+* **Open edge:** the tail's epoch is read from the instance's field at HANDOVER (the signal is queued cross-thread),
+  so a frame emitted just before a seek-mint but delivered after it is stamped with the new epoch although it was
+  produced under the old one. The same instance and file are still the pane's, and the pane's moment gate remains the
+  content guard; a true production-time stamp would have to be written inside the tail loop
+  (`src/preview/transport/tail.py`), which is outside this wave's file set.
+* No field was needed on the display wire: the backend already packs `time`, `seek_generation` and `original_index`,
+  and the app-side identity is assembled from them plus the epoch the app mints. `display_layout.py` is untouched.

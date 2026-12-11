@@ -114,12 +114,19 @@ class PreviewSink(QObject):
         self._poster_at = 0.0
         self._poster_frame: QImage | None = None
         self._poster_pending = False
+        #: The epoch the poster was REQUESTED in, captured before the picture exists (the recon's B row). A cached
+        #: frame decoded for one epoch must never be re-committed under another: `_show_poster` uses this number, not
+        #: the page's current one (`producer-surface.md` §D, the poster's identity at birth).
+        self._poster_epoch: int | None = None
         #: Paths whose local frame-0 decode came back empty. An empty answer leaves `_poster_at` untouched, so without
         #: this record the next GUI tick (33 ms) would dispatch the same hopeless decode again - about 10/s forever.
-        #: One attempt per path; a NEW path has its own attempt and starts its own time window below.
-        self._poster_failed: set[str] = set()
+        #: One attempt per (path, epoch): a NEW path - or the SAME path in a new epoch - has its own attempt.
+        self._poster_failed: set[tuple[str, int]] = set()
         #: An explicit `clear()` wins over a decode already in flight: a late poster must not paint the empty field.
         self._cleared = False
+        #: The last ACCEPTED picture's passport. It is the sink's own record of what it holds, so an epoch change can
+        #: ask whether the held content still belongs to the pane's source instead of trusting a bare source name.
+        self._held: FrameRef | None = None
         self._poster_signals = _PosterSignals()
         self._poster_signals.ready.connect(self._on_poster)
 
@@ -187,12 +194,15 @@ class PreviewSink(QObject):
         """
         if not self.accepts(source):
             return False
+        self._reconcile_held(frame)
         serial = int(frame.serial)
         current = self._page_serial()
         if current is not None and serial != current:
             self._dropped[source] = self._dropped.get(source, 0) + 1
             # One line per CHANGE of (source, frame serial, pane serial), never per frame: 24 fps of stale frames
-            # would otherwise drown the decision that matters in a flood of identical lines.
+            # would otherwise drown the decision that matters in a flood of identical lines. The number is the
+            # PRODUCER's now (wave W2), so this is a real check: a superseded instance's queued picture carries the
+            # epoch it was produced under and is refused here.
             key = ("serial", source, serial, current)
             if key not in self._logged_drops:
                 self._logged_drops.add(key)
@@ -203,6 +213,7 @@ class PreviewSink(QObject):
         (commit or (lambda: self._commit(frame.pts, None, serial)))()
         self._current_source = source
         self._generation = serial
+        self._held = frame
         return True
 
     def _page_serial(self) -> int | None:
@@ -218,6 +229,43 @@ class PreviewSink(QObject):
     def current_source(self) -> str | None:
         return self._current_source
 
+    # -- the held picture's sticky identity ----------------------------------------------------------
+
+    def _reconcile_held(self, incoming: FrameRef | None = None) -> None:
+        """An epoch change keeps the held picture ONLY while its content belongs to the pane's current source.
+
+        A seek mints a new epoch for the SAME file, so the picture on screen is still that file's until the answer
+        lands - it must survive, or every press would blank the pane. A new job mints a new epoch for another file (or
+        another source), and the previous picture must NOT be held as "there is a picture": it kept the poster
+        fallback off and let the sink report a painter whose content belongs to a job that ended.
+
+        "Established" = the same source name now, and - for the file-backed producers, whose name alone does not
+        identify a file - the same `path_key` as the incoming picture. With no incoming picture to prove the content,
+        a file-backed held picture FAILS CLOSED: it is dropped, and the poster may paint the current source.
+        """
+        if self._current_source is None or self._held is None:
+            return
+        current = self._page_serial()
+        if current is None or int(current) == int(self._generation):
+            return                      # the epoch did not move: the held picture is this epoch's
+        held = self._held
+        if self.active_source() != self._current_source:
+            self._drop_held("source")
+            return
+        if held.path_key is None:
+            return                      # feed/tail: the source NAME is the content identity
+        if incoming is None:
+            self._drop_held("unproven")
+            return
+        if getattr(incoming, "path_key", None) != held.path_key:
+            self._drop_held("path")
+
+    def _drop_held(self, why: str) -> None:
+        """Forget the held picture: nothing may keep presenting a content this source cannot own (fail closed)."""
+        telemetry.event("sink hold", state="dropped", why=why)
+        self._current_source = None
+        self._held = None
+
     def dropped(self, source: str) -> int:
         """How many pictures this source offered while it was not the active one (diagnostics)."""
         return int(self._dropped.get(source, 0))
@@ -225,6 +273,7 @@ class PreviewSink(QObject):
     def clear(self) -> None:
         """The page's explicit "nothing to show": the ONLY way the sink drops the held picture."""
         self._current_source = None
+        self._held = None
         self._poster_frame = None
         self._poster_path = None
         self._poster_pending = False
@@ -245,20 +294,33 @@ class PreviewSink(QObject):
         """
         if not path or self._poster_commit is None or self._poster_provider is None:
             return
+        # A held picture that the current epoch/source cannot own is not this source's picture: drop it BEFORE the
+        # "already painted" check, or a finished file from the previous job blocks the poster forever (D1's
+        # consequence, sticky content identity).
+        self._reconcile_held(None)
+        if self._current_source == POSTER and self._poster_epoch != int(generation):
+            # The poster is a held picture too: decoded in an older epoch it must not stand as this one's painter.
+            telemetry.event("sink poster", state="dropped", why="epoch")
+            self._current_source = None
+            self._poster_frame = None
         if self._current_source is not None:
             return                      # the real source already painted: no fallback needed
         self._cleared = False           # the page asks for the fallback again: an explicit clear is over
-        self._generation = int(generation)
-        if path in self._poster_failed:
-            return                      # a failed decode is final for THIS path; a new path is still allowed below
+        epoch = int(generation)
+        key = (str(path), epoch)
+        if key in self._poster_failed:
+            return                      # a failed decode is final for THIS path IN THIS epoch; a new one still tries
         now = time.monotonic()
-        if path != self._poster_path:
+        if path != self._poster_path or epoch != self._poster_epoch:
+            # A new path - or the same path in a new epoch - needs its own answer: the cached frame belongs to the
+            # epoch it was decoded in and must not be re-committed under a newer number.
             self._poster_path = path
+            self._poster_epoch = epoch
             self._poster_at = now
             self._poster_frame = None
             self._poster_pending = False
         if self._poster_frame is not None:
-            self._show_poster(generation)
+            self._show_poster(self._poster_epoch)
             return
         if self._poster_pending or now - self._poster_at < self.POSTER_AFTER_S:
             return
@@ -275,12 +337,13 @@ class PreviewSink(QObject):
         if not isinstance(frame, QImage) or frame.isNull():
             self._poster_frame = None
             failed = self._poster_path
-            if failed is not None and failed not in self._poster_failed:
-                self._poster_failed.add(failed)
-                telemetry.event("sink poster", state="empty")   # once per path, not once per GUI tick
+            key = (str(failed), int(self._poster_epoch or 0)) if failed is not None else None
+            if key is not None and key not in self._poster_failed:
+                self._poster_failed.add(key)
+                telemetry.event("sink poster", state="empty")   # once per path per epoch, not once per GUI tick
             return
         self._poster_frame = frame
-        self._show_poster(self._generation)
+        self._show_poster(self._poster_epoch)
 
     def _show_poster(self, generation: int) -> None:
         """Paint the fallback; its passport's serial IS the generation the page passed, never a second counter.
@@ -291,7 +354,12 @@ class PreviewSink(QObject):
         frame = self._poster_frame
         if self._cleared or frame is None or self._current_source is not None or self._poster_commit is None:
             return
-        passport = FrameRef(source=POSTER, serial=generation, pts=0.0, index=0)
+        if generation is None or (self._page_serial() is not None and int(generation) != int(self._page_serial())):
+            # The poster was decoded for an epoch the pane has left: showing it would put an older picture under the
+            # current number. Fail closed - the next `ensure_poster` of THIS epoch decodes its own frame.
+            telemetry.event("sink poster", state="dropped", why="epoch")
+            return
+        passport = FrameRef(source=POSTER, serial=int(generation), pts=0.0, index=0)
         self._poster_commit(frame, passport.serial)
         self._current_source = passport.source
         telemetry.event("sink poster", state="painted", generation=passport.serial)

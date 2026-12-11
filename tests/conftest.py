@@ -450,6 +450,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_preview_feed.py": "preview",
     "test_preview_frame_on_demand.py": "preview",
     "test_preview_host.py": "preview",
+    "test_preview_identity.py": "preview",
     "test_preview_inputs.py": "preview",
     "test_preview_keyboard.py": "preview",
     "test_preview_minify_rhi.py": "preview",
