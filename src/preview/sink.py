@@ -225,6 +225,10 @@ class PreviewSink(QObject):
         self._refuse(source, verdict)
         return False
 
+    def refuse(self, source: str, verdict) -> None:
+        """Report a refusal another site decided with this presenter's ONE comparison (no second rule here)."""
+        self._refuse(source, verdict)
+
     def present(self, source: str, *, frame: FrameRef,
                 commit: Callable[[], None] | None = None) -> bool:
         """Hand one picture over; True when the one comparison admitted it.
@@ -233,7 +237,8 @@ class PreviewSink(QObject):
         source, permission, epoch, hold/loan and moment in ONE read. A refusal is counted and keeps the held picture:
         no refusal ever empties the pane.
         """
-        picture = decision.Picture(source=source, epoch=int(frame.serial), moment=frame.pts)
+        picture = decision.Picture(source=source, epoch=int(frame.serial), moment=frame.pts,
+                                   seek_answer=getattr(frame, "seek_answer", None))
         verdict = self._verdict(picture)
         if getattr(verdict, "code", None) == "epoch":
             # An epoch refusal still reconciles the held picture: a new job's first picture proves what the old

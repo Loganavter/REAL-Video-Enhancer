@@ -370,6 +370,14 @@ class DisplayBridge(QObject):
         # with no engine (`_decide_frame` answers None) this is the whole gate, as it was before the adoption.
         verdict = self._admit(FEED, self.shown_time(), self.picture_seek_answer(), holding, pending)
         if not verdict.paint:
+            # The refusal is the SINK's to count and name (one `sink drop why=...` line), even when the picture never
+            # reaches it: the bridge decided before the commit, and a pan must not stand the feed down silently.
+            record = getattr(self._host, "_refuse_picture", None)
+            if callable(record):
+                try:
+                    record(FEED, verdict)
+                except Exception:
+                    pass
             self._refused_stream = bool(pending and verdict.code == "seek")
             return False
         decide = getattr(self._host, "_decide_frame", None)
