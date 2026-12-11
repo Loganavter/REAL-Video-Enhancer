@@ -495,8 +495,10 @@ now safe: a close reaches both copies, so there is nothing stale to resurrect.
 ### Acceptance
 
 `tests/preview tests/contracts`: **737 passed / 4 skipped** (721 before the wave; the 16 new tests are the six baseline
-rows, the six ask rows and the four moment rows). Full suite: **3302 passed / 66 skipped / 1 xfailed** on this tree, after the gate
-entries below (W4a's tip was 3294 / 65 / 1; the difference is the new modules plus three tier-table rows).
+rows, the six ask rows and the four moment rows). Full suite: **3309 passed / 66 skipped / 1 xfailed** on this tree, exit 0 (`/tmp/opencode/rve-w4b-final.log`), after
+the gate entries below. W4a recorded 3293 / 66 / 1 on the commit this wave branches from; the brief's baseline for
+`0ed74f1a` reads 3294 / 65 / 1, i.e. the same environment differs by one skip, and this wave adds exactly the 16 new
+tests (collected 3360 -> 3376).
 
 Gates the wave had to move, each named instead of absorbed:
 
