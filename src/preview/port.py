@@ -59,7 +59,6 @@ READS: tuple[str, ...] = (
     "render_options",
     "return_codes",
     "source_register",
-    "user_killed",
     "clear_seek_generation",
 )
 
@@ -201,10 +200,6 @@ class PreviewHostPort:
     def render_options(self):
         """The options the running pass was started with (`None` before a job)."""
         return getattr(self._host, "currentRenderOptions", None)
-
-    def user_killed(self) -> bool:
-        """Whether a person stopped the pass - a stop that keeps a finished export."""
-        return bool(getattr(self._host, "userKilled", False))
 
     # -- the pane widget and the presenter ------------------------------------------------------------
 

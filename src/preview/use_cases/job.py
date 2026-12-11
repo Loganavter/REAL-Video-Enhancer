@@ -87,8 +87,11 @@ def on_job_finished(tab) -> None:
         tab._preview_playhead = 0.0
         tab._start_preview_playback(port.render_options().outputPath)
         return
-    finished_ok = all(code == 0 or code == 3221225477 for code in port.return_codes()) or port.user_killed()
-    if not finished_ok:
+    # The page's ONE verdict (computed above from the pass's own exit codes) answers the export too: an export whose
+    # pass did not complete has a PARTIAL file, and the page's clear below puts the job's INPUT up instead. This branch
+    # used to re-spell the exit-code rule with `userKilled` as an exception, so a stopped export opened its fragment
+    # for a moment before the clear took it away - a second answer to the question `pane_keeps_its_frame` owns.
+    if not completed:
         return
     # The export is done, and its pane had NO source after this point: the display feed is released, the tail
     # was stopped, and `_request_display_seek` refuses a press because no process will answer it. That is why

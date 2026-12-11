@@ -57,10 +57,12 @@ The rules, and where each comes from:
    a clear leaves none - so a result of the same generation would still be accepted INTO the widget. The
    refusal modelled here is the page's, not the widget's; the source-half latch is a third mechanism the engine has no
    event for. The tests name all three so a later pass does not have to rediscover them.
-6. **A finish is a hand-over, not a replay.** `JobFinished(readable=True)` makes the finished file the source, holds
-   the pane, and leaves `moment` where the picture stood (the owner's hand-over rule): the one frame it asks for is
-   asked FOR that moment, so a decoder that answers it does not move the picture. An unreadable finish keeps the last
-   state - there is nothing to hand over to.
+6. **A finish is a hand-over, not a replay.** `JobFinished(readable=True, completed=True)` - a file is there AND the
+   pass finished its clip - makes the finished file the source, holds the pane, and leaves `moment` where the picture
+   stood (the owner's hand-over rule): the one frame it asks for is asked FOR that moment, so a decoder that answers it
+   does not move the picture. A pass that did not complete (killed from outside, cancelled, crashed) still leaves a
+   PARTIAL file at the output path, so `readable` alone is not a result: the hand-over needs the page's `completed`
+   verdict, and anything else keeps the last state.
 7. **Two counters never lie.** `serial` never decreases and `moment` changes only on an admitted frame or an explicit
    clear: a job start, a press, a tab switch, a mint, an open and a pause all leave the picture where it stood.
 8. **A start names what EXISTS, and a tail that is built names itself.** `JobStarted` is emitted when the pane is
@@ -311,9 +313,16 @@ class TabChanged:
 
 @dataclass(frozen=True)
 class JobFinished:
-    """The render ended; `readable` says a file is there to hand the pane over to."""
+    """The render ended: `readable` says a file is there, `completed` says the pass finished its clip.
+
+    `completed` is the PAGE's verdict (`render_job.pane_keeps_its_frame` over the pass's exit codes, carried here so
+    the engine's hand-over and the page's pane rule are one answer). A pass killed from outside, cancelled or crashed
+    still leaves a PARTIAL file at the output path - "a file is there" is not "there is a result to hand over to".
+    """
 
     readable: bool = False
+    #: Every job of the pass exited with `COMPLETED_EXIT_CODES` (`[]`, no job ran, also keeps).
+    completed: bool = False
 
 
 @dataclass(frozen=True)
@@ -659,9 +668,9 @@ def _job_started(state: EngineState, event: JobStarted) -> tuple[EngineState, tu
 
 
 def _job_finished(state: EngineState, event: JobFinished) -> tuple[EngineState, tuple[Effect, ...]]:
-    """Rule 6: a readable finish hands the pane to the file AT the moment the picture stood; an unreadable one is
-    not a hand-over and keeps the last state."""
-    if not event.readable:
+    """Rule 6: a COMPLETED, readable finish hands the pane to the file AT the moment the picture stood; anything else -
+    no file, or a pass that did not finish its clip (its output is a partial file) - keeps the last state."""
+    if not (event.readable and event.completed):
         return state, ()
     if state.source is Source.QUEUE:
         # The queue tab still owns the pane; what leaving restores becomes the file.

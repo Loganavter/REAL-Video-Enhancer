@@ -84,7 +84,8 @@ EVERY_EVENT = (
     TabChanged(queue_shows_item=True),
     TabChanged(queue_shows_item=True, queue_empty=True),
     TabChanged(queue_shows_item=False),
-    JobFinished(readable=True),
+    JobFinished(readable=True, completed=True),
+    JobFinished(readable=True, completed=False),
     JobFinished(readable=False),
     Cleared(),
     SerialMinted(serial=12),
@@ -226,14 +227,19 @@ TABLE = (
         dict(source=Source.NONE, covered=Source.NONE, paused=True), ("set_source", "ask_loan"), False,
     ),
     (
-        "rule 6: a readable finish hands the pane to the file at the moment the picture stood",
-        replace(PLAYING_TAIL, source=Source.TAIL, moment=4.0), JobFinished(readable=True),
+        "rule 6: a readable finish of a COMPLETED pass hands the pane to the file at the moment the picture stood",
+        replace(PLAYING_TAIL, source=Source.TAIL, moment=4.0), JobFinished(readable=True, completed=True),
         dict(source=Source.FILE, paused=True, moment=4.0, loan_pending=True),
         ("set_source", "set_paused", "ask_loan"), False,
     ),
     (
+        "rule 6: a readable finish of a pass that did NOT complete keeps the last state - the file is a partial one",
+        PLAYING_TAIL, JobFinished(readable=True, completed=False),
+        dict(source=Source.TAIL, paused=False, moment=1.5), (), True,
+    ),
+    (
         "rule 6: an unreadable finish keeps the last state - there is nothing to hand over to",
-        PLAYING_TAIL, JobFinished(readable=False),
+        PLAYING_TAIL, JobFinished(readable=False, completed=True),
         dict(source=Source.TAIL, paused=False, moment=1.5), (), True,
     ),
     (
@@ -376,7 +382,7 @@ def test_the_serial_never_decreases_over_a_long_sequence():
         TabChanged(queue_shows_item=True),
         SourceOpened(Source.QUEUE),
         TabChanged(queue_shows_item=False),
-        JobFinished(readable=True),
+        JobFinished(readable=True, completed=True),
         SerialMinted(serial=2),
         FrameArrived(source=Source.FILE, serial=2, moment=0.9),
         Cleared(),
@@ -617,8 +623,9 @@ def test_a_new_epoch_resets_the_panes_moment_baseline():
 
 
 def test_a_finish_hands_the_pane_to_the_file_and_admits_the_first_frame_of_its_epoch():
-    """Rule 6 with the decoder's open: a readable finish names FILE, and the file's own first picture is admitted."""
-    finished, effects = step(PLAYING_FEED, JobFinished(readable=True))
+    """Rule 6 with the decoder's open: a completed, readable finish names FILE, and the file's own first picture is
+    admitted."""
+    finished, effects = step(PLAYING_FEED, JobFinished(readable=True, completed=True))
     assert finished.source is Source.FILE and finished.covered is Source.FILE
     assert finished.loan_pending is True and finished.loan_source is Source.FILE
     assert tuple(effect.kind for effect in effects) == ("set_source", "set_paused", "ask_loan")
