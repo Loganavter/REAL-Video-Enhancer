@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui.capture_server import start_render_job
+from src.ui.capture.capture_server import start_render_job
 
 
 class _Button:
@@ -63,7 +63,7 @@ def test_no_start_button_is_an_answer_not_an_exception():
 
 def test_the_verb_is_wired_and_refuses_an_unknown_action():
     """The routing exists (a verb that is not routed answers 'unknown request' and leaves the channel silent)."""
-    source = inspect.getsource(__import__("src.ui.capture_server", fromlist=["x"]))
+    source = inspect.getsource(__import__("src.ui.capture.capture_server", fromlist=["x"]))
     assert 'wanted.startswith("start:")' in source, "the verb is not routed"
     assert "def start_job(action" in source, "the verb body is gone"
     assert "start:render" in source or "expected 'render'" in source

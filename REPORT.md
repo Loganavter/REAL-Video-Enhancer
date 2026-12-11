@@ -2,8 +2,8 @@
 
 The Logs tab (`src/ui/pages/tab_5.py` -> `ConsoleView`) is a **pure consumer**. `RenderJobController.worker`
 reads the backend child's merged stdout/stderr line by line (`src/preview/render_job.py:290`), runs every line
-through `src/ui/render_log.py:RenderLogFilter`, and appends what survives to `renderLogLines`; `syncRenderConsole`
-(`src/ui/ProcessTab.py:5790`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
+through `src/ui/render/render_log.py:RenderLogFilter`, and appends what survives to `renderLogLines`; `syncRenderConsole`
+(`src/ui/tabs/ProcessTab.py:5790`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
 policy for the block belongs at the backend emitters, and that is where this change puts it.
 
 One shared module, `backend/src/utils/LogPolicy.py`, is imported by both processes (`src/Util.py` loads it by path
@@ -22,7 +22,7 @@ Nothing is deleted: the same call prints again with `RVE_LOG_DEBUG=1`.
 
 ## What the block was actually showing
 
-`src/ui/render_log.py` already dropped the live progress line, `host timeline:`, `fp16 engine GPU:` and
+`src/ui/render/render_log.py` already dropped the live progress line, `host timeline:`, `fp16 engine GPU:` and
 `int8 body engine GPU:`. It did **not** match the int8 body's per-8-frame rows, so at ~30 fps the pane received
 `int8 phases: ...` and `int8 tail: ...` about 3.75 times a second each - the "full per-frame timing breakdown every
 second" in the report. `int8 body GPU:` (a different prefix from the one the filter matches) leaked as well.
@@ -153,14 +153,14 @@ emitter-level debt: the same `debug` gate should be applied when that file is ne
 | file:line | what it prints | frequency | destination |
 |---|---|---|---|
 | `src/Util.py:223` `log()` | every app event (downloads, settings, render notices) | event | `log.txt`; now `level=`-gated (`debug` needs `RVE_LOG_DEBUG=1`) |
-| `src/ui/ProcessTab.py:871` | the backend command line | job | `log.txt` + block (via `log`) |
-| `src/ui/ProcessTab.py:972` | each backend line the pane kept | per kept line | `log.txt` |
-| `src/ui/ProcessTab.py:964/999/1001` | render failed / all completed / return codes | pass | `log.txt` |
-| `src/ui/ProcessTab.py:1019/1154/1157/1167/1195/1212/1225/1229/1235/1241` | preview/queue pane events | event/req | `log.txt` |
-| `src/ui/ProcessTab.py:1311/1330/1332/1344/1394/1477/1479/1492/1499/1512` | preview/queue decoder events | event | `log.txt` |
-| `src/ui/ProcessTab.py:1582/1590/1656/1663/1673/1678/1683/1734` | seek events | req | `log.txt` |
-| `src/ui/ProcessTab.py:1803/1813/1816/1821/1852/1863/1912` | compare/source-decode events | event | `log.txt` |
-| `src/ui/render_log.py` | not an emitter - the consumer filter that classifies what survives | per line | block |
+| `src/ui/tabs/ProcessTab.py:871` | the backend command line | job | `log.txt` + block (via `log`) |
+| `src/ui/tabs/ProcessTab.py:972` | each backend line the pane kept | per kept line | `log.txt` |
+| `src/ui/tabs/ProcessTab.py:964/999/1001` | render failed / all completed / return codes | pass | `log.txt` |
+| `src/ui/tabs/ProcessTab.py:1019/1154/1157/1167/1195/1212/1225/1229/1235/1241` | preview/queue pane events | event/req | `log.txt` |
+| `src/ui/tabs/ProcessTab.py:1311/1330/1332/1344/1394/1477/1479/1492/1499/1512` | preview/queue decoder events | event | `log.txt` |
+| `src/ui/tabs/ProcessTab.py:1582/1590/1656/1663/1673/1678/1683/1734` | seek events | req | `log.txt` |
+| `src/ui/tabs/ProcessTab.py:1803/1813/1816/1821/1852/1863/1912` | compare/source-decode events | event | `log.txt` |
+| `src/ui/render/render_log.py` | not an emitter - the consumer filter that classifies what survives | per line | block |
 
 The pane itself needed no change: it paints whatever text it is given and already maps `phase`/`warn`/`error` to
 colours. One optional follow-up is recorded below.
@@ -189,6 +189,6 @@ render-loop).
 
 ## Follow-up the pane would need (not done here)
 
-`src/ui/render_log.py` drops `host timeline:` / `fp16 engine GPU:` unconditionally, so `RVE_LOG_DEBUG=1` restores the
+`src/ui/render/render_log.py` drops `host timeline:` / `fp16 engine GPU:` unconditionally, so `RVE_LOG_DEBUG=1` restores the
 int8 and profile rows in the block but not those two (they are emitted by `upscale_torch.py`, outside this task's
 scope). When that file is gated, the filter should also read `RVE_LOG_DEBUG` and stop dropping the per-frame class.

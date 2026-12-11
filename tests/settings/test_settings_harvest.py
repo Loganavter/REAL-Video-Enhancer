@@ -28,7 +28,7 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.settings_store import Settings  # noqa: E402
+from src.ui.settings.settings_store import Settings  # noqa: E402
 
 #: Page roots are windowless here; parking them on the page keeps Qt's C++ side from outliving its Python owner.
 _ROOTS: list[object] = []
@@ -38,7 +38,7 @@ _ROOTS: list[object] = []
 def _restore_process_state():
     """The language and the interface factor are process-wide singletons; a test must not leak either."""
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     language = i18n.current_language()
     factor = UiScale.get_instance().factor()
@@ -79,13 +79,14 @@ class _FakeWindow:
 
 def _glue(qapp, tmp_path, monkeypatch):
     """The real settings glue over the shipped pages, offscreen, with a windowless owner."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
     from src.ui.pages.encoder_options import EncoderOptionsPage
-    import src.ui.GPUDetect as GPUDetect
+    import src.ui.system.GPUDetect as GPUDetect
 
     # The card's int8 policy is not this file's subject; the real probe shells out to nvidia-smi / torch.
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card runs int8"))
@@ -120,7 +121,7 @@ def _glue(qapp, tmp_path, monkeypatch):
     store = Settings(settings_file=str(tmp_path / "settings.txt"), default_output_folder="/fixed/Videos")
 
     window = _FakeWindow(handles, store, settings_page, general)
-    from src.ui.SettingsTab import SettingsTab
+    from src.ui.tabs.SettingsTab import SettingsTab
 
     tab = SettingsTab(
         window,
@@ -133,7 +134,7 @@ def _glue(qapp, tmp_path, monkeypatch):
 
 def _answers(monkeypatch, values):
     """Replace the prompt: answers are consumed in order, and the call count is the assertion."""
-    from src.ui import SettingsTab as settings_tab_module
+    from src.ui.tabs import SettingsTab as settings_tab_module
 
     calls: list[dict] = []
 
@@ -240,7 +241,8 @@ def test_apply_applies_the_four_effects_and_the_preview_toggle_in_order(qapp, tm
     """The theme, the face, the interface scale, the language and the preview toggle are pending, then applied."""
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
-    from src.ui import i18n, typography
+    from src.ui.text import i18n
+    from src.ui.text import typography
 
     tab, _store, page, _window = _glue(qapp, tmp_path, monkeypatch)
     tab4 = page.rve_settings_page

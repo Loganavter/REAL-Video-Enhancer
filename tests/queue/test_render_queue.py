@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui.RenderQueue import RenderQueue, batch_add_message
+from src.ui.render.RenderQueue import RenderQueue, batch_add_message
 
 
 class _Rows:
@@ -267,7 +267,7 @@ def test_the_batch_report_is_the_count_and_nothing_else():
 
 def test_the_read_notice_is_what_names_the_refused_files():
     """The refused names live in the LOAD message, at the moment they are refused - not in the add's report."""
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     message = i18n.trf("Loaded {loaded} of {total} videos - {count} could not be read: {names}",
                        loaded=120, total=124, count=4, names="a.mkv, b.mkv, c.mkv, d.mkv")

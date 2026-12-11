@@ -48,8 +48,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from src.ui import output_path  # noqa: E402
-from src.ui.settings_store import Settings  # noqa: E402
+from src.ui.files import output_path
+from src.ui.settings.settings_store import Settings  # noqa: E402
 
 
 # --- the smallest widgets the window methods touch -------------------------------------------------------------
@@ -459,7 +459,7 @@ def test_the_encoder_folder_row_and_its_handle_are_gone(qapp):
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-    from src.ui import toolkit_boot
+    from src.ui.theme import toolkit_boot
 
     toolkit_boot.ensure()
     from src.ui.pages.handles import OutputSettingsHandles
@@ -495,8 +495,8 @@ def test_the_last_export_folder_becomes_the_default_directory(tmp_path):
 
 
 def _processtab_method(*name: str):
-    """`src/ui/ProcessTab.py`'s method, compiled on its own (the module's imports need the whole Qt stack)."""
-    source = (ROOT / "src" / "ui" / "ProcessTab.py").read_text(encoding="utf-8")
+    """`src/ui/tabs/ProcessTab.py`'s method, compiled on its own (the module's imports need the whole Qt stack)."""
+    source = (ROOT / "src" / "ui" / "tabs" / "ProcessTab.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     tab = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "ProcessTab")
     found = [node for node in tab.body if isinstance(node, ast.FunctionDef) and node.name in name]
@@ -568,7 +568,7 @@ def test_the_app_entry_point_never_writes_the_path_field_itself():
     """Every write of the field goes through `output_path.show_path`, so the rule cannot be bypassed by a caller."""
     source = (ROOT / "REAL-Video-Enhancer.py").read_text(encoding="utf-8")
     assert "outputFileText.setText(" not in source, (
-        "the entry point writes the output path directly - route it through src/ui/output_path.py")
+        "the entry point writes the output path directly - route it through src/ui/files/output_path.py")
 
 
 def test_the_option_change_handler_lands_on_the_guarded_owner():
@@ -591,7 +591,7 @@ def test_only_the_owner_module_writes_the_path_field():
         for path in (ROOT / "src").rglob("*.py")
         if "outputFileText.setText(" in path.read_text(encoding="utf-8")
     )
-    assert writers == ["src/ui/output_path.py"], f"second writer(s) of the output path field: {writers}"
+    assert writers == ["src/ui/files/output_path.py"], f"second writer(s) of the output path field: {writers}"
 
 
 def test_the_suffix_continues_past_the_highest_number_not_into_a_gap(tmp_path):

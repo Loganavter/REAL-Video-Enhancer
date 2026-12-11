@@ -8,7 +8,7 @@ and nothing disappears without a counted closing line.
 
 from __future__ import annotations
 
-from src.ui.render_log import (
+from src.ui.render.render_log import (
     LEVEL_ERROR,
     LEVEL_INFO,
     LEVEL_PHASE,

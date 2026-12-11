@@ -16,7 +16,7 @@ import re
 
 import pytest
 
-from src.ui import capture_server
+from src.ui.capture import capture_server
 
 
 def test_a_wheel_names_a_widget_a_point_and_a_direction():

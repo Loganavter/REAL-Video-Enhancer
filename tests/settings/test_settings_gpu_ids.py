@@ -72,7 +72,8 @@ def test_a_device_named_line_counts_once():
 @pytest.fixture()
 def page(qapp):
     """A real Render Settings tab, shown at factor 1.0 offscreen (`test_general_settings_info.py`'s recipe)."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(1.0)
@@ -153,7 +154,7 @@ def test_re_applying_a_count_keeps_its_statement(page):
 
 
 def test_the_glue_hands_the_page_counts_and_never_a_maximum_to_a_stepper():
-    source = Path(__file__).resolve().parents[2] / "src" / "ui" / "SettingsTab.py"
+    source = Path(__file__).resolve().parents[2] / "src" / "ui" / "tabs" / "SettingsTab.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
     called = [
         node for node in ast.walk(tree)

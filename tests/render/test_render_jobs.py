@@ -14,7 +14,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from src.render_jobs import percentage, short_duration, state_text
-from src.ui.RenderQueue import JobState
+from src.ui.render.RenderQueue import JobState
 
 
 def test_short_durations_read_like_the_examples():

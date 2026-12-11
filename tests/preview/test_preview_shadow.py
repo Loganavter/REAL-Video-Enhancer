@@ -44,7 +44,7 @@ except ModuleNotFoundError:  # pragma: no cover
 
 pytest.importorskip("PySide6")
 
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.preview.engine import (  # noqa: E402
     FrameArrived,
     JobFinished,
@@ -644,7 +644,7 @@ def test_the_page_names_an_owner_change_that_happened_without_a_tab_switch():
     """
     from src.preview.engine import Source
     from src.preview.shadow import ShadowEngine
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     tab = object.__new__(ProcessTab)
     tab._shadow = ShadowEngine()

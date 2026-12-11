@@ -58,7 +58,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 
 from src.preview import transport as video_package  # noqa: E402
-from src.ui.ProcessTab import ProcessTab, _pane_result  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab, _pane_result  # noqa: E402
 from src.preview.transport.decode import VideoDecoder  # noqa: E402
 from src.preview.transport.frames import FrameRef  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402

@@ -68,7 +68,8 @@ def _boot():
     """Build the shell at the default size, with every page laid out, and hand back the app and the window."""
     if "resources_rc" not in sys.modules:
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     app = QApplication.instance() or QApplication([])
@@ -198,7 +199,7 @@ def test_the_gate_still_names_the_shape_it_was_written_for():
     try:
         field = _encoder_field(app, window)
         field.setMinimumWidth(900)          # the floor `src/ui/pages/encoder_options.py` used to state
-        field.setFixedWidth(900)            # the text-driven width `src/ui/ProcessTab.py` used to set
+        field.setFixedWidth(900)            # the text-driven width `src/ui/tabs/ProcessTab.py` used to set
         _settle(app)
         too_wide, _hard_floor = _page_overflows(app, window)
     finally:

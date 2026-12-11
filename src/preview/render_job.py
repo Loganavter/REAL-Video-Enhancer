@@ -27,10 +27,10 @@ from PySide6.QtCore import QObject
 
 from ..Util import log
 from ..constants import PLATFORM
-from ..ui import output_path as output_path_io
-from ..ui.inference_limit import backend_environment, limit_process
-from ..ui.render_failure import describe_exit, describe_failure
-from ..ui.render_log import LiveStatus, RenderLogFilter
+from ..ui.files import output_path as output_path_io
+from ..ui.render.inference_limit import backend_environment, limit_process
+from ..ui.render.render_failure import describe_exit, describe_failure
+from ..ui.render.render_log import LiveStatus, RenderLogFilter
 from .transport.channel import format_eta
 from .engine import JobFinished, JobStarted, SerialMinted
 from .inputs import inputs_of
@@ -411,7 +411,7 @@ class RenderJobController(QObject):
             # what the backend actually printed (owner, 2026-11-25: "логично тогда иметь условно файл logs-terminal.txt").
             terminal_log = None
             try:
-                from ..ui.terminal_log import TerminalLog
+                from ..ui.render.terminal_log import TerminalLog
 
                 terminal_log = TerminalLog()
             except Exception as exc:
@@ -462,7 +462,7 @@ class RenderJobController(QObject):
                     # every event, and the status lines are still printed for the log file a person reads.
                     #
                     # The pane gets the EVENTS, not the telemetry: per-frame timings, the live progress line it already
-                    # shows as FPS/ETA, and the setup chatter repeats are dropped here (src/ui/render_log.py explains
+                    # shows as FPS/ETA, and the setup chatter repeats are dropped here (src/ui/render/render_log.py explains
                     # each class and the numbers behind them).
                     for entry in host._log_filter.feed(host._annotate_build_line(line)):
                         textOutput.append(entry.text)
@@ -485,7 +485,7 @@ class RenderJobController(QObject):
                 host.setStatus("Failed")
             if not ok:
                 # Whatever the exit code, the row's hover line and the popup both read this: the
-                # mark_finished(ok=False) path IS the error surface (src/ui/render_jobs.py state_text
+                # mark_finished(ok=False) path IS the error surface (src/ui/render/render_jobs.py state_text
                 # appends state.error to the row's line).
                 log(f"render failed: {render_failure}")
                 failures = self._host_field("_render_failures")

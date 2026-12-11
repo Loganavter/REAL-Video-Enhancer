@@ -1,4 +1,4 @@
-"""Toolkit-backed bodies for the seven bespoke popups in :mod:`src.ui.QTcustom`.
+"""Toolkit-backed bodies for the seven bespoke popups in :mod:`src.ui.dialogs.QTcustom`.
 
 Why this module exists
 ----------------------
@@ -18,7 +18,7 @@ shape:
 
 Import policy
 -------------
-``src.ui.QTcustom`` is imported near the top of ``REAL-Video-Enhancer.py``, *before* ``toolkit_boot.ensure()`` runs.
+``src.ui.dialogs.QTcustom`` is imported near the top of ``REAL-Video-Enhancer.py``, *before* ``toolkit_boot.ensure()`` runs.
 This module therefore boots the toolkit path itself (the same resolver the app uses) and then imports the toolkit.
 If neither is available the module still imports - ``tests`` imports ``UpdateGUIThread`` from ``QTcustom`` on
 interpreters without the toolkit - but constructing a dialog raises a clear ``RuntimeError`` instead of an
@@ -56,15 +56,15 @@ from PySide6.QtWidgets import (
 )
 
 from ...Util import log, subprocess_popen_without_terminal
-from src.ui.layout_metrics import scale_layout
+from ..layout.layout_metrics import scale_layout
 
 # --------------------------------------------------------------------------------------------------------------------
-# Toolkit bootstrap. `ensure()` is the app's own resolver (`src/ui/toolkit_boot.py`): already importable -> override ->
-# sibling checkout. Calling it here keeps `import src.ui.QTcustom` working before `main()` gets to run it.
+# Toolkit bootstrap. `ensure()` is the app's own resolver (`src/ui/theme/toolkit_boot.py`): already importable -> override ->
+# sibling checkout. Calling it here keeps `import src.ui.dialogs.QTcustom` working before `main()` gets to run it.
 # --------------------------------------------------------------------------------------------------------------------
 _TOOLKIT_ERROR: BaseException | None = None
 try:
-    from ..toolkit_boot import ensure as _ensure_toolkit_importable
+    from ..theme.toolkit_boot import ensure as _ensure_toolkit_importable
 
     _ensure_toolkit_importable()
 except Exception as _boot_error:  # pragma: no cover - exercised only on a machine without the toolkit
@@ -394,7 +394,7 @@ class ToolkitDialog(BaseDialog):
         if getattr(self, "_typography_applied", False):
             return
         self._typography_applied = True
-        from ..typography import BODY_PT, apply as apply_font, apply_control_fonts
+        from ..text.typography import BODY_PT, apply as apply_font, apply_control_fonts
 
         for label in self.findChildren(Text):
             # A host that stated a variant (the dialog title is `group-title`,
@@ -454,7 +454,7 @@ def toast_text_px() -> int:
     ``TOAST_TEXT_EXTRA_PT``: ``label_px(BODY_PT + 3)`` = 20 design px (15 pt at 96 dpi), i.e. 30 px at interface
     scale 1.5.
     """
-    from ..typography import BODY_PT, label_px
+    from ..text.typography import BODY_PT, label_px
 
     return label_px(BODY_PT + TOAST_TEXT_EXTRA_PT)
 
@@ -1033,7 +1033,7 @@ class IndependentQTPopup(ToolkitDialog):
             app = QApplication(sys.argv)
             created_app = True
             try:
-                from ..toolkit_theme import install as _install_theme
+                from ..theme.toolkit_theme import install as _install_theme
 
                 _install_theme(app)
             except Exception as exc:

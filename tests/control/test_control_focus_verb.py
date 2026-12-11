@@ -16,7 +16,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
-from src.ui import capture_server
+from src.ui.capture import capture_server
 
 
 def _shown(widget: QWidget) -> QWidget:

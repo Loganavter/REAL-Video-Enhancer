@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from ..Util import createDirectory, log, errorAndLog
 from ..constants import CUSTOM_MODELS_PATH
-from ..ui.QTcustom import RegularQTPopup
+from ..ui.dialogs.QTcustom import RegularQTPopup
 
 """
 Key value pairs of the model name in the GUI

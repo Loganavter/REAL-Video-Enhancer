@@ -45,8 +45,8 @@ except ModuleNotFoundError:  # pragma: no cover
 
 pytest.importorskip("PySide6")
 
-from src.ui.ProcessTab import ProcessTab, overwrite_prompt_path  # noqa: E402
-from src.ui.render_jobs import no_pending_job  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab, overwrite_prompt_path  # noqa: E402
+from src.ui.render.render_jobs import no_pending_job  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 

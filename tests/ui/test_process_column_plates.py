@@ -54,7 +54,9 @@ WINDOW_SIZE = (1163, 900)
 
 @pytest.fixture()
 def shell(qapp):
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
     from src.ui.shell.window import MainWindowShell
 
@@ -113,7 +115,7 @@ def test_the_rail_token_is_the_page_dark_and_a_recess_in_the_paper_look():
     2.4.x screenshot says otherwise for the dark look - `#leftMenuSubContainer` is #16191d, the page itself - so the
     rule is now stated per look instead of for both.
     """
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     for theme in ("dark", "light"):
         palette = toolkit_theme.palette(theme)
@@ -196,7 +198,7 @@ def test_the_tab_strip_keeps_air_above_it(shell):
 
 def test_the_rail_and_page_plate_are_the_page_in_the_dark_look(shell):
     """The dark look follows the owner's 2.4.x screenshots: the rail and the page plate are the PAGE colour."""
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     main, _window = shell
     rail_token = main.leftMenuSubContainer.background_token()

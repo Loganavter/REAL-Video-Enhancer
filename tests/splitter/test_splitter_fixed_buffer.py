@@ -150,7 +150,9 @@ def test_the_scene_states_clip_rects_in_the_buffers_pixels(qapp):
 
 def _shell(qapp):
     """The real window on the process page, like `test_splitter_drag_cost.py` builds it."""
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 

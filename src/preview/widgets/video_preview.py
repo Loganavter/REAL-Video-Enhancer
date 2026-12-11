@@ -58,9 +58,9 @@ from PySide6.QtWidgets import QLabel, QRhiWidget
 from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
-from ...ui import typography
-from ...ui.i18n import tr
-from ...ui.toolkit_theme import picture_surface_colour
+from ...ui.text import typography
+from ...ui.text.i18n import tr
+from ...ui.theme.toolkit_theme import picture_surface_colour
 from ..transport import telemetry
 from ..pair import CommittedPair, Half, PairWriter
 from ..source_register import ResultPicture, SourcePicture
@@ -1189,7 +1189,7 @@ class VideoPreviewSurface(QRhiWidget):
         A QSS string holds the colours it was built with, therefore `_on_theme_changed` builds it again; the labels are
         stock ``QLabel``s, so a stylesheet here is not the toolkit-QSS the painter pipeline forbids.
         """
-        from ...ui.toolkit_theme import token_color
+        from ...ui.theme.toolkit_theme import token_color
 
         palette = self.palette()
         back = token_color("dialog.background") or palette.color(palette.ColorRole.Window)

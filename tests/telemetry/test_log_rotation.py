@@ -62,7 +62,7 @@ def test_the_terminal_log_rotates_once_per_run_not_once_per_job(tmp_path, monkey
     The module's own docstring promises two RUNS, the same as `log.txt`. Rotation is per process, so a job appends to
     the run's file and the previous run survives as `.prev` (telemetry audit 2026-11-27, 5.9).
     """
-    from src.ui import terminal_log as module
+    from src.ui.render import terminal_log as module
 
     monkeypatch.setattr(module, "_ROTATED", set())
     path = tmp_path / "logs-terminal.txt"

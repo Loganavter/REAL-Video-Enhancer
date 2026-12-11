@@ -27,7 +27,7 @@ pytest.importorskip("sli_ui_toolkit")
 from PySide6.QtGui import QColor, QFontInfo, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from src.ui import typography  # noqa: E402
+from src.ui.text import typography
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
 
 PANE_SIZE = (800, 600)

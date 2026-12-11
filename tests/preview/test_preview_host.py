@@ -50,7 +50,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 
 pytest.importorskip("PySide6")
 
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.ui.pages.handles import ProcPageHandles  # noqa: E402
 from src.preview.compare import CompareController  # noqa: E402
 from src.preview.display_bridge import DisplayBridge  # noqa: E402
@@ -237,7 +237,7 @@ def test_the_hidden_pause_button_is_gone_from_the_page_tree_and_its_glue():
     names = {field.name for field in dataclasses.fields(ProcPageHandles)}
     assert "previewPauseButton" not in names, "the page's handle table must not carry the deleted transport"
 
-    for relative in ("src/ui/pages/proc_page.py", "src/ui/pages/handles.py", "src/ui/ProcessTab.py",
+    for relative in ("src/ui/pages/proc_page.py", "src/ui/pages/handles.py", "src/ui/tabs/ProcessTab.py",
                      "src/preview/use_cases/transport.py"):
         text = (REPO / relative).read_text(encoding="utf-8")
         assert "previewPauseButton" not in text, f"{relative} still names the deleted button"

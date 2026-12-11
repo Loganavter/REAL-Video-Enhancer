@@ -58,7 +58,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 from PySide6.QtCore import QCoreApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from src.ui import i18n  # noqa: E402
+from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
     GeneralSettingsPage,
     PipelineFacts,
@@ -107,7 +107,8 @@ def _page(qapp, language, *, factor: float = 1.0, width: int = 900) -> GeneralSe
     The custom-model row lives in that card (`generalUpscaleContainer`), and a closed deck gives every child a
     placeholder geometry, so the card is opened before anything is measured - the state the owner's screenshot shows.
     """
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     UiScale.get_instance().set_factor(factor)

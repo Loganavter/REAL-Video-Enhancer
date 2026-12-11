@@ -54,7 +54,7 @@ from PySide6.QtWidgets import QMainWindow  # noqa: E402
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.layout_policy import BODY_INSET_PX, PANE_FLOOR_PX  # noqa: E402
+from src.ui.layout.layout_policy import BODY_INSET_PX, PANE_FLOOR_PX  # noqa: E402
 
 #: The size every other layout gate measures the shell at (`test_preview_splitter.py`, `test_page_fit_box.py`).
 WINDOW_SIZE = (1163, 900)
@@ -73,7 +73,7 @@ GESTURE_COST_CEILING_MS = 1200.0
 @pytest.fixture()
 def process_state():
     """Leave the process-wide factor and language where they were: the singleton outlives a test."""
-    from src.ui import i18n
+    from src.ui.text import i18n
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
     scale = UiScale.get_instance()
@@ -97,7 +97,9 @@ def _shell(qapp, factor: float, *, size=WINDOW_SIZE):
     """
     from PySide6.QtWidgets import QStackedWidget
 
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 

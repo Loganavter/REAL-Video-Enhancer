@@ -59,14 +59,14 @@ def _combo(items: list[tuple[str, str]]) -> QComboBox:
 
 @pytest.fixture()
 def no_tensor_cores(monkeypatch):
-    from src.ui import GPUDetect
+    from src.ui.system import GPUDetect
 
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (False, "no int8 tensor cores"))
 
 
 @pytest.fixture()
 def logged(monkeypatch):
-    from src.ui import SettingsTab
+    from src.ui.tabs import SettingsTab
 
     lines: list[str] = []
     monkeypatch.setattr(SettingsTab, "log", lambda message, *a, **k: lines.append(str(message)))
@@ -78,7 +78,7 @@ def logged(monkeypatch):
     ("Лучшее качество", "Быстрое"),      # `ru`
 ], ids=["en", "ru"])
 def test_fast_is_removed_by_key_under_any_language(labels, no_tensor_cores, logged, qapp):
-    from src.ui.SettingsTab import hide_int8_preset_if_unsupported
+    from src.ui.tabs.SettingsTab import hide_int8_preset_if_unsupported
 
     combo = _combo([(labels[0], "best"), (labels[1], "fast")])
     settings = _Settings(quality_preset="fast")
@@ -93,7 +93,7 @@ def test_fast_is_removed_by_key_under_any_language(labels, no_tensor_cores, logg
 
 
 def test_the_log_does_not_claim_a_removal_that_did_not_happen(no_tensor_cores, logged, qapp):
-    from src.ui.SettingsTab import hide_int8_preset_if_unsupported
+    from src.ui.tabs.SettingsTab import hide_int8_preset_if_unsupported
 
     combo = _combo([("Best quality", "best")])          # this card never offered Fast
     settings = _Settings(quality_preset="fast")

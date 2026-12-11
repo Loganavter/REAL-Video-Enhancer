@@ -34,7 +34,9 @@ from PySide6.QtWidgets import QMainWindow, QWidget  # noqa: E402
 
 @pytest.fixture()
 def shell(qapp):
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
     from src.ui.shell.window import MainWindowShell
 

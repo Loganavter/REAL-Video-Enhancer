@@ -36,7 +36,9 @@ def _settle(qapp, turns: int = 10) -> None:
 
 @pytest.fixture()
 def home(qapp, factor_state):
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     i18n.configure_i18n("en")
@@ -58,7 +60,7 @@ def home(qapp, factor_state):
 def factor_state():
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     scale = UiScale.get_instance()
     before_factor, before_language = scale.factor(), i18n.current_language()

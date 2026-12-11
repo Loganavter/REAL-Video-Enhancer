@@ -16,11 +16,11 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `CheckBox` where it had a
 # `QCheckBox`, `Button` where it had a `QPushButton`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.widgets import Button, CheckBox, ComboBox, Slider, SurfacePanel, Text
-from src.ui.typography import apply, available_families, BODY_PT
+from ..text.typography import apply, available_families, BODY_PT
 from src.ui.pages.handles import AppSettingsHandles
 from sli_ui_toolkit.ui.managers.ui_scale import MAX_FACTOR, MIN_FACTOR
-from src.ui import i18n
-from src.ui.layout_metrics import scale_layout
+from ..text import i18n
+from ..layout.layout_metrics import scale_layout
 
 
 def _row_checkbox(parent) -> CheckBox:
@@ -31,7 +31,7 @@ def _row_checkbox(parent) -> CheckBox:
     * **the row size.** `CheckBox` builds on `Button`'s standalone control size, so an empty box is a fixed 36x36
       square (measured offscreen: `minimumSize() == maximumSize() == 36x36`, hint 24x30). RVE's row box is the
       indicator plus its label - the row's own height decides - so the square is released here.
-    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/SettingsTab.py` writes the setting from
+    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/tabs/SettingsTab.py` writes the setting from
       it). The toolkit declares `stateChanged`, but emits it from `setCheckState` only: a plain two-state click or
       `setChecked` emits `toggled(bool)` alone (measured), so without this line a click would never be persisted.
 
@@ -118,7 +118,7 @@ class RveSettingsPage:
         self.languageLayout.addWidget(self.language)
         self.verticalLayout_20.addLayout(self.languageLayout)
         # The interface font family, the language row's sibling. The combo lists what this machine can actually
-        # render, the bundled face first (`src/ui/typography.py::available_families`); the item data and the text are
+        # render, the bundled face first (`src/ui/text/typography.py::available_families`); the item data and the text are
         # the same family name, because unlike a language code a family has no separate endonym. Applying and
         # persisting it is the shell's one builder (`src/ui/shell/window.py`), which also restores it at startup: the
         # page builds the control, the owner of the setting applies it through `UiFont`.
@@ -177,7 +177,7 @@ class RveSettingsPage:
         self.uiScaleLayout.addWidget(self.uiScaleValue)
         self.verticalLayout_20.addWidget(self.uiScaleContainer)
         # The LOOK, the same row shape as the two above. Two entries, one per palette the app registers
-        # (`src/ui/toolkit_theme.py`); the item data is the theme name the settings file stores.
+        # (`src/ui/theme/toolkit_theme.py`); the item data is the theme name the settings file stores.
         self.themeLayout = QHBoxLayout()
         self.themeLayout.setSpacing(10)
         self.themeLayout.setContentsMargins(0, 0, 0, 0)
@@ -222,7 +222,7 @@ class RveSettingsPage:
             openRVEFolderBtn=self.openRVEFolderBtn,
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.rveSettings)
         self.retranslate()
         return self.rveSettings
@@ -240,7 +240,7 @@ class RveSettingsPage:
         self.theme.setItemText(1, QCoreApplication.translate("MainWindow", u"Light", None))
         self.font_family.setItemText(0, QCoreApplication.translate("MainWindow", u"Default", None))
         self.openRVEFolderBtn.setText(QCoreApplication.translate("MainWindow", u"Open RVE Folder", None))
-        # A tooltip is a catalogue document assembled from parts (`src/ui/i18n.py::tooltip`): it is rebuilt here with
+        # A tooltip is a catalogue document assembled from parts (`src/ui/text/i18n.py::tooltip`): it is rebuilt here with
         # the labels, not left at the language the page was built in.
         self.discord_rich_presence.setToolTip(i18n.tooltip(
             'Show REAL Video Enhancer in discord.'

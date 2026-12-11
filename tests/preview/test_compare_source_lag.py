@@ -325,7 +325,7 @@ def test_a_point_ask_names_its_own_frame_and_a_span_ask_keeps_the_lead():
     `target - lead`, and the pane's moment gate refused the only arrival - the flash stayed empty. A SPAN ask
     (the continuous fill) keeps the lead, because it keeps the next pair's source decoded.
     """
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     tab = object.__new__(ProcessTab)
     tab.page_handles = types.SimpleNamespace(proc=types.SimpleNamespace(previewLabel=Pane(ASK)))
@@ -430,7 +430,7 @@ def test_an_open_press_names_the_moment_its_flash_is_compared_at():
     """
     from types import SimpleNamespace
 
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     pane = SimpleNamespace(shown_time=lambda: 0.042)
     tab = object.__new__(ProcessTab)

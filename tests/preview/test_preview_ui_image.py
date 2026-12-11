@@ -30,7 +30,7 @@ try:
 except ImportError:
     print("NOQT"); raise SystemExit(0)
 cpuinfo = types.ModuleType("cpuinfo"); cpuinfo.get_cpu_info = lambda: {}; sys.modules["cpuinfo"] = cpuinfo
-from src.ui.QTcustom import UpdateGUIThread as T
+from src.ui.dialogs.QTcustom import UpdateGUIThread as T
 
 app = QtWidgets.QApplication([])
 clock = T(None)
@@ -72,7 +72,7 @@ except ImportError:
     print("NOQT"); raise SystemExit(0)
 cpuinfo = types.ModuleType("cpuinfo"); cpuinfo.get_cpu_info = lambda: {}; sys.modules["cpuinfo"] = cpuinfo
 app = QtWidgets.QApplication([])
-from src.ui import HomeTab as HT
+from src.ui.tabs import HomeTab as HT
 HT.CHANGELOG_CACHE = cache
 HT.NotesFetcher.run = lambda self: None          # no network in a test
 

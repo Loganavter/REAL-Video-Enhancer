@@ -54,7 +54,8 @@ def _settle(qapp, rounds: int = 8) -> None:
 @pytest.fixture()
 def pages(qapp):
     """The real Render Settings page plus the real General page the deck field lives on."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.pages.general_settings import GeneralSettingsPage
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 

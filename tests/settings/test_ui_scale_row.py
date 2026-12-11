@@ -25,7 +25,7 @@ pytest.importorskip("PySide6")
 
 from sli_ui_toolkit.ui.managers.ui_scale import MAX_FACTOR, MIN_FACTOR, UiScale
 
-from src.ui.settings_store import DEFAULT_UI_SCALE, UI_SCALE_MAX, UI_SCALE_MIN, validate_ui_scale
+from src.ui.settings.settings_store import DEFAULT_UI_SCALE, UI_SCALE_MAX, UI_SCALE_MIN, validate_ui_scale
 
 
 class _Settings:
@@ -50,7 +50,9 @@ def restore_factor():
 
 @pytest.fixture()
 def page(qapp):
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.pages.settings_page import SettingsPagePage
 
     i18n.configure_i18n("en")

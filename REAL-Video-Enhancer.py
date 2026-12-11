@@ -43,20 +43,20 @@ createDirectory(os.path.join(CWD, "bin"))
 
 from src.integrations.DownloadModels import DownloadModel
 from src.integrations.DownloadDeps import Python, DownloadDependencies
-from src.ui.ProcessTab import ProcessTab
-from src.ui.DownloadTab import DownloadTab
-from src.ui.SettingsTab import SettingsTab, Settings
+from src.ui.tabs.ProcessTab import ProcessTab
+from src.ui.tabs.DownloadTab import DownloadTab
+from src.ui.tabs.SettingsTab import SettingsTab, Settings
 from src.ui.use_cases import startup as startup_io
 # The output path's one owner: the string the field shows, the string a render writes to, and the directory fallback
 # (`src/ui/output_path.py` holds the rules; this module only wires them to widgets and to the settings file).
-from src.ui import output_path as output_path_io
-from src.ui.stage_cards import keep_stage_cards_operable
+from src.ui.files import output_path as output_path_io
+from src.ui.render.stage_cards import keep_stage_cards_operable
 from src.ui.use_cases import models as model_io
-from src.ui.HomeTab import HomeTab
+from src.ui.tabs.HomeTab import HomeTab
 from src.Backendhandler import BackendHandler
-from src.ui.AnimationHandler import AnimationHandler
-from src.ui.QTcustom import RegularQTPopup, NotificationOverlay, TextOutputPopup
-from src.ui.RenderQueue import RenderQueue, RenderOptions, batch_add_message
+from src.ui.animation.AnimationHandler import AnimationHandler
+from src.ui.dialogs.QTcustom import RegularQTPopup, NotificationOverlay, TextOutputPopup
+from src.ui.render.RenderQueue import RenderQueue, RenderOptions, batch_add_message
 from src.media.VideoInfo import VideoLoader
 
 svg = (
@@ -122,7 +122,7 @@ class MainWindow(QMainWindow):
         # that lazily, and on a real Wayland session the promotion races the preview pane's first paint: Qt prints
         # `QRhiWidget: No QRhi` and emits renderFailed (BlinkTable measured the same race; Telegram's lib_ui fixes it
         # with `GL::EnsureWindowRhi`). This is that fix, ported in src/ui/rhi_surface.py.
-        from src.ui.rhi_surface import install_rhi_primer
+        from src.ui.render.rhi_surface import install_rhi_primer
 
         install_rhi_primer(self)
 
@@ -169,7 +169,7 @@ class MainWindow(QMainWindow):
         # `self.page_handles` (`src/ui/pages/handles.py`). Every page widget this class touches is a required field on
         # it, reached as `self.page_handles.<group>.<name>` - the window copies no page attribute onto itself.
         start_time = time.time()
-        from src.ui import toolkit_boot
+        from src.ui.theme import toolkit_boot
         toolkit_boot.ensure()               # the pages import toolkit widgets: make that dependency explicit here
         from src.ui.shell.window import MainWindowShell
         self.shell = MainWindowShell()
@@ -179,7 +179,9 @@ class MainWindow(QMainWindow):
         # P0 of plan-rve-ui-on-toolkit: put toolkit widgets into the live window and look at the result.
         # Off by default; RVE_TOOLKIT_SPIKE=1 is a measurement, not a migration.
         try:
-            from src.ui import capture_server, layout_dump, page_capture
+            from src.ui.capture import capture_server
+            from src.ui.layout import layout_dump
+            from src.ui.capture import page_capture
             if capture_server.enabled():
                 # Long-lived: boot once, answer snapshot requests from disk (harness/scripts/ui_live.py drives it).
                 capture_server.install(self)
@@ -296,7 +298,7 @@ class MainWindow(QMainWindow):
         # after the theme had already applied RVE's (measured: unmigrated pages shifted, `mainwindow` palette != app
         # palette). The stock build keeps it - that is the look being reproduced.
         try:
-            from src.ui import toolkit_theme as _toolkit_theme
+            from src.ui.theme import toolkit_theme as _toolkit_theme
             _theme_owns_look = _toolkit_theme.enabled()
         except Exception:
             _theme_owns_look = False
@@ -942,7 +944,7 @@ class MainWindow(QMainWindow):
         # (reported 2026-12-08: the notice arrived at start, when the answer could no longer change the path it was
         # about). A "No" adds nothing: nothing is queued and nothing on disk is touched, so the person can pick a free
         # name and add again. A "Yes" is recorded on the row, and the start pass skips it (`checkForOverwrite`).
-        from src.ui.ProcessTab import would_ask_for_overwrite
+        from src.ui.tabs.ProcessTab import would_ask_for_overwrite
 
         if would_ask_for_overwrite(output_path):
             if not self.processTab.askForOverwrite(output_path):
@@ -1053,7 +1055,7 @@ class MainWindow(QMainWindow):
             # file and a "No" skips only that file - the derived `_(n)` name means collisions are the exception, not the
             # rule. The question is modal and runs its own event loop; the pump's re-entry guard is what keeps a second
             # slice out of it.
-            from src.ui.ProcessTab import would_ask_for_overwrite
+            from src.ui.tabs.ProcessTab import would_ask_for_overwrite
 
             if would_ask_for_overwrite(default_output_path):
                 if not self.processTab.askForOverwrite(default_output_path):
@@ -1121,8 +1123,8 @@ class MainWindow(QMainWindow):
             return
         # An input that cannot be read is refused HERE: the backend's probe of an empty/unreadable path used to raise
         # (ZeroDivisionError on a zero fps) and the pane reported a traceback for what is really "no file chosen".
-        from src.ui import i18n
-        from src.ui.render_jobs import missing_input, no_pending_job
+        from src.ui.text import i18n
+        from src.ui.render.render_jobs import missing_input, no_pending_job
 
         # NOTHING WOULD RUN: every row is done, failed or cancelled. The pass takes `pending` rows only, so this start
         # used to disable the page, open the Render Queue tab and switch the transport to "running" only to end in the
@@ -1155,7 +1157,7 @@ class MainWindow(QMainWindow):
         self.processTab.run(renderQueue, confirm_overwrite=False)
 
     def disableProcessPage(self):
-        from src.ui.widget_tree import enabled_widget_children
+        from src.ui.layout.widget_tree import enabled_widget_children
 
         # WIDGETS only: `children()` also returns plain `QObject`s, and the i18n relay (`src/ui/i18n._PageRelay`) is
         # one - `child.setEnabled` on it raised AttributeError and killed `startRender` before the first frame
@@ -1196,7 +1198,7 @@ class MainWindow(QMainWindow):
         general.outputFileContainer.setEnabled(True)
 
     def enableProcessPage(self):
-        from src.ui.widget_tree import enabled_widget_children
+        from src.ui.layout.widget_tree import enabled_widget_children
 
         general = self.page_handles.general
         for child in enabled_widget_children(general.generalSettings):
@@ -1220,8 +1222,8 @@ class MainWindow(QMainWindow):
             NotificationOverlay("Please select a video file!", self, timeout=1500)
             return
         if multi_file:
-            from src.ui.batch_probe import BatchProbeThread
-            from src.ui.video_scan import video_files
+            from src.ui.files.batch_probe import BatchProbeThread
+            from src.ui.files.video_scan import video_files
 
             self.page_handles.general.outputFileText.setEnabled(False)
             # The batch is REPLACED by a new folder, never appended to: picking a folder twice used to double every
@@ -1270,7 +1272,7 @@ class MainWindow(QMainWindow):
         probe is applied only if its generation is still current, so choosing a second file cannot be answered by
         the first file's result.
         """
-        from src.ui.input_probe import InputProbeThread
+        from src.ui.files.input_probe import InputProbeThread
 
         self._inputProbeGeneration = getattr(self, "_inputProbeGeneration", 0) + 1
         generation = self._inputProbeGeneration
@@ -1348,8 +1350,8 @@ class MainWindow(QMainWindow):
         This used to be a loop of `VideoLoader` on the GUI thread, one backend interpreter per file (0.16 s each here,
         so half a minute for 200 files), and it re-ran for every file again when the batch was added to the queue.
         """
-        from src.ui import i18n
-        from src.ui.batch_probe import BatchProbeThread
+        from src.ui.text import i18n
+        from src.ui.files.batch_probe import BatchProbeThread
 
         if getattr(self, "_batchProbe", None) is not None:
             self._batchProbe.wait()
@@ -1651,7 +1653,7 @@ def main(file_to_open=None):
     # down the platform's ladder, and a machine with nothing usable resolves to `null` so the page builds its raster
     # pane instead of painting a dead one. The answer is remembered, so the next launch starts on the API that worked.
     try:
-        from src.ui import rhi_surface
+        from src.ui.render import rhi_surface
 
         _rhi_backend, _rhi_reason = rhi_surface.resolve_at_startup()
         log(f"preview RHI backend: {_rhi_backend}" + (f" ({_rhi_reason})" if _rhi_reason else ""))
@@ -1662,7 +1664,7 @@ def main(file_to_open=None):
     # English repainted into it after the window is up. `src/ui/i18n.py` owns the table and the toolkit binding; the
     # value comes from `settings.txt` (`language`), and an unknown one reads as English.
     try:
-        from src.ui import i18n
+        from src.ui.text import i18n
 
         # Early on purpose: the window owner (`MainWindowShell.build`) guarantees the same configuration for every
         # other entry point, but doing it before the window exists is what makes the FIRST paint translated.
@@ -1676,7 +1678,7 @@ def main(file_to_open=None):
     # Before the theme: `toolkit_theme.install` imports the toolkit, and without the path it would "fail" into RVE's
     # own palette and log an error nobody reads - the app would then run with toolkit widgets on a stock palette.
     try:
-        from src.ui import toolkit_boot
+        from src.ui.theme import toolkit_boot
         toolkit_boot.ensure()
     except Exception as _boot_exc:
         log(f"toolkit bootstrap failed: {_boot_exc}")
@@ -1696,7 +1698,7 @@ def main(file_to_open=None):
     _stamp("QApplication ready")
     theme_installed = False
     try:
-        from src.ui import toolkit_theme
+        from src.ui.theme import toolkit_theme
         if toolkit_theme.enabled():
             for line in toolkit_theme.install(app):
                 log("toolkit theme: " + line)
@@ -1711,7 +1713,7 @@ def main(file_to_open=None):
     if not theme_installed:
         # The theme is off: apply RVE's own palette, which now lives with the token table it mirrors
         # (`toolkit_theme.qt_palette()`) rather than in the deleted `src/ui/QTstyle.py`.
-        from src.ui.toolkit_theme import qt_palette
+        from src.ui.theme.toolkit_theme import qt_palette
         app.setPalette(qt_palette())
 
     """if not "--unlock" in sys.argv:

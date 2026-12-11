@@ -82,14 +82,16 @@ def glue(qapp, tmp_path, monkeypatch):
     parent (the handle surface, the one settings object, the pane refresh and the page switch), the same
     shape `test_settings_three_answers.py::_glue` builds.
     """
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
     from src.ui.pages.encoder_options import EncoderOptionsPage
-    from src.ui.settings_store import Settings
-    import src.ui.GPUDetect as GPUDetect
+    from src.ui.settings.settings_store import Settings
+    import src.ui.system.GPUDetect as GPUDetect
 
     # The card's int8 policy is not this file's subject; the real probe shells out to nvidia-smi / torch.
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card runs int8"))
@@ -138,7 +140,7 @@ def glue(qapp, tmp_path, monkeypatch):
         def switchToSettingsPage(self):
             pass
 
-    from src.ui.SettingsTab import SettingsTab
+    from src.ui.tabs.SettingsTab import SettingsTab
 
     tab = SettingsTab(
         _FakeWindow(),
@@ -273,7 +275,7 @@ def test_a_codec_without_speed_never_stores_a_value_for_it(glue, monkeypatch, tm
 
 def test_retranslate_rebuilds_the_same_ladder_in_the_new_language(glue):
     """A language pass restates the rungs (translated labels) and keeps the user's current one."""
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     speed = glue.handles.encoder.video_encoder_speed
     _select_encoder(glue, "libx264")

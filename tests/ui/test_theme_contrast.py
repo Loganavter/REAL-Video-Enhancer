@@ -129,7 +129,7 @@ def test_the_gate_fails_a_strip_whose_ink_is_its_plate(qapp, theme, tmp_path, ca
     from PySide6.QtWidgets import QApplication
     from sli_ui_toolkit.theme import ThemeManager
 
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     def collide(shell):
         manager = ThemeManager.get_instance()
@@ -180,7 +180,7 @@ def test_a_colliding_accent_leaves_every_chip_readable(qapp, theme, tmp_path, ca
     from PySide6.QtWidgets import QApplication
     from sli_ui_toolkit.theme import ThemeManager
 
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     def collide_accent(shell):
         manager = ThemeManager.get_instance()

@@ -47,8 +47,8 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 
 from PySide6.QtCore import QPoint  # noqa: E402
 
-from src.ui import i18n  # noqa: E402
-from src.ui.queue_rows import (  # noqa: E402
+from src.ui.text import i18n
+from src.ui.queue.queue_rows import (  # noqa: E402
     QUEUE_CAPTION_EXPORTS,
     QUEUE_CAPTION_PROPERTIES,
     QUEUE_CAPTION_STATUS,
@@ -86,7 +86,8 @@ def _job(name: str = "D:/videos/Clip.mkv"):
 
 
 def _toolkit(qapp):
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)
@@ -95,7 +96,7 @@ def _toolkit(qapp):
 
 def _tab_table(qapp):
     """The REAL Render Queue page's table, shown, wired to a real queue with `count` jobs."""
-    from src.ui.RenderQueue import RenderQueue
+    from src.ui.render.RenderQueue import RenderQueue
     from src.ui.pages.render_queue_tab import RenderQueueTabPage
 
     _toolkit(qapp)
@@ -128,8 +129,8 @@ def _card_page(qapp):
 
 def _fill_card(page, qapp, count: int = 3):
     """Mirror `count` jobs into the card through the glue's own two calls (painter, then names)."""
-    from src.ui.RenderQueue import RenderQueue
-    from src.ui.queue_rows import queue_row_painter as painter_for
+    from src.ui.render.RenderQueue import RenderQueue
+    from src.ui.queue.queue_rows import queue_row_painter as painter_for
 
     table = page.infoQueueRows
     queue = RenderQueue(table)

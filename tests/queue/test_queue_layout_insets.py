@@ -26,7 +26,7 @@ if "resources_rc" not in sys.modules:
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QMouseEvent  # noqa: E402
 
-from src.ui.queue_rows import (  # noqa: E402
+from src.ui.queue.queue_rows import (  # noqa: E402
     QUEUE_CONTENT_INSET_PX,
     QUEUE_ROW_GAP_PX,
     RenderQueueTable,
@@ -103,7 +103,7 @@ def test_the_first_row_starts_at_the_inset_and_the_last_ends_at_the_same_air(qap
     first = _bound(table)[0]
     # Horizontally the cells keep a small SPAN from the plate's edges (`QUEUE_ROW_SPAN_PX`), and the captions band is
     # narrowed by the same number so a caption stands over its column. The vertical air is the body's.
-    from src.ui.queue_rows import QUEUE_ROW_SPAN_PX
+    from src.ui.queue.queue_rows import QUEUE_ROW_SPAN_PX
     from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
     span = int(scaled_px(QUEUE_ROW_SPAN_PX))

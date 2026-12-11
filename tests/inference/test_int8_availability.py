@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 pytest.importorskip("PySide6")
 pytest.importorskip("requests")
 
-from src.ui.GPUDetect import INT8_MIN_CAPABILITY, int8_decision  # noqa: E402
+from src.ui.system.GPUDetect import INT8_MIN_CAPABILITY, int8_decision  # noqa: E402
 
 
 def test_ampere_ada_hopper_and_blackwell_are_supported():

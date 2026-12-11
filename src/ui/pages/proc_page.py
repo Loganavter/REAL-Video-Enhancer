@@ -19,10 +19,10 @@ from PySide6.QtCore import (QCoreApplication, QEvent, QObject, QPoint, QSize, Qt
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout,
     QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
-from src.ui.layout_policy import (BODY_INSET_PX, COLUMN_DESIGN_PX, PANE_FLOOR_PX,
+from ..layout.layout_policy import (BODY_INSET_PX, COLUMN_DESIGN_PX, PANE_FLOOR_PX,
                                   PANE_GAP_PX,
     SIDE, STACK, column_floor_for_factor, layout_decision)
-from src.ui.settings_store import PREVIEW_SPLIT_SIDE_KEY, PREVIEW_SPLIT_STACK_KEY, preview_split
+from ..settings.settings_store import PREVIEW_SPLIT_SIDE_KEY, PREVIEW_SPLIT_STACK_KEY, preview_split
 
 #: The SIDE split as a SHARE of the splitter's extent (0..1). A second key on purpose: `preview_split_side` is a length
 #: in design px and its own validator rejects a fraction, and a share is what keeps the column the same FRACTION of the
@@ -35,10 +35,10 @@ from src.ui.pages.encoder_options import EncoderOptionsPage
 from src.ui.pages.render_queue_tab import RenderQueueTabPage
 from src.ui.pages.logs_page import LogsPage
 from src.ui.pages.handles import ProcPageHandles
-from src.ui import i18n
-from src.ui.icons import themed_lazy
-from src.ui.typography import apply
-from src.ui.scale_follower import ScaleFollower
+from ..text import i18n
+from ..theme.icons import themed_lazy
+from ..text.typography import apply
+from ..layout.scale_follower import ScaleFollower
 from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_button, tab_style
 
 # Layer B (2026-11-21): the three widget classes this page no longer builds stock. `TopTabHost` is the tab host, built
@@ -51,7 +51,7 @@ from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_button, tab_style
 from sli_ui_toolkit.ui.managers.ui_scale import UiScale, scaled_px
 from sli_ui_toolkit.widgets import (Button, DoubleSpinBox, ImageLabel, MinimalistScrollBar, OverlayScrollArea,
                                     Splitter, SurfacePanel, Text, TopTabHost)
-from src.ui.layout_metrics import scale_layout
+from ..layout.layout_metrics import scale_layout
 
 #: Qt's spin-box text alignment (`QAbstractSpinBox().alignment()` is AlignLeft|AlignVCenter); the toolkit field
 #: defaults to centre, which would move every value to the middle of its box.
@@ -557,7 +557,7 @@ class ProcPagePage:
     def build(self, settings=None):
         """Build the widget tree and return the page root.
 
-        ``settings`` is the settings owner (`src/ui/settings_store.Settings`), handed over by the window that builds
+        ``settings`` is the settings owner (`src/ui/settings/settings_store.Settings`), handed over by the window that builds
         the pages - it is where the preview splitter's two per-mode splits are read and written. A page built on its
         own (a test, the capture walker) passes nothing and keeps the design split without persisting anything.
         """
@@ -644,7 +644,7 @@ class ProcPagePage:
         # the strip and its markers, all in one QRhi pass. `RVE_UI_RASTER_PREVIEW=1` keeps the old pixmap label for one
         # A/B - the fallback exists because a first QRhiWidget changes the window's compositing path on this stack.
 
-        from src.ui.rhi_surface import gpu_preview_available
+        from ..render.rhi_surface import gpu_preview_available
 
         # The raster pane is not only an A/B switch any more: when the process has no usable GL/EGL context every
         # QRhiWidget renders nothing (`No QRhi`), so the page falls back on its own instead of showing an empty plate.
@@ -665,7 +665,7 @@ class ProcPagePage:
             self.previewLabel = VideoPreviewSurface(self.previewSubContainer)
             self.previewLabel.setObjectName(u"previewLabel")
             # Ask for the configured backend explicitly and make a failure name itself (`RVE_UI_RHI_BACKEND`).
-            from src.ui.rhi_surface import configure_rhi_widget
+            from ..render.rhi_surface import configure_rhi_widget
 
             configure_rhi_widget(self.previewLabel)
             # The pane is opaque (an RHI widget cannot alpha-blend with its siblings) and shows this colour wherever no
@@ -673,7 +673,7 @@ class ProcPagePage:
 
             # The matte, in BOTH themes: a video on a paper-white page reads as a silhouette, so the picture keeps its
             # dark surface even when everything around it is light (the light theme's stated twist).
-            from src.ui import toolkit_theme
+            from ..theme import toolkit_theme
 
             self.previewLabel.set_background_colour(
                 toolkit_theme.picture_surface_colour() or "#24252a")
@@ -1052,7 +1052,7 @@ class ProcPagePage:
             layoutState=self.layoutState,
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.procPage)
         self.retranslate()
         # The shell registers ONE row section over this provider. The tab strip is its first row, the current tab's

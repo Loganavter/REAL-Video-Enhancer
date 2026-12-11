@@ -36,7 +36,8 @@ if "resources_rc" not in sys.modules:
 @pytest.fixture()
 def captured(qapp, monkeypatch):
     """The app's palette installed, and the underline config each paint asks for captured without painting."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.widgets.atomic import custom_line_edit as module
 
     toolkit_boot.ensure()

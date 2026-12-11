@@ -102,7 +102,7 @@ def test_tile_reuse_help_does_not_promise_an_auto_default():
 
 def test_the_app_builds_no_tile_reuse_flag():
     """The second half of the same fact: the app's command builder has no tile-reuse argument to send."""
-    source = (_ROOT / "src" / "ui" / "render_command.py").read_text(encoding="utf-8")
+    source = (_ROOT / "src" / "ui" / "render" / "render_command.py").read_text(encoding="utf-8")
     assert "tile_reuse" not in source
 
 

@@ -1,6 +1,6 @@
 """The display channel's byte contract, offscreen and without a GPU.
 
-The pane reads these bytes with its own copy of the layout (`src/ui/QTcustom.py`), so every offset here
+The pane reads these bytes with its own copy of the layout (`src/ui/dialogs/QTcustom.py`), so every offset here
 is a promise between two processes that never see each other's code: a field at the wrong offset does
 not raise, it draws a torn or colour-shifted picture. These tests pin the offsets, the two-slot sequence
 flip, the "nobody is watching" refusal and a real shared-memory round trip, plus the 16-byte seek block

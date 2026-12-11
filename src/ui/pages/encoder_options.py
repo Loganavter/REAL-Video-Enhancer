@@ -18,11 +18,11 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from sli_ui_toolkit.widgets import ComboBox, CustomLineEdit, OverlayScrollArea, SurfacePanel, Text
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from src.ui.widgets.combo_width import cap_combo_to_row
-from src.ui.typography import apply, BODY_PT, GROUP_TITLE_PT
-from src.ui.scale_follower import ScaleFollower
+from ..text.typography import apply, BODY_PT, GROUP_TITLE_PT
+from ..layout.scale_follower import ScaleFollower
 from src.ui.pages.handles import EncoderHandles
-from src.ui import i18n
-from src.ui.layout_metrics import scale_layout
+from ..text import i18n
+from ..layout.layout_metrics import scale_layout
 from src.models import VideoEncoderCatalog as catalog
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
@@ -421,7 +421,7 @@ class EncoderOptionsPage:
             encoderSettings=self.encoderSettings,
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.encoderOptions)
         self.retranslate()
         # The log row is host geometry: re-stated at the factor in force now and on every later change, so the header
@@ -516,7 +516,7 @@ class EncoderOptionsPage:
         self.video_pixel_format.setItemText(3, u"yuv420p (10 bit)")
         self.video_pixel_format.setItemText(4, u"yuv422p (10 bit)")
         self.video_pixel_format.setItemText(5, u"yuv444p (10 bit)")
-        # Tooltips are catalogue documents assembled from parts (`src/ui/i18n.py::tooltip`), so they are rebuilt in
+        # Tooltips are catalogue documents assembled from parts (`src/ui/text/i18n.py::tooltip`), so they are rebuilt in
         # this pass: a `setToolTip` left in `build()` keeps the language the page was built in. The encoder command's
         # tooltip is already rebuilt above through `_encoder_command_tooltip.set_help`.
         self.encoder.setToolTip(i18n.tooltip(

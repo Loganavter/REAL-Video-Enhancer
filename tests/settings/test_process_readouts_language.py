@@ -1,7 +1,7 @@
 """The process page's run readouts live in ONE surface: the video-info pane's run card.
 
 History: the page's chrome used to repeat the run as three `Text` labels under the preview (`ETA: …`, `FPS: …`,
-`STATUS: …`), rebuilt by the 100 ms tick in `src/ui/ProcessTab.py::updateProcessTab` and by `setStatus` outside it.
+`STATUS: …`), rebuilt by the 100 ms tick in `src/ui/tabs/ProcessTab.py::updateProcessTab` and by `setStatus` outside it.
 That made the labels a language hazard (the tick's literals rewrote the chrome's Russian keys within one tick,
 measured live 2026-11-24) - and then a duplicate, once the pane grew a run card that shows frame / percent / ETA / fps /
 status / elapsed from the same state. The labels were removed on 2026-11-26 (`d87bbe98` added the card, this row
@@ -60,8 +60,8 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui import i18n  # noqa: E402
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.text import i18n
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
 sys.path[:] = _ORIGINAL_SYS_PATH
@@ -95,7 +95,8 @@ def language(qapp):
 
 def _page(qapp):
     """The real process page, shown, with the translator installed on its own root."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.pages.proc_page import ProcPagePage
 
     toolkit_boot.ensure()

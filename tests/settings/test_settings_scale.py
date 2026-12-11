@@ -88,7 +88,8 @@ def _settle(qapp):
 
 
 def _prepare(qapp, factor: float):
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     UiScale.get_instance().set_factor(factor)
     toolkit_boot.ensure()
@@ -230,7 +231,7 @@ def test_the_info_pane_blocks_follow_the_factor(qapp, factor):
     """The pane's toolkit labels scale once (design px -> the toolkit's resolution) and its hairlines/insets scale."""
     from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
-    from src.ui.typography import CAPTION_PT, GROUP_TITLE_PT, label_px
+    from src.ui.text.typography import CAPTION_PT, GROUP_TITLE_PT, label_px
 
     general = _general(qapp, factor)
 

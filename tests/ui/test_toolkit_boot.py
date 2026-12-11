@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import sys
 
-from src.ui import toolkit_boot
+from src.ui.theme import toolkit_boot
 
 
 def test_source_resolves_or_is_already_importable() -> None:

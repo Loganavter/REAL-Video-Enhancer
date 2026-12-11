@@ -20,7 +20,7 @@ import pytest
 from src.ui.pages import handles
 
 ROOT = Path(__file__).resolve().parents[2]
-GLUE = (ROOT / "src" / "ui" / "ProcessTab.py", ROOT / "src" / "ui" / "SettingsTab.py")
+GLUE = (ROOT / "src" / "ui" / "tabs" / "ProcessTab.py", ROOT / "src" / "ui" / "tabs" / "SettingsTab.py")
 PAGES = ROOT / "src" / "ui" / "pages"
 SHELL = ROOT / "src" / "ui" / "shell" / "window.py"
 

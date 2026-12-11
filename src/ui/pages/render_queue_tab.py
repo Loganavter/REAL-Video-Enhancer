@@ -21,9 +21,9 @@ from sli_ui_toolkit.widgets import SurfacePanel
 # Buttons). It keeps the old list's call surface (`count`, `selectedRows`, `currentRowChanged`, ...), so the model, the
 # queue menu and the capture channel stay on the same names.
 from src.ui.pages.handles import RenderQueueHandles
-from src.ui.queue_rows import render_queue
-from src.ui import i18n
-from src.ui.layout_metrics import scale_layout
+from ..queue.queue_rows import render_queue
+from ..text import i18n
+from ..layout.layout_metrics import scale_layout
 
 
 class RenderQueueTabPage:
@@ -94,7 +94,7 @@ class RenderQueueTabPage:
         # The bottom "Finished Output Files" list is gone (owner, 2026-11-22): a finished job stays in the queue with its
         # final state, so the page is ONE list and it takes the whole height instead of sharing it with a second pane.
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.renderQueueTab)
         self.retranslate()
         self._handles = RenderQueueHandles(renderQueueListWidget=self.renderQueueListWidget)

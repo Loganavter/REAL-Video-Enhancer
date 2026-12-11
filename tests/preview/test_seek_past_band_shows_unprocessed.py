@@ -36,7 +36,7 @@ def _process_tab():
         stub = types.ModuleType("pypresence")
         stub.Presence = object
         sys.modules["pypresence"] = stub
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     return ProcessTab
 

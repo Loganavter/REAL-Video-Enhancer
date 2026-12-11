@@ -137,7 +137,7 @@ class _Tab:
 
 
 def _fill_line(fresh) -> dict[str, str]:
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     lines, _ = fresh
     generation_seen: list[int] = []
@@ -171,7 +171,7 @@ def test_newest_says_in_its_name_that_it_is_generation_filtered(fresh):
 
 def test_an_older_generation_reads_as_a_dash_and_the_docs_say_so(fresh):
     """A dash is 'nothing from THIS generation', and the dictionary must say it where the reader looks."""
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     lines, _ = fresh
     register = _Register(total=24, block=0, decoder=24, newest=None, generation_seen=[])

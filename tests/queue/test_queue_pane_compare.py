@@ -62,7 +62,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import QObject, Signal  # noqa: E402
 
 from src.preview.transport import decode as video_decode  # noqa: E402
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.preview.source_register import SourceRegister  # noqa: E402
 from src.preview.use_cases import supply  # noqa: E402
 

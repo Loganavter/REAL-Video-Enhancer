@@ -26,7 +26,7 @@ pytest.importorskip("sli_ui_toolkit")
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.settings_store import Settings  # noqa: E402
+from src.ui.settings.settings_store import Settings  # noqa: E402
 
 #: A line only a person could have typed: it names an encoder the row does not, at a quality the rows do not show.
 MANUAL = "-c:v hevc_nvenc -cq:v 10 -preset p1 -pix_fmt yuv420p10le -c:a copy -c:s copy"
@@ -35,13 +35,14 @@ _ROOTS: list[object] = []
 
 
 def _glue(qapp, tmp_path, monkeypatch, stored: dict[str, str]):
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
     from src.ui.pages.download_page import DownloadPagePage
     from src.ui.pages.general_settings import GeneralSettingsPage
     from src.ui.pages.settings_page import SettingsPagePage
     from src.ui.pages.encoder_options import EncoderOptionsPage
-    import src.ui.GPUDetect as GPUDetect
+    import src.ui.system.GPUDetect as GPUDetect
 
     monkeypatch.setattr(GPUDetect, "int8_body_available", lambda: (True, "the test card runs int8"))
     UiScale.get_instance().set_factor(1.0)
@@ -90,7 +91,7 @@ def _glue(qapp, tmp_path, monkeypatch, stored: dict[str, str]):
         def switchToSettingsPage(self):
             pass
 
-    from src.ui.SettingsTab import SettingsTab
+    from src.ui.tabs.SettingsTab import SettingsTab
 
     window = _FakeWindow()
     tab = SettingsTab(window, halfPrecisionSupport=True, pytorch_gpu_count=1, ncnn_gpu_count=1)

@@ -69,7 +69,7 @@ from PySide6.QtCore import QObject, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from src.ui.ProcessTab import COMPARE_POOL_FRAMES, ProcessTab, _pane_result  # noqa: E402
+from src.ui.tabs.ProcessTab import COMPARE_POOL_FRAMES, ProcessTab, _pane_result  # noqa: E402
 from src.preview.source_register import ResultPicture, SourcePicture, SourceRegister  # noqa: E402
 from src.preview.transport.frames import FrameRef  # noqa: E402
 from src.preview.widgets import video_preview as pane_module  # noqa: E402

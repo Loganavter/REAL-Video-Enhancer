@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WINDOW = ROOT / "src" / "ui" / "shell" / "window.py"
-POLICY = ROOT / "src" / "ui" / "wheel_policy.py"
+POLICY = ROOT / "src" / "ui" / "layout" / "wheel_policy.py"
 APP = ROOT / "REAL-Video-Enhancer.py"
 
 

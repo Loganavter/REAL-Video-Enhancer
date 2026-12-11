@@ -68,7 +68,7 @@ from PySide6.QtGui import QColor  # noqa: E402
 from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager  # noqa: E402
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 
-from src.ui.RenderQueue import JobState  # noqa: E402
+from src.ui.render.RenderQueue import JobState  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
@@ -82,7 +82,7 @@ def _application(qapp):
     The chart paints the theme's ``accent`` TOKEN, so the token has to resolve to the colour the app ships (a
     QDialog cannot be constructed without an application either - Qt aborts, it does not raise).
     """
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     toolkit_theme.install(qapp)
     return qapp

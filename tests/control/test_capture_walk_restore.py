@@ -1,7 +1,7 @@
 """The capture walk is an instrument: it must hand the interface back the way it took it.
 
 Defect this file pins (measured live 2026-11-24 on a freshly booted instance): the control channel's warm-up walk
-(`src/ui/capture_server.py`) visits every page and every tab of every page and then writes `ready` - leaving the window
+(`src/ui/capture/capture_server.py`) visits every page and every tab of every page and then writes `ready` - leaving the window
 on the LAST page and the LAST tab. On the settings-nested page that was `state:processSettingsContainer ->
 currentIndex: 4` (the Logs tab, an empty console) and `state:tabWidget -> currentIndex: 2`, which reads exactly like a
 blank page in a screenshot. One click on any tab fixed the view, and the page rendered correctly: the walk, not the
@@ -29,7 +29,8 @@ pytest.importorskip("PySide6")
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QStackedWidget, QTabWidget, QWidget  # noqa: E402
 
-from src.ui import capture_server, page_capture  # noqa: E402
+from src.ui.capture import capture_server
+from src.ui.capture import page_capture
 
 
 class TopTabHost(QWidget):
@@ -182,7 +183,8 @@ def test_the_boot_page_and_tab_survive_a_walk_in_the_real_shell(app):
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
     from PySide6.QtWidgets import QMainWindow
 
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     toolkit_boot.ensure()

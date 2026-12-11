@@ -77,7 +77,7 @@ EXPECTED_TOTAL = 23
 @pytest.fixture()
 def language(qapp):
     """The real i18n module, configured in English, restored to the language it found afterwards."""
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     before = i18n.current_language()
     i18n.configure_i18n("en")
@@ -91,7 +91,8 @@ def _build_shell(qapp):
         sys.modules["resources_rc"] = types.ModuleType("resources_rc")
     from PySide6.QtWidgets import QMainWindow
 
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     toolkit_boot.ensure()
@@ -132,7 +133,7 @@ def _catalogue_tooltips(roots):
         documents = {}
         for widget in root.findChildren(QWidget):
             text = widget.toolTip()
-            # `src/ui/i18n.py::tooltip` is the one builder of these documents; the fixed prologue is its shape.
+            # `src/ui/text/i18n.py::tooltip` is the one builder of these documents; the fixed prologue is its shape.
             if text.startswith("<html><head/><body>"):
                 documents[widget.objectName()] = text
         found[page] = documents

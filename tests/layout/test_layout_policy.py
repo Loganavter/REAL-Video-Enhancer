@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.ui.layout_policy import (
+from src.ui.layout.layout_policy import (
     BODY_INSET_PX,
     COLUMN_DESIGN_PX,
     PANE_FLOOR_PX,

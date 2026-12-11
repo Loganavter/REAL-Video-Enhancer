@@ -22,7 +22,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtTest import QSignalSpy  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 
-from src.ui import input_probe  # noqa: E402
+from src.ui.files import input_probe
 
 
 class _FakeLoader:
@@ -104,7 +104,7 @@ def test_a_backend_that_will_not_start_answers_none_instead_of_killing_the_threa
 
 def _tab(parent, settings_values: dict):
     """The settings glue without its constructor: only what `updateFFMpegCommand` reads."""
-    from src.ui.SettingsTab import SettingsTab
+    from src.ui.tabs.SettingsTab import SettingsTab
 
     tab = SettingsTab.__new__(SettingsTab)
     tab.parent = parent
@@ -151,7 +151,7 @@ SETTINGS = {"encoder": "libx265", "video_encoder_speed": "medium", "video_qualit
 
 
 def test_the_tab_reuses_the_probe_the_window_already_ran(qapp, monkeypatch):
-    import src.ui.SettingsTab as settings_tab_module
+    import src.ui.tabs.SettingsTab as settings_tab_module
 
     def forbidden(*_args, **_kwargs):
         raise AssertionError("the tab started a SECOND backend for a file the window already probed")
@@ -171,7 +171,7 @@ def test_the_tab_reuses_the_probe_the_window_already_ran(qapp, monkeypatch):
 
 
 def test_while_the_window_is_reading_the_file_the_tab_starts_nothing(qapp, monkeypatch):
-    import src.ui.SettingsTab as settings_tab_module
+    import src.ui.tabs.SettingsTab as settings_tab_module
 
     def forbidden(*_args, **_kwargs):
         raise AssertionError("the tab probed a path the window is still reading")
@@ -190,7 +190,7 @@ def test_while_the_window_is_reading_the_file_the_tab_starts_nothing(qapp, monke
 
 def test_a_path_the_window_never_probed_still_uses_the_tab_own_probe(qapp, monkeypatch):
     """A URL typed by hand, or a tab without a window: the old path must keep working."""
-    import src.ui.SettingsTab as settings_tab_module
+    import src.ui.tabs.SettingsTab as settings_tab_module
 
     calls: list[str] = []
 

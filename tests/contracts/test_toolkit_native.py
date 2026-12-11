@@ -5,7 +5,7 @@ truth. Every gate whose verdict was "this matches the Designer" fought the toolk
 splitter and the parity modules were removed and the invariants worth keeping were moved here, where nothing reads the
 Designer:
 
-* pages may not construct fonts - the type scale in ``src/ui/typography.py`` is the only source (formerly a parity check
+* pages may not construct fonts - the type scale in ``src/ui/text/typography.py`` is the only source (formerly a parity check
   against the Designer's ``QFont`` temporaries);
 * every page ``DoubleSpinBox`` keeps its step arrows - the Designer's ``QSpinBox`` always had them, and the toolkit
   spells that ``show_step_buttons=True``;
@@ -167,7 +167,7 @@ def _page_trees() -> dict[str, ast.Module]:
 
 
 def test_pages_do_not_construct_fonts() -> None:
-    """`src/ui/typography.py` is the only place a font is stated; a page names a scale entry."""
+    """`src/ui/text/typography.py` is the only place a font is stated; a page names a scale entry."""
     offenders: list[str] = []
     for name, tree in _page_trees().items():
         for node in ast.walk(tree):
@@ -176,7 +176,7 @@ def test_pages_do_not_construct_fonts() -> None:
                     node.func.attr if isinstance(node.func, ast.Attribute) else "")
                 if called in {"QFont", "setPointSize", "setPointSizeF"}:
                     offenders.append(f"{name}:{node.lineno}: {ast.unparse(node)}")
-    assert not offenders, "page code must go through src/ui/typography.py:\n" + "\n".join(offenders)
+    assert not offenders, "page code must go through src/ui/text/typography.py:\n" + "\n".join(offenders)
 
 
 def test_every_page_spin_box_keeps_its_step_buttons() -> None:

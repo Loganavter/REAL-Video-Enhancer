@@ -19,7 +19,7 @@ class BackendHandler:
         """
         import subprocess
 
-        from .ui.QTcustom import TextOutputPopup
+        from .ui.dialogs.QTcustom import TextOutputPopup
 
         # NOT under TEMP_DOWNLOAD_PATH: the app wipes that folder on startup (REAL-Video-Enhancer.py), which made the
         # cache cold on every launch - measured as a 3.3 s window for a list that had not changed.

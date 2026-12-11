@@ -49,9 +49,9 @@ ROOT = str(Path(__file__).resolve().parents[2])
 
 from PySide6.QtCore import QRect, QRectF, Qt  # noqa: E402
 
-from src.ui import i18n  # noqa: E402
-from src.ui.RenderQueue import RenderQueue  # noqa: E402
-from src.ui.queue_rows import (  # noqa: E402
+from src.ui.text import i18n
+from src.ui.render.RenderQueue import RenderQueue  # noqa: E402
+from src.ui.queue.queue_rows import (  # noqa: E402
     QUEUE_REGION_BADGE,
     QUEUE_REGION_MENU,
     QUEUE_REGION_PATH,
@@ -74,7 +74,8 @@ def _settle(qapp, rounds: int = 8) -> None:
 
 
 def _toolkit(qapp):
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)
@@ -217,7 +218,7 @@ def test_the_percentage_badge_is_square_and_its_text_is_centred(qapp):
         f"the badge text is centred at {text_centre} in a plate centred at {rect.center().y()}")
 
     # its own radius, not the row's: the plate is a rounded square, and the constant is the badge's own
-    from src.ui.queue_rows import QUEUE_BADGE_RADIUS_PX, QUEUE_ROW_RADIUS_PX
+    from src.ui.queue.queue_rows import QUEUE_BADGE_RADIUS_PX, QUEUE_ROW_RADIUS_PX
 
     badge = next(region for region in row.regions() if region.id == QUEUE_REGION_BADGE)
     assert tuple(badge.corner_radii or ()) == (QUEUE_BADGE_RADIUS_PX,) * 4
@@ -252,7 +253,7 @@ def test_the_meta_line_wraps_to_two_rows_at_the_cards_narrow_column(qapp):
     # strip: a literal card width silently left the narrow band when the table's side air went away (2026-12-10).
     from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
-    from src.ui.queue_rows import QUEUE_ROW_SPAN_PX
+    from src.ui.queue.queue_rows import QUEUE_ROW_SPAN_PX
 
     span = int(scaled_px(QUEUE_ROW_SPAN_PX))
     probe_table, _q, _r, _j = _table_row(qapp, 428)
@@ -344,7 +345,7 @@ def test_a_real_middle_frame_replaces_the_thumbnail_plate(qapp):
 
     from PySide6.QtGui import QColor, QImage
 
-    from src.ui.queue_rows import QUEUE_REGION_THUMB
+    from src.ui.queue.queue_rows import QUEUE_REGION_THUMB
 
     calls: list[str] = []
     caller_threads: list[int] = []
@@ -388,7 +389,7 @@ def test_a_missing_frame_keeps_the_plate_and_is_asked_once(qapp):
     """No frame (a file that is gone, or a decoder that has nothing): the film-glyph plate stays, asked once."""
     from PySide6.QtGui import QPixmap
 
-    from src.ui.queue_rows import QUEUE_REGION_THUMB
+    from src.ui.queue.queue_rows import QUEUE_REGION_THUMB
 
     calls: list[str] = []
 
@@ -464,7 +465,7 @@ def test_the_badge_exists_once_inside_its_own_row(qapp):
     assert_one_badge()
 
     # a column narrower than the fixed block: the clamp keeps the badge inside the cell instead of past its edge
-    from src.ui.queue_rows import queue_row_columns
+    from src.ui.queue.queue_rows import queue_row_columns
 
     metrics = QueueRowMetrics.resolve()
     cramped = queue_row_columns(80, metrics.height, metrics)
@@ -488,7 +489,7 @@ def test_a_finished_count_states_no_rate_while_the_backend_finalises():
     """
     import types
 
-    from src.ui.queue_rows import queue_row_status
+    from src.ui.queue.queue_rows import queue_row_status
 
     job = types.SimpleNamespace(videoFrameCount=493, interpolateTimes=1)
     first = queue_row_status(job, types.SimpleNamespace(
@@ -513,7 +514,7 @@ def test_no_rate_is_stated_before_the_first_frame():
     """
     import types
 
-    from src.ui.queue_rows import queue_row_status
+    from src.ui.queue.queue_rows import queue_row_status
 
     job = types.SimpleNamespace(videoFrameCount=493, interpolateTimes=1)
     building = queue_row_status(job, types.SimpleNamespace(

@@ -30,16 +30,16 @@ from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, C
 from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.widgets.tile_preview import TilePreview
-from src.ui.typography import apply, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
-from src.ui.queue_rows import (QueueRowMetrics, queue_row_colors, render_queue)
-from src.ui.render_jobs import fps_number, task_rate
+from ..text.typography import apply, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
+from ..queue.queue_rows import (QueueRowMetrics, queue_row_colors, render_queue)
+from ..render.render_jobs import fps_number, task_rate
 from src.ui.pages.handles import GeneralSettingsHandles
-from src.ui.scale_follower import ScaleFollower
-from src.ui import i18n
-from src.ui.toolkit_boot import MONO_ROLE
-from src.ui.toolkit_theme import BARE_VARIANT
-from src.ui.layout_metrics import scale_layout
-from src.ui.icons import themed_lazy
+from ..layout.scale_follower import ScaleFollower
+from ..text import i18n
+from ..theme.toolkit_boot import MONO_ROLE
+from ..theme.toolkit_theme import BARE_VARIANT
+from ..layout.layout_metrics import scale_layout
+from ..theme.icons import themed_lazy
 
 #: RVE's window QSS scrollbar (`QScrollBar:vertical{width:8}`). A scroll area that RESERVES a bar must reserve this,
 #: not the toolkit's default 10: measured on these settings rows, the 2 px difference narrowed every row.
@@ -93,7 +93,7 @@ INFO_LABELS = ("FPS:", "Resolution:", "Frame Count:", "Encoder:", "Container:", 
 
 #: The two facts the Encoder cell can report, named by the settings key each is read from. `encoder` is the row's
 #: setting and is the truth while the app generates the command line; `encoder_command` is the command the user typed,
-#: which is what EXECUTES once it exists (`src/ui/SettingsTab.py::publishEncoderSource`).
+#: which is what EXECUTES once it exists (`src/ui/tabs/SettingsTab.py::publishEncoderSource`).
 ENCODER_SOURCE_ROW = "encoder"
 ENCODER_SOURCE_COMMAND = "encoder_command"
 
@@ -124,7 +124,7 @@ INFO_PILL_RADIUS_PX = 9
 INFO_BAR_HEIGHT_PX = 6
 
 #: The compact Render Queue card: FOUR rows of toolkit Buttons (one per job), then a scrolling box. The rows' own
-#: geometry lives in `src/ui/queue_rows.py` (thumbnail, title block, properties column, status, badge, menu) because
+#: geometry lives in `src/ui/queue/queue_rows.py` (thumbnail, title block, properties column, status, badge, menu) because
 #: the row - and its narrow-width decision - is that module's; this page owns only how many rows the card shows and
 #: what the empty card says. Four rows is the card's whole budget in the info column: the box is exactly
 #: `INFO_QUEUE_ROWS * row_height` and the fifth row scrolls inside it.
@@ -395,7 +395,7 @@ def _row_checkbox(parent) -> CheckBox:
     * **the row size.** `CheckBox` builds on `Button`'s standalone control size, so an empty box is a fixed 36x36
       square (measured offscreen: `minimumSize() == maximumSize() == 36x36`, hint 24x30). RVE's row box is the
       indicator plus its label - the row's own height decides - so the square is released here.
-    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/SettingsTab.py` writes the setting from
+    * **Qt's signal spelling.** RVE's glue binds `stateChanged(int)` (`src/ui/tabs/SettingsTab.py` writes the setting from
       it). The toolkit declares `stateChanged`, but emits it from `setCheckState` only: a plain two-state click or
       `setChecked` emits `toggled(bool)` alone (measured), so without this line a click would never be persisted.
 
@@ -453,7 +453,7 @@ class PipelineFacts:
     backend: str = ""
     preset: str = ""
     #: `reuse`/`by_cel` are a DISPLAY of the two stored switches, for the ribbon's hover. They are not the gate:
-    #: nothing is enabled, disabled or executed from them - the render obeys `src/ui/render_command.py`, and the
+    #: nothing is enabled, disabled or executed from them - the render obeys `src/ui/render/render_command.py`, and the
     #: widget rule (a mode may not be selected without its parent) lives in `SettingsTab.apply_reuse_child_gate`.
     reuse: bool = False
     by_cel: bool = False
@@ -1109,7 +1109,7 @@ class GeneralSettingsPage:
         # Owner, 2026-12-04 ("это нужно переместить на страницу инференса внутрь окна апскейлинга"): the row was
         # the Download page's, which made an upscale input look like an app-install action. It is a plain row of the
         # card (a layout, not another wrapper widget) and nothing here is gated by the stage switch: the card stays
-        # operable whatever `upscaleCheckBox` says (`src/ui/stage_cards.py:keep_stage_cards_operable`).
+        # operable whatever `upscaleCheckBox` says (`src/ui/render/stage_cards.py:keep_stage_cards_operable`).
         # TWO lines, not one (owner, 2026-12-05: "переместить их на одну строку вниз" and "очень странная политика по
         # тексту и ширине этих кнопок - нужно её приравнять к остальным кнопкам"). On ONE line the label, the stretch
         # and two model buttons competed for a ~446 px card: the label elided and both buttons clipped their own text
@@ -1478,7 +1478,7 @@ class GeneralSettingsPage:
             qualityPresetContainer=self.qualityPresetContainer,
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.generalSettings)
         self.retranslate()
         # Every design number in this page is stated once in `_apply_scale`: the first run is construction, and the
@@ -1990,7 +1990,7 @@ class GeneralSettingsPage:
         # ONE widget for the queue: the SAME `RenderQueueTable` the Render Queue tab builds (owner, 2026-12-02:
         # *"Это что за выполнение двойной работы?"*). It owns the column band, the row area and the rows, so the card
         # states only the box it wants - FOUR rows, scrolling past that. The properties column, the fixed status block
-        # and the width thresholds all belong to `src/ui/queue_rows.py`.
+        # and the width thresholds all belong to `src/ui/queue/queue_rows.py`.
         #
         # `surface_token=None` - the card paints the plate, not the table's own `dialog.background` default. Measured
         # 2026-12-02 on the built page: the card did paint its 6 px radius and hold its 12 px margins, but the table's
@@ -2106,7 +2106,7 @@ class GeneralSettingsPage:
         `MainWindow.updateVideoGUIText` paints the row from `settings['encoder']`, and that is the truth only while
         the app generates the command. Once the user has typed one, the field is what executes (`SettingsTab` stops
         regenerating it) and the row's key is not - the pane then reported an encoder the run would not use
-        (settings audit 2026-11-27, F5). `src/ui/SettingsTab.py::publishEncoderSource` owns the ownership flag and
+        (settings audit 2026-11-27, F5). `src/ui/tabs/SettingsTab.py::publishEncoderSource` owns the ownership flag and
         hands it here; the pane names the setting it read in the cell's label and tooltip.
         """
         command = (command or "").strip()
@@ -3281,7 +3281,7 @@ class GeneralSettingsPage:
         self.upscaleCheckBox.setText("")
         self.label_7.setText(QCoreApplication.translate("MainWindow", u"Upscale Model", None))
         # The import row's own three strings, moved with it from the Download page (the catalogue keys are unchanged,
-        # so the Russian lines in `src/ui/i18n.py` follow the row).
+        # so the Russian lines in `src/ui/text/i18n.py` follow the row).
         self.customModelImportLabel.setText(QCoreApplication.translate("MainWindow", u"Import Custom Upscale Model", None))
         self.selectNCNNCustomModel.setText(QCoreApplication.translate("MainWindow", u"Select Model (NCNN/.bin+.param)", None))
         self.selectPytorchCustomModel.setText(QCoreApplication.translate("MainWindow", u"Select Model (PyTorch/TensorRT/.pth)", None))

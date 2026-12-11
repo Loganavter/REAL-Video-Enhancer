@@ -2,7 +2,7 @@
 request.
 
 Why one file (2026-11-27, the incident that produced the audit): the three findings live in different corners of
-`src/ui/capture_server.py` and they are one contract - a verb answers, the answer belongs to its request, and nothing a
+`src/ui/capture/capture_server.py` and they are one contract - a verb answers, the answer belongs to its request, and nothing a
 verb does may park the GUI thread. Read together they are the channel; read separately each one looks like a local bug.
 
     F1  `render:` reported `finished: true` 250-800 ms after the press, from `startRenderButton.isEnabled()` - a button
@@ -74,8 +74,8 @@ from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QProgressBar, QPushButton, QStackedWidget, QWidget  # noqa: E402
 
-from src.ui.ProcessTab import OVERWRITE_QUESTION  # noqa: E402
-from src.ui import capture_server  # noqa: E402
+from src.ui.tabs.ProcessTab import OVERWRITE_QUESTION  # noqa: E402
+from src.ui.capture import capture_server
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 
@@ -579,7 +579,7 @@ def test_render_does_not_press_a_transport_that_would_pause(qapp, window_factory
 
 def test_a_raising_deferred_step_answers_instead_of_leaving_the_request_silent():
     """`dispatch` wraps the synchronous handler only; a timer step runs later, outside that try."""
-    from src.ui.capture_server import _guarded_step
+    from src.ui.capture.capture_server import _guarded_step
 
     answers: list[str] = []
 

@@ -52,7 +52,7 @@ if "resources_rc" not in sys.modules:  # a test tree has no compiled resource bl
 
 pytest.importorskip("PySide6")
 
-from src.ui.RenderQueue import JobState  # noqa: E402
+from src.ui.render.RenderQueue import JobState  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).

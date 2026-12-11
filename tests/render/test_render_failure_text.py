@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.ui.render_failure import describe_exit, describe_failure, failed_codes
+from src.ui.render.render_failure import describe_exit, describe_failure, failed_codes
 
 
 def test_a_signal_death_is_named_and_explained_not_printed_as_a_number():

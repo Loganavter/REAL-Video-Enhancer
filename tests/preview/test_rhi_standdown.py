@@ -49,7 +49,7 @@ class _Surface:
 
 
 def test_the_failure_is_named_once_and_the_host_is_asked_to_stand_down(qapp, capsys):
-    from src.ui import rhi_surface
+    from src.ui.render import rhi_surface
 
     surface = _Surface()
     rhi_surface.configure_rhi_widget(surface)
@@ -66,7 +66,7 @@ def test_the_failure_is_named_once_and_the_host_is_asked_to_stand_down(qapp, cap
 
 
 def test_a_pane_below_the_threshold_keeps_trying(qapp, capsys):
-    from src.ui import rhi_surface
+    from src.ui.render import rhi_surface
 
     surface = _Surface()
     rhi_surface.configure_rhi_widget(surface)

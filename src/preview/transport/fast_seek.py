@@ -23,7 +23,7 @@ TIMEOUT_S = 20.0
 
 
 def _ffmpeg_path() -> str:
-    from ...ui import ProcessTab  # the module the app keeps its bundled ffmpeg path on
+    from ...ui.tabs import ProcessTab
 
     return str(getattr(ProcessTab, "FFMPEG_PATH", "ffmpeg"))
 

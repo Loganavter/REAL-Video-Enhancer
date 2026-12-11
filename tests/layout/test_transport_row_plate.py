@@ -60,7 +60,7 @@ from PySide6.QtWidgets import QMainWindow, QSizePolicy  # noqa: E402
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 from src.ui.pages.proc_page import CONTENT_PLATE_TOKEN  # noqa: E402
 from src.ui.pages.proc_page import TRANSPORT_PLATE_RADIUS_PX  # noqa: E402
 
@@ -83,7 +83,9 @@ def _settle(qapp, rounds: int = 3) -> None:
 def _shell(qapp, *, show: bool = True):
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     UiScale.get_instance().set_factor(1.0)
@@ -174,7 +176,7 @@ def test_the_row_stays_anchored_to_the_columns_bottom(qapp):
     stretch AFTER the row, so the row rode up under the info card and the column's empty space sat below it. The
     anchor is a layout fact, so it is pinned as one: the row's index is the last, and a stretch precedes it.
     """
-    from src.ui.layout_policy import STACK
+    from src.ui.layout.layout_policy import STACK
 
     shell, window = _shell(qapp)
     try:

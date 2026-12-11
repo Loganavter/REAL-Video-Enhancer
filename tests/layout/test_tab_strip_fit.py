@@ -217,7 +217,8 @@ def test_the_selected_plate_is_the_strips_own_token(qapp):
     """A theme that restyles `TabStyle.selected_token` restyles the selected tab - the host's token, not a fixed one."""
     from dataclasses import replace
 
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.widgets.tab_strip import tab_style
 
     toolkit_boot.ensure()
@@ -269,7 +270,8 @@ def test_the_selected_tab_keeps_its_plate_under_the_pointer(qapp):
     is `bg_locked` on the selected tab only (the toolkit's own `top_tab` variant composes checked+hover in its resolver,
     which an override cannot use). Red before: the centre colour changes on hover.
     """
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 

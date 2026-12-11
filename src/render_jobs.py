@@ -6,7 +6,7 @@
     50% failed after 3m12s. killed by SIGTERM (stopped from outside the app)
 
 Kept Qt-free so `tests/test_render_jobs.py` can run on the portable interpreter; the painting half lives in
-`src/ui/queue_rows.py`.
+`src/ui/queue/queue_rows.py`.
 """
 
 from __future__ import annotations

@@ -85,7 +85,8 @@ def test_the_app_never_constructs_a_menu_carrying_widget_that_still_defaults_to_
 @pytest.fixture()
 def toolkit(qapp):
     """The toolkit's theme/scale must exist before a paint-side widget is constructed (it aborts otherwise)."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)

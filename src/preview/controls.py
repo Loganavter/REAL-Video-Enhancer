@@ -50,7 +50,7 @@ from .actions import (
 )
 from .state import PreviewCommand, PreviewState
 from .timeline import PreviewTimeline, format_content_time, not_ready, output_missing
-from ..ui.layout_metrics import scale_layout
+from ..ui.layout.layout_metrics import scale_layout
 from .actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKEN,
                                     MEMBER_VARIANTS, SOFT_BAR_MEMBER_VARIANT)
 
@@ -182,7 +182,7 @@ def _plate_behind(parent: QWidget | None) -> QColor:
     from sli_ui_toolkit.theme import ThemeManager
     from sli_ui_toolkit.ui.widgets.atomic.surface_panel import SurfacePanel
 
-    from ..ui.toolkit_theme import picture_surface_colour
+    from ..ui.theme.toolkit_theme import picture_surface_colour
 
     if isinstance(parent, SurfacePanel):
         token = parent.background_token()
@@ -293,8 +293,8 @@ def glyph_ink(spec_id: str, parent: QWidget | None = None, *, variant: str | Non
 
 
 def themed_glyph(source: QIcon, ink: QColor) -> QIcon:
-    """The action glyph as a vector icon painted in `ink` - the app's ONE resolver, `src.ui.icons.tinted`."""
-    from ..ui.icons import tinted
+    """The action glyph as a vector icon painted in `ink` - the app's ONE resolver, `src.ui.theme.icons.tinted`."""
+    from ..ui.theme.icons import tinted
 
     return tinted(source, ink)
 
@@ -310,7 +310,7 @@ def bar_glyph(spec: ActionSpec, plate: QWidget, source: QIcon | None = None):
     is captured, not the button, so no handle outlives a child and asks a destroyed widget for its parent. `source`
     overrides `spec.icon` for the state glyph (play/pause).
     """
-    from ..ui.icons import IconHandle
+    from ..ui.theme.icons import IconHandle
 
     glyph_source = spec.icon if source is None else source
     return IconHandle(lambda: themed_glyph(glyph_source, glyph_ink(spec.id, plate, variant=spec.variant)))
@@ -411,7 +411,7 @@ class UnprocessedScreen(QWidget):
             pass
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt spelling
-        from ..ui.toolkit_theme import picture_surface_colour
+        from ..ui.theme.toolkit_theme import picture_surface_colour
 
         painter = QPainter(self)
         if not painter.isActive():

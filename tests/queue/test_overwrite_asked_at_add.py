@@ -38,7 +38,7 @@ def _process_tab():
         _presence = _types.ModuleType("pypresence")
         _presence.Presence = object
         sys.modules["pypresence"] = _presence
-    from src.ui.ProcessTab import ProcessTab
+    from src.ui.tabs.ProcessTab import ProcessTab
 
     return ProcessTab
 
@@ -130,7 +130,7 @@ def test_a_yes_at_start_records_it_so_a_second_start_does_not_ask(tmp_path):
 
 def test_the_control_channel_ignores_an_approved_row():
     """A verb may never open a modal, so it refuses on the same predicate - which now skips answered rows."""
-    from src.ui.ProcessTab import overwrite_prompt_path
+    from src.ui.tabs.ProcessTab import overwrite_prompt_path
 
     import tempfile, os
 
@@ -145,7 +145,7 @@ def test_the_control_channel_ignores_an_approved_row():
 
 
 def test_the_row_carries_the_flag():
-    from src.ui.RenderQueue import RenderOptions
+    from src.ui.render.RenderQueue import RenderOptions
 
     assert RenderOptions.__init__.__defaults__ is not None
     options = RenderOptions(

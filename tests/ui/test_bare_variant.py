@@ -27,7 +27,8 @@ pytest.importorskip("PySide6")
 
 def _theme(qapp):
     """RVE's palette installed on the one ThemeManager - the same call both entry points make at boot."""
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
 
     toolkit_boot.ensure()
     toolkit_theme.install(qapp)

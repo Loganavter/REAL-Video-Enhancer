@@ -43,13 +43,13 @@ def test_the_exit_path_joins_both_owners():
 
 
 def test_the_notes_stopper_waits():
-    body = _function(pathlib.Path("src/ui/HomeTab.py"), "stop_notes_fetch")
+    body = _function(pathlib.Path("src/ui/tabs/HomeTab.py"), "stop_notes_fetch")
     names = _called_names(body)
     assert "wait" in names, "a stoppable QThread is joined with `wait`, not dropped"
 
 
 def test_the_process_stopper_joins_the_clock_tail_and_decoder():
-    body = _function(pathlib.Path("src/ui/ProcessTab.py"), "stop_all_threads")
+    body = _function(pathlib.Path("src/ui/tabs/ProcessTab.py"), "stop_all_threads")
     names = _called_names(body)
     for expected in ("stop", "quit", "wait", "_stop_live_tail", "_stop_source_decoder"):
         assert expected in names, f"stop_all_threads must {expected} its threads"
@@ -79,7 +79,7 @@ def qapp():
 
 
 def test_stop_notes_fetch_interrupts_and_waits_then_forgets_the_thread(qapp):
-    from src.ui.HomeTab import HomeTab
+    from src.ui.tabs.HomeTab import HomeTab
 
     page = object.__new__(HomeTab)          # only the fetcher slot matters here; no window, no network
     fetcher = _FakeFetcher(running=True)
@@ -91,7 +91,7 @@ def test_stop_notes_fetch_interrupts_and_waits_then_forgets_the_thread(qapp):
 
 
 def test_stop_notes_fetch_is_silent_when_the_fetch_already_finished(qapp):
-    from src.ui.HomeTab import HomeTab
+    from src.ui.tabs.HomeTab import HomeTab
 
     page = object.__new__(HomeTab)
     fetcher = _FakeFetcher(running=False)

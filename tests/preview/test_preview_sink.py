@@ -305,7 +305,7 @@ def test_a_serial_refusal_is_logged_once_per_change():
 
 def test_the_two_result_helpers_mint_the_picture_passport():
     """The only two `present` call sites build the passport from what the route already knows."""
-    from src.ui.ProcessTab import _pane_result, _pane_result_planes
+    from src.ui.tabs.ProcessTab import _pane_result, _pane_result_planes
 
     seen: list[tuple] = []
 

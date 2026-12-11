@@ -14,7 +14,7 @@ from PySide6.QtGui import (QPixmap)
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem,
     QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
-from src.ui.typography import apply, BODY_PT, DISPLAY_PT, label_px
+from ..text.typography import apply, BODY_PT, DISPLAY_PT, label_px
 
 # Layer B3 (2026-11-21): the logo is the page's only stock pixmap label, and `ImageLabel` is its toolkit counterpart
 # (Qt-shaped already: `setPixmap`/`setScaledContents`/`setText`). The Designer's `QLabel` paints a pixmap-only label at
@@ -28,10 +28,10 @@ from sli_ui_toolkit.widgets import (Button, ImageLabel, RichTextView,  # noqa: F
 from src.ui.widgets.in_window_menus import InWindowRichTextView
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 
-from src.ui.scale_follower import ScaleFollower
+from ..layout.scale_follower import ScaleFollower
 from src.ui.pages.handles import HomePageHandles
-from src.ui import i18n
-from src.ui.icons import themed_lazy
+from ..text import i18n
+from ..theme.icons import themed_lazy
 
 #: The two icon buttons' design box: the width the text beside them leaves, and the glyph the toolkit paints. Same
 #: split as the download page - the box is host geometry and takes the factor here; the glyph is a design value the
@@ -211,7 +211,7 @@ class HomePagePage:
             kofiBtn=self.kofiBtn,
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
-        # `retranslate(lang)` to this builder (`src/ui/i18n.py`).
+        # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.homePage)
         self.retranslate()
         # The two icon boxes are one design width: re-stated at the factor in force now and on every later change, so

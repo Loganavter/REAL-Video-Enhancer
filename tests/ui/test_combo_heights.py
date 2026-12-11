@@ -110,7 +110,8 @@ def _shell(qapp, factor: float):
     Every page must be CURRENT while it is read: a page hidden inside a stack keeps the placeholder geometry it had
     when it was last laid out (or never got one), and the Settings tab host's tabs are the same shape one level down.
     """
-    from src.ui import toolkit_boot, toolkit_theme
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     UiScale.get_instance().set_factor(factor)

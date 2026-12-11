@@ -1,6 +1,6 @@
 """Declarative MCP surface for the RVE live server: tools only, no magic.
 
-Why this shape: RVE's app already exposes a full control channel (`src/ui/capture_server.py`: where/state/probe/
+Why this shape: RVE's app already exposes a full control channel (`src/ui/capture/capture_server.py`: where/state/probe/
 probe_at/grab/repaint/rhi/click/drag/queue/select/move/job/audit/render). This catalog turns that channel into *typed
 tools* so an agent acts structurally instead of moving a cursor: every tool has a JSON Schema, an output shape and
 explicit annotations, and the names say whether a call reads or writes.
@@ -35,7 +35,7 @@ INSTRUCTIONS = (
 )
 
 #: What each channel verb prefix IS, for the read/write split. The SET of verbs is no longer written here: it is read from
-#: the app's own dispatch table (see `channel_verbs`). A hardcoded copy lags `src/ui/capture_server.py`, and then a probe
+#: the app's own dispatch table (see `channel_verbs`). A hardcoded copy lags `src/ui/capture/capture_server.py`, and then a probe
 #: cannot drive a verb the app answers - measured 2026-11-26, `preview:` refused with "is not a write verb" while
 #: `hold:`/`release:`/`wheel:` were unreachable, which is what pushed live checks of the preview's gestures into
 #: hand-driven `xdotool`. A verb this table does not classify is exposed by BOTH lists (reachable, never silently lost),

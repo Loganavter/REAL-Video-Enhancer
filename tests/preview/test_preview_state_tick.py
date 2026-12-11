@@ -43,8 +43,8 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
-from src.ui.QTcustom import UpdateGUIThread  # noqa: E402
-from src.ui.ProcessTab import ProcessTab  # noqa: E402
+from src.ui.dialogs.QTcustom import UpdateGUIThread  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 

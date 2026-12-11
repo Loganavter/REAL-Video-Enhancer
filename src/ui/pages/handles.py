@@ -1,7 +1,7 @@
 """Typed handles for the page widgets RVE's window and glue read.
 
 Why this module exists (2026-11-23): the shell used to copy every page widget onto the window (the page-attribute
-copy in `src/ui/shell/window.py`, deleted), so glue such as `src/ui/ProcessTab.py` and the window's own `MainWindow`
+copy in `src/ui/shell/window.py`, deleted), so glue such as `src/ui/tabs/ProcessTab.py` and the window's own `MainWindow`
 could reach a control through `self.parent.<name>` / `self.<name>`. That surface was a string contract, and a
 reparenting edit that lost a widget did not fail anything: the read simply raised `AttributeError` at first click, or
 - where the glue guarded it with `getattr(..., None)` - nothing happened at all (`qualityPresetInfoLabel` had been gone
@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only; this module must import without PySide6
     from PySide6.QtCore import QObject
-    from ..queue_rows import RenderQueueTable
+    from ..queue.queue_rows import RenderQueueTable
     from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QWidget
     from sli_ui_toolkit.widgets import (
         Button,
@@ -172,7 +172,7 @@ class ProcPageHandles:
 class RenderQueueHandles:
     """The Render Queue tab (`src/ui/pages/render_queue_tab.py`)."""
 
-    #: `src.ui.queue_rows.RenderQueueTable` - the same widget class the video-info pane's compact card builds.
+    #: `src.ui.queue.queue_rows.RenderQueueTable` - the same widget class the video-info pane's compact card builds.
     renderQueueListWidget: "RenderQueueTable"
 
 

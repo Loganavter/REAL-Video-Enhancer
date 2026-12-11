@@ -39,7 +39,9 @@ def shell(qapp):
     """The real `MainWindowShell`, built and closed per test."""
     from PySide6.QtWidgets import QMainWindow
 
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
     from src.ui.shell.window import MainWindowShell
 
@@ -130,7 +132,7 @@ def test_the_inference_page_still_maps_every_remaining_tab_to_a_builder(shell):
 
 def test_the_rail_buttons_name_their_pages_in_tooltips(shell):
     """(2026-12-04) the four rail buttons carry a one-word tooltip naming their page."""
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     expected = {
         "homeBtn": "Home",

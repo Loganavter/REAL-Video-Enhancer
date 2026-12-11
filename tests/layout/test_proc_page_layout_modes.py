@@ -34,7 +34,7 @@ from PySide6.QtWidgets import QMainWindow  # noqa: E402
 if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
-from src.ui.layout_policy import (  # noqa: E402
+from src.ui.layout.layout_policy import (  # noqa: E402
     BODY_INSET_PX,
     PANE_FLOOR_PX,
     PANE_GAP_PX,
@@ -89,7 +89,7 @@ def _policy(page, factor: float) -> tuple[str, int]:
 @pytest.fixture()
 def process_state():
     """Leave the process-wide factor and language where they were: the singleton outlives a test."""
-    from src.ui import i18n
+    from src.ui.text import i18n
 
     scale = _scale()
     factor_before = scale.factor()
@@ -107,7 +107,9 @@ def _scale():
 
 def _shell(qapp, factor: float, width: int, height: int = WINDOW_HEIGHT):
     """The real window at `factor`, `width` and `height`, shown and settled; the page has applied its policy by then."""
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     _scale().set_factor(factor)

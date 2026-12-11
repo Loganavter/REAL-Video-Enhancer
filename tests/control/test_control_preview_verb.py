@@ -24,7 +24,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.ui import capture_server
+from src.ui.capture import capture_server
 
 
 class _Button:

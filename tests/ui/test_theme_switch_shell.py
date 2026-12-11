@@ -70,7 +70,9 @@ def shell():
     from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
     from sli_ui_toolkit.ui.managers.ui_scale import UiScale
 
-    from src.ui import i18n, toolkit_boot, toolkit_theme
+    from src.ui.text import i18n
+    from src.ui.theme import toolkit_boot
+    from src.ui.theme import toolkit_theme
     from src.ui.shell.window import MainWindowShell
 
     app = QApplication.instance() or QApplication([])
@@ -98,7 +100,7 @@ def _backdrop_token() -> QColor:
     not with `surface.page`: the pages are `#16191d` and the window edge one step lighter, which is what the owner's
     2.4.x screenshot shows (2026-12-09).
     """
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     colour = toolkit_theme.token_color("dialog.background") or toolkit_theme.token_color("surface.page")
     assert colour is not None, "the installed palette has neither `dialog.background` nor `surface.page`"
@@ -133,7 +135,7 @@ def test_the_gutter_and_the_backdrop_follow_a_live_switch_without_a_resize(shell
         _switch(app, theme)
         from sli_ui_toolkit.ui.managers.theme_manager import ThemeManager
 
-        from src.ui import toolkit_theme
+        from src.ui.theme import toolkit_theme
 
         assert ThemeManager.get_instance().get_current_theme() == theme
         token = _backdrop_token()
@@ -175,7 +177,7 @@ def test_the_disabled_palette_group_follows_the_switch(shell):
 
     for theme in THEME_SEQUENCE:
         _switch(app, theme)
-        from src.ui import toolkit_theme
+        from src.ui.theme import toolkit_theme
 
         expected = toolkit_theme.disabled_roles(theme)
         palettes = {
@@ -205,7 +207,7 @@ def test_the_border_sweep_runs_once_per_switch_and_never_for_a_polish(shell):
     app, window, shell_obj = shell
     from sli_ui_toolkit.ui.widgets.buttons import Button
 
-    from src.ui import toolkit_theme
+    from src.ui.theme import toolkit_theme
 
     filter_ = getattr(app, "_rve_border_filter", None)  # noqa: SLF001 - the one app-wide filter `install` owns
     assert filter_ is not None, "toolkit_theme.install() no longer installs the border filter"

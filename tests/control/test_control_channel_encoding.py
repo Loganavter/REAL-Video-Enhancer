@@ -1,6 +1,6 @@
 """Every request the control channel READS is either dispatched or answered with an error - never eaten silently.
 
-Three defects, all measured on a leased instance on 2026-11-24 (`src/ui/capture_server.py`):
+Three defects, all measured on a leased instance on 2026-11-24 (`src/ui/capture/capture_server.py`):
 
 1. `poll()` opened the request with a plain utf-8 `open(...)`. A request carrying a Cyrillic path raised
    `UnicodeDecodeError: 'utf-8' codec can't decode byte 0xb7` INSIDE the timer callback, so `poll` never
@@ -28,7 +28,7 @@ import time
 
 import pytest
 
-from src.ui import capture_server
+from src.ui.capture import capture_server
 
 GRACE = capture_server.EMPTY_REQUEST_GRACE_S
 
