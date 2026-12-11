@@ -70,7 +70,7 @@ from ...preview.source_register import ResultPicture
 from ...preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
-from ...preview.engine import (Cleared, FrameArrived, LoanAsked, OwnerNamed,
+from ...preview.engine import (Cleared, FrameArrived, LoanAsked, LoanClosed, OwnerNamed,
                              Press, SerialMinted, Source, SourceOpened)
 from ...preview.shadow import MismatchView, source_of
 from ...preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL
@@ -1947,6 +1947,17 @@ class ProcessTab:
             LoanAsked(Source.FEED, int(getattr(self, "_result_generation", 0)), target,
                       getattr(self, "_seek_generation", None), self._shadow_half_frame()),
             MismatchView())
+
+    def _shadow_loan_closed(self, why: str = "") -> None:
+        """Tell the engine the page CLOSED its ask (wave W4b): the close reaches both copies, or neither.
+
+        The ask is a fact the page WRITES, so its close is announced here for the same reason `_shadow_loan_asked`
+        announces the open. A page that keeps no engine has nothing to tell and must not build one - the guard is this
+        object's, not the use case's, because the engine is (`_ensure_host`).
+        """
+        if getattr(self, "_shadow", None) is None:
+            return
+        self._shadow_observe(LoanClosed(Source.FEED), MismatchView())
 
     def _shadow_observe(self, event, view: MismatchView) -> None:
         """Hand one event and the page's verdict to the shadow; its effects are discarded, never performed.

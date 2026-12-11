@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import time
 
-from ..engine import OwnerNamed, Source
+from ..engine import LoanClosed, OwnerNamed, Source
 from ..shadow import MismatchView
 from ..transport import telemetry
 from ..transport.decode import forward_walk_is_cheap
@@ -31,7 +31,63 @@ from ..owner import owner_of
 from ..sink import FILE, QUEUE
 from ..state import PreviewBackendKind
 
-__all__ = ["on_preview_seek", "request_display_seek", "settle_display_answer"]
+__all__ = ["on_preview_seek", "request_display_seek", "set_display_ask", "settle_display_answer"]
+
+
+#: "the generation is not part of this write": `None` is a VALUE (an ask the block could not name), so the writer needs
+#: a sentinel of its own.
+_UNSET = object()
+
+
+def set_display_ask(tab, *, pending: bool, generation=_UNSET, fraction: float | None = None,
+                    why: str = "", holder=None) -> bool:
+    """THE one writer of the pane's open ask (`_display_seek_pending`) and the generation it names.
+
+    The ask was a page field written from six places in five modules: one open (`request_display_seek`) and five closes,
+    four of which told the engine nothing. The engine models the same fact (`loan_pending`/`loan_seek`), so the two
+    copies could disagree - and they did (`ProcessTab._admit_picture` read the engine's stale loan back after a close).
+    Every transition now goes through this function, which writes the field and ANNOUNCES the fact to the engine:
+
+    * `pending=True` + `fraction` - `LoanAsked` (the same announcement `request_display_seek` used to make separately);
+    * `pending=False` - `LoanClosed`, so the engine's loan cannot outlive the page's ask.
+
+    `generation` is written only when the caller has one; the arm of a press happens BEFORE the block's write, which is
+    the order the publish gate needs (`RenderVideo` publishes a forced frame only while `wanted` is set). `holder` is the
+    object the field LIVES on when it is not the page (`DisplayBridge` keeps its own copy in its unbound mode); the
+    announcement still goes to the page, which owns the engine. Returns whether the ask's state CHANGED, so a close that
+    closes nothing is visible to the caller and to a test.
+    """
+    pending = bool(pending)
+    holder = tab if holder is None else holder
+    was = bool(getattr(tab, "_display_seek_pending", False)) if holder is tab else \
+        bool(getattr(holder, "_display_seek_pending", False))
+    if pending and generation is not _UNSET:
+        holder._seek_generation = generation
+    holder._display_seek_pending = pending
+    if not pending:
+        if was:
+            _announce_close(tab, why)
+        return was
+    if fraction is not None:
+        _announce_ask(tab, float(fraction))
+    return not was
+
+
+def _announce_ask(tab, fraction: float) -> None:
+    """Tell the engine which generation the ask went out with - the page's one announcement (`_shadow_loan_asked`)."""
+    announce = getattr(tab, "_shadow_loan_asked", None)
+    if callable(announce):
+        announce(float(fraction))
+
+
+def _announce_close(tab, why: str) -> None:
+    """Tell the engine the ask is closed, through the page's own seam (which owns the "is there an engine" guard)."""
+    try:
+        getattr(tab, "_shadow_loan_closed")(why)
+    except AttributeError:
+        return                  # a page double with no presenter seam: there is no engine to tell
+    except Exception:
+        pass                    # a diagnostic beside the ask must never change the ask
 
 
 def name_display_painter(tab) -> None:
@@ -412,10 +468,13 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
     # 2026-12-07: press#1 lost at 1.871 s, press#2 answered in 561 ms; report in the research cell's REPORT.md).
     held_ask = hold or bool(getattr(tab, "_preview_paused", True))
     if held_ask:
-        tab._display_seek_pending = True
+        # The ask's ONE writer opens it here, before the block is written (see the paragraph above): the generation is
+        # not known yet, and the engine hears the ask as one it could not name until the second call names it.
+        set_display_ask(tab, pending=True, fraction=fraction, why="press")
         chain.set_wanted(True)
     generation = chain.request_seek(target)
-    tab._seek_generation = generation or None
+    if held_ask:
+        set_display_ask(tab, pending=True, generation=generation or None, fraction=fraction, why="press")
     spot = getattr(tab, "_press", None)
     if spot is not None and spot.open:
         # "Can this be answered" is known now, in milliseconds: a produced frame exists or it does not. No stopwatch
@@ -425,15 +484,6 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
         ahead = target > produced_s + 1e-6
         spot.decide(route="display", answerable=True, ahead=ahead,
                     why="decoded-on-demand" if ahead else None, generation=generation)
-    if held_ask:
-        # The arm above already asked for the frame; this is the single-writer loan the engine must hear about.
-        # 3f STEP 3 (the single-writer loan): THIS is where a loan exists - it is the one place the generation the
-        # ask went out with is written - so it is the one place the engine hears about it. `bridge.ask` and
-        # `_renew_start_loan` used to announce it after each of their own writes, which left a harness path driving
-        # the bridge directly with a pending seek the engine had never been told about (step 2's four failing rows).
-        announce = getattr(tab, "_shadow_loan_asked", None)
-        if callable(announce):
-            announce(float(fraction))
     if hold:
         # The marker and the compare's source clock stand on the requested frame; the produced band keeps
         # advancing from the renderer's own counters (republished with the frame).
