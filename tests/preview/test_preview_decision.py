@@ -11,16 +11,43 @@ shipped page and sink, because the defect they pin is that two sites answer one 
 
 from __future__ import annotations
 
+import sys
+import types
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from src.preview import decision
-from src.preview.engine import JobStarted, Source
-from src.preview.frame import FrameRef
-from src.preview.shadow import ShadowEngine
-from src.preview.sink import FEED, PreviewSink
-from src.ui.tabs.ProcessTab import ProcessTab
+_ROOT = str(Path(__file__).resolve().parents[2])
+_ORIGINAL_SYS_PATH = list(sys.path)
+if _ROOT in sys.path:
+    sys.path.remove(_ROOT)
+sys.path.insert(0, _ROOT)
+sys.modules.pop("src.constants", None)
+
+try:  # pragma: no cover - the branch depends on the interpreter
+    __import__("cpuinfo")
+except ModuleNotFoundError:  # pragma: no cover
+    _cpuinfo = types.ModuleType("cpuinfo")
+    _cpuinfo.get_cpu_info = lambda *a, **k: {}
+    sys.modules["cpuinfo"] = _cpuinfo
+try:  # pragma: no cover
+    __import__("pypresence")
+except ModuleNotFoundError:  # pragma: no cover
+    _presence = types.ModuleType("pypresence")
+    _presence.Presence = object
+    sys.modules["pypresence"] = _presence
+if "resources_rc" not in sys.modules:
+    sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+
+pytest.importorskip("PySide6")
+
+from src.preview import decision  # noqa: E402
+from src.preview.engine import JobStarted  # noqa: E402
+from src.preview.frame import FrameRef  # noqa: E402
+from src.preview.shadow import ShadowEngine  # noqa: E402
+from src.preview.sink import FEED, PreviewSink  # noqa: E402
+from src.ui.tabs.ProcessTab import ProcessTab  # noqa: E402
 
 
 def _state(**fields):
@@ -60,7 +87,7 @@ def _page(*, panning: bool = False, attached: bool = True, preview: bool = False
     tab._result_generation = 4
     tab._sink = None
     tab._shadow = ShadowEngine()
-    tab._shadow.observe(JobStarted(preview=preview, display_attached=attached, rendering=True))
+    tab._shadow.decide(JobStarted(preview=preview, display_attached=attached, rendering=True))
     return tab
 
 

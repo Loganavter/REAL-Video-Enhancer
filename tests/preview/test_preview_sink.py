@@ -342,22 +342,31 @@ def test_the_two_result_helpers_mint_the_picture_passport():
 
 
 def test_a_pan_refusal_is_named_by_the_sink_with_one_counter():
-    """The gesture stand-down is a named sink reason, not a second logger in the page.
+    """The gesture stand-down is a named reason of the ONE comparison, not a second logger in the page.
 
-    Red before: `PreviewSink.__init__` had no `refusal_reason`, so constructing the sink below raised TypeError.
-    The display bridge asks `accepts(FEED)` before it commits, so that gate - not only `present` - must count and
-    name the refusal; repeated frames still write one line per (source, active, why) change.
+    Red before: the sink took a page `refusal_reason` callable beside the owner's name, so the gesture had two
+    spellings (`_active_picture_source` returned `None` AND the page named the reason). Now the snapshot carries
+    `panning` and `preview.decision.may_paint` answers `why=panning`; the sink only counts and logs it. Repeated frames
+    still write one line per (source, active, why) change.
     """
+    from src.preview import decision
     from src.preview.transport import telemetry
 
     lines: list[str] = []
     telemetry.set_writer(lambda line, which: lines.append(line))
     try:
         panning = [True]
+
+        def decide(picture):
+            return decision.may_paint(picture, decision.PaneState(
+                painter=FEED, permitted=not panning[0], queue_empty=False, panning=panning[0],
+                epoch=int(picture.epoch), moment=None, half_frame=0.0, paused=False, seek_pending=False,
+                seek_generation=None, names_seek=False, pair_required=False))
+
         sink = PreviewSink(
-            active_source=lambda: None,          # the owner stood the feed down for the gesture
+            active_source=lambda: FEED,          # the NAME survives the gesture; the comparison refuses it
             commit=lambda moment, image, generation: None,
-            refusal_reason=lambda: "panning" if panning[0] else None,
+            decide=decide,
         )
         assert sink.accepts(FEED) is False
         assert sink.present(FEED, frame=FrameRef(FEED, 0, pts=1.0)) is False
@@ -369,7 +378,6 @@ def test_a_pan_refusal_is_named_by_the_sink_with_one_counter():
         assert not [line for line in lines if "feed dropped" in line], "no host-side second logger"
 
         panning[0] = False
-        sink._active_source = lambda: FEED
         assert sink.accepts(FEED) is True
         assert sink.present(FEED, frame=FrameRef(FEED, 0, pts=3.0)) is True
     finally:

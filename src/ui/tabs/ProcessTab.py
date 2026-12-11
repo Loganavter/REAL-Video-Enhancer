@@ -55,12 +55,13 @@ from ...preview.transport.channel import (
     DisplayReader,
     format_eta,
 )
-from ...preview.display_bridge import DisplayBridge, owner_policy
+from ...preview.display_bridge import DisplayBridge
 from ...preview.compare import (COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES,  # noqa: F401 - re-exported to tests
                                CompareController)
 from ...preview.file_bridge import FileBridge, TailBridge
 from ...preview.host import PreviewHost
 from ...preview.inputs import inputs_of
+from ...preview import decision
 from ...preview.queue_pane import QueuePaneController
 from ...jobs.render_job import RenderJobController
 from ...preview.owner import owner_of
@@ -392,24 +393,16 @@ class _PreviewSurfacePort:
 def _queue_field_is_empty(page) -> bool:
     """The Render Queue tab owns the pane and has NOTHING to show there: the field must stay empty.
 
-    Two facts the page already owns answer it, and neither asserts anything about a picture: the tab owns the pane
-    (`_queue_pane_owns`, written only in `_enter_queue_pane`/`_leave_queue_pane`) and the tab has no item to show
-    (`_queue_pane_path`, `None` for the empty field). `harness/docs/CODE_PATTERNS.md` §12: telling the pane to be
-    empty must also take away the right to paint a leftover picture back - a decoder the tab closed can still deliver a
-    frame it emitted before the close, and a seek it asked for before the switch can land after it.
+    The predicate itself lives in `preview.decision.queue_field_empty` (B.1/B.7): it is read from the SAME frozen
+    `PreviewInputs` the owner is built from, so the page's raw fields and the adapter's `queue_has_item` can no longer
+    disagree about what the field holds. Telling the pane to be empty must also take away the right to paint a
+    leftover picture back (`CODE_PATTERNS.md` §12) - a decoder the tab closed can still deliver a frame it emitted
+    before the close.
 
-    A LIVE RENDER is the exception (owner, 2026-12-02: "превью не поехало" on the Render Queue tab at 80 %): an
-    empty field with a render running shows the render, so the feed's frames must reach the pane.
+    A LIVE RENDER is the exception (measured 2026-12-02): an empty field with a render running shows the render, so the
+    feed's frames must reach the pane.
     """
-    if not bool(getattr(page, "_queue_pane_owns", False)):
-        return False
-    if str(getattr(page, "_queue_pane_path", None) or ""):
-        return False
-    if getattr(page, "_queue_pane_decoder", None) is not None:
-        return False                # an item is shown even when the path was not recorded (a double, a requeue)
-    process = getattr(page, "renderProcess", None)
-    rendering = process is not None and process.poll() is None
-    return not rendering
+    return decision.queue_field_empty(inputs_of(page))
 
 
 def _frame_path_key(page, source: str) -> str | None:
@@ -598,26 +591,49 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
                color_space=color_space, color_range=color_range, gui_ms=gui_ms)
 
 
-def _owner_table_source(tab):
+def _owner_table_source(tab, inputs=None, owner=None):
     """The owner table's decision as a sink source name, callable on a real page OR a duck-typed harness page.
 
     Same reason as `_owner_of`: the frame routes are called unbound with a `SimpleNamespace` carrying only the fields
     the body reads (`test_a_finished_render_hands_the_pane_to_its_file_not_the_dead_feed` drives it that way).
+
+    `inputs`/`owner` are the caller's ONE snapshot when it already has them (`_named_painter`), so the `rendering`
+    fact is not a second `poll()` beside the one the snapshot took (A21/C5).
     """
-    owner = _owner_of(tab)
-    process = getattr(tab, "renderProcess", None)
-    rendering = process is not None and process.poll() is None
-    if owner.may_paint and rendering:
+    inputs = inputs_of(tab) if inputs is None else inputs
+    owner = _owner_of(tab) if owner is None else owner
+    if owner.may_paint and inputs.rendering:
         # `may_paint` is a PERMISSION, not a producer: after the job the block may still be attached and the owner
-        # still says the feed may paint, but the process that wrote it is gone. Handing the pane to the feed then left
-        # the finished file's decoder refused, so the pane kept the last feed frame and its generation never moved -
-        # the flash's answer looked like "another generation" (2026-12-02).
+        # still says the feed may paint, but the process that wrote it is gone. The snapshot's `rendering` is the ONE
+        # read of that fact - the second `poll()` here was A21's defect.
         return FEED
     return {
         PreviewBackendKind.LIVE_TAIL: TAIL,
         PreviewBackendKind.FINISHED_FILE: FILE,
         PreviewBackendKind.QUEUE_FILE: QUEUE_SOURCE,
     }.get(owner.kind)
+
+
+def _named_painter(page, inputs, owner) -> str | None:
+    """The painter's NAME from the ONE snapshot: the engine's source once it has spoken, else the owner table's.
+
+    Module-level because the frame routes and `_active_picture_source` are also driven unbound on duck-typed tabs
+    (`tests/preview/test_preview_facts.py`), which carry the page's fields but not its methods.
+
+    No permission is ANDed in here any more (A23/B.7): `may_paint` is the DISPLAY FEED's permission and the gesture
+    that stands it down is an INPUT of `preview.decision.may_paint`, so erasing the name here made the sink report a
+    second refusal it could not name. The name is what the page decided; whether THIS picture may paint is the one
+    comparison's answer.
+    """
+    shadow = getattr(page, "_shadow", None)
+    if shadow is not None:
+        try:
+            source = shadow.state.source
+        except Exception:
+            source = None
+        if source is not None and getattr(source, "value", "none") not in (None, "none"):
+            return str(source.value)
+    return _owner_table_source(page, inputs, owner)
 
 
 def _owner_of(tab):
@@ -1142,11 +1158,6 @@ class ProcessTab:
     def commit(self, source: str, moment, image) -> None:
         """The one painter's whole path: result, pair, seek settlement, press session and strip progress."""
         return _display_commit(self, source, moment, image)
-
-    def policy_source(self):
-        """The one presenter that decides whether a producer may paint; the owner table when there is no sink."""
-        sink = getattr(self, "_sink", None)
-        return sink if sink is not None else owner_policy(self)
 
     def paused(self) -> bool:
         """Whether the transport holds a frame (the bridge only reads this). Logic: `PreviewHost.paused`."""
@@ -1803,18 +1814,13 @@ class ProcessTab:
     def _preview_sink(self):
         """The pane's ONE presenter (`preview.sink`), created lazily once the page handles exist.
 
-        Every picture route (`_pane_result`, `_pane_result_planes`) hands the sink a `source` name; the sink asks
-        `_active_picture_source` (the engine's name once it has spoken, the owner table as its seed) and refuses a
-        source it did not name. That is the guard
-        the owner asked for (2026-12-02): a producer cannot paint around the decision by existing. Logic:
+        Every picture route (`_pane_result`, `_pane_result_planes`) hands the sink a `source` name; the sink hands the
+        picture's triple to `_admit_picture`, which builds the pane's one snapshot and asks `preview.decision.may_paint`
+        once (`build_sink` wires that callable). The page no longer supplies a second refusal reason: the verdict names
+        it, so a pan is `panning` and a stale epoch is `serial` from the same read that refused it. Logic:
         `PreviewHost.sink` - the presenter's state lives there since phase 5b-6, and this is its name on the page.
-        The page wires the refusal REASON once: the sink counts and names the drop, the page only says why.
         """
-        sink = self._ensure_host().sink()
-        setter = getattr(sink, "set_refusal_reason", None)
-        if callable(setter) and getattr(sink, "_refusal_reason", None) is None:
-            setter(lambda: "panning" if bool(getattr(self, "_pane_panning", False)) else None)
-        return sink
+        return self._ensure_host().sink()
 
     # -- the engine in shadow (plan P3b): OBSERVE, never perform ----------------------------------------
 
@@ -1971,6 +1977,77 @@ class ProcessTab:
         """
         return self._ensure_host().owner()
 
+    def _pane_decision_state(self, *, moment=None, paused=False, seek_pending=None, epoch=None,
+                             half_frame=0.0, pair_required=False, names_seek=False,
+                             seek_generation=None):
+        """The pane's ONE frozen answer, read from one `PreviewInputs` snapshot.
+
+        The page owns the owner facts (who paints, is the field empty, is the gesture running) and the transport hold;
+        the widget owns the epoch and the moment. Every caller of `decision.may_paint` receives this snapshot, so no
+        second read of the page can answer a different frame's question.
+        """
+        inputs = inputs_of(self)
+        owner = owner_of(inputs)
+        painter = _named_painter(self, inputs, owner)
+        # `may_paint` is the feed's permission: a decoder's picture is not subject to it.
+        permitted = bool(owner.may_paint) if painter == FEED else True
+        bridge = _bridge_for(self) if names_seek else None
+        return decision.PaneState(
+            painter=painter,
+            permitted=permitted,
+            queue_empty=decision.queue_field_empty(inputs),
+            panning=bool(inputs.panning),
+            epoch=int(getattr(self, "_result_generation", 0) if epoch is None else epoch),
+            moment=moment,
+            half_frame=float(half_frame),
+            paused=bool(paused),
+            seek_pending=bool(inputs.seek_pending if seek_pending is None else seek_pending),
+            seek_generation=(getattr(self, "_seek_generation", None)
+                             if seek_generation is None else seek_generation),
+            names_seek=bool(names_seek and bridge is not None and bridge.picture_names_its_seek()),
+            pair_required=bool(pair_required),
+        )
+
+    def _admit_picture(self, picture):
+        """THE commit gate: hand one `decision.Picture` to the ONE comparison and answer its verdict.
+
+        The sink calls this (through `build_sink`) and so does every route that asks a name question. The snapshot's
+        moment is `None` on purpose: the pane's own moment baseline is the PANE's fact, read by the pane itself, so
+        this commit gate owns source, permission, the empty field, the epoch and the hold - never a second baseline.
+
+        The transport facts are read ONCE here: the page's hold and pending ask, plus - for a hand-built page whose
+        start effects were only observed - the engine's own loan, which is the same ask. The display bridge therefore
+        needs no second entry point: it hands this method the feed picture and the one answer covers it.
+        """
+        seek_pending = bool(getattr(self, "_display_seek_pending", False))
+        seek_generation = getattr(self, "_seek_generation", None)
+        shadow = getattr(self, "_shadow", None)
+        if shadow is not None:
+            try:
+                if not seek_pending and shadow.state.loan_pending and shadow.state.loan_source is Source.FEED:
+                    seek_pending = True
+                if seek_generation is None:
+                    seek_generation = shadow.state.loan_seek
+            except Exception:
+                pass
+        state = self._pane_decision_state(
+            paused=bool(getattr(self, "_preview_paused", True)),
+            seek_pending=seek_pending,
+            seek_generation=seek_generation,
+            names_seek=(str(getattr(picture, "source", "")) == FEED),
+        )
+        return decision.may_paint(picture, state)
+
+    def _may_paint_source(self, source: str, *, epoch=None) -> bool:
+        """Whether the one comparison admits a picture naming `source` at the page's current epoch.
+
+        The question a producer asks BEFORE its non-paint work (a playhead, a pair) - the answer, not a second gate.
+        """
+        return self._admit_picture(
+            decision.Picture(source=source,
+                             epoch=int(getattr(self, "_result_generation", 0) if epoch is None else epoch))
+        ).paint
+
     def _active_picture_source(self):
         """The painter's NAME for the sink: the ENGINE's answer once it has spoken, else the owner table's.
 
@@ -1982,23 +2059,12 @@ class ProcessTab:
         `JobFinished`) and its `source` is the one decision, so it names the painter here once it has one; the owner
         table stays as the SEED for the first frame of a job and for a page that never observed (a harness double).
         `NONE` means "nobody named yet" and falls through - it never means "refuse everything".
+
+        W3: the NAME is all this returns. It used to re-AND `may_paint` for `feed`, which made a pan answer `None` and
+        the sink report `why=source`; the permission is the one comparison's input now.
         """
-        shadow = getattr(self, "_shadow", None)
-        if shadow is not None:
-            try:
-                source = shadow.state.source
-            except Exception:
-                source = None
-            if source is not None and getattr(source, "value", "none") not in (None, "none"):
-                name = str(source.value)
-                if name == FEED:
-                    # `may_paint` is the DISPLAY FEED's permission (owner.py). The engine names the same painter, so
-                    # it cannot keep the feed alive when the owner - including a pan - has stood it down. The sink
-                    # then refuses through its ONE gate and logs `sink drop why=panning`, instead of the host doing a
-                    # second refusal before the bridge.
-                    return name if _owner_of(self).may_paint else None
-                return name
-        return _owner_table_source(self)
+        inputs = inputs_of(self)
+        return _named_painter(self, inputs, owner_of(inputs))
 
     def _owner_table_source(self):
         """The OWNER TABLE's decision as a sink source name (`None` = nobody may present now) - the adoption's seed.
@@ -5165,7 +5231,7 @@ class ProcessTab:
         if sink is None:
             return True
         try:
-            return bool(sink.accepts(source))
+            return bool(self._may_paint_source(source))
         except Exception:
             return False
 
@@ -5557,9 +5623,9 @@ class ProcessTab:
         stats["got"] += 1
         sink = getattr(self, "_sink", None)
         if sink is not None:
-            # ONE gate: the sink's policy (the owner table, mapped). A frame the policy did not name is dropped here,
+            # ONE gate: the same comparison the sink will ask at commit. A frame it does not admit is dropped here,
             # before its side effects (the playhead, the pair) could run for a picture nobody shows.
-            if not sink.accepts(source):
+            if not self._may_paint_source(source, epoch=epoch):
                 stats["kind"] += 1
                 self._pane_frame_report(stats)
                 return

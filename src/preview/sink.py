@@ -36,6 +36,7 @@ from typing import Callable
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 from PySide6.QtGui import QImage
 
+from . import decision
 from .transport import telemetry
 from .frame import FrameRef
 
@@ -91,11 +92,16 @@ class PreviewSink(QObject):
                  poster_provider: Callable[[str], QImage | None] | None = None,
                  decode_runner: Callable[[object], None] | None = None,
                  refusal_reason: Callable[[], str | None] | None = None,
+                 decide: Callable[[object], object] | None = None,
                  parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._active_source = active_source
         self._current_serial = current_serial
         self._commit = commit
+        #: THE comparison, supplied by the page: it takes a `decision.Picture` (the triple the frame carries) and
+        #: answers a `decision.Verdict`. When it is absent the sink builds the same snapshot from `active_source` and
+        #: `current_serial` - a hand-wired harness sink keeps working, and it is still the ONE function that decides.
+        self._decide = decide
         #: The page names WHY a source is currently refused (`"panning"`, else `None` for "not this source"). The
         #: refusal itself is still the policy's; this only gives the ONE `sink drop` line a reason field, so a
         #: gesture stand-down needs no second logger or second counter in the host (review 2026-12-04 §4.3b).
@@ -148,67 +154,96 @@ class PreviewSink(QObject):
         """Wire the page's named refusal reason once (the page owns the wiring, the sink owns the decision)."""
         self._refusal_reason = reason
 
-    def _refuse(self, source: str, active: str | None) -> None:
-        """The ONE counter and the ONE `sink drop` line for a source the policy did not name.
+    def _verdict(self, picture):
+        """The ONE comparison for this picture: the page's decision when it supplied one, else the same rules here.
 
-        `why` comes from the page's reason callable, so a gesture stand-down is named without a second logger. One
-        line per (source, active, why) CHANGE: 24 fps of refusals must not drown the decision that matters.
+        A hand-wired sink (`PreviewSink(active_source=..., current_serial=...)`, which every harness builds) gets the
+        same function with a snapshot assembled from those two callables. No branch below re-ANDs the answer: the sink
+        asks once and obeys.
+        """
+        decide = self._decide
+        if callable(decide):
+            try:
+                return decide(picture)
+            except Exception:
+                return decision.Verdict(False, "source", "source")
+        active = self.active_source()
+        serial = self._page_serial()
+        state = decision.PaneState(
+            painter=active,
+            permitted=True,
+            queue_empty=False,
+            panning=False,
+            epoch=int(picture.epoch) if serial is None else int(serial),
+            moment=None,
+            half_frame=0.0,
+            paused=False,
+            seek_pending=False,
+            seek_generation=None,
+            names_seek=False,
+            pair_required=False,
+        )
+        return decision.may_paint(picture, state)
+
+    def _refuse(self, source: str, verdict, picture=None) -> None:
+        """The ONE counter and the ONE refusal line for a picture the comparison refused.
+
+        The reason is the verdict's own CODE, so the gesture (`panning`), the empty field (`queue-empty`) and a stale
+        epoch are named by the site that decided them - never re-derived from a second page callable. One line per
+        (source, active, why) CHANGE: 24 fps of refusals must not drown the decision that matters.
         """
         self._dropped[source] = self._dropped.get(source, 0) + 1
-        why = None
-        reason = self._refusal_reason
-        if callable(reason):
-            try:
-                why = reason()
-            except Exception:
-                why = None
-        why = str(why or "source")
-        key = (source, active, why)
-        if key not in self._logged_drops:
-            self._logged_drops.add(key)
-            telemetry.event("sink drop", source=source, active=active or "-", why=why,
-                            total=self._dropped[source])
-
-    def accepts(self, source: str) -> bool:
-        """Whether the policy names `source` right now (the ONE gate a frame path asks).
-
-        `present` asks the same question when it paints; a producer that has non-paint work to do (side effects that
-        belong to a picture, like a playhead) asks this first instead of re-deriving the owner table. A refusal is
-        counted HERE as well: the display bridge asks this question before it commits, so a stand-down decided by
-        the owner would otherwise be silent - the review's "the refusal must be expressed through the sink".
-        """
-        active = self.active_source()
-        if active is not None and source == active:
-            return True
-        self._refuse(source, active)
-        return False
-
-    def present(self, source: str, *, frame: FrameRef,
-                commit: Callable[[], None] | None = None) -> bool:
-        """Hand one picture over; True when it was painted.
-
-        Two gates, in this order: the policy must name ``source`` (the "sixth painter" guard - a producer cannot
-        paint around the decision by existing), and the picture's own ``frame.serial`` must be the page's current
-        epoch (a frame produced for a job/seek that has since moved cannot land here). Both refusals are counted and
-        keep the held picture: no refusal ever empties the pane.
-        """
-        if not self.accepts(source):
-            return False
-        self._reconcile_held(frame)
-        serial = int(frame.serial)
-        current = self._page_serial()
-        if current is not None and serial != current:
-            self._dropped[source] = self._dropped.get(source, 0) + 1
-            # One line per CHANGE of (source, frame serial, pane serial), never per frame: 24 fps of stale frames
-            # would otherwise drown the decision that matters in a flood of identical lines. The number is the
-            # PRODUCER's now (wave W2), so this is a real check: a superseded instance's queued picture carries the
-            # epoch it was produced under and is refused here.
+        why = str(getattr(verdict, "code", None) or "source")
+        if why == "epoch":
+            # The passport's own line, kept byte-for-byte: the frame's number against the pane's.
+            serial = int(getattr(picture, "epoch", 0) or 0)
+            current = self._page_serial()
             key = ("serial", source, serial, current)
             if key not in self._logged_drops:
                 self._logged_drops.add(key)
                 if telemetry.level() >= 1:
                     telemetry.event("source decision", why="serial", serial=serial, pane_serial=current)
+            return
+        key = (source, self.active_source(), why)
+        if key not in self._logged_drops:
+            self._logged_drops.add(key)
+            telemetry.event("sink drop", source=source, active=key[1] or "-", why=why,
+                            total=self._dropped[source])
+
+    def accepts(self, source: str) -> bool:
+        """Whether the ONE comparison admits a picture of `source` right now (a non-paint producer's question).
+
+        `present` asks the same function when it paints; a producer that has non-paint work to do (side effects that
+        belong to a picture, like a playhead) asks this first instead of re-deriving the owner table. The default
+        picture carries the page's current epoch, so only the source/permission/field rules can refuse it - this is a
+        name question, not a picture's identity.
+        """
+        serial = self._page_serial()
+        verdict = self._verdict(decision.Picture(source=source, epoch=0 if serial is None else int(serial)))
+        if verdict.paint:
+            return True
+        self._refuse(source, verdict)
+        return False
+
+    def present(self, source: str, *, frame: FrameRef,
+                commit: Callable[[], None] | None = None) -> bool:
+        """Hand one picture over; True when the one comparison admitted it.
+
+        The picture travels with its own triple (`source`, `frame.serial`, `frame.pts`); `decision.may_paint` answers
+        source, permission, epoch, hold/loan and moment in ONE read. A refusal is counted and keeps the held picture:
+        no refusal ever empties the pane.
+        """
+        picture = decision.Picture(source=source, epoch=int(frame.serial), moment=frame.pts)
+        verdict = self._verdict(picture)
+        if getattr(verdict, "code", None) == "epoch":
+            # An epoch refusal still reconciles the held picture: a new job's first picture proves what the old
+            # content was, and a picture of another file must not be held as "there is a picture".
+            self._reconcile_held(frame)
+        if not verdict.paint:
+            self._refuse(source, verdict, picture)
             return False
+        self._reconcile_held(frame)
+        serial = int(frame.serial)
         self._cleared = False           # a real picture supersedes an earlier explicit clear
         (commit or (lambda: self._commit(frame.pts, None, serial)))()
         self._current_source = source

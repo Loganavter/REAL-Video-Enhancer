@@ -76,6 +76,9 @@ def build_sink(page) -> PreviewSink:
         # The sink compares each picture's passport against the page's epoch through this callable: it never imports
         # the page, and there is no second generation counter to keep in step.
         current_serial=port.generation,
+        # THE comparison: the page builds the pane's one snapshot and asks `preview.decision.may_paint`. The sink does
+        # not re-AND the answer, so a picture one site admitted cannot be refused by the next for a different rule.
+        decide=page._admit_picture,
         commit=page._commit_result,
         poster_commit=lambda image, generation: page._commit_result(0.0, image, generation),
         poster_provider=page._decode_poster_frame,
