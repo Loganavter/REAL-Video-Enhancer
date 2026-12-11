@@ -309,7 +309,7 @@ def _hang_guard(request):
 
 #: The test directories already migrated onto a real presenter. Grows one directory per migration commit; becomes
 #: `("tests",)` before the fallback is deleted. An empty tuple means "nothing migrated yet" (the gate is inert).
-MIGRATED_NO_FALLBACK_DIRS: tuple[str, ...] = ("tests/preview",)
+MIGRATED_NO_FALLBACK_DIRS: tuple[str, ...] = ("tests/preview", "tests/queue")
 
 #: Tests that exercise the no-presenter path ON PURPOSE, with the reason. A named allowance, never a wildcard:
 #: `test_preview_shadow.py` is the file the plan retires together with the fallback (it compares the two decisions).

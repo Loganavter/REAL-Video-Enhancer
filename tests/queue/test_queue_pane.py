@@ -59,6 +59,7 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 
 from src.preview import transport as video_package  # noqa: E402
 from src.ui.tabs.ProcessTab import ProcessTab, _pane_result  # noqa: E402
+from page_presenter import install_presenter  # noqa: E402
 from src.preview.transport.decode import VideoDecoder  # noqa: E402
 from src.preview.transport.frames import FrameRef  # noqa: E402
 from src.preview.widgets.video_preview import VideoPreviewSurface  # noqa: E402
@@ -257,6 +258,8 @@ def _tab(*, pane=None, queue=None, paused=False, alive=False, reader=None, tail=
     tab._queue_pane_owns = False
     tab._queue_pane_position = 0.0
     tab._queue_pane_duration = 0.0
+    # W3b: the page paints, so it owns the shipped presenter (primed from the fields above).
+    install_presenter(tab)
     return tab
 
 
