@@ -1929,11 +1929,18 @@ class ProcessTab:
             # for. `_shadow_policy_source` is the owner table's own answer, which is what `OwnerNamed` carries.
             source = source_of(self._shadow_policy_source())
             current = shadow.state.source
+            # `OwnerNamed.queue_empty` is the OTHER half of the same fact, and it is the engine's only refusal for an
+            # empty field: every producer states it rather than leaning on the dataclass default. Read through the one
+            # adapter the owner table itself uses (`inputs.queue_has_item`), so this read and the policy's cannot
+            # disagree about what the field holds. Two snapshots and not one because the policy's is built inside
+            # `_shadow_policy_source`; both run on the GUI thread with no event-loop turn between them.
+            empty = not inputs_of(self).queue_has_item
+            was_empty = bool(shadow.state.queue_empty)
         except Exception:
             return
-        if source is current:
+        if source is current and (source is not Source.QUEUE or empty == was_empty):
             return
-        self._shadow_observe(OwnerNamed(source=source), MismatchView(source=source.value))
+        self._shadow_observe(OwnerNamed(source=source, queue_empty=empty), MismatchView(source=source.value))
 
     def _shadow_owner_view(self) -> MismatchView:
         """A `MismatchView` for an OWNERSHIP event: the policy's name, the page's hold and its generation."""

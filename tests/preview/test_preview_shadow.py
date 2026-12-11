@@ -648,6 +648,7 @@ def test_the_page_names_an_owner_change_that_happened_without_a_tab_switch():
 
     tab = object.__new__(ProcessTab)
     tab._shadow = ShadowEngine()
+    tab._queue_pane_path = "/items/a.mkv"          # the item whose field fills below
     policy = {"source": "feed"}
     tab._active_picture_source = lambda: policy["source"]
 
@@ -659,6 +660,35 @@ def test_the_page_names_an_owner_change_that_happened_without_a_tab_switch():
     policy["source"] = "queue"                      # the queue field filled while its tab was already current
     tab._shadow_owner_named()
     assert tab._shadow.state.source is Source.QUEUE, "an owner change without a tab switch must reach the engine"
+    assert tab._shadow.state.queue_empty is False, "the item that filled the field must be named as an item"
+
+
+def test_the_owner_read_states_whether_the_queue_field_has_an_item():
+    """`OwnerNamed.queue_empty` is written by BOTH producers, and the page's owner read no longer hides the change.
+
+    `queue_pane.show_item` has always stated it (True when the field empties, False when an item lands). The page's
+    100 ms owner read omitted the field and returned early on an unchanged NAME - so the one case no name change
+    carries, an item leaving a field whose painter stays `queue`, never reached the engine, which then admitted
+    pictures of nothing. The flag is the engine's only refusal for an empty field, so it cannot be a default.
+    """
+    from src.preview.engine import Source
+    from src.preview.shadow import ShadowEngine
+    from src.ui.tabs.ProcessTab import ProcessTab
+
+    tab = object.__new__(ProcessTab)
+    tab._shadow = ShadowEngine()
+    tab._queue_pane_path = "/items/a.mkv"
+    tab._active_picture_source = lambda: "queue"
+
+    tab._shadow_owner_named()
+    assert tab._shadow.state.source is Source.QUEUE, "the item's field is the painter"
+    assert tab._shadow.state.queue_empty is False, "an item on the field must say so"
+
+    tab._queue_pane_path = None                     # the field empties; the painter's NAME does not move
+    tab._shadow_owner_named()
+    assert tab._shadow.state.queue_empty is True, (
+        "an emptying queue field must reach the engine even though the painter's name stayed `queue`")
+    assert tab._shadow.state.source is Source.QUEUE, "the empty field is still the queue's painter"
 
 
 def test_the_engine_names_the_painter_once_it_has_spoken_and_the_seed_stays_the_page_s_own(qapp):
