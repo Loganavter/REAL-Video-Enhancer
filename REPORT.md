@@ -280,3 +280,43 @@ were both wrong in different directions.
   `test_preview_decision.py`, the boundary gates and the sink/pane suites.
 * **Gate:** the full suite is green with no `_decide_frame` fallback - 3254 passed / 66 skipped / 1 xfailed - and no
   page double reaches `None` (a missing presenter is now an exception, not a quiet second decision).
+
+## Previewer wave W3.5: one owner for the verbs
+
+The plan estimated "six sites". Measured on `edbcf67e` there are **seven** places that can start a pane verb, because the
+bar's buttons and its per-button keyboard routes are two different paths in `controls.py` (the button is disabled by the
+state pass; its `QShortcut` is not), and the control channel has two spellings of its own (`mode:` dispatches through the
+controller, `click:` goes through Qt's own hit test). The table below is the wave's specification: every row is one site,
+the verbs it can start, and what it reads today.
+
+<!-- wave-w3.5-sites -->
+| site | answers (verbs) | gate at edbcf67e | gate after W3.5 |
+|---|---|---|---|
+| `actions.py` catalog predicates (the bar's buttons) | `SET_MODE` x3, `ZOOM_IN/OUT/FIT/ONE`, `STEP_BACK/FORWARD`, `PLAY_PAUSE` | `_picture` = `has_picture()`; `_timeline` = `has_picture() and duration > 0`; `CLOSED` | `enabled_for` asks `verbs.can_run(spec.command, state, spec.value)` |
+| `controls.py set_state` (widget disables) | `PLAY_PAUSE` (a second write on top of the catalog) | `output_missing()` after `enabled_for` had already answered | deleted: `enabled_for` is the only writer of a bar button's enabled state |
+| `timeline.py set_state` (the scrubber) | `SEEK_TO` | `has_picture() and duration > 0 and not output_missing()` | `can_run(SEEK_TO, state)` |
+| catalog shortcuts (`_build_shortcuts`, first loop) | every spec carrying `shortcut` (`Space`, `,`, `.`, `1/2/3`, `0/9`, `+`/`-`) | none - the shortcut emitted whatever the button's enabled state said (C7) | `_emit(spec)` asks `can_run` |
+| pane shortcuts (`_build_shortcuts`, second loop) | `SEEK_TO` (`Left/Right/Shift/Home/End`), `ZOOM_IN` (`=`), `TOGGLE_FULLSCREEN` (`F11`) | none for the seek and the zoom; `End` checked `duration > 0` only | `_emit_verb` / the seek methods ask `can_run` |
+| overflow menu (`_show_overflow_menu` / `_make_menu_handler`) | every hidden top spec | none - a menu entry fired a verb whose button was disabled | `_emit(spec)` |
+| control channel (`capture_server.py`): `mode:` and `click:` | `SET_MODE` (`mode:`); every catalog verb (`click:<preview_id>`) | `mode:` dispatched straight to the controller (its only gate was `phase in (IDLE, CLOSED)`); `click:` inherits the button's enabled state | `preview_mode_report` asks `can_run` before dispatching; `click:` keeps inheriting the button's `enabled_for` answer |
+
+Not a row, and named so the gap is a decision: the queue row's **reveal/open-folder** verbs are the row's own (they read
+the row's output path, not `PreviewState`), and the pane's **LMB compare** is a gesture the page sends as
+`COMPARE_DOWN/UP` with no widget and no shortcut (the controller still answers it). Neither is one of the seven sites.
+
+### The one predicate
+
+`src/preview/verbs.py::can_run(verb, state, value=None)` is the only reader. The rule is a table over the state:
+
+| verb group | commands | may run iff |
+|---|---|---|
+| transport | `PLAY_PAUSE`, `STEP_BACK`, `STEP_FORWARD`, `SEEK_TO`, `SEEK_FRACTION` | a picture is up, the clip has a duration, and its output is not missing (`not output_missing`) |
+| picture | `SET_MODE`, `ZOOM_IN`, `ZOOM_OUT`, `ZOOM_FIT`, `ZOOM_ONE` | `state.has_picture()` |
+| window | `TOGGLE_FULLSCREEN` | always (the pane can go fullscreen empty; it has no clip to need) |
+
+`CLOSED` refuses every verb, as the catalog predicate did. An unknown command is refused: the controller already answers
+one status line for it, and the gate must not invent a yes.
+
+C7 is the transport row on a queue item whose job has written nothing: `output_missing` is a state the buttons did not
+know, so `Space` (and the comma/period steps, and the arrows) started a transport the bar itself would not let a pointer
+start. With one predicate the shortcut, the menu and the button cannot disagree.
