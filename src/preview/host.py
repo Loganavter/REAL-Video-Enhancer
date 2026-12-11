@@ -43,10 +43,21 @@ from .shadow import ShadowEngine
 from .sink import PreviewSink
 from .use_cases import transport
 
-__all__ = ["PreviewHost", "build_sink", "hold"]
+__all__ = ["NoPresenter", "PreviewHost", "build_sink", "hold"]
 
-#: "Build a fresh engine" for `PreviewHost(shadow=...)`. An explicit `None` means "no shadow at all", which is what a
-#: hand-built harness page carries when it never set one - the old page's path, pinned by `test_preview_shadow`.
+
+class NoPresenter(RuntimeError):
+    """A page that paints was asked to decide a picture without owning an engine (wave W3b).
+
+    The old answer was `None` = "this page has no presenter, keep the older gates". A hand-built harness page took
+    that branch silently, so a double that never built a presenter read exactly like a migrated one. There is no
+    second decision now: a page that paints installs one (`tests/preview/page_presenter.py` primes a double).
+    """
+
+
+#: "Build a fresh engine" for `PreviewHost(shadow=...)`. An explicit `None` means "no engine at all": since wave W3b a
+#: page that paints cannot take that state (`decide` raises `NoPresenter`), but a diagnostic-only page may still carry
+#: no shadow, so the sentinel remains the difference between "not given" and "deliberately none".
 _FRESH_ENGINE = object()
 
 
@@ -163,31 +174,32 @@ class PreviewHost(QObject):
             return None
 
     def shadow(self):
-        """The shadow engine watching this page, or `None` when a harness page carries none."""
+        """The engine watching this page, or `None` when it deliberately carries none (it then cannot decide)."""
         return self._shadow
 
     def set_shadow(self, engine) -> None:
-        """Replace the engine: a fresh one per job, and `None` for the old page's no-shadow path."""
+        """Replace the engine: a fresh one per job; `None` leaves a page that cannot decide a frame (`NoPresenter`)."""
         self._shadow = engine
 
     def owner(self):
         """The one owner snapshot: read the page's inputs once, answer the pure policy."""
         return owner_of(inputs_of(self._page))
 
-    def decide(self, event):
-        """ADOPTED (3f step 2): the engine's answer to "may this event happen" - `True`, `False`, or `None`.
+    def decide(self, event) -> bool:
+        """ADOPTED (3f step 2): the engine's answer to "may this event happen" - `True` or `False`.
 
-        `None` means THERE IS NO ENGINE on this page: the caller must fall back to its own gates, because `True` would
-        paint what the page's policy refuses (harness tabs and a page whose presenter was never built are exactly that
-        case). The event is applied ONCE here, so an adopting caller must not also `observe` it.
+        A page with no engine does not get a third answer: `NoPresenter` says so out loud (wave W3b), because `None`
+        used to mean "the page keeps its older gates" and a harness double took it silently. An engine that RAISES is
+        a bug, not a policy: the conservative answer is a refusal, never the page's fallback, and never a paint the
+        engine did not decide. The event is applied ONCE here, so an adopting caller must not also `observe` it.
         """
         shadow = self._shadow
         if shadow is None:
-            return None
+            raise NoPresenter("this page has no engine: a page that paints must own its presenter")
         try:
             return bool(shadow.decide(event))
         except Exception:
-            return None
+            return False
 
     def observe(self, event, view=None) -> None:
         """Hand one event and the page's verdict to the shadow; its effects are discarded, never performed."""

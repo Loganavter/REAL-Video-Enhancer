@@ -3,7 +3,7 @@
 The Logs tab (`src/ui/pages/tab_5.py` -> `ConsoleView`) is a **pure consumer**. `RenderJobController.worker`
 reads the backend child's merged stdout/stderr line by line (`src/jobs/render_job.py:290`), runs every line
 through `src/ui/render/render_log.py:RenderLogFilter`, and appends what survives to `renderLogLines`; `syncRenderConsole`
-(`src/ui/tabs/ProcessTab.py:5887`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
+(`src/ui/tabs/ProcessTab.py:5868`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
 policy for the block belongs at the backend emitters, and that is where this change puts it.
 
 One shared module, `backend/src/utils/LogPolicy.py`, is imported by both processes (`src/Util.py` loads it by path
@@ -250,3 +250,33 @@ ordinal, both outside W2's identity stamp. A forced (seek) publication passes no
   (`src/preview/transport/tail.py`), which is outside this wave's file set.
 * No field was needed on the display wire: the backend already packs `time`, `seek_generation` and `original_index`,
   and the app-side identity is assembled from them plus the epoch the app mints. `display_layout.py` is untouched.
+
+## Previewer wave W3b: there is no "no presenter" page
+
+`ProcessTab._decide_frame` used to answer `None` for a page with no `ShadowEngine`, and the frame routes then kept the
+page's older gates. A hand-built harness page took that branch silently, so a double that never built a presenter read
+exactly like a migrated one. W3b deletes that third answer: a page that paints owns the engine, `PreviewHost.decide`
+answers `True`/`False`, and a page without an engine raises `preview.host.NoPresenter`.
+
+**The measured surface** replaces the plan's "~200 doubles" estimate. On this tree (2026-12-11): 43
+`object.__new__(ProcessTab)` calls over 28 files plus 9 more spellings (`ProcessTab.__new__`, bare `__new__(ProcessTab)`)
+= **52 page-double sites over 32 test files**. Of those, **30 test functions over 8 files actually reached the
+fallback** in a full run (38 fallback calls: `tests/preview/test_preview_contracts.py` 9 functions, 
+`tests/queue/test_queue_pane.py` 9, `tests/video/test_display_wiring.py` 6, `tests/preview/test_preview_frame_on_demand.py`
+2, and one each in `test_preview_seek_held`, `test_preview_owner`, `test_preview_state_matrix`, `test_preview_shadow`);
+the rest build a page but never call a frame route. The plan's other counting unit (tests) and its estimate (doubles)
+were both wrong in different directions.
+
+* **Migration:** `tests/preview/page_presenter.py` installs the shipped `ShadowEngine` on a page double and primes it
+  from the page's own owner table, epoch and hold, so the double reads as a page resumed mid-session. Frames then
+  take the engine's verdict, not the old gates. Two display rows that seeded a pending seek by hand now write the
+  loan the page really writes (`LoanAsked`/`OwnerNamed`) and let the answer name its generation.
+* **Visibility before deletion:** a process counter plus a per-directory session gate (3a) and a shrink-only
+  `__new__(ProcessTab)` ratchet in `tests/contracts/test_preview_boundary.py` (3b). Both gate mechanisms were shown
+  red before they were relied on; the counter and the session gate were deleted with the fallback, the ratchet stays
+  (50 sites / 31 files after `test_preview_shadow.py` is retired with its subject).
+* **Deleted:** `tests/preview/test_preview_shadow.py` (24 tests). It compared the page's old decision with the
+  engine's; with one decision left there is nothing to compare. The engine's own rules stay pinned by
+  `test_preview_decision.py`, the boundary gates and the sink/pane suites.
+* **Gate:** the full suite is green with no `_decide_frame` fallback - 3254 passed / 66 skipped / 1 xfailed - and no
+  page double reaches `None` (a missing presenter is now an exception, not a quiet second decision).

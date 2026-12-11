@@ -300,55 +300,6 @@ def _hang_guard(request):
         faulthandler.cancel_dump_traceback_later()
 
 
-# --- the retired "no presenter" fallback (wave W3b) ---------------------------------------------------------
-#
-# `ProcessTab._decide_frame` used to answer `None` for a page with no `ShadowEngine`, and the frame routes then kept
-# the page's OLDER gates. A hand-built harness page took that branch silently, so a double that never built a presenter
-# read exactly like a migrated one. The wave migrates those doubles and then deletes the fallback. Until it does, this
-# gate makes the fallback VISIBLE: a test in a migrated directory whose page answered `None` fails, named.
-
-#: The test directories already migrated onto a real presenter. Grows one directory per migration commit; becomes
-#: `("tests",)` before the fallback is deleted. An empty tuple means "nothing migrated yet" (the gate is inert).
-MIGRATED_NO_FALLBACK_DIRS: tuple[str, ...] = ("tests/preview", "tests/queue", "tests/seek", "tests/video", "tests/control", "tests/settings")
-
-#: Tests that exercise the no-presenter path ON PURPOSE, with the reason. A named allowance, never a wildcard:
-#: `test_preview_shadow.py` is the file the plan retires together with the fallback (it compares the two decisions).
-NO_FALLBACK_EXEMPT: frozenset[str] = frozenset({
-    "tests/preview/test_preview_shadow.py",
-    # The boundary gate's own mechanism row: it drives a page with no presenter to prove the counter fires, and in
-    # the last commit it asserts the same page RAISES instead. It is the pin of the gate, not a migrated double.
-    "tests/contracts/test_preview_boundary.py::test_a_page_with_no_presenter_is_counted_as_the_retired_fallback",
-})
-
-
-def _node_file(node) -> str:
-    """The repo-relative test file of one collected item (`tests/<type>/<file>.py`), POSIX separators."""
-    return str(getattr(node, "nodeid", "")).split("::", 1)[0].replace(os.sep, "/")
-
-
-@pytest.fixture(autouse=True)
-def _no_presenter_fallback(request):
-    """Fail a test in a migrated directory when its page took `_decide_frame`'s "no presenter" answer.
-
-    The counter is process-wide and monotonic, so the window is the test's own: the delta must be zero. An empty
-    `MIGRATED_NO_FALLBACK_DIRS` keeps the gate inert until the first migration commit arms it.
-    """
-    name = _node_file(request.node)
-    if (not MIGRATED_NO_FALLBACK_DIRS or name in NO_FALLBACK_EXEMPT
-            or not any(name.startswith(directory + "/") for directory in MIGRATED_NO_FALLBACK_DIRS)):
-        yield
-        return
-    from src.ui.tabs.ProcessTab import no_presenter_verdicts
-
-    before = no_presenter_verdicts()
-    yield
-    after = no_presenter_verdicts()
-    assert after == before, (
-        f"{request.node.nodeid} is in a migrated directory but its page took `_decide_frame`'s "
-        f'"no presenter" fallback {after - before} time(s): give the double a real engine/port setup '
-        f"instead of letting the page keep its older gates")
-
-
 # --- markers, assigned from the file path -------------------------------------------------------------------
 #
 # The technique measured in BlinkTable's suite: the everyday gate runs a TIER, not the whole world, and the tier is a
@@ -516,7 +467,6 @@ TYPE_MARKERS: dict[str, str] = {
     "test_preview_picture_ownership.py": "preview",
     "test_preview_seek_held.py": "seek",  # also slow
     "test_preview_session.py": "preview",
-    "test_preview_shadow.py": "preview",
     "test_preview_sink.py": "preview",
     "test_preview_splitter.py": "splitter",  # also slow
     "test_preview_state_matrix.py": "preview",

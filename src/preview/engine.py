@@ -91,9 +91,9 @@ Every source change made while held asks for exactly one frame of the new source
 the pane blank until the next press.
 
 The page imports this module: `ProcessTab` builds one `PreviewHost` per page and the host owns that page's engine, so a
-verdict given here is the shipped decision, not a second opinion beside it. `PreviewHost.decide` answers `None` only for
-a page with no engine (`set_shadow(None)`), which is the harness contract for the old no-engine path - not the shipped
-page's state.
+verdict given here is the shipped decision, not a second opinion beside it. `PreviewHost.decide` has two answers,
+`True` and `False`; a page with no engine raises `NoPresenter` (wave W3b removed the old `None` = "keep the page's
+gates" answer, which a hand-built double could take silently).
 """
 
 from __future__ import annotations
