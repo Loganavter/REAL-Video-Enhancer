@@ -8,9 +8,10 @@ the places where two slices disagreed for a frame: two painters on one pane (`37
 (`48455ff9`), the queue hand-back (`f17cbfff`), the one-frame loan (`b3e4b7b1`).
 
 `step(state, event)` is that question as ONE function over ONE frozen state and ONE event, returning the next state
-plus the effects a caller must perform. This wave does NOT wire it into `ProcessTab`: phase 3 runs it in shadow beside
-the page's own decision and writes the disagreements to `preview-log.txt` (`engine mismatch`), and the page adopts it
-only when a real session shows none that is unexplained.
+plus the effects a caller must perform. The page ADOPTS it (3f steps 1-2): a picture's admission is the engine's verdict
+(`PreviewHost.decide`, asked at both result funnels and inside the display bridge) and the sink's painter name is
+`state.source`. The events whose effects the page performs itself are still only OBSERVED (`PreviewHost.observe`), and a
+disagreement between the two sides is what `shadow` writes to `preview-log.txt` (`engine mismatch`).
 
 No Qt, no page, no clock, no I/O: `state` is built from the page's raw facts by its caller, an event is one frozen
 dataclass per real thing that happens, and an effect is a frozen dataclass whose `kind` names the log line. That is
@@ -79,7 +80,10 @@ Every source change made while held asks for exactly one frame of the new source
 3 rather than adding to it: a held pane can only ever paint through the loan, so a switch that did not ask would leave
 the pane blank until the next press.
 
-No behaviour change is claimed for this wave: nothing imports this module yet.
+The page imports this module: `ProcessTab` builds one `PreviewHost` per page and the host owns that page's engine, so a
+verdict given here is the shipped decision, not a second opinion beside it. `PreviewHost.decide` answers `None` only for
+a page with no engine (`set_shadow(None)`), which is the harness contract for the old no-engine path - not the shipped
+page's state.
 """
 
 from __future__ import annotations
