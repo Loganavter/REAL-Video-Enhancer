@@ -65,6 +65,9 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 
 from src.ui.render import shared_flag
 from src.ui.tabs.ProcessTab import COMPARE_LEAD_FRAMES, COMPARE_POOL_FRAMES, ProcessTab  # noqa: E402
+from src.preview.engine import LoanAsked, OwnerNamed, Source  # noqa: E402
+from src.preview.shadow import MismatchView  # noqa: E402
+from page_presenter import install_presenter  # noqa: E402
 from src.preview.source_register import SourcePicture, SourceRegister  # noqa: E402
 from src.preview.transport.channel import (  # noqa: E402
     DEFAULT_DISPLAY_BOX,
@@ -530,6 +533,8 @@ def _tab(*, pane=None, preview=False, paused=False, alive=True, reader=None) -> 
     tab._source_register = SourceRegister(COMPARE_POOL_FRAMES)
     tab._source_fill_pending = None
     tab._result_generation = 0
+    # W3b: the page paints, so it owns the shipped presenter (primed from the fields above).
+    install_presenter(tab)
     return tab
 
 
@@ -663,6 +668,9 @@ def test_a_seek_while_paused_buys_exactly_that_one_frame():
     assert reader.seeks == [pytest.approx(5.0)]
     assert reader.wants[-1] is True, "the renderer must publish the frame the pane asked for"
     assert tab._display_seek_pending is True
+    # A display answer NAMES the ask it answers (the real reader's `shown_seek`); the engine's held-pane rule is the
+    # same one the page's comparison applies, so the harness frame must carry the generation the press wrote.
+    reader.seek_answer = int(tab._seek_generation)
 
     tab._on_display_frame(QImage(2, 2, QImage.Format.Format_RGB888))
     assert pane.frames, "a press while held still shows its target"
@@ -805,6 +813,7 @@ def test_a_preview_paints_from_its_tail():
     pane = _Pane()
     tab = _tab(pane=pane, preview=True, paused=False, alive=True, reader=_Reader())
     tab._live_tail = SimpleNamespace(produced_seconds=0.0)
+    install_presenter(tab)      # the tail is the painter now: prime the engine from the page's own owner table
     frame = FrameRef(buffer=bytes(2 * 2 * 3), width=2, height=2, format="rgb24", stride=6, pts=1.0,
                      index=0)
     tab._on_preview_frame(frame)
@@ -1875,6 +1884,13 @@ def test_a_loan_answer_arriving_mid_pan_still_paints_and_closes_the_press():
     tab.currentRenderOptions = SimpleNamespace(videoFrameCount=100, videoFps=10, inputFile="/tmp/clip.mkv")
     tab._display_seek_pending = True
     tab._preview_sink()
+    # The loan is a fact the page WRITES (`request_display_seek` → `LoanAsked`); the engine must hear it and the answer
+    # must name it, exactly as a real display answer does. Without the ask the engine sees a streaming frame and
+    # refuses it - the disagreement the "no presenter" fallback used to hide.
+    tab._seek_generation = 3
+    reader.seek_answer = 3
+    tab._shadow_observe(OwnerNamed(Source.FEED), MismatchView())
+    tab._shadow_observe(LoanAsked(Source.FEED, int(tab._result_generation), None, 3, 0.0), MismatchView())
 
     tab._on_display_frame(QImage(2, 2, QImage.Format.Format_RGB888))
     assert len(pane.frames) == 1, "the loan's answer paints even though the pane is being dragged"
