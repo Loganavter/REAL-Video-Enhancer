@@ -58,13 +58,14 @@ ALLOWED_UPWARD_IMPORTS = {
     },
 }
 
-#: The page-attribute reads the package still makes with `getattr`, per module: 165 reads over 83 distinct fields at
+#: The page-attribute reads the package still makes with `getattr`, per module: 166 reads over 84 distinct fields at
 #: the merge point (measured 2026-12-11 by this module's own `_page_reads`, from 182/87 before the port). The ratchet
 #: may only go DOWN, and it starts at what the tree actually does - a baseline above the current count is slack a
 #: later change can spend without the gate noticing. Moving a module onto the port lowers the count and deletes its
-#: `ALLOWED_PAGE_READS` entry in the same commit.
-GETATTR_READ_BASELINE = 165
-GETATTR_FIELD_BASELINE = 83
+#: `ALLOWED_PAGE_READS` entry in the same commit. Wave W2 added exactly one read, and this number is that read:
+#: `use_cases/seek.name_display_painter` asks the page to announce the display painter (`_shadow_observe`, D2).
+GETATTR_READ_BASELINE = 166
+GETATTR_FIELD_BASELINE = 84
 
 
 # -- reading the tree -----------------------------------------------------------------------------

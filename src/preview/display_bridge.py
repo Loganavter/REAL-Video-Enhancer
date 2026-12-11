@@ -72,10 +72,19 @@ class DisplayBridge(QObject):
     #: this stops asking.
     START_LOAN_RETRY_S = 1.0
 
-    def __init__(self, host, *, host_backed: bool = False) -> None:
+    #: The ceiling of the back-off. The repair keeps asking while the loan is unpaid (`_renew_start_loan`), because a
+    #: renderer that attaches late (the recorded engine build alone is 62 s) would otherwise never see a second write
+    #: after its attach-time baseline - the held pane stayed empty and a person had to press. The interval DOUBLES so
+    #: the repair can never become a poll that supersedes its own answer: the measured answer is 176 ms median /
+    #: 321 ms p95, far inside the first 1 s window.
+    START_LOAN_RETRY_MAX_S = 8.0
+
+    def __init__(self, host, *, host_backed: bool = False, clock=None) -> None:
         super().__init__()
         self._host = host
         self._host_backed = bool(host_backed)
+        #: The monotone clock the loan's back-off reads; injectable so the renewal is a table, not a sleep.
+        self._clock = clock or time.monotonic
         self._commit_fn = None
         #: Why the last `present` refused a picture, for the page's press telemetry (a refusal is not a commit).
         self._refused_stream = False
@@ -424,7 +433,7 @@ class DisplayBridge(QObject):
         sent = seek_use_case.request_display_seek(self._host, float(fraction), hold=bool(hold))
         if sent:
             self._set("_display_loan_fraction", float(fraction))
-            self._set("_display_loan_at", time.monotonic())
+            self._set("_display_loan_at", self._clock())
             # The ask is announced by the ONE writer of the seek generation (`request_display_seek`), not here: two
             # announcements made a second event with a second generation (3f step 3).
         return sent
@@ -471,6 +480,11 @@ class DisplayBridge(QObject):
         the LOAN is renewed, never a human press: a press owns its own decide/turnaround pair and its session's
         deadline to close it. The renewal WAITS for the renderer to produce (`currentFrame > 0`): before the first
         frame every write is its attach-time baseline, and a burst of asks would supersede its own answer.
+
+        It keeps asking until the ask is paid (`producer-surface.md` §D, D3): a bounded three re-asks one second
+        apart stopped before a render whose block attaches late could ever act on one, and the held pane stayed empty
+        for the rest of the render (the recorded engine build alone is 62 s). The interval doubles and is capped
+        instead (`START_LOAN_RETRY_MAX_S`), so the repair cannot become a poll that supersedes its own answer.
         """
         if bool(self._field("_display_loan_paid", False)):
             return
@@ -479,10 +493,13 @@ class DisplayBridge(QObject):
             return
         if int(getattr(self._host, "currentFrame", 0) or 0) <= 0:
             return                  # the renderer has produced nothing: a write now is its attach-time baseline
-        if int(self._field("_display_loan_asks", 0) or 0) >= 3:
-            return                  # a bounded number of asks: a poll would supersede its own answer
-        retry_s = getattr(self._host, "START_LOAN_RETRY_S", self.START_LOAN_RETRY_S)
-        if time.monotonic() - float(self._field("_display_loan_at", 0.0) or 0.0) < retry_s:
+        asks = int(self._field("_display_loan_asks", 0) or 0)
+        base = float(getattr(self._host, "START_LOAN_RETRY_S", self.START_LOAN_RETRY_S) or self.START_LOAN_RETRY_S)
+        ceiling = float(self.START_LOAN_RETRY_MAX_S)
+        # No cap on the NUMBER of asks - a loan outlives a slow attach, and the pane has nothing else to show. The
+        # interval doubles instead, so the repair cannot become a one-second poll that supersedes its own answer.
+        retry_s = min(base * (2.0 ** max(0, asks)), ceiling)
+        if self._clock() - float(self._field("_display_loan_at", 0.0) or 0.0) < retry_s:
             return
         ticket = getattr(self._host, "_press", None)
         if ticket is not None and getattr(ticket, "open", False):
@@ -491,7 +508,7 @@ class DisplayBridge(QObject):
             return                  # a strip press is in flight: its own route and settle line own the answer
         if not seek_use_case.request_display_seek(self._host, float(fraction), hold=True):
             return                  # no process, no block, no clip length: nothing would answer
-        self._set("_display_loan_at", time.monotonic())
+        self._set("_display_loan_at", self._clock())
         # A re-ask writes a NEW generation, superseding the answer to the previous one: `request_display_seek` (the one
         # writer) announced it, so the engine's ask already follows it (3f step 3).
         self._set("_display_loan_asks", int(self._field("_display_loan_asks", 0) or 0) + 1)

@@ -174,7 +174,7 @@ class _Host:
     def pane(self):
         return self.pane_obj
 
-    def commit_planes(self, frame, source, gui_ms, *, pane=None, planes_frame=None) -> None:
+    def commit_planes(self, frame, source, gui_ms, *, pane=None, planes_frame=None, epoch=None) -> None:
         self.commits.append((source, getattr(frame, "pts", None), planes_frame))
 
     def observe(self, source) -> None:
@@ -190,12 +190,12 @@ class _Host:
         return bool(self._preview_paused)
 
     # the page work the bridge bodies call through `self._host`
-    def _on_preview_frame(self, frame, source=None) -> None:
+    def _on_preview_frame(self, frame, source=None, epoch=None) -> None:
         self.names.append(source)
         if source == TAIL and self.tail is not None:
-            self.tail.on_frame(frame)
+            self.tail.on_frame(frame, epoch=epoch)
         elif source == FILE and self.file is not None:
-            self.file.on_frame(frame)
+            self.file.on_frame(frame, epoch=epoch)
 
     def _pane_display_box(self):
         return (320, 180)

@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import time
 
+from ..engine import OwnerNamed, Source
+from ..shadow import MismatchView
 from ..transport import telemetry
 from ..transport.decode import forward_walk_is_cheap
 from ..inputs import inputs_of
@@ -30,6 +32,28 @@ from ..sink import FILE, QUEUE
 from ..state import PreviewBackendKind
 
 __all__ = ["on_preview_seek", "request_display_seek", "settle_display_answer"]
+
+
+def name_display_painter(tab) -> None:
+    """Tell the engine that the display block is the pane's painter for the ask just written (rule 8, D2).
+
+    A preview whose tail was never started (or could not be built) still has a usable block, and a press inside the
+    produced band is served by it (`owner.may_paint` gives the feed exactly that one frame). The engine's own name,
+    however, is the block (`JobStarted`), and the 100 ms owner tick may have named the EMPTY pane since - so the
+    answer to this ask can arrive before the next tick names the feed again, and is refused for its source. The ask
+    is the moment the painter becomes certain, so the ask names it. An action that names nothing would make the
+    refusal the engine's silence, which is exactly the "press does nothing" this wave closes.
+
+    `MismatchView()` is the honest report: this is a fact the page announces, not a verdict to compare (`OwnerNamed`
+    is skipped by the shadow's comparisons for the same reason).
+    """
+    observe = getattr(tab, "_shadow_observe", None)
+    if not callable(observe):
+        return
+    try:
+        observe(OwnerNamed(source=Source.FEED), MismatchView())
+    except Exception:
+        pass                    # a diagnostic beside the press must never change the press
 
 
 def ping_source_half(tab, seconds: float) -> None:
@@ -267,6 +291,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
         # grey band says otherwise.
         if tab._request_display_seek(fraction, hold=True):
             bump_generation()
+            name_display_painter(tab)
             return True                # the renderer will render that one frame
         ticket.refused("no-process-or-unknown-length")
         _log("seek: refused - the running render cannot answer that press (no process, or the clip length is unknown)")
@@ -331,6 +356,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # stays a live follow, and the answer is one publication in the stream.
     if tab._request_display_seek(fraction, hold=bool(getattr(tab, "_preview_paused", False))):
         bump_generation()
+        name_display_painter(tab)
         return True                    # the export's feed took the request
     # Nobody will answer: the render has finished (or never started), and an export has no file decoder behind
     # the pane. Refusing keeps the pane honest - it also clears the pending flag, because a parked pane that

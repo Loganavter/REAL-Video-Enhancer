@@ -467,8 +467,9 @@ def _end_pane_pan(page) -> None:
 
 
 def _pane_result(page, pane, moment, image, *, source: str | None = None, index: int | None = None,
-                 seq: int | None = None, gui_ms: float | None = None, decided: bool = False) -> None:
-    """Hand one RESULT picture to the pane, stamped with the page's generation.
+                 seq: int | None = None, gui_ms: float | None = None, decided: bool = False,
+                 epoch: int | None = None) -> None:
+    """Hand one RESULT picture to the pane, stamped with the epoch it was PRODUCED in.
 
     Module-level because `_on_display_frame`/`_on_preview_frame` are also driven through minimal harness tabs
     (`types.SimpleNamespace`) that have the page's FIELDS but not its methods - exactly the shape a bound helper would
@@ -478,11 +479,18 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
     The one refusal made HERE is the empty queue field (`_queue_field_is_empty`): the frame gates above refuse through
     the owner's kind, and this is the publication point every route passes, so a producer that outlives its owner
     cannot hand the pane a picture the tab no longer shows anything for.
+
+    `epoch` is the producing INSTANCE's stamp (wave W2). The funnel used to MINT the identity here, from the page's
+    current `_result_generation`: a superseded producer's queued frame then carried the successor's number, and its
+    only remaining gate - the pane's moment monotonicity - pinned the pane where the stale picture was
+    (`producer-surface.md` §D, D1). A route that knows its epoch passes it; the display feed and the hand-built
+    callers keep the page's number, which is what they have always meant.
     """
     if _queue_field_is_empty(page):
         return
     # 3f STEP 2 (adopted): the ENGINE decides whether this picture reaches the pane. `False` is its refusal (silent -
     # a decision, not a disagreement); `None` means the page has no engine and the sink's own gates decide, as before.
+    generation = int(epoch) if epoch is not None else int(getattr(page, "_result_generation", 0))
     if not decided:
         # `decided=True` is the display route: the bridge ALREADY asked the engine inside `present`, and asking again
         # would judge the same picture a second time - by then the loan it answered is paid, so the second verdict is
@@ -490,10 +498,9 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
         verdict = None
         decide = getattr(page, "_decide_frame", None)
         if callable(decide) and source is not None:
-            verdict = decide(source, moment)
+            verdict = decide(source, moment, serial=generation)
         if verdict is False:
             return
-    generation = int(getattr(page, "_result_generation", 0))
     sink = getattr(page, "_preview_sink", None) if callable(getattr(page, "_preview_sink", None)) else None
     commit = getattr(page, "_commit_result", None)
     if sink is not None and source is not None and callable(commit):
@@ -581,7 +588,6 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
     setter = getattr(pane, "set_frame_planes", None)
     if not callable(setter):
         return
-    generation = int(getattr(page, "_result_generation", 0))
     try:
         setter(planes, strides, width, height, index=index, pts=pts, format=format,
                color_space=color_space, color_range=color_range, gui_ms=gui_ms,
@@ -1106,7 +1112,7 @@ class ProcessTab:
         """The painted widget - the bridge never constructs or imports a widget."""
         return getattr(getattr(getattr(self, "page_handles", None), "proc", None), "previewLabel", None)
 
-    def commit_planes(self, frame, source: str, gui_ms: float, *, pane=None, planes_frame=None) -> None:
+    def commit_planes(self, frame, source: str, gui_ms: float, *, pane=None, planes_frame=None, epoch=None) -> None:
         """The one painter for an admitted tail/file frame: planes go to the shader, RGB becomes a QImage.
 
         The follower owns the moment, the playhead and the pair; the page owns the pane API, its generation and
@@ -1126,12 +1132,12 @@ class ProcessTab:
                 source=source, index=getattr(frame, "index", None), pts=getattr(frame, "pts", None),
                 format=str(getattr(frame, "format", "") or ""),
                 color_space=getattr(frame, "color_space", None),
-                color_range=getattr(frame, "color_range", None), gui_ms=gui_ms)
+                color_range=getattr(frame, "color_range", None), gui_ms=gui_ms, epoch=epoch)
         else:
             image = _QImage(bytes(frame.buffer), frame.width, frame.height, frame.stride,
                             _QImage.Format.Format_RGB888).copy()
             _pane_result(self, pane, getattr(frame, "pts", None), image,
-                         source=source, index=getattr(frame, "index", None), gui_ms=gui_ms)
+                         source=source, index=getattr(frame, "index", None), gui_ms=gui_ms, epoch=epoch)
 
     def commit(self, source: str, moment, image) -> None:
         """The one painter's whole path: result, pair, seek settlement, press session and strip progress."""
@@ -1935,18 +1941,22 @@ class ProcessTab:
         """
         self._ensure_host().observe(event, view)
 
-    def _decide_frame(self, source: str, moment=None, seek_answer=None):
+    def _decide_frame(self, source: str, moment=None, seek_answer=None, serial=None):
         """3f STEP 2 (adopted): the ENGINE's verdict for one picture - `True`, `False`, or `None` (no engine).
 
         `None` is the honest "this page has no presenter": the caller keeps its own gates, exactly as before the
         adoption. The event is applied ONCE here, so an adopting route must not also observe the frame.
+
+        `serial` is the PRODUCER's stamp when the route has one (wave W2): rule 1 then refuses a superseded instance's
+        picture. The display feed names no stamp and keeps the page's number, which is what its own seek generation
+        is checked against.
         """
         shadow = getattr(self, "_shadow", None)
         if shadow is None:
             return None
         named = source_of(source)
         event = FrameArrived(source=named,
-                             serial=int(getattr(self, "_result_generation", 0)),
+                             serial=int(getattr(self, "_result_generation", 0) if serial is None else serial),
                              moment=None if moment is None else float(moment),
                              seek_answer=None if seek_answer is None else int(seek_answer))
         return self._ensure_host().decide(event)
@@ -5017,13 +5027,17 @@ class ProcessTab:
         """The one pause every tab switch asks for (the controller calls this exactly once per enter/leave)."""
         self._pause_pane_transport()
 
-    def show_picture(self, source, moment, image, *, index=None, gui_ms=None) -> None:
-        """Hand one RESULT picture to the pane - the same publication point every other frame route uses."""
+    def show_picture(self, source, moment, image, *, index=None, gui_ms=None, epoch=None) -> None:
+        """Hand one RESULT picture to the pane - the same publication point every other frame route uses.
+
+        `epoch` is the producing instance's stamp (wave W2): the queue controller passes its decoder's own number so a
+        superseded decoder's queued picture is refused instead of being re-stamped by this funnel.
+        """
         pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
         if pane is None:
             return
         if hasattr(pane, "set_frame") or hasattr(pane, "set_result"):
-            _pane_result(self, pane, moment, image, source=source, index=index, gui_ms=gui_ms)
+            _pane_result(self, pane, moment, image, source=source, index=index, gui_ms=gui_ms, epoch=epoch)
         elif hasattr(pane, "setPixmap"):
             pane.setPixmap(self.getRoundedPixmap(QtGui.QPixmap.fromImage(image), corner_radius=10))
 
@@ -5517,7 +5531,7 @@ class ProcessTab:
                         dropped_kind=stats["kind"], painted=stats["painted"])
         stats.update(got=0, may=0, kind=0, painted=0)
 
-    def _on_preview_frame(self, frame, source: str | None = None) -> None:
+    def _on_preview_frame(self, frame, source: str | None = None, epoch=None) -> None:
         """One decoded frame from a preview's live tail (or a finished file): RGB24 bytes -> QImage -> the pane.
 
         An EXPORT's pane has two possible painters if the output is followable: the display feed and the tail. One
@@ -5563,9 +5577,9 @@ class ProcessTab:
         # The page is the one entry: it decides the producer's NAME and the gate; the arrival (the moment, the
         # planes/QImage commit, the playhead and the pair) belongs to the named file follower (phase 5b-3).
         if source == TAIL:
-            _follower_for(self, "tail").on_frame(frame)
+            _follower_for(self, "tail").on_frame(frame, epoch=epoch)
         else:
-            _follower_for(self, "file").on_frame(frame)
+            _follower_for(self, "file").on_frame(frame, epoch=epoch)
 
     def onRenderCompletion(self):
         # `eta`/`fps` are NOT zeroed here any more (owner, 2026-12-02: a finished job must leave its LAST numbers on the
