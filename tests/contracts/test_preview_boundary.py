@@ -525,6 +525,7 @@ PAGE_DOUBLE_BASELINE: dict[str, int] = {
     #: Wave W4b: the ask's one writer is a use case + bridge pair, so its behavioural gate drives a hand-built page
     #: (`_feed_page`). One double, named here rather than hidden in a helper file.
     "tests/preview/test_preview_ask.py": 1,
+    "tests/preview/test_preview_moment.py": 1,
     "tests/preview/test_compare_controller.py": 1,
     "tests/preview/test_compare_source_lag.py": 2,
     "tests/preview/test_parked_moment_production.py": 1,

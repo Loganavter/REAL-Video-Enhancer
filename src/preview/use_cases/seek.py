@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import time
 
-from ..engine import LoanClosed, OwnerNamed, Source
+from ..engine import OwnerNamed, Source
 from ..shadow import MismatchView
 from ..transport import telemetry
 from ..transport.decode import forward_walk_is_cheap

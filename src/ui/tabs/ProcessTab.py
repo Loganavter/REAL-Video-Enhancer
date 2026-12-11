@@ -521,6 +521,7 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
     legacy = getattr(pane, "set_frame", None)
     if callable(legacy):
         legacy(image, gui_ms=gui_ms, index=index, seq=seq, media_time=moment, generation=generation)
+        _note_shown_moment(page, pane, moment, source)
 
 
 def _note_shown_moment(page, pane, offered, source=None) -> None:

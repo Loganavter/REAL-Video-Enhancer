@@ -3,7 +3,7 @@
 The Logs tab (`src/ui/pages/tab_5.py` -> `ConsoleView`) is a **pure consumer**. `RenderJobController.worker`
 reads the backend child's merged stdout/stderr line by line (`src/jobs/render_job.py:290`), runs every line
 through `src/ui/render/render_log.py:RenderLogFilter`, and appends what survives to `renderLogLines`; `syncRenderConsole`
-(`src/ui/tabs/ProcessTab.py:5868`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
+(`src/ui/tabs/ProcessTab.py:5932`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
 policy for the block belongs at the backend emitters, and that is where this change puts it.
 
 One shared module, `backend/src/utils/LogPolicy.py`, is imported by both processes (`src/Util.py` loads it by path
@@ -404,7 +404,7 @@ counts once), so a table entry can be checked against the tree with one grep.
 |---|---|---|---|---|---|
 | `VideoPreviewSurface._shown_time` | owner | 13 | `src/preview/widgets/video_preview.py:249`, `src/preview/widgets/video_preview.py:438`, `src/preview/widgets/video_preview.py:446`, `src/preview/widgets/video_preview.py:453` | `src/preview/widgets/video_preview.py` | "which moment is the picture on screen?" - THE owner: `shown_moment()` feeds the pane's refusal (`decision.may_paint`), the compare's clock, `_result_playhead` and (through `_note_shown_moment`) the page's playhead and the engine |
 | `EngineState.moment` | derived | 8 | `src/preview/engine.py:487`, `src/preview/engine.py:500`, `src/preview/engine.py:503`, `src/preview/engine.py:794`, `src/preview/engine.py:797` | `src/preview/engine.py` | the engine's COPY of the row above: written by an admission (`FrameArrived`) and corrected to the pane's own moment (`FrameShown`); its rule is `decision.older_than` and its tolerance is `FrameArrived.half_frame` - the pane's, at that picture |
-| `ProcessTab._preview_playhead` | derived | 42 | `src/ui/tabs/ProcessTab.py:556`, `src/ui/tabs/ProcessTab.py:1418`, `src/ui/tabs/ProcessTab.py:4015`, `src/ui/tabs/ProcessTab.py:4193`, `src/preview/use_cases/seek.py:490`, `src/preview/use_cases/job.py:87`, `src/preview/use_cases/job.py:137`, `src/preview/file_bridge.py:193`, `src/jobs/render_job.py:281`, `src/jobs/render_job.py:324`, `src/jobs/render_job.py:662` | `src/ui/tabs/ProcessTab.py`, `src/preview/port.py`, `src/preview/backends.py`, `src/preview/file_bridge.py`, `src/preview/compare.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/preview/use_cases/job.py`, `src/jobs/render_job.py` | "where does the transport stand?" - Play resumes from it, the marker falls back to it. Its PICTURE half is read back from the owner (`ProcessTab.py:556`, `_note_shown_moment`); the other writes are position intents (a job start/stop, a parked moment, a held ask) |
+| `ProcessTab._preview_playhead` | derived | 42 | `src/ui/tabs/ProcessTab.py:557`, `src/ui/tabs/ProcessTab.py:1419`, `src/ui/tabs/ProcessTab.py:4016`, `src/ui/tabs/ProcessTab.py:4194`, `src/preview/use_cases/seek.py:490`, `src/preview/use_cases/job.py:87`, `src/preview/use_cases/job.py:137`, `src/preview/file_bridge.py:193`, `src/jobs/render_job.py:281`, `src/jobs/render_job.py:324`, `src/jobs/render_job.py:662` | `src/ui/tabs/ProcessTab.py`, `src/preview/port.py`, `src/preview/backends.py`, `src/preview/file_bridge.py`, `src/preview/compare.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/preview/use_cases/job.py`, `src/jobs/render_job.py` | "where does the transport stand?" - Play resumes from it, the marker falls back to it. Its PICTURE half is read back from the owner (`ProcessTab.py:557`, `_note_shown_moment`); the other writes are position intents (a job start/stop, a parked moment, a held ask) |
 | `QueueItem._queue_pane_position` | position | 16 | `src/preview/queue_pane.py:54`, `src/preview/queue_pane.py:80`, `src/preview/queue_pane.py:396`, `src/preview/queue_pane.py:516` | `src/preview/queue_pane.py`, `src/ui/tabs/ProcessTab.py`, `src/preview/use_cases/seek.py`, `src/preview/port.py` | "where does the QUEUE item's picture stand?" - a position in the item's own file, a DIFFERENT timeline, not the refusal's baseline |
 
 Before the wave the table had five rows: `VideoPreviewSurface._result_moment` was the pane's SECOND copy of its own
@@ -423,11 +423,11 @@ picture IT accepted off the wire, a different object and a different fact.
 
 ### The open ask's write sites
 
-Before the wave there were SIX transitions (`0ed74f1a`): the press opened the ask at `use_cases/seek.py:415` and told
-the engine (`LoanAsked`); the held answer closed it at `display_bridge.py:395` and the engine learned from
-`FrameArrived`; and `start_loan` (`display_bridge.py:451`), `clear_pending` (`display_bridge.py:469`, called twice from
-`render_job`) and a transport toggle (`use_cases/transport.py:95`) each wrote `False` in a module that knows nothing
-about the engine.
+Before the wave there were SIX transitions (`0ed74f1a`): the press opened the ask in `request_display_seek` (line 415
+of `use_cases/seek.py` then) and told the engine (`LoanAsked`); the held answer closed it in `DisplayBridge.present`
+(line 395 of `display_bridge.py`) and the engine learned from `FrameArrived`; and `start_loan` (line 451),
+`clear_pending` (line 469, called twice from `render_job`) and a transport toggle (line 95 of
+`use_cases/transport.py`) each wrote `False` in a module that knows nothing about the engine.
 
 Four closes told the engine nothing, so `EngineState.loan_pending` outlived the page's ask on the
 `start_loan`/`clear_pending`/pause paths, and `ProcessTab._admit_picture` read it back
@@ -454,3 +454,57 @@ now safe: a close reaches both copies, so there is nothing stale to resurrect.
   `shown_moment()`) to a moment the pane never accepted.
 * **One ask, two states.** `start_loan`/`clear_pending` close the page's ask and leave the engine's loan open;
   `_admit_picture` reads the engine's copy, so the next streaming frame is refused by an ask nobody still holds.
+
+### What disagreed (the red-before, and how it was shown)
+
+* **One picture, two moments.** The engine judged a picture with `EngineState.half_frame`, a copy written only by
+  `LoanAsked` - so a tolerance recorded at a press (or the `0.0` a fresh engine starts with) decided pictures long
+  after the pane's cadence had changed. `tests/preview/test_preview_moment.py` builds that state on `0ed74f1a`: the ask
+  records the pane's 24 fps half frame, the pane learns a 6 fps cadence, and a picture 50 ms behind the standing one is
+  **refused by the engine and admitted by the pane**. The second red is the page's marker: a picture the pane REFUSED
+  moved `_preview_playhead` to the producer's number (the page copied the reader's `shown_time()`, not the pane's
+  `shown_moment()`), so the marker named a moment no picture stood at.
+* **One ask, two states.** `start_loan`/`clear_pending` closed the page's ask and left the engine's loan open, and
+  `_admit_picture` read the engine's copy back - so the next streaming frame was refused by an ask nobody held. On
+  `0ed74f1a` five rows of `tests/preview/test_preview_ask.py` fail, all on an assertion: the engine's `loan_pending`
+  stays `True` after `clear_pending`, `start_loan` and a pause, and a closed ask answers the next streaming frame
+  `'seek'` where the hold is the only open refusal.
+
+### What W4b changed
+
+* **The ask.** `use_cases/seek.py::set_display_ask(tab, pending=..., generation=..., fraction=..., why=..., holder=...)`
+  is the one writer: it writes the field (and the generation it names), announces `LoanAsked` on the open and the new
+  engine event `LoanClosed` on every close. `request_display_seek` (twice: the arm before the block's write, then the
+  generation), `DisplayBridge.present` (the answer), `start_loan`, `clear_pending` and `on_preview_pause_toggled` all
+  call it; the field is assigned in TWO places in the tree. The "is there an engine" guard lives on the page
+  (`ProcessTab._shadow_loan_closed`), where the engine is owned, and it is in `port.REPORTS` because a use case calls
+  it.
+* **The moment.** `decision.older_than(moment, pane_moment, half_frame)` is the one spelling of "the pane has passed
+  this picture"; `may_paint`, `engine._not_passed` and `engine._at_or_after_the_ask` call it. `FrameArrived.half_frame`
+  carries the pane's tolerance at that picture. `FrameShown(moment)` lets the pane's accepted moment correct the
+  engine's baseline after a page refusal the engine does not model. `video_preview` deletes `_result_moment` - the
+  pane's `_shown_time` is the owner, which is what `shown_moment()` has always answered. `ProcessTab._note_shown_moment`
+  is the page's one picture-moment write: it reads the pane's `shown_moment()` (not the producer's number), moves the
+  playhead and announces `FrameShown`; a QUEUE picture moves the engine's baseline only (the render's marker is not the
+  item's position).
+* **What stays.** `_preview_playhead` is still the transport's position (a job start/stop, a parked moment, a held
+  ask), and `_queue_pane_position` is still the queue item's own file time: the table names both as positions, not as
+  the refusal's baseline. `ProcessTab._admit_picture` keeps its read of the engine's loan - the close reaches both
+  copies now, so there is nothing stale to resurrect.
+
+### Acceptance
+
+`tests/preview tests/contracts`: **733 passed / 4 skipped** (721 before the wave; the 12 new tests are the six baseline
+rows and the six ask/moment rows). Full suite: **3302 passed / 66 skipped / 1 xfailed** on this tree, after the gate
+entries below (W4a's tip was 3294 / 65 / 1; the difference is the new modules plus three tier-table rows).
+
+Gates the wave had to move, each named instead of absorbed:
+
+* `tests/conftest.py::TYPE_MARKERS` gained three rows (`test_preview_ask`, `test_preview_baselines`,
+  `test_preview_moment`): the tier gate refuses an untyped test file.
+* `tests/contracts/test_preview_boundary.py`: the page-double ratchet gained the two new gate files (one double each),
+  and `GETATTR_READ_BASELINE` 167 -> 169 with `GETATTR_FIELD_BASELINE` 85 -> 86 (the ask's writer reads the page's
+  current ask and calls the page's close seam; `_shadow_loan_closed` is a new field name).
+* `src/preview/port.py`: `use_cases.seek`'s allowlist gained `_display_seek_pending` (the writer reads it), and
+  `REPORTS` gained `_shadow_loan_closed`.
+* `harness/README.md` test counts: 293/291 -> 296/294 (`check_report_locators.py --fix`).
