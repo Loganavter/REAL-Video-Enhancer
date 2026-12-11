@@ -18,6 +18,7 @@ Every helper it calls is a method with its current name on the tab.
 from __future__ import annotations
 
 from ..host import hold
+from ..port import PreviewHostPort
 
 __all__ = ["next_result_generation", "on_job_finished"]
 
@@ -36,8 +37,9 @@ def next_result_generation(tab) -> int:
     anything older than what it holds, and the register is emptied because a stale source is exactly as wrong as a
     stale result. Call it only where something actually landed - a refused press must be a no-op (audit §6.3).
     """
-    tab._result_generation = int(getattr(tab, "_result_generation", 0)) + 1
-    register = getattr(tab, "_source_register", None)
+    port = PreviewHostPort(tab)
+    tab._result_generation = port.minted(port.generation() + 1)
+    register = port.source_register()
     if register is not None:
         register.clear()
     return tab._result_generation
@@ -65,23 +67,24 @@ def on_job_finished(tab) -> None:
     # is that module's, so the call is made after both are loaded. One rule, not a second copy of "what is complete".
     from ...jobs.render_job import pane_keeps_its_frame
 
-    completed = pane_keeps_its_frame(getattr(tab, "return_codes", ()))
-    if tab.currentRenderOptions.isPreview:
+    port = PreviewHostPort(tab)
+    completed = pane_keeps_its_frame(port.return_codes())
+    if port.render_options().isPreview:
         if not completed:
             # A STOPPED PREVIEW HAS NO FILE OF ITS OWN: its output is a PARTIAL file, and opening it put a fragment on
             # the pane - the frames its attempt produced, then the plate past the killed edge - presented as the clip
             # (measured 2026-12-11). What the pane shows instead is the job's INPUT, held: `_clear_incomplete_job_pane`
             # does that, a few lines later in `finish`, and this branch must not open the partial file in between.
-            _log(f"preview: the pass stopped before its clip was complete ({list(getattr(tab, 'return_codes', ()))}); "
+            _log(f"preview: the pass stopped before its clip was complete ({list(port.return_codes())}); "
                  f"its output is not handed to the pane")
             return
         # The still at 0 s: the playback decoder opens where `_preview_playhead` stands, so the hand-over sets the
         # position AND the hold before opening it.
         hold(tab, True)
         tab._preview_playhead = 0.0
-        tab._start_preview_playback(tab.currentRenderOptions.outputPath)
+        tab._start_preview_playback(port.render_options().outputPath)
         return
-    finished_ok = all(code == 0 or code == 3221225477 for code in tab.return_codes) or tab.userKilled
+    finished_ok = all(code == 0 or code == 3221225477 for code in port.return_codes()) or port.user_killed()
     if not finished_ok:
         return
     # The export is done, and its pane had NO source after this point: the display feed is released, the tail
@@ -90,7 +93,7 @@ def on_job_finished(tab) -> None:
     # pane's source, HELD WHERE THE RENDER STOOD: the strip scrubs it, Play runs it at the media rate (the decoder
     # paces by PTS), and the picture is the real output rather than the last live frame. The POSITION is the 2026-11-25
     # decision and stays; only the playback is gone (owner, 2026-12-02).
-    output = str(getattr(tab.currentRenderOptions, "outputPath", "") or "")
+    output = str(getattr(port.render_options(), "outputPath", "") or "")
     try:
         import os as _os
 
@@ -118,7 +121,7 @@ def on_job_finished(tab) -> None:
                 edge = fraction * duration
         except Exception:
             edge = None
-        playhead = float(getattr(tab, "_preview_playhead", 0.0) or 0.0)
+        playhead = port.playhead()
         if playhead > 0.0:
             position, source = playhead, "the pane's moment"
         elif edge is not None:

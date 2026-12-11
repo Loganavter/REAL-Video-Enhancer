@@ -14,6 +14,7 @@ Reads from the tab: `page_handles.proc.previewLabel`, and the pane's public `set
 
 from __future__ import annotations
 
+from ..port import PreviewHostPort
 from ..state import VIEW_MODES
 
 __all__ = ["PAIR_MODES", "pair_required", "set_view_mode"]
@@ -24,7 +25,7 @@ PAIR_MODES = ("sbs", "split")
 
 def _pane(tab):
     """The pane this tab is showing, or None: an object with `set_view_mode`/`view_mode` when it can compare."""
-    return getattr(getattr(getattr(tab, "page_handles", None), "proc", None), "previewLabel", None)
+    return PreviewHostPort(tab).preview_label()
 
 
 def set_view_mode(tab, mode: str) -> None:

@@ -30,6 +30,7 @@ import time
 from PySide6.QtCore import QObject
 
 from .diagnostics import log
+from .port import PreviewHostPort
 from .source_register import SourceRegister
 from .use_cases import present, supply, transport
 
@@ -69,6 +70,9 @@ class CompareController(QObject):
     def __init__(self, host) -> None:
         super().__init__()
         self._host = host
+        #: Every page fact this controller reads goes through the port (boundary wave, 2026-12-11), so the
+        #: page's field names are spelled in one file instead of across the package.
+        self._port = PreviewHostPort(host)
         #: THE compare's source half: both producers OFFER their pictures here, named by the moment they belong to, and
         #: `sync()` is the only thing that hands one to the pane. The register is the pool: bounded, and a lookup
         #: outside the tolerance answers None instead of a neighbour.
@@ -277,7 +281,7 @@ class CompareController(QObject):
             except Exception:
                 pass
             log(f"compare: asked for the source at {seconds:.3f}s (pane playhead "
-                f"{float(getattr(self._host, '_preview_playhead', 0.0)):.3f}s, showing {showing}s, "
+                f"{self._port.playhead():.3f}s, showing {showing}s, "
                 f"mode {getattr(pane, '_view_mode', '?')})")
         if self._source_decoder is None and not self.open_source_decoder():
             failure = self._source_open_failure or ("no-decoder", "")
@@ -339,15 +343,12 @@ class CompareController(QObject):
         shown = self.shown_time()
         if shown is not None:
             return float(shown)
-        reader = getattr(self._host, "_compare_playhead", None)
-        if callable(reader):
-            try:
-                return float(reader())
-            except Exception:
-                pass
+        named = self._port.compare_playhead()
+        if named is not None:
+            return named
         if fallback is not None:
             return float(fallback)
-        return float(getattr(self._host, "_preview_playhead", 0.0) or 0.0)
+        return self._port.playhead()
 
     def _note_ask_failure(self, seconds: float, reason: str, *, path: str = "", detail: str = "") -> None:
         """Say in the PREVIEW log WHY an ask has no answer - one line, for the owner's attached file.
@@ -586,7 +587,7 @@ class CompareController(QObject):
             return
         landed = getattr(settle, "landed", None)
         if landed is None:
-            landed = float(getattr(self._host, "_preview_playhead", 0.0) or 0.0)
+            landed = self._port.playhead()
         asked = float(asked)
         landed = float(landed)
         turnaround_ms = getattr(settle, "turnaround_ms", None)
@@ -597,7 +598,7 @@ class CompareController(QObject):
         # The press is answered (or gave up): the next picture is an ordinary one, not the answer to this press.
         self._seek_watch = None
         self._seek_pressed_at = None
-        self._host._seek_generation = None
+        self._port.clear_seek_generation()
 
     def reset_press(self) -> None:
         """Close the pane's open ticket because the JOB changed: a press cannot outlive it.
@@ -618,4 +619,4 @@ class CompareController(QObject):
         self._press = None
         self._seek_watch = None
         self._seek_pressed_at = None
-        self._host._seek_generation = None
+        self._port.clear_seek_generation()
