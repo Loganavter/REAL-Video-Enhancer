@@ -866,6 +866,47 @@ def _preview_owner_answer(window):
     }
 
 
+def preview_mode_report(window, mode: str) -> dict:
+    """The control channel's `mode:` verb, through the ONE predicate (W3.5).
+
+    The channel used to dispatch `SET_MODE` straight to the controller, whose only gate was `phase in (IDLE, CLOSED)`:
+    the bar refused a mode on a pane with no picture while `mode:sbs` changed the view state anyway. The answer keeps the
+    verb's report shape and adds `refused`/the predicate's own words, so a probe can tell "the mode was already sbs"
+    from "the pane refused the verb".
+    """
+    from ...preview.state import PreviewCommand
+    from ...preview.verbs import verdict
+
+    report = {"stamp": _stamp(), "kind": "mode", "requested": mode, "error": None, "refused": False,
+              "before": None, "mode": None}
+    tab = getattr(window, "processTab", None)
+    controller = getattr(tab, "_preview_controller", None)
+    dispatch = getattr(controller, "dispatch", None)
+    if not callable(dispatch):
+        report["error"] = "the window has no preview controller"
+        return report
+    reader = getattr(controller, "state", None)
+    state = reader() if callable(reader) else None
+    if state is None:
+        report["error"] = "the preview controller has no state"
+        return report
+    report["before"] = getattr(state, "mode", None)
+    answer = verdict(PreviewCommand.SET_MODE, state, mode)
+    if not answer.allowed:
+        report["refused"] = True
+        report["error"] = f"preview: set_mode refused - {answer.why}"
+        return report
+    try:
+        dispatch(PreviewCommand.SET_MODE, mode)
+    except Exception as exc:  # pragma: no cover - a controller that refuses must answer, not drop the channel
+        report["error"] = f"{type(exc).__name__}: {exc}"
+        return report
+    reader = getattr(controller, "state", None)
+    state = reader() if callable(reader) else state
+    report["mode"] = getattr(state, "mode", None)
+    return report
+
+
 def toast_texts(window) -> list[str]:
     """Whatever the app is telling the user right now, as text.
 
@@ -1314,32 +1355,17 @@ def install(window) -> None:
         The toolbar's three buttons are the app's own path, but a synthetic click on that toolbar does not always
         arrive: measured 2026-12-04 on a 1990x1060 window, `click:preview_mode_sbs@10,10` produced no `set_mode` line
         at all, so a compare-mode A/B could not be run. The verb dispatches the SAME `PreviewCommand.SET_MODE` those
-        buttons emit, through the pane's controller - it cannot invent a second path into the view state.
+        buttons emit, through the pane's controller - and since W3.5 it asks the same `can_run` predicate first
+        (`preview_mode_report`), so the channel cannot change a view the bar would refuse.
         """
         from PySide6.QtWidgets import QApplication
 
-        from ...preview.state import PreviewCommand
-
-        report = {"stamp": _stamp(), "kind": "mode", "requested": spec, "error": None}
-        tab = getattr(window, "processTab", None)
-        controller = getattr(tab, "_preview_controller", None)
-        dispatch = getattr(controller, "dispatch", None)
-        if not callable(dispatch):
-            report["error"] = "the window has no preview controller"
-            _finish(report)
-            return
-        report["before"] = getattr(getattr(controller, "state", None), "mode", None)
-        try:
-            dispatch(PreviewCommand.SET_MODE, spec)
-        except Exception as exc:  # pragma: no cover - a controller that refuses must answer, not drop the channel
-            report["error"] = f"{type(exc).__name__}: {exc}"
-            _finish(report)
-            return
-        for _ in range(4):
-            QApplication.processEvents()
-        report["mode"] = getattr(getattr(controller, "state", None), "mode", None)
+        report = preview_mode_report(window, spec.strip())
+        if report.get("error") is None:
+            for _ in range(4):
+                QApplication.processEvents()
         _finish(report)
-        print(f"capture-server: mode {spec!r} -> {report['mode']}", flush=True)
+        print(f"capture-server: mode {spec!r} -> {report.get('mode') or report.get('error')}", flush=True)
 
     def load_input(path: str) -> None:
         """Set the process page's input file the way the file dialog does, without the dialog: `input:<path>`.

@@ -36,7 +36,10 @@ from sli_ui_toolkit.theme import ThemeManager
 from sli_ui_toolkit.ui.widgets.atomic.slider import Slider
 
 from .transport import telemetry as _telemetry
-from .state import PreviewBackendKind, PreviewState
+from .state import PreviewCommand, PreviewState
+#: `output_missing` lives in `verbs.py` now (one definition for the transport gate and the plate); re-exported here
+#: because the painters and this package's public names have always asked `timeline.output_missing`.
+from .verbs import can_run, output_missing  # noqa: F401 - the re-export is part of this module's surface
 
 #: The toolbar's slider range: a 0..1000 integer track is finer than a millisecond at any realistic clip length.
 TRACK_STEPS = 1000
@@ -136,23 +139,6 @@ def position_unprocessed(state: PreviewState) -> bool:
         return True
     playhead = max(0.0, float(getattr(state, "playhead", 0.0) or 0.0))
     return playhead > produced + state.frame_interval()
-
-
-def output_missing(state: PreviewState) -> bool:
-    """Whether the pane's item has NO produced output at all: a queue item whose job has not written yet.
-
-    A queue item is a finished file the queue owns (`QUEUE_FILE`), so `produced <= 0` on that clock can only mean the
-    job it stands for has no output - the owner's "ещё не апскейленное видео". A render's own feed/tail is a different
-    kind and is not blocked by this: its band grows while the run writes.
-
-    A SOURCE PREVIEW is not "missing": the pane is playing the item's own file while nothing renders, the transport
-    has a whole clip to play and a press reaches it, so the bar's controls stay usable (measured 2026-12-10).
-    """
-    if bool(getattr(state, "source_preview", False)):
-        return False
-    return (state.backend is PreviewBackendKind.QUEUE_FILE
-            and max(0.0, float(getattr(state, "duration", 0.0) or 0.0)) > 0.0
-            and max(0.0, float(getattr(state, "produced", 0.0) or 0.0)) <= 0.0)
 
 
 def not_ready(state: PreviewState) -> bool:
@@ -261,9 +247,10 @@ class PreviewTimeline(Slider):
         self._playhead_fraction = state.playhead_fraction()
         self._state_finished = bool(state.finished())
         self._state_fill_source = str(getattr(state, "fill_source", "") or "")
-        # A queue item whose job has written nothing has no timeline of produced frames to scrub or play (owner,
-        # 2026-12-04): the bar still SHOWS its length, white, and the pane states why.
-        self.setEnabled(state.has_picture() and self._duration > 0.0 and not output_missing(state))
+        # A queue item whose job has written nothing has no timeline of produced frames to scrub or play
+        # (measured 2026-12-04): the bar still SHOWS its length, white, and the pane states why. W3.5: the scrubber is
+        # the `SEEK_TO` site, so its enabled state is the one predicate's transport answer.
+        self.setEnabled(can_run(PreviewCommand.SEEK_TO, state))
         self._reconcile_drag()
         if not self._scrubbing:
             self._set_silent_value(self._thumb_value(state))
