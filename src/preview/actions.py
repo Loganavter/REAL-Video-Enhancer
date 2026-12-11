@@ -6,8 +6,9 @@ means adding a spec here plus (when it is a new verb) one dispatch case in `Prev
 third file, never a `setEnabled` in a signal handler.
 
 An `ActionSpec` carries what a widget needs (`text`, `tip`, `icon`, `checkable`, `group`, `hold`, `bar`) and what the
-state decides (`visible_when`, `enabled_when`, `checked_when`, `icon_when`). The view builds the widgets from these
-specs once; `PreviewControls.set_state` walks the same list to apply the predicates in one pass.
+state decides (`visible_when`, `checked_when`, `icon_when`); whether its VERB may run is not a field - `enabled_for`
+asks `verbs.can_run` (W3.5). The view builds the widgets from these specs once; `PreviewControls.set_state` walks the
+same list to apply the predicates in one pass.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from sli_ui_toolkit.widgets import Button, Layer
 from ..ui.theme.toolkit_theme import BARE_VARIANT
 
 from .state import PreviewCommand, PreviewState
+from .verbs import can_run
 
 #: The app's own SVG set (compiled into `resources_rc`): the same icons the page's buttons carry.
 ICON_PREFIX = ":/icons/icons/"
@@ -40,17 +42,15 @@ def icon(name: str) -> QIcon:
     return themed_icon(f"{ICON_PREFIX}{name}.svg")
 
 
-def _picture(state: PreviewState) -> bool:
-    return state.has_picture()
-
-
-def _timeline(state: PreviewState) -> bool:
-    return state.has_picture() and state.duration > 0.0
-
 
 @dataclass(frozen=True)
 class ActionSpec:
-    """One control: its identity, its verb, and the state predicates that decide how it paints."""
+    """One control: its identity, its verb, and the state predicates that decide how it paints.
+
+    Enablement is deliberately NOT a field: `enabled_for` asks `verbs.can_run` for the spec's verb, so a control cannot
+    carry a second gate of its own (W3.5). `visible_when`/`checked_when`/`icon_when` stay because they are about the
+    control's look, not about whether its verb may run.
+    """
 
     id: str
     command: PreviewCommand
@@ -74,7 +74,6 @@ class ActionSpec:
     #: overflow order: the HIGHEST priority survives a narrow pane; lower ones collapse into the "…" menu.
     priority: int = 0
     visible_when: Callable[[PreviewState], bool] | None = None
-    enabled_when: Callable[[PreviewState], bool] | None = None
     checked_when: Callable[[PreviewState], bool] | None = None
     #: the glyph follows the state (a player's play/pause button: the icon is the ACTION a press performs).
     icon_when: Callable[[PreviewState], QIcon | None] | None = None
@@ -86,24 +85,24 @@ ACTIONS: tuple[ActionSpec, ...] = (
         id="mode_single", command=PreviewCommand.SET_MODE, value="single", tip="Single picture (1)",
         icon=icon("square"), checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="1",
-        enabled_when=_picture, checked_when=lambda s: s.mode == "single",
+        checked_when=lambda s: s.mode == "single",
     ),
     ActionSpec(
         id="mode_sbs", command=PreviewCommand.SET_MODE, value="sbs", tip="Side by side: source | result (2)",
         icon=icon("columns"), checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="2",
-        enabled_when=_picture, checked_when=lambda s: s.mode == "sbs",
+        checked_when=lambda s: s.mode == "sbs",
     ),
     ActionSpec(
         id="mode_split", command=PreviewCommand.SET_MODE, value="split", tip="Split: source left of the divider (3)",
         icon=icon("divide-square"), checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="3",
-        enabled_when=_picture, checked_when=lambda s: s.mode == "split",
+        checked_when=lambda s: s.mode == "split",
     ),
     ActionSpec(
         id="zoom_out", command=PreviewCommand.ZOOM_OUT, tip="Zoom out (-)", icon=icon("zoom-out"),
         variant=BARE_VARIANT, group="zoom", bar=TOP, size=(28, 30), priority=30,
-        enabled_when=_picture, shortcut="-",
+        shortcut="-",
     ),
     # The two captions inside the zoom capsule: a WORD beside the glyphs is what lets the row state the fitted
     # scale instead of only nudging it (`Fit` / `1:1`, measured 2026-12-09 - the bare row lost the two verbs). The four
@@ -111,32 +110,32 @@ ACTIONS: tuple[ActionSpec, ...] = (
     ActionSpec(
         id="zoom_fit", command=PreviewCommand.ZOOM_FIT, text="Fit", tip="Fit the picture to the pane (0)",
         checkable=True, group="zoom", variant=BARE_VARIANT, bar=TOP, size=(0, 30), priority=40,
-        enabled_when=_picture, checked_when=lambda s: s.zoom_fit, shortcut="0",
+        checked_when=lambda s: s.zoom_fit, shortcut="0",
     ),
     ActionSpec(
         id="zoom_one", command=PreviewCommand.ZOOM_ONE, text="1:1", tip="One source pixel per screen pixel (9)",
         checkable=True, group="zoom", variant=BARE_VARIANT, bar=TOP, size=(0, 30), priority=40,
-        enabled_when=_picture, shortcut="9",
+        shortcut="9",
         checked_when=lambda s: (not s.zoom_fit) and abs(float(s.zoom) - 1.0) < 1e-3,
     ),
     ActionSpec(
         id="zoom_in", command=PreviewCommand.ZOOM_IN, tip="Zoom in (+)", icon=icon("zoom-in"),
         variant=BARE_VARIANT, group="zoom", bar=TOP, size=(28, 30), priority=30,
-        enabled_when=_picture, shortcut="Shift+=",   # the "+" key on a US layout; the pane also takes bare "="
+        shortcut="Shift+=",   # the "+" key on a US layout; the pane also takes bare "="
     ),
     ActionSpec(
         id="step_back", command=PreviewCommand.STEP_BACK, tip="One frame back (,)", icon=icon("skip-back"),
-        variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, enabled_when=_timeline, shortcut=",",
+        variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, shortcut=",",
     ),
     ActionSpec(
         id="play", command=PreviewCommand.PLAY_PAUSE, tip="Play / pause",
         icon=icon("play"), icon_size=18, bar=BOTTOM, size=(36, 36), priority=100,
-        enabled_when=_timeline, shortcut="Space",
+        shortcut="Space",
         icon_when=lambda s: icon("pause") if s.playing() else icon("play"),
     ),
     ActionSpec(
         id="step_forward", command=PreviewCommand.STEP_FORWARD, tip="One frame forward (.)", icon=icon("skip-forward"),
-        variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, enabled_when=_timeline, shortcut=".",
+        variant="ghost", bar=BOTTOM, size=(28, 32), priority=50, shortcut=".",
     ),
 )
 
@@ -352,9 +351,8 @@ def checked_for(spec: ActionSpec, state: PreviewState) -> bool:
 
 
 def enabled_for(spec: ActionSpec, state: PreviewState) -> bool:
-    if state.phase.value == "closed":
-        return False
-    return bool(spec.enabled_when(state)) if spec.enabled_when is not None else True
+    """Whether the spec's button may be clicked: the ONE predicate's answer for its verb (W3.5)."""
+    return can_run(spec.command, state, spec.value)
 
 
 def visible_for(spec: ActionSpec, state: PreviewState) -> bool:

@@ -628,6 +628,129 @@ def test_the_page_double_ratchet_can_be_shown_red():
         probe.unlink(missing_ok=True)
 
 
+# -- gate 8: one owner for the verbs (wave W3.5) ---------------------------------------------------
+
+#: The ONE module allowed to answer "may this verb run in this state?".
+VERB_GATE_MODULE = "src.preview.verbs"
+
+#: The modules the seven sites live in, and the spelling each uses to reach the predicate. A site that stops importing
+#: it (or grows a second gate) has left the wave, and the `setEnabled`/`emit`/`dispatch` checks below say where.
+VERB_GATE_SITES: dict[str, tuple[str, ...]] = {
+    "src.preview.actions": ("can_run(",),
+    "src.preview.controls": ("can_run(",),
+    "src.preview.timeline": ("can_run(",),
+    "src.ui.capture.capture_server": ("can_run(", "verdict("),
+}
+
+#: The two private predicates the catalog used to carry. Their names are the regression: a gate spelled `_picture` or
+#: `_timeline` is the second rule this wave removes.
+_OLD_GATE_DEFS = ("_picture", "_timeline")
+
+#: The two modules whose `setEnabled` calls ARE the widget gate (the bar's members and the scrubber). A third module
+#: that disables a preview control by reading the state directly would be a site outside the table.
+_SETENABLED_MODULES = ("src.preview.controls", "src.preview.timeline")
+
+
+def _enclosing_function(tree: ast.Module, line: int) -> str | None:
+    """The innermost function definition around `line`, for "this call must live in that handler" checks."""
+    spans = [(node.end_lineno - node.lineno, node.name) for node in ast.walk(tree)
+             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.lineno <= line <= node.end_lineno]
+    return min(spans)[1] if spans else None
+
+
+def _verb_gate_problems(dotted: str, source: str) -> list[str]:
+    """The gate's whole verdict on one module's source, as a pure function so it can be shown red on a probe.
+
+    Four spellings fail: a second definition of the predicate or of an old gate name; a `setEnabled` whose argument is
+    not the predicate's answer; a command emitted outside `PreviewControls._emit_verb`; and a `SET_MODE` dispatched
+    outside the control channel's `preview_mode_report`.
+    """
+    tree = ast.parse(source, filename=dotted)
+    problems: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.name in _OLD_GATE_DEFS:
+            problems.append(f"{dotted}:{node.lineno}: defines {node.name} - the gate is {VERB_GATE_MODULE}.can_run")
+        elif node.name in ("can_run", "output_missing") and dotted != VERB_GATE_MODULE:
+            problems.append(f"{dotted}:{node.lineno}: defines {node.name} outside {VERB_GATE_MODULE}")
+    if dotted == "src.preview.actions" and "enabled_when" in source:
+        problems.append(f"{dotted}: carries an enabled_when predicate; enablement is verbs.can_run")
+    if dotted in _SETENABLED_MODULES:
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "setEnabled"):
+                continue
+            argument = ast.get_source_segment(source, node.args[0]) if node.args else ""
+            if "enabled_for(" not in argument and "can_run(" not in argument:
+                problems.append(f"{dotted}:{node.lineno}: setEnabled({argument}) spells its own gate")
+    if dotted == "src.preview.controls":
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "emit"
+                    and isinstance(node.func.value, ast.Attribute) and node.func.value.attr == "commandRequested"):
+                if _enclosing_function(tree, node.lineno) != "_emit_verb":
+                    problems.append(f"{dotted}:{node.lineno}: emits a command outside _emit_verb")
+    if dotted == "src.ui.capture.capture_server":
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "dispatch"):
+                continue
+            first = node.args[0] if node.args else None
+            if isinstance(first, ast.Attribute) and first.attr == "SET_MODE":
+                if _enclosing_function(tree, node.lineno) != "preview_mode_report":
+                    problems.append(f"{dotted}:{node.lineno}: dispatches SET_MODE outside preview_mode_report")
+        if "def preview_mode_report(" not in source:
+            problems.append(f"{dotted}: the mode verb has no predicate report")
+        elif not any(marker in source for marker in ("verdict(", "can_run(")):
+            problems.append(f"{dotted}: preview_mode_report does not ask the predicate")
+    return problems
+
+
+def test_no_module_spells_its_own_verb_gate():
+    """W3.5's gate: the seven sites ask `verbs.can_run`; none reads `PreviewState` for a gate of its own.
+
+    Scanned over every module under `src/`, not only the seven: a new site must inherit the rule, and the only way to
+    fail this is to spell a second gate.
+    """
+    problems: list[str] = []
+    for path in sorted((ROOT / "src").rglob("*.py")):
+        problems.extend(_verb_gate_problems(_dotted(path), path.read_text(encoding="utf-8")))
+    assert problems == [], "a verb gate was spelled outside verbs.can_run:\n" + "\n".join(problems)
+
+    missing: list[str] = []
+    for dotted, markers in VERB_GATE_SITES.items():
+        source = ROOT.joinpath(*dotted.split(".")).with_suffix(".py").read_text(encoding="utf-8")
+        if "verbs" not in source or not any(marker in source for marker in markers):
+            missing.append(f"{dotted}: does not reach {VERB_GATE_MODULE} ({markers})")
+    assert missing == [], "a site stopped asking the one predicate:\n" + "\n".join(missing)
+
+
+def test_the_verb_gate_can_be_shown_red():
+    """A gate that cannot fail pins nothing: each forbidden spelling is caught on a synthetic probe."""
+    other = "src.preview._verb_gate_probe"
+    assert _verb_gate_problems(other, "def _picture(state):\n    return state.has_picture()\n")
+    assert _verb_gate_problems(other, "def _timeline(state):\n    return True\n")
+    assert _verb_gate_problems(other, "def can_run(verb, state):\n    return True\n")
+    assert _verb_gate_problems(other, "def output_missing(state):\n    return False\n")
+    assert _verb_gate_problems(
+        "src.preview.actions", "spec = ActionSpec(id='x', enabled_when=_picture)\n")
+    assert _verb_gate_problems(
+        "src.preview.timeline", "def set_state(self, state):\n    self.setEnabled(state.has_picture())\n")
+    assert _verb_gate_problems(
+        "src.preview.controls", "def shortcut(self):\n    self.commandRequested.emit(command, None)\n")
+    assert _verb_gate_problems(
+        "src.ui.capture.capture_server",
+        "def set_view_mode(self):\n    controller.dispatch(PreviewCommand.SET_MODE, 'sbs')\n")
+
+    # The allowed spelling is the one the tree uses.
+    assert _verb_gate_problems(
+        "src.preview.timeline",
+        "def set_state(self, state):\n    self.setEnabled(can_run(PreviewCommand.SEEK_TO, state))\n") == []
+    assert _verb_gate_problems(
+        "src.preview.controls",
+        "def _emit_verb(self, command, value=None):\n    self.commandRequested.emit(command, value)\n") == []
+
+
 # -- the seam gate 1 is built on: the package's logging -----------------------------------------------------------------
 
 

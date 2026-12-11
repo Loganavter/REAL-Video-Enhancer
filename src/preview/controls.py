@@ -50,6 +50,7 @@ from .actions import (
 )
 from .state import PreviewCommand, PreviewState
 from .timeline import PreviewTimeline, format_content_time, not_ready, output_missing
+from .verbs import can_run
 from ..ui.layout.layout_metrics import scale_layout
 from .actions import (BAR_MEMBER_VARIANT, BAR_PLATE_BORDER_TOKEN, BAR_PLATE_TOKEN,
                                     MEMBER_VARIANTS, SOFT_BAR_MEMBER_VARIANT)
@@ -599,7 +600,7 @@ class PreviewControls(QWidget):
                 family.addButton(button)
             button.toggled.connect(self._make_toggle_handler(spec))
         else:
-            button.clicked.connect(lambda _=False, s=spec: self.commandRequested.emit(s.command, s.value))
+            button.clicked.connect(lambda _=False, s=spec: self._emit(s))
         self._buttons[spec.id] = button
         return button
 
@@ -673,7 +674,7 @@ class PreviewControls(QWidget):
         def handle(checked: bool) -> None:
             if not checked:
                 return
-            self.commandRequested.emit(spec.command, spec.value)
+            self._emit(spec)
         return handle
 
     def _make_unprocessed_note(self) -> SurfacePanel:
@@ -758,7 +759,7 @@ class PreviewControls(QWidget):
                 continue
             shortcut = QShortcut(QKeySequence(spec.shortcut), self._pane)
             shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
-            shortcut.activated.connect(lambda s=spec: self.commandRequested.emit(s.command, s.value))
+            shortcut.activated.connect(lambda s=spec: self._emit(s))
             self._shortcuts.append(shortcut)
         # The pane's own transport keys, beyond the catalog's one-route-per-button. They are `WidgetShortcut` on the
         # PANE, so they fire when the preview holds the keyboard and never while a text field elsewhere has it: typing
@@ -772,11 +773,11 @@ class PreviewControls(QWidget):
             ("End", self.seek_to_end),
             # The unshifted key next to Backspace: on a US layout "+" is Shift+=, so a viewer who presses the key the
             # cap shows must get the same zoom as one who presses "=".
-            ("=", lambda: self.commandRequested.emit(PreviewCommand.ZOOM_IN, None)),
+            ("=", lambda: self._emit_verb(PreviewCommand.ZOOM_IN)),
             # `0` and `9` are NOT here: Fit and 1:1 are controls in the bar again, so their keys ride on their own
             # catalog entries. Binding them twice made Qt refuse both as ambiguous (measured 2026-12-09: the keys
             # stopped working the moment the captions came back).
-            ("F11", lambda: self.commandRequested.emit(PreviewCommand.TOGGLE_FULLSCREEN, None)),
+            ("F11", lambda: self._emit_verb(PreviewCommand.TOGGLE_FULLSCREEN)),
         ):
             shortcut = QShortcut(QKeySequence(keys), self._pane)
             shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
@@ -1049,8 +1050,23 @@ class PreviewControls(QWidget):
 
     def _make_menu_handler(self, spec: ActionSpec):
         def handle() -> None:
-            self.commandRequested.emit(spec.command, spec.value)
+            self._emit(spec)
         return handle
+
+    # -- the ONE gate every emit passes ------------------------------------------------------------
+
+    def _emit(self, spec: ActionSpec) -> None:
+        """Start a catalog verb only if the one predicate allows it (button, shortcut and menu all come here)."""
+        self._emit_verb(spec.command, spec.value)
+
+    def _emit_verb(self, command: PreviewCommand, value: object = None) -> None:
+        """The single guarded emit: a disabled button, its shortcut and a menu entry ask the same question.
+
+        The button is already disabled by `set_state`; this guard exists because the key chord and the overflow menu are
+        not widgets that Qt disables, and before W3.5 they emitted regardless (C7).
+        """
+        if can_run(command, self._state, value):
+            self.commandRequested.emit(command, value)
 
     # -- the one state pass ------------------------------------------------------------------------
 
@@ -1105,11 +1121,6 @@ class PreviewControls(QWidget):
                  f"hidden_tools={[spec.id for spec in self._hidden_top]}, members=[{members}])")
             self.top_bar.setVisible(wanted)
         self._show_unprocessed(not_ready(state))
-        if output_missing(state):
-            for spec_id in ("play",):
-                button = self._buttons.get(spec_id)
-                if button is not None:
-                    button.setEnabled(False)
         # Visibility changes above can widen the row; re-run the collapse so the bars keep their place in the pane.
         self._place()
 
@@ -1128,21 +1139,24 @@ class PreviewControls(QWidget):
         return float(state.playhead)
 
     def seek_by(self, delta: float) -> None:
-        """Move the view by `delta` seconds through the session, which is the only place a target is clamped."""
+        """Move the view by `delta` seconds through the session, which is the only place a target is clamped.
+
+        The pane's key route and the scrubber share this method, and it asks the one predicate: a keyboard seek must not
+        outrun the disabled scrubber (W3.5, C7's neighbour).
+        """
         target = max(0.0, self._playhead() + float(delta))
         if self._state.duration > 0.0:
             target = min(target, float(self._state.duration))
-        self.commandRequested.emit(PreviewCommand.SEEK_TO, target)
+        self._emit_verb(PreviewCommand.SEEK_TO, target)
 
     def seek_to_start(self) -> None:
-        self.commandRequested.emit(PreviewCommand.SEEK_TO, 0.0)
+        self._emit_verb(PreviewCommand.SEEK_TO, 0.0)
 
     def seek_to_end(self) -> None:
-        if self._state.duration > 0.0:
-            self.commandRequested.emit(PreviewCommand.SEEK_TO, float(self._state.duration))
+        self._emit_verb(PreviewCommand.SEEK_TO, float(self._state.duration))
 
     def _on_seek_requested(self, seconds: float) -> None:
-        self.commandRequested.emit(PreviewCommand.SEEK_TO, float(seconds))
+        self._emit_verb(PreviewCommand.SEEK_TO, float(seconds))
 
     def button(self, spec_id: str) -> Button | None:
         """The widget behind an id (tests and the live proof read the real button, not a look-alike)."""
