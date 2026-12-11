@@ -32,6 +32,7 @@ from ..transport import telemetry
 from ..inputs import inputs_of
 from ..owner import owner_of
 from ..state import PreviewBackendKind
+from .seek import set_display_ask
 
 __all__ = ["COMPARE_WATCH_DEADLINE_S", "sync_preview_transport", "on_preview_pause_toggled",
            "on_original_frame"]
@@ -94,8 +95,6 @@ def on_preview_pause_toggled(tab, paused: bool) -> None:
     telemetry.event("transport", paused=int(bool(paused)))
     # The ask's ONE writer: a transport toggle closes the page's ask, and the engine's loan goes with it (`LoanClosed`).
     # Before this the page's flag was cleared here and the engine kept its copy, which `_admit_picture` read back.
-    from .seek import set_display_ask
-
     set_display_ask(tab, pending=False, why="transport")
     # One line per change, with the owner: the pane can be painted by three different things, and "the button did
     # nothing" needs to be answerable from log.txt alone.
