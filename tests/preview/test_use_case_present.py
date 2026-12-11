@@ -5,7 +5,7 @@ plan `plan-rve-preview-use-cases-2026-11-27` §P2). This module is the contract 
 `present`, `supply`, `modes` - and it is written the way §9 asks: every test here FAILS when the body it covers is
 replaced by `pass`, and the three behaviours that have regressed four times are pinned by SHAPE, not by arithmetic:
 
-* the presenter asks the PANE for the moment (`PREVIEWER_RULES.md` §1). A stub pane whose `shown_moment()` disagrees
+* the presenter asks the PANE for the moment (`harness/docs/CODE_PATTERNS.md` §4 "one clock: the pane's"). A stub pane whose `shown_moment()` disagrees
   with every tab clock must win - the tab clock must not even be consulted, because a fallback that is read first is
   how `_result_playhead` sent the supply to 0.0 while the pane showed 0.167 (2026-11-27, `asks=0` for a whole run);
 * a moment with no register entry is handed over as a GAP (`set_source(None)`), never as the nearest picture. The
@@ -77,7 +77,7 @@ class _Pane:
         self.view_modes: list = []       # every `set_view_mode` argument
 
     def shown_moment(self) -> float | None:
-        """The moment the pane is showing - the ONLY answer to "now" (`PREVIEWER_RULES.md` §1)."""
+        """The moment the pane is showing - the ONLY answer to "now" (`harness/docs/CODE_PATTERNS.md` §4)."""
         return self.moment
 
     def view_mode(self) -> str:
@@ -169,7 +169,7 @@ def _register_with(moments: dict[float, str], *, origin: str = "decoder", genera
 # --- present.sync_compare_source ------------------------------------------------------------------------------------
 
 def test_the_presenter_asks_the_pane_for_the_moment():
-    """The pane's `shown_moment()` wins, and a tab clock is not even consulted: `PREVIEWER_RULES.md` §1.
+    """The pane's `shown_moment()` wins, and a tab clock is not even consulted: `harness/docs/CODE_PATTERNS.md` §4.
 
     Pins the first of the three recurrences: `_supply_compare_source`'s guard read the transport clock (`0.0` after a
     render handed the finished file over) instead of the pane's own, and the source half was never asked for at all
@@ -330,7 +330,8 @@ def test_a_zero_playhead_is_not_asked_about():
 def test_a_paused_playhead_is_never_asked_for_a_lead_but_a_moving_one_is():
     """A still playhead holds its picture; a moving one is kept a lead ahead of.
 
-    Pins `PREVIEWER_RULES.md` §5: the paused pane used to be walked a lead ahead every tick, and because eviction was
+    Pins `harness/docs/CODE_PATTERNS.md` §6 (a cache may not evict the answer it is being asked for): the paused pane
+    used to be walked a lead ahead every tick, and because eviction was
     "oldest first" the walk dropped exactly the picture on screen - the original blinked a couple of times with playback
     never started (2026-11-27). The same fill must still lead a MOVING playhead, or the pair arrives late.
     """
