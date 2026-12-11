@@ -63,8 +63,10 @@ The rules, and where each comes from:
    does not move the picture. A pass that did not complete (killed from outside, cancelled, crashed) still leaves a
    PARTIAL file at the output path, so `readable` alone is not a result: the hand-over needs the page's `completed`
    verdict, and anything else keeps the last state.
-7. **Two counters never lie.** `serial` never decreases and `moment` changes only on an admitted frame or an explicit
-   clear: a job start, a press, a tab switch, a mint, an open and a pause all leave the picture where it stood.
+7. **Two counters never lie.** `serial` never decreases and `moment` changes only on an admitted frame, on the pane's
+   own report of the picture it ACCEPTED (`FrameShown` - the pane can refuse an admission, and the baseline belongs to
+   the screen), or on an explicit clear: a job start, a press, a tab switch, a mint, an open and a pause all leave the
+   picture where it stood.
 8. **A start names what EXISTS, and a tail that is built names itself.** `JobStarted` is emitted when the pane is
    handed a new job, which is before the tail thread exists - so a start names the display block when that block may
    serve the job (the feed's permission is the page's, `owner.may_paint`), and `NONE` otherwise. The tail is named by
@@ -167,7 +169,8 @@ class EngineState:
       cadence): an answer further behind the picture on screen than this is a picture the pane has passed;
     * `open_frame` - the source of a decoder that was just opened: its own first picture may paint once (rule 3);
     * `has_picture` / `moment` / `picture_serial` - a picture is on the pane, where in content time it is, and the
-      epoch it was minted in. `moment` moves only on an admitted frame or an explicit clear (rule 7), and
+      epoch it was minted in. `moment` moves only on an admitted frame, the pane's own accepted picture (`FrameShown`)
+      or an explicit clear (rule 7), and
       `picture_serial` is what makes the pane's "older than the picture" gate an IN-EPOCH rule: a mint resets the
       pane's baseline (`VideoPreviewSurface._accept_result` drops its shown moment when the generation rises, and
       `FrameArrived.half_frame` carries the pane's own tolerance so the two use one rule - wave W4b);
