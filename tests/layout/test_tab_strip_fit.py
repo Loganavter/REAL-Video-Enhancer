@@ -27,6 +27,7 @@ if "resources_rc" not in sys.modules:
     sys.modules["resources_rc"] = types.ModuleType("resources_rc")
 
 from PySide6.QtCore import QPointF  # noqa: E402
+from sli_ui_toolkit.ui.widgets.buttons.button import ButtonState  # noqa: E402
 from src.ui.pages.proc_page import TabButtonFactory, TabStripHost, fit_tab_strip, overflow_style  # noqa: E402
 
 #: The process page's four labels at the app's font, as their buttons measure them (label + the shared style's
@@ -291,6 +292,11 @@ def test_the_selected_tab_keeps_its_plate_under_the_pointer(qapp):
         assert active.isChecked() and not inactive.isChecked(), "the strip did not select tab 2"
 
         rest = _centre_colour(active)
+        # The REGION is what paints: `setHoverActive` derives its position from the REAL cursor, and under a
+        # suite-wide run the pointer is wherever another test's window left it - outside this button - so the
+        # coordinator's guess cleared the region it had just been asked to light (measured 2026-12-11: both
+        # compared colours were identical). Stating the region AFTER the flag makes the test independent of the
+        # cursor's position.
         active.setHoverActive(True)
         active._update_hover_region(QPointF(active.width() / 2, active.height() / 2))
         for _ in range(4):
@@ -301,12 +307,18 @@ def test_the_selected_tab_keeps_its_plate_under_the_pointer(qapp):
         )
 
         # ... while an INACTIVE tab still answers the pointer: the suppression is the selected tab's, not the strip's.
-        inactive_rest = _centre_colour(inactive)
+        # The STATE is asserted, not the painted wash: the wash's colour comes from the toolkit palette, and an app
+        # palette registered by an earlier test legitimately does not define the toolkit's hover token - so a colour
+        # comparison here measured the palette, not the strip (measured 2026-12-11: two identical RGB values, with the
+        # hover region correctly HOVERED). `HOVERED` on the main region is what the painter reads.
         inactive.setHoverActive(True)
         inactive._update_hover_region(QPointF(inactive.width() / 2, inactive.height() / 2))
         for _ in range(4):
             qapp.processEvents()
-        assert _centre_colour(inactive) != inactive_rest, "an inactive tab stopped answering hover"
+        assert ButtonState.HOVERED in inactive.region_states("_main"), (
+            "an inactive tab stopped answering hover")
+        # The selected tab DOES receive HOVERED (the coordinator lights whatever the pointer is on); what keeps its
+        # plate is `bg_locked` on its region, which the colour comparison above already proved unchanged.
     finally:
         tk.set_factor(_stored_factor)
         window.close()
