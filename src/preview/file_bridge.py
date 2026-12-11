@@ -26,7 +26,7 @@ from PySide6 import QtGui
 from PySide6.QtCore import QObject
 from PySide6.QtGui import QImage
 
-from ..Util import log
+from .diagnostics import log
 from .engine import Source, SourceOpened
 from .session import Painted
 from .shadow import MismatchView

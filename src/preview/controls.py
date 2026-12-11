@@ -193,8 +193,8 @@ def _plate_behind(parent: QWidget | None) -> QColor:
 
 
 def _log(message: str, level: str = "info") -> None:
-    """One line through the app's log, imported lazily so this module imports without the app's deps."""
-    from ..Util import log
+    """One line through the preview package's own seam (`diagnostics`), so this module imports without the app's deps."""
+    from .diagnostics import log
 
     log(message, level=level)
 

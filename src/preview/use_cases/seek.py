@@ -63,12 +63,12 @@ def ping_source_half(tab, seconds: float) -> None:
 
 
 def _log(message: str, level: str = "info") -> None:
-    """Write one line through the app's log, imported lazily so this module imports without the app's deps.
+    """Write one line through the preview package's own seam (`diagnostics`), importable without the app's deps.
 
     `level="debug"` is the per-call detail of this module (one line per press); the shared policy drops it unless
     `RVE_LOG_DEBUG=1`.
     """
-    from ...Util import log
+    from ..diagnostics import log
 
     log(message, level=level)
 

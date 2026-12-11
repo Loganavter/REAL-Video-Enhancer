@@ -18,7 +18,7 @@ import time
 
 from PySide6.QtCore import QObject
 
-from ..Util import log
+from .diagnostics import log
 from .transport.channel import (
     DEFAULT_DISPLAY_BOX,
     DISPLAY_BOX_SHARED_MEMORY_ID,

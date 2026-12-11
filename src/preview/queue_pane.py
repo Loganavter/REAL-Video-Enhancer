@@ -28,7 +28,7 @@ import time
 
 from PySide6.QtCore import QObject
 
-from ..Util import log
+from .diagnostics import log
 from .engine import OwnerNamed, Source, TabChanged
 from .sink import QUEUE as QUEUE_SOURCE
 

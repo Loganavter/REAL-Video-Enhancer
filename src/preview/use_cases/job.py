@@ -23,8 +23,8 @@ __all__ = ["next_result_generation", "on_job_finished"]
 
 
 def _log(message: str) -> None:
-    """Write one line through the app's log, imported lazily so this module imports without the app's deps."""
-    from ...Util import log
+    """Write one line through the preview package's own seam (`diagnostics`), importable without the app's deps."""
+    from ..diagnostics import log
 
     log(message)
 
