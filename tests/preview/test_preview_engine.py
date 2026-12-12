@@ -356,9 +356,9 @@ TABLE = (
     (
         "rule 3: a held FEED admits the answer to the generation it asked for",
         replace(HELD_FEED, loan_pending=True, loan_source=Source.FEED, loan_seek=5, loan_target=0.0,
-                half_frame=0.02),
-        FrameArrived(source=Source.FEED, serial=4, moment=2.5, seek_answer=5),
-        dict(loan_pending=False, loan_source=Source.NONE, moment=2.5), (), False,
+                half_frame=0.0),
+        FrameArrived(source=Source.FEED, serial=4, moment=1.99, seek_answer=5, half_frame=0.02),
+        dict(loan_pending=False, loan_source=Source.NONE, moment=1.99), (), False,
     ),
     (
         "rule 3: the answer to a SUPERSEDED ask is not this ask's answer",
@@ -544,6 +544,46 @@ TABLE = (
         "rule 8: an available tail that already paints says nothing",
         replace(EMPTY, source=Source.TAIL, feed=True, serial=3, paused=True), TailChanged(available=True),
         dict(source=Source.TAIL), (), True,
+    ),
+    # --- W5a: the late block, the request byte, the phase tick and the clear's byte --------------------------
+    (
+        "B.8: a block that attaches while nobody paints names the pane and asks its one frame",
+        EMPTY, DisplayAttached(available=True, rendering=True),
+        dict(source=Source.FEED, feed=True, loan_pending=True, loan_source=Source.FEED, serial=0, moment=None),
+        ("set_source", "ask_loan"), False,
+    ),
+    (
+        "B.8: a report of the block state the engine already holds is not a change",
+        EMPTY, DisplayAttached(available=False, rendering=True),
+        dict(source=Source.NONE, feed=False), (), True,
+    ),
+    (
+        "B.8: a block that attaches while the queue covers nothing becomes what leaving restores",
+        replace(EMPTY, source=Source.QUEUE), DisplayAttached(available=True, rendering=True),
+        dict(source=Source.QUEUE, covered=Source.FEED, feed=True), (), False,
+    ),
+    (
+        "B.8: a block that detaches while the queue covers it drops the restore",
+        replace(EMPTY, source=Source.QUEUE, covered=Source.FEED, feed=True), DisplayAttached(available=False),
+        dict(source=Source.QUEUE, covered=Source.NONE, feed=False), (), False,
+    ),
+    (
+        "B.6: the request byte answered twice is the same answer",
+        replace(HELD_FILE, wanted=True), Wanted(wanted=True),
+        dict(wanted=True), (), True,
+    ),
+    (
+        "rule 9: a tick that changes no number is the state it was",
+        replace(PLAYING_TAIL, produced=1.0, duration=9.0, reach=4.0, playhead=1.0, fps=24.0,
+                showable=True, failed=False),
+        Progressed(produced=1.0, duration=9.0, reach=4.0, playhead=1.0, fps=24.0, showable=True,
+                   failed=False),
+        dict(produced=1.0, playhead=1.0), (), True,
+    ),
+    (
+        "B.6: a clear takes the request byte off with the picture",
+        replace(HELD_FILE, wanted=True), Cleared(),
+        dict(wanted=False, has_picture=False, source=Source.NONE), ("clear", "set_wanted"), False,
     ),
 )
 
