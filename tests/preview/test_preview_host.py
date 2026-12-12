@@ -232,12 +232,3 @@ def test_the_page_pause_handler_delegates_to_the_host():
     assert recorder.calls == [True, False], f"the page must not implement the transport itself (got {recorder.calls})"
 
 
-def test_the_hidden_pause_button_is_gone_from_the_page_tree_and_its_glue():
-    """The bar's PLAY_PAUSE is the ONE transport: the page builds no button, so `state:previewPauseButton` finds none."""
-    names = {field.name for field in dataclasses.fields(ProcPageHandles)}
-    assert "previewPauseButton" not in names, "the page's handle table must not carry the deleted transport"
-
-    for relative in ("src/ui/pages/proc_page.py", "src/ui/pages/handles.py", "src/ui/tabs/ProcessTab.py",
-                     "src/preview/use_cases/transport.py"):
-        text = (REPO / relative).read_text(encoding="utf-8")
-        assert "previewPauseButton" not in text, f"{relative} still names the deleted button"

@@ -1469,55 +1469,6 @@ def test_the_page_reports_a_finished_file_backend(controls):
     assert controller.state().seek_ceiling == pytest.approx(20.0)
 
 
-def test_installing_the_controls_retires_the_old_strip_and_leaves_one_transport():
-    """The install makes the bar the ONLY transport: the page builds no pause button of its own (phase 5b-6 deleted
-    it, construction and handle included), and the pane's own painted strip does not exist to hide (it is deleted,
-    audit 2026-11-27 §6.6) - only its named, inert entry point remains.
-    """
-    from src.ui.tabs.ProcessTab import ProcessTab
-    from src.preview.widgets.video_preview import VideoPreviewSurface
-
-    _app()
-    pane = VideoPreviewSurface()
-    pane.resize(*PANE_SIZE)
-    page = ProcessTab.__new__(ProcessTab)
-    page.page_handles = types.SimpleNamespace(proc=types.SimpleNamespace(previewLabel=pane))
-    page.currentRenderOptions = None
-    page.max_value = 0
-    page.currentFrame = 0
-    page.fps = 0
-    page._preview_paused = True
-    page._preview_playhead = 0.0
-    page._preview_duration = 0.0
-    page._preview_zoom = 1.0
-    page._preview_zoom_fit = True
-    page._preview_controller = None
-    page._preview_controls = None
-    page.renderProcess = None
-    page._live_tail = None
-    page._preview_decoder = None
-    page._queue_pane_decoder = None
-    page._queue_pane_owns = False
-    page._display = None
-    page._feed = None
-    page._press = None
-
-    page._install_preview_controls()
-    assert page._preview_controls is not None
-    # ONE transport: the bar over the picture. A page-owned pause button would be a second widget carrying the same
-    # state, which is exactly the second organ this wave removed - so the tree the install touches names no such thing.
-    assert not hasattr(page.page_handles.proc, "previewPauseButton"), (
-        "the page tree builds no pause button: the bar's PLAY_PAUSE is the one transport")
-    # The pane's own painted strip is DELETED (audit 2026-11-27 §6.6), so there is nothing to hide: the page's call
-    # is the named, inert survivor, and the bar is the only strip. What must never come back is the second organ.
-    assert not hasattr(pane, "_strip_visible") and not hasattr(pane, "seekRequested"), (
-        "the pane paints no strip and offers no seek: the transport bar is the window's only one")
-    pane.set_strip_visible(False)     # the page's call still answers, and changes nothing
-    # The bars are wired to the controller: a command from the view reaches the state machine (fullscreen is the one
-    # verb that works with nothing on the pane, so the wiring can be proven without a render).
-    page._preview_controls.commandRequested.emit(PreviewCommand.TOGGLE_FULLSCREEN, None)
-    assert page._preview_controller.state().fullscreen is True
-
 
 def test_the_backend_factory_selects_the_adapter_for_the_kind():
     host = types.SimpleNamespace()

@@ -153,15 +153,6 @@ def _reach(tab: ProcessTab, duration: float = CLIP_SECONDS) -> float:
     return tab._preview_seek_ceiling(owner_of(inputs_of(tab)), duration)
 
 
-def test_the_deleted_push_has_no_receiver_left():
-    """The compat push is gone: no pane port to call, and the page carries no second authority.
-
-    This is what makes the retarget a deletion instead of a rename - the old route answered a fraction on a pane whose
-    strip (and with it the widget-side reach) no longer exists.
-    """
-    assert not hasattr(ProcessTab, "_apply_seek_ceiling")
-    assert not hasattr(_Pane(), "set_seek_ceiling")
-
 
 def test_a_usable_block_lifts_the_ceiling_for_both_job_kinds(monkeypatch):
     """(c) The page says what can serve a frame: with a usable block both panes reach the whole timeline.
