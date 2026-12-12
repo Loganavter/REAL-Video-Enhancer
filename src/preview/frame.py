@@ -8,7 +8,8 @@ holds no reference to a widget, a decoder or a tab.
 
 ``path_key`` is deliberately a ``realpath``, never a raw path: two spellings of one file are one file, and a path
 must not be shown to a user as an identity token. Nothing here derives a fact from another field: a producer fills
-what it actually knows and leaves the rest ``None``.
+what it actually knows and leaves the rest ``None``. In particular ``origin`` and ``instance_id`` are the producer's
+DECLARATIONS: the funnel copies them across; the sink never reconstructs either from the picture's source name.
 """
 
 from __future__ import annotations
@@ -36,3 +37,11 @@ class FrameRef:
     #: picture it publishes, and the pane's held gate compares this number with the open ask EXACTLY (engine rule A9).
     #: It travels with the picture so the sink's one comparison sees the same ask the bridge did.
     seek_answer: int | None = None
+    #: The picture's DECLARED origin: `INPUT` (a queue item's own file, a user-opened file, a source preview) or
+    #: `RESULT` (the live tail, a finished render, a staged display frame). `None` = undeclared: the sink falls to the
+    #: conservative source default, never to a guessed INPUT. It is copied from what the producer declared - never
+    #: derived from the source name, and never promoted to a truth the producer did not state (phase 6a).
+    origin: str | None = None
+    #: The producing INSTANCE's id, issued when the producer was constructed. Together with `source` and `pts` it is
+    #: the picture's identity; the result generation is a fence for RESULTS only. `None` = the producer named none.
+    instance_id: int | None = None
