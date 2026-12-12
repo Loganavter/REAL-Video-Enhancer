@@ -210,25 +210,19 @@ def test_the_host_owns_the_one_presenter_and_the_page_reaches_it_by_name():
 
 # --- 3. the page delegates, and the second transport is gone ----------------------------------------
 
-def test_the_page_pause_handler_delegates_to_the_host():
-    """`_on_preview_pause_toggled` is a delegator: the page double records the ONE host call it makes."""
-    class _HostRecorder:
-        def __init__(self) -> None:
-            self.calls = []
+def test_the_page_pause_handler_lands_on_the_hold():
+    """The handler's OUTCOME is the hold: `set_paused` runs the effects and the flag settles on the request.
 
-        def paused(self) -> bool:
-            return False
-
-        def set_paused(self, paused: bool) -> None:
-            self.calls.append(bool(paused))
-
+    A call-shape pin (the page calls a recorder with `[True, False]`) survives a refactor that delegates through a
+    different object while the transport stops moving; this drives the real host and reads the state it leaves.
+    """
     page = _page(paused=False)
-    recorder = _HostRecorder()
-    page.__dict__["_host"] = recorder
+    host = page._ensure_host()
 
     ProcessTab._on_preview_pause_toggled(page, True)
-    ProcessTab._on_preview_pause_toggled(page, False)
+    assert host.paused() is True, "a paused press must settle the hold, not merely be forwarded"
 
-    assert recorder.calls == [True, False], f"the page must not implement the transport itself (got {recorder.calls})"
+    ProcessTab._on_preview_pause_toggled(page, False)
+    assert host.paused() is False, "a released press must settle the hold back"
 
 
