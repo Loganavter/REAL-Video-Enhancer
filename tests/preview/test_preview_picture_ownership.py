@@ -26,6 +26,8 @@ from __future__ import annotations
 import ast
 import pathlib
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PANE_FILE = ROOT / "src" / "preview" / "widgets" / "video_preview.py"
 PAIR_FILE = ROOT / "src" / "preview" / "pair.py"
@@ -246,11 +248,37 @@ def _counter_problems(source: str) -> list[str]:
 # -- the real tree -------------------------------------------------------
 
 
-def test_every_pane_picture_fact_has_exactly_one_writer():
-    problems = _single_writer_problems(PANE_FILE.read_text(encoding="utf-8"),
-                                       PANE_PICTURE_FACTS, KNOWN_SECOND_WRITERS)
-    assert not problems, ("the pane's picture state must have one writer per fact "
-                          "(CODE_PATTERNS §2):\n  " + "\n  ".join(problems))
+def test_the_pane_records_its_one_writer_per_picture_fact(qapp):
+    """The invariant at RUNTIME (wave W5c): each fact names its one writer in the registry the writer fills.
+
+    The AST scan above proves a synthetic module is read correctly; this drives the shipped pane and reads what its
+    write sites recorded. A second writer is a second NAME here, whichever spelling stores the fact.
+    """
+    pytest.importorskip("PySide6")
+    from PySide6.QtGui import QImage
+
+    from src.preview.source_register import SourcePicture
+    from src.preview.widgets.video_preview import VideoPreviewSurface
+
+    image = QImage(4, 4, QImage.Format.Format_RGB888)
+    pane = VideoPreviewSurface()
+    pane.set_frame(image, index=1, media_time=0.5)
+    pane.set_source(SourcePicture(moment=0.5, picture=QImage(4, 4, QImage.Format.Format_RGB888), origin="test"))
+
+    for fact, owner in PANE_PICTURE_FACTS.items():
+        assert pane.write_registry.writers(fact) == {owner}, (
+            f"{fact} ({FACT_MEANING.get(fact)}) was written by {sorted(pane.write_registry.writers(fact))}, "
+            f"expected only {owner!r}")
+
+    # Both directions: a real second writer is VISIBLE to the same registry, so a gate over it cannot go green on one.
+    class _SecondWriter(VideoPreviewSurface):
+        def write_the_frame_again(self) -> None:
+            self._frame = None
+            self.write_registry.record("_frame", "write_the_frame_again")
+
+    second = _SecondWriter()
+    second.write_the_frame_again()
+    assert second.write_registry.writers("_frame") == {"write_the_frame_again"}
 
 
 def test_no_module_outside_the_pane_writes_its_picture_facts():

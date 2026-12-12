@@ -863,29 +863,29 @@ its table).
 
 | # | test (current line) | the implementation-shaped assertion | what it really pins | verdict |
 |---|---|---|---|---|
-| 1 | `test_preview_host.py:116` `test_the_transport_hold_has_exactly_one_assignment_in_the_source` | a regex `_preview_paused\s*=` finds exactly ONE hit in `src/` | one writer for the transport hold; blind to `setattr`, `self.__dict__[...]` and `_set_host(...)` spellings | replace |
-| 2 | `test_preview_host.py:213` `test_the_page_pause_handler_delegates_to_the_host` | the page calls the host with exactly `[True, False]` | the transport moved once, and to the requested value | rewrite |
+| 1 | `test_preview_host.py:116` `test_the_transport_hold_is_recorded_by_its_one_write_site` | a regex `_preview_paused\s*=` finds exactly ONE hit in `src/` | one writer for the transport hold; blind to `setattr`, `self.__dict__[...]` and `_set_host(...)` spellings | replace |
+| 2 | `test_preview_host.py:214` `test_the_page_pause_handler_lands_on_the_hold` | the page calls the host with exactly `[True, False]` | the transport moved once, and to the requested value | rewrite |
 | 3 | `test_preview_host.py:235` `test_the_hidden_pause_button_is_gone_from_the_page_tree_and_its_glue` | `previewPauseButton` is absent from a dataclass and from four files' source text | the bar is the only transport | delete |
-| 4 | `test_preview_owner.py:538` `test_the_page_builds_exactly_one_owner_per_snapshot` | `owner_of` is called EXACTLY once per snapshot | one decision read per snapshot, not its call count | rewrite |
+| 4 | `test_preview_owner.py:539` `test_the_page_answers_the_backend_and_the_reach_from_one_decision` | `owner_of` is called EXACTLY once per snapshot | one decision read per snapshot, not its call count | rewrite |
 | 5 | `test_preview_owner.py:619` `test_no_gate_method_survives_in_the_page` | the eight deleted gate NAMES are absent from `ProcessTab`'s class body (AST) | the page has no second gate; a renamed wrapper with the old body passes | delete |
-| 6 | `test_preview_owner.py:685` `test_a_painted_frame_is_closed_by_the_session_and_not_by_the_page` | the page's landing call order is exactly `["session"]` | the session is the only closer of a painted frame | rewrite |
+| 6 | `test_preview_owner.py:681` `test_a_painted_frame_is_closed_by_the_session_and_not_by_the_page` | the page's landing call order is exactly `["session"]` | the session is the only closer of a painted frame | rewrite |
 | 7 | `test_preview_controls.py:348` `test_one_state_signal_per_change` | exactly one `stateChanged` per change | a coalesced emit is still one repaint | rewrite |
 | 8 | `test_preview_controls.py:362` `test_action_ids_are_unique` | action ids are unique | two controls cannot share one id (the toolkit's wiring key) | rewrite |
 | 9 | `test_preview_controls.py:367` `test_every_command_is_covered` | every `PreviewCommand` is in the catalog by set equality | every verb is reachable by SOME route | rewrite |
 | 10 | `test_preview_controls.py:387` `test_the_bars_are_split_by_function` | the bars are split by exact id SETS | transport verbs on the bottom bar, view verbs on the top | rewrite |
 | 11 | `test_preview_controls.py:1227` `test_no_transport_control_is_a_ghost` | no control is the toolkit's `ghost` variant | every transport control is a filled member of its plate | rewrite |
 | 12 | `test_preview_controls.py:1472` `test_installing_the_controls_retires_the_old_strip_and_leaves_one_transport` | no `previewPauseButton`, no `_strip_visible`, no `seekRequested` in the tree | the bar is the only transport; the pane paints no strip | delete |
-| 13 | `test_preview_controls.py:1873` `test_the_page_feeds_the_dump_the_state_it_paints` | the dump's `owner` dict has exactly six keys | the dump carries the pane's own answer | rewrite |
-| 14 | `test_preview_controls.py:1913` `test_the_widget_state_scrub_block_keeps_its_keys_and_types` | the scrub report's keys and value types by exact equality | the scrubber's diagnosis is readable and typed | rewrite |
-| 15 | `test_preview_engine.py:950` `test_the_engine_imports_the_standard_library_only` | `engine.py` imports only `__future__`, `dataclasses`, `enum` (AST) | the decision is readable with no window | rewrite |
-| 16 | `test_preview_engine.py:962` `test_every_effect_has_its_own_kind_string` | the five sample effects have unique `kind` strings | the log reads each effect off its `kind` | rewrite |
-| 17 | `test_preview_engine.py:970` `test_the_state_and_the_effects_are_frozen` | `EngineState` and the effects are frozen dataclasses | `step` is a function: nobody edits the state in place | rewrite |
+| 13 | `test_preview_controls.py:1824` `test_the_page_feeds_the_dump_the_state_it_paints` | the dump's `owner` dict has exactly six keys | the dump carries the pane's own answer | rewrite |
+| 14 | `test_preview_controls.py:1865` `test_the_widget_state_scrub_block_keeps_its_keys_and_types` | the scrub report's keys and value types by exact equality | the scrubber's diagnosis is readable and typed | rewrite |
+| 15 | `test_preview_engine.py:974` `test_the_engine_imports_without_qt` | `engine.py` imports only `__future__`, `dataclasses`, `enum` (AST) | the decision is readable with no window | rewrite |
+| 16 | `test_preview_engine.py:987` `test_every_effect_has_its_own_kind_string` | the five sample effects have unique `kind` strings | the log reads each effect off its `kind` | rewrite |
+| 17 | `test_preview_engine.py:995` `test_the_state_and_the_effects_are_frozen` | `EngineState` and the effects are frozen dataclasses | `step` is a function: nobody edits the state in place | rewrite |
 | 18 | `test_preview_facts.py:442` `test_the_facts_module_imports_without_qt` | subprocess import with a PySide6 blocker | the numbers module is importable with no Qt | rewrite |
-| 19 | `test_preview_session.py:255` `test_the_session_module_carries_no_qt` | the word `QtCore`/`QtWidgets` is absent from the source text | the press session imports on an interpreter without PySide6 | rewrite |
-| 20 | `test_preview_yuv.py:338` `test_set_frame_keeps_its_public_signature` | `inspect.signature` names are exactly the seven | the pane accepts the documented call shapes (additively) | rewrite |
+| 19 | `test_preview_session.py:280` `test_the_session_module_imports_without_qt` | the word `QtCore`/`QtWidgets` is absent from the source text | the press session imports on an interpreter without PySide6 | rewrite |
+| 20 | `test_preview_yuv.py:338` `test_the_pane_accepts_the_hosts_documented_call` | `inspect.signature` names are exactly the seven | the pane accepts the documented call shapes (additively) | rewrite |
 | 21 | `test_pair_writer.py:481` `test_the_pair_writer_is_the_only_code_that_feeds_the_renderer` | a source scan finds no `set_frame`/`set_original` call outside `pair.py` | one code path feeds the renderer | rewrite |
 | 22 | `test_pair_writer.py:581` `test_no_call_site_forces_a_paint` | a source scan finds no `.paint(force=True)` | a hand-over is the identity's invariant, not a per-call promise | rewrite |
-| 23 | `test_pair_commit_counter.py:85` `test_the_pair_writer_has_exactly_one_caller` | a source scan finds one `_pair.offer_result(`/`offer_source(` caller | the pane is the pair writer's one caller | replace |
+| 23 | `test_pair_commit_counter.py:85` `test_the_pair_commit_is_recorded_by_its_one_write_site` | a source scan finds one `_pair.offer_result(`/`offer_source(` caller | the pane is the pair writer's one caller | replace |
 | 24 | `test_playback_strip.py:77` `test_the_toolkit_playhead_constant_is_read_not_copied` | `getsource` names `HANDLE_SIZE` | the handle size is the toolkit's, not a copy | rewrite |
 | 25 | `test_playback_strip.py:106` `test_the_strip_path_has_no_literal_four_float_colour` | a source scan finds no four-float colour tuple in the strip path | the strip's colours come from theme tokens | rewrite |
 | 26 | `test_preview_inputs.py:104` `test_inputs_of_reads_each_page_field_exactly_once` | a call COUNT on a test double: each page field is read once | a field cannot change between two reads in one frame | rewrite |

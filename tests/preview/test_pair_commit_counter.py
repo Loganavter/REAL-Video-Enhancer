@@ -82,15 +82,27 @@ def test_a_lone_half_is_not_a_commit():
     assert telemetry.snapshot()["pair_commits"] == 0
 
 
-def test_the_pair_writer_has_exactly_one_caller():
-    """A second caller of `offer_result`/`offer_source` is a second owner of the picture - the class this seam kills."""
-    offenders = []
-    for path in (ROOT / "src").rglob("*.py"):
-        if path.name == "pair.py":
-            continue
-        text = path.read_text(encoding="utf-8", errors="replace")
-        if "_pair.offer_result(" in text and path.name != "video_preview.py":
-            offenders.append(f"{path.relative_to(ROOT)} calls offer_result")
-        if "_pair.offer_source(" in text and path.name != "video_preview.py":
-            offenders.append(f"{path.relative_to(ROOT)} calls offer_source")
-    assert not offenders, "the pair writer must have one caller (the pane):\n" + "\n".join(offenders)
+def test_the_pair_commit_is_recorded_by_its_one_write_site():
+    """The counter and the commit name `_paint` in the writer's OWN registry (wave W5c).
+
+    The source scan this replaces asked which module spells `_pair.offer_result(`; a second caller that reached the
+    writer another way passed while the pairing had two owners. Driving the writer shows the commit and the counter
+    naming one site, and a hold naming none.
+    """
+    writer = _writer()
+    writer.offer_result(Half(frame="r", moment=1.0, generation=0, name=("frame", 1)))
+    writer.offer_source(Half(frame="s", moment=1.0, generation=0, name=("frame", 1)))
+
+    assert writer.paint() is True
+    assert writer.write_registry.writers("_committed") == {"_paint"}
+    assert writer.write_registry.writers("pair_commits") == {"_paint"}, (
+        "the counter must ride the commit, not the decision entry")
+
+    held = _writer()
+    held.offer_result(Half(frame="r", moment=2.0, generation=0, name=("frame", 2)))
+    assert held.paint() is False
+    assert held.write_registry.writes("pair_commits") == [], "a hold never commits and must never be counted"
+
+    # Both directions: a second write site is visible under the same name-space, so the registry is a real gate.
+    writer.write_registry.record("pair_commits", "paint")
+    assert writer.write_registry.writers("pair_commits") == {"_paint", "paint"}

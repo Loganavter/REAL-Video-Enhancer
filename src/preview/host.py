@@ -37,6 +37,7 @@ from PySide6.QtCore import QObject
 
 from .engine import PauseToggled, SetWanted, Wanted
 from .inputs import inputs_of
+from .decision import WriteRegistry
 from .owner import owner_of
 from .port import PreviewHostPort
 from .shadow import MismatchView, ShadowEngine
@@ -105,6 +106,8 @@ class PreviewHost(QObject):
         #: The page the facts are read from and the effects run on. Duck-typed on purpose: the harness builds pages
         #: with `object.__new__(ProcessTab)` and the page's own fields, and those must keep working.
         self._page = page
+        #: The runtime single-writer answer (wave W5c): `set_held` records itself beside the store.
+        self.write_registry = WriteRegistry()
         #: THE transport hold (`_preview_paused`): True = the pane stands on its frame. One writer, `set_held`.
         self.set_held(bool(paused))
         #: The pane's presenter, created on the first picture (`sink()`); `None` until then, because a page that has
@@ -129,6 +132,7 @@ class PreviewHost(QObject):
         its own state before the worker exists (`render_job._hold_pane_at_the_start`).
         """
         self._preview_paused = bool(paused)
+        self.write_registry.record("_preview_paused", "set_held")
 
     def set_paused(self, paused: bool) -> None:
         """THE transport entry: write the hold, apply it to whichever owner paints, then observe the change.

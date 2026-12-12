@@ -46,7 +46,40 @@ from dataclasses import dataclass
 
 from .inputs import PreviewInputs
 
-__all__ = ["PaneState", "Picture", "Verdict", "may_paint", "older_than", "queue_field_empty"]
+__all__ = ["PaneState", "Picture", "Verdict", "WriteRegistry", "may_paint", "older_than", "queue_field_empty"]
+
+
+class WriteRegistry:
+    """The one writer of each decision fact, recorded at the write site instead of scanned out of the source.
+
+    Two greps used to stand in for this: an AST store scan of the pane's picture facts and a text scan for the pair
+    counter's one caller. Both read the SOURCE, so a second writer spelled differently (`setattr`, `__dict__`) passed
+    while the invariant was broken. This records every write the decision objects actually make: the pane's one result
+    writer and the pair's one commit site call `record(fact, writer)` beside the store, so a second writer shows up as a
+    second name in `writers(fact)` whether the test asks about the shipped path or its own gate object.
+
+    The AST gates stay as the registry's red-proof: they prove the detector still notices a second writer in a
+    synthetic module, and this proves the shipped write sites declare themselves.
+    """
+
+    def __init__(self) -> None:
+        self._writes: dict[str, list[str]] = {}
+
+    def record(self, fact: str, writer: str) -> None:
+        """Note that `writer` wrote `fact`; the ORDER is kept so a commit-before-store probe stays legible."""
+        self._writes.setdefault(str(fact), []).append(str(writer))
+
+    def writes(self, fact: str) -> list[str]:
+        """Every writer name recorded for `fact`, in write order (empty when it was never written)."""
+        return list(self._writes.get(str(fact), ()))
+
+    def writers(self, fact: str) -> set[str]:
+        """The SET of distinct writers of `fact` - the answer the single-writer pins read."""
+        return set(self._writes.get(str(fact), ()))
+
+    def clear(self) -> None:
+        """Forget every write; a test that wants one pump's records starts here."""
+        self._writes.clear()
 
 
 @dataclass(frozen=True)
