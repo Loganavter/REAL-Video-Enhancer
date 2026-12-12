@@ -126,7 +126,9 @@ def test_only_panning_has_a_default():
             continue
         with pytest.raises(TypeError, match=field.name):
             PreviewInputs(**{name: value for name, value in values.items() if name != field.name})
-    assert fields(PreviewInputs)[-1].name == "panning"
+    # The BEHAVIOUR of the default: a page that never mirrored the gesture still constructs the snapshot.
+    snapshot = PreviewInputs(**{name: value for name, value in values.items() if name != "panning"})
+    assert snapshot.panning is False, "the omitted gesture must answer 'not panning'"
 
 
 def test_inputs_of_reads_the_pages_panning_mirror():
