@@ -393,6 +393,60 @@ TABLE = (
         HELD_FILE, FrameShown(moment=4.25),
         dict(moment=4.25), (), True,
     ),
+    # --- W5a: the ask, the press, the close, the source preview, the mint and the open ------------------------
+    (
+        "rule 2: a held press carries its seek generation into the loan it asks for",
+        HELD_TAIL, Press(serial=7, target_s=2.0, served=True, seek=11),
+        dict(serial=8, paused=True, loan_pending=True, loan_source=Source.TAIL, loan_seek=11,
+             loan_target=2.0),
+        ("set_serial", "ask_loan"), False,
+    ),
+    (
+        "rule 3: an ask of NOBODY is no loan - there is no one to answer it",
+        HELD_TAIL, LoanAsked(Source.NONE, 7, 2.0, 11, 0.02),
+        dict(loan_pending=False, loan_source=Source.NONE, moment=1.5), (), True,
+    ),
+    (
+        "rule 3: the page's ask names the generation and the moment the answer is judged by",
+        HELD_FEED, LoanAsked(Source.FEED, 4, 0.0, 7, 0.02),
+        dict(loan_pending=True, loan_source=Source.FEED, loan_seek=7, loan_target=0.0,
+             half_frame=0.02), (), False,
+    ),
+    (
+        "rule 3: a close of another owner's ask is that owner's fact",
+        LOANED_TAIL, LoanClosed(Source.FEED),
+        dict(loan_pending=True, loan_source=Source.TAIL), (), True,
+    ),
+    (
+        "rule 3: a close of a loan nobody opened says nothing",
+        HELD_TAIL, LoanClosed(Source.TAIL),
+        dict(loan_pending=False), (), True,
+    ),
+    (
+        "rule 3: the page's close of its own ask drops the loan the engine copied",
+        replace(LOANED_TAIL, loan_seek=11, loan_target=2.0), LoanClosed(Source.TAIL),
+        dict(loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None), (), False,
+    ),
+    (
+        "B.5: a repeated source-preview announcement is the same fact, not a new one",
+        replace(HELD_FILE, source_preview=True), SourcePreview(active=True),
+        dict(source_preview=True, moment=4.25), (), True,
+    ),
+    (
+        "B.5: the source preview is the page's reach fact and moves no picture",
+        HELD_FILE, SourcePreview(active=True),
+        dict(source_preview=True, moment=4.25, has_picture=True), (), False,
+    ),
+    (
+        "rule 2/7: a mint of the epoch the engine already holds is not a mint",
+        PLAYING_TAIL, SerialMinted(serial=7),
+        dict(serial=7, source=Source.TAIL, moment=1.5), (), True,
+    ),
+    (
+        "rule 3: an opened QUEUE decoder earns its own first picture on a held pane",
+        replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE), SourceOpened(Source.QUEUE),
+        dict(source=Source.QUEUE, open_frame=Source.QUEUE, paused=True, moment=4.25), (), False,
+    ),
 )
 
 
