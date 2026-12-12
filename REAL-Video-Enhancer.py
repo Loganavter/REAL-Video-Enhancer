@@ -866,7 +866,15 @@ class MainWindow(QMainWindow):
     #: a real folder is sliced, one file per turn of the event loop (see `_batch_queue_steps`).
     BATCH_ADD_INLINE_FILES = 8
 
-    def addToRenderQueue(self):
+    def addToRenderQueue(self, ask_overwrite: bool = True):
+        """Queue the current input; ``ask_overwrite=False`` hands the overwrite decision back to the caller.
+
+        The person's button calls this with the default True and still gets the modal. A control verb runs on the GUI
+        thread, where that modal would park every later request, so it calls with False: when the output path THIS
+        method derives would be asked about, the path is RETURNED and nothing is queued or written. The derivation
+        stays here (including the stale ``_(n)`` bump) - a second copy in the channel would answer about a different
+        file than the one that would actually be asked about.
+        """
         if getattr(self, "_batchQueueSteps", None) is not None:
             # The second press cannot join a pass that is already running: rows are queued once, and a second walk over
             # the same folder would only find them as duplicates.
@@ -901,12 +909,25 @@ class MainWindow(QMainWindow):
             # write had replaced the per-file table rebuild), and running that inside the click painted nothing until
             # it ended - a full minute of frozen window. The work builds Qt widgets, so it cannot move to a worker;
             # it is SLICED instead, one file per turn of the event loop, and the window stays live between slices.
-            steps = self._batch_queue_steps(list(self.batchVideos), output_path)
+            self._batchAddBlockedPath = None
+            steps = self._batch_queue_steps(list(self.batchVideos), output_path, ask_overwrite=ask_overwrite)
             if len(self.batchVideos) <= self.BATCH_ADD_INLINE_FILES:
-                for _step in steps:
-                    pass
+                # Drain the generator here: a `return <path>` inside it lands in StopIteration.value, which a
+                # bare `for` would drop. The rows are written only at the end, so an early return adds nothing.
+                while True:
+                    try:
+                        next(steps)
+                    except StopIteration as stop:
+                        blocked = stop.value
+                        break
+                if blocked is not None:
+                    return blocked
             else:
                 self._start_batch_queue_steps(steps, len(self.batchVideos))
+                blocked = getattr(self, "_batchAddBlockedPath", None)
+                if blocked is not None:
+                    self._batchAddBlockedPath = None
+                    return blocked
             return
 
         # A value that is two paths glued (measured 2026-12-08: an input's path followed by an old output's path, with
@@ -947,6 +968,11 @@ class MainWindow(QMainWindow):
         from src.ui.tabs.ProcessTab import would_ask_for_overwrite
 
         if would_ask_for_overwrite(output_path):
+            if not ask_overwrite:
+                # A control verb asked us to decide instead of opening a modal: hand back the path we would
+                # have asked about and change nothing - no row, no output file, no dialog. The caller refuses
+                # with the dialog's own sentence. The person's button keeps the question (default True).
+                return output_path
             if not self.processTab.askForOverwrite(output_path):
                 return
             renderOptions.overwrite_approved = True
@@ -962,7 +988,7 @@ class MainWindow(QMainWindow):
 
     # -- the folder add, sliced ------------------------------------------------------------------------
 
-    def _batch_queue_steps(self, videos, output_path):
+    def _batch_queue_steps(self, videos, output_path, ask_overwrite: bool = True):
         """The folder add as a generator: one file per `next()`, the report on the last turn.
 
         Every decision this loop makes is the same one it made inside the click; what changed is only that it now
@@ -1058,6 +1084,10 @@ class MainWindow(QMainWindow):
             from src.ui.tabs.ProcessTab import would_ask_for_overwrite
 
             if would_ask_for_overwrite(default_output_path):
+                if not ask_overwrite:
+                    # No modal from a control verb: stop the pass and hand the colliding path back. The rows
+                    # are written at the end of this generator, so nothing is queued and no file is touched.
+                    return default_output_path
                 if not self.processTab.askForOverwrite(default_output_path):
                     skip(video)
                     yield
@@ -1086,6 +1116,7 @@ class MainWindow(QMainWindow):
         self._batchQueueSteps = steps
         self._batchQueueTotal = max(1, int(total))
         self._batchQueueCount = 0
+        self._batchAddBlockedPath = None
         self._pump_batch_queue_steps()
 
     def _pump_batch_queue_steps(self) -> None:
@@ -1095,8 +1126,12 @@ class MainWindow(QMainWindow):
             return
         try:
             next(steps)
-        except StopIteration:
+        except StopIteration as stop:
             self._batchQueueSteps = None
+            if stop.value is not None:
+                # A control verb's folder add hit a would-be overwrite: the path travels out in the
+                # generator's return, never through a modal.
+                self._batchAddBlockedPath = stop.value
             return
         self._batchQueueCount += 1
         if self._batchQueueCount % 25 == 0:
