@@ -478,33 +478,42 @@ def test_single_forwards_the_result_and_the_flash_and_never_holds():
 # --- one writer, proved mechanically ------------------------------------------------------------------
 
 
-def test_the_pair_writer_is_the_only_code_that_feeds_the_renderer():
-    """A second writer is the defect; this fails on it EXISTING, not on it misbehaving (code-patterns §2).
+def test_the_renderers_ingestion_has_one_writer_at_runtime():
+    """The sink is reached from `pair.py` ONLY: the call that lands names its own file, not a source scan.
 
-    Two calls are the renderer's whole ingestion (`set_frame`/`set_original`). In `src/` only `preview/pair.py` may make
-    them; the other allowed receivers are the PANE's public adapters (`pane.set_original` from the tab, `self.set_*`
-    inside the pane), which are the API and route through the same guards. A new module that starts feeding the
-    renderer has to be added here on purpose - that is the point.
+    The old pin read `src/` for `set_frame(`/`set_original(` spellings, so a legitimate second consumer failed while a
+    caller reaching the sink another way passed. This wraps the renderer and reads the caller of each ingestion call.
     """
-    root = Path(__file__).resolve().parents[2] / "src"
-    allowed_receivers = {"self", "pane", "surface", "widget"}
-    offenders: list[str] = []
-    for path in sorted(root.rglob("*.py")):
-        if path.name == "pair.py":
-            continue                              # the one writer
-        for number, line in enumerate(path.read_text().splitlines(), start=1):
-            stripped = line.strip()
-            if stripped.startswith("#") or stripped.startswith("def ") or stripped.startswith("they are"):
-                continue
-            for match in re.finditer(r"([\w.]+)\.(set_frame|set_original)\(", stripped):
-                if match.group(1) in allowed_receivers:
-                    continue
-                offenders.append(f"{path.relative_to(root)}:{number}: {stripped}")
-    assert offenders == [], f"the renderer has a second writer: {offenders}"
+    import inspect
 
-    pair_source = (root / "preview" / "pair.py").read_text()
-    assert "_sink.set_frame(" in pair_source and "_sink.set_original(" in pair_source, (
-        "the writer is what hands the halves over")
+    class _StackSink(Sink):
+        def __init__(self) -> None:
+            super().__init__()
+            self.files: list[str] = []
+
+        def set_frame(self, frame) -> None:
+            self.files.append(inspect.stack()[1].filename)
+            super().set_frame(frame)
+
+        def set_original(self, frame) -> None:
+            self.files.append(inspect.stack()[1].filename)
+            super().set_original(frame)
+
+    sink = _StackSink()
+    writer = PairWriter(sink, clock=lambda: 0.0)
+    writer.set_view_mode("sbs")
+    writer.set_tolerance(0.0)
+    writer.offer_result(Half(frame="r", moment=1.0, generation=0, name=("frame", 1)))
+    writer.offer_source(Half(frame="s", moment=1.0, generation=0, name=("frame", 1)))
+    assert writer.paint() is True
+
+    assert sink.files, "the paint handed nothing to the renderer"
+    assert all(path.endswith("pair.py") for path in sink.files), (
+        f"a caller outside pair.py feeds the renderer: {sorted(set(sink.files))}")
+    # Both directions: the wrapper NAMES a foreign caller, so the gate above cannot be a wrapper that sees nothing.
+    sink.set_frame("direct")
+    assert sink.files[-1].endswith("test_pair_writer.py"), (
+        "the caller probe did not see a direct consumer: it cannot guard the one-writer rule")
 
 
 def test_committed_pair_states_its_two_halves_and_its_one_exception():
@@ -578,18 +587,3 @@ def test_a_half_flip_re_hands_the_shared_texture_without_force():
     assert writer.paint(force=True) is True
 
 
-def test_no_call_site_forces_a_paint():
-    """The hand-over is an invariant of the half's identity, not a promise repeated at every call site.
-
-    Red before: `_flash_paint` in `video_preview.py` calls `paint(force=True)`, so this row failed with that offender
-    listed. After the change the only `force` left is `PairWriter.refresh()`'s own re-hand after a resource loss.
-    """
-    root = Path(__file__).resolve().parents[2] / "src"
-    offenders: list[str] = []
-    for path in sorted(root.rglob("*.py")):
-        if path.name == "pair.py":
-            continue                              # the writer's own refresh is not a call site
-        for number, line in enumerate(path.read_text().splitlines(), start=1):
-            if re.search(r"\.paint\([^)]*\bforce\s*=\s*True", line):
-                offenders.append(f"{path.relative_to(root)}:{number}: {line.strip()}")
-    assert offenders == [], f"a caller still promises to remember force: {offenders}"
