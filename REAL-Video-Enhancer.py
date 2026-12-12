@@ -963,24 +963,30 @@ class MainWindow(QMainWindow):
             return
         # The overwrite question belongs HERE, where the output path is decided - not when the render is started
         # (reported 2026-12-08: the notice arrived at start, when the answer could no longer change the path it was
-        # about). A "No" adds nothing: nothing is queued and nothing on disk is touched, so the person can pick a free
-        # name and add again. A "Yes" is recorded on the row, and the start pass skips it (`checkForOverwrite`).
+        # about). The DECISION is the service's (`QueueService.add` answers `OverwriteRequired` from the page's own
+        # predicate); the QUESTION stays here, because only the page may open a modal. A "No" adds nothing: no row,
+        # no file, no write. A "Yes" is recorded on the row and the add is retried with `overwrite=True`.
+        from src.ui.queue.service import OverwriteRequired, QueueService
         from src.ui.tabs.ProcessTab import would_ask_for_overwrite
 
-        if would_ask_for_overwrite(output_path):
+        service = QueueService(self.renderQueue, exists=would_ask_for_overwrite)
+        result = service.add(input_file, output_path, overwrite=False, renderable=renderOptions)
+        if isinstance(result, OverwriteRequired):
             if not ask_overwrite:
                 # A control verb asked us to decide instead of opening a modal: hand back the path we would
                 # have asked about and change nothing - no row, no output file, no dialog. The caller refuses
                 # with the dialog's own sentence. The person's button keeps the question (default True).
-                return output_path
-            if not self.processTab.askForOverwrite(output_path):
+                return result.paths[0]
+            if not self.processTab.askForOverwrite(result.paths[0]):
                 return
             renderOptions.overwrite_approved = True
+            result = service.add(input_file, output_path, overwrite=True, renderable=renderOptions)
+        if isinstance(result, OverwriteRequired):   # pragma: no cover - overwrite=True cannot refuse
+            return
         # alert user that item has been added to queue
         NotificationOverlay(
             f"{self.page_handles.general.inputFileText.text()} Added to queue!", self, timeout=1500
         )
-        self.renderQueue.add(renderOptions)
         # The store no longer writes the table itself: `add` routes through the page's `QueueView` hook, and this
         # explicit call is the page's own refresh for the compact card (its mirror runs on the 100 ms tick, which
         # starts with a render: at idle a single-file add reached the tab's list and never the card - measured live
@@ -1014,6 +1020,11 @@ class MainWindow(QMainWindow):
         #: and that file still belongs in the queue under the next free name.
         queued_inputs = {item.inputFile for item in self.renderQueue.getQueue()}
         total = len(videos)
+        #: The queue's command API: the batch lands through ONE `add_many`, and the service owns the write
+        #: (the page has already asked per file, so every row in `pending` carries its answer).
+        from src.ui.queue.service import QueueService
+
+        service = QueueService(self.renderQueue)
 
         def skip(path: str) -> None:
             name = os.path.basename(str(path or "").replace("\\", "/")).strip()
@@ -1072,7 +1083,7 @@ class MainWindow(QMainWindow):
                     skip(unreached)
                 # The rows approved before the refusal are still the person's answer: they go in before the report, and
                 # `added` already counts them.
-                self.renderQueue.add_many(pending)
+                service.add_many(pending, overwrite=True)
                 NotificationOverlay(
                     batch_add_message(added, total=total),
                     self, timeout=2500)
@@ -1099,7 +1110,7 @@ class MainWindow(QMainWindow):
             added += 1
             yield
 
-        self.renderQueue.add_many(pending)
+        service.add_many(pending, overwrite=True)
 
         # The batch STAYS loaded: it used to be cleared right here, so a second "Add to queue" press did nothing at all
         # and read as "the list reset itself" (owner, 2026-11-22). Pressing again now adds whatever is new and names

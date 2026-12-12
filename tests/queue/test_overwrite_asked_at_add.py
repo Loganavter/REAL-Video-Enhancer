@@ -59,10 +59,28 @@ def _call_lines(body, attr: str) -> list[int]:
     ]
 
 
+def _write_calls(body) -> list[ast.Call]:
+    """The `add` calls that actually append a row.
+
+    `QueueService.add(..., overwrite=False)` is the DECISION (it answers `OverwriteRequired` and mutates
+    nothing); the append is the retry with `overwrite=True` after the person answers. Only the latter is
+    "the row enters the queue", so the order test compares the question against it.
+    """
+    calls = []
+    for node in ast.walk(body):
+        if not isinstance(node, ast.Call) or getattr(node.func, "attr", "") != "add":
+            continue
+        overwrite = next((kw.value for kw in node.keywords if kw.arg == "overwrite"), None)
+        if isinstance(overwrite, ast.Constant) and overwrite.value is False:
+            continue
+        calls.append(node)
+    return calls
+
+
 def test_the_question_is_asked_before_the_row_enters_the_queue():
     body = _body("addToRenderQueue")
     asked = _call_lines(body, "askForOverwrite")
-    added = _call_lines(body, "add")
+    added = [call.lineno for call in _write_calls(body)]
     assert asked, "addToRenderQueue must ask the overwrite question itself"
     assert added, "the add calls are gone - this test is about their order, not their removal"
     assert min(asked) < min(added), (

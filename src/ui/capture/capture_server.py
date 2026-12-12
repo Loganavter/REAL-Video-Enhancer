@@ -59,6 +59,8 @@ import os
 import time
 from dataclasses import dataclass
 
+from ..queue.service import OverwriteRequired
+
 
 #: Where the channel lives when it is switched on without naming a directory: `<app root>/.rve-control`.
 #: Relative to the running script, so a launch from any directory still gives one predictable drop box next to `log.txt`.
@@ -554,13 +556,25 @@ def verb_presses_start(window, verb: str) -> bool:
     return False
 
 
-def _start_refusal_payload(output_path: str | None, *, render_state, queue_rows, kind: str) -> dict:
-    """The one shape a refused Start press answers in - the dispatch gate, the deferred press and `start_render_job`."""
+def _overwrite_required(output_path: str | None) -> OverwriteRequired:
+    """A refusal in the service's typed shape, carrying the dialog's own sentence.
+
+    One constructor for every refusal in this channel (`queue:`/`render:` and `start:`), so the wire
+    fields (`refused: "overwrite"`, `error`, `output`) are read off ONE object and cannot drift.
+    """
     from ..tabs.ProcessTab import OVERWRITE_QUESTION
 
+    paths = () if output_path is None else (str(output_path),)
+    return OverwriteRequired(paths=paths, message=OVERWRITE_QUESTION)
+
+
+def _start_refusal_payload(output_path: str | None, *, render_state, queue_rows, kind: str) -> dict:
+    """The one shape a refused Start press answers in - the dispatch gate, the deferred press and `start_render_job`."""
+    required = _overwrite_required(output_path)
     return {"stamp": _stamp(), "kind": kind, "started": False, "method": None,
-            "render_state": render_state, "queue_rows": queue_rows, "output": output_path,
-            "error": OVERWRITE_QUESTION, "refused": "overwrite"}
+            "render_state": render_state, "queue_rows": queue_rows,
+            "output": required.paths[0] if required.paths else None,
+            "error": required.message, "refused": "overwrite"}
 
 
 def start_press_refusal(window, verb: str, *, kind: str | None = None) -> dict | None:
@@ -589,7 +603,7 @@ def start_press_refusal(window, verb: str, *, kind: str | None = None) -> dict |
     except Exception:
         rows = None
     # Local import: the channel is also used without a tab (harness scripts), and only this gate needs the tab's half.
-    from ..tabs.ProcessTab import OVERWRITE_QUESTION, overwrite_prompt_path
+    from ..tabs.ProcessTab import overwrite_prompt_path
 
     try:
         blocking_output = overwrite_prompt_path(queue)
@@ -603,23 +617,31 @@ def start_press_refusal(window, verb: str, *, kind: str | None = None) -> dict |
     if blocking_output is None:
         return None
     report = _start_refusal_payload(blocking_output, render_state=state, queue_rows=rows, kind=kind)
-    report["error"] = OVERWRITE_QUESTION
     print(f"capture-server: refused {verb.strip()!r}, {blocking_output} exists "
           f"(the press would open a modal on the GUI thread)", flush=True)
     return report
 
 
-def add_to_queue(window) -> str | None:
-    """Ask the window to add the current input, letting IT make the overwrite decision (no modal in the channel).
+def add_to_queue(window) -> OverwriteRequired | None:
+    """Ask the window to add the current input; answer a typed refusal, never a dialog.
 
     `MainWindow.addToRenderQueue` owns the output-path derivation - including the stale `_(n)` bump - so the
-    channel must not copy it. With `ask_overwrite=False` the window returns the path it would have asked about
-    and adds nothing; the verb then refuses with the dialog's own sentence. A window whose add method does not
-    take the flag (a test double, an older window) is called the old way and this helper answers None - the
-    gate then relies on that window's own checks exactly as before.
+    channel must not copy it. The shipped window hands back the path it would have asked about (its Q0
+    contract, pinned by `tests/control/test_control_queue_add_refusal.py`); a window that speaks the service's
+    API (`addToRenderQueueResult`) hands back an `OverwriteRequired` directly. Both become ONE typed value here,
+    which the verbs map into their wire fields (`refused: "overwrite"`, `error`, `output`) without re-deriving
+    a path and without opening anything.
 
-    Returns the path that would open a dialog, or None when the add ran (or cannot be asked).
+    A window whose add method does not take the flag (a test double, an older window) is called the old way
+    and this helper answers None - the gate then relies on that window's own checks exactly as before.
     """
+    typed = getattr(window, "addToRenderQueueResult", None)
+    if callable(typed):
+        try:
+            result = typed(overwrite=False)
+        except TypeError:
+            result = typed()
+        return result if isinstance(result, OverwriteRequired) else None
     adder = getattr(window, "addToRenderQueue", None)
     if not callable(adder):
         return None
@@ -627,10 +649,15 @@ def add_to_queue(window) -> str | None:
         accepts = "ask_overwrite" in inspect.signature(adder).parameters
     except (TypeError, ValueError):
         accepts = False
-    if accepts:
-        return adder(ask_overwrite=False)
-    adder()
-    return None
+    if not accepts:
+        adder()
+        return None
+    blocking = adder(ask_overwrite=False)
+    if isinstance(blocking, OverwriteRequired):
+        return blocking
+    if blocking is None:
+        return None
+    return _overwrite_required(blocking)
 
 
 def drain_requests(root: str, dispatch, *, state: dict | None = None, now: float | None = None,
@@ -2272,8 +2299,6 @@ def install(window) -> None:
                 print(f"capture-server: queue {path} failed: {report['error']}", flush=True)
 
         def _add(ticks: int) -> None:
-            from ..tabs.ProcessTab import OVERWRITE_QUESTION
-
             probe = getattr(window, "_batchProbe", None)
             # A SINGLE file is read on its own async probe (`videoProbePending`), and `addToRenderQueue` refuses while
             # it is set - "Still reading the file...". Waiting only for the batch probe made `queue:<file>` add nothing
@@ -2285,20 +2310,20 @@ def install(window) -> None:
                 QTimer.singleShot(100, lambda: add(ticks + 1))
                 return
 
-            def refuse(blocking: str) -> None:
-                # No row, no file, no dialog: the window handed back the path its own derivation would have
-                # asked about, so the answer names THAT file with the dialog's own sentence.
-                report["error"] = OVERWRITE_QUESTION
+            def refuse(required: OverwriteRequired) -> None:
+                # No row, no file, no dialog: the window's own derivation produced the typed refusal, so the
+                # answer names THAT file with the dialog's own sentence.
+                report["error"] = required.message
                 report["refused"] = "overwrite"
-                report["output"] = str(blocking)
+                report["output"] = required.paths[0] if required.paths else None
                 report["rows"] = window.page_handles.queue.renderQueueListWidget.count()
                 _finish(report)
-                print(f"capture-server: queue {path} refused, {blocking} exists "
+                print(f"capture-server: queue {path} refused, {report['output']} exists "
                       f"(the add would open a modal on the GUI thread)", flush=True)
 
-            blocking = add_to_queue(window)
-            if blocking is not None:
-                refuse(blocking)
+            refusal = add_to_queue(window)
+            if refusal is not None:
+                refuse(refusal)
                 return
             if window.page_handles.queue.renderQueueListWidget.count() == 0:
                 # No op runs without a model selected; the probe is a measurement tool, so it states one instead of
@@ -2309,9 +2334,9 @@ def install(window) -> None:
                 box.setChecked(True)
                 if combo.count():
                     combo.setCurrentIndex(combo.count() - 1)
-                blocking = add_to_queue(window)
-                if blocking is not None:
-                    refuse(blocking)
+                refusal = add_to_queue(window)
+                if refusal is not None:
+                    refuse(refusal)
                     return
             report["rows"] = window.page_handles.queue.renderQueueListWidget.count()
             report["files"] = [row.inputFile for row in window.renderQueue.getQueue()]
@@ -3225,19 +3250,17 @@ def install(window) -> None:
             QTimer.singleShot(100, lambda: press_start(ticks + 1))
 
         def press_add() -> None:
-            from ..tabs.ProcessTab import OVERWRITE_QUESTION
-
             select_a_backend()
             select_a_model()
             # The Add button's slot is `addToRenderQueue`, which opens the modal when the output exists. A
-            # control verb runs on the GUI thread: ask the window to decide instead. A returned path is the one
-            # the dialog would have named, so answer with its own sentence and add nothing.
-            blocking = add_to_queue(window)
-            if blocking is not None:
+            # control verb runs on the GUI thread: ask the window to decide instead. The typed refusal names the
+            # file the dialog would have named, so answer with its own sentence and add nothing.
+            refusal = add_to_queue(window)
+            if refusal is not None:
                 result["started"] = False
                 result["refused"] = "overwrite"
-                result["output"] = str(blocking)
-                finish(OVERWRITE_QUESTION)
+                result["output"] = refusal.paths[0] if refusal.paths else None
+                finish(refusal.message)
                 return
             QTimer.singleShot(200, _guarded_step(finish, press_start))
 
