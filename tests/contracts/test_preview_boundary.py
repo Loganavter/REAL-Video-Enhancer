@@ -1246,3 +1246,153 @@ def test_the_cover_measurement_is_written_down_with_its_marker():
                    "### The recon's eleven, re-verified on this tree"):
         assert header in section, f"the cover section has no '{header}' reading"
     assert "have no row" in section, "the measurement does not name the branches it leaves uncovered"
+
+#: The functions of `engine.py` the row cover does NOT measure, each with its reason. Shrink-only: an entry whose
+#: function is gone, or has no branch to cover, fails - a silent exemption is the same failure as a missing row.
+NOT_A_TRANSITION: dict[str, str] = {
+    "phase_of": (
+        "rule 9 as a READING over Progressed's numbers, not an event transition: no table row reaches it from step(). "
+        "Its four branches are pinned by tests/preview/test_preview_phase.py, which also asserts BUFFERING is returned "
+        "in exactly one place."),
+    "EngineState.reachable": (
+        "a reading of the clip's numbers (reach, else the produced edge, else a source preview's length), not an event "
+        "transition; pinned by tests/preview/test_preview_w4c2_facts.py (the reach rows) and by the phase edge rows."),
+    "EngineState.pictured": (
+        "the page's `showable` report, else has_picture/source - the phase's input, not a transition; pinned through "
+        "tests/preview/test_preview_phase.py's IDLE/READY rows."),
+}
+
+
+#: The two functions of the cover gate, as pure helpers: the AST side finds the branch entries, the trace side records
+#: what the rows execute. The gate's verdict is a function of the two, so it can be shown red on synthetic source.
+
+
+def _engine_functions(source: str) -> dict[str, ast.AST]:
+    """Every module-level function and class method of `engine.py`, keyed `name` / `Class.name`."""
+    found: dict[str, ast.AST] = {}
+    for node in ast.parse(source, filename="engine.py").body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            found[node.name] = node
+        elif isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    found[f"{node.name}.{item.name}"] = item
+    return found
+
+
+def _engine_rule_functions(source: str) -> dict[str, ast.AST]:
+    """The functions the cover is measured over: every one but the named readings.
+
+    Derived from the tree, not listed: a new rule function (or a new method) is in scope the day it is added, and the
+    only way to leave is `NOT_A_TRANSITION` with a reason.
+    """
+    return {name: node for name, node in _engine_functions(source).items() if name not in NOT_A_TRANSITION}
+
+
+def _branch_entries(function: ast.AST) -> dict[int, str]:
+    """`{line: what it is}` for every branch ENTRY of one function: the first line of each `if` body and `else` body.
+
+    `elif` is the `else` of the `if` above it, so it appears as its own line. A branch that is reachable by no table
+    row is a body line that never executes; the test line itself always executes when its caller runs, which is why
+    the entries are the bodies and not the tests.
+    """
+    entries: dict[int, str] = {}
+    for node in ast.walk(function):
+        if not isinstance(node, ast.If):
+            continue
+        entries[node.body[0].lineno] = f"the body of `if` at {node.lineno}"
+        if node.orelse:
+            entries[node.orelse[0].lineno] = f"the `else` of `if` at {node.lineno}"
+    return entries
+
+
+def _exemption_problems(source: str) -> list[str]:
+    """The shrink-only half of the exemption map: no reason, no such function, or no branch to exempt is stale."""
+    everything = _engine_functions(source)
+    problems: list[str] = []
+    for name, reason in sorted(NOT_A_TRANSITION.items()):
+        if not reason.strip():
+            problems.append(f"{name}: is exempt from the row cover with no reason")
+        if name not in everything:
+            problems.append(f"{name}: is exempt from the row cover but is not a function in engine.py (stale entry)")
+        elif not _branch_entries(everything[name]):
+            problems.append(f"{name}: is exempt from the row cover but has no branch to exempt (stale entry)")
+    return problems
+
+
+def _cover_problems(source: str, reached: set[int]) -> list[str]:
+    """The cover verdict: every branch entry of every rule function must be in `reached`."""
+    lines = source.splitlines()
+    problems: list[str] = []
+    for name, function in sorted(_engine_rule_functions(source).items()):
+        for line, what in sorted(_branch_entries(function).items()):
+            if line in reached:
+                continue
+            text = lines[line - 1].strip() if line <= len(lines) else ""
+            problems.append(f"engine.py:{line}: {name} - {what} is reached by no table row: {text[:96]}")
+    return problems
+
+
+def _table_reached_lines() -> set[int]:
+    """The engine lines the transition table executes, recorded with the stdlib tracer (no coverage plugin)."""
+    import sys
+
+    from src.preview.engine import step
+    from tests.preview.test_preview_engine import TABLE
+
+    engine_file = str((PREVIEW / "engine.py").resolve())
+    reached: set[int] = set()
+
+    def local(frame, event, arg):
+        if event == "line" and frame.f_code.co_filename == engine_file:
+            reached.add(frame.f_lineno)
+        return local
+
+    previous = sys.gettrace()
+    sys.settrace(local)
+    try:
+        for _, state, event, _, _, _ in TABLE:
+            step(state, event)
+    finally:
+        sys.settrace(previous)
+    assert reached, "the tracer recorded no engine line: the table never ran the engine (a path or import change)"
+    return reached
+
+
+def test_every_branch_of_the_engine_rules_is_reached_by_a_table_row():
+    """W5a's gate: the table is a cover, not a sample. A new branch in a rule function without a row fails the build.
+
+    The mechanism is stdlib only: an AST walk names the branch entries, `sys.settrace` records what the table executes
+    (with `_table_reached_lines`), and the difference must be empty. The repo has no coverage plugin and gains none.
+    """
+    source = (PREVIEW / "engine.py").read_text(encoding="utf-8")
+    problems = _exemption_problems(source) + _cover_problems(source, _table_reached_lines())
+    assert problems == [], (
+        "a branch of the engine's rules is reached by no row of tests/preview/test_preview_engine.py's TABLE "
+        "(add a row, or name it in NOT_A_TRANSITION with the reason it cannot be reached):\n" + "\n".join(problems))
+
+
+def test_the_engine_cover_gate_can_be_shown_red():
+    """A cover gate that cannot fail pins nothing: an unreached branch is caught by line, and a stale exemption too."""
+    probe = '''
+def _rule(state, event):
+    if event.served:
+        return state, ()
+    return state, ()
+
+
+def phase_of(*, pictured):
+    if not pictured:
+        return "idle"
+    return "playing"
+'''
+    problems = _cover_problems(probe, {3})
+    assert any("engine.py:4" in problem and "_rule" in problem for problem in problems), problems
+
+    assert _cover_problems("def gone():\n    return 1\n", set()) == [], "a function with no branch needs no row"
+    assert set(_engine_rule_functions("def phase_of():\n    return 1\n")) == set(), (
+        "phase_of is exempt, so the gate must take it out of its own scope")
+    for name in NOT_A_TRANSITION:
+        assert NOT_A_TRANSITION[name].strip(), f"the exemption for {name} carries no reason"
+    assert _exemption_problems("def gone():\n    return 1\n"), (
+        "an exemption for a function that is gone (or has no branch) must fail, not sit green")

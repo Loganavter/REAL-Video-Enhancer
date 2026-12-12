@@ -772,13 +772,14 @@ preview start with a block, 30 a preview start with none, 31 the tail names itse
 nothing rendering, 37 a start keeps the picture, 38 a start under the queue tab, 39 the page's mint, 40 a late older
 mint, 41 an opened source earns one frame.
 
-**Measured: 81 branch entries in 20 functions (19 rule functions plus the `step` dispatch), and 46 have no row.** The table's 41 rows (the recon counted 27 on `686588e7`; the table grew by 14 rows in W4a-W4c3) pin 35
-entries in 11 functions. The uncovered set is the wave's work list; the gate at the end of this wave fails if a later
+**Measured: 84 branch entries in 24 functions (19 rule functions, the `step` dispatch, and the three `EngineState`
+readers), and 49 have no row.** The table's 41 rows (the recon counted 27 on `686588e7`; the table grew by 14 rows in
+W4a-W4c3) pin 35 entries in 11 functions. The uncovered set is the wave's work list; the gate at the end of this wave fails if a later
 branch joins it.
 
 | rule function | branch entries the 41 rows do NOT reach |
 |---|---|
-| `phase_of`, `reachable`, `pictured`, `phase` | a reading, not a transition - named in the gate's exclusion with the tests that pin it |
+| `phase_of`, `reachable`, `pictured` | a reading, not a transition (7 branches) - named in the gate's exclusion with the tests that pin them; `phase` only derives `phase_of` and has no branch |
 | `step` | FrameShown, SourcePreview, LoanAsked, LoanClosed, Wanted, DisplayAttached, Progressed: the event has no row |
 | `_frame_shown`, `_tolerance`, `_not_passed`, `_loan_asked`, `_loan_closed`, `_source_preview`, `_wanted`, `_progressed`, `_owner_named` | every branch - the function is reached by `EVERY_EVENT` or a unit test, never by a table row |
 
@@ -804,3 +805,41 @@ Every line reference in `pin-surface.md` §E is pre-wave (the recon tree was `68
 Two of the recon's line references no longer name a branch at all: the `_job_started` preview shape moved from "TAIL
 regardless of the block" (the recon's words) to `FEED`/`NONE` by the block's own permission (W4a), and the
 `_job_finished` queue branch is now also the `completed` gate (W4a). Both were re-read, not carried over.
+
+### The outcome: 85 rows, 77 of 84 branch entries, and the gate that keeps it
+
+Forty-four rows were added, in five groups: admission (10), the ask/close/mint/open (10), the tab/owner/hold (7), the
+start/finish/tail under the queue tab (10), the late block/byte/phase tick/clear (7). The table is now **85 rows**, and
+they reach **77 of the engine's 84 branch entries**. The seven that remain are the readings' (`phase_of`'s four,
+`EngineState.reachable`'s two, `EngineState.pictured`'s one), and they are exempt by name, not by silence: `NOT_A_TRANSITION` in `tests/contracts/test_preview_boundary.py` carries a reason for each
+(`phase_of`, `EngineState.reachable`, `EngineState.pictured`), points at the tests that pin them
+(`tests/preview/test_preview_phase.py`, `tests/preview/test_preview_w4c2_facts.py`), and fails if an entry names no
+function or a function with no branch.
+
+**No row exposed a defect.** Every one of the 44 added rows passes against `7c03b8f5`'s behaviour, so each is a pin, not
+a fix: `src/preview/engine.py` is unchanged by this wave. The one value a row had to move is its own: the held-FEED
+"answer" row carries the pane's half frame on the `FrameArrived` (`half_frame=0.02`) instead of on the state, because
+the EVENT's number is the one `_tolerance` reads when it is supplied (W4b), and a row that put it only on the state
+would have left `_tolerance`'s first branch unpinned.
+
+### The gate
+
+`tests/contracts/test_preview_boundary.py::test_every_branch_of_the_engine_rules_is_reached_by_a_table_row` is the
+tenth gate beside the boundary's nine. It has two stdlib halves and no plugin:
+
+* `_engine_functions`/`_branch_entries` parse `engine.py` and name every function (module-level and method) and every
+  branch ENTRY - the first line of each `if` body and of each `else` body, `elif` counted as the `else` of the `if`
+  above it;
+* `_table_reached_lines` runs the table's rows under `sys.settrace` and records the engine's executed lines.
+
+`_cover_problems` is their difference, as a pure function so the red probe is a probe of the gate itself. The red
+proof, measured on this tree by inserting one unreachable branch into `_serial_minted` (`if serial < 0: return state,
+()`), was exactly:
+
+```
+engine.py:810: _serial_minted - the body of `if` at 808 is reached by no table row: return state, ()
+```
+
+and deleting the probe made the gate green again. The gate also fails a stale exemption (`_exemption_problems`), and
+`test_the_engine_cover_gate_can_be_shown_red` pins both directions on synthetic source, so the gate cannot degrade into
+a no-op without a red test.
