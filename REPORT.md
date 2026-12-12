@@ -632,3 +632,42 @@ The other three reds, each measured on the tree before its own change:
   fails to build falls back to it instead of to nothing. Measured on the pre-change engine (`86088034`): a preview
   started with no block is `source=NONE feed=False phase=idle`, and the tick's `OwnerNamed(NONE)` leaves it NONE; on
   this tree the block that can serve keeps its painter (`source=feed feed=True`).
+
+### What the wave changed, item by item
+
+* **B.5 - `source_preview`.** A `SourcePreview(active)` event (a smaller event, not a `Progressed` field: the reach is
+  reported in the same `Progressed`, so the fact has to be readable before the tick that carries the ceiling).
+  `EngineState.source_preview` and `reachable()`'s exception: a source preview reaches the clip's length. The page
+  computes the rule once per push and `_preview_seek_ceiling`/the state push read the engine's copy; a page with no
+  engine keeps its own predicate.
+* **B.10 - the remembered playhead.** `TabChanged.position` carries the number `queue_pane.show_item` will seek the
+  item to; the entering ask and `loan_target` name it. `None` keeps the historical fallback (`state.moment`, no
+  recorded target). The leaving direction still names no moment (that is B.9, page-owned).
+* **B.6 - `SetWanted(bool)`.** `Wanted(page_wants)` reports the owner table's answer; `EngineState.wanted` holds the
+  last byte and `SetWanted` answers a change, with the engine's own state as the last word (a pane nobody may paint or
+  an empty queue field wants nothing). This is the ONE effect the page performs (`PreviewHost.wanted`), and
+  `ProcessTab._write_display_wanted` is the single write; the press arm and the bridge's answer close route through it,
+  and a hand-built harness tab keeps its chain write. Panning and the pane's visibility are page-only facts, still
+  ANDed at that one site (B.7, out of this wave).
+* **B.8 - the late display attach.** `DisplayAttached(available, rendering)` is the live fact behind the start's
+  snapshot; idempotent, it names the painter only when `source` is `NONE`, and the state push reports it from the
+  block itself. `OwnerNamed(NONE)` from the tick no longer takes a painter the block owns.
+
+### Acceptance
+
+`tests/preview tests/contracts`: **767 passed / 4 skipped** (751 after the first item; 21 new tests: the table and its
+five rows, the reach pair, the three ask rows, the six byte rows, and the six late-attach rows). Full suite:
+**3339 passed / 66 skipped / 1 xfailed**, exit 0 (`/tmp/opencode/w4c2-full.log`), 21 new tests over the brief's 3319
+baseline; the extra skip is the environment's (`torch`/QRhi), the same one-skip delta W4b recorded.
+
+Gates the wave had to move, each named instead of absorbed:
+
+* `tests/conftest.py::TYPE_MARKERS` gained `test_preview_w4c2_facts.py: preview`.
+* `tests/contracts/test_preview_boundary.py`: `PAGE_DOUBLE_BASELINE` gained the new file (one page), and the getattr
+  surface grew by two reads (170 -> 171, 87 distinct fields) for the byte's one writer on `display_bridge.py` and
+  `use_cases/seek.py`; `ALLOWED_PAGE_READS` gained the name on both modules.
+* `src/preview/port.py`: `_write_display_wanted` is a page callback the package reads with `getattr` (not a direct
+  call), so it lives in the two allowlist entries rather than `REPORTS` - the liveness gate would call it dead there.
+* The W4b baseline table and the W4b ask table's write sites, and the W4c1 table's read sites, were re-measured as the
+  engine and the page grew above them; `check_report_locators.py --fix` rewrote the Logs locator and the README counts
+  (297/295 -> 298/296).
