@@ -2319,88 +2319,98 @@ def install(window) -> None:
         print(f"capture-server: select {spec} -> {report.get('selectedRows')}", flush=True)
 
     def show_row(spec: str) -> None:
-        """Show a queue row the way a click does: `queue:show 0` (which fires `currentRowChanged` -> `show_item`).
+        """Show a queue row the way a click does: `queue:show 0`; `queue:show none` empties the field.
 
-        Why this exists (2026-12-12): `select:` answers `selectedRows` but a bare selection does NOT make a row current,
-        so the queue pane never shows it and the `queue pane: show_item ... position=` line - the one a live proof of
-        the item's remembered moment needs - never appears. The Process page's tab buttons carry no `objectName`
-        (`name: ""` in `nav3.json`) and report `visible: false`, so `press:` cannot reach them either: this verb is the
-        named entry point those two rows were missing.
+        Why this exists (2026-12-12): `select:` answers `selectedRows` but a bare selection does NOT make a row current
+        and does not make the Render Queue tab current, so the queue pane never shows the item and the
+        `queue pane: show_item ... position=` line - the one a live proof of the item's remembered moment needs -
+        never appears. The Process page's tab buttons carry no `objectName` and report `visible: false`, so `press:`
+        cannot reach them either.
+
+        `queue:show none` is the EMPTY field: the queue tab takes the pane, the remembered path is cleared and the
+        request byte is re-asserted, so an export's renderer stops staging (`wanted=0`) instead of waiting for an
+        owner read that would never withdraw it (wave W4c2, B.6).
         """
         from PySide6.QtWidgets import QWidget
 
         report = {"stamp": _stamp(), "kind": "queue_show", "error": None, "index": None, "count": None,
-                  "position": None}
+                  "position": None, "tab": None}
         widget = window.findChild(QWidget, "renderQueueListWidget")
         if widget is None:
             report["error"] = "no queue list"
             _finish(report)
             return
+        # The page IS a window attribute (`start:render` drives it through the same read): `ProcessTab` is not a
+        # QWidget, so a `findChildren` scan can never find it.
+        tab = getattr(window, "processTab", None)
+        ensure = getattr(tab, "_ensure_queue", None)
+
+        def activate_queue_tab():
+            """Make the Render Queue tab current: the pane shows an item only while ITS tab owns the pane."""
+            for child in window.findChildren(QWidget):
+                if type(child).__name__ != "TopTabBar":
+                    continue
+                setter = getattr(child, "setCurrentIndex", None)
+                if not callable(setter):
+                    return None
+                chosen = 2                     # General, Encoder Options, Render Queue, Logs
+                text_of = getattr(child, "tabText", None)
+                if callable(text_of):
+                    for i in range(int(getattr(child, "count", lambda: 0)())):
+                        if "queue" in str(text_of(i) or "").lower():
+                            chosen = i
+                            break
+                setter(chosen)
+                for _ in range(4):
+                    QApplication.processEvents()
+                return chosen
+            return None
+
+        if str(spec or "").strip().lower() in ("none", "empty", ""):
+            report["empty"] = True
+            report["tab"] = activate_queue_tab()
+            controller = ensure() if callable(ensure) else None
+            clearer = getattr(controller, "show_item", None)
+            if not callable(clearer):
+                report["error"] = "no queue controller"
+                _finish(report)
+                return
+            clearer("")                      # clears the remembered path and announces the empty field
+            wanted = getattr(tab, "_update_display_wanted", None)
+            if callable(wanted):
+                wanted()                     # the byte is the engine's answer, asked now, not at the next tick
+            for _ in range(4):
+                QApplication.processEvents()
+            report["position"] = getattr(tab, "_queue_pane_position", None)
+            _finish(report)
+            print(f"capture-server: queue:show none -> empty field, position={report.get('position')}", flush=True)
+            return
         try:
             index = max(0, int(str(spec or "0").strip()))
         except ValueError:
             index = 0
-        count = widget.count() if callable(getattr(widget, "count", None)) else None
         report["index"] = index
-        report["count"] = count
-        # The app's own click path: the queue CONTROLLER's `select(row)`, which is what every context-menu action and
-        # the compact card read (`src/ui/queue/queue_rows.py:863-901`). A bare `setCurrentRow` on the list was measured
-        # 2026-12-12 to answer `selectedRows: [0]` and produce no `show_item` line at all - the controller is the layer
-        # that tells the previewer which item the pane must show.
-        tab = getattr(window, "processTab", None)
-        if tab is None:
-            # The page is a CHILD widget, not a window attribute (measured 2026-12-12: `window.processTab` does not
-            # exist in this tree, so the controller branch never ran and the verb answered `via: "list"`).
-            for child in window.findChildren(QWidget):
-                if type(child).__name__ == "ProcessTab":
-                    tab = child
-                    break
-        ensure = getattr(tab, "_ensure_queue", None)
-        queue = ensure() if callable(ensure) else None
-        used = "controller"
-        if queue is None or not callable(getattr(queue, "select", None)):
-            # `RenderQueueTable` is the list's own class and carries the click path itself (`select(index,
-            # modifiers=...)`, `src/ui/queue/queue_rows.py`); `setCurrentRow` is only the double-shaped fallback.
-            used = "table" if callable(getattr(widget, "select", None)) else "list"
-            table_select = getattr(widget, "select", None)
-            mover = getattr(widget, "setCurrentRow", None)
-            if callable(table_select):
-                try:
-                    table_select(index)
-                except TypeError:
-                    table_select(index, modifiers=None)
-            elif callable(mover):
-                mover(index)
+        report["count"] = widget.count() if callable(getattr(widget, "count", None)) else None
+        # The list's own click path (`RenderQueueTable.select`, `src/ui/queue/queue_rows.py`); `setCurrentRow` is the
+        # double-shaped fallback for a bare `QListWidget` double.
+        table_select = getattr(widget, "select", None)
+        mover = getattr(widget, "setCurrentRow", None)
+        if callable(table_select):
+            try:
+                table_select(index)
+            except TypeError:
+                table_select(index, modifiers=None)
+            report["via"] = "table"
+        elif callable(mover):
+            mover(index)
+            report["via"] = "list"
         else:
-            queue.select(index)
-        report["via"] = used
-        # The TAB first: the queue pane shows an item when the Render Queue tab is CURRENT, not when a row is selected
-        # behind it (measured 2026-12-12: `via: "table"` selected row 0 and produced no `show_item` line).
-        bar = None
-        for child in window.findChildren(QWidget):
-            if type(child).__name__ == "TopTabBar":
-                bar = child
-                break
-        report["tab"] = None
-        if bar is not None and callable(getattr(bar, "setCurrentIndex", None)):
-            wanted = 2                     # General, Encoder Options, Render Queue, Logs
-            text_of = getattr(bar, "tabText", None)
-            if callable(text_of):
-                for i in range(int(getattr(bar, "count", lambda: 0)())):
-                    if "queue" in str(text_of(i) or "").lower():
-                        wanted = i
-                        break
-            bar.setCurrentIndex(wanted)
-            report["tab"] = wanted
-            for _ in range(4):
-                QApplication.processEvents()
-        for _ in range(4):
-            QApplication.processEvents()
-        else:
-            widget.setSelectedRows([index])
+            report["error"] = "the queue list is not a list"
+            _finish(report)
+            return
+        report["tab"] = activate_queue_tab()
         for _ in range(10):
             QApplication.processEvents()
-        tab = getattr(window, "processTab", None)
         report["position"] = getattr(tab, "_queue_pane_position", None)
         report["playing"] = getattr(tab, "_preview_paused", None)
         _finish(report)

@@ -181,6 +181,9 @@ class ShadowEngine:
                 # different file's clock on a queue item (B.10) - without this field the engine's target could only
                 # be inferred from the page's own `show_item` line, never read (measured 2026-12-12).
                 loan_target="-" if new.loan_target is None else round(float(new.loan_target), 3),
+                # The renderer's request byte: `wanted=0` is "stop staging", and without it the B.6 row could be
+                # written and not read (measured 2026-12-12: the trace printed source/paused/loan/moment only).
+                wanted=int(bool(new.wanted)),
                 moment="-" if new.moment is None else round(float(new.moment), 3),
             )
         except Exception:
