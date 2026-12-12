@@ -68,6 +68,12 @@ ALLOWED_UPWARD_IMPORTS = {
 #: ratchet may only go DOWN after this entry. W3 added two reads and retired one field: `DisplayBridge` asks the page's
 #: `_admit_picture` (the one comparison) and `_refuse_picture` (the sink still counts and names a refusal decided before
 #: a commit), while `policy_source` lost its last caller. `_result_generation` was already read elsewhere.
+#:
+#: W4 re-measured 2026-12-12 with this module's own `_page_reads` over the merged W2/W3 tree: 171 reads over 87
+#: distinct fields (12/12, 15/15, 17/17, 17/17, 17/14, 45/30, 19/19, 29/19 per module; `port.py` excluded by design).
+#: That is the same number as the W4c2 entry, so the budget was ALREADY at the measured value: no raise was applied,
+#: and no smaller number is honest for this tree, since lowering either constant below the measurement is red. The
+#: ratchet stays pinned here until a wave actually moves a read onto `PreviewHostPort`.
 GETATTR_READ_BASELINE = 171
 GETATTR_FIELD_BASELINE = 87
 
