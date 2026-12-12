@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rebuild src/ui/widgets/shaders/*.qsb from their GLSL sources.
+# Rebuild src/preview/widgets/shaders/*.qsb from their GLSL sources.
 #
 # Why a script: the app ships the baked .qsb (no shader compiler at runtime - PySide6's wheel has no `qsb` at all), and
 # the bake must be reproducible for review. qsb defaults to SPIR-V ONLY, which a desktop OpenGL context cannot load
@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SHADERS="$ROOT/src/ui/widgets/shaders"
+SHADERS="$ROOT/src/preview/widgets/shaders"
 QSB="${QSB:-/usr/lib/qt6/bin/qsb}"
 GLSL_VERSIONS="${GLSL_VERSIONS:-100 es,120,150,330,440}"
 
