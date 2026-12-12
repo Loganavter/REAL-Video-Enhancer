@@ -985,11 +985,21 @@ def test_the_engine_imports_without_qt():
 
 
 def test_every_effect_has_its_own_kind_string():
-    """The log reads the effect off `kind`: two effects sharing one name would be an unreadable line."""
-    effects = (SetSource(Source.FEED), SetSerial(3), SetPaused(True), AskLoan(Source.FEED, 3, 1.0, 7), Clear())
-    kinds = [effect.kind for effect in effects]
-    assert all(isinstance(kind, str) and kind for kind in kinds)
-    assert len(set(kinds)) == len(kinds), f"two effects answer to one name: {kinds}"
+    """The log reads the effect off `kind`: every effect the module DEFINES must answer with a unique name.
+
+    The sample of five passed a sixth effect added with a duplicate kind; discovering the module's own effect classes
+    (the frozen dataclasses carrying `kind`) keeps a new one honest without editing this row.
+    """
+    import src.preview.engine as engine
+    from dataclasses import fields, is_dataclass
+
+    effects = [cls for _, cls in vars(engine).items()
+               if isinstance(cls, type) and is_dataclass(cls)
+               and any(field.name == "kind" for field in fields(cls))]
+    assert effects, "the engine's effects must be discoverable by their `kind` field"
+    kinds = [cls().kind for cls in effects]
+    assert all(isinstance(kind, str) and kind for kind in kinds), kinds
+    assert len(set(kinds)) == len(kinds), f"two effects answer to one name: {sorted(kinds)}"
 
 
 def test_the_state_and_the_effects_are_frozen():
