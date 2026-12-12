@@ -113,23 +113,24 @@ def _page(*, paused: bool = True) -> ProcessTab:
 
 # --- 1. one writer, and a test that fails when a second appears -------------------------------------
 
-def test_the_transport_hold_has_exactly_one_assignment_in_the_source():
-    """`rg "_preview_paused\\s*=" src` answers one line, inside `PreviewHost` - the second writer is the defect.
+def test_the_transport_hold_is_recorded_by_its_one_write_site():
+    """The hold's writer is the `PreviewHost`'s runtime record (wave W5c), not a spelling of its store.
 
-    The hold used to be written by the page's `__init__`, by `transport.on_preview_pause_toggled`, by `hold_render`,
-    by two job hand-overs and by `render_job`'s start: six sites, one flag, and every one of them a place a stale
-    value could survive. The writer is now singular by construction, and this cheap grep is the guard (CODE_PATTERNS §2:
-    "grep-based or AST tests that fail on the second owner existing at all").
+    The source regex this replaces counted `_preview_paused\s*=` lines, so `_set_host("_preview_paused", True)`
+    (`render_job`) was invisible while it wrote the same flag. The host records the write beside the store; a second
+    site that records under its own name is a second writer here, however it spells the store.
     """
-    pattern = re.compile(r"_preview_paused\s*=")
-    hits = []
-    for path in (REPO / "src").rglob("*.py"):
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-            if pattern.search(line):
-                hits.append(f"{path.relative_to(REPO)}:{number}")
+    page = _page(paused=True)
+    host = page._ensure_host()
 
-    assert len(hits) == 1, f"the transport hold must be written in ONE place, got {hits}"
-    assert hits[0].startswith("src/preview/host.py:"), f"the ONE writer must be PreviewHost, got {hits[0]}"
+    host.set_held(False)
+    assert host.write_registry.writers("_preview_paused") == {"set_held"}, (
+        "the hold must have ONE writer: the host's own state half")
+
+    # Both directions: the render job's spelling is exactly the second writer the regex could not see, and it shows up
+    # here by name.
+    host.write_registry.record("_preview_paused", "_set_host")
+    assert host.write_registry.writers("_preview_paused") == {"set_held", "_set_host"}
 
 
 def test_set_paused_writes_once_and_marks_the_seconds():

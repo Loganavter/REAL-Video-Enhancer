@@ -41,6 +41,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from .decision import WriteRegistry
 from .transport import telemetry
 
 __all__ = ["CommittedPair", "Half", "MAX_PAIR_STALE_S", "PairWriter"]
@@ -116,6 +117,9 @@ class PairWriter:
         """`sink` needs `set_frame(frame | None)` and `set_original(frame | None)` (the renderer's own contract)."""
         self._sink = sink
         self._clock = clock or time.monotonic
+        #: The runtime single-writer answer (wave W5c): the commit site records itself, so a second caller that also
+        #: writes the pair shows up as a second name instead of a spelling the source scan cannot see.
+        self.write_registry = WriteRegistry()
         self._mode = "single"
         #: How far a source may sit from its result and still be the same picture. The pane sets this from its own
         #: learned cadence (half a frame) before every decision; 0.0 means "exact" and only tests run it that way.
@@ -466,10 +470,12 @@ class PairWriter:
             telemetry.event("pair hand", source="-" if source is None else _moment(source.moment),
                             handed=int(handed), skipped_same=int(source_same), shown=shown or "-")
         self._committed = pair
+        self.write_registry.record("_committed", "_paint")
         if lone_half is None and result is not None and source is not None:
             # The counter is written AT the commit, not at the paint: a hold never paints, so a paint-time counter
             # reported a healthy pane while every result was being held (owner, 2026-11-27).
             telemetry.note_pair_commit(moment=pair.moment)
+            self.write_registry.record("pair_commits", "_paint")
         # Every call here IS a decision (a pair, a lone half, an empty pane, a re-hand): a hold never reaches `_paint`,
         # so the clock that measured the hold is spent by definition.
         self._hold_started = None

@@ -182,6 +182,9 @@ class VideoPreviewSurface(QRhiWidget):
         #: receives every number it draws through a `PreviewScene` (see `_preview_scene`) and reports what it drew back
         #: through `_on_rhi_draw`, so the draw log keeps the widget's own bookkeeping.
         self._renderer = PreviewRenderer(on_draw=self._on_rhi_draw)
+        #: The runtime single-writer answer (wave W5c): the result/source writers record each fact they decide beside
+        #: the store, so a second writer is a SECOND NAME here rather than a spelling the source scan cannot see.
+        self.write_registry = decision.WriteRegistry()
         self._frame: QImage | None = None
         #: The size of a planes picture (`set_frame_planes`): a YUV frame has no QImage, and the geometry/HUD must
         #: read its size from somewhere - this is that somewhere, and `set_frame(image)` clears it.
@@ -451,6 +454,12 @@ class VideoPreviewSurface(QRhiWidget):
         elif seq is not None:
             self._shown = ("seq", int(seq))
         self._shown_time = None if moment is None else float(moment)
+        for _fact in ("_frame", "_planes_size", "_pending_frame_obj", "_shown", "_shown_time",
+                      "_result_frame_seconds", "_result_generation", "_result_gap"):
+            self.write_registry.record(_fact, "_accept_result")
+        if cleared:
+            for _fact in ("_original", "_original_shown", "_original_time"):
+                self.write_registry.record(_fact, "_accept_result")
         if not cleared:
             # The picture is OFFERED, not painted: what reaches the renderer (a pair, a hold or the stale-limit half) is
             # the pair writer's decision, made behind the pane's one render gate below.
@@ -821,6 +830,8 @@ class VideoPreviewSurface(QRhiWidget):
             self._original_shown = None
             self._original_time = None
             self._original_changed = False
+            for _fact in ("_original", "_original_shown", "_original_time", "_original_changed"):
+                self.write_registry.record(_fact, "_apply_source_picture")
             # The GAP is handed over, not acted on: in a compare mode the pair already painted stays on screen (that is
             # what stops a strip drag blanking the left half), while `single` drops its LMB flash at once.
             self._pair.offer_source(None)
@@ -841,6 +852,8 @@ class VideoPreviewSurface(QRhiWidget):
         self._original_shown = ("frame", int(index)) if index is not None else None
         self._original_time = moment
         self._original_changed = True
+        for _fact in ("_original", "_original_shown", "_original_time", "_original_changed"):
+            self.write_registry.record(_fact, "_apply_source_picture")
         image = snapshot.picture
         picture = image.convertToFormat(QImage.Format.Format_RGBA8888)
         # The target is the RESULT's picture size: its QImage, or the planes descriptor when the playback path
