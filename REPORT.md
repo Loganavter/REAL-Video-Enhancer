@@ -843,3 +843,73 @@ engine.py:810: _serial_minted - the body of `if` at 808 is reached by no table r
 and deleting the probe made the gate green again. The gate also fails a stale exemption (`_exemption_problems`), and
 `test_the_engine_cover_gate_can_be_shown_red` pins both directions on synthetic source, so the gate cannot degrade into
 a no-op without a red test.
+
+## Previewer wave W5c: the pins that pass when their subject is deleted
+
+The recon's pin surface (`pin-surface.md` §B, §F) splits the previewer's 567 test functions into behaviour (430),
+invariant (137) and **37 functions (6.5 %) that make at least one assertion a behaviour-preserving refactor may
+legitimately invalidate**. This wave is the work on those 37, measured on the W5b merge tip (`b1b1613f`). The file-level
+split that works (`contracts`, `state_matrix`, `sink`, `owner`, `session`, `facts`) is kept; the 37 are dispositioned
+one row per function.
+
+The test rule for membership is the recon's: *would a behaviour-preserving refactor legitimately invalidate this
+assertion?* A row whose answer is "no" is not in the table. Rows 1-30 are the recon's 30 worst, re-measured here (their
+line numbers moved with W4a-W5b, so the function name is the key). Rows 31-37 are the same kind found by the same rule
+(three table gates and four source-text/AST pins that the recon counted as "same kind, also counted" but did not put in
+its table).
+
+<!-- wave-w5c-pins -->
+**Verdicts: 31 rewrite, 4 delete, 2 replace.**
+
+| # | test (current line) | the implementation-shaped assertion | what it really pins | verdict |
+|---|---|---|---|---|
+| 1 | `test_preview_host.py:116` `test_the_transport_hold_has_exactly_one_assignment_in_the_source` | a regex `_preview_paused\s*=` finds exactly ONE hit in `src/` | one writer for the transport hold; blind to `setattr`, `self.__dict__[...]` and `_set_host(...)` spellings | replace |
+| 2 | `test_preview_host.py:213` `test_the_page_pause_handler_delegates_to_the_host` | the page calls the host with exactly `[True, False]` | the transport moved once, and to the requested value | rewrite |
+| 3 | `test_preview_host.py:235` `test_the_hidden_pause_button_is_gone_from_the_page_tree_and_its_glue` | `previewPauseButton` is absent from a dataclass and from four files' source text | the bar is the only transport | delete |
+| 4 | `test_preview_owner.py:538` `test_the_page_builds_exactly_one_owner_per_snapshot` | `owner_of` is called EXACTLY once per snapshot | one decision read per snapshot, not its call count | rewrite |
+| 5 | `test_preview_owner.py:619` `test_no_gate_method_survives_in_the_page` | the eight deleted gate NAMES are absent from `ProcessTab`'s class body (AST) | the page has no second gate; a renamed wrapper with the old body passes | delete |
+| 6 | `test_preview_owner.py:685` `test_a_painted_frame_is_closed_by_the_session_and_not_by_the_page` | the page's landing call order is exactly `["session"]` | the session is the only closer of a painted frame | rewrite |
+| 7 | `test_preview_controls.py:348` `test_one_state_signal_per_change` | exactly one `stateChanged` per change | a coalesced emit is still one repaint | rewrite |
+| 8 | `test_preview_controls.py:362` `test_action_ids_are_unique` | action ids are unique | two controls cannot share one id (the toolkit's wiring key) | rewrite |
+| 9 | `test_preview_controls.py:367` `test_every_command_is_covered` | every `PreviewCommand` is in the catalog by set equality | every verb is reachable by SOME route | rewrite |
+| 10 | `test_preview_controls.py:387` `test_the_bars_are_split_by_function` | the bars are split by exact id SETS | transport verbs on the bottom bar, view verbs on the top | rewrite |
+| 11 | `test_preview_controls.py:1227` `test_no_transport_control_is_a_ghost` | no control is the toolkit's `ghost` variant | every transport control is a filled member of its plate | rewrite |
+| 12 | `test_preview_controls.py:1472` `test_installing_the_controls_retires_the_old_strip_and_leaves_one_transport` | no `previewPauseButton`, no `_strip_visible`, no `seekRequested` in the tree | the bar is the only transport; the pane paints no strip | delete |
+| 13 | `test_preview_controls.py:1873` `test_the_page_feeds_the_dump_the_state_it_paints` | the dump's `owner` dict has exactly six keys | the dump carries the pane's own answer | rewrite |
+| 14 | `test_preview_controls.py:1913` `test_the_widget_state_scrub_block_keeps_its_keys_and_types` | the scrub report's keys and value types by exact equality | the scrubber's diagnosis is readable and typed | rewrite |
+| 15 | `test_preview_engine.py:950` `test_the_engine_imports_the_standard_library_only` | `engine.py` imports only `__future__`, `dataclasses`, `enum` (AST) | the decision is readable with no window | rewrite |
+| 16 | `test_preview_engine.py:962` `test_every_effect_has_its_own_kind_string` | the five sample effects have unique `kind` strings | the log reads each effect off its `kind` | rewrite |
+| 17 | `test_preview_engine.py:970` `test_the_state_and_the_effects_are_frozen` | `EngineState` and the effects are frozen dataclasses | `step` is a function: nobody edits the state in place | rewrite |
+| 18 | `test_preview_facts.py:442` `test_the_facts_module_imports_without_qt` | subprocess import with a PySide6 blocker | the numbers module is importable with no Qt | rewrite |
+| 19 | `test_preview_session.py:255` `test_the_session_module_carries_no_qt` | the word `QtCore`/`QtWidgets` is absent from the source text | the press session imports on an interpreter without PySide6 | rewrite |
+| 20 | `test_preview_yuv.py:338` `test_set_frame_keeps_its_public_signature` | `inspect.signature` names are exactly the seven | the pane accepts the documented call shapes (additively) | rewrite |
+| 21 | `test_pair_writer.py:481` `test_the_pair_writer_is_the_only_code_that_feeds_the_renderer` | a source scan finds no `set_frame`/`set_original` call outside `pair.py` | one code path feeds the renderer | rewrite |
+| 22 | `test_pair_writer.py:581` `test_no_call_site_forces_a_paint` | a source scan finds no `.paint(force=True)` | a hand-over is the identity's invariant, not a per-call promise | rewrite |
+| 23 | `test_pair_commit_counter.py:85` `test_the_pair_writer_has_exactly_one_caller` | a source scan finds one `_pair.offer_result(`/`offer_source(` caller | the pane is the pair writer's one caller | replace |
+| 24 | `test_playback_strip.py:77` `test_the_toolkit_playhead_constant_is_read_not_copied` | `getsource` names `HANDLE_SIZE` | the handle size is the toolkit's, not a copy | rewrite |
+| 25 | `test_playback_strip.py:106` `test_the_strip_path_has_no_literal_four_float_colour` | a source scan finds no four-float colour tuple in the strip path | the strip's colours come from theme tokens | rewrite |
+| 26 | `test_preview_inputs.py:104` `test_inputs_of_reads_each_page_field_exactly_once` | a call COUNT on a test double: each page field is read once | a field cannot change between two reads in one frame | rewrite |
+| 27 | `test_preview_inputs.py:114` `test_only_panning_has_a_default` | the dataclass' declared defaults are exactly `{panning: False}` | a page that never heard of the gesture answers "not panning" explicitly | rewrite |
+| 28 | `test_preview_state_tick.py:147` `test_the_tick_body_runs_on_the_gui_thread` | the tick body runs on the GUI thread (mechanism) | widget writes from the tick land on the GUI thread | rewrite |
+| 29 | `test_preview_stop_clears_pane.py:374` `test_n_status_rows_one_second_apart_are_all_kept` | three status rows one second apart are all kept | the status history is written, not replaced | rewrite |
+| 30 | `test_preview_view_switch.py:120` `test_the_pane_paints_no_fit_or_one_to_one_notice` | `getsource` finds no `previewZoomBadge`/`_zoom_badge` | no scale plate is painted | rewrite |
+| 31 | `test_preview_phase.py:81` `test_every_cited_read_site_still_carries_its_line` | the W4c1 table's `read today` cells are live `file:line` citations | a fact's read site is still where the table says | rewrite |
+| 32 | `test_preview_baselines.py:179` `test_every_cited_write_site_is_a_real_one_and_no_other_exists` | the W4b table's `written at` cells are the complete file:line write-site list | one owner per moment baseline | rewrite |
+| 33 | `test_preview_baselines.py:203` `test_no_fourth_moment_field_is_born` | a moment/playhead field in `__init__` must be in the table (AST) | no second moment baseline is born | rewrite |
+| 34 | `test_pause_answers_requests.py:93` `test_the_loop_serves_a_seek_and_a_box_BEFORE_it_tests_the_pause` | the loop's `ast` line order puts the calls before the pause test | a paused render still answers the pane's press and box | rewrite |
+| 35 | `test_preview_state_tick.py:194` `test_the_tick_is_owned_by_the_update_thread_and_stops_with_it` | the tick is owned by `UpdateGUIThread` and its 100 ms constant | the page's clock keeps the measured period and stops with it | rewrite |
+| 36 | `test_preview_stop_clears_pane.py:392` `test_the_status_window_is_bounded` | the window keeps exactly `LOG_STATUS_ROWS_KEPT` rows | a long run cannot grow the model without bound | rewrite |
+| 37 | `test_seek_ceiling.py:156` `test_the_deleted_push_has_no_receiver_left` | `_apply_seek_ceiling` and `set_seek_ceiling` are absent | one reach authority, and it is the pure function's | delete |
+
+Rows 3, 5, 12 and 37 are the recon's own delete list (§F.3): each is a source-text pin whose subject is a NAME, so
+it goes GREEN when the thing it guards is deleted. Each deletion in W5c carries its demonstration in `DONE.md`
+(delete the guarded name, the test still passes). Rows 1 and 23 are §F.4's "two single-writer greps"
+(the transport hold's source regex and the pair writer's one-caller scan): both become one runtime write-registry over
+the decision objects' one write site, with the AST gates kept only as that registry's red-proof.
+
+Rows 31-33 are three TABLE gates (`test_preview_phase.py` and `test_preview_baselines.py`) the recon did not put in its
+30 but which meet the same rule: they compare `REPORT.md`'s W4 tables against source-line counts and file:line lists, so
+any legitimate refactor that moves a write or read site turns them red for a reason that is not a behaviour. Row 33 is
+the same rule in the other direction (a NEW moment field must edit the table to pass). Row 34-36 are the three the recon
+listed as "same kind, also counted" without a table row.
+
