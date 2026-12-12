@@ -376,6 +376,30 @@ def test_a_frame_after_the_handover_is_refused():
     assert host.pictures == [], "a pane the controller does not own refused the late picture"
 
 
+def test_reopening_the_item_holds_the_moment_the_pane_stands_on(decoder):
+    """Measured 2026-12-10: the reopen after a 1:1 press landed at `position=0.000s` over a frame shown at 3.670s.
+
+    While the render feeds the pane the queue controller's own clock (`_queue_pane_position`) is still 0.0, so the
+    reopen that follows a FIT <-> ZOOM transition used that clock and put the viewer back at the start. The pane's
+    playhead is the moment being watched; the controller's clock is only the fallback for a pane that reports none.
+    Pins `4a714766`.
+    """
+    host = _Host(jobs=[_job("/out/job.mkv")], playhead=3.670)
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_path = "/out/job.mkv"
+    controller._queue_pane_position = 0.0       # the queue's own clock: still at the start
+
+    controller.reopen_at_current()
+
+    assert decoder.instances[-1].seeks == [pytest.approx(3.670)], (
+        "the reopened decoder must seek to the PANE's moment, not to the queue clock's 0.0")
+    assert controller.playhead() == pytest.approx(3.670), "and the item's playhead follows the pane"
+    assert host.pictures[-1] == (QUEUE_SOURCE, pytest.approx(3.670)), (
+        f"the picture lands on the moment the pane stood on: {host.pictures}")
+
+
 def test_a_one_shot_still_lands_where_a_decoded_frame_lands():
     """The paused press's still is a PICTURE like the decoder's - it must move the same playhead and close the press.
 
