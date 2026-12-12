@@ -715,3 +715,92 @@ the gate checks - a rename or a deletion makes the row stale, not green.
 passed / 66 skipped / 1 xfailed**, exit 0 - nine tests over the brief's 3340 / 65 / 1 baseline, with the environment's
 one-skip delta W4b/W4c1/W4c2 recorded (a source checkout skips one more than the isolated journal run). The journaled
 `test_preview_ui_image` flake passed in this run and was not "fixed".
+
+## Previewer wave W5a: the transition table becomes a cover
+
+The recon's verdict (`pin-surface.md` §E) was that `tests/preview/test_preview_engine.py` is "a table of representative
+rows and two invariants", not a transition cover, and that a single-decision adoption needs the missing rows before the
+engine becomes the only reader. This wave turns the sample into a cover: the measurement below is its spec, the rows it
+names are the work, and a tracer gate keeps the two in step.
+
+<!-- wave-w5a-cover -->
+### The measurement: which row reaches which branch
+
+Method, on this tree (`7c03b8f5`), before any row was added. Two stdlib passes, no plugin:
+
+1. an AST walk over `src/preview/engine.py` lists every branch ENTRY line of every module-level rule function - the
+   first line of each `if` body and of each `else` body, with `elif` counted as the `else` of the `if` above it;
+2. the table's rows were run through `step()` under `sys.settrace`, recording the engine's executed lines per row.
+
+`step()` is in scope as the dispatch registry: its 18 arms are one event each, so the map also answers "which event has
+no row at all". `phase_of` (rule 9) and the state readers (`reachable`, `pictured`, `phase`) are out of the row cover by
+construction - no event reaches them from `step` - and are named in the gate's `NOT_A_TRANSITION` set with the tests
+that do pin them (`tests/preview/test_preview_phase.py`). The functions in scope and their branch entries:
+
+| function | branch entries (engine line) -> the rows that reach them (row numbers below) |
+|---|---|
+| `step` | `659` FrameArrived -> 1-7; `661` FrameShown -> none; `663` Press -> 8,9,10; `665` OwnerNamed -> 15; `667` PauseToggled -> 11,12,13; `669` TabChanged -> 16,17,18,20,21,22,23; `671` JobStarted -> 29,30,34,35,36,37,38; `673` JobFinished -> 24,25,26; `675` Cleared -> 19,27,28; `677` SerialMinted -> 14,39,40; `679` SourceOpened -> 41; `681` SourcePreview -> none; `683` LoanAsked -> none; `685` LoanClosed -> none; `687` TailChanged -> 31,32,33; `689` Wanted -> none; `691` DisplayAttached -> none; `693` Progressed -> none |
+| `_frame_arrived` | `701` refusal -> 2,3,4,5,6 |
+| `_frame_shown` | `714` no picture -> none; `717` same moment -> none |
+| `_frame_admitted` | `725` empty queue field -> none; `727` passport -> 2,3,4,5; `729` playing -> 1; `732` open frame -> none; `738` decoder -> 7; `740` other owner's loan -> 6; `744` unnamed display answer -> none; `745` -> none; `749` named display answer -> none |
+| `_tolerance` | `766` the pane's number -> none |
+| `_not_passed` | `773` nothing on screen -> none; `776` previous epoch -> none |
+| `_loan_asked` | `788` nobody's ask -> none |
+| `_loan_closed` | `800` another owner's / no loan -> none |
+| `_serial_minted` | `809` a non-raising mint -> 40 |
+| `_source_preview` | `826` the same answer twice -> none |
+| `_tail_changed` | `835` queue-owned: an available tail -> none; `836` -> none; `837` -> none; `840` -> none; `843` already the tail -> 31; `844` -> none; `849` never named -> 33 |
+| `_display_attached` | `868` an unchanged fact -> none; `872` a block names the pane -> none; `875` -> none; `877` -> none; `878` -> none; `879` -> none |
+| `_wanted` | `893` an unchanged byte -> none |
+| `_progressed` | `914` an unchanged reading -> none |
+| `_pressed` | `921` a refused press -> 10; `929` a held press is the ask -> 8 |
+| `_owner_named` | `952` the table's NONE over a block that paints -> none; `954` the same painter -> none |
+| `_pause_toggled` | `967` no change -> 13 |
+| `_tab_changed` | `974` entering -> 16,17,18; `984` entering a playing pane -> 17; `999` leaving a playing pane -> none |
+| `_job_started` | `1015` preview shape -> 29,30,36,37; `1016` export, no preview -> 34,35,38; `1017` -> 34,38; `1019` -> 35; `1030` the queue owns at the start -> none; `1034` -> none; `1039` the queue still owns -> 38; `1043` -> none; `1049` -> 29,34,37; `1051` -> 37 |
+| `_job_finished` | `1060` no result -> 25,26; `1063` the queue owns the pane -> none; `1067` -> none; `1073` -> 24; `1075` -> 24 |
+| `_pane_cleared` | `1094` a byte that was on -> none; `1100` the empty field keeps its name -> 19 |
+
+The rows the map cites, by index (the table's own order): 1 minted serial admitted, 2 old serial, 3 newer serial,
+4 another source, 5 a source that may not paint, 6 a held FEED stream, 7 the answered loan, 8 a served press, 9 a
+served press while playing, 10 a refused press, 11 a pause, 12 a resume, 13 an idle pause, 14 the page's mint,
+15 the field filling, 16 the queue tab enters, 17 a playing pane enters, 18 an empty field enters, 19 a clear on an
+empty field, 20 leaving an empty field, 21 leaving to FILE, 22 leaving to FEED, 23 leaving to NONE, 24 a completed
+finish, 25 an incomplete finish, 26 an unreadable finish, 27 a clear with an ask, 28 a clear while playing, 29 a
+preview start with a block, 30 a preview start with none, 31 the tail names itself, 32 a failed tail falls back,
+33 a failed tail that was never named, 34 an export start with a block, 35 an export start with none, 36 a start with
+nothing rendering, 37 a start keeps the picture, 38 a start under the queue tab, 39 the page's mint, 40 a late older
+mint, 41 an opened source earns one frame.
+
+**Measured: 81 branch entries in 20 functions (19 rule functions plus the `step` dispatch), and 46 have no row.** The table's 41 rows (the recon counted 27 on `686588e7`; the table grew by 14 rows in W4a-W4c3) pin 35
+entries in 11 functions. The uncovered set is the wave's work list; the gate at the end of this wave fails if a later
+branch joins it.
+
+| rule function | branch entries the 41 rows do NOT reach |
+|---|---|
+| `phase_of`, `reachable`, `pictured`, `phase` | a reading, not a transition - named in the gate's exclusion with the tests that pin it |
+| `step` | FrameShown, SourcePreview, LoanAsked, LoanClosed, Wanted, DisplayAttached, Progressed: the event has no row |
+| `_frame_shown`, `_tolerance`, `_not_passed`, `_loan_asked`, `_loan_closed`, `_source_preview`, `_wanted`, `_progressed`, `_owner_named` | every branch - the function is reached by `EVERY_EVENT` or a unit test, never by a table row |
+
+### The recon's eleven, re-verified on this tree
+
+Every line reference in `pin-surface.md` §E is pre-wave (the recon tree was `686588e7`). Re-derived here against
+`src/preview/engine.py` at `7c03b8f5`:
+
+| recon item | today | verdict |
+|---|---|---|
+| `_job_finished` while `state.source is Source.QUEUE` | `1061-1068`, a real branch | **missing** - row added |
+| `_tab_changed` leaving with `covered == Source.TAIL` | `994` (`source = state.covered`), one restore for every value | **missing as a row**; the branch is the same one as FILE/FEED/NONE, the VALUE was never pinned - row added |
+| `_frame_admitted` with `loan_pending` and a different `loan_source` | `739-740` | **missing** - row added |
+| `_loan_asked` with `source is Source.NONE` | `787-788` | **missing** - row added |
+| `_pressed` carrying `event.seek` into `loan_seek` | `929-931` | **missing** - row added |
+| `_owner_named` when `source` is not QUEUE | `946` (the `else state.queue_empty`) | **missing** - row added |
+| `_job_started` with `preview=True, display_attached=False` | `1014-1015`, and a row already at the table's row 30 | **gone** - pinned since the recon (`source=NONE`, `feed=False`) |
+| `_job_started` with `queue_owns=True` while `state.source is QUEUE` | `1028-1036` (the `queue_owns` arm runs before the `source is QUEUE` arm at `1037`) | **missing** - row added (the queue-owns pin starts from a fresh engine) |
+| `SourceOpened(Source.QUEUE)` with its `open_frame` asserted | `813-815` | **missing** - only `EVERY_EVENT` names it, and that sweep asserts no field - row added |
+| `_serial_minted` with an EQUAL serial | `808-809` (`serial <= state.serial`) | **missing** - only "older" is a row - row added |
+| `_pause_toggled` on an empty queue field, and with an outstanding loan on a different source | `958-968` | **missing** - rows added |
+
+Two of the recon's line references no longer name a branch at all: the `_job_started` preview shape moved from "TAIL
+regardless of the block" (the recon's words) to `FEED`/`NONE` by the block's own permission (W4a), and the
+`_job_finished` queue branch is now also the `completed` gate (W4a). Both were re-read, not carried over.

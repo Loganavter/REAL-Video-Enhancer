@@ -1227,3 +1227,22 @@ def test_the_compare_source_allowance_can_be_shown_red():
 
     stale = _source_half_problems({"src.preview.use_cases.present": "pass\n"}, allowed)
     assert any("no longer spelled" in problem for problem in stale), stale
+
+
+# -- gate 10: the engine's transition cover (wave W5a) --------------------------------------------
+
+#: The wave's measurement marker in `REPORT.md`. The marker is pinned, not only the prose: a section without it is a
+#: section a reader (and the gate below) cannot find.
+COVER_RECORD_MARKER = "<!-- wave-w5a-cover -->"
+
+
+def test_the_cover_measurement_is_written_down_with_its_marker():
+    """W5a's spec: the row -> branch map is on the page, under one marker, with its two readings named."""
+    text = (ROOT / "REPORT.md").read_text(encoding="utf-8")
+    assert text.count(COVER_RECORD_MARKER) == 1, (
+        f"REPORT.md must carry exactly one {COVER_RECORD_MARKER} marker (found {text.count(COVER_RECORD_MARKER)})")
+    section = text.split(COVER_RECORD_MARKER, 1)[1].split("\n## ", 1)[0]
+    for header in ("### The measurement: which row reaches which branch",
+                   "### The recon's eleven, re-verified on this tree"):
+        assert header in section, f"the cover section has no '{header}' reading"
+    assert "have no row" in section, "the measurement does not name the branches it leaves uncovered"
