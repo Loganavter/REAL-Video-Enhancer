@@ -34,6 +34,7 @@ from dataclasses import dataclass
 
 from .inputs import PreviewInputs
 from .state import PreviewBackendKind
+from .transport import telemetry
 
 __all__ = ["Owner", "owner_of"]
 
@@ -169,5 +170,20 @@ def owner_of(inputs: PreviewInputs) -> Owner:
         # The queue item paints the pane through its own decoder; the display paints it through the feed.
         surface = inputs.surface
 
+    # The old line printed only the WINNER (`pane owner source=...`), never the facts that produced it. This one
+    # names every permission input and the three answers, deduped on that whole tuple: a tick that answers the same
+    # question is silent, a changed owner or permission speaks. It is still a read - nothing here writes state.
+    telemetry.decision_line(
+        "owner decide",
+        (str(getattr(kind, "value", kind)), bool(may_paint), bool(may_want), bool(may_seek_any)),
+        winner=str(getattr(kind, "value", kind)),
+        queue_owns=int(inputs.queue_owns), queue_has_item=int(inputs.queue_has_item),
+        queue_is_live_job=int(inputs.queue_is_live_job), queue_has_decoder=int(inputs.queue_has_decoder),
+        has_tail=int(inputs.has_tail), has_finished_decoder=int(inputs.has_finished_decoder),
+        display_attached=int(inputs.display_attached), is_preview=int(inputs.is_preview),
+        rendering=int(inputs.rendering), paused=int(inputs.paused), seek_pending=int(inputs.seek_pending),
+        panning=int(inputs.panning),
+        may_paint=int(bool(may_paint)), may_want=int(bool(may_want)),
+        may_seek_any=int(bool(may_seek_any)))
     return Owner(kind=kind, clock=clock, surface=surface, may_paint=bool(may_paint),
                  may_want=may_want, may_seek_any=may_seek_any)

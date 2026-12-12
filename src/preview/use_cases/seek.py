@@ -271,9 +271,11 @@ def on_preview_seek(tab, fraction: float) -> bool:
     standing = float(getattr(tab, "_preview_playhead", 0.0) or 0.0)
     if owner.kind is PreviewBackendKind.QUEUE_FILE:
         standing = float(getattr(tab, "_queue_pane_position", 0.0) or 0.0)
-    telemetry.event("seek press", fraction=f"{fraction:.4f}", produced=f"{produced:.4f}",
-                    target_s=None if target_s is None else f"{target_s:.3f}",
-                    target_frame=target_frame, at=f"{standing:.3f}")
+    # A press is an ACTION, not a decision: level 1. The arbitrate line below is the decision and stays at 0.
+    if telemetry.level() >= 1:
+        telemetry.event("seek press", fraction=f"{fraction:.4f}", produced=f"{produced:.4f}",
+                        target_s=None if target_s is None else f"{target_s:.3f}",
+                        target_frame=target_frame, at=f"{standing:.3f}")
     # One record per press, created BEFORE a route is chosen: the intent, the route it took, whether that route
     # can answer it, and (from whichever painter answers) the picture. Without this a press could end in silence -
     # the owner's three sessions pressed four times each and left no line about the result at all (2026-11-24).
@@ -350,6 +352,12 @@ def on_preview_seek(tab, fraction: float) -> bool:
         "duration": duration_s, "produced_edge_s": edge_s, "source_preview": source_preview,
         "route": route, "askable": askable or source_preview, "target_s": target_s, "fps": fps_value,
     })
+    # ONE line for the rule that won this press: the verdict's OWN reads (so `source_preview` is named, the fact no
+    # single recorded line carried), every rule that also matched but lost, and the code that was acted on. Deduped on
+    # (press, winner), so a drag that keeps the same winner says it once and a changed winner says it again.
+    telemetry.arbitrate(f"press={getattr(ticket, 'id', '-')}", inputs=seek_verdict.inputs,
+                        candidates=seek_verdict.candidates,
+                        winner=seek_verdict.winner, code=seek_verdict.code)
     if seek_verdict.code == "park-unproduced" and _past_the_produced_band(tab, target_s, edge_s):
         if bool(getattr(tab, "isPreview", False)) and not bool(getattr(tab, "_preview_paused", True)):
             # A preview press PARKS the transport, as every preview press does: a playing tail would paint its own
@@ -399,6 +407,9 @@ def on_preview_seek(tab, fraction: float) -> bool:
                 _log(f"queue pane: seek failed ({exc})")
                 return False
             return True                # the queue item's decoder took the press
+        telemetry.decision_line("handover refused", ("queue", "queue-has-no-duration"),
+                                why="queue-has-no-duration", route="queue",
+                                duration=float(getattr(decoder, "duration", 0.0) or 0.0))
         ticket.refused("queue-has-no-duration")
         return False
     live = getattr(tab, "_live_tail", None)
@@ -427,12 +438,17 @@ def on_preview_seek(tab, fraction: float) -> bool:
             bump_generation()
             name_display_painter(tab)
             return True                # the renderer will render that one frame
+        telemetry.decision_line("handover refused", ("display", "no-process-or-unknown-length"),
+                                why="no-process-or-unknown-length", route="display",
+                                process="none" if idle else "alive", clip=f"{clip:.3f}")
         ticket.refused("no-process-or-unknown-length")
         _log("seek: refused - the running render cannot answer that press (no process, or the clip length is unknown)")
         return False
     if live is not None:
         edge = float(getattr(live, "produced_seconds", 0.0) or 0.0)
         if edge <= 0.0:
+            telemetry.decision_line("handover refused", ("tail", "nothing-written-yet"),
+                                    why="nothing-written-yet", route="tail", edge=f"{tail_edge:.3f}")
             ticket.decide(route="tail", answerable=False, why="nothing-written-yet")
             ticket.refused("nothing-written-yet")
             _log("seek: refused - nothing is written yet")
@@ -482,6 +498,8 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # only ever goes out while something renders; with no process the block is left alone (nothing would answer).
     # A PREVIEW with no usable block keeps today's refusal: its tail is all there is.
     if bool(getattr(tab, "isPreview", False)):
+        telemetry.decision_line("handover refused", ("preview", "preview-without-a-block"),
+                                why="preview-without-a-block", route="none", preview=1)
         ticket.refused("preview-without-a-block")
         return False                   # a preview's tail is all there is, and this press cannot reach it
     # An export press used to pass `hold=False` - "its feed keeps painting the moving band" - which is exactly what
@@ -501,6 +519,10 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # flight - the answer then arrived with its pending flag gone and was refused (2026-12-03 review). The loan is
     # cleared by its own answer (`_on_display_frame`) or by the pause toggle; `_request_display_seek` returns False
     # without setting it when there is nobody to answer.
+    telemetry.decision_line("handover refused", ("export", "no-render-and-no-file-decoder"),
+                            why="no-render-and-no-file-decoder", route="none",
+                            process="none" if idle else "alive",
+                            decoder="none" if decoder is None else "present")
     ticket.refused("no-render-and-no-file-decoder")
     return False
 
@@ -521,12 +543,19 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
     """
     reader = getattr(tab, "_display", None)
     if reader is None or not bool(getattr(reader, "attached", False)):
+        # The ask did not go out and no press was touched: without this line the refusal lived only in the return.
+        telemetry.decision_line("handover refused", ("display-ask", "no-block"),
+                                why="no-block", route="display", attached=0, fraction=f"{float(fraction):.4f}")
         return False
     process = getattr(tab, "renderProcess", None)
     if process is None or process.poll() is not None:
+        telemetry.decision_line("handover refused", ("display-ask", "no-process"),
+                                why="no-process", route="display", attached=1, fraction=f"{float(fraction):.4f}")
         return False                # nothing would answer a request; the block is left alone
     clip = tab._clip_duration()
     if clip <= 0.0:
+        telemetry.decision_line("handover refused", ("display-ask", "unknown-length"),
+                                why="unknown-length", route="display", attached=1, clip="0.000")
         return False                # the timeline length is unknown, so a share cannot become seconds
     target = fraction * clip
     # The seek slot belongs to the reader's block; with a feed attached the write goes through the feed, which

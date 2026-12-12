@@ -6,16 +6,21 @@ never wrote one down. This is the one place that counts them and writes them as 
 
 Levels (`RVE_PREVIEW_LOG`):
 
-* unset - **events + one aggregate line per second** (the default since 2026-12-02: the owner asked for the preview
-  to log its decisions permanently, so a report never needs a one-off probe again). The aggregate is one line per
-  second, so a long session stays readable.
-* `0` - **events only**: one line per action (a press, a seek, a mode change, an RHI re-init). The opt-out for a
-  session that must stay tiny.
-* `1` - events **+ one aggregate line per second**: frame/paint/upload counts, per-stage milliseconds, the interval
+* unset (the default) - **1**: `level()` answers 1 when the variable is unset (it has since 2026-12-02, when the
+  preview began logging its decisions permanently). An earlier revision of this file called 0 "the default"; that
+  comment was wrong and is the thing the audit caught.
+* `0` - **decisions only**: the `arbitrate` lines (inputs, losing candidates, winner), the admission/refusal lines and
+  the guards that say why nothing was handed over. One line per CHANGE, so a long session stays readable without a
+  probe. This is the opt-out for a session that must stay tiny.
+* `1` - decisions **+ one aggregate line per second**: frame/paint/upload counts, per-stage milliseconds, the interval
   between paints, drops, and the seek turnaround - plus ONE `snapshot` line per second carrying the preview state's own
   numbers (`kind, duration, produced, played, playhead, finished, ticket.open, epoch`), the same keys the control
   channel's preview dump serves. The state line is `note_snapshot`; the counters are `maybe_stats`.
 * `2` - everything above **+ one line per frame**. Use it for a short session only; at 24-60 fps it is a lot of text.
+
+`event()` itself writes at any level: the level belongs to the CALLER. A decision calls it (or `arbitrate`) with no
+gate, a per-second caller checks `level() >= 1`, and a per-frame caller checks `level() >= 2`. That is what makes 0
+"decisions only" instead of "every action" and keeps a direct `event()` call testable regardless of the level.
 
 A `draw` line is a **DELTA record** at levels 0/1: the pane writes one only when the picture, the geometry or the
 hand-over changes, so its absence means "no change", NOT "no paint". At level 2 it is written per paint. The line says
@@ -51,9 +56,10 @@ from __future__ import annotations
 
 import statistics
 import time
+from collections.abc import Mapping
 from typing import Callable
 
-#: `RVE_PREVIEW_LOG`: 0 events only (default), 1 + a per-second aggregate, 2 + a line per frame.
+#: `RVE_PREVIEW_LOG`: 0 decisions only, 1 (the default, when unset) + a per-second aggregate, 2 + a line per frame.
 ENV_NAME = "RVE_PREVIEW_LOG"
 
 #: Where the lines go. Default: `preview-log.txt` beside the app's own `log.txt` (the process CWD, which is the app
@@ -250,11 +256,108 @@ def event(kind: str, **fields) -> None:
 
     `kind == "draw"` also carries `record=`: `delta` when the writer only calls it on a change (levels 0/1) and `paint`
     at level 2, where it is one line per paint. A reader that counts draw lines as paints is counting changes.
+
+    `producer dropped` is the one BUSY kind: a frame gate fires it at 24-60 fps. Its policy lives here rather than at
+    three call sites - count every drop, print one line per CHANGE, at level 1 - so the funnel files can keep calling
+    `event()` and still get the dedupe. A decision line never takes this branch.
     """
+    if kind == "producer dropped":
+        _producer_drop(fields)
+        return
+    _raw_event(kind, **fields)
+
+
+def _raw_event(kind: str, **fields) -> None:
+    """The unconditional writer behind `event` (and behind the change helpers)."""
     parts = [_field(key, value) for key, value in fields.items() if value is not None]
     if kind == "draw":
         parts.append(_field("record", "paint" if level() >= 2 else "delta"))
     _write(f"preview: {kind} {' '.join(parts)}".rstrip(), "info")
+
+
+# --- one line per decision, one line per change ------------------------------------------------------
+# A gate that fires every frame is not an explanation: it buries the decision that mattered. These three writers
+# share the same change-key idea as `sink._refuse` (the one site that already named its inputs and deduped): remember
+# the key, print only on a CHANGE, and let the caller put the level on it.
+
+#: `(subject, winner)` pairs already arbitrated. A second identical verdict is not a new decision; a CHANGED winner
+#: is a new key and prints. Session-scoped: `_reset(session=True)` forgets the pairs.
+_arbitrated: set[tuple[str, str]] = set()
+#: The change keys printed so far, one set per kind (`producer dropped`, `owner decide`, the guards).
+_changes: dict[str, set[tuple]] = {}
+#: Every drop, counted even when the line is deduped (the sink counts the same way). Per window, like `frames`.
+_drops = 0
+
+
+def reset_decisions() -> None:
+    """Forget every dedupe key (a new session, or a test that starts from zero)."""
+    _arbitrated.clear()
+    _changes.clear()
+
+
+def arbitrate(subject: str, *, inputs: Mapping[str, object], candidates=(),
+              winner: str, code: str) -> bool:
+    """ONE line naming the rule that won a decision, the inputs it read and the rules that lost.
+
+    The shape is `preview: arbitrate <subject> <inputs> | candidates: <rule>(<code>) … | winner=<rule> code=<code>`.
+    `inputs` must be the verdict's own recorded reads, not the whole fact bag, and `candidates` the losers with
+    their codes: a reader can then tell which rule decided this pane and what would have had to be different.
+    Deduped on `(subject, winner)` at level 0 - a decision is exactly what the level-0 file promises.
+    """
+    key = (subject, winner)
+    if key in _arbitrated:
+        return False
+    _arbitrated.add(key)
+    named = " ".join(_field(name, value) for name, value in inputs.items() if value is not None)
+    losers = " ".join(f"{rule}({rule_code})" for rule, rule_code in candidates)
+    line = (f"preview: arbitrate {subject}"
+            + (f" {named}" if named else "")
+            + f" | candidates: {losers or '-'}"
+            + f" | winner={winner} code={code}")
+    _write(line, "decision")
+    return True
+
+
+def _emit_change(kind: str, key: tuple, fields: Mapping[str, object], *, min_level: int) -> bool:
+    """The shared change-key writer: one line per key per session, never below `min_level`."""
+    seen = _changes.setdefault(kind, set())
+    if key in seen:
+        return False
+    seen.add(key)
+    if level() < min_level:
+        return False
+    _raw_event(kind, **dict(fields))
+    return True
+
+
+def changed(kind: str, key: tuple, **fields) -> bool:
+    """A busy caller's line: one per CHANGE of `key`, at level >= 1 (the aggregate level)."""
+    return _emit_change(kind, key, fields, min_level=1)
+
+
+def decision_line(kind: str, key: tuple, **fields) -> bool:
+    """A decision or a guard: one per CHANGE of `key`, at level >= 0 (always)."""
+    return _emit_change(kind, key, fields, min_level=0)
+
+
+def _producer_drop(fields: Mapping[str, object]) -> None:
+    """The funnel's busy kind: count EVERY drop, print only the first of each change at level 1.
+
+    This is the counterpart of `sink._refuse`: the counter answers "how many", the deduped line answers "which fence
+    and which two numbers". `epoch` is the producing INSTANCE's stamp, `pane_epoch` the page's generation; the two are
+    named side by side because they are different facts.
+    """
+    global _drops
+    _drops += 1
+    key = tuple(str(fields.get(name)) for name in ("source", "why", "origin", "epoch", "pane_epoch"))
+    _emit_change("producer dropped", key, fields, min_level=1)
+
+
+def note_drop(*, source: str, why: str, origin=None, epoch=None, pane_epoch=None) -> None:
+    """An explicit drop call for new call sites; older ones keep `event("producer dropped", ...)`."""
+    _producer_drop({"source": source, "why": why, "origin": origin,
+                    "epoch": "-" if epoch is None else epoch,
+                    "pane_epoch": "-" if pane_epoch is None else pane_epoch})
 
 
 # --- the aggregate ---------------------------------------------------------------------------------
@@ -304,7 +407,7 @@ _last_snapshot_at = 0.0
 
 def note_frame(*, gui_ms: float | None = None, pts: float | None = None, index: int | None = None,
                seq: int | None = None, media_time: float | None = None,
-               generation: int | None = None, cleared: bool = False) -> None:
+               generation: int | None = None, cleared: bool = False, cause: str | None = None) -> None:
     """A picture was handed to the pane: `index` is a decoder's frame number, `seq` the display channel's sequence.
 
     `media_time` and `generation` are the picture's OWN names, straight from the header that carried it (or from the
@@ -313,7 +416,8 @@ def note_frame(*, gui_ms: float | None = None, pts: float | None = None, index: 
 
     `cleared=True` is the OTHER case: the pane was told to be empty. It does not count as a picture and it forgets the
     name - `frames` used to increment and `shown=` kept naming the last picture after a clear, so an empty pane read as
-    a pane showing a frame (telemetry audit 2026-11-27, 5.3).
+    a pane showing a frame (telemetry audit 2026-11-27, 5.3). `cause` names WHICH clear path emptied it: five paths
+    used to collapse into the same indistinguishable `frame cleared` / `what=Cleared` pair (audit §2, item 4).
     """
     global _frames, _shown
     if cleared:
@@ -321,7 +425,7 @@ def note_frame(*, gui_ms: float | None = None, pts: float | None = None, index: 
         if gui_ms is not None:
             _gui.append(float(gui_ms))
         if level() >= 1:
-            event("frame cleared", gen=generation)
+            event("frame cleared", gen=generation, cause=cause)
         return
     _frames += 1
     if index is not None:
@@ -492,6 +596,7 @@ def snapshot() -> dict[str, object]:
     return {
         "frames": _frames,
         "paints": _paints,
+        "drops": _drops,
         "uploads": _uploads,
         "bytes": _bytes,
         "pair_total": _pair_total,
@@ -516,8 +621,9 @@ def _reset(*, session: bool = False) -> None:
     """
     global _frames, _paints, _uploads, _bytes, _last_snapshot, _started, _last_stats, _shown
     global _pair_total, _pair_off, _pair_strict, _pair_ahead, _pair_behind, _pair_lone, _pair_commits
-    global _snapshot_started, _last_snapshot_at
+    global _snapshot_started, _last_snapshot_at, _drops
     _frames = _paints = _uploads = _bytes = 0
+    _drops = 0                          # a per-window counter, like `frames`: it still counts deduped drops
     # A window's pan latency and loop lag are per-window distributions, like every other summary here.
     _pan_latency.clear()
     _loop_lag.clear()
@@ -531,6 +637,7 @@ def _reset(*, session: bool = False) -> None:
         _last_stats = 0.0
         _snapshot_started = False
         _last_snapshot_at = 0.0
+        reset_decisions()               # dedupe keys are session facts, not window counters
     _gui.clear()
     _upload.clear()
     _intervals.clear()
@@ -601,7 +708,7 @@ def maybe_stats(now: float | None = None, *, force: bool = False) -> bool:
     line = (
         f"preview: stats frames={_frames} paints={_paints} up={_uploads} "
         f"up_ms={_summary(_upload)} pass_ms={_summary(_pass)} gui_ms={_summary(_gui)} "
-        f"int_ms={_summary(_intervals)} shown={_shown_text()} "
+        f"int_ms={_summary(_intervals)} shown={_shown_text()} drops={_drops} "
         f"pair_off={_pair_off}/{_pair_total} pair_commits={_pair_commits} pair_lone={_pair_lone} pair_sub={_pair_strict} "
         f"pair_ahead={_pair_ahead} pair_behind={_pair_behind} "
         f"seek_ms={_summary(_seek_ms)} pan_ms={_summary(_pan_latency)} loop_ms={_summary(_loop_lag)} "

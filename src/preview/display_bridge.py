@@ -358,6 +358,7 @@ class DisplayBridge(QObject):
         All the gates are about THIS picture, read from the feed/reader this object owns. The transport, the compare,
         the queue and the job are the host's; `commit` is the one call into it.
         """
+        from .transport import telemetry     # local: keep the field-write line numbers above pinned by REPORT.md
         self._refused_stream = False
         image = frame
         if image is None:
@@ -374,6 +375,13 @@ class DisplayBridge(QObject):
         # that paints owns one (a page without a presenter raises `NoPresenter`), so there is no second-decision path.
         verdict = self._admit(FEED, self.shown_time(), self.picture_seek_answer(), holding, pending)
         if not verdict.paint:
+            # The picture's own refusal (`held`/`seek`/`moment`) never reaches the sink's one counter, so name it
+            # here with the transport facts that decided it. The gesture/empty-field/stranger codes still reach the
+            # sink, whose `sink drop` line is the one that counts them.
+            telemetry.decision_line("admission refused", (FEED, str(verdict.code)),
+                                    source=FEED, why=str(verdict.code), reason=verdict.why or "-",
+                                    held=int(holding), pending=int(pending),
+                                    seek_answer=self.picture_seek_answer() or "-")
             # An OWNER refusal (the gesture, an empty field, a stranger) is the sink's to count and name: one
             # `sink drop why=...` line, even when the picture never reaches it. A PICTURE refusal (`held`/`seek`)
             # is the engine's silent no-op - the adopted refusal the shadow pins - so it is not counted here.
@@ -388,6 +396,9 @@ class DisplayBridge(QObject):
             return False
         decide = getattr(self._host, "_decide_frame", None)
         if callable(decide) and decide(FEED, self.shown_time(), self.picture_seek_answer()) is False:
+            telemetry.decision_line("admission refused", (FEED, "engine"),
+                                    source=FEED, why="engine", moment=self.shown_time() or "-",
+                                    seek_answer=self.picture_seek_answer() or "-")
             # The engine refused a picture the page's comparison admitted. The engine is the adopter and there is no
             # "no presenter" answer left to fall back to (wave W3b): a refusal here is a real one.
             return False
@@ -498,12 +509,18 @@ class DisplayBridge(QObject):
         for the rest of the render (the recorded engine build alone is 62 s). The interval doubles and is capped
         instead (`START_LOAN_RETRY_MAX_S`), so the repair cannot become a poll that supersedes its own answer.
         """
+        from .transport import telemetry     # local: the ask's write-site lines are pinned by REPORT.md
         if bool(self._field("_display_loan_paid", False)):
+            telemetry.decision_line("loan guard", ("paid",), why="loan-already-paid", source="feed",
+                                    asks=int(self._field("_display_loan_asks", 0) or 0))
             return
         fraction = self._field("_display_loan_fraction")
         if fraction is None:
+            telemetry.decision_line("loan guard", ("no-fraction",), why="no-loan-fraction", source="feed")
             return
         if int(getattr(self._host, "currentFrame", 0) or 0) <= 0:
+            telemetry.decision_line("loan guard", ("no-frames",), why="renderer-produced-nothing",
+                                    source="feed", fraction=f"{float(fraction):.4f}")
             return                  # the renderer has produced nothing: a write now is its attach-time baseline
         asks = int(self._field("_display_loan_asks", 0) or 0)
         base = float(getattr(self._host, "START_LOAN_RETRY_S", self.START_LOAN_RETRY_S) or self.START_LOAN_RETRY_S)
@@ -512,13 +529,20 @@ class DisplayBridge(QObject):
         # interval doubles instead, so the repair cannot become a one-second poll that supersedes its own answer.
         retry_s = min(base * (2.0 ** max(0, asks)), ceiling)
         if self._clock() - float(self._field("_display_loan_at", 0.0) or 0.0) < retry_s:
+            telemetry.decision_line("loan guard", ("backoff", asks), why="retry-window", source="feed",
+                                    asks=asks, retry_s=f"{retry_s:.2f}")
             return
         ticket = getattr(self._host, "_press", None)
         if ticket is not None and getattr(ticket, "open", False):
+            telemetry.decision_line("loan guard", ("press-open",), why="press-owns-its-ask", source="feed",
+                                    press=getattr(ticket, "id", "-"))
             return                  # a press owns its ask; the loan does not double it
         if getattr(self._host, "_seek_pressed_at", None) is not None:
+            telemetry.decision_line("loan guard", ("press-in-flight",), why="strip-press-in-flight", source="feed")
             return                  # a strip press is in flight: its own route and settle line own the answer
         if not seek_use_case.request_display_seek(self._host, float(fraction), hold=True):
+            telemetry.decision_line("loan guard", ("no-answer",), why="no-process-block-or-length",
+                                    source="feed", fraction=f"{float(fraction):.4f}")
             return                  # no process, no block, no clip length: nothing would answer
         self._set("_display_loan_at", self._clock())
         # A re-ask writes a NEW generation, superseding the answer to the previous one: `request_display_seek` (the one

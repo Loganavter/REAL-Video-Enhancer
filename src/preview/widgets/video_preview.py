@@ -242,9 +242,11 @@ class VideoPreviewSurface(QRhiWidget):
         #: half arrived last - is its state: `painted_pair()` is the only way to ask, because a repaint can come from
         #: anywhere (the compositor, a HUD fade, a resize) and must draw the pair that belonged together.
         self._pair = PairWriter(self._renderer)
-        #: The generation of the result on screen. A new render/file/seek starts the next one; a result from an older
-        #: generation is REFUSED (keep the last picture) instead of painting over the new one.
-        self._result_generation = 0
+        #: A CACHE of the page's result generation on the picture last painted here - not the epoch itself and never
+        #: a mint. `use_cases.job.next_result_generation` is the one writer of the page's `_result_generation`; this
+        #: widget only copies the number it was handed so it can refuse an older picture. It was called
+        #: `_result_generation` until the audit's same-name census showed five different owners of that spelling.
+        self._painted_generation = 0
         #: The result picture's media time (the pane's ONE moment baseline: the refusal, `shown_moment()` and the page's
         #: playhead all read this) and the cadence the pane learned from consecutive results. The source tolerance is
         #: half of THIS interval (the pane's own fps), not a module constant. W4b deleted `_result_moment`: it held the
@@ -338,7 +340,7 @@ class VideoPreviewSurface(QRhiWidget):
         pair can form across it. The refusal is visible in the log with the register's own numbers.
         """
         if result is None:
-            self._accept_result(None, None, int(self._result_generation))
+            self._accept_result(None, None, int(self._painted_generation), cause="explicit-clear")
             return
         moment = None if result.moment is None else float(result.moment)
         generation = int(result.generation)
@@ -369,7 +371,7 @@ class VideoPreviewSurface(QRhiWidget):
             permitted=True,
             queue_empty=False,
             panning=False,
-            epoch=int(self._result_generation),
+            epoch=int(self._painted_generation),
             moment=self.shown_moment(),
             half_frame=self.source_half_frame_s(),
             paused=False,
@@ -396,17 +398,18 @@ class VideoPreviewSurface(QRhiWidget):
         if telemetry.level() >= 1:
             telemetry.event("result refused", why=reason,
                             moment="-" if moment is None else f"{float(moment):.3f}",
-                            generation=int(generation), held_generation=int(self._result_generation),
+                            generation=int(generation), held_generation=int(self._painted_generation),
                             held_moment="-" if self.shown_moment() is None else f"{self.shown_moment():.3f}")
         self.update()
 
     def _accept_result(self, moment: float | None, image: QImage | None, generation: int, *,
                        planes_frame: PreviewFrame | None = None, index: int | None = None,
-                       seq: int | None = None, gui_ms: float | None = None) -> None:
+                       seq: int | None = None, gui_ms: float | None = None,
+                       cause: str | None = None) -> None:
         """Store an accepted result and offer it to the pair writer. The one place the pane's clock is written.
 
         THE pane's result write: `_frame`/`_planes_size`/`_pending_frame_obj`, `_shown`/`_shown_time` (the moment
-        baseline), `_result_frame_seconds`/`_result_generation` and the result half of `_result_gap` are decided here and
+        baseline), `_result_frame_seconds`/`_painted_generation` and the result half of `_result_gap` are decided here and
         nowhere else (`tests/test_preview_picture_ownership.py` fails on a second writer). The clear below also drops
         the source half; `_apply_source_picture` is the one method that DECIDES a source picture.
         """
@@ -435,13 +438,13 @@ class VideoPreviewSurface(QRhiWidget):
             # image, and the two shapes must never both claim the same frame.
             self._planes_size = None
             self._pending_frame_obj = None
-        if int(generation) > self._result_generation:
+        if int(generation) > self._painted_generation:
             # A new render/file/seek: the cadence and the "older than" baseline belong to the previous generation.
-            self._result_generation = int(generation)
+            self._painted_generation = int(generation)
             self._shown_time = None
             self._result_frame_seconds = 2.0 * SOURCE_HALF_FRAME_S
         previous = self.shown_moment()
-        if moment is not None and previous is not None and int(generation) == self._result_generation:
+        if moment is not None and previous is not None and int(generation) == self._painted_generation:
             delta = float(moment) - float(previous)
             if 0.0 < delta <= 0.5:
                 # The pane's own cadence, learned from consecutive results: the source tolerance is half of it.
@@ -455,7 +458,7 @@ class VideoPreviewSurface(QRhiWidget):
             self._shown = ("seq", int(seq))
         self._shown_time = None if moment is None else float(moment)
         for _fact in ("_frame", "_planes_size", "_pending_frame_obj", "_shown", "_shown_time",
-                      "_result_frame_seconds", "_result_generation", "_result_gap"):
+                      "_result_frame_seconds", "_painted_generation", "_result_gap"):
             self.write_registry.record(_fact, "_accept_result")
         if cleared:
             for _fact in ("_original", "_original_shown", "_original_time"):
@@ -479,7 +482,7 @@ class VideoPreviewSurface(QRhiWidget):
         # changed, so a fitted view is centred again and a zoomed one is clamped into the new bounds.
         self._resettle_view()
         telemetry.note_frame(gui_ms=gui_ms, index=index, seq=seq, media_time=moment,
-                             generation=int(generation), cleared=cleared)
+                             generation=int(generation), cleared=cleared, cause=cause)
 
     def set_frame(self, image: QImage | None, *, gui_ms: float | None = None,
                   index: int | None = None, seq: int | None = None,
@@ -490,11 +493,11 @@ class VideoPreviewSurface(QRhiWidget):
         pane's current generation. A producer that knows the render/file/seek identity uses `set_result`.
         """
         del generation
-        current = int(self._result_generation)
+        current = int(self._painted_generation)
         if image is None and media_time is not None:
             return
         if image is None:
-            self._accept_result(None, None, current)
+            self._accept_result(None, None, current, cause="compat-clear")
             return
         reason = self._picture_refusal(media_time, current)
         if reason is not None:
@@ -531,7 +534,7 @@ class VideoPreviewSurface(QRhiWidget):
             color_space=color_space,
             color_range=color_range,
         )
-        generation = int(self._result_generation if result_generation is None else result_generation)
+        generation = int(self._painted_generation if result_generation is None else result_generation)
         reason = self._picture_refusal(pts, generation)
         if reason is not None:
             self._refuse_result(pts, generation, reason)
@@ -645,7 +648,7 @@ class VideoPreviewSurface(QRhiWidget):
         # The result's identity comes from the pane's register, never inferred from `_frame`: what the last accepted
         # result NAMED, and which render/file/seek it belonged to.
         fields["result_moment"] = "-" if self._shown_time is None else f"{self._shown_time:.3f}"
-        fields["generation"] = int(self._result_generation)
+        fields["generation"] = int(self._painted_generation)
         fields["fp"] = "-" if picture is None or picture.isNull() else self._fingerprint(picture)
         # WHAT WAS DRAWN, by the picture the pass itself received - not by a getter. `_image_size()` answers the
         # geometry the pane computes from its registers, and a report of "1:1 looks like the fit" needs the pixels that
@@ -706,7 +709,7 @@ class VideoPreviewSurface(QRhiWidget):
         }
         fields.update({f"result_{k}": v for k, v in self._identity_fields(original=False).items()})
         fields["result_moment"] = "-" if self._shown_time is None else f"{self._shown_time:.3f}"
-        fields["generation"] = int(self._result_generation)
+        fields["generation"] = int(self._painted_generation)
         fields["result_fp"] = "-" if result is None or result.isNull() else self._fingerprint(result)
         # GEOMETRY, because "one half is smaller during the render and full after it" is a number, not an impression
         # (owner, 2026-11-26: "во время рендера почему-то оба видео меньше, а после - целиком заполняют"). The pane fits
@@ -756,7 +759,7 @@ class VideoPreviewSurface(QRhiWidget):
                 # and paint half a picture onto an empty pane (CODE_PATTERNS §12).
                 snapshot = None
                 why = "cleared"
-            same_generation = int(snapshot.generation) == int(self._result_generation) if snapshot is not None else False
+            same_generation = int(snapshot.generation) == int(self._painted_generation) if snapshot is not None else False
             if snapshot is not None and not same_generation:
                 snapshot = None
                 why = "generation"
@@ -769,11 +772,11 @@ class VideoPreviewSurface(QRhiWidget):
         # never per paint. It names the three numbers that decide whether an LMB flash can paint - what moment is on
         # screen, what generation the pane holds, and what the producer offered - so "the flash did nothing" is
         # answered from the file instead of a one-off probe.
-        decision = (why, snap_moment, snap_generation, self._result_generation, self.shown_moment())
+        decision = (why, snap_moment, snap_generation, self._painted_generation, self.shown_moment())
         if decision != getattr(self, "_source_decision", None):
             self._source_decision = decision
             telemetry.event("source decision", why=why, moment=decision[4],
-                            pane_gen=int(self._result_generation), snap=snap_moment,
+                            pane_gen=int(self._painted_generation), snap=snap_moment,
                             snap_gen=snap_generation, cleared=bool(self._pair.cleared))
         self._apply_source_picture(snapshot)
 
@@ -790,7 +793,7 @@ class VideoPreviewSurface(QRhiWidget):
         shown = self.shown_moment()
         moment = float(media_time) if media_time is not None else (0.0 if shown is None else float(shown))
         snapshot = SourcePicture(moment=moment, picture=image, origin="decoder",
-                                 generation=int(self._result_generation))
+                                 generation=int(self._painted_generation))
         if shown is not None and abs(moment - float(shown)) > self.source_half_frame_s():
             self._apply_source_picture(None)
             return
