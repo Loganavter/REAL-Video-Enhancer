@@ -65,6 +65,7 @@ from ...preview import decision
 from ...preview.queue_pane import QueuePaneController
 from ...jobs.render_job import RenderJobController
 from ...preview.owner import owner_of
+from ...preview.port import PreviewHostPort
 from ...preview.session import SEEK_WATCH_TIMEOUT_S as SESSION_SEEK_WATCH_TIMEOUT_S
 from ...preview.source_register import ResultPicture
 from ...preview.frame import FrameRef
@@ -559,7 +560,7 @@ def _note_shown_moment(page, pane, offered, source=None) -> None:
     if moment is None:
         return
     if source != QUEUE_SOURCE:
-        page._preview_playhead = float(moment)
+        PreviewHostPort(page).set_shown_moment(float(moment), why="shown")
         page._pane_moment_known = True
     try:
         getattr(page, "_shadow_frame_shown")(float(moment))
@@ -907,8 +908,10 @@ def _display_commit(page, source: str, moment, image) -> None:
                                    turnaround_ms=turnaround_ms, landed_gen=fields["landed_gen"])
                 else:
                     telemetry.note_seek(turnaround_ms, **fields)
-            page._seek_pressed_at = None
-            page._seek_generation = None
+            # Both closes go through their one owner, each with a reason: the press clock through seek's closer,
+            # the generation through the ask's writer. This used to be a third direct close of both facts.
+            seek.close_press(page, why="display-commit")
+            seek.set_display_ask(page, pending=None, generation=None, why="display-commit")
         if media_time is not None:
             # The painter reports the picture to the pane's press session (plan P2), AFTER this slot's own settle
             # block has run: the press telemetry keeps its order and its one line per press, and the session then
@@ -4258,7 +4261,10 @@ class ProcessTab:
         every later frame and the poster fallback are then judged against. The fallback stays off while the moment is
         parked (`_update_run_card`), since the plate IS the picture the page chose for that time.
         """
-        self._preview_playhead = float(moment)
+        # A parked press has an ASKED fact of its own, stamped by the ask's one writer; the dark plate is also the
+        # pane's accepted picture at that moment, so the legacy SHOWN field moves through its one setter too.
+        seek.set_display_ask(self, pending=None, asked_moment=float(moment), why="parked")
+        PreviewHostPort(self).set_shown_moment(float(moment), why="parked")
         self._pane_moment_known = True
         self._parked_moment = float(moment)
         self._parked_asks = 0
@@ -4435,8 +4441,9 @@ class ProcessTab:
             return
         self._clear_pane()
         # No input to show: no result, no moment, a pane that holds nothing stands on nothing. The playhead is the one
-        # field a clear deliberately leaves alone for the QUEUE hand-back (`_clear_pane`), so it is reset here.
-        self._preview_playhead = 0.0
+        # field a clear deliberately leaves alone for the QUEUE hand-back (`_clear_pane`), so it is reset here through
+        # its one setter, with the reason that names this lifecycle edge.
+        PreviewHostPort(self).set_shown_moment(0.0, why="no-moment")
         self._pane_moment_known = False
         self._sync_preview_transport()
         log("preview: the pane is emptied - the pass stopped before its clip was complete and its input is unreadable")

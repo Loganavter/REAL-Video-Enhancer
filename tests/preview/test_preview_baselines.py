@@ -38,7 +38,12 @@ BASELINES = {
     #: found by the argument name; the mention pattern finds the READS (`_not_passed`, `FrameShown`, the asks).
     "`EngineState.moment`": dict(pattern=r"\bstate\.moment\b", scope="src/preview/engine.py",
                                  writes=r"\bmoment\s*=", role="derived"),
+    #: The three halves of the old `_preview_playhead`: the one-owner wave split SHOWN (the old name, written only by
+    #: the port), ASKED (the press's target) and POSITION (where a hand-over opens a file) into three fields. Each row
+    #: below is measured from the tree, not copied from the older single-row shape.
     "`ProcessTab._preview_playhead`": dict(pattern=r"_preview_playhead", scope=None, role="derived"),
+    "`SeekUseCase._preview_asked_moment`": dict(pattern=r"_preview_asked_moment", scope=None, role="derived"),
+    "`JobUseCase._preview_open_position`": dict(pattern=r"_preview_open_position", scope=None, role="position"),
     #: The queue item's own file time. Word-bounded: `_queue_pane_positions` (the remembered position per path) is
     #: a different field. It answers a different question (another file's timeline), so it is not the refusal's.
     "`QueueItem._queue_pane_position`": dict(pattern=r"_queue_pane_position\b", scope=None, role="position"),
@@ -231,6 +236,21 @@ def test_no_fourth_moment_field_is_born():
     assert not extra, (
         f"{sorted(extra)} is a moment/playhead field the baseline table does not name: name it in REPORT.md or do "
         f"not keep a second baseline")
+
+
+#: The three names the old `_preview_playhead` row was split into. A count alone would go green on a doc that had
+#: DROPPED one of them, so each field must still have its own row and at least one real write site.
+SPLIT_FIELDS = ("_preview_playhead", "_preview_asked_moment", "_preview_open_position")
+
+
+def test_every_split_field_keeps_a_row_with_a_write_site():
+    rows = {row[0].strip("`").split(".")[-1]: row for row in _baseline_rows()}
+    for field in SPLIT_FIELDS:
+        assert field in rows, f"{field} lost its baseline row in the split"
+        sites = [cell.strip() for cell in rows[field][3].split(",") if cell.strip()]
+        assert sites, f"{field}: the row names no write site"
+        for site in sites:
+            assert re.search(r"^`src/[^`]+:\d+`$", site), f"{field}: {site!r} is not a file:line site"
 
 
 # -- the ask's write sites --------------------------------------------------------------------------

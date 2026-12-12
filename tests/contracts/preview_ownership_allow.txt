@@ -3,14 +3,28 @@
 # Reasons are load-bearing: an exception without a reason is not a decision, just slack.
 
 _result_generation | src.jobs.render_job:126 | canonical storage; the __init__ write constructs the field, not a decision-time writer
-_painted_generation | src.preview.widgets.video_preview:249 | the widget's own painted-generation cache, written at construction; never mints the page's epoch
-_painted_generation | src.preview.widgets.video_preview:443 | the widget's painted-generation cache written on a result arrival; never mints the page's epoch
-_result_generation | src.ui.tabs.ProcessTab:1711 | the page's _job_field descriptor, a read/write surface delegating to the job controller, not a write of the fact
-_preview_playback_origin | src.preview.port:148 | setattr clears the one-shot declaration after reading it; the port consumes the token, it does not mint one
-_source_crop | src.ui.tabs.ProcessTab:1486 | canonical field's __init__ construction write, not a decision-time writer
-_source_crop_path | src.ui.tabs.ProcessTab:1490 | canonical field's __init__ construction write, not a decision-time writer
+_painted_generation | src.preview.widgets.video_preview:249 | the widget's own cached generation, written at construction; stays an exception only until a follow-up renames it to _painted_generation (W5 owns that rename)
+_painted_generation | src.preview.widgets.video_preview:443 | the widget's painted-generation cache written on a result arrival; stays an exception only until a follow-up renames it to _painted_generation (W5 owns that rename)
+_result_generation | src.ui.tabs.ProcessTab:1714 | the page's _job_field descriptor, a read/write surface delegating to the job controller, not a write of the fact
+_preview_playhead | src.jobs.render_job:325 | job-start lifecycle reset through the delegator, not a SHOWN decision; not consolidated: render_job is outside this wave's scope, a follow-up routes the three resets through port.set_shown_moment
+_preview_playhead | src.jobs.render_job:368 | new-row lifecycle reset through the delegator, not a SHOWN decision; not consolidated: render_job is outside this wave's scope, a follow-up routes the three resets through port.set_shown_moment
+_preview_playhead | src.jobs.render_job:724 | hold-at-start lifecycle reset through the delegator, not a SHOWN decision; not consolidated: render_job is outside this wave's scope, a follow-up routes the three resets through port.set_shown_moment
+_preview_playhead | src.ui.tabs.ProcessTab:1521 | canonical field's __init__ construction write, not a decision-time writer
+_preview_playback_token | src.preview.port:151 | the port consumes the one-shot RESULT token after reading it; it never mints one, and the stable stamp lives in _preview_file_origin
+_seek_pressed_at | src.preview.compare:113 | CompareController's __init__ constructs the field the page descriptor delegates to, not a decision-time write
+_seek_pressed_at | src.ui.tabs.ProcessTab:1749 | the page's _compare_field descriptor, a read/write surface delegating to the controller, not a press decision
+_opened_at | src.preview.session:128 | PreviewSession's __init__ constructs the press clock; _begin is its one decision-time writer
+_opened_at | src.preview.transport.decode:190 | a decoder's own open clock on a different receiver, not the press clock; not consolidated: renaming it is a separate decoder follow-up
+_seek_generation | src.preview.display_bridge:84 | DisplayBridge's __init__ constructs the unbound generation field; seek.set_display_ask is the one decision-time writer
+_seek_generation | src.ui.tabs.ProcessTab:1236 | the page's _bridge_field descriptor, a read/write surface delegating to the bridge, not a generation decision
+_preview_paused | src.preview.host:76 | harness page before a host exists; delegates to the same property on a shipped page
+_preview_paused | src.jobs.render_job:324 | job-start write is a lifecycle reset through the delegator (PreviewHost.set_held), not a second owner
+_preview_paused | src.jobs.render_job:723 | hold-at-start write is a lifecycle reset through the delegator (PreviewHost.set_held), not a second owner
+_source_warm_tried | src.jobs.render_job:373 | one per-job lifecycle reset when a new input appears, not a second warm decision
+_source_crop | src.ui.tabs.ProcessTab:1489 | canonical field's __init__ construction write, not a decision-time writer
+_source_crop_path | src.ui.tabs.ProcessTab:1493 | canonical field's __init__ construction write, not a decision-time writer
 _queue_pane_decoder | src.preview.queue_pane:72 | construction write in QueuePaneController.__init__, not a decision-time writer
 _queue_pane_path | src.preview.queue_pane:64 | construction write in QueuePaneController.__init__, not a decision-time writer
 _queue_pane_origin | src.preview.queue_pane:77 | construction write in QueuePaneController.__init__, not a decision-time writer
-_queue_pane_decoder | src.ui.tabs.ProcessTab:1664 | page property setter that delegates to the controller's field, not a decision-time writer
-_queue_pane_path | src.ui.tabs.ProcessTab:1616 | page property setter that delegates to the controller's field, not a decision-time writer
+_queue_pane_decoder | src.ui.tabs.ProcessTab:1667 | page property setter that delegates to the controller's field, not a decision-time writer
+_queue_pane_path | src.ui.tabs.ProcessTab:1619 | page property setter that delegates to the controller's field, not a decision-time writer

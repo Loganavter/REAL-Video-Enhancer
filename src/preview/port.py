@@ -55,12 +55,14 @@ READS: tuple[str, ...] = (
     "ensure_host",
     "generation",
     "minted",
+    "open_position",
     "playback_origin",
     "playhead",
     "preview_label",
     "pass_failures",
     "render_options",
     "return_codes",
+    "set_shown_moment",
     "source_register",
     "clear_seek_generation",
 )
@@ -106,7 +108,7 @@ ALLOWED_PAGE_READS: dict[str, frozenset[str]] = {
         "_display", "_live_produced_fraction", "_live_tail", "_press", "_preview_decoder",
         "_preview_duration", "_preview_paused", "_preview_playback_path", "_preview_playhead",
         "_queue_item_is_the_job", "_queue_pane_decoder", "_queue_pane_output", "_queue_pane_path",
-        "_display_seek_pending", "_queue_pane_position", "_seek_fast_frame", "_seek_generation", "_seek_pressed_at",
+        "_display_seek_pending", "_queue_pane_position", "_seek_fast_frame", "_seek_pressed_at",
         "_shadow_loan_asked", "_shadow_loan_closed", "_shadow_observe", "_source_fill", "_write_display_wanted",
         "currentFrame", "fps",
         "isPreview", "max_value",
@@ -137,18 +139,44 @@ class PreviewHostPort:
     # -- the clock the pane stands on ---------------------------------------------------------------
 
     def playback_origin(self) -> str | None:
-        """Take the one-shot origin declaration a job hand-over left for `FileBridge.start`.
+        """Take the one-shot RESULT TOKEN a job hand-over left for `FileBridge.start`.
 
-        A hand-over says "this is the job's own finished output, a RESULT" by writing a page fact immediately before
-        it opens the file; reading it CONSUMES it, so a later file a person opens defaults to INPUT. The port is the
-        one place that spells the page field; `file_bridge` only asks for the fact.
+        A hand-over says "this is the job's own finished output, a RESULT" by setting `_preview_playback_token`
+        immediately before it opens the file; reading it CONSUMES that token, so a later file a person opens
+        defaults to INPUT. This is deliberately a different fact from the STABLE stamp `_preview_file_origin`
+        that `FileBridge.start` writes once per decoder (`use_cases/job` mints the token, the port consumes it).
         """
-        value = getattr(self._host, "_preview_playback_origin", None)
+        value = getattr(self._host, "_preview_playback_token", None)
         try:
-            setattr(self._host, "_preview_playback_origin", None)
+            setattr(self._host, "_preview_playback_token", None)
         except Exception:
             pass
         return value
+
+    def set_shown_moment(self, moment, *, why: str = "shown") -> None:
+        """THE one writer of the pane's accepted moment (SHOWN, `_preview_playhead`).
+
+        The follower used to restamp this with the producer's offered pts after the page had read back the pane's
+        accepted moment; a refused picture then moved the marker to a moment nothing stood at. Every write of the
+        fact now goes through here: the page's readback, the follower's frame path and the two lifecycle mirrors
+        (a parked press and a hand-over position). `why` names the transition for the reader of the code.
+        """
+        setattr(self._host, "_preview_playhead", float(moment))
+
+    def open_position(self) -> float | None:
+        """The POSITION a hand-over chose for the next file, or `None` when no hand-over set one.
+
+        Written only by `use_cases.job.set_open_position` on the page. `FileBridge` reads it through here - and not
+        through its bridge-local `_field` seam, which is where its OWN facts live in the unbound harness mode - because
+        the hand-over's position is the page's fact wherever the decoder object came from.
+        """
+        value = getattr(self._host, "_preview_open_position", None)
+        if value is None:
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
 
     def playhead(self) -> float:
         """The page's transport position in content seconds (`0.0` when it names none)."""
@@ -229,5 +257,12 @@ class PreviewHostPort:
         return setter if callable(setter) else None
 
     def clear_seek_generation(self) -> None:
-        """Forget the display seek epoch on the page - a press ended, so its generation is stale."""
-        self._host._seek_generation = None
+        """Forget the display seek epoch on the page - a press ended, so its generation is stale.
+
+        Kept as the port surface (`compare.py` calls it), but the STORE now goes through the ask's one writer:
+        `set_display_ask(..., generation=None, why=...)`. A close spelled as a direct page assignment here was the
+        third closer of one fact (seek and the page commit were the other two).
+        """
+        from .use_cases import seek as seek_use_case
+
+        seek_use_case.set_display_ask(self._host, pending=None, generation=None, why="press-closed")

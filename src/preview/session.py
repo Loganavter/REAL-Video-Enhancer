@@ -330,6 +330,10 @@ class PreviewSession:
 
     # -- the page's half ----------------------------------------------------------------------------
 
+    def press_opened_at(self) -> float | None:
+        """The ONE clock a press started, stamped in `_begin`; the page's press field is a read-only delegate of it."""
+        return self._opened_at
+
     def press(self, *, target_s: float | None, target_frame: int | None = None,
               produced: float | None = None, edge_s: float | None = None) -> PressTicket:
         """The ticket for the press the page is routing RIGHT NOW.

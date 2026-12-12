@@ -20,7 +20,18 @@ from __future__ import annotations
 from ..host import hold
 from ..port import PreviewHostPort
 
-__all__ = ["next_result_generation", "on_job_finished"]
+__all__ = ["next_result_generation", "on_job_finished", "set_open_position"]
+
+
+def set_open_position(tab, position, *, why: str) -> None:
+    """POSITION intent for the file a hand-over is about to open - the hand-over's one write of its own field.
+
+    This is a different fact from SHOWN (`_preview_playhead`, written only by `port.set_shown_moment`) and from
+    ASKED (`_preview_asked_moment`, written only by `use_cases.seek`). `FileBridge.start` reads this field when it
+    decides where a paused decoder stands; a file a person opens with no hand-over leaves it unset and keeps the
+    pane's current SHOWN moment. `why` names the branch that chose the position.
+    """
+    tab._preview_open_position = float(position)
 
 
 def _log(message: str) -> None:
@@ -82,13 +93,15 @@ def on_job_finished(tab) -> None:
             _log(f"preview: the pass stopped before its clip was complete ({list(port.return_codes())}); "
                  f"its output is not handed to the pane")
             return
-        # The still at 0 s: the playback decoder opens where `_preview_playhead` stands, so the hand-over sets the
-        # position AND the hold before opening it.
+        # The still at 0 s: the playback decoder stands where the hand-over tells it to, so set the POSITION and
+        # the hold before opening it. SHOWN is mirrored through its one setter for the strip and Play.
         hold(tab, True)
-        tab._preview_playhead = 0.0
+        set_open_position(tab, 0.0, why="preview-hand-over")
+        PreviewHostPort(tab).set_shown_moment(0.0, why="hand-over")
         # The hand-over opens the job's OWN finished output: a RESULT, gated on the epoch and the instance that
-        # produced it. `FileBridge.start` consumes this one-shot declaration; a file opened by a person stays INPUT.
-        tab._preview_playback_origin = "RESULT"
+        # produced it. This is the one-shot TOKEN, consumed once by `port.playback_origin`; the STABLE file stamp
+        # is decided by `FileBridge.start` and lives under `_preview_file_origin`.
+        tab._preview_playback_token = "RESULT"
         tab._start_preview_playback(port.render_options().outputPath)
         return
     # The page's ONE verdict (computed above from the pass's own exit codes) answers the export too: an export whose
@@ -138,10 +151,11 @@ def on_job_finished(tab) -> None:
             position, source = edge, "the produced edge"
         else:
             position, source = 0.0, "zero"
-        tab._preview_playhead = position
-        # Same hand-over rule as the preview branch: this is the job's own finished output, a RESULT. The declaration
-        # is one-shot - `FileBridge.start` clears it, so a later file a person opens defaults to INPUT.
-        tab._preview_playback_origin = "RESULT"
+        set_open_position(tab, position, why="export-hand-over")
+        PreviewHostPort(tab).set_shown_moment(position, why="hand-over")
+        # Same hand-over rule as the preview branch: this is the job's own finished output, a RESULT. The token is
+        # one-shot - the port consumes it when `FileBridge.start` asks, so a later file a person opens stays INPUT.
+        tab._preview_playback_token = "RESULT"
         # The instrument for "it jumps to the start at the end of a render": the inputs the position is chosen from, so
         # the next session reads the decision instead of replaying it.
         try:

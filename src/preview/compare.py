@@ -596,8 +596,12 @@ class CompareController(QObject):
         log(f"seek: press wanted {asked:.3f}s, the picture landed at {landed:.3f}s "
             f"(delta {landed - asked:+.3f}s{timing}{verdict})")
         # The press is answered (or gave up): the next picture is an ordinary one, not the answer to this press.
+        # Both closes go through their one owner: the press clock through seek's reason-bearing closer, the
+        # generation through the ask's writer (the port method is the surface, not a second store).
+        from .use_cases import seek as seek_use_case
+
         self._seek_watch = None
-        self._seek_pressed_at = None
+        seek_use_case.close_press(self._host, why="settled")
         self._port.clear_seek_generation()
 
     def reset_press(self) -> None:
@@ -616,7 +620,9 @@ class CompareController(QObject):
                 session_of().observe(JobChanged())
             except Exception:
                 pass
+        from .use_cases import seek as seek_use_case
+
         self._press = None
         self._seek_watch = None
-        self._seek_pressed_at = None
+        seek_use_case.close_press(self._host, why="job-changed")
         self._port.clear_seek_generation()

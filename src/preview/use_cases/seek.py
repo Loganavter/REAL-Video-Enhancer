@@ -31,8 +31,8 @@ from ..owner import owner_of
 from ..sink import FILE, QUEUE
 from ..state import PreviewBackendKind
 
-__all__ = ["arm_display_wanted", "on_preview_seek", "request_display_seek", "set_display_ask",
-           "settle_display_answer"]
+__all__ = ["arm_display_wanted", "close_press", "on_preview_seek", "open_press", "request_display_seek",
+           "set_display_ask", "settle_display_answer"]
 
 
 #: "the generation is not part of this write": `None` is a VALUE (an ask the block could not name), so the writer needs
@@ -58,7 +58,7 @@ def arm_display_wanted(tab, wanted: bool) -> None:
 
 
 def set_display_ask(tab, *, pending: bool | None, generation=_UNSET, fraction: float | None = None,
-                    why: str = "", holder=None) -> bool:
+                    why: str = "", holder=None, asked_moment=_UNSET) -> bool:
     """THE one writer of the pane's open ask (`_display_seek_pending`) and the generation it names.
 
     The ask was a page field written from six places in five modules: one open (`request_display_seek`) and five closes,
@@ -72,6 +72,10 @@ def set_display_ask(tab, *, pending: bool | None, generation=_UNSET, fraction: f
       (`hold=False`) does not park the pane, but it does write the block's slot, and every picture it answers names that
       generation - so the field is still this writer's to set, and the ask it is not opening stays as it was.
 
+    `asked_moment` names the ASKED fact (its own field, `_preview_asked_moment`) without moving SHOWN or the loan;
+    a held press's route sets it through this one writer. `generation=None` is the ONE closer of the generation too:
+    every close (settled answer, compare job-change, page display-commit, port) calls this function with a reason.
+
     `generation` is written only when the caller has one; the arm of a press happens BEFORE the block's write, which is
     the order the publish gate needs (`RenderVideo` publishes a forced frame only while `wanted` is set). `holder` is the
     object the field LIVES on when it is not the page (`DisplayBridge` keeps its own copy in its unbound mode); the
@@ -82,6 +86,10 @@ def set_display_ask(tab, *, pending: bool | None, generation=_UNSET, fraction: f
     if pending is None:
         if generation is not _UNSET:
             holder._seek_generation = generation
+        if asked_moment is not _UNSET:
+            # ASKED is its own fact now: the moment a held press asked for, before any answer exists. This branch
+            # writes neither the ask's pending state nor the pane's SHOWN moment, so a reader can tell them apart.
+            holder._preview_asked_moment = float(asked_moment)
         return False
     pending = bool(pending)
     was = bool(getattr(tab, "_display_seek_pending", False)) if holder is tab else \
@@ -96,6 +104,30 @@ def set_display_ask(tab, *, pending: bool | None, generation=_UNSET, fraction: f
     if fraction is not None:
         _announce_ask(tab, float(fraction))
     return not was
+
+
+def open_press(tab, *, why: str) -> None:
+    """Stamp the page's press clock from the session's ONE clock - the only decision-time open of `_seek_pressed_at`.
+
+    The session stamped `_opened_at` when it opened the ticket; the page used to call `time.perf_counter()` again at
+    the start of the route, so two numbers named the same press. Reading the session back makes the copy a delegate:
+    the turnaround and the "is a press in flight" guards on both sides now measure the same instant. `why` is carried
+    for the reader; nothing here emits an engine event.
+    """
+    session = tab._press_session()
+    opened = getattr(session, "press_opened_at", None)
+    tab._seek_pressed_at = opened() if callable(opened) else getattr(session, "_opened_at", None)
+
+
+def close_press(tab, *, why: str) -> None:
+    """THE one closer of the press clock, called with a reason by every site that ends a press.
+
+    Four sites used to clear `_seek_pressed_at` directly (the settled answer, the compare's settlement and job reset,
+    and the page's display commit), two of which could run for the same answer. All four now call here; the reason
+    stays at the call site so a reader knows which rule closed the press. No engine event: the page's own settlement
+    already told the engine, and a close that closes nothing is a no-op.
+    """
+    tab._seek_pressed_at = None
 
 
 def _announce_ask(tab, fraction: float) -> None:
@@ -242,7 +274,8 @@ def on_preview_seek(tab, fraction: float) -> bool:
         if not bumped:
             bumped = True
             tab._next_result_generation()
-    tab._seek_pressed_at = time.perf_counter()
+    # The press clock comes from the session, not from a second `perf_counter()` here: the session stamps it when the
+    # ticket opens, just below, and `open_press` reads that one number back. See `open_press`.
     # The press names the FRAME it points at, not only the share: a turnaround in milliseconds says nothing about
     # whether the picture is the one asked for (owner, 2026-11-24: "write where the seek went and what is shown").
     total_frames = float(getattr(tab, "max_value", 0) or 0)
@@ -311,6 +344,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
                 edge_s = max(0.0, min(1.0, band_fraction)) * duration_s
     ticket = tab._press_session().press(
         target_s=target_s, target_frame=target_frame, produced=produced, edge_s=edge_s)
+    open_press(tab, why="press")
     tab._press = ticket
     # The ROUTE is the arbiter's, not statement order. A grey-band check used to stand ABOVE every route, so a stopped
     # pass with a source-preview read parked at 160 s even though the item's own decoder could answer it (case study,
@@ -565,8 +599,6 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
         # Park the transport on the frame it asked for. A playing tail would otherwise paint its own (produced)
         # frame over it a moment later; play resumes the follow from the produced edge, as before.
         tab._on_preview_pause_toggled(True)
-    unanswered = getattr(tab, "_seek_pressed_at", None) is not None
-    previous_generation = getattr(tab, "_seek_generation", None)
     # ARM BEFORE THE WRITE. A held pane has `wanted` 0, and the renderer only PUBLISHES an on-demand frame while that
     # byte is set (`RenderVideo` gates the forced publish on it), while the generation is consumed when the channel
     # takes it. Writing the generation first therefore hands the ask to a channel whose publish gate is still shut:
@@ -596,9 +628,13 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
         spot.decide(route="display", answerable=True, ahead=ahead,
                     why="decoded-on-demand" if ahead else None, generation=generation)
     if hold:
-        # The marker and the compare's source clock stand on the requested frame; the produced band keeps
-        # advancing from the renderer's own counters (republished with the frame).
-        tab._preview_playhead = float(target)
+        # ASKED is its own fact now: the press's target is recorded by the ask's one writer before any answer exists.
+        set_display_ask(tab, pending=None, asked_moment=float(target), why="held-press")
+        # The pane is parked on that frame, so the legacy SHOWN mirror moves through ITS one setter as well. A reader
+        # that only wants the picture's moment keeps answering the same number as before the split.
+        from ..port import PreviewHostPort
+
+        PreviewHostPort(tab).set_shown_moment(float(target), why="held-press")
     _log(f"seek: requested {target:.3f}s (generation {generation}) from the running render", level="debug")
     return True
 
@@ -638,8 +674,8 @@ def settle_display_answer(tab, *, landed_gen: int | None, landed=None,
     closed = spot.close_display(landed=landed, landed_gen=answered, landed_time=landed_time,
                                 turnaround_ms=turnaround_ms)
     if closed:
-        tab._seek_pressed_at = None
-        tab._seek_generation = None
+        close_press(tab, why="settled")
+        set_display_ask(tab, pending=None, generation=None, why="settled")
     return bool(closed)
 
 

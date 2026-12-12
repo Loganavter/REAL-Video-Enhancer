@@ -400,11 +400,22 @@ counts once), so a table entry can be checked against the tree with one grep.
 ### The moment baselines
 
 <!-- wave-w4b-baselines -->
+The one-owner wave (2026-12-12) found that `ProcessTab._preview_playhead` carried THREE facts under one name: SHOWN (the
+moment of the picture the pane accepted), ASKED (the moment a held press asked for before any answer exists) and
+POSITION (where a hand-over opens the finished file). The wave split them: SHOWN keeps the old name and is written only
+by `PreviewHostPort.set_shown_moment`; ASKED is `_preview_asked_moment`, written only by `use_cases/seek.set_display_ask`;
+POSITION is `_preview_open_position`, written only by `use_cases/job.set_open_position`. The table below therefore names
+three fields where it used to name one - the code is the source and the table follows it, rather than freezing the older
+shape. The three job-start resets that still write the old name through the delegator are declared exceptions in
+`tests/contracts/preview_ownership_allow.txt`, each with the follow-up that removes it.
+
 | baseline | role | mentions | written at | read by | answers |
 |---|---|---|---|---|---|
 | `VideoPreviewSurface._shown_time` | owner | 14 | `src/preview/widgets/video_preview.py:252`, `src/preview/widgets/video_preview.py:441`, `src/preview/widgets/video_preview.py:449`, `src/preview/widgets/video_preview.py:456` | `src/preview/widgets/video_preview.py` | "which moment is the picture on screen?" - THE owner: `shown_moment()` feeds the pane's refusal (`decision.may_paint`), the compare's clock, `_result_playhead` and (through `_note_shown_moment`) the page's playhead and the engine |
 | `EngineState.moment` | derived | 10 | `src/preview/engine.py:745`, `src/preview/engine.py:758`, `src/preview/engine.py:761`, `src/preview/engine.py:1143`, `src/preview/engine.py:1146` | `src/preview/engine.py` | the engine's COPY of the row above: written by an admission (`FrameArrived`) and corrected to the pane's own moment (`FrameShown`); its rule is `decision.older_than` and its tolerance is `FrameArrived.half_frame` - the pane's, at that picture |
-| `ProcessTab._preview_playhead` | derived | 42 | `src/ui/tabs/ProcessTab.py:558`, `src/ui/tabs/ProcessTab.py:1427`, `src/ui/tabs/ProcessTab.py:4137`, `src/ui/tabs/ProcessTab.py:4315`, `src/preview/use_cases/seek.py:519`, `src/preview/use_cases/job.py:87`, `src/preview/use_cases/job.py:137`, `src/preview/file_bridge.py:193`, `src/jobs/render_job.py:281`, `src/jobs/render_job.py:324`, `src/jobs/render_job.py:662` | `src/ui/tabs/ProcessTab.py`, `src/preview/port.py`, `src/preview/backends.py`, `src/preview/file_bridge.py`, `src/preview/compare.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/preview/use_cases/job.py`, `src/jobs/render_job.py` | "where does the transport stand?" - Play resumes from it, the marker falls back to it. Its PICTURE half is read back from the owner (`ProcessTab.py:558`, `_note_shown_moment`); the other writes are position intents (a job start/stop, a parked moment, a held ask) |
+| `ProcessTab._preview_playhead` | derived | 37 | `src/jobs/render_job.py:325`, `src/jobs/render_job.py:368`, `src/jobs/render_job.py:724`, `src/preview/port.py:164`, `src/ui/tabs/ProcessTab.py:1521` | `src/jobs/render_job.py`, `src/preview/backends.py`, `src/preview/compare.py`, `src/preview/file_bridge.py`, `src/preview/port.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/job.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/ui/tabs/ProcessTab.py` | "where does the transport stand?" - the SHOWN half only: the pane's accepted moment, read back from the owner by `_note_shown_moment` and written by `port.set_shown_moment`. Play and the marker fall back to it. The job-start writes are lifecycle resets through the delegator, and the ASKED/POSITION halves now live in their own fields |
+| `SeekUseCase._preview_asked_moment` | derived | 3 | `src/preview/use_cases/seek.py:92` | `src/preview/use_cases/job.py`, `src/preview/use_cases/seek.py` | "what moment did a held press ask for, before any answer existed?" - the ASKED half, stamped by the ask's one writer; a parked press and a held display ask name it here instead of overwriting SHOWN |
+| `JobUseCase._preview_open_position` | position | 2 | `src/preview/use_cases/job.py:34` | `src/preview/port.py`, `src/preview/use_cases/job.py` | "where should a hand-over open the finished file?" - the POSITION half, passed as a fact of its own to `FileBridge.start` instead of being smuggled through the pane's SHOWN moment |
 | `QueueItem._queue_pane_position` | position | 18 | `src/preview/queue_pane.py:54`, `src/preview/queue_pane.py:80`, `src/preview/queue_pane.py:401`, `src/preview/queue_pane.py:521` | `src/preview/queue_pane.py`, `src/ui/tabs/ProcessTab.py`, `src/preview/use_cases/seek.py`, `src/preview/port.py`, `src/ui/capture/capture_server.py` | "where does the QUEUE item's picture stand?" - a position in the item's own file, a DIFFERENT timeline, not the refusal's baseline |
 
 Before the wave the table had five rows: `VideoPreviewSurface._result_moment` was the pane's SECOND copy of its own
@@ -438,7 +449,7 @@ After the wave the field has ONE writer and two assignment sites in the whole tr
 
 | site | writes | announces to the engine |
 |---|---|---|
-| `src/preview/use_cases/seek.py:91` (`set_display_ask`) | `True` (a press arms the ask, then names its generation) and `False` (an answer, a new job's loan, a clear, a transport toggle) | `LoanAsked` (open, with the generation) / `LoanClosed` (close) - one fact, one announcement |
+| `src/preview/use_cases/seek.py:99` (`set_display_ask`) | `True` (a press arms the ask, then names its generation) and `False` (an answer, a new job's loan, a clear, a transport toggle) | `LoanAsked` (open, with the generation) / `LoanClosed` (close) - one fact, one announcement; the ASKED moment moved to `_preview_asked_moment` without moving this write surface |
 | `src/preview/display_bridge.py:82` | `False` (the constructor's default: a fresh block has no ask) | nothing - a block that has never been asked cannot close an ask |
 
 The four closes and the open all call `set_display_ask`; none of them touches the field. `ProcessTab._admit_picture`

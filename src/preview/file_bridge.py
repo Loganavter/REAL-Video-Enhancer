@@ -214,7 +214,13 @@ class _FileFollower(QObject):
         if hasattr(pane, "set_frame") or hasattr(pane, "set_result"):
             self.commit_planes(frame, source, (time.perf_counter() - path_started) * 1000.0,
                                pane=pane, planes_frame=planes_frame, epoch=epoch)
-            self._host_set("_preview_playhead", float(getattr(frame, "pts", 0.0) or 0.0))
+            # SHOWN is the PANE's accepted moment, not the producer's offered pts: restamping here used to move the
+            # marker to a picture the page had refused. Read the pane back when it can name the moment and route the
+            # write through the one setter; a bare harness pane falls back to the offered pts, as before.
+            shown_reader = getattr(pane, "shown_time", None)
+            shown = shown_reader() if callable(shown_reader) else None
+            moment = float(shown) if shown is not None else float(getattr(frame, "pts", 0.0) or 0.0)
+            PreviewHostPort(self._host).set_shown_moment(moment, why="shown")
             # ... and a painted frame IS a moment - frame 0 included. Without this the flag stayed False for a
             # preview render (only the feed path set it) and the queue tab's hand-back seeked the pane to the
             # produced edge on the way out (measured 2026-12-09: the owner's log, `playhead 0.000s -> 4.963s`).
@@ -439,7 +445,9 @@ class FileBridge(_FileFollower):
         try:
             self.stop()
             origin = self._open_origin(str(path))
-            self._set("_preview_playback_origin", origin)
+            # The STABLE file stamp: one decision at open, read on every frame. Distinct from the one-shot token the
+            # port consumed above (`_preview_playback_token`), which existed only for this open.
+            self._set("_preview_file_origin", origin)
             # A finished preview file is a new source: its frames are a new generation.
             self._call("_next_result_generation")
             # CONTENT time: this decoder reads the render's OWN output, whose container timeline starts at the
@@ -478,9 +486,13 @@ class FileBridge(_FileFollower):
                 queue.forget_released_playback()
             self.wire_strip()
             if self.paused():
-                # A paused preview stands where the picture already was (the render's edge after a live tail), not at
-                # 0: `seek` publishes exactly one frame and stays paused.
-                decoder.seek(max(0.0, self.position()))
+                # A paused preview stands at the POSITION a hand-over chose (the render's edge after a live tail),
+                # not at 0: `seek` publishes exactly one frame and stays paused. A file opened without a hand-over
+                # leaves the field unset, and the pane's current SHOWN moment is the honest fallback.
+                position = PreviewHostPort(self._host).open_position()
+                if position is None:
+                    position = self.position()
+                decoder.seek(max(0.0, float(position or 0.0)))
             else:
                 decoder.play()
             self._call("_sync_preview_transport")
@@ -515,6 +527,6 @@ class FileBridge(_FileFollower):
         if decoder is None:
             return
         self._on_frame(frame, FILE, epoch,
-                       origin=str(self._field("_preview_playback_origin", "RESULT") or "RESULT"),
+                       origin=str(self._field("_preview_file_origin", "RESULT") or "RESULT"),
                        instance_id=getattr(frame, "instance_id", None),
                        current_instance=getattr(decoder, "instance_id", None))

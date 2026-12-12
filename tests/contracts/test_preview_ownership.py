@@ -10,14 +10,17 @@ roles:
 
 * `tab._result_generation` in `use_cases/job.py` - the page's FACT, written by its one mint;
 * `self._result_generation` in `render_job.py:126` - the canonical STORAGE, written at construction;
-* `self._painted_generation` in `widgets/video_preview.py:249,443` - the widget's own painted-generation CACHE;
-* `_result_generation = _job_field(...)` in `ProcessTab.py:1711` - a descriptor that only delegates.
+* `self._result_generation` in `widgets/video_preview.py:247,440` - the widget's own painted-generation CACHE;
+* `_result_generation = _job_field(...)` in `ProcessTab.py:1703` - a descriptor that only delegates.
 
 Only the first is a decision-time writer of the fact. The others are distinct receivers, each named in the
-allowlist with a site and a reason. The widget's cache was renamed to `_painted_generation` so its name no longer
-claims to be the page's epoch: it is declared as its OWN fact below, with the widget as its one writer. A second
-writer on a fact's own receiver, or an undocumented same-name write on any other receiver, is a finding.
-`setattr(host, "<fact>", ...)` and the repo's `_set_host("<fact>", ...)` wrapper are counted as stores, not reads.
+allowlist with a site and a reason, and the widget's two are there only until a follow-up (W5) renames the field
+to `_painted_generation`. A second writer on the fact's own receiver, or an undocumented same-name write on any
+other receiver, is a finding. `setattr(host, "<fact>", ...)` and the repo's `_set_host("<fact>", ...)` wrapper
+are counted as stores, not ignored as reads. So are the two bridge wrappers `_set("<fact>", ...)` and
+`_host_set("<fact>", ...)`: both spell the fact as a string, both write the host in the shipped (host-backed) mode,
+and neither was visible before the one-owner wave. A census that missed them would report a false green on the
+follower's restamp and the file bridge's origin stamp.
 """
 
 from __future__ import annotations
@@ -40,9 +43,11 @@ PAGE = ROOT / "src" / "ui" / "tabs" / "ProcessTab.py"
 #: The parameter names the package uses for the page/host. `holder` is seek's "page or a harness stand-in".
 PAGE_RECEIVERS = frozenset({"page", "tab", "host", "holder"})
 
-#: The two setter spellings that are attribute stores even though their fact name is a string argument:
-#: Python's `setattr`, and `RenderJobController._set_host` (which is exactly `setattr(self._host, name, value)`).
-SETTER_NAMES = frozenset({"setattr", "_set_host"})
+#: The four setter spellings that are attribute stores even though their fact name is a string argument:
+#: Python's `setattr`, the job controller's `_set_host` (exactly `setattr(self._host, name, value)`), and the two
+#: bridge wrappers `_set` / `_host_set` (both write the host in the shipped, host-backed mode). Their shared host-page
+#: branch below resolves all four to the "page" receiver, which is where these facts live.
+SETTER_NAMES = frozenset({"setattr", "_set_host", "_set", "_host_set"})
 
 #: Class-body factories that DEFINE an attribute rather than write its value (the page's delegating descriptors).
 DESCRIPTOR_FACTORIES = frozenset({"_job_field", "_compare_field", "_bridge_field", "property"})
@@ -68,19 +73,77 @@ FACTS: tuple[FactOwner, ...] = (
         receiver="page",
         why="the page's descriptor delegates to the job controller; the mint is the one decision-time writer",
     ),
+    # -- the six fields the field-ownership recon named, consolidated ------------------------------------
     FactOwner(
-        fact="_painted_generation",
-        canonical="src/preview/widgets/video_preview.py",
-        writers=("src.preview.widgets.video_preview",),
-        receiver="class:VideoPreviewSurface",
-        why="the widget's cached copy of the generation on the picture it last painted; a cache, never a mint",
+        fact="_preview_playhead",
+        canonical="src/preview/port.py",
+        writers=("src.preview.port",),
+        receiver="page",
+        why="SHOWN: the pane's accepted moment. One setter (port.set_shown_moment) writes it; the follower's "
+            "offered-pts restamp and the ASKED/POSITION writes moved to their own fields",
     ),
     FactOwner(
-        fact="_preview_playback_origin",
+        fact="_preview_asked_moment",
+        canonical="src/preview/use_cases/seek.py",
+        writers=("src.preview.use_cases.seek",),
+        receiver="page",
+        why="ASKED: the moment a held press asked for before any answer exists; the ask's one writer stamps it",
+    ),
+    FactOwner(
+        fact="_preview_open_position",
         canonical="src/preview/use_cases/job.py",
         writers=("src.preview.use_cases.job",),
         receiver="page",
-        why="a one-shot RESULT declaration left just before a finished file opens; the port clears it after a read",
+        why="POSITION intent for a newly opened file; the hand-over sets it and FileBridge.start opens there",
+    ),
+    FactOwner(
+        fact="_preview_playback_token",
+        canonical="src/preview/use_cases/job.py",
+        writers=("src.preview.use_cases.job",),
+        receiver="page",
+        why="one-shot RESULT declaration a job leaves before its finished file opens; the port consumes it once",
+    ),
+    FactOwner(
+        fact="_preview_file_origin",
+        canonical="src/preview/file_bridge.py",
+        writers=("src.preview.file_bridge",),
+        receiver="page",
+        why="stable stamp of the decoder's file (RESULT/INPUT), decided once at open and read on every frame",
+    ),
+    FactOwner(
+        fact="_seek_pressed_at",
+        canonical="src/preview/use_cases/seek.py",
+        writers=("src.preview.use_cases.seek",),
+        receiver="page",
+        why="the press clock is the session's; one reason-bearing closer in seek clears the page's delegate",
+    ),
+    FactOwner(
+        fact="_opened_at",
+        canonical="src/preview/session.py",
+        writers=("src.preview.session",),
+        receiver="class:PreviewSession",
+        why="the one clock a press started; stamped in PreviewSession._begin and read by every turnaround",
+    ),
+    FactOwner(
+        fact="_seek_generation",
+        canonical="src/preview/use_cases/seek.py",
+        writers=("src.preview.use_cases.seek",),
+        receiver="page",
+        why="the generation the open ask went out with; set_display_ask is the one decider and the one closer",
+    ),
+    FactOwner(
+        fact="_preview_paused",
+        canonical="src/preview/host.py",
+        writers=("src.preview.host",),
+        receiver="class:PreviewHost",
+        why="single owner: PreviewHost.set_held; the job-start writes are lifecycle resets through the delegator",
+    ),
+    FactOwner(
+        fact="_source_warm_tried",
+        canonical="src/preview/use_cases/supply.py",
+        writers=("src.preview.use_cases.supply",),
+        receiver="page",
+        why="single decision in warm_source_decoder; the render job's write is one lifecycle reset per new input",
     ),
     FactOwner(
         fact="_source_crop",
@@ -400,32 +463,62 @@ def test_every_declared_fact_has_one_writer_and_every_exception_is_declared():
     # Construction and the descriptor are ALLOWED, but they are not silent: both must appear in the report.
     assert any("construction" in note for note in report.notes), "construction writes were not reported"
     assert any("descriptor" in note for note in report.notes), "the delegating descriptor was not reported"
-    assert any("collision" in note for note in report.notes), "a colliding same-name write was not reported"
+    assert any("collision" in note for note in report.notes), "the widget's cache collision was not reported"
 
 
-def test_the_generation_spellings_are_discovered_as_distinct_receivers():
-    """`_result_generation` in three files is three facts; the renamed widget cache is a fourth, separate fact.
+def test_the_three_generation_spellings_are_discovered_as_distinct_receivers():
+    """The same name in four files is four facts; only the page's mint is a writer of the page's fact."""
+    sites = list(census(_live_sources())["_result_generation"])
 
-    Only the page's mint writes the page's fact - the cache is recorded under its own name with its own receiver.
-    """
-    writes = census(_live_sources())
-    sites = {write.site: write for write in writes["_result_generation"]}
-    assert sites["src.preview.use_cases.job:41"].receiver == "page"
-    assert sites["src.jobs.render_job:126"].receiver == "class:RenderJobController"
-    assert sites["src.ui.tabs.ProcessTab:1711"].receiver == "descriptor:ProcessTab"
-    painted = {write.site: write for write in writes["_painted_generation"]}
-    assert painted["src.preview.widgets.video_preview:249"].receiver == "class:VideoPreviewSurface"
-    assert painted["src.preview.widgets.video_preview:443"].receiver == "class:VideoPreviewSurface"
-    page_writers = {write.module for write in sites.values()
+    def at(module: str, line: int):
+        return next(write for write in sites if write.module == module and write.line == line)
+
+    assert at("src.preview.use_cases.job", 52).receiver == "page"
+    assert at("src.jobs.render_job", 126).receiver == "class:RenderJobController"
+    assert at("src.preview.widgets.video_preview", 247).receiver == "class:VideoPreviewSurface"
+    assert at("src.preview.widgets.video_preview", 440).receiver == "class:VideoPreviewSurface"
+    assert at("src.ui.tabs.ProcessTab", 1714).receiver == "descriptor:ProcessTab"
+    page_writers = {write.module for write in sites
                     if write.receiver == "page" and not write.construction and not write.descriptor}
     assert page_writers == {"src.preview.use_cases.job"}, page_writers
 
 
 def test_setattr_counts_as_an_attribute_store():
-    """`setattr(host, "_preview_playback_origin", None)` is a page write, not an invisible read."""
-    writes = census(_live_sources())["_preview_playback_origin"]
-    assert any(write.site == "src.preview.port:148" and write.receiver == "page"
+    """`setattr(host, "_preview_playback_token", None)` is a page write, not an invisible read."""
+    writes = census(_live_sources())["_preview_playback_token"]
+    assert any(write.module == "src.preview.port" and write.receiver == "page"
                and "setattr" in write.spelling for write in writes), writes
+
+
+def test_host_set_and_set_are_visible_attribute_stores():
+    """The two bridge wrappers spell the fact as a string; the census must see both as page writes."""
+    source = (
+        "class Follower:\n"
+        "    def stamp(self, host):\n"
+        "        self._set('_a_fact', 1)\n"
+        "        self._host_set('_b_fact', 2)\n"
+        "        self._set_host('_c_fact', 3)\n"
+    )
+    writes = census({"a.module": source})
+    for fact in ("_a_fact", "_b_fact", "_c_fact"):
+        assert any(write.fact == fact and write.receiver == "page" for write in writes[fact]), writes.get(fact)
+
+
+def test_a_bridge_wrapper_second_writer_is_reported(tmp_path: Path):
+    """Widening SETTER_NAMES is only worth it if a `_host_set` second writer makes the gate red."""
+    live = _live_sources()
+    assert check_ownership(live).findings == [], "the live tree must start green for this probe to mean anything"
+    original = ROOT / "src" / "preview" / "display_bridge.py"
+    copied = tmp_path / "display_bridge.py"
+    copied.write_text(original.read_text(encoding="utf-8")
+                      + "\n\ndef _ownership_probe_writer(bridge):\n"
+                        "    bridge._host_set('_preview_file_origin', 'INPUT')\n",
+                      encoding="utf-8")
+    injected = dict(live)
+    injected["src.preview.display_bridge"] = copied.read_text(encoding="utf-8")
+    findings = check_ownership(injected).findings
+    assert any("src.preview.display_bridge" in finding and "_preview_file_origin" in finding
+               and "second decision-time writer" in finding for finding in findings), findings
 
 
 def test_an_allowlist_entry_whose_site_is_gone_fails():
