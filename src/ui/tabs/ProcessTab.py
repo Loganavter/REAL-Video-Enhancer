@@ -71,7 +71,8 @@ from ...preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
 from ...preview.engine import (Cleared, FrameArrived, FrameShown, LoanAsked, LoanClosed, OwnerNamed,
-                             PauseToggled, Press, Progressed, SerialMinted, Source, SourceOpened)
+                             PauseToggled, Press, Progressed, SerialMinted, Source, SourceOpened,
+                             SourcePreview)
 from ...preview.shadow import MismatchView, source_of
 from ...preview.sink import FILE, FEED, QUEUE as QUEUE_SOURCE, TAIL
 from ...preview.use_cases import present, seek, supply, transport
@@ -1979,6 +1980,31 @@ class ProcessTab:
         except Exception:
             return
         self._shadow_observe(PauseToggled(paused=paused), MismatchView(paused=paused))
+
+    def _shadow_source_preview(self, active: bool) -> None:
+        """Tell the engine whether the pane plays a queued item's own source (wave W4c2, B.5).
+
+        The page is the only reader of the queue's fields and the render's state, so it computes the answer once per
+        push and the engine keeps the copy: `_preview_seek_ceiling` reads it back instead of re-deriving the same rule
+        a second time in the same tick. A page with no engine has nothing to tell and no second answer to give.
+        """
+        if getattr(self, "_shadow", None) is None:
+            return
+        self._shadow_observe(SourcePreview(active=bool(active)), MismatchView())
+
+    def _engine_source_preview(self) -> bool:
+        """The ENGINE's copy of the source-preview fact, or the page's own rule for a page with no engine.
+
+        One writer (the page's predicate, announced through `SourcePreview`), one reader (this copy): the fact used to
+        be re-derived by every caller in a tick, and `reachable()` had no copy of it at all (wave W4c2, B.5).
+        """
+        shadow = getattr(self, "_shadow", None)
+        if shadow is None:
+            return bool(self._queue_source_preview())
+        try:
+            return bool(shadow.state.source_preview)
+        except Exception:
+            return bool(self._queue_source_preview())
 
     def _shadow_progressed(self, *, produced: float, duration: float, reach: float | None, playhead: float,
                            fps: float, showable: bool, failed: bool) -> None:
@@ -4601,7 +4627,7 @@ class ProcessTab:
 
         produced = self._produced_for_band(owner.kind, duration, fraction=self._live_produced_fraction(),
                                            rendering=True)
-        if owner.kind is PreviewBackendKind.QUEUE_FILE and self._queue_output_missing() and not self._queue_source_preview():
+        if owner.kind is PreviewBackendKind.QUEUE_FILE and self._queue_output_missing() and not self._engine_source_preview():
             # Nothing of this item exists to stand on: a press cannot start a timeline of produced frames (owner,
             # 2026-12-04). The bar still paints the item's length, white, with the "not processed yet" plate.
             return 0.0
@@ -4823,6 +4849,9 @@ class ProcessTab:
         controller.set_backend(kind)
         # The clip's NUMBERS are the phase's facts (wave W4c1): one event, one writer, and the ENGINE names the phase
         # from them. The page keeps the facts (it is the only reader of the renderer's counters); the decision moved.
+        # The queue item's own-source fact (B.5) goes first: the reach computed just below reads the engine's copy of
+        # it, and an announcement after the ceiling would leave the ceiling one push behind its own fact.
+        self._shadow_source_preview(self._queue_source_preview())
         reach = self._preview_seek_ceiling(owner, duration)
         failed = self._queue_pane_failed()
         self._shadow_progressed(produced=max(0.0, produced), duration=duration, reach=reach,
@@ -4856,8 +4885,9 @@ class ProcessTab:
             zoom_fit=bool(getattr(self, "_preview_zoom_fit", True)),
             failed=failed,
             # The queue item is being played as its own SOURCE (nothing renders): the plate and the disabled transport
-            # belong to the moments that do not exist while a run writes, not to a file nobody has touched.
-            source_preview=self._queue_source_preview(),
+            # belong to the moments that do not exist while a run writes, not to a file nobody has touched. The
+            # ENGINE's copy is read here (wave W4c2): the page announced the fact once, this push.
+            source_preview=self._engine_source_preview(),
             # … and the phase is the ENGINE's answer to those facts, not a second derivation here (wave W4c1).
             phase=self._engine_phase(),
         )
