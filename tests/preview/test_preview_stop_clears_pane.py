@@ -173,6 +173,40 @@ def test_only_a_completed_clip_keeps_its_last_picture():
     assert pane_keeps_its_frame([-9]) is False
 
 
+def test_the_pass_verdict_is_one_answer_for_the_log_the_card_and_the_pane():
+    """A SIGTERM'd pass is NOT "completed successfully", and the pane keeps nothing - one verdict, not three.
+
+    Measured 2026-12-12 on the owner's log: a SIGTERM at 4.5 s printed `render failed: ... SIGTERM` and then
+    `All render processes completed successfully` (because `all([])` is True and `finish` never read the failure),
+    while the pane kept a frame of a clip that was never produced.
+    """
+    killed = render_job.pass_verdict([-15], failures=["killed by SIGTERM (outside the app)"])
+    assert (killed.completed, killed.failed, killed.stopped, killed.keep_frame) == (False, True, False, False)
+
+    empty = render_job.pass_verdict([])
+    assert empty.completed is False, "no job ran is not 'completed successfully'"
+    assert empty.failed is False, "and it is not a failure to report either"
+    assert empty.keep_frame is True, "there is no picture of this pass to clear"
+
+    stopped = render_job.pass_verdict([-15], user_killed=True)
+    assert stopped.stopped is True and stopped.failed is False and stopped.completed is False
+    assert stopped.keep_frame is False, "a stopped clip is still incomplete"
+
+    clean = render_job.pass_verdict([0])
+    assert (clean.completed, clean.failed, clean.keep_frame) == (True, False, True)
+
+    errored = render_job.pass_verdict([0], failures=["Error closing file: Broken pipe"])
+    assert errored.completed is False and errored.failed is True, "a failure line is a failure even on code 0"
+    assert errored.keep_frame is False
+
+
+def test_one_job_is_clean_only_with_an_accepted_code_and_no_failure_line():
+    assert render_job.job_ok(0) is True
+    assert render_job.job_ok(3221225477) is True, "the Windows ncnn code is the backend's own success"
+    assert render_job.job_ok(-15) is False, "a signal death did not process the clip"
+    assert render_job.job_ok(0, "Error closing file: Broken pipe") is False
+
+
 # --- 2. `finish` performs the decision ------------------------------------------------------------
 
 

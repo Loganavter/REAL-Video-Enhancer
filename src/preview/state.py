@@ -80,6 +80,10 @@ MAX_ZOOM = 8.0
 @dataclass(frozen=True)
 class PreviewState:
     phase: PreviewPhase = PreviewPhase.IDLE
+    #: The ENGINE's plate answer (rule 10: `engine.plate_of`), or `None` when the caller reported none - a state the
+    #: controller builds between two pushes, a hand-built double. `None` means "not reported", never "no plate": the
+    #: painter then falls back to the same rule over this snapshot.
+    not_ready: bool | None = None
     backend: PreviewBackendKind = PreviewBackendKind.NONE
     mode: str = "single"
     zoom_fit: bool = True

@@ -27,7 +27,7 @@ import logging
 from PySide6.QtCore import QObject, Signal
 
 from .backends import NoBackend, PlaybackBackend
-from .engine import phase_of
+from .engine import phase_of, plate_of
 from .session import PreviewSession
 from .state import (
     MAX_ZOOM,
@@ -116,7 +116,8 @@ class PreviewController(QObject):
     # -- facts from the page -----------------------------------------------------------------------
 
     def observe(self, *, phase: PreviewPhase | None = None, is_playing: bool | None = None,
-                has_picture: bool | None = None, backend: PreviewBackendKind | None = None, **fields) -> None:
+                has_picture: bool | None = None, backend: PreviewBackendKind | None = None,
+                not_ready: bool | None = None, **fields) -> None:
         """Merge what the page sees and emit one `stateChanged` when the state actually changed.
 
         `fields` are the `PreviewState` numbers (`playhead`, `produced`, `duration`, `source_frames`, `frames_done`,
@@ -131,12 +132,13 @@ class PreviewController(QObject):
             self._has_picture = bool(has_picture)
         if fields:
             self._state = self._state.with_(**fields)
-        self._state = self._state.with_(phase=self._resolve_phase(phase))
+        self._state = self._state.with_(phase=self._resolve_phase(phase),
+                                        not_ready=self._resolve_not_ready(not_ready))
         self._emit()
 
     def refresh(self) -> None:
         """Re-derive the phase and re-emit the current state (the page changed an owner, the widgets must re-read)."""
-        self._state = self._state.with_(phase=self._derived_phase())
+        self._state = self._state.with_(phase=self._derived_phase(), not_ready=self._derived_not_ready())
         self._emit()
 
     def close(self) -> None:
@@ -350,6 +352,24 @@ class PreviewController(QObject):
         if phase is not None:
             return phase
         return self._derived_phase()
+
+    def _resolve_not_ready(self, not_ready: bool | None) -> bool:
+        """The plate a write lands on: the caller's (the page passes the ENGINE's), else this snapshot's own reading."""
+        if not_ready is not None:
+            return bool(not_ready)
+        return self._derived_not_ready()
+
+    def _derived_not_ready(self) -> bool:
+        """This snapshot's plate by the ENGINE's rule (`engine.plate_of`) - the no-engine / between-pushes fallback."""
+        return plate_of(
+            source_preview=bool(self._state.source_preview),
+            failed=bool(self._state.failed),
+            has_picture=bool(self._state.picture),
+            produced=float(self._state.produced),
+            duration=float(self._state.duration),
+            playhead=float(self._state.playhead),
+            fps=float(self._state.fps),
+        )
 
     def _derived_phase(self) -> PreviewPhase:
         """This snapshot's phase by the ENGINE's rule (`engine.phase_of`) - the one place `BUFFERING` is named.

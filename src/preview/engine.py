@@ -279,6 +279,18 @@ class EngineState:
             return bool(self.showable)
         return bool(self.has_picture) or self.source is not Source.NONE
 
+    def not_ready(self) -> bool:
+        """This state's plate answer (rule 10) - the dark screen and its sentence, or neither."""
+        return plate_of(
+            source_preview=self.source_preview,
+            failed=self.failed,
+            has_picture=self.has_picture,
+            produced=self.produced,
+            duration=self.duration,
+            playhead=self.playhead,
+            fps=self.fps,
+        )
+
     def phase(self) -> PreviewPhase:
         """This state's phase, derived (rule 9) - `IDLE`/`READY`/`PLAYING`/`BUFFERING`."""
         return phase_of(
@@ -313,6 +325,37 @@ def phase_of(*, pictured: bool, playing: bool, growing: bool, produced: float, d
         if not decision.older_than(playhead, ceiling, frame_interval(float(fps)) / 2.0):
             return PreviewPhase.BUFFERING
     return PreviewPhase.PLAYING
+
+
+def plate_of(*, source_preview: bool, failed: bool, has_picture: bool, produced: float, duration: float,
+             playhead: float, fps: float) -> bool:
+    """THE one "the pane is not ready" rule (rule 10): the dark screen and its sentence, or neither.
+
+    Plain facts, like `phase_of`, so the engine's state and the controller's snapshot fallback read ONE table:
+
+    * the moment is past the produced band (`playhead > produced + one frame`, or nothing produced at all) - a scrub
+      into the grey part, or an item whose job has written nothing;
+    * the pane holds NO picture while the output is still being made (`produced < duration` without a picture) - a
+      stopped or just-started render, where the pane is already the dark matte.
+
+    A SOURCE PREVIEW is the exception: the pane plays the queued item's own file while nothing renders, so a moment
+    always exists (measured 2026-12-10). The exception is cancelled by `failed`: a CRASHED pass is not "a file to
+    watch" - the page announces `source_preview` as soon as the render is idle and the output missing, and the pane
+    then kept its last frame while the queue decoder took twelve seconds to open the input at that moment
+    (measured 2026-12-12 on the owner's log: `job=Failed` -> `pump n=2 ... ms=11919` -> the stale frame). The caption
+    already carries the failed sentence (`FAILED_NOTE`), so the plate is the honest screen there.
+    """
+    if bool(source_preview) and not bool(failed):
+        return False
+    duration = max(0.0, float(duration))
+    if duration <= 0.0:
+        return False
+    produced = max(0.0, float(produced))
+    if produced <= 0.0:
+        return True
+    if max(0.0, float(playhead)) > produced + frame_interval(float(fps)):
+        return True
+    return (not bool(has_picture)) and produced + 1e-6 < duration
 
 
 # --- events: one frozen dataclass per real thing that happens --------------------------------------------

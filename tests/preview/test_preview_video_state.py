@@ -78,8 +78,12 @@ def test_the_event_line_names_the_panes_phase(monkeypatch, lines):
 
 def test_the_video_line_is_one_per_change_and_only_at_level_two(monkeypatch, lines):
     """`run`/`job`/`row` change-only: a cancelled job and a finished one are different lines, not one `idle`."""
+    row = SimpleNamespace(inputFile="/tmp/clip.mov", state=SimpleNamespace(status="rendering"))
+    queue = SimpleNamespace(getQueue=lambda: [row])
     tab = SimpleNamespace(_render_state="running", status="Rendering",
-                          _queue_row_status=lambda: "running")
+                          currentRenderOptions=SimpleNamespace(inputFile="/tmp/clip.mov"),
+                          _queue_pane_input="/tmp/clip.mov",
+                          parent=SimpleNamespace(renderQueue=queue))
 
     _level(monkeypatch, "1")
     ProcessTab._note_video_state(tab)
@@ -88,10 +92,11 @@ def test_the_video_line_is_one_per_change_and_only_at_level_two(monkeypatch, lin
     _level(monkeypatch, "2")
     ProcessTab._note_video_state(tab)
     ProcessTab._note_video_state(tab)                     # the same triple: no second line
-    tab._render_state, tab.status, tab._queue_row_status = "idle", "", (lambda: "cancelled")
+    tab._render_state, tab.status = "idle", ""
+    row.state.status = "cancelled"
     ProcessTab._note_video_state(tab)
     lines_video = [line for line in lines if line.startswith("preview: video")]
     assert lines_video == [
-        "preview: video run=running job=Rendering row=running",
+        "preview: video run=running job=Rendering row=rendering",
         "preview: video run=idle job=- row=cancelled",
     ], lines_video
