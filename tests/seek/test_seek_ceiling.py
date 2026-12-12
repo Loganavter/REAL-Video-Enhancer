@@ -345,6 +345,24 @@ def test_a_source_preview_asks_for_the_sources_own_pixels():
     assert tab._pane_display_box() == (1440, 1080)
 
 
+def test_a_results_full_resolution_box_is_the_size_in_the_outputs_own_name():
+    """Measured 2026-12-10: a 2880x2160 output under a model that claims scale 4 asked for a 5760x4320 box.
+
+    `modelScale` is a claim about the MODEL, not about the result: the app writes the real result size into the
+    output's own name (`output_path.derived`: `…_24.0fps_2880x2160_(19).mkv`), and that is the number the person
+    reads in the output field. The full-resolution box (a 1:1 press) must use it; only a SOURCE preview multiplies
+    the source's own pixels. Before `ea529e7c` the box was `videoWidth × modelScale`, i.e. twice the result here.
+    """
+    pane = _ResizablePane(fitted=False)
+    tab = _box_tab(pane, output="/out/clip_24.0fps_2880x2160_(19).mkv", model_scale=4)
+    tab.currentRenderOptions.outputPath = "/out/clip_24.0fps_2880x2160_(19).mkv"
+
+    assert tab._pane_picture_size() == (2880, 2160), (
+        "the result's box is the size in its own name, not videoWidth × modelScale (1440 × 4 = 5760)")
+    assert tab._pane_display_box() == (2880, 2160), (
+        "a 1:1 press composes at the result's real size, not at a scaled lie")
+
+
 def test_a_fit_to_zoom_transition_reannounces_the_box_and_reopens_the_decoder():
     """The feed must compose at the new box, and the item's decoder - capped when it opened - must reopen at it."""
     pane = _ResizablePane(fitted=True)
