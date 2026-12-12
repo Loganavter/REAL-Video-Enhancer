@@ -3377,8 +3377,8 @@ class RenderQueueTable(QWidget):
 
     def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None,
                  header: bool = True, selection_mode: str = "single", visible_rows: int | None = None,
-                 surface_token: str = "dialog.background", painted: bool | None = None,
-                 settings: Any = None):
+                 surface_token: str = "dialog.background", fade_token: str | None = None,
+                 painted: bool | None = None, settings: Any = None):
         super().__init__(parent)
         self._metrics = metrics or QueueRowMetrics.resolve()
         # Resolved here, not by the host: the tab and the card are the same widget and must not depend on one of them
@@ -3433,9 +3433,22 @@ class RenderQueueTable(QWidget):
         self._surface_token = surface_token
         # The body is transparent (the plate is this table's), so it cannot derive the edge ramp's colour from itself:
         # the host states the token once, and the area re-resolves it on a theme switch like its own surface.
+        #: The colour the edge ramp ends in: the PLATE'S OWN, resolved from the same token `paintEvent` fills with.
+        #: The body is transparent, so it cannot derive the ramp from itself; a host token was the old answer and it
+        #: let the ramp be a DIFFERENT colour from the plate the rows actually sit on (a visible band at the list's
+        #: edges, reported 2026-12-12). Now the ramp is restated from the plate's colour whenever that colour can
+        #: change - construction and a theme switch - so "fade = background" is true by construction.
+        self._fade_token = fade_token
         self._body = QueueRowsView(self, metrics=self._metrics, surface_token=None,
-                                   fade_token=surface_token or "dialog.background",
+                                   fade_token=fade_token or surface_token,
                                    corner_radius=self.plate_radius(), painted=painted)
+        self._restate_plate_fade()
+        try:
+            from sli_ui_toolkit.theme import ThemeManager
+
+            ThemeManager.get_instance().theme_changed.connect(self._restate_plate_fade)
+        except Exception:  # pragma: no cover - a table built before a palette is installed
+            pass
         if self._header is not None:
             # The band reads the ROWS' width (the body owns the scrollbar strip), so a caption stands over its own
             # column by construction; the reserve is only the fallback while no row exists.
@@ -3621,6 +3634,29 @@ class RenderQueueTable(QWidget):
             return max(0, int(scaled_px(CONTENT_PLATE_RADIUS_PX)))
         except Exception:  # pragma: no cover - no scale manager under a stubbed toolkit
             return max(0, int(QUEUE_ROW_RADIUS_PX))
+
+    def _restate_plate_fade(self, *_args) -> None:
+        """Paint the edge ramp in the PLATE's colour - the exact colour `paintEvent` fills, re-read on a theme switch.
+
+        A ramp is only invisible when it ends in the colour the content sits on. The body is transparent, so this is
+        the one place that can resolve that colour; a host may still override it with `fade_token` (the card's own
+        tokens), and an unresolvable token leaves the area's own default alone instead of guessing.
+        """
+        body = getattr(self, "_body", None)
+        if body is None:
+            return
+        token = getattr(self, "_fade_token", None) or getattr(self, "_surface_token", None)
+        if not token:
+            return
+        try:
+            from PySide6.QtGui import QColor
+            from sli_ui_toolkit.theme import ThemeManager
+
+            colour = QColor(ThemeManager.get_instance().get_color(token))
+        except Exception:  # pragma: no cover - a table built before a palette is installed
+            return
+        if colour.isValid():
+            body.set_edge_fade_colour(colour)
 
     def paints_plate(self) -> bool:
         """Whether this table paints its own frame (`surface_token`): the card lets ITS card paint one instead."""
@@ -4670,6 +4706,7 @@ class RenderQueueTable(QWidget):
 def render_queue(rows: int | None = None, *, parent: QWidget | None = None,
                  selection_mode: str = "extended", header: bool = True,
                  surface_token: str | None = "dialog.background",
+                 fade_token: str | None = None,
                  painted: bool | None = None, settings: Any = None) -> RenderQueueTable:
     """Build THE render-queue widget: one class, one place its box is stated (defect 4, 2026-12-08).
 
@@ -4683,4 +4720,5 @@ def render_queue(rows: int | None = None, *, parent: QWidget | None = None,
     """
     return RenderQueueTable(parent, metrics=QueueRowMetrics.resolve(), header=header,
                             selection_mode=selection_mode, visible_rows=rows,
-                            surface_token=surface_token, painted=painted, settings=settings)
+                            surface_token=surface_token, fade_token=fade_token,
+                            painted=painted, settings=settings)
