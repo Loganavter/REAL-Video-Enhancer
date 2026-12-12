@@ -53,6 +53,7 @@ Two more rules this file is built around, each owned in one place:
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import time
@@ -606,6 +607,30 @@ def start_press_refusal(window, verb: str, *, kind: str | None = None) -> dict |
     print(f"capture-server: refused {verb.strip()!r}, {blocking_output} exists "
           f"(the press would open a modal on the GUI thread)", flush=True)
     return report
+
+
+def add_to_queue(window) -> str | None:
+    """Ask the window to add the current input, letting IT make the overwrite decision (no modal in the channel).
+
+    `MainWindow.addToRenderQueue` owns the output-path derivation - including the stale `_(n)` bump - so the
+    channel must not copy it. With `ask_overwrite=False` the window returns the path it would have asked about
+    and adds nothing; the verb then refuses with the dialog's own sentence. A window whose add method does not
+    take the flag (a test double, an older window) is called the old way and this helper answers None - the
+    gate then relies on that window's own checks exactly as before.
+
+    Returns the path that would open a dialog, or None when the add ran (or cannot be asked).
+    """
+    adder = getattr(window, "addToRenderQueue", None)
+    if not callable(adder):
+        return None
+    try:
+        accepts = "ask_overwrite" in inspect.signature(adder).parameters
+    except (TypeError, ValueError):
+        accepts = False
+    if accepts:
+        return adder(ask_overwrite=False)
+    adder()
+    return None
 
 
 def drain_requests(root: str, dispatch, *, state: dict | None = None, now: float | None = None,
@@ -2247,6 +2272,8 @@ def install(window) -> None:
                 print(f"capture-server: queue {path} failed: {report['error']}", flush=True)
 
         def _add(ticks: int) -> None:
+            from ..tabs.ProcessTab import OVERWRITE_QUESTION
+
             probe = getattr(window, "_batchProbe", None)
             # A SINGLE file is read on its own async probe (`videoProbePending`), and `addToRenderQueue` refuses while
             # it is set - "Still reading the file...". Waiting only for the batch probe made `queue:<file>` add nothing
@@ -2257,7 +2284,22 @@ def install(window) -> None:
             if waiting and ticks < 200:
                 QTimer.singleShot(100, lambda: add(ticks + 1))
                 return
-            window.addToRenderQueue()
+
+            def refuse(blocking: str) -> None:
+                # No row, no file, no dialog: the window handed back the path its own derivation would have
+                # asked about, so the answer names THAT file with the dialog's own sentence.
+                report["error"] = OVERWRITE_QUESTION
+                report["refused"] = "overwrite"
+                report["output"] = str(blocking)
+                report["rows"] = window.page_handles.queue.renderQueueListWidget.count()
+                _finish(report)
+                print(f"capture-server: queue {path} refused, {blocking} exists "
+                      f"(the add would open a modal on the GUI thread)", flush=True)
+
+            blocking = add_to_queue(window)
+            if blocking is not None:
+                refuse(blocking)
+                return
             if window.page_handles.queue.renderQueueListWidget.count() == 0:
                 # No op runs without a model selected; the probe is a measurement tool, so it states one instead of
                 # reporting "0 rows" with no reason.
@@ -2267,7 +2309,10 @@ def install(window) -> None:
                 box.setChecked(True)
                 if combo.count():
                     combo.setCurrentIndex(combo.count() - 1)
-                window.addToRenderQueue()
+                blocking = add_to_queue(window)
+                if blocking is not None:
+                    refuse(blocking)
+                    return
             report["rows"] = window.page_handles.queue.renderQueueListWidget.count()
             report["files"] = [row.inputFile for row in window.renderQueue.getQueue()]
             _finish(report)
@@ -3180,9 +3225,20 @@ def install(window) -> None:
             QTimer.singleShot(100, lambda: press_start(ticks + 1))
 
         def press_add() -> None:
+            from ..tabs.ProcessTab import OVERWRITE_QUESTION
+
             select_a_backend()
             select_a_model()
-            window.page_handles.general.addToRenderQueueButton.click()
+            # The Add button's slot is `addToRenderQueue`, which opens the modal when the output exists. A
+            # control verb runs on the GUI thread: ask the window to decide instead. A returned path is the one
+            # the dialog would have named, so answer with its own sentence and add nothing.
+            blocking = add_to_queue(window)
+            if blocking is not None:
+                result["started"] = False
+                result["refused"] = "overwrite"
+                result["output"] = str(blocking)
+                finish(OVERWRITE_QUESTION)
+                return
             QTimer.singleShot(200, _guarded_step(finish, press_start))
 
         def wait_loaded(ticks: int = 0) -> None:
