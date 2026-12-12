@@ -35,11 +35,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject
 
-from .engine import PauseToggled
+from .engine import PauseToggled, SetWanted, Wanted
 from .inputs import inputs_of
 from .owner import owner_of
 from .port import PreviewHostPort
-from .shadow import ShadowEngine
+from .shadow import MismatchView, ShadowEngine
 from .sink import PreviewSink
 from .use_cases import transport
 
@@ -228,3 +228,27 @@ class PreviewHost(QObject):
             shadow.observe(event, page=view)
         except Exception:
             pass                      # a diagnostic beside the page must never change the page
+
+    def wanted(self, page_wants: bool) -> bool:
+        """The ONE performed effect (wave W4c2, B.6): the page announces the byte it wants, the engine answers.
+
+        Every other effect on these events is observed and discarded (the shadow's rule). The request byte is the
+        first one ADOPTED, because it has no second writer: the renderer stages a picture only while it is set, the
+        page wrote it from four places, and a page that has just emptied its pane has nowhere else to take it back
+        from. The engine is asked with `Wanted` and its `SetWanted` answer is what the caller writes - once, through
+        `ProcessTab._write_display_wanted`. A page with no engine keeps its own answer (the harness contract).
+        """
+        shadow = self._shadow
+        if shadow is None:
+            return bool(page_wants)
+        try:
+            effects = shadow.observe(Wanted(bool(page_wants)), page=MismatchView())
+        except Exception:
+            return bool(page_wants)
+        for effect in effects:
+            if isinstance(effect, SetWanted):
+                return bool(effect.wanted)
+        try:
+            return bool(shadow.state.wanted)
+        except Exception:
+            return bool(page_wants)

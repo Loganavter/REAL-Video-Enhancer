@@ -31,12 +31,30 @@ from ..owner import owner_of
 from ..sink import FILE, QUEUE
 from ..state import PreviewBackendKind
 
-__all__ = ["on_preview_seek", "request_display_seek", "set_display_ask", "settle_display_answer"]
+__all__ = ["arm_display_wanted", "on_preview_seek", "request_display_seek", "set_display_ask",
+           "settle_display_answer"]
 
 
 #: "the generation is not part of this write": `None` is a VALUE (an ask the block could not name), so the writer needs
 #: a sentinel of its own.
 _UNSET = object()
+
+
+def arm_display_wanted(tab, wanted: bool) -> None:
+    """Arm the renderer's request byte through the page's ONE writer (wave W4c2, B.6).
+
+    A press on a held pane is the one case where the byte must go ON before the ask is written: the renderer publishes
+    an on-demand frame only while it is set. The page's writer answers through the engine, so the byte and the pane's
+    state cannot disagree. A hand-built harness tab (`SimpleNamespace`) predates the writer and keeps the chain write it
+    always had - its fields are the whole contract, and the chain is the object the byte belongs to.
+    """
+    writer = getattr(tab, "_write_display_wanted", None)
+    if callable(writer):
+        writer(bool(wanted))
+        return
+    chain = tab._display_chain()
+    if chain is not None:
+        chain.set_wanted(bool(wanted))
 
 
 def set_display_ask(tab, *, pending: bool | None, generation=_UNSET, fraction: float | None = None,
@@ -476,9 +494,11 @@ def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
     held_ask = hold or bool(getattr(tab, "_preview_paused", True))
     if held_ask:
         # The ask's ONE writer opens it here, before the block is written (see the paragraph above): the generation is
-        # not known yet, and the engine hears the ask as one it could not name until the second call names it.
+        # not known yet, and the engine hears the ask as one it could not name until the second call names it. The
+        # byte is armed through the page's ONE writer (wave W4c2, B.6): a direct chain write would be a second writer
+        # the engine never hears, and the next tick's clear would then contradict a byte nobody set.
         set_display_ask(tab, pending=True, fraction=fraction, why="press")
-        chain.set_wanted(True)
+        arm_display_wanted(tab, True)
     generation = chain.request_seek(target)
     # ONE call for the slot's generation in both cases: a held ask is already open (the arm above) and this names the
     # generation it went out with; an export's un-held press names it too, without touching the ask.

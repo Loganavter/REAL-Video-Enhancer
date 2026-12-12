@@ -398,7 +398,12 @@ class DisplayBridge(QObject):
             # the engine) BEFORE `set_wanted`, whose owner read includes the pending ask.
             self._set("_display_loan_paid", True)
             seek_use_case.set_display_ask(self._host, pending=False, why="answer", holder=self._ask_holder())
-            self.set_wanted(False)
+            writer = getattr(self._host, "_write_display_wanted", None)
+            if callable(writer):
+                # The page's ONE byte writer (wave W4c2, B.6): the engine answers, and the page writes once.
+                writer(False)
+            else:
+                self.set_wanted(False)
         return True
 
     def _admit(self, source, moment, seek_answer, holding: bool, pending: bool):
