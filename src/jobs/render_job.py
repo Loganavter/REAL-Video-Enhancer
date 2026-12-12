@@ -520,14 +520,21 @@ class RenderJobController(QObject):
                 terminal_log.close()
             self.return_codes.append(self.renderProcess.wait())
             code = self.return_codes[-1]
-            ok = job_ok(code, render_failure)
-            if not ok and not render_failure:
+            # A STOP IS NOT A FAILURE (the same rule `pass_verdict` states for the pass): the person's cross sends
+            # SIGTERM, ffmpeg answers with a broken pipe, and the job would otherwise be recorded as a failure - which
+            # is what made the pane keep the plate after a stop and post the failed caption (`failed=1`) although the
+            # row was cancelled and its own file is perfectly watchable (measured 2026-12-12 on the owner's run).
+            stopped = bool(self._host_field("userKilled")) or bool(self._host_field("_pass_cancelled"))
+            if stopped:
+                render_failure = ""
+            ok = job_ok(code, render_failure) and not stopped
+            if not ok and not stopped and not render_failure:
                 # The MEANING of the code, not the number: `-15` is "killed by SIGTERM (stopped from outside - on this
                 # machine that is usually the memory killer)", and the backend's own last error line follows it.
                 render_failure = describe_exit(code, self._host_field("_backend_reason")
                                                or self._host_field("_backend_last_error"))
                 host.setStatus("Failed")
-            if not ok:
+            if not ok and not stopped:
                 # Whatever the exit code, the row's hover line and the popup both read this: the
                 # mark_finished(ok=False) path IS the error surface (src/ui/render/render_jobs.py state_text
                 # appends state.error to the row's line).
@@ -544,7 +551,10 @@ class RenderJobController(QObject):
                 if len(line) > 2:
                     log(line)
 
-            renderQueue.mark_finished(renderOptions, ok=ok, error="" if ok else render_failure)
+            if stopped:
+                renderQueue.mark_cancelled(renderOptions)
+            else:
+                renderQueue.mark_finished(renderOptions, ok=ok, error="" if ok else render_failure)
             host.refreshQueueRows()
 
         host.closePausedSharedMemory()

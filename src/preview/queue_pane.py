@@ -394,6 +394,18 @@ class QueuePaneController(QObject):
             # Plan P3d: the seek below publishes this decoder's own held picture; the engine admits that one open.
             self._host.observe_source_opened()
         decoder = self._queue_pane_decoder
+        # A REUSED decoder publishes in the pane's CURRENT epoch. The finish hand-over mints a new generation, and a
+        # decoder born before it keeps its birth number - every frame it delivers is then refused as a stranger, so
+        # the last RENDERED frame stays on the pane after a killed pass (measured 2026-12-12 on the owner's log:
+        # `producer dropped source=queue why=epoch epoch=2 pane_epoch=3` right after `job=Failed`, while the rule says
+        # a stopped pass shows its INPUT). A new decoder keeps the mint at its birth; a reused one names the instance
+        # that owns the pane NOW.
+        current = self._epoch_now()
+        if current is not None and self.owns():
+            try:
+                decoder.produced_epoch = int(current)
+            except Exception:
+                pass
         try:
             decoder.pause()
         except Exception as exc:
@@ -430,7 +442,8 @@ class QueuePaneController(QObject):
         except TypeError:              # a decoder without the cap: full resolution, still one painter
             decoder = VideoDecoder(pixel_format="rgb24", content_time=True)
         decoder.frame_ready.connect(
-            lambda frame, decoder=decoder: self.on_frame(frame, epoch=getattr(decoder, "produced_epoch", None)))
+            lambda frame, decoder=decoder: self.on_frame(frame, epoch=getattr(decoder, "produced_epoch", None),
+                                                         producer=decoder))
         decoder.opened.connect(self.on_decoder_opened)
         decoder.error.connect(lambda message: log(f"queue pane: {message}"))
         # The decoder's own census (`request`/`pump`/`walk`/`rewind`) at level 2. A queue-item press was measured at
@@ -452,7 +465,7 @@ class QueuePaneController(QObject):
     def on_decoder_opened(self, duration: float, fps: float, frames_total: float) -> None:
         self._queue_pane_duration = float(duration) or 0.0
 
-    def on_frame(self, frame, epoch=None) -> None:
+    def on_frame(self, frame, epoch=None, producer=None) -> None:
         """One frame from the queue decoder: painted only while the queue tab still owns the pane, in ITS epoch.
 
         `frame_ready` is delivered queued, so a decoder closed by a tab switch can deliver a frame it emitted before
@@ -460,16 +473,25 @@ class QueuePaneController(QObject):
         The raw ownership flag is the right read HERE and only here: this is a FRAME gate (does the picture that just
         arrived still have a painter), while every decision about the pane reads the owner's kind.
 
-        `epoch` is the producing DECODER INSTANCE's stamp (`show_item` sets it at birth). A row change makes a new
-        instance the painter in the same call, so the superseded decoder's queued picture must be refused on its own
-        number - the sink's epoch check used to be satisfied by construction, because the number was minted at
-        delivery (`producer-surface.md` §D, D1).
+        `producer` is the DECODER INSTANCE that emitted the frame, and it is the identity this gate uses: the pane
+        remembers the one decoder it shows (`_queue_pane_decoder`), so a replaced instance's queued picture is refused
+        while the CURRENT one is admitted whatever the page's result generation has climbed to. Comparing the birth
+        number against that generation was wrong: the generation is minted per seek/sweep (measured 2026-12-12 on the
+        owner's log, `pane_epoch` 8 -> 201 within seconds), so a long-lived queue decoder was refused for ever and the
+        original never painted after a killed pass - `producer dropped ... why=epoch epoch=3 pane_epoch=201`.
+        `epoch` stays in the record for the reader; `producer=None` (an older caller, a double) keeps the number check.
         """
         if not self._may_paint():
             return
         if frame is None:
             return                      # no picture arrived: no FrameArrived for the shadow either
-        if not self._epoch_is_current(epoch):
+        if producer is not None:
+            if producer is not self._queue_pane_decoder:
+                telemetry.event("producer dropped", source=QUEUE_SOURCE, why="instance",
+                                epoch="-" if epoch is None else int(epoch),
+                                pane_epoch="-" if self._epoch_now() is None else int(self._epoch_now()))
+                return
+        elif not self._epoch_is_current(epoch):
             telemetry.event("producer dropped", source=QUEUE_SOURCE, why="epoch",
                             epoch="-" if epoch is None else int(epoch),
                             pane_epoch="-" if self._epoch_now() is None else int(self._epoch_now()))
@@ -481,8 +503,15 @@ class QueuePaneController(QObject):
         # (or the whole frame when there is no crop) is copied.
         raw = bytes(frame.buffer)
         image = QImage(raw, frame.width, frame.height, frame.stride, QImage.Format.Format_RGB888)
+        # THE PICTURE CARRIES THE PANE'S CURRENT EPOCH, not the decoder's birth number: the queue's item is not a
+        # RESULT of the render's generation, and the sink's one comparison reads the picture's stamp against the
+        # page's - a birth number is stale the moment any seek or sweep mints. The INSTANCE check above is the queue's
+        # identity; the stamp says "this picture belongs to what the pane shows now" (measured 2026-12-12: with the
+        # birth stamp the sink refused every original frame once `pane_serial` climbed past it).
+        current_epoch = self._epoch_now()
         self.show_still(getattr(frame, "pts", None), image, index=getattr(frame, "index", None),
-                        gui_ms=(time.perf_counter() - path_started) * 1000.0, epoch=epoch)
+                        gui_ms=(time.perf_counter() - path_started) * 1000.0,
+                        epoch=epoch if current_epoch is None else int(current_epoch))
 
     def reopen_at_current(self) -> None:
         """Re-open the item's decoder at the CURRENT box, held where it stands.

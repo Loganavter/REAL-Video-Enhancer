@@ -713,6 +713,25 @@ class RenderQueue:
             names = list(self.inputNameList)
         self._publish(names)
 
+    def mark_cancelled(self, renderable: RenderOptions) -> None:
+        """A STOPPED job's row: `cancelled`, never `done` and never `failed`.
+
+        The transport's cross stops a pass without cancelling the row first, and the exit code alone cannot say
+        "the person stopped it": with `ok` reading only the code + the backend's broken-pipe line, that row became
+        `failed` (a failure it was not), and with the pass verdict saying "a stop is not a failure" it became `done`
+        - "finished at 4% of its frames" (measured 2026-12-12 on the owner's run). A stop is its own terminal
+        state: the numbers it reached stay, and `requeue_selected` puts it back.
+        """
+        with self._lock:
+            state = getattr(renderable, "state", None)
+            if state is None:
+                return
+            state.status = "cancelled"
+            state.finished_mono = _monotonic()
+            state.finished_wall = _wallclock()
+            names = list(self.inputNameList)
+        self._publish(names)
+
     def selectedRows(self) -> list[int]:
         view = self._view
         getter = getattr(view, "selected_rows", None)

@@ -173,6 +173,31 @@ def test_only_a_completed_clip_keeps_its_last_picture():
     assert pane_keeps_its_frame([-9]) is False
 
 
+def test_a_stopped_row_is_cancelled_never_done_and_never_failed():
+    """The transport's cross stops a pass without cancelling the row: the row must end `cancelled`.
+
+    Measured 2026-12-12 on the owner's run: the stop wrote `render failed` (code -15 plus ffmpeg's broken pipe), then,
+    once a stop stopped counting as a failure, the row became `done` - "finished at 4% of its frames". Neither is a
+    stop: `mark_cancelled` is its own terminal state, with the numbers it reached kept and `requeue_selected` to put it
+    back.
+    """
+    from src.ui.render.RenderQueue import RenderQueue
+
+    class _Options:
+        def __init__(self) -> None:
+            self.inputFile = "/tmp/clip.mov"
+            self.outputPath = "/tmp/clip.mkv"
+            self.state = SimpleNamespace(status="rendering", progress=0.04, error="")
+
+    queue = RenderQueue()
+    row = _Options()
+    queue.queue.append(row)
+    queue.mark_cancelled(row)
+    assert row.state.status == "cancelled", row.state.status
+    assert queue.getQueue() == [row], "the row keeps its place (requeue puts it back)"
+    assert row.state.progress == 0.04, "and the numbers it reached are not rewritten as a finish"
+
+
 def test_the_pass_verdict_is_one_answer_for_the_log_the_card_and_the_pane():
     """A SIGTERM'd pass is NOT "completed successfully", and the pane keeps nothing - one verdict, not three.
 

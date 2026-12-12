@@ -124,6 +124,7 @@ class _Host:
         object.__setattr__(self, "jobs", list(jobs or []))
         object.__setattr__(self, "pauses", [])
         object.__setattr__(self, "pictures", [])
+        object.__setattr__(self, "picture_epochs", [])
         object.__setattr__(self, "playbacks", [])
         object.__setattr__(self, "writes", [])
         object.__setattr__(self, "released", released)
@@ -144,8 +145,9 @@ class _Host:
     def pause(self) -> None:
         self.pauses.append(True)
 
-    def show_picture(self, source, moment, image, **_kwargs) -> None:
+    def show_picture(self, source, moment, image, **kwargs) -> None:
         self.pictures.append((source, moment))
+        self.picture_epochs.append(kwargs.get("epoch"))
 
     def open_playback(self, path, position) -> None:
         self.playbacks.append((path, position))
@@ -362,6 +364,68 @@ def test_the_hand_back_falls_back_to_the_render_head_when_the_pane_has_no_moment
     controller.repaint_render_owner()
 
     assert host.live_tail.seeks == [(8.0, True)], host.live_tail.seeks
+
+
+def test_a_reused_decoder_publishes_in_the_panes_current_epoch(decoder):
+    """A killed pass mints a new epoch; the REUSED decoder must follow it, or the original never paints.
+
+    Measured 2026-12-12 on the owner's log: after `job=Failed` the hand-back reopened the item's own file on the
+    SAME decoder (born before the finish minted a new generation), so every frame it delivered was refused -
+    `producer dropped source=queue why=epoch epoch=2 pane_epoch=3` - and the last rendered frame stayed on the pane
+    although the rule says a stopped pass shows its INPUT.
+    """
+    host = _Host(jobs=[_job("/out/job.mkv")])
+    state = {"generation": 2}
+
+    def generation() -> int:
+        return state["generation"]
+
+    host.generation = generation
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller.show_item("/out/job.mkv")
+    first = decoder.instances[-1].produced_epoch
+
+    state["generation"] = 3                      # the finish hand-over's mint
+    controller.show_item("/out/job.mkv")         # the same file: the decoder is REUSED
+    assert decoder.instances[-1] is not None and len(decoder.instances) == 1, (
+        f"the same path must reuse its decoder: {decoder.instances}")
+    assert first == 2
+    assert decoder.instances[-1].produced_epoch == 3, (
+        "the reused decoder publishes in the pane's current epoch, so its frames are admitted")
+
+
+def test_the_current_decoder_paints_in_the_panes_epoch_after_any_mint(decoder):
+    """A killed pass leaves a reused decoder whose birth number is older than every later mint.
+
+    Measured 2026-12-12 on the owner's log: after `job=Failed` the hand-back reopened the item's own file, the
+    generation kept climbing (`pane_epoch` 8 -> 201 within seconds), and EVERY original frame was refused
+    (`producer dropped ... why=epoch epoch=3 pane_epoch=201`) - so the pane stayed on placeholders. The queue's
+    identity is the decoder INSTANCE; its picture carries the pane's CURRENT epoch, which is what the sink's one
+    comparison reads.
+    """
+    host = _Host(jobs=[_job("/out/job.mkv")])
+    state = {"generation": 2}
+    host.generation = lambda: state["generation"]
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller.show_item("/out/job.mkv")
+    current = controller._queue_pane_decoder
+
+    state["generation"] = 57                 # a seek/sweep mints; the decoder is the same instance
+    frame = SimpleNamespace(buffer=bytes(12), width=2, height=2, stride=6, pts=7.5, index=0)
+    controller.on_frame(frame, epoch=2, producer=current)
+    assert host.pictures[-1] == (QUEUE_SOURCE, pytest.approx(7.5)), (
+        "the current decoder's frame is admitted whatever the generation climbed to")
+    assert host.picture_epochs[-1] == 57, (
+        f"and it paints as the pane's CURRENT epoch, not its birth number: {host.picture_epochs}")
+
+    replaced = object()
+    before = len(host.pictures)
+    controller.on_frame(frame, epoch=2, producer=replaced)
+    assert len(host.pictures) == before, "a REPLACED instance's queued frame is still refused"
 
 
 def test_a_frame_after_the_handover_is_refused():
