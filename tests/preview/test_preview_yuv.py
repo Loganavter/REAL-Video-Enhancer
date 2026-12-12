@@ -335,17 +335,25 @@ def test_the_rgba_wrapper_is_unchanged_and_clears_a_standing_planes_frame(pane):
     assert pane.shown() == ("frame", 2)
 
 
-def test_set_frame_keeps_its_public_signature():
-    """The host calls this; the planes path is additive and may not reshape the existing API."""
+def test_the_pane_accepts_the_hosts_documented_call(pane):
+    """The host's call is the contract: the documented keyword names land on the identity fields it reads.
+
+    The old pin compared `inspect.signature` names, so an ADDITIVE keyword (a new optional identity field) failed while
+    every caller still worked. This calls the way the host calls, and reads what the pane says it shows.
+    """
     pytest.importorskip("PySide6")
+    from PySide6.QtGui import QImage
+
     from src.preview.widgets.video_preview import VideoPreviewSurface
 
-    names = list(inspect.signature(VideoPreviewSurface.set_frame).parameters)
-    assert names == ["self", "image", "gui_ms", "index", "seq", "media_time", "generation"]
-    assert all(inspect.signature(VideoPreviewSurface.set_frame).parameters[name].kind
-               is inspect.Parameter.KEYWORD_ONLY for name in names[2:])
-    planes_names = list(inspect.signature(VideoPreviewSurface.set_frame_planes).parameters)
-    assert planes_names[:5] == ["self", "planes", "strides", "width", "height"]
+    image = QImage(8, 8, QImage.Format.Format_RGB888)
+    pane.set_frame(image, gui_ms=0.0, index=1, seq=1, media_time=0.5, generation=0)
+    assert pane.shown() == ("frame", 1), "the documented keyword call must name the picture it shows"
+
+    # The planes path's CALL SHAPE is the contract too; bind it without uploading (the renderer needs a context).
+    inspect.signature(VideoPreviewSurface.set_frame_planes).bind(
+        None, [b""], (8, 4, 4), 8, 8, index=2, pts=0.5, format="yuv420p",
+        gui_ms=0.0, seq=2, result_generation=0)
 
 
 def test_the_renderer_accepts_both_shapes_and_refuses_a_broken_plane_set():

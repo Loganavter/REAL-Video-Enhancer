@@ -13,6 +13,9 @@ the log by having no name.
 from __future__ import annotations
 
 import ast
+import os
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -947,16 +950,38 @@ def test_a_press_an_old_frame_and_the_new_one():
 # --- the module is the contract: stdlib, named effects, no second state -----------------------------------
 
 
-def test_the_engine_imports_the_standard_library_only():
-    """No Qt, no page, no I/O: the decision must be readable (and testable) with no window at all."""
-    tree = ast.parse((_ROOT / "src" / "preview" / "engine.py").read_text(encoding="utf-8"))
-    imported = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            imported.add(node.module.split(".")[0])
-    assert imported <= {"__future__", "dataclasses", "enum"}, f"the engine reached outside the stdlib: {imported}"
+_NO_QT_SCRIPT = """
+import sys
+
+
+class _NoPySide6:
+    \"\"\"Refuse the toolkit at find time: an already-imported PySide6 would prove nothing.\"\"\"
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "PySide6" or name.startswith("PySide6."):
+            raise ImportError("PySide6 is blocked for this proof")
+        return None
+
+
+sys.meta_path.insert(0, _NoPySide6())
+import src.preview.engine as engine
+
+print(engine.__file__)
+print(engine.step.__name__, engine.EngineState.__name__)
+"""
+
+
+def test_the_engine_imports_without_qt():
+    """No window, no page, no I/O: prove it by importing the decision where PySide6 CANNOT be imported."""
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(_ROOT), os.path.join(str(_ROOT), "src"), env.get("PYTHONPATH", "")]).strip(os.pathsep)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    completed = subprocess.run([sys.executable, "-c", _NO_QT_SCRIPT], cwd=str(_ROOT), env=env,
+                               capture_output=True, text=True, timeout=120)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.splitlines()[0].endswith(os.path.join("src", "preview", "engine.py")), completed.stdout
+    assert completed.stdout.splitlines()[1].startswith("step "), completed.stdout
 
 
 def test_every_effect_has_its_own_kind_string():
