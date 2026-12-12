@@ -856,6 +856,30 @@ def test_a_run_of_late_frames_catches_up_to_live_instead_of_freezing():
         "the clock re-anchors on the frame it presented: that is what makes the catch-up 1x, not slow motion")
 
 
+def test_the_drop_tolerance_sits_outside_the_measured_jitter():
+    """Measured 2026-12-08 (owner's level-2 session): 40 of 240 frames dropped in 10 s of content, `ahead_ms` spread
+    -58.6..+57.4 ms with a median of -10.9. A 1.5-frame tolerance (62 ms at 24 fps) sat INSIDE that spread, so one
+    frame in six was dropped for jitter the eye cannot see and every drop re-buffered the picture. Four intervals
+    (167 ms) is outside the spread; a genuinely slow source still catches up. Pins `2ea44a75` - the boundary is the
+    four-interval value itself, not merely "some drops happen".
+    """
+    interval = 1.0 / 24.0
+    tail, clock, emitted, frame = _presenter(edge=10.0)
+    tail._present(frame(0.0))                        # anchors at 0.0 media on 100.0 wall, and presents it
+
+    clock.now = 100.0 + 4.9 * interval               # the frame below is 3.9 intervals late: jitter, not an outage
+    tail._present(frame(interval))
+    assert emitted == [pytest.approx(0.0), pytest.approx(interval)], (
+        f"a frame inside the four-interval tolerance is shown, not dropped: {emitted}")
+    assert tail._dropped_late == 0, "the measured jitter spread must not cost a frame"
+
+    clock.now = 100.0 + 5.1 * interval               # the same frame is now 4.1 intervals late: beyond tolerance
+    tail._present(frame(interval))
+    assert emitted == [pytest.approx(0.0), pytest.approx(interval)], (
+        f"a frame past the tolerance is still dropped: {emitted}")
+    assert tail._dropped_late == 1, "the tolerance is still a bound, not an unconditional present"
+
+
 def test_a_held_pane_publishes_its_one_frame_without_pacing():
     tail, clock, emitted, frame = _presenter(paused=True, edge=10.0)
     tail._present(frame(3.0))
