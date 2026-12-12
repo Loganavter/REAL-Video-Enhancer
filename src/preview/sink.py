@@ -13,9 +13,9 @@ itself. The sink:
   source names, so the table stops being consulted by every painter;
 * **refuses a non-active source** and counts the refusal, so a late production is visible in a log line instead of a
   mystery flash;
-* **refuses a picture from another epoch** - the frame brings its own `FrameRef.serial`; the sink compares it with the
-  page's current serial through the callable the page passes in. The decision is the frame's number, not the pane's
-  memory of what it saw last;
+* **refuses a picture from another epoch** - the frame brings its own `FrameRef.serial`, origin and producing instance;
+  the sink hands those to `arbiter.decide_frame` as named facts and follows the one verdict. The decision is the
+  frame's own declaration, not the pane's memory of what it saw last (phase 6a);
 * **never empties the pane by accident** - it holds the last picture; `clear()` is the only emptying, and only the page's
   explicit "nothing to show" calls it;
 * **guarantees a fallback**: when the active source has produced nothing yet (the engine is still loading, the seek
@@ -36,7 +36,7 @@ from typing import Callable
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 from PySide6.QtGui import QImage
 
-from . import decision
+from . import arbiter, decision
 from .transport import telemetry
 from .frame import FrameRef
 from .frame_key import FrameKey, next_instance_id
@@ -50,11 +50,11 @@ POSTER = "poster"
 
 SOURCES = (FEED, TAIL, QUEUE, FILE)
 
-#: The default provenance of a picture that does not carry an explicit ``origin`` attribute (the page's funnel still
-#: builds the `FrameRef`, so until it declares the fact in W3 the sink falls back to the conservative RESULT fence:
-#: an un-declared picture is judged by the generation it carries, never waved through). A DECLARED origin that is not
-#: INPUT/RESULT is never defaulted - it is refused, fail closed. A producer that declares its instance stamps the
-#: picture `origin=INPUT` explicitly; those frames are admitted by identity alone.
+#: The conservative fence for a picture whose producer did not DECLARE an origin. The funnel now carries a declared
+#: `origin` on the `FrameRef` (phase 6a), but a picture that arrives without one is still judged by the generation it
+#: carries, never waved through as INPUT. A DECLARED origin that is not INPUT/RESULT is never defaulted - it is
+#: refused, fail closed. A producer that declares its instance stamps the picture `origin=INPUT` explicitly; those
+#: frames are admitted by identity alone. The refusal line prints `origin=-` for the undeclared case.
 _ORIGIN_BY_SOURCE = {FEED: "RESULT", TAIL: "RESULT", QUEUE: "RESULT", FILE: "RESULT", POSTER: "INPUT"}
 
 
@@ -101,15 +101,20 @@ class PreviewSink(QObject):
                  decode_runner: Callable[[object], None] | None = None,
                  refusal_reason: Callable[[], str | None] | None = None,
                  decide: Callable[[object], object] | None = None,
+                 decide_frame: Callable[[dict], object] | None = None,
                  parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._active_source = active_source
         self._current_serial = current_serial
         self._commit = commit
-        #: THE comparison, supplied by the page: it takes a `decision.Picture` (the triple the frame carries) and
-        #: answers a `decision.Verdict`. When it is absent the sink builds the same snapshot from `active_source` and
-        #: `current_serial` - a hand-wired harness sink keeps working, and it is still the ONE function that decides.
+        #: The page's older comparison, kept for `accepts()` (a NAME question) and read in `_frame_facts` as the
+        #: transport facts (gesture, empty field, hold, moment). For a PICTURE the arbiter below is the one decision;
+        #: this verdict never paints or refuses on its own. A hand-wired sink with no `decide` keeps working.
         self._decide = decide
+        #: THE frame decision: `present` builds the ten named facts and asks the arbiter's `decide_frame`. A caller
+        #: may inject the same one-argument callable (a spy proves the wiring, a harness pins a verdict); absent, the
+        #: module is looked up at call time so a monkeypatch of `arbiter.decide_frame` is the wiring, not a copy of it.
+        self._decide_frame = decide_frame
         #: The page names WHY a source is currently refused (`"panning"`, else `None` for "not this source"). The
         #: refusal itself is still the policy's; this only gives the ONE `sink drop` line a reason field, so a
         #: gesture stand-down needs no second logger or second counter in the host (review 2026-12-04 §4.3b).
@@ -197,15 +202,18 @@ class PreviewSink(QObject):
         )
         return decision.may_paint(picture, state)
 
-    def _refuse(self, source: str, verdict, picture=None) -> None:
-        """The ONE counter and the ONE refusal line for a picture the comparison refused.
+    def _refuse(self, source: str, verdict, picture=None, *, origin=None) -> None:
+        """The ONE counter and the ONE refusal line for a picture the arbiter refused.
 
-        The reason is the verdict's own CODE, so the gesture (`panning`), the empty field (`queue-empty`) and a stale
-        epoch are named by the site that decided them - never re-derived from a second page callable. One line per
+        This is now a FORMATTER, not a decision: the winner and code came from `arbiter.decide_frame`. The reason is
+        the verdict's own CODE, so the gesture (`panning`), the empty field (`queue-empty`) and the RESULT epoch fence
+        are named by the table that decided them - never re-derived from a second page callable. The declared ORIGIN
+        is printed too: an undeclared picture says `origin=-`, so the line names which fence ran. One line per
         (source, active, why) CHANGE: 24 fps of refusals must not drown the decision that matters.
         """
         self._dropped[source] = self._dropped.get(source, 0) + 1
         why = str(getattr(verdict, "code", None) or "source")
+        shown_origin = "-" if origin is None else str(origin)
         if why == "epoch":
             # The passport's own line, kept byte-for-byte: the frame's number against the pane's.
             serial = int(getattr(picture, "epoch", 0) or 0)
@@ -214,13 +222,14 @@ class PreviewSink(QObject):
             if key not in self._logged_drops:
                 self._logged_drops.add(key)
                 if telemetry.level() >= 1:
-                    telemetry.event("source decision", why="serial", serial=serial, pane_serial=current)
+                    telemetry.event("source decision", why="serial", serial=serial, pane_serial=current,
+                                    origin=shown_origin)
             return
         key = (source, self.active_source(), why)
         if key not in self._logged_drops:
             self._logged_drops.add(key)
             telemetry.event("sink drop", source=source, active=key[1] or "-", why=why,
-                            total=self._dropped[source])
+                            total=self._dropped[source], origin=shown_origin)
 
     def accepts(self, source: str) -> bool:
         """Whether the ONE comparison admits a picture of `source` right now (a non-paint producer's question).
@@ -253,19 +262,89 @@ class PreviewSink(QObject):
         except Exception:
             return None
 
+    def _frame_facts(self, source: str, frame: FrameRef, picture, *, origin: str,
+                     current: int | None) -> dict:
+        """The ten named inputs `arbiter.decide_frame` reads - no fact derived from another fact's NAME.
+
+        `painter` is the page's active source. `instance_matches` starts from the name the pane owns and, when both
+        sides declare one, from the producing instance against the last ACCEPTED picture's - a replaced instance is
+        foreign even though the source name survived. `epoch_matches` is a RESULT's serial against the page's epoch;
+        for INPUT the epoch is written as a record and never read as a fence.
+
+        The page's existing `decide` (when a host supplied one) is read here as the TRANSPORT facts - gesture, empty
+        field, source, epoch, moment - so a pan named by the page still reaches the ONE arbiter as a FACT, not as a
+        second verdict. The arbiter, not this reader, decides what those facts mean.
+        """
+        active = self.active_source()
+        instance = getattr(frame, "instance_id", None)
+        held = self._held
+        held_instance = getattr(held, "instance_id", None) if held is not None else None
+        source_ok = source == active
+        instance_ok = source_ok and (instance is None or held_instance is None
+                                     or int(instance) == int(held_instance))
+        epoch_ok = ((current is None or int(picture.epoch) == int(current))
+                    if origin == "RESULT" else True)
+        facts = {
+            "painter": active,
+            "tab_changed": False,        # the pane owns no tab-change fact; the funnel filters a changed tab
+            "instance_matches": instance_ok,
+            "origin": origin,
+            "epoch_matches": epoch_ok,
+            "queue_empty": False,        # the funnel's empty-field gate returns before a picture reaches here
+            "panning": False,
+            "moment_behind": False,
+            "answers_seek": getattr(frame, "seek_answer", None) is not None,
+            "source": source,
+        }
+        decide = self._decide
+        if callable(decide):
+            try:
+                old = decide(picture)
+            except Exception:
+                old = None
+            if old is not None and not bool(getattr(old, "paint", True)):
+                code = getattr(old, "code", None)
+                if code == "panning":
+                    facts["panning"] = True
+                elif code == "queue-empty":
+                    facts["queue_empty"] = True
+                elif code == "source":
+                    facts["instance_matches"] = False
+                elif code == "epoch":
+                    facts["epoch_matches"] = False
+                elif code in ("seek", "held", "moment"):
+                    # The transport's hold and the pane's moment rule have no row of their own in the frame table;
+                    # they travel through `moment-behind` (the frame behind the one on screen, answering no open ask).
+                    facts["moment_behind"] = True
+                    facts["answers_seek"] = False
+        return facts
+
+    def _frame_verdict(self, facts: dict):
+        """The ONE frame decision: an injected spy/harness callable, else `arbiter.decide_frame` itself.
+
+        The module attribute is looked up at call time, so a monkeypatch of `arbiter.decide_frame` controls this sink
+        without a copy of the rule - that is the wiring the verdict test proves.
+        """
+        decide = self._decide_frame if self._decide_frame is not None else arbiter.decide_frame
+        return decide(facts)
+
     def present(self, source: str, *, frame: FrameRef,
                 commit: Callable[[], None] | None = None) -> bool:
-        """Hand one picture over; True when the one comparison admitted it.
+        """Hand one picture to the ONE frame gate; True only when the arbiter admitted it.
 
-        The picture travels with its identity - a `FrameKey(source, instance, moment)` - and a declared ORIGIN.
-        An INPUT picture is gated on identity alone: its epoch is meaningless and is written as the pane's CURRENT
-        generation for the record, never read as a fence (the 2026-12-12 killed-pass regression). A RESULT is gated
-        on the epoch it was produced in and on the instance that produced it. An origin that is neither is refused.
-        A refusal is counted and keeps the held picture: no refusal ever empties the pane.
+        The picture travels with its identity - a `FrameKey(source, instance, moment)` - and a declared ORIGIN that
+        the funnel copied from the producer. `sink.present` builds the ten facts, asks `arbiter.decide_frame` ONCE and
+        follows its verdict: a refusal is formatted by `_refuse` (one line, one counter, held picture kept), an
+        admission commits. No second comparison here. An INPUT picture is gated on identity alone: its epoch is
+        meaningless and is written as the pane's CURRENT generation for the record (the killed-pass regression). A
+        RESULT is gated on the epoch it was produced in and on the instance that produced it. An origin that is
+        neither INPUT nor RESULT is refused fail-closed before the gate is asked.
         """
+        declared = getattr(frame, "origin", None)
         origin = self._origin_of(frame, source)
         if origin not in ("INPUT", "RESULT"):
-            self._refuse(source, decision.Verdict(False, "origin", "unknown origin"), frame)
+            self._refuse(source, decision.Verdict(False, "origin", "unknown origin"), frame,
+                         origin=declared)
             return False
         instance = getattr(frame, "instance_id", None)
         key = FrameKey(source=source,
@@ -277,13 +356,25 @@ class PreviewSink(QObject):
         effective = serial if origin == "RESULT" else (current if current is not None else serial)
         picture = decision.Picture(source=source, epoch=effective, moment=key.moment,
                                    seek_answer=getattr(frame, "seek_answer", None))
-        verdict = self._verdict(picture)
-        if getattr(verdict, "code", None) == "epoch":
-            # An epoch refusal still reconciles the held picture: a new job's first picture proves what the old
-            # content was, and a picture of another file must not be held as "there is a picture".
-            self._reconcile_held(frame)
-        if not verdict.paint:
-            self._refuse(source, verdict, picture)
+        facts = self._frame_facts(source, frame, picture, origin=origin, current=current)
+        verdict = self._frame_verdict(facts)
+        # The verdict IS the decision. `frame.admit` resolves to the picture's source painter; every refusal rule
+        # resolves to none, so winner/painter decide whether to paint and code decides what the line names. The
+        # RESULT epoch fence (`stale-result`) is the decision the sink has always printed as `why=serial`; that
+        # vocabulary is a FORMATTER at this seam, never a second gate.
+        code = str(getattr(verdict, "code", None) or "source")
+        winner = str(getattr(verdict, "winner", "") or "")
+        painter = getattr(verdict, "painter", None)
+        paints = (winner == "frame.admit"
+                  or (painter is not None and str(painter) not in ("", "none")))
+        if not paints:
+            shaped = "epoch" if code == "stale-result" else code
+            if shaped == "epoch":
+                # An epoch refusal still reconciles the held picture: a new job's first picture proves what the old
+                # content was, and a picture of another file must not be held as "there is a picture".
+                self._reconcile_held(frame)
+            self._refuse(source, decision.Verdict(False, shaped, f"{code}/{winner}"), picture,
+                         origin=declared)
             return False
         self._reconcile_held(frame)
         self._cleared = False           # a real picture supersedes an earlier explicit clear

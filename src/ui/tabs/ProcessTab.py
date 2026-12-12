@@ -462,7 +462,8 @@ def _end_pane_pan(page) -> None:
 
 def _pane_result(page, pane, moment, image, *, source: str | None = None, index: int | None = None,
                  seq: int | None = None, gui_ms: float | None = None, decided: bool = False,
-                 epoch: int | None = None, seek_answer: int | None = None) -> None:
+                 epoch: int | None = None, seek_answer: int | None = None,
+                 origin: str | None = None, instance_id: int | None = None) -> None:
     """Hand one RESULT picture to the pane, stamped with the epoch it was PRODUCED in.
 
     Module-level because `_on_display_frame`/`_on_preview_frame` are also driven through minimal harness tabs
@@ -503,10 +504,13 @@ def _pane_result(page, pane, moment, image, *, source: str | None = None, index:
         # holds the last picture and supplies the poster fallback. The pane call is the commit below. The picture
         # now carries its own passport: the page's epoch, the producer's publication id and content time, and - for
         # the file-backed sources - the realpath of the file it belongs to.
+        # The picture's declared origin and producing instance travel with it: the funnel is a CARRIER, not a
+        # second authority. Nothing here infers either from `source` - an undeclared origin stays `None` so the
+        # sink applies its conservative RESULT default, and an INPUT stays INPUT when the generation has moved.
         frame = FrameRef(source=source, serial=generation,
                          seq=(seq if seq is not None else index),
                          pts=moment, index=index, path_key=_frame_path_key(page, source),
-                         seek_answer=seek_answer)
+                         seek_answer=seek_answer, origin=origin, instance_id=instance_id)
         try:
             sink().present(source, frame=frame,
                          commit=lambda: commit(moment, image, generation))
@@ -595,7 +599,8 @@ def _publication_pair(feed) -> tuple[object | None, int | None]:
 
 def _pane_result_planes(page, pane, planes, strides, width, height, *, source: str | None = None,
                         index=None, pts=None, format="yuv420p10le", color_space=None,
-                        color_range=None, gui_ms=None, epoch: int | None = None) -> None:
+                        color_range=None, gui_ms=None, epoch: int | None = None,
+                        origin: str | None = None, instance_id: int | None = None) -> None:
     """Hand one YUV result to the pane, stamped with the epoch it was PRODUCED in (the pane shares the guards).
 
     `epoch` is the producing INSTANCE's stamp, exactly as `_pane_result` takes it (wave W2): the planes route was left
@@ -621,8 +626,11 @@ def _pane_result_planes(page, pane, planes, strides, width, height, *, source: s
     commit_planes = getattr(page, "_commit_result_planes", None)
     if sink is not None and source is not None and callable(commit_planes):
         # The decoder names its pictures by index; that is both the frame index and its publication id here.
+        # Same declaration carrier as the QImage funnel: the declared origin and instance come from the route,
+        # never from the source name, and an undeclared origin stays `None` for the sink's RESULT fence.
         frame = FrameRef(source=source, serial=generation, seq=index,
-                         pts=pts, index=index, path_key=_frame_path_key(page, source))
+                         pts=pts, index=index, path_key=_frame_path_key(page, source),
+                         origin=origin, instance_id=instance_id)
         try:
             sink().present(source, frame=frame,
                          commit=lambda: commit_planes(planes, strides, width, height, index=index,
