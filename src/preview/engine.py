@@ -87,6 +87,12 @@ An ask the page CLOSES without an answer (`start_loan`, `clear_pending`, a trans
 (`LoanClosed`): the page's field and the engine's loan are one fact read twice, and a close that reached only the page
 left the engine's copy for the next picture to read.
 
+`source_preview` (B.5) is the third fact the engine keeps only to STOP a second reading. A queued item whose job has
+written no output, with the render idle, is played as its own source: the file exists in full, so the reach is the
+clip's length and no moment of it is "not processed yet". The page owns the rule (it alone sees the queue's fields and
+the render's state) and announces the answer (`SourcePreview`); `reachable()` reads the engine's copy. Before this, the
+page's ceiling said "the whole clip" and the engine's own reach said "nothing exists" for the same pane.
+
 The loan also carries the SEEK GENERATION it went out with (`AskLoan.seek`, `EngineState.loan_seek`) and the moment
 it asked for (`loan_target`), because the page's held pane admits only the picture its ask names - and a moment it has
 not passed. The ask is a fact the page WRITES, so the page announces it (`LoanAsked`): `_request_display_seek` (the
@@ -143,6 +149,7 @@ __all__ = [
     "SetSource",
     "Source",
     "SourceOpened",
+    "SourcePreview",
     "TabChanged",
     "TailChanged",
     "phase_of",
@@ -195,6 +202,10 @@ class EngineState:
       painter exists, or a render can answer). It is NOT `has_picture`, which is "an ADMITTED picture is on screen";
       the phase's IDLE is the page's broader question. `None` = "not reported": the engine then reads `has_picture`.
     * `failed` - the shown queue item's job ended in failure (B.4). A fact the caption reads; nothing derives from it.
+    * `source_preview` - the pane is playing a QUEUED item's OWN source because nothing is being rendered (B.5): the
+      item's file exists in full while the job that would upscale it has written nothing, so every moment of it is
+      reachable and none of it is "not processed yet". It is the page's fact (`ProcessTab._queue_source_preview`: the
+      item has no output AND the render is idle), announced once per push; `reachable()` is the reading that needs it.
 
     The phase is a READING, not a field: `phase()` derives it from the facts above, so there is no second copy to keep
     in step (wave W4c1).
@@ -228,15 +239,23 @@ class EngineState:
     fps: float = 0.0
     showable: bool | None = None
     failed: bool = False
+    #: The pane plays a queued item's own SOURCE while nothing renders (B.5). Its own file exists in full, so the
+    #: whole clip is reachable - unlike an item whose job is mid-pass, where nothing of it is produced yet.
+    source_preview: bool = False
 
     def reachable(self) -> float:
         """The furthest content time this backend can show: the reported reach, else the produced edge.
 
         The same fallback `PreviewState.seekable_ceiling` makes; the phase's edge question and a press's ceiling are
-        readings of one number, so the engine does not invent a second one.
+        readings of one number, so the engine does not invent a second one. A SOURCE PREVIEW is the exception
+        (B.5): its item's file exists in full while the upscaler has produced nothing, so the reach is the clip's
+        length - the page's own ceiling (`ProcessTab._preview_seek_ceiling`) answers the same number, and the fact
+        is on the state so the two readers cannot disagree.
         """
         if self.reach is not None:
             return max(0.0, float(self.reach))
+        if self.source_preview:
+            return max(0.0, float(self.duration))
         return max(0.0, float(self.produced))
 
     def pictured(self) -> bool:
@@ -393,6 +412,21 @@ class SourceOpened:
 
 
 @dataclass(frozen=True)
+class SourcePreview:
+    """The pane is playing a queued item's OWN source because nothing renders (B.5), or it stopped doing so.
+
+    The fact is the page's alone: the item has no output file yet AND the render is idle (`ProcessTab.
+    _queue_source_preview`), and the page reads both from the queue's fields and the render's state. What the engine
+    needs it for is the REACH: the item's own file exists in full, so every moment of it is watchable - while the same
+    item under a running pass has produced nothing and reaches nothing. A separate event rather than a `Progressed`
+    field because the reach is reported in the same `Progressed` the fact would ride on: the tab switch has to be
+    readable before the tick that carries the ceiling, or the ceiling would be one push stale.
+    """
+
+    active: bool = False
+
+
+@dataclass(frozen=True)
 class LoanAsked:
     """The page WROTE an ask: one frame of `source`, at `target_s`, answering seek generation `seek`.
 
@@ -543,7 +577,7 @@ class Clear:
 
 
 Event = (JobStarted | FrameArrived | FrameShown | Press | PauseToggled | TabChanged | OwnerNamed | JobFinished
-         | Cleared | SerialMinted | SourceOpened | LoanAsked | LoanClosed | TailChanged | Progressed)
+         | Cleared | SerialMinted | SourceOpened | SourcePreview | LoanAsked | LoanClosed | TailChanged | Progressed)
 Effect = SetSource | SetSerial | SetPaused | AskLoan | Clear
 
 
@@ -576,6 +610,8 @@ def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, .
         return _serial_minted(state, event)
     if isinstance(event, SourceOpened):
         return _source_opened(state, event)
+    if isinstance(event, SourcePreview):
+        return _source_preview(state, event)
     if isinstance(event, LoanAsked):
         return _loan_asked(state, event)
     if isinstance(event, LoanClosed):
@@ -706,6 +742,18 @@ def _serial_minted(state: EngineState, event: SerialMinted) -> tuple[EngineState
 def _source_opened(state: EngineState, event: SourceOpened) -> tuple[EngineState, tuple[Effect, ...]]:
     """Rule 3: a just-opened decoder earns one frame on a held pane; the frame that uses it clears it."""
     return replace(state, open_frame=event.source), ()
+
+
+def _source_preview(state: EngineState, event: SourcePreview) -> tuple[EngineState, tuple[Effect, ...]]:
+    """B.5: the pane plays a queued item's own source; the fact is the reach's, and it performs nothing.
+
+    A repeated announcement is the SAME state object, so the shadow's identity comparison still reads "nothing
+    happened" - the page announces the fact on every push, and most pushes carry the same answer.
+    """
+    active = bool(event.active)
+    if active == state.source_preview:
+        return state, ()
+    return replace(state, source_preview=active), ()
 
 
 def _tail_changed(state: EngineState, event: TailChanged) -> tuple[EngineState, tuple[Effect, ...]]:

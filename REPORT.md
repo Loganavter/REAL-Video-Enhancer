@@ -3,7 +3,7 @@
 The Logs tab (`src/ui/pages/tab_5.py` -> `ConsoleView`) is a **pure consumer**. `RenderJobController.worker`
 reads the backend child's merged stdout/stderr line by line (`src/jobs/render_job.py:290`), runs every line
 through `src/ui/render/render_log.py:RenderLogFilter`, and appends what survives to `renderLogLines`; `syncRenderConsole`
-(`src/ui/tabs/ProcessTab.py:5990`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
+(`src/ui/tabs/ProcessTab.py:6020`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
 policy for the block belongs at the backend emitters, and that is where this change puts it.
 
 One shared module, `backend/src/utils/LogPolicy.py`, is imported by both processes (`src/Util.py` loads it by path
@@ -403,8 +403,8 @@ counts once), so a table entry can be checked against the tree with one grep.
 | baseline | role | mentions | written at | read by | answers |
 |---|---|---|---|---|---|
 | `VideoPreviewSurface._shown_time` | owner | 13 | `src/preview/widgets/video_preview.py:249`, `src/preview/widgets/video_preview.py:438`, `src/preview/widgets/video_preview.py:446`, `src/preview/widgets/video_preview.py:453` | `src/preview/widgets/video_preview.py` | "which moment is the picture on screen?" - THE owner: `shown_moment()` feeds the pane's refusal (`decision.may_paint`), the compare's clock, `_result_playhead` and (through `_note_shown_moment`) the page's playhead and the engine |
-| `EngineState.moment` | derived | 8 | `src/preview/engine.py:595`, `src/preview/engine.py:608`, `src/preview/engine.py:611`, `src/preview/engine.py:923`, `src/preview/engine.py:926` | `src/preview/engine.py` | the engine's COPY of the row above: written by an admission (`FrameArrived`) and corrected to the pane's own moment (`FrameShown`); its rule is `decision.older_than` and its tolerance is `FrameArrived.half_frame` - the pane's, at that picture |
-| `ProcessTab._preview_playhead` | derived | 42 | `src/ui/tabs/ProcessTab.py:557`, `src/ui/tabs/ProcessTab.py:1419`, `src/ui/tabs/ProcessTab.py:4063`, `src/ui/tabs/ProcessTab.py:4241`, `src/preview/use_cases/seek.py:499`, `src/preview/use_cases/job.py:87`, `src/preview/use_cases/job.py:137`, `src/preview/file_bridge.py:193`, `src/jobs/render_job.py:281`, `src/jobs/render_job.py:324`, `src/jobs/render_job.py:662` | `src/ui/tabs/ProcessTab.py`, `src/preview/port.py`, `src/preview/backends.py`, `src/preview/file_bridge.py`, `src/preview/compare.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/preview/use_cases/job.py`, `src/jobs/render_job.py` | "where does the transport stand?" - Play resumes from it, the marker falls back to it. Its PICTURE half is read back from the owner (`ProcessTab.py:557`, `_note_shown_moment`); the other writes are position intents (a job start/stop, a parked moment, a held ask) |
+| `EngineState.moment` | derived | 8 | `src/preview/engine.py:631`, `src/preview/engine.py:644`, `src/preview/engine.py:647`, `src/preview/engine.py:971`, `src/preview/engine.py:974` | `src/preview/engine.py` | the engine's COPY of the row above: written by an admission (`FrameArrived`) and corrected to the pane's own moment (`FrameShown`); its rule is `decision.older_than` and its tolerance is `FrameArrived.half_frame` - the pane's, at that picture |
+| `ProcessTab._preview_playhead` | derived | 42 | `src/ui/tabs/ProcessTab.py:558`, `src/ui/tabs/ProcessTab.py:1420`, `src/ui/tabs/ProcessTab.py:4089`, `src/ui/tabs/ProcessTab.py:4267`, `src/preview/use_cases/seek.py:499`, `src/preview/use_cases/job.py:87`, `src/preview/use_cases/job.py:137`, `src/preview/file_bridge.py:193`, `src/jobs/render_job.py:281`, `src/jobs/render_job.py:324`, `src/jobs/render_job.py:662` | `src/ui/tabs/ProcessTab.py`, `src/preview/port.py`, `src/preview/backends.py`, `src/preview/file_bridge.py`, `src/preview/compare.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/preview/use_cases/job.py`, `src/jobs/render_job.py` | "where does the transport stand?" - Play resumes from it, the marker falls back to it. Its PICTURE half is read back from the owner (`ProcessTab.py:558`, `_note_shown_moment`); the other writes are position intents (a job start/stop, a parked moment, a held ask) |
 | `QueueItem._queue_pane_position` | position | 16 | `src/preview/queue_pane.py:54`, `src/preview/queue_pane.py:80`, `src/preview/queue_pane.py:396`, `src/preview/queue_pane.py:516` | `src/preview/queue_pane.py`, `src/ui/tabs/ProcessTab.py`, `src/preview/use_cases/seek.py`, `src/preview/port.py` | "where does the QUEUE item's picture stand?" - a position in the item's own file, a DIFFERENT timeline, not the refusal's baseline |
 
 Before the wave the table had five rows: `VideoPreviewSurface._result_moment` was the pane's SECOND copy of its own
@@ -525,11 +525,11 @@ all: it had `has_picture`, `paused` and `source`, and no band, no length, no rea
 <!-- wave-w4c1-phase -->
 | fact | read today | written by | engine has it? |
 |---|---|---|---|
-| `produced` | `src/ui/tabs/ProcessTab.py:4741` `produced_fraction = self._live_produced_fraction()` | `ProcessTab._live_produced_fraction` over `currentFrame/max_value`, then `preview.facts.produced_seconds` | **yes** - `EngineState.produced`, one writer `Progressed` |
-| `duration` | `src/ui/tabs/ProcessTab.py:4740` `duration = float(self._clip_duration(owner) or 0.0)` | `ProcessTab._clip_duration` over the probe's/decoder's own length | **yes** - `EngineState.duration`, one writer `Progressed` |
-| the reach | `src/ui/tabs/ProcessTab.py:4826` `reach = self._preview_seek_ceiling(owner, duration)` | `ProcessTab._preview_seek_ceiling` -> `preview.facts.reach_seconds` | **yes** - `EngineState.reach` (`None` = the produced edge), one writer `Progressed` |
-| the buffering edge | `src/ui/tabs/ProcessTab.py:4844` `playhead=max(0.0, playhead)` | `ProcessTab._push_preview_state`'s playhead and the probe's fps | **yes** - `EngineState.playhead` and `EngineState.fps`, one writer `Progressed` |
-| `failed` | `src/ui/tabs/ProcessTab.py:4827` `failed = self._queue_pane_failed()` | `ProcessTab._queue_pane_failed` over the row's own status, by input path | **yes** - `EngineState.failed`, one writer `Progressed` |
+| `produced` | `src/ui/tabs/ProcessTab.py:4767` `produced_fraction = self._live_produced_fraction()` | `ProcessTab._live_produced_fraction` over `currentFrame/max_value`, then `preview.facts.produced_seconds` | **yes** - `EngineState.produced`, one writer `Progressed` |
+| `duration` | `src/ui/tabs/ProcessTab.py:4766` `duration = float(self._clip_duration(owner) or 0.0)` | `ProcessTab._clip_duration` over the probe's/decoder's own length | **yes** - `EngineState.duration`, one writer `Progressed` |
+| the reach | `src/ui/tabs/ProcessTab.py:4855` `reach = self._preview_seek_ceiling(owner, duration)` | `ProcessTab._preview_seek_ceiling` -> `preview.facts.reach_seconds` | **yes** - `EngineState.reach` (`None` = the produced edge), one writer `Progressed` |
+| the buffering edge | `src/ui/tabs/ProcessTab.py:4858` `playhead=max(0.0, playhead)` | `ProcessTab._push_preview_state`'s playhead and the probe's fps | **yes** - `EngineState.playhead` and `EngineState.fps`, one writer `Progressed` |
+| `failed` | `src/ui/tabs/ProcessTab.py:4856` `failed = self._queue_pane_failed()` | `ProcessTab._queue_pane_failed` over the row's own status, by input path | **yes** - `EngineState.failed`, one writer `Progressed` |
 
 The edge comparison itself was page-side too: `PreviewState.at_produced_edge` measured the playhead against
 `seekable_ceiling()` with half a frame of slack. That reading is now `phase_of`'s, and the method is deleted: a second
@@ -589,3 +589,21 @@ Gates the wave had to move, each named instead of absorbed:
   sites re-measured (the engine and page grew above them); the Logs block's `syncRenderConsole` locator moved with
   them. `harness/scripts/check_report_locators.py --fix` rewrote both and the `harness/README.md` test counts
   (296/294 -> 297/295).
+
+## Previewer wave W4c2: the four facts and effects the engine was still missing
+
+Wave W4a made a finish carry the page's verdict, W4b made the open ask an event and the moment one baseline, and W4c1
+moved the phase. W4c2 closes the four gaps the recon's engine.md names as remaining facts for the pane's decision:
+`source_preview` (B.5), the queue item's remembered playhead (B.10), the renderer's request byte as an effect (B.6),
+and the display block that attaches after a job started (B.8). Each row below is the measured state BEFORE its item.
+
+<!-- wave-w4c2-facts -->
+| item | where it lives today | who writes it | who reads it | what the engine owns |
+|---|---|---|---|---|
+| `B.5` | `src/ui/tabs/ProcessTab.py:4676` `def _queue_source_preview(self) -> bool:` | the page's predicate - the item has no output AND the render is idle - announced once per push | `ProcessTab._preview_seek_ceiling` (the reach) and the state push, both through the engine's copy | **yes** - `EngineState.source_preview`, one writer `SourcePreview`, read by `reachable()` |
+
+The red, measured on this tree with the real page predicate and the engine's own facts for one pane: the page's
+ceiling answered `20.0` (the item's whole clip) and `EngineState.reachable()` answered `0.0` (the produced edge of an
+item nobody upscaled). One question - "how far may a press reach?" - had two answers because the fact that separates
+an idle queue item from one mid-pass was not on the engine. `SourcePreview(active)` carries it and `reachable()`
+returns the clip's length while it holds.
