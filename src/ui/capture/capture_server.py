@@ -2374,6 +2374,26 @@ def install(window) -> None:
         else:
             queue.select(index)
         report["via"] = used
+        # The TAB first: the queue pane shows an item when the Render Queue tab is CURRENT, not when a row is selected
+        # behind it (measured 2026-12-12: `via: "table"` selected row 0 and produced no `show_item` line).
+        bar = None
+        for child in window.findChildren(QWidget):
+            if type(child).__name__ == "TopTabBar":
+                bar = child
+                break
+        report["tab"] = None
+        if bar is not None and callable(getattr(bar, "setCurrentIndex", None)):
+            wanted = 2                     # General, Encoder Options, Render Queue, Logs
+            text_of = getattr(bar, "tabText", None)
+            if callable(text_of):
+                for i in range(int(getattr(bar, "count", lambda: 0)())):
+                    if "queue" in str(text_of(i) or "").lower():
+                        wanted = i
+                        break
+            bar.setCurrentIndex(wanted)
+            report["tab"] = wanted
+            for _ in range(4):
+                QApplication.processEvents()
         for _ in range(4):
             QApplication.processEvents()
         else:
