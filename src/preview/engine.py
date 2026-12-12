@@ -74,7 +74,9 @@ The rules, and where each comes from:
    its failure and on its stop. Before this, a preview's start named `TAIL` on the strength of `rendering` alone; with
    no tail started (or a tail that failed to build) a press inside the produced band wrote a display ask
    (`use_cases/seek.py`) that no gate could admit, and the press was abandoned at 1.5 s with the pane empty
-   (`producer-surface.md` §D, D2).
+   (`producer-surface.md` §D, D2). The start's `display_attached` is only a SNAPSHOT (the block can appear tens of
+   seconds after `Popen`): `DisplayAttached` keeps the fact live, and a block that appears while `source` is still
+   `NONE` is the painter the phase and the tail's fallback read (B.8).
 9. **The phase is the engine's reading of the clip's numbers.** `Progressed` carries what only the page can see - how
    much of the clip is produced, how long it is, how far a press may reach, where the transport stands, the frame
    clock, whether anything is showable, and whether the shown item failed - and `EngineState.phase` names
@@ -134,6 +136,7 @@ __all__ = [
     "AskLoan",
     "Clear",
     "Cleared",
+    "DisplayAttached",
     "Effect",
     "EngineState",
     "Event",
@@ -236,6 +239,8 @@ class EngineState:
     covered: Source = Source.NONE
     #: The display block may feed THIS job's pictures (`JobStarted.display_attached and rendering`). It is what a
     #: tail that fails to build falls back to (rule 8): the block can answer a press while the file cannot be read.
+    #: `JobStarted` is a snapshot; `DisplayAttached` keeps it live, so a block that attaches after the start is still
+    #: the painter the fallback and the phase can name (B.8).
     feed: bool = False
     #: The clip's numbers (`Progressed`), the phase's inputs - see the class docstring.
     produced: float = 0.0
@@ -547,6 +552,22 @@ class TailChanged:
 
 
 @dataclass(frozen=True)
+class DisplayAttached:
+    """The display block attaches or detaches while a job is live: `available` + the renderer can answer.
+
+    `JobStarted.display_attached` is a START-TIME snapshot, and for a PREVIEW nothing later repairs it: the owner table
+    answers `NONE` for a preview's block by construction (`owner.py`: `display_attached and not is_preview`), so a
+    block that attaches after the start reached the engine only as `OwnerNamed(FEED)` - which never fires for a
+    preview. The job then ran with `source=NONE`, and the answer to a press inside the produced band was refused for a
+    painter the engine had never named (B.8). `feed` is the fact this event keeps live; the block names the painter
+    only when nobody else does.
+    """
+
+    available: bool = True
+    rendering: bool = True
+
+
+@dataclass(frozen=True)
 class Wanted:
     """The page's answer to "does this pane want a picture right now?" - the renderer's request byte, as an event.
 
@@ -623,7 +644,7 @@ class Clear:
 
 Event = (JobStarted | FrameArrived | FrameShown | Press | PauseToggled | TabChanged | OwnerNamed | JobFinished
          | Cleared | SerialMinted | SourceOpened | SourcePreview | LoanAsked | LoanClosed | TailChanged | Wanted
-         | Progressed)
+         | DisplayAttached | Progressed)
 Effect = SetSource | SetSerial | SetPaused | SetWanted | AskLoan | Clear
 
 
@@ -666,6 +687,8 @@ def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, .
         return _tail_changed(state, event)
     if isinstance(event, Wanted):
         return _wanted(state, event)
+    if isinstance(event, DisplayAttached):
+        return _display_attached(state, event)
     if isinstance(event, Progressed):
         return _progressed(state, event)
     raise TypeError(f"step() does not know {type(event).__name__}")
@@ -829,6 +852,34 @@ def _tail_changed(state: EngineState, event: TailChanged) -> tuple[EngineState, 
                    open_frame=None if state.open_frame is Source.TAIL else state.open_frame), (SetSource(fallback),)
 
 
+def _display_attached(state: EngineState, event: DisplayAttached) -> tuple[EngineState, tuple[Effect, ...]]:
+    """Rule 8, kept LIVE: a block that attaches after the start is named, and a failed tail can fall back to it.
+
+    The block names the painter only when nobody else does (`source is NONE`): a tail or a finished file that already
+    paints keeps the pane, and the fact still says the block could answer a press. On a held pane the new painter asks
+    for exactly one frame - the block publishes on demand, and nothing else would ask (rule 3's follow-through). A
+    DETACH is a fact about a fallback and never takes a painting tail's (or file's) pane.
+
+    The event is idempotent: the page reports the live fact on every push, and only a CHANGE of it is an event - a
+    repeated report returns the SAME state, so it cannot re-name a painter a clear or a tab switch has since moved.
+    """
+    feed = bool(event.available and event.rendering)
+    if feed == state.feed:
+        return state, ()
+    new = replace(state, feed=feed)
+    effects: list[Effect] = []
+    if feed and state.source is Source.NONE:
+        new = replace(new, source=Source.FEED, loan_pending=True, loan_source=Source.FEED, loan_seek=None,
+                      loan_target=None)
+        effects = [SetSource(Source.FEED), AskLoan(Source.FEED, state.serial, state.moment)]
+    elif feed and state.source is Source.QUEUE and state.covered is Source.NONE:
+        # The queue tab owns the pane: what leaving restores becomes the block that attached while it was covered.
+        new = replace(new, covered=Source.FEED)
+    elif not feed and state.covered is Source.FEED:
+        new = replace(new, covered=Source.NONE)
+    return new, tuple(effects)
+
+
 def _wanted(state: EngineState, event: Wanted) -> tuple[EngineState, tuple[Effect, ...]]:
     """B.6: the page's answer for the request byte, and the engine's own check on it.
 
@@ -893,6 +944,12 @@ def _owner_named(state: EngineState, event: OwnerNamed) -> tuple[EngineState, tu
     an item the pane was showing (measured 2026-12-10).
     """
     empty = bool(event.queue_empty) if event.source is Source.QUEUE else state.queue_empty
+    if event.source is Source.NONE and state.source is Source.FEED and state.feed:
+        # The owner table names no CLOCK object (`NONE`) while the display block can still serve this job's pictures:
+        # a preview with no tail is exactly that (`owner.py`: `display_attached and not is_preview`). "No transport
+        # object" is not "no painter" - the block's painter role is the engine's own fact (`DisplayAttached`, B.8), and
+        # letting the table's NONE take the pane is what kept a started preview at `source=NONE` for its whole life.
+        return state, ()
     if event.source is state.source and empty == state.queue_empty:
         return state, ()
     return replace(state, source=event.source, queue_empty=empty), (SetSource(event.source),)
