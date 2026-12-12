@@ -859,7 +859,16 @@ class QueueRowSource:
         return True
 
     def list_widget(self):
-        return getattr(self.queue, "qlistwidget", None)
+        queue = self.queue
+        getter = getattr(queue, "list_widget", None)
+        if callable(getter):
+            try:
+                widget = getter()
+            except Exception:        # pragma: no cover - a queue double without a usable view
+                widget = None
+            if widget is not None:
+                return widget
+        return getattr(queue, "qlistwidget", None)
 
     def select(self, row: int, *, toggle: bool = False, modifiers=None) -> None:
         """Select `row` in the MODEL's own list, which is what every context-menu action reads.

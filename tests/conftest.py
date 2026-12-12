@@ -527,6 +527,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_render_log.py": "telemetry",
     "test_render_queue.py": "queue",
     "test_render_queue_add_during_run.py": "queue",
+    "test_render_queue_store.py": "queue",
     "test_render_queue_tab_rows.py": "queue",
     "test_render_row_geometry.py": "layout",
     "test_render_status_truth.py": "render",

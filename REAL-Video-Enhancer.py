@@ -243,7 +243,7 @@ class MainWindow(QMainWindow):
         log("Backend handler time: " + str(end_time - start_time))
 
         start_time = time.time()
-        self.renderQueue = RenderQueue(self.page_handles.queue.renderQueueListWidget)
+        self.renderQueue = RenderQueue()
         end_time = time.time()
         log("Render queue time: " + str(end_time - start_time))
 
@@ -981,9 +981,10 @@ class MainWindow(QMainWindow):
             f"{self.page_handles.general.inputFileText.text()} Added to queue!", self, timeout=1500
         )
         self.renderQueue.add(renderOptions)
-        # The compact card is a VIEW of this model and its mirror runs on the 100 ms tick, which starts with a render:
-        # at idle a single-file add reached the tab's list and never the card (measured live 2026-12-02). The batch
-        # path above carries the same call.
+        # The store no longer writes the table itself: `add` routes through the page's `QueueView` hook, and this
+        # explicit call is the page's own refresh for the compact card (its mirror runs on the 100 ms tick, which
+        # starts with a render: at idle a single-file add reached the tab's list and never the card - measured live
+        # 2026-12-02). The batch path below carries the same call.
         self.processTab.refreshQueueRows()
 
     # -- the folder add, sliced ------------------------------------------------------------------------

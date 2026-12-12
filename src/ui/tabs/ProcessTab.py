@@ -2762,11 +2762,30 @@ class ProcessTab:
             else:
                 subprocess.Popen(["xdg-open", output_folder])
 
+    def _install_queue_view(self) -> None:
+        """Build the store's GUI view and hand it to the model (Q1).
+
+        `RenderQueue` owns data only; this adapter owns the table write and the page's repaint. The store calls its
+        one hook after every mutation, so a row added, removed, moved, re-queued or a status written by the render
+        thread all reach the table and both card mirrors the same way. Created before `installQueueRows` because the
+        row source resolves the model's list through the view (`RenderQueue.list_widget`).
+        """
+        from ..queue.queue_view import QueueView
+
+        queue = getattr(getattr(self, "parent", None), "renderQueue", None)
+        handles = getattr(getattr(self, "page_handles", None), "queue", None)
+        table = getattr(handles, "renderQueueListWidget", None)
+        setter = getattr(queue, "set_view", None)
+        if queue is None or table is None or not callable(setter):
+            return
+        self._queue_view = QueueView(table, refresh=self.refreshQueueRows, names=queue.get_names)
+        setter(self._queue_view)
+
     def installQueueRows(self) -> None:
         """One painter object feeds BOTH views of the queue - and it is a model handle, not a painter.
 
-        Both hosts are `RenderQueueTable` now (the Render Queue tab and the video-info pane's compact card; owner,
-        2026-12-02: one widget, not two renderers). The glue still builds ONE `queue_row_painter`, because the painter
+        Both hosts are `RenderQueueTable` (the Render Queue tab and the video-info pane's compact card; one widget
+        rather than two renderers, 2026-12-02). The glue still builds ONE `queue_row_painter`, because the painter
         carries the queue it was built for (`QueueRowPainter.source`): handing the same object to both tables is what
         binds them to one model, and `RenderQueueTable.set_row_painter` takes that `.source` and nothing else - neither
         table calls the painter to draw a row. The card's pin is wired here too, because selecting an inner tab is the
@@ -2882,8 +2901,8 @@ class ProcessTab:
     def _sync_queue_preview(self) -> None:
         """Mirror the live model's NAMES into the pane's compact queue card - GUI thread only.
 
-        The tab's list is written by the model itself (`RenderQueue.add` appends to its widget); the compact card
-        is a second VIEW of that same model, so it mirrors the model's rows rather than reading the tab's painted
+        The tab's list is written by the store's view (`QueueView` applies the rows the model publishes); the compact
+        card is a second VIEW of that same model, so it mirrors the model's rows rather than reading the tab's painted
         text (no string parsing, no second writer). The mirror is a widget write, so it stays on the GUI thread:
         the render pass calls `refreshQueueRows` from a worker, and the 100 ms tick replays this there.
         """
@@ -3091,6 +3110,7 @@ class ProcessTab:
     def QConnect(self):
         # connect file select buttons
         self.page_handles.general.addToRenderQueueButton.clicked.connect(self.parent.addToRenderQueue)
+        self._install_queue_view()
         self.installQueueMenu()
         self.installQueueRows()
         # The pane follows the INNER tab (owner, 2026-11-24): every switch holds the picture, entering the queue tab
