@@ -153,7 +153,12 @@ class QueuePaneController(QObject):
         # `test_an_empty_queue_field_with_a_live_render_is_the_feed_and_paints`): the engine gets the same name plus the
         # fact that there is no item to paint (`queue_empty`), which is what step 1 of 3f needs.
         path = self._host.selection()
-        self._host.observe_owner(TabChanged(queue_shows_item=True, queue_empty=not path))
+        # The item stands at its OWN remembered playhead, and the engine's ask names it (B.10). The number is read
+        # BEFORE `show_item` for the same reason `show_item` reads it: it is where the decoder will be seeked, and the
+        # engine's ask and the page's ask must be one number - `state.moment` is the covered painter's, another file's
+        # clock.
+        self._host.observe_owner(TabChanged(queue_shows_item=True, queue_empty=not path,
+                                            position=self._remembered_position(path)))
         # The strip's signals are wired by the render owners, so on an instance that has not rendered yet the queue
         # item's strip was deaf: a press was accepted by the widget and emitted into nothing (measured live
         # 2026-11-24). Wiring here is idempotent.
@@ -551,6 +556,21 @@ class QueuePaneController(QObject):
         path = getattr(self, "_queue_pane_path", None)
         if path:
             self._queue_pane_positions[path] = float(getattr(self, "_queue_pane_position", 0.0) or 0.0)
+
+    def _remembered_position(self, path) -> float | None:
+        """The playhead this item will be re-opened at: the same dictionary entry `show_item` will read (B.10).
+
+        `selection()` answers the SHOWN path (a finished job resolves to its output), which is the key both this read
+        and `show_item`'s own lookup use, so the engine's ask and the decoder's seek cannot name different moments.
+        `None` is "this item has no remembered playhead": the pane opens it at zero, and the engine's ask keeps the
+        historical fallback.
+        """
+        if not path:
+            return None
+        remembered = self._queue_pane_positions.get(str(path))
+        if remembered is None:
+            return None
+        return max(0.0, float(remembered))
 
     def _stop_queue_decoder(self) -> None:
         """Release the queue decoder: nothing decodes while the queue tab does not own the pane."""
