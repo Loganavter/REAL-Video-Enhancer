@@ -340,6 +340,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_compare_controller.py": "preview",
     "test_compare_presentation.py": "preview",
     "test_compare_source_lag.py": "preview",
+    "test_one_owner.py": "preview",
     "test_decision_lines.py": "preview",
     "test_frame_verdict.py": "preview",
     "test_preview_ownership.py": "contracts",
