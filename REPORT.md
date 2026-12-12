@@ -911,6 +911,13 @@ functional path of the render loop with no seam in the fast suite). Each deletio
 (the transport hold's source regex and the pair writer's one-caller scan): both become one runtime write-registry over
 the decision objects' one write site, with the AST gates kept only as that registry's red-proof.
 
+Of the 28 rewrites, **13 changed the body** (rows 2, 4, 6, 13, 14, 15, 16, 19, 20, 21, 24, 27, 30) and each was
+shown red on a mutation of the behaviour it now asserts. **15 were re-read and kept** (rows 7-11, 17, 18, 26, 28, 29,
+31-33, 35, 36): their assertion already states the outcome or the seam - a signal contract, a frozen state, a call
+count that is the only way to prove one read, a measurement gate - and rewriting them would only move the same words.
+The 2 replaces are rows 1 and 23: the transport hold and the pair commit now read the decision objects' write
+registry, and the pane's picture-fact row (the second half of the pair grep) moved with them.
+
 Rows 31-33 are three TABLE gates (`test_preview_phase.py` and `test_preview_baselines.py`) the recon did not put in its
 30 but which meet the same rule: they compare `REPORT.md`'s W4 tables against source-line counts and file:line lists, so
 any legitimate refactor that moves a write or read site turns them red for a reason that is not a behaviour. Row 33 is
