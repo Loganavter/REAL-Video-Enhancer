@@ -366,13 +366,12 @@ def test_the_hand_back_falls_back_to_the_render_head_when_the_pane_has_no_moment
     assert host.live_tail.seeks == [(8.0, True)], host.live_tail.seeks
 
 
-def test_a_reused_decoder_publishes_in_the_panes_current_epoch(decoder):
-    """A killed pass mints a new epoch; the REUSED decoder must follow it, or the original never paints.
+def test_a_reused_decoder_keeps_its_instance_across_a_mint(decoder):
+    """A killed pass mints a new epoch; the reused decoder keeps the id it was constructed with.
 
-    Measured 2026-12-12 on the owner's log: after `job=Failed` the hand-back reopened the item's own file on the
-    SAME decoder (born before the finish minted a new generation), so every frame it delivered was refused -
-    `producer dropped source=queue why=epoch epoch=2 pane_epoch=3` - and the last rendered frame stayed on the pane
-    although the rule says a stopped pass shows its INPUT.
+    Measured 2026-12-12: after a stopped pass the hand-back reopened the item's own file on the same decoder, born
+    before the finish minted a generation, so each of its INPUT frames was judged by the RESULT fence and the pane
+    stayed on the rendered frame although a stopped pass shows its INPUT. A result generation fences RESULTS only.
     """
     host = _Host(jobs=[_job("/out/job.mkv")])
     state = {"generation": 2}
@@ -385,15 +384,19 @@ def test_a_reused_decoder_publishes_in_the_panes_current_epoch(decoder):
     host.controller = controller
     controller._queue_pane_owns = True
     controller.show_item("/out/job.mkv")
-    first = decoder.instances[-1].produced_epoch
+    first = decoder.instances[-1].instance_id
+    assert first >= 1, "instance ids start at 1 and are issued at construction"
 
     state["generation"] = 3                      # the finish hand-over's mint
     controller.show_item("/out/job.mkv")         # the same file: the decoder is REUSED
     assert decoder.instances[-1] is not None and len(decoder.instances) == 1, (
         f"the same path must reuse its decoder: {decoder.instances}")
-    assert first == 2
-    assert decoder.instances[-1].produced_epoch == 3, (
-        "the reused decoder publishes in the pane's current epoch, so its frames are admitted")
+    assert decoder.instances[-1].instance_id == first, (
+        "a reused decoder keeps its id; a mint must not rewrite a producer's identity")
+    before = len(host.pictures)
+    frame = SimpleNamespace(buffer=bytes(12), width=2, height=2, stride=6, pts=7.5, index=0)
+    controller.on_frame(frame, producer=decoder.instances[-1], instance_id=first)
+    assert len(host.pictures) == before + 1, "a killed pass's INPUT frame is admitted after the mint"
 
 
 def test_the_current_decoder_paints_in_the_panes_epoch_after_any_mint(decoder):
@@ -416,16 +419,16 @@ def test_the_current_decoder_paints_in_the_panes_epoch_after_any_mint(decoder):
 
     state["generation"] = 57                 # a seek/sweep mints; the decoder is the same instance
     frame = SimpleNamespace(buffer=bytes(12), width=2, height=2, stride=6, pts=7.5, index=0)
-    controller.on_frame(frame, epoch=2, producer=current)
+    controller.on_frame(frame, producer=current, instance_id=current.instance_id)
     assert host.pictures[-1] == (QUEUE_SOURCE, pytest.approx(7.5)), (
-        "the current decoder's frame is admitted whatever the generation climbed to")
+        "the current decoder's INPUT frame is admitted whatever the generation climbed to")
     assert host.picture_epochs[-1] == 57, (
-        f"and it paints as the pane's CURRENT epoch, not its birth number: {host.picture_epochs}")
+        f"its epoch is written as the pane's CURRENT value, for the record only: {host.picture_epochs}")
 
     replaced = object()
     before = len(host.pictures)
-    controller.on_frame(frame, epoch=2, producer=replaced)
-    assert len(host.pictures) == before, "a REPLACED instance's queued frame is still refused"
+    controller.on_frame(frame, producer=replaced, instance_id=999)
+    assert len(host.pictures) == before, "a REPLACED instance's queued frame is refused by instance"
 
 
 def test_a_frame_after_the_handover_is_refused():

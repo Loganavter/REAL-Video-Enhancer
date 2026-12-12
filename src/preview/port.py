@@ -54,8 +54,8 @@ READS: tuple[str, ...] = (
     "compare_playhead",
     "ensure_host",
     "generation",
-    "mark_producers",
     "minted",
+    "playback_origin",
     "playhead",
     "preview_label",
     "pass_failures",
@@ -136,6 +136,20 @@ class PreviewHostPort:
 
     # -- the clock the pane stands on ---------------------------------------------------------------
 
+    def playback_origin(self) -> str | None:
+        """Take the one-shot origin declaration a job hand-over left for `FileBridge.start`.
+
+        A hand-over says "this is the job's own finished output, a RESULT" by writing a page fact immediately before
+        it opens the file; reading it CONSUMES it, so a later file a person opens defaults to INPUT. The port is the
+        one place that spells the page field; `file_bridge` only asks for the fact.
+        """
+        value = getattr(self._host, "_preview_playback_origin", None)
+        try:
+            setattr(self._host, "_preview_playback_origin", None)
+        except Exception:
+            pass
+        return value
+
     def playhead(self) -> float:
         """The page's transport position in content seconds (`0.0` when it names none)."""
         reader = getattr(self._host, "_preview_playhead", 0.0)
@@ -166,32 +180,15 @@ class PreviewHostPort:
         return int(getattr(self._host, "_result_generation", 0) or 0)
 
     def minted(self, value: int) -> int:
-        """Write the new generation back. The port is the only place that spells the page's field."""
-        self._host._result_generation = int(value)
-        return int(value)
+        """Validate the new generation - the PORT DOES NOT WRITE THE PAGE'S FIELD.
 
-    def mark_producers(self, serial: int) -> None:
-        """Stamp every producer instance the page is CURRENTLY painting from with the new epoch (wave W2).
-
-        A mint is the page's statement that pictures produced from now on belong to a new epoch. The instances that
-        may produce those pictures are exactly the ones the page holds - the live tail, the finished file's decoder
-        and the queue item's decoder - and each carries the stamp its frames travel with (`produced_epoch`). An
-        instance the page has REPLACED is not in these fields any more, so it is never re-stamped: its queued frames
-        keep the epoch they were produced under and are refused by the producer's own gate and by the sink, which is
-        the whole point of the stamp (`producer-surface.md` section D, D1).
-
-        The POSTER is deliberately not here: its epoch is captured when its decode is REQUESTED, so a cached frame
-        decoded for an older epoch can never be re-shown under a newer one (`PreviewSink.ensure_poster`).
+        Only `use_cases.job.next_result_generation` calls this, and that function is the one writer of the page's
+        result generation. Producer instances carry an ``instance_id`` issued at construction and never re-stamped:
+        a mint no longer reaches into a producer and rewrites its identity (the second authority on "which picture
+        may paint"). An INPUT picture's epoch is meaningless and the gates write the pane's current value for the
+        record; a RESULT's is the generation it was produced in.
         """
-        stamp = int(serial)
-        for holder in (getattr(self._host, "_live_tail", None),
-                       getattr(self._host, "_preview_decoder", None),
-                       getattr(self._host, "_queue_pane_decoder", None)):
-            if holder is not None:
-                try:
-                    holder.produced_epoch = stamp
-                except Exception:
-                    pass
+        return int(value)
 
     def source_register(self):
         """The page's compare register, or `None` when the page carries none (a hand-built harness page)."""

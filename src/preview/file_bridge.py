@@ -20,6 +20,7 @@ carry the page's FIELDS but not always its methods - keep working, exactly as ``
 
 from __future__ import annotations
 
+import os
 import time
 
 from PySide6 import QtGui
@@ -28,6 +29,8 @@ from PySide6.QtGui import QImage
 
 from .diagnostics import log
 from .engine import Source, SourceOpened, TailChanged
+from .frame_key import next_instance_id
+from .port import PreviewHostPort
 from .session import Painted
 from .shadow import MismatchView
 from .sink import FILE, TAIL
@@ -94,12 +97,11 @@ class _FileFollower(QObject):
             return None
 
     def epoch_is_current(self, epoch) -> bool:
-        """Whether a picture stamped `epoch` belongs to the pane's epoch NOW.
+        """Whether a RESULT picture stamped `epoch` is still the answer to the pane's last ask.
 
-        The producer instance carries the stamp from its birth (and `next_result_generation` re-stamps the instances
-        the page still paints from), so a superseded decoder's queued frame keeps the OLD number and is refused here,
-        before it can paint or move the playhead (`producer-surface.md` §D, D1). A page that cannot name an epoch
-        keeps the historical behaviour: nothing is refused on identity alone.
+        This is the RESULT fence ONLY. An INPUT picture's epoch is meaningless - its identity is the instance that
+        produced it, checked at the producer gate - so an INPUT frame is admitted here whatever number it carries.
+        A page that cannot name an epoch keeps the historical behaviour: nothing is refused on identity alone.
         """
         if epoch is None:
             return True
@@ -171,17 +173,39 @@ class _FileFollower(QObject):
             return method(*args, **kwargs)
         return default
 
+    @staticmethod
+    def _stamp(frame, producer) -> None:
+        """Put the emitting instance's id on the picture itself, before the page converts it to a `FrameRef`.
+
+        The page's one funnel carries the frame object through to `on_frame`, so this is the identity that survives a
+        queued delivery: a frame the REPLACED tail/decoder emitted keeps its own id and is refused here, while the
+        successor's frame carries the id of the instance that is now the pane's.
+        """
+        try:
+            setattr(frame, "instance_id", getattr(producer, "instance_id", None))
+        except Exception:
+            pass                      # a frozen or slotted frame double has no stamp; the epoch fence still applies
+
     # -- the post-gate half of `_on_preview_frame`, moved verbatim --------------------------------------
 
-    def _on_frame(self, frame, source: str, epoch=None) -> None:
+    def _on_frame(self, frame, source: str, epoch=None, origin: str = "RESULT", instance_id=None,
+                  current_instance=None) -> None:
         """The arrival after the page's admission gate: the moment, the paint, the playhead and the pair.
 
-        `epoch` is the producing INSTANCE's stamp. A frame from an instance the page has already replaced cannot move
-        the picture or the playhead: the identity gate comes before every side effect (`producer-surface.md` §D, D1).
+        `epoch` is the generation this RESULT was produced in; it is a fence for RESULTS only. An INPUT picture (a
+        file a person opened) is admitted whatever the generation has climbed to - its identity is the instance
+        that produced it. `instance_id` is the emitting instance's construction-time stamp; a frame from an instance
+        the page has already replaced is refused by identity before it can paint or move the playhead. The refusal
+        line prints that id in place of the epoch so the two numbers can no longer be confused (`producer-surface.md`).
         """
-        if not self.epoch_is_current(epoch):
-            telemetry.event("producer dropped", source=source, why="epoch",
-                            epoch="-" if epoch is None else int(epoch),
+        if instance_id is not None and current_instance is not None and int(instance_id) != int(current_instance):
+            telemetry.event("producer dropped", source=source, why="instance", origin=origin,
+                            epoch=int(instance_id),
+                            pane_epoch="-" if self.epoch_now() is None else int(self.epoch_now()))
+            return
+        if origin == "RESULT" and not self.epoch_is_current(epoch):
+            telemetry.event("producer dropped", source=source, why="epoch", origin=origin,
+                            epoch="-" if instance_id is None else int(instance_id),
                             pane_epoch="-" if self.epoch_now() is None else int(self.epoch_now()))
             return
         path_started = time.perf_counter()
@@ -285,13 +309,14 @@ class TailBridge(_FileFollower):
             # is unusable on the host's RHI backend.
             tail = LiveTailThread(path, paused=self.paused(), target_size=box,
                                   pixel_format="yuv420p10le")
-            # The instance's epoch, captured where the instance is born: a frame it emitted before a successor
-            # replaced it keeps THIS number and is refused, instead of being stamped with the successor's epoch at
-            # delivery (`producer-surface.md` §D, D1).
-            tail.produced_epoch = self.epoch_now()
+            # The live tail is a RESULT: it follows the render's own output. Its INSTANCE id is issued here, where
+            # the tail is born, and never changes. A frame a replaced tail emitted before the successor existed is
+            # refused by the instance gate in `on_frame`, never by a generation that mints per press.
+            tail.instance_id = next_instance_id()
             tail.frame_ready.connect(
-                lambda frame, tail=tail: self._call("_on_preview_frame", frame, source=TAIL,
-                                                    epoch=getattr(tail, "produced_epoch", None)))
+                lambda frame, tail=tail: (self._stamp(frame, tail),
+                                          self._call("_on_preview_frame", frame, source=TAIL,
+                                                     epoch=self.epoch_now())))
             tail.error.connect(lambda message: log(f"preview tail: {message}"))
             # A press the file could not answer must be legible in log.txt: "it did nothing" and "it snapped to the
             # end of the upscale" are the same silence from the outside (owner, 2026-11-24).
@@ -356,9 +381,10 @@ class TailBridge(_FileFollower):
         self._call("_sync_preview_transport")
 
     def on_frame(self, frame, epoch=None) -> None:
-        """One frame from the loop: named TAIL here, so a queued frame keeps its NAME and its EPOCH at the hand-over."""
+        """One frame from the loop: named TAIL here, so a queued frame keeps its NAME and its ORIGIN (RESULT)."""
         # A stopped tail has no owner: a frame it emitted before the stop arrives queued, and nobody paints it.
-        if self._field("_live_tail") is None:
+        tail = self._field("_live_tail")
+        if tail is None:
             return
         # The file's own clock, once: the writer's `make_zero` muxes a content-zero frame at the encoder's B-frame
         # delay, and the tail subtracts that origin from every name (measured 2026-11-25: 0.083 s, two frames).
@@ -369,7 +395,9 @@ class TailBridge(_FileFollower):
                 named = float(getattr(frame, "pts", 0.0) or 0.0)
                 log(f"preview: file timeline starts at {float(origin):.3f}s; picture names are CONTENT times "
                     f"(this one is {named:.3f}s = {named + float(origin):.3f}s in the file)")
-        self._on_frame(frame, TAIL, epoch)
+        self._on_frame(frame, TAIL, epoch, origin="RESULT",
+                       instance_id=getattr(frame, "instance_id", None),
+                       current_instance=getattr(tail, "instance_id", None))
 
 
 class FileBridge(_FileFollower):
@@ -379,6 +407,26 @@ class FileBridge(_FileFollower):
     decoder because the queue tab may close the playback to take an empty pane and the hand-back must know what to
     re-open (``_queue_pane_released_playback`` stays the queue's fact on the host).
     """
+
+    def _open_origin(self, path: str) -> str:
+        """Declare this file's provenance once, at open: RESULT for the job's own output, INPUT otherwise.
+
+        `use_cases.job.on_job_finished` raises a one-shot declaration before every hand-over; the path check covers
+        a hand-back that re-opens the finished render file. A file a person opened is INPUT - its pictures are gated on
+        identity alone and the result generation is written for the record only.
+        """
+        port = PreviewHostPort(self._host)
+        declared = port.playback_origin()
+        if str(declared or "").upper() == "RESULT":
+            return "RESULT"
+        options = port.render_options()
+        output = str(getattr(options, "outputPath", "") or "")
+        try:
+            if output and os.path.realpath(output) == os.path.realpath(str(path)):
+                return "RESULT"
+        except OSError:
+            pass
+        return "INPUT"
 
     def start(self, path: str) -> None:
         """Play the finished preview file through our own decoder into the preview pane.
@@ -390,6 +438,8 @@ class FileBridge(_FileFollower):
 
         try:
             self.stop()
+            origin = self._open_origin(str(path))
+            self._set("_preview_playback_origin", origin)
             # A finished preview file is a new source: its frames are a new generation.
             self._call("_next_result_generation")
             # CONTENT time: this decoder reads the render's OWN output, whose container timeline starts at the
@@ -405,18 +455,18 @@ class FileBridge(_FileFollower):
             decoder = VideoDecoder(pixel_format="yuv420p10le", content_time=True,
                                    max_size=self._call("_pane_display_box"), max_frames_per_tick=1)
             decoder.frame_ready.connect(
-                lambda frame, decoder=decoder: self._call(
-                    "_on_preview_frame", frame, source=FILE,
-                    epoch=getattr(decoder, "produced_epoch", None)))
+                lambda frame, decoder=decoder: (self._stamp(frame, decoder),
+                                                self._call("_on_preview_frame", frame, source=FILE,
+                                                           epoch=self.epoch_now())))
             decoder.opened.connect(self.on_opened)
             decoder.error.connect(lambda message: log(f"preview decoder: {message}"))
             if not decoder.open(str(path)):
                 log(f"preview decoder: cannot open {path}")
                 return
             self._set("_preview_decoder", decoder)
-            # The decoder's epoch, read AFTER `open` (which mints the file's own generation through `on_opened`): its
-            # frames travel with this number, and `next_result_generation` re-stamps it while it is still current.
-            decoder.produced_epoch = self.epoch_now()
+            # The instance id is issued HERE, where the decoder is born, and never changes. It - not the result
+            # generation - is this decoder's identity; a decoder a later playback replaced is refused by instance.
+            decoder.instance_id = next_instance_id()
             # Plan P3d: this decoder publishes ITS OWN first picture (the seek/play below), and a held pane admits
             # that one - the engine buys exactly one frame for the open (`why=paused` in the 2026-12-03 session).
             self._call("_shadow_observe", SourceOpened(Source.FILE), MismatchView())
@@ -461,6 +511,10 @@ class FileBridge(_FileFollower):
 
     def on_frame(self, frame, epoch=None) -> None:
         """One frame from the finished-file decoder: named FILE, whatever a tail is doing at the same time."""
-        if self._field("_preview_decoder") is None:
+        decoder = self._field("_preview_decoder")
+        if decoder is None:
             return
-        self._on_frame(frame, FILE, epoch)
+        self._on_frame(frame, FILE, epoch,
+                       origin=str(self._field("_preview_playback_origin", "RESULT") or "RESULT"),
+                       instance_id=getattr(frame, "instance_id", None),
+                       current_instance=getattr(decoder, "instance_id", None))

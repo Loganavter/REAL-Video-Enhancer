@@ -39,9 +39,10 @@ def next_result_generation(tab) -> int:
     """
     port = PreviewHostPort(tab)
     tab._result_generation = port.minted(port.generation() + 1)
-    # The producers that are still the page's painter produce THIS epoch from now on; a replaced instance keeps its
-    # old stamp, which is what makes a superseded producer's queued frame refusable (wave W2).
-    port.mark_producers(tab._result_generation)
+    # No producer is re-stamped here. An instance's `instance_id` is issued at construction and never changes, so a
+    # superseded producer's queued frame is refused by INSTANCE, not by a generation that mints per press. A mint
+    # only moves the RESULT fence (`_result_generation`); an INPUT picture's epoch is the pane's current number,
+    # written for the record and never used as its gate (the 2026-12-12 killed-pass regression).
     register = port.source_register()
     if register is not None:
         register.clear()
@@ -85,6 +86,9 @@ def on_job_finished(tab) -> None:
         # position AND the hold before opening it.
         hold(tab, True)
         tab._preview_playhead = 0.0
+        # The hand-over opens the job's OWN finished output: a RESULT, gated on the epoch and the instance that
+        # produced it. `FileBridge.start` consumes this one-shot declaration; a file opened by a person stays INPUT.
+        tab._preview_playback_origin = "RESULT"
         tab._start_preview_playback(port.render_options().outputPath)
         return
     # The page's ONE verdict (computed above from the pass's own exit codes) answers the export too: an export whose
@@ -135,6 +139,9 @@ def on_job_finished(tab) -> None:
         else:
             position, source = 0.0, "zero"
         tab._preview_playhead = position
+        # Same hand-over rule as the preview branch: this is the job's own finished output, a RESULT. The declaration
+        # is one-shot - `FileBridge.start` clears it, so a later file a person opens defaults to INPUT.
+        tab._preview_playback_origin = "RESULT"
         # The instrument for "it jumps to the start at the end of a render": the inputs the position is chosen from, so
         # the next session reads the decision instead of replaying it.
         try:

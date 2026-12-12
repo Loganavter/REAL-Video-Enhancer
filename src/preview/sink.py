@@ -39,6 +39,7 @@ from PySide6.QtGui import QImage
 from . import decision
 from .transport import telemetry
 from .frame import FrameRef
+from .frame_key import FrameKey, next_instance_id
 
 #: The four real producers, plus the local poster the sink itself supplies.
 FEED = "feed"
@@ -48,6 +49,13 @@ FILE = "file"
 POSTER = "poster"
 
 SOURCES = (FEED, TAIL, QUEUE, FILE)
+
+#: The default provenance of a picture that does not carry an explicit ``origin`` attribute (the page's funnel still
+#: builds the `FrameRef`, so until it declares the fact in W3 the sink falls back to the conservative RESULT fence:
+#: an un-declared picture is judged by the generation it carries, never waved through). A DECLARED origin that is not
+#: INPUT/RESULT is never defaulted - it is refused, fail closed. A producer that declares its instance stamps the
+#: picture `origin=INPUT` explicitly; those frames are admitted by identity alone.
+_ORIGIN_BY_SOURCE = {FEED: "RESULT", TAIL: "RESULT", QUEUE: "RESULT", FILE: "RESULT", POSTER: "INPUT"}
 
 
 class _PosterSignals(QObject):
@@ -133,6 +141,8 @@ class PreviewSink(QObject):
         #: The last ACCEPTED picture's passport. It is the sink's own record of what it holds, so an epoch change can
         #: ask whether the held content still belongs to the pane's source instead of trusting a bare source name.
         self._held: FrameRef | None = None
+        #: The poster is a producer too: its instance id is issued here, at construction, and never changes.
+        self._instance_id = next_instance_id()
         self._poster_signals = _PosterSignals()
         self._poster_signals.ready.connect(self._on_poster)
 
@@ -232,15 +242,40 @@ class PreviewSink(QObject):
         """Report a refusal another site decided with this presenter's ONE comparison (no second rule here)."""
         self._refuse(source, verdict)
 
+    @staticmethod
+    def _origin_of(frame, source: str) -> str | None:
+        """The picture's declared origin, or the producer's default; ``None`` means UNKNOWN (fail closed)."""
+        declared = getattr(frame, "origin", None)
+        if declared is None:
+            return _ORIGIN_BY_SOURCE.get(source)
+        try:
+            return str(declared).upper()
+        except Exception:
+            return None
+
     def present(self, source: str, *, frame: FrameRef,
                 commit: Callable[[], None] | None = None) -> bool:
         """Hand one picture over; True when the one comparison admitted it.
 
-        The picture travels with its own triple (`source`, `frame.serial`, `frame.pts`); `decision.may_paint` answers
-        source, permission, epoch, hold/loan and moment in ONE read. A refusal is counted and keeps the held picture:
-        no refusal ever empties the pane.
+        The picture travels with its identity - a `FrameKey(source, instance, moment)` - and a declared ORIGIN.
+        An INPUT picture is gated on identity alone: its epoch is meaningless and is written as the pane's CURRENT
+        generation for the record, never read as a fence (the 2026-12-12 killed-pass regression). A RESULT is gated
+        on the epoch it was produced in and on the instance that produced it. An origin that is neither is refused.
+        A refusal is counted and keeps the held picture: no refusal ever empties the pane.
         """
-        picture = decision.Picture(source=source, epoch=int(frame.serial), moment=frame.pts,
+        origin = self._origin_of(frame, source)
+        if origin not in ("INPUT", "RESULT"):
+            self._refuse(source, decision.Verdict(False, "origin", "unknown origin"), frame)
+            return False
+        instance = getattr(frame, "instance_id", None)
+        key = FrameKey(source=source,
+                       instance=0 if instance is None else int(instance),
+                       moment=frame.pts)
+        serial = int(frame.serial) if frame.serial is not None else 0
+        current = self._page_serial()
+        # An INPUT picture's epoch is a RECORD, not a gate: the pane's current one. A RESULT's is its own.
+        effective = serial if origin == "RESULT" else (current if current is not None else serial)
+        picture = decision.Picture(source=source, epoch=effective, moment=key.moment,
                                    seek_answer=getattr(frame, "seek_answer", None))
         verdict = self._verdict(picture)
         if getattr(verdict, "code", None) == "epoch":
@@ -251,11 +286,10 @@ class PreviewSink(QObject):
             self._refuse(source, verdict, picture)
             return False
         self._reconcile_held(frame)
-        serial = int(frame.serial)
         self._cleared = False           # a real picture supersedes an earlier explicit clear
-        (commit or (lambda: self._commit(frame.pts, None, serial)))()
+        (commit or (lambda: self._commit(key.moment, None, effective)))()
         self._current_source = source
-        self._generation = serial
+        self._generation = effective
         self._held = frame
         return True
 
@@ -402,7 +436,7 @@ class PreviewSink(QObject):
             # current number. Fail closed - the next `ensure_poster` of THIS epoch decodes its own frame.
             telemetry.event("sink poster", state="dropped", why="epoch")
             return
-        passport = FrameRef(source=POSTER, serial=int(generation), pts=0.0, index=0)
+        passport = FrameRef(source=POSTER, serial=int(generation), seq=self._instance_id, pts=0.0, index=0)
         self._poster_commit(frame, passport.serial)
         self._current_source = passport.source
         telemetry.event("sink poster", state="painted", generation=passport.serial)

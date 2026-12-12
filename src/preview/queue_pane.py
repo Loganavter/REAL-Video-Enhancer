@@ -30,6 +30,7 @@ from PySide6.QtCore import QObject
 
 from .diagnostics import log
 from .engine import OwnerNamed, Source, TabChanged
+from .frame_key import next_instance_id
 from .sink import QUEUE as QUEUE_SOURCE
 from .transport import telemetry
 
@@ -386,26 +387,19 @@ class QueuePaneController(QObject):
             # a new job gets its own honest line instead of inheriting the previous job's silence.
             self._host.forget_source_crop()
             self._queue_compare_no_result_for = None
-            # A queue item is a different file: its frames are a new result generation. The decoder is stamped with
-            # that epoch HERE, where the instance is born: its frames travel with the number, and a decoder a later
-            # row replaced keeps its own (`producer-surface.md` §D, D1).
-            minted = self._host.mint_generation()
-            decoder.produced_epoch = None if minted is None else int(minted)
+            # Opening another file is a landing site, so the page mints one new RESULT generation here (the one
+            # writer, `next_result_generation`). The decoder's own identity is separate: issued once at construction
+            # and never changed. A decoder a later row replaced keeps its id, so its queued frames are refused by
+            # INSTANCE, not by the generation that mints on every press (`producer-surface.md` §D, D1).
+            self._host.mint_generation()
+            decoder.instance_id = next_instance_id()
             # Plan P3d: the seek below publishes this decoder's own held picture; the engine admits that one open.
             self._host.observe_source_opened()
         decoder = self._queue_pane_decoder
-        # A REUSED decoder publishes in the pane's CURRENT epoch. The finish hand-over mints a new generation, and a
-        # decoder born before it keeps its birth number - every frame it delivers is then refused as a stranger, so
-        # the last RENDERED frame stays on the pane after a killed pass (measured 2026-12-12 on the owner's log:
-        # `producer dropped source=queue why=epoch epoch=2 pane_epoch=3` right after `job=Failed`, while the rule says
-        # a stopped pass shows its INPUT). A new decoder keeps the mint at its birth; a reused one names the instance
-        # that owns the pane NOW.
-        current = self._epoch_now()
-        if current is not None and self.owns():
-            try:
-                decoder.produced_epoch = int(current)
-            except Exception:
-                pass
+        # A queue item is an INPUT picture: its epoch is meaningless. It is written as the pane's CURRENT generation
+        # for the record only; the decoder's identity is its instance id, issued above at construction. Re-stamping
+        # here (the 2026-12-12 hotfix) made a long-lived decoder's frames survive every mint only by borrowing the
+        # RESULT fence - the split gives them an identity that does not need it.
         try:
             decoder.pause()
         except Exception as exc:
@@ -442,8 +436,8 @@ class QueuePaneController(QObject):
         except TypeError:              # a decoder without the cap: full resolution, still one painter
             decoder = VideoDecoder(pixel_format="rgb24", content_time=True)
         decoder.frame_ready.connect(
-            lambda frame, decoder=decoder: self.on_frame(frame, epoch=getattr(decoder, "produced_epoch", None),
-                                                         producer=decoder))
+            lambda frame, decoder=decoder: self.on_frame(frame, producer=decoder,
+                                                         instance_id=getattr(decoder, "instance_id", None)))
         decoder.opened.connect(self.on_decoder_opened)
         decoder.error.connect(lambda message: log(f"queue pane: {message}"))
         # The decoder's own census (`request`/`pump`/`walk`/`rewind`) at level 2. A queue-item press was measured at
@@ -465,21 +459,21 @@ class QueuePaneController(QObject):
     def on_decoder_opened(self, duration: float, fps: float, frames_total: float) -> None:
         self._queue_pane_duration = float(duration) or 0.0
 
-    def on_frame(self, frame, epoch=None, producer=None) -> None:
-        """One frame from the queue decoder: painted only while the queue tab still owns the pane, in ITS epoch.
+    def on_frame(self, frame, epoch=None, producer=None, instance_id=None) -> None:
+        """One INPUT frame from the queue decoder: admitted by INSTANCE, never by the result generation.
 
         `frame_ready` is delivered queued, so a decoder closed by a tab switch can deliver a frame it emitted before
         the close. That frame has no owner any more and is dropped: the hand-back is the rule, not the delivery order.
         The raw ownership flag is the right read HERE and only here: this is a FRAME gate (does the picture that just
         arrived still have a painter), while every decision about the pane reads the owner's kind.
 
-        `producer` is the DECODER INSTANCE that emitted the frame, and it is the identity this gate uses: the pane
-        remembers the one decoder it shows (`_queue_pane_decoder`), so a replaced instance's queued picture is refused
-        while the CURRENT one is admitted whatever the page's result generation has climbed to. Comparing the birth
-        number against that generation was wrong: the generation is minted per seek/sweep (measured 2026-12-12 on the
-        owner's log, `pane_epoch` 8 -> 201 within seconds), so a long-lived queue decoder was refused for ever and the
-        original never painted after a killed pass - `producer dropped ... why=epoch epoch=3 pane_epoch=201`.
-        `epoch` stays in the record for the reader; `producer=None` (an older caller, a double) keeps the number check.
+        `producer` is the DECODER INSTANCE that emitted the frame and `instance_id` its construction-time stamp. The
+        pane remembers the one decoder it shows (`_queue_pane_decoder`), so a replaced instance's queued picture is
+        refused by instance while the CURRENT one is admitted whatever the page's result generation has climbed to.
+        The generation is minted per seek/sweep (measured 2026-12-12 on the owner's log, `pane_epoch` 8 -> 201 within
+        seconds), so comparing an INPUT picture against it refused a long-lived decoder forever - the killed-pass
+        hole. The result generation is a fence for RESULTS only; here it is written for the record, never read.
+        `producer=None` (an older caller, a double) keeps the number check.
         """
         if not self._may_paint():
             return
@@ -487,13 +481,14 @@ class QueuePaneController(QObject):
             return                      # no picture arrived: no FrameArrived for the shadow either
         if producer is not None:
             if producer is not self._queue_pane_decoder:
-                telemetry.event("producer dropped", source=QUEUE_SOURCE, why="instance",
-                                epoch="-" if epoch is None else int(epoch),
+                telemetry.event("producer dropped", source=QUEUE_SOURCE, why="instance", origin="INPUT",
+                                epoch="-" if instance_id is None else int(instance_id),
                                 pane_epoch="-" if self._epoch_now() is None else int(self._epoch_now()))
                 return
         elif not self._epoch_is_current(epoch):
-            telemetry.event("producer dropped", source=QUEUE_SOURCE, why="epoch",
-                            epoch="-" if epoch is None else int(epoch),
+            # The legacy no-producer caller has no instance to name; the result generation is its only identity.
+            telemetry.event("producer dropped", source=QUEUE_SOURCE, why="epoch", origin="INPUT",
+                            epoch="-" if instance_id is None else int(instance_id),
                             pane_epoch="-" if self._epoch_now() is None else int(self._epoch_now()))
             return
         from PySide6.QtGui import QImage
@@ -503,11 +498,9 @@ class QueuePaneController(QObject):
         # (or the whole frame when there is no crop) is copied.
         raw = bytes(frame.buffer)
         image = QImage(raw, frame.width, frame.height, frame.stride, QImage.Format.Format_RGB888)
-        # THE PICTURE CARRIES THE PANE'S CURRENT EPOCH, not the decoder's birth number: the queue's item is not a
-        # RESULT of the render's generation, and the sink's one comparison reads the picture's stamp against the
-        # page's - a birth number is stale the moment any seek or sweep mints. The INSTANCE check above is the queue's
-        # identity; the stamp says "this picture belongs to what the pane shows now" (measured 2026-12-12: with the
-        # birth stamp the sink refused every original frame once `pane_serial` climbed past it).
+        # An INPUT picture's epoch is MEANINGLESS: it is written as the pane's current generation for the record only.
+        # The instance gate above is this frame's identity. Borrowing the result fence as the identity was the
+        # 2026-12-12 killed-pass hole: a seek/sweep mint made a long-lived decoder's originals look stale forever.
         current_epoch = self._epoch_now()
         self.show_still(getattr(frame, "pts", None), image, index=getattr(frame, "index", None),
                         gui_ms=(time.perf_counter() - path_started) * 1000.0,
