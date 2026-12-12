@@ -71,7 +71,7 @@ def on_job_finished(tab) -> None:
     from ...jobs.render_job import pane_keeps_its_frame
 
     port = PreviewHostPort(tab)
-    completed = pane_keeps_its_frame(port.return_codes())
+    completed = pane_keeps_its_frame(port.return_codes(), failures=port.pass_failures())
     if port.render_options().isPreview:
         if not completed:
             # A STOPPED PREVIEW HAS NO FILE OF ITS OWN: its output is a PARTIAL file, and opening it put a fragment on

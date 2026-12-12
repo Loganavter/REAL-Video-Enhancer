@@ -58,6 +58,7 @@ READS: tuple[str, ...] = (
     "minted",
     "playhead",
     "preview_label",
+    "pass_failures",
     "render_options",
     "return_codes",
     "source_register",
@@ -201,6 +202,15 @@ class PreviewHostPort:
     def return_codes(self) -> tuple:
         """The finished pass's exit codes (`()` when no job ran)."""
         return tuple(getattr(self._host, "return_codes", ()) or ())
+
+    def pass_failures(self) -> tuple:
+        """The failure lines the finished pass recorded (`()` when it recorded none).
+
+        The job controller's own record (`render_job`'s `_render_failures`, cleared at every start). The pane's
+        hand-over asks it because a backend that printed `Error ...` and exited 0 did not process the clip: the
+        exit code alone would hand a broken output to the pane.
+        """
+        return tuple(getattr(self._host, "_render_failures", ()) or ())
 
     def render_options(self):
         """The options the running pass was started with (`None` before a job)."""
