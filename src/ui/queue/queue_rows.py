@@ -336,8 +336,16 @@ class QueueRowColumns:
         }[region_id]
 
 
-def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics) -> QueueRowColumns:
+def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics,
+                      share_a: float | None = None, share_b: float | None = None) -> QueueRowColumns:
     """The row's column geometry at `width` x `height`, narrow case first.
+
+    `share_a` and `share_b` are optional FRACTIONS OF THE ROW'S WIDTH: `a` is the Exports/Properties boundary (the end
+    of the title column), `b` the Properties/Status boundary (the end of the properties column, just left of the fixed
+    right block). Both ``None`` is the shipped arithmetic, byte for byte - the default is not a change. When present,
+    the same rules hold: the title never below `title_min`, the properties column dropped when it cannot hold a path,
+    the fixed right block (status/badge/menu) keeps its width AND its right-aligned position, and `a < b` with at
+    least one `gap` of air between them. Absurd shares (0.0, 1.0, `a > b`) are clamped into that space, never raised.
 
     The order of the decisions is the design: the fixed parts are placed first (thumbnail, then the right block
     status/badge/menu, which never shrink), the middle is whatever is left, the title takes `title_share` of it (never
@@ -403,8 +411,36 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics) -> Queu
 
     # The title takes its share of the middle (its floor when that share is smaller); the properties column gets the
     # rest, and is worth a column at all only when the rest can paint a path.
-    title_w = max(metrics.title_min, int(round(metrics.title_share * middle)))
-    column_w = middle - gap - title_w
+    if share_a is None and share_b is None:
+        # THE shipped arithmetic. Kept intact on purpose: no saved shares must be byte-identical, not merely similar.
+        title_w = max(metrics.title_min, int(round(metrics.title_share * middle)))
+        column_w = middle - gap - title_w
+    else:
+        # The two boundaries as fractions of the ROW's width. The fixed right block stays at `right_x`, so `b` (the
+        # properties column's right edge) can never pass `right_x - gap`; `a` keeps a `gap` of air before it.
+        default_title_w = max(metrics.title_min, int(round(metrics.title_share * middle)))
+        limit = max(0, right_x - gap)
+
+        def boundary(value: float | None, fallback: float) -> float:
+            if value is None:
+                return float(fallback)
+            try:
+                fraction = float(value)
+            except (TypeError, ValueError):
+                return float(fallback)
+            if not 0.0 <= fraction <= 1.0:
+                return float(fallback)
+            return fraction * width
+
+        a_x = boundary(share_a, left + default_title_w)
+        b_x = boundary(share_b, limit)
+        # Clamp a into the flexible span (title keeps its floor), then b after it with the minimum air.
+        a_x = min(max(a_x, left + metrics.title_min), limit)
+        b_x = min(max(b_x, a_x + gap), limit)
+        if b_x - a_x < gap:  # a > b, or both pinned at the limit - keep the order and the air
+            a_x = max(left + metrics.title_min, b_x - gap)
+        title_w = min(max(metrics.title_min, int(round(a_x - left))), middle)
+        column_w = int(round(b_x)) - left - title_w - gap
     if column_w >= metrics.path_min:
         title = QRectF(left, 0, max(0, title_w), height)
         column_x = left + title.width() + gap
@@ -1190,11 +1226,15 @@ def _thumb_pixmap(metrics: "QueueRowMetrics", colors: "QueueRowColors", frame: A
     return pixmap
 
 
-def _row(region_id: str, metrics: QueueRowMetrics) -> Callable[[QRectF], QRectF]:
-    """The `rect_fn` that puts `region_id` where `queue_row_columns()` says, for the row's CURRENT size."""
+def _row(region_id: str, metrics: QueueRowMetrics,
+         split: tuple[float | None, float | None] = (None, None)) -> Callable[[QRectF], QRectF]:
+    """The `rect_fn` that puts `region_id` where `queue_row_columns()` says, for the row's CURRENT size.
+
+    `split` is the table's `(a, b)` share pair; the default `(None, None)` is the shipped arithmetic.
+    """
 
     def rect_fn(rect: QRectF) -> QRectF:
-        return queue_row_columns(int(rect.width()), int(rect.height()), metrics).rect(region_id)
+        return queue_row_columns(int(rect.width()), int(rect.height()), metrics, split[0], split[1]).rect(region_id)
 
     return rect_fn
 
@@ -1410,9 +1450,12 @@ class QueueRowButton(Button):
     """
 
     def __init__(self, parent: QWidget, *, index: int, metrics: QueueRowMetrics, text: QueueRowText,
-                 colors: QueueRowColors, source: QueueRowSource | None):
+                 colors: QueueRowColors, source: QueueRowSource | None,
+                 split: tuple[float | None, float | None] = (None, None)):
         # The regions are built from the ARGUMENTS (not from `self`): the base constructor already asks the rect
         # functions for a rect, so nothing here may depend on state that only exists after it returns.
+        # NOTE: `_col_split` (not `_split` - the toolkit Button owns that name for its SplitLayout).
+        self._col_split = (split[0], split[1])
         regions = [
             # THE plate: the row's whole box, painted before every content region (`z_index=-1`) and the only region
             # that carries the selection colour. NO hover colour: the cell paints nothing under the pointer (owner,
@@ -1426,7 +1469,7 @@ class QueueRowButton(Button):
                          # everything in it - the percentage chip included - and on fast clicks that read as a
                          # flicker of the chip's plate (owner, 2026-12-03). The row selects on the press instead.
                          ripple=False, clip_content=True),
-            ButtonRegion(id=QUEUE_REGION_THUMB, rect_fn=_row(QUEUE_REGION_THUMB, metrics),
+            ButtonRegion(id=QUEUE_REGION_THUMB, rect_fn=_row(QUEUE_REGION_THUMB, metrics, split),
                          # A PIXMAP, not a 16 px icon in the middle of a 64x36 box: the region is a thumbnail of that
                          # size (owner, 2026-12-02 - the mockup's "64 px rounded crop"), so the plate it paints must
                          # fill it. `_thumb_pixmap` composes the frame when the job has one and a same-size plate with
@@ -1435,13 +1478,13 @@ class QueueRowButton(Button):
                          image_fill="cover",
                          override_bg_color=colors.thumb_bg, corner_radii=(QUEUE_THUMB_RADIUS_PX,) * 4,
                          group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
-            ButtonRegion(id=QUEUE_REGION_TITLE, rect_fn=_row(QUEUE_REGION_TITLE, metrics),
+            ButtonRegion(id=QUEUE_REGION_TITLE, rect_fn=_row(QUEUE_REGION_TITLE, metrics, split),
                          rows=_title_rows(text, metrics, colors),
                          group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
-            ButtonRegion(id=QUEUE_REGION_PROPS, rect_fn=_row(QUEUE_REGION_PROPS, metrics),
+            ButtonRegion(id=QUEUE_REGION_PROPS, rect_fn=_row(QUEUE_REGION_PROPS, metrics, split),
                          rows=_props_rows(text, metrics, colors),
                          group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
-            ButtonRegion(id=QUEUE_REGION_PATH_ICON, rect_fn=_row(QUEUE_REGION_PATH_ICON, metrics),
+            ButtonRegion(id=QUEUE_REGION_PATH_ICON, rect_fn=_row(QUEUE_REGION_PATH_ICON, metrics, split),
                          # A paint-time handle: `set_row_colors` restates the row's QColors on a theme switch but does
                          # not rebuild every region, so an eager glyph here kept the old theme's ink (the same defect
                          # the bar had before `themed_lazy`). The toolkit resolves it per paint.
@@ -1453,18 +1496,18 @@ class QueueRowButton(Button):
                          hover_color=colors.hover,
                          corner_radii=(QUEUE_ICON_PLATE_RADIUS_PX,) * 4,
                          group=None, clip_content=True),
-            ButtonRegion(id=QUEUE_REGION_PATH, rect_fn=_row(QUEUE_REGION_PATH, metrics),
+            ButtonRegion(id=QUEUE_REGION_PATH, rect_fn=_row(QUEUE_REGION_PATH, metrics, split),
                          rows=_path_rows(text, metrics, colors),
                          group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
-            ButtonRegion(id=QUEUE_REGION_STATUS, rect_fn=_row(QUEUE_REGION_STATUS, metrics),
+            ButtonRegion(id=QUEUE_REGION_STATUS, rect_fn=_row(QUEUE_REGION_STATUS, metrics, split),
                          rows=_status_rows(text, metrics, colors),
                          group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
-            ButtonRegion(id=QUEUE_REGION_BADGE, rect_fn=_row(QUEUE_REGION_BADGE, metrics),
+            ButtonRegion(id=QUEUE_REGION_BADGE, rect_fn=_row(QUEUE_REGION_BADGE, metrics, split),
                          rows=_badge_rows(text, metrics, colors),
                          override_bg_color=colors.badge_bg if text.percent else None,
                          corner_radii=(QUEUE_BADGE_RADIUS_PX,) * 4,
                          group=QUEUE_ROW_GROUP, ripple=False, clip_content=True),
-            ButtonRegion(id=QUEUE_REGION_MENU, rect_fn=_row(QUEUE_REGION_MENU, metrics),
+            ButtonRegion(id=QUEUE_REGION_MENU, rect_fn=_row(QUEUE_REGION_MENU, metrics, split),
                          icon=themed_lazy(QUEUE_MENU_ICON), icon_size_px=QUEUE_MENU_ICON_PX,
                          # A NORMAL button's plate at rest (owner, 2026-12-03) - the "..." is a control, not a ghost
                          # glyph - and its own hover plate, in a group of its own so only a pointer ON it lights it.
@@ -1541,7 +1584,27 @@ class QueueRowButton(Button):
 
     def columns(self) -> QueueRowColumns:
         """The live column geometry of this row (what a test reads instead of re-deriving it)."""
-        return queue_row_columns(self.width(), self.height(), self._metrics)
+        return queue_row_columns(self.width(), self.height(), self._metrics, self._col_split[0], self._col_split[1])
+
+    def split(self) -> tuple[float | None, float | None]:
+        """This row's `(a, b)` share pair - the table's choice, not a per-row one."""
+        return self._col_split
+
+    def set_split(self, a: float | None, b: float | None) -> None:
+        """Restate the two boundaries: new `rect_fn`s on every column region, in ONE region pass.
+
+        A drag moves the boundary on every mouse move, so this is the live row repaint - the header re-places its
+        captions from the same shares, and neither can drift from the other.
+        """
+        split = (a, b)
+        if split == self._col_split:
+            return
+        self._col_split = split
+        ids = (QUEUE_REGION_THUMB, QUEUE_REGION_TITLE, QUEUE_REGION_PROPS, QUEUE_REGION_PATH_ICON,
+               QUEUE_REGION_PATH, QUEUE_REGION_STATUS, QUEUE_REGION_BADGE, QUEUE_REGION_MENU)
+        changes = {region: {"rect_fn": _row(region, self._metrics, split)} for region in ids}
+        changes.update(self._restate_changes(force=True))
+        self._replace_regions(changes)
 
     def _props_column_width(self) -> int:
         """The properties column's live width, or 0 before the row has one (then the full line is kept unmeasured)."""
@@ -1997,6 +2060,8 @@ class QueueRowsView(SurfaceScrollArea):
         #: is fetched for the rows a person can see and for nothing else.
         self.window_hook: Callable[[], None] | None = None
         self._metrics = metrics or QueueRowMetrics.resolve()
+        #: The table's `(a, b)` share pair, passed to every row it builds. `(None, None)` is the shipped arithmetic.
+        self._col_split: tuple[float | None, float | None] = (None, None)
         # A body built on its own (a probe or a test) resolves the app's palette too; the table overrides it through
         # `set_colors` with the same answer.
         self._colors = queue_row_colors()
@@ -2335,6 +2400,16 @@ class QueueRowsView(SurfaceScrollArea):
             row.set_row_colors(colors)
         self._invalidate_all()
 
+    def set_split(self, a: float | None, b: float | None) -> None:
+        """Move both boundaries on every built row (and give pooled rows the same pair when they rebind)."""
+        split = (a, b)
+        if split == self._col_split:
+            return
+        self._col_split = split
+        for row in self._bound.values():
+            row.set_split(a, b)
+        self._invalidate_all()
+
     def set_metrics(self, metrics: QueueRowMetrics) -> None:
         self._metrics = metrics
         for row in self._bound.values():
@@ -2614,7 +2689,7 @@ class QueueRowsView(SurfaceScrollArea):
             return row, False
         with queue_trace.span("create"):
             row = QueueRowButton(self._body, index=index, metrics=self._metrics, text=text, colors=self._colors,
-                                 source=self._source)
+                                 source=self._source, split=self._col_split)
         return row, True
 
     def _layout_rows(self) -> None:
@@ -2794,7 +2869,14 @@ class QueueHeaderStrip(QWidget):
     by `queue_row_columns()` at the band's own width - the band spans the card and the rows span the card, so a caption
     cannot drift off its column. The action widget (the page's "all" button) is a CHILD of the band: it is positioned
     at the right edge, which is also why no caption is right-aligned past the badge column.
+
+    The band is also WHERE A PERSON GRABS A BOUNDARY: it paints the captions over the two splits, so a press a few px
+    either side of one starts a drag, motion moves that share live (the table restates the rows on every move), and the
+    release emits `split_changed(a, b)` ONCE. The header owns the gesture; the table owns the shares and the rows.
     """
+
+    #: Once per drag END, not per mouse move: a host writes settings here, not on every pixel of motion.
+    split_changed = Signal(float, float)
 
     def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None):
         super().__init__(parent)
@@ -2803,6 +2885,12 @@ class QueueHeaderStrip(QWidget):
         self._language: str | None = None
         self._action: QWidget | None = None
         self._captions_visible = False
+        #: The `(a, b)` shares this band places its captions with; `(None, None)` is the shipped arithmetic.
+        self._split: tuple[float | None, float | None] = (None, None)
+        #: The table (or a probe) that applies a share pair to the rows on every move.
+        self._controller: Any = None
+        self._drag: str | None = None
+        self.setMouseTracking(True)
         from ..text.typography import CAPTION_PT, apply
         from sli_ui_toolkit.widgets import Text
 
@@ -2877,6 +2965,121 @@ class QueueHeaderStrip(QWidget):
         """The three caption widgets by catalogue key - what a test reads instead of poking at children."""
         return dict(self._captions)
 
+    # -- the two draggable boundaries ------------------------------------------------------------------
+
+    def set_split_controller(self, controller: Any) -> None:
+        """Hand the band the object that applies a share pair to the rows (the table owns both)."""
+        self._controller = controller
+
+    def set_column_split(self, a: float | None, b: float | None) -> None:
+        """Place the captions at these shares; never announces or writes anything (the table does that)."""
+        split = (a, b)
+        if split == self._split:
+            return
+        self._split = split
+        self._place()
+
+    def column_split(self) -> tuple[float | None, float | None]:
+        """The shares this band is currently placing its captions with."""
+        return self._split
+
+    def _band_width(self) -> int:
+        """The width the captions are computed at (the rows' width when there is a row to ask)."""
+        width = None
+        source = getattr(self, "_row_width_source", None)
+        if callable(source):
+            try:
+                width = source()
+            except Exception:
+                width = None
+        return int(width) if width and int(width) > 1 else max(1, self.width())
+
+    def _columns(self) -> "QueueRowColumns":
+        """The row geometry at the band's width and the CURRENT shares - one answer for captions and hit tests."""
+        return queue_row_columns(self._band_width(), max(1, self.height()), self._metrics,
+                                 self._split[0], self._split[1])
+
+    def _boundaries(self) -> tuple[float, float]:
+        """The two grab points in BAND coordinates: `a` at the title's end, `b` at the properties' end."""
+        columns = self._columns()
+        shift = float(getattr(self, "_row_span", 0))
+        a = float(columns.title.right()) if not columns.title.isEmpty() else float(columns.title.x())
+        b = float(columns.props.right()) if not columns.props.isEmpty() else float(columns.status.x())
+        return a + shift, b + shift
+
+    def _hit_boundary(self, x: float) -> str | None:
+        """Which boundary is within a few px of `x`, or None. `a` wins a tie (the leftmost one)."""
+        a, b = self._boundaries()
+        zone = max(4, int(self._metrics.inset))
+        if abs(x - a) <= zone:
+            return "a"
+        if abs(x - b) <= zone:
+            return "b"
+        return None
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mousePressEvent(event)
+            return
+        hit = self._hit_boundary(float(event.position().x()))
+        if hit is None:
+            super().mousePressEvent(event)
+            return
+        # Make BOTH boundaries concrete at press: a `float, float` signal cannot carry None, and emitting the other
+        # (undragged) boundary as 0.0 would collapse the properties column on release. The materialised values are
+        # today's boundaries, so accepting a drag never changes the layout before the first move.
+        width = float(max(1, self._band_width()))
+        shift = float(getattr(self, "_row_span", 0))
+        a_px, b_px = self._boundaries()
+        pair = ((a_px - shift) / width, (b_px - shift) / width)
+        controller = self._controller
+        if controller is not None:
+            controller.set_column_split(pair[0], pair[1])
+        else:
+            self.set_column_split(pair[0], pair[1])
+        self._drag = hit
+        self.setCursor(Qt.CursorShape.SplitHCursor)
+        try:
+            self.grabMouse()
+        except Exception:  # pragma: no cover - a widget not yet in a window
+            pass
+        event.accept()
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt API
+        x = float(event.position().x())
+        if self._drag is None:
+            self.setCursor(Qt.CursorShape.SplitHCursor if self._hit_boundary(x) is not None
+                           else Qt.CursorShape.ArrowCursor)
+            super().mouseMoveEvent(event)
+            return
+        share = (x - float(getattr(self, "_row_span", 0))) / float(max(1, self._band_width()))
+        a, b = self._split
+        pair = (share, b) if self._drag == "a" else (a, share)
+        controller = self._controller
+        if controller is not None:
+            controller.set_column_split(pair[0], pair[1])
+        else:
+            self.set_column_split(pair[0], pair[1])
+        event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if self._drag is None:
+            super().mouseReleaseEvent(event)
+            return
+        x = float(event.position().x())
+        share = (x - float(getattr(self, "_row_span", 0))) / float(max(1, self._band_width()))
+        a, b = self._split
+        pair = (share, b) if self._drag == "a" else (a, share)
+        self._drag = None
+        try:
+            self.releaseMouse()
+        except Exception:  # pragma: no cover - no grab was taken
+            pass
+        self.setCursor(Qt.CursorShape.SplitHCursor if self._hit_boundary(x) is not None
+                       else Qt.CursorShape.ArrowCursor)
+        self.split_changed.emit(pair[0], pair[1])
+        event.accept()
+
     def heightHint(self) -> int:
         """The band's height: the captions' line, or the action's own height when that is taller."""
         line = 0
@@ -2901,18 +3104,8 @@ class QueueHeaderStrip(QWidget):
         # The ROWS live in a body that keeps the scrollbar's strip clear on its right; the band spans the table, so it
         # must give up the same strip or every caption sits that many pixels right of its own column (owner's report,
         # 2026-12-09).
-        width = None
-        source = getattr(self, "_row_width_source", None)
-        if callable(source):
-            try:
-                width = source()
-            except Exception:
-                width = None
-        if not width:
-            # NO row to ask (an empty queue): the band's own width, which is what it always used. Subtracting a
-            # reserve here collapsed the captions before the first layout and they were never measured again.
-            width = max(1, self.width())
-        columns = queue_row_columns(int(width), height, self._metrics)
+        width = self._band_width()
+        columns = queue_row_columns(width, height, self._metrics, self._split[0], self._split[1])
         # The rows are placed `_row_span` px inside the body, so every caption moves with them - the band itself keeps
         # the plate's width (the bar's strip stays on the plate's edge).
         shift = float(getattr(self, "_row_span", 0))
@@ -3179,10 +3372,13 @@ class RenderQueueTable(QWidget):
     currentRowChanged = Signal(int)
     #: The old list's selection announcement (`TextListWidget.selectionChanged`).
     selectionChanged = Signal()
+    #: The two column shares after ONE completed header drag `(a, b)`. A host writes settings on this, never on motion.
+    split_changed = Signal(float, float)
 
     def __init__(self, parent: QWidget | None = None, *, metrics: QueueRowMetrics | None = None,
                  header: bool = True, selection_mode: str = "single", visible_rows: int | None = None,
-                 surface_token: str = "dialog.background", painted: bool | None = None):
+                 surface_token: str = "dialog.background", painted: bool | None = None,
+                 settings: Any = None):
         super().__init__(parent)
         self._metrics = metrics or QueueRowMetrics.resolve()
         # Resolved here, not by the host: the tab and the card are the same widget and must not depend on one of them
@@ -3195,6 +3391,11 @@ class RenderQueueTable(QWidget):
         self._selection_mode = "single"
         self._visible_rows = visible_rows
         self._language: str | None = None
+        #: The two column boundaries as shares of the ROW width; `(None, None)` is the shipped arithmetic.
+        self._split_a: float | None = None
+        self._split_b: float | None = None
+        #: The settings owner a host handed over (or found on its window at first show). None = no persistence.
+        self._settings: Any = None
         self._source: QueueRowSource | None = None
         self._model_list: Any = None
         self._foreign_list: Any = None
@@ -3224,6 +3425,9 @@ class RenderQueueTable(QWidget):
         self._header = QueueHeaderStrip(self, metrics=self._metrics) if header else None
         if self._header is not None:
             self._layout.addWidget(self._header)
+            # The band owns the gesture; the table owns the shares, the rows and the persistence.
+            self._header.set_split_controller(self)
+            self._header.split_changed.connect(self._on_split_drag_end)
         # The plate is THIS widget's (see the class docstring): the body is transparent so one rounded fill shows
         # behind the band and the rows instead of the body's own square one.
         self._surface_token = surface_token
@@ -3289,6 +3493,81 @@ class RenderQueueTable(QWidget):
         self._install_filters()
         self.setSelectionMode(selection_mode)
         self.set_visible_rows(visible_rows)
+        # Restored AFTER the body exists: `set_column_split` restates every built row through it.
+        if settings is not None:
+            self.set_settings(settings)
+
+    # -- the two draggable boundaries: state, restore, persistence --------------------------------------
+
+    def set_settings(self, settings: Any) -> None:
+        """Hand the table the settings owner, and restore the two saved shares on the spot.
+
+        A host (the Render Queue tab) hands the same `Settings` the window uses; a table built bare finds it on its
+        window at first show (`showEvent`), which is how the app's tab restores without the page builder having to
+        thread a new argument through it.
+        """
+        self._settings = settings
+        values = getattr(settings, "settings", None) or {}
+        from ..settings.settings_store import (QUEUE_COL_SHARE_A_KEY, QUEUE_COL_SHARE_B_KEY,
+                                               queue_col_share)
+
+        a = queue_col_share(values.get(QUEUE_COL_SHARE_A_KEY, ""), QUEUE_COL_SHARE_A_KEY)
+        b = queue_col_share(values.get(QUEUE_COL_SHARE_B_KEY, ""), QUEUE_COL_SHARE_B_KEY)
+        if a is not None or b is not None:
+            self.set_column_split(a, b)
+
+    def settings(self) -> Any:
+        """The settings owner this table reads/writes, or None (no persistence)."""
+        return self._settings
+
+    def set_column_split(self, a: float | None, b: float | None) -> None:
+        """Move both boundaries without announcing or writing - the API a host or a test drives with no mouse.
+
+        The rows and the captions both read these shares through `queue_row_columns()`, so neither can drift from the
+        other, and a call during a drag (every mouse move) costs one region pass per row and no file write.
+        """
+        self._split_a = a
+        self._split_b = b
+        self._body.set_split(a, b)
+        if self._header is not None:
+            self._header.set_column_split(a, b)
+
+    def column_split(self) -> tuple[float | None, float | None]:
+        """The current `(a, b)` shares; `(None, None)` means the shipped geometry (never dragged)."""
+        return self._split_a, self._split_b
+
+    def _on_split_drag_end(self, a: float, b: float) -> None:
+        """One completed drag: write both keys in ONE file write, then announce it to the host.
+
+        The announced shares are ROUNDED to the four decimals written to the file, so memory and a restart agree
+        exactly - no "0.338445..." here against "0.3384" in `settings.txt`.
+        """
+        a, b = round(float(a), 4), round(float(b), 4)
+        self.set_column_split(a, b)
+        settings = self._settings
+        if settings is not None:
+            from ..settings.settings_store import (QUEUE_COL_SHARE_A_KEY, QUEUE_COL_SHARE_B_KEY)
+
+            settings.writeSetting(QUEUE_COL_SHARE_A_KEY, f"{a:.4f}", save=False)
+            settings.writeSetting(QUEUE_COL_SHARE_B_KEY, f"{b:.4f}", save=False)
+            settings.writeOutCurrentSettings()
+        self.split_changed.emit(a, b)
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt API
+        """The window owns the settings; find them once when this full-width table first becomes visible.
+
+        The four-row card (`visible_rows` is a number) deliberately does NOT discover them: it stays on the design
+        geometry, as too narrow for a saved drag to mean anything. The tab fixes its height from the layout
+        (`visible_rows is None`), which is the other host.
+        """
+        super().showEvent(event)
+        if self._settings is None and self._visible_rows is None:
+            window = self.window()
+            # A bare table's `window()` is ITSELF, which has a `settings()` accessor of its own: never mistake that
+            # for the app's settings owner. The real owner is a separate object with a `writeOutCurrentSettings`.
+            candidate = getattr(window, "settings", None) if window is not self else None
+            if candidate is not None and not callable(candidate) and hasattr(candidate, "writeOutCurrentSettings"):
+                self.set_settings(candidate)
 
     # -- the two parts a host may reach for -------------------------------------------------------------
 
@@ -4391,7 +4670,7 @@ class RenderQueueTable(QWidget):
 def render_queue(rows: int | None = None, *, parent: QWidget | None = None,
                  selection_mode: str = "extended", header: bool = True,
                  surface_token: str | None = "dialog.background",
-                 painted: bool | None = None) -> RenderQueueTable:
+                 painted: bool | None = None, settings: Any = None) -> RenderQueueTable:
     """Build THE render-queue widget: one class, one place its box is stated (defect 4, 2026-12-08).
 
     `rows` is how many rows are visible before the scrollbar, not a cap on the queue: `None` lets the table take the
@@ -4404,4 +4683,4 @@ def render_queue(rows: int | None = None, *, parent: QWidget | None = None,
     """
     return RenderQueueTable(parent, metrics=QueueRowMetrics.resolve(), header=header,
                             selection_mode=selection_mode, visible_rows=rows,
-                            surface_token=surface_token, painted=painted)
+                            surface_token=surface_token, painted=painted, settings=settings)

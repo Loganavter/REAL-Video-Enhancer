@@ -1,0 +1,351 @@
+"""Two draggable column boundaries on the Render Queue table, as SHARES of the row's width.
+
+The rows and the caption band already read one geometry (`queue_row_columns`); the two saved boundaries are added to
+that one answer, never to a second renderer. What this file pins:
+
+* **the default is not a change** - with no saved shares the geometry is byte-for-byte the pre-change arithmetic at
+  three widths, and the table/header report ``(None, None)``;
+* **shares move the boundaries, clamps hold** - the title keeps its floor, the properties column is dropped when it
+  cannot hold a path, the fixed right block keeps its width, ``a < b`` with air, and absurd shares (0.0, 1.0, a > b)
+  and a hand-edited junk string never raise or leave a region outside its own row;
+* **the gesture is on the header** - a synthetic drag moves a boundary live and emits ``split_changed`` exactly once,
+  on release, not on each move;
+* **the file is written once per gesture**, and a fresh table on the same settings restores the shares;
+* **the captions do not drift** - each caption still sits over the column the rows paint after a drag.
+
+Offscreen, real widgets. The band's look on a real window is a live-proof matter, not this file's.
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("sli_ui_toolkit")
+
+if "resources_rc" not in sys.modules:
+    sys.modules["resources_rc"] = types.ModuleType("resources_rc")
+
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+from src.ui.queue.queue_rows import (  # noqa: E402
+    QUEUE_CAPTION_EXPORTS,
+    QUEUE_CAPTION_PROPERTIES,
+    QUEUE_CAPTION_STATUS,
+    QueueRowMetrics,
+    RenderQueueTable,
+    queue_row_columns,
+)
+from src.ui.settings.settings_store import (  # noqa: E402
+    QUEUE_COL_SHARE_A_KEY,
+    QUEUE_COL_SHARE_B_KEY,
+    Settings,
+    queue_col_share,
+)
+
+
+def _settle(qapp, rounds: int = 8) -> None:
+    for _ in range(rounds):
+        qapp.processEvents()
+
+
+def _toolkit(qapp):
+    from src.ui.theme import toolkit_boot, toolkit_theme
+
+    toolkit_boot.ensure()
+    toolkit_theme.install(qapp)
+
+
+# -- the pre-change arithmetic, copied here so "no shares is byte-identical" is a real comparison -----------------
+
+
+def _legacy_columns(width: int, height: int, m: QueueRowMetrics):
+    width, height = max(0, int(width)), max(0, int(height))
+    empty = type(queue_row_columns(0, 0, m).title)()
+    if width <= 0 or height <= 0:
+        return (empty,) * 8 + (False, False)
+
+    def clamp(rect):
+        x = min(max(0.0, rect.x()), float(width))
+        y = min(max(0.0, rect.y()), float(height))
+        return type(rect)(x, y, max(0.0, min(rect.width(), width - x)),
+                          max(0.0, min(rect.height(), height - y)))
+
+    inset, gap, pad = m.inset, m.gap, m.pad
+    thumb_y = max(0, (height - m.thumb_h) // 2)
+    thumb = type(empty)(inset, thumb_y, min(m.thumb_w, width), min(m.thumb_h, height))
+    right = m.status_w + m.status_gap + m.badge_w + m.badge_gap + m.menu_w
+    right_x = max(0, width - inset - right)
+    band = max(0, height - 2 * pad)
+    status = type(empty)(right_x, pad, m.status_w, band)
+    badge = type(empty)(right_x + m.status_w + m.status_gap,
+                        max(0, (height - m.badge_h) // 2), m.badge_w, m.badge_h)
+    menu_x = right_x + m.status_w + m.status_gap + m.badge_w + m.badge_gap
+    menu = type(empty)(menu_x, pad, m.menu_w, band)
+    left = inset + m.thumb_w + gap
+    middle = max(0, right_x - gap - left)
+    title = type(empty)(left, 0, middle, height)
+    props = path_icon = path = empty
+    properties = source = False
+    title_w = max(m.title_min, int(round(m.title_share * middle)))
+    column_w = middle - gap - title_w
+    if column_w >= m.path_min:
+        title = type(empty)(left, 0, max(0, title_w), height)
+        column_x = left + title.width() + gap
+        half = height / 2.0
+        props = type(empty)(column_x, 0, column_w, half)
+        properties = column_w >= m.props_min
+        if not properties:
+            props = empty
+        glyph_h = max(1.0, min(float(m.path_icon), half - 2 * pad))
+        path_icon = type(empty)(column_x, half + (half - glyph_h) / 2.0, m.path_icon, glyph_h)
+        path = type(empty)(column_x + m.path_icon + m.path_gap, half,
+                           max(0, column_w - m.path_icon - m.path_gap), half)
+        source = True
+    rects = (clamp(thumb), clamp(title), clamp(props), clamp(path_icon), clamp(path),
+             clamp(status), clamp(badge), clamp(menu))
+    return rects + (properties, source)
+
+
+def _as_tuple(columns):
+    return (columns.thumb, columns.title, columns.props, columns.path_icon, columns.path,
+            columns.status, columns.badge, columns.menu, columns.properties, columns.source)
+
+
+def _sane(columns, width: int, height: int, m: QueueRowMetrics) -> None:
+    """No region leaves its row, and a shown properties column creates air after the title."""
+    for rect in _as_tuple(columns)[:8]:
+        assert rect.x() >= -0.01 and rect.y() >= -0.01
+        assert rect.right() <= width + 0.01 and rect.bottom() <= height + 0.01
+    if columns.properties or columns.source:
+        assert columns.props.x() >= columns.title.right() + m.gap - 0.01
+        assert columns.props.right() <= columns.status.x() - m.gap + 0.01
+
+
+# -- fixtures -----------------------------------------------------------------------------------------
+
+
+def _table(qapp, width: int = 1000, *, settings=None):
+    _toolkit(qapp)
+    table = RenderQueueTable(settings=settings)
+    table.resize(width, 400)
+    table.set_rows(["D:/videos/clip.mkv"])
+    table.header().set_captions_visible(True)
+    table.show()
+    _settle(qapp)
+    return table
+
+
+def _settings(tmp_path: Path) -> Settings:
+    return Settings(settings_file=str(tmp_path / "settings.txt"), default_output_folder=str(tmp_path))
+
+
+# -- 1. the default is unchanged -----------------------------------------------------------------------
+
+
+def test_no_shares_is_byte_identical_at_three_widths(qapp):
+    m = QueueRowMetrics()
+    for width in (480, 700, 1000):
+        assert _as_tuple(queue_row_columns(width, 44, m)) == _legacy_columns(width, 44, m), width
+    table = _table(qapp)
+    assert table.column_split() == (None, None)
+    assert table.header().column_split() == (None, None)
+    assert _as_tuple(table.body().rows()[0].columns()) == _as_tuple(queue_row_columns(
+        table.body().rows()[0].width(), 44, QueueRowMetrics.resolve()))
+
+
+def test_column_split_api_without_a_mouse(qapp):
+    table = _table(qapp)
+    table.set_column_split(0.35, 0.78)
+    assert table.column_split() == (0.35, 0.78)
+    assert table.header().column_split() == (0.35, 0.78)
+    row = table.body().rows()[0]
+    assert row.split() == (0.35, 0.78)
+    assert row.columns().title.right() < _sane_default_title_right(row)
+    _sane(row.columns(), row.width(), row.height(), row._metrics)
+
+
+def _sane_default_title_right(row):
+    m = row._metrics
+    fixed = m.status_w + m.status_gap + m.badge_w + m.badge_gap + m.menu_w
+    right_x = max(0, row.width() - m.inset - fixed)
+    middle = max(0, right_x - m.gap - (m.inset + m.thumb_w + m.gap))
+    return m.inset + m.thumb_w + m.gap + max(m.title_min, int(round(m.title_share * middle)))
+
+
+# -- 2. shares and their clamps -------------------------------------------------------------------------
+
+
+def test_shares_move_both_boundaries(qapp):
+    m = QueueRowMetrics()
+    width = 1200
+    default = queue_row_columns(width, 44, m)
+    moved = queue_row_columns(width, 44, m, 0.35, 0.78)
+    assert moved.title.right() < default.title.right() - 50
+    assert moved.props.right() < default.props.right() - 50
+    assert not moved.props.isEmpty() and not moved.title.isEmpty()
+    _sane(moved, width, 44, m)
+
+
+def test_absurd_shares_and_narrow_row_are_clamped(qapp):
+    m = QueueRowMetrics()
+    for width in (300, 900):
+        for pair in ((0.0, 1.0), (1.0, 0.0), (0.8, 0.2), (1.0, 1.0), (-2.0, 5.0)):
+            columns = queue_row_columns(width, 44, m, *pair)
+            _sane(columns, width, 44, m)
+            if columns.properties or columns.source:
+                assert columns.title.width() >= m.title_min
+    # A row too narrow for a path drops the properties column, exactly as before.
+    narrow = queue_row_columns(300, 44, m, 0.5, 0.9)
+    assert not narrow.properties and not narrow.source
+
+
+def test_junk_share_is_reported_and_reads_as_no_share(monkeypatch):
+    from src.ui.settings import settings_store
+
+    reported = []
+    monkeypatch.setattr(settings_store, "log", reported.append)
+    assert queue_col_share("", QUEUE_COL_SHARE_A_KEY) is None
+    assert not reported, "an empty share is quiet - it is the normal never-dragged state"
+    assert queue_col_share("0.42", QUEUE_COL_SHARE_A_KEY) == 0.42
+    assert queue_col_share("0,42", QUEUE_COL_SHARE_A_KEY) == 0.42
+    assert queue_col_share("wat", QUEUE_COL_SHARE_A_KEY) is None
+    assert queue_col_share("1.4", QUEUE_COL_SHARE_B_KEY) is None
+    assert any("wat" in line for line in reported)
+    assert any("1.4" in line for line in reported)
+    assert not any("0.42" in line for line in reported)
+
+
+def test_hand_edited_share_line_keeps_defaults_for_the_bad_one(tmp_path, qapp):
+    path = tmp_path / "settings.txt"
+    path.write_text(f"{QUEUE_COL_SHARE_A_KEY},junk\n{QUEUE_COL_SHARE_B_KEY},0.7\n", encoding="utf-8")
+    settings = Settings(settings_file=str(path), default_output_folder=str(tmp_path))
+    assert settings.settings[QUEUE_COL_SHARE_A_KEY] == ""
+    assert settings.settings[QUEUE_COL_SHARE_B_KEY] == "0.7"
+    table = _table(qapp, settings=settings)
+    assert table.column_split() == (None, 0.7)
+    _sane(table.body().rows()[0].columns(), table.body().rows()[0].width(), 44, QueueRowMetrics.resolve())
+
+
+# -- 3. the drag ----------------------------------------------------------------------------------------
+
+
+def _drag(qapp, header, x: float, delta: float, boundary: str) -> tuple[float, float]:
+    y = max(1, header.height() // 2)
+    start = QPoint(int(x), y)
+    end = QPoint(int(x + delta), y)
+    QTest.mousePress(header, Qt.MouseButton.LeftButton, pos=start)
+    qapp.processEvents()
+    QTest.mouseMove(header, end)
+    qapp.processEvents()
+    QTest.mouseRelease(header, Qt.MouseButton.LeftButton, pos=end)
+    qapp.processEvents()
+    return boundary, header.column_split()
+
+
+def test_header_drag_moves_a_boundary_and_emits_once(qapp):
+    table = _table(qapp)
+    header = table.header()
+    rows_before = table.body().rows()
+    before = rows_before[0].columns()
+    a_before, b_before = header._boundaries()
+    announcements = []
+    table.split_changed.connect(lambda a, b: announcements.append((a, b)))
+
+    _drag(qapp, header, a_before, -70, "a")
+
+    assert len(announcements) == 1, announcements
+    a, b = announcements[0]
+    assert table.column_split() == (a, b)
+    assert a < a_before / header._band_width() - 0.02
+    after = table.body().rows()[0].columns()
+    assert after.title.right() < before.title.right() - 30
+    assert after.props.right() == before.props.right(), "drag of a must not move b"
+
+
+def test_header_drag_of_b_moves_only_b(qapp):
+    table = _table(qapp)
+    header = table.header()
+    before = table.body().rows()[0].columns()
+    _a, b_before = header._boundaries()
+    announcements = []
+    header.split_changed.connect(lambda a, b: announcements.append((a, b)))
+    _drag(qapp, header, b_before, -60, "b")
+    after = table.body().rows()[0].columns()
+    assert len(announcements) == 1
+    assert after.props.right() < before.props.right() - 20
+    assert after.title.right() == before.title.right(), "drag of b must not move a"
+
+
+def test_captions_stay_over_their_columns_after_a_drag(qapp):
+    table = _table(qapp)
+    header = table.header()
+    a_before, _b = header._boundaries()
+    _drag(qapp, header, a_before, -70, "a")
+    labels = header.caption_labels()
+    columns = header._columns()
+    shift = float(header._row_span)
+    assert labels[QUEUE_CAPTION_EXPORTS].x() == int(columns.title.x() + shift)
+    assert labels[QUEUE_CAPTION_PROPERTIES].x() == int(columns.props.x() + shift)
+    assert labels[QUEUE_CAPTION_STATUS].x() == int(columns.status.x() + shift)
+    # The row paints the SAME columns: the band and the rows cannot drift apart.
+    row = table.body().rows()[0]
+    assert row.columns().title.right() == columns.title.right()
+    assert row.columns().props.right() == columns.props.right()
+
+
+# -- 4. persistence --------------------------------------------------------------------------------------
+
+
+def test_tab_finds_the_windows_settings_at_first_show_and_the_card_does_not(tmp_path, qapp):
+    from PySide6.QtWidgets import QWidget
+
+    settings = _settings(tmp_path)
+    settings.settings[QUEUE_COL_SHARE_A_KEY] = "0.41"
+    settings.settings[QUEUE_COL_SHARE_B_KEY] = "0.77"
+    window = QWidget()
+    window.settings = settings  # what the app puts on its window before building the pages
+    window.resize(1100, 500)
+    window.show()
+    tab = RenderQueueTable(parent=window)
+    tab.resize(1000, 400)
+    tab.show()
+    _settle(qapp)
+    assert tab.column_split() == (0.41, 0.77)
+
+    # The video-info card is the same widget with a fixed four-row box: it keeps the design geometry.
+    card = RenderQueueTable(parent=window, visible_rows=4)
+    card.resize(480, 220)
+    card.show()
+    _settle(qapp)
+    assert card.column_split() == (None, None)
+
+
+def test_shares_are_written_on_release_and_restored_by_a_fresh_table(tmp_path, qapp):
+    settings = _settings(tmp_path)
+    table = _table(qapp, settings=settings)
+    original_file = (tmp_path / "settings.txt").read_text(encoding="utf-8")
+
+    # A programmatic move is not a gesture: it must not touch the file.
+    table.set_column_split(0.4, 0.75)
+    assert (tmp_path / "settings.txt").read_text(encoding="utf-8") == original_file
+
+    header = table.header()
+    a_before, _b = header._boundaries()
+    _drag(qapp, header, a_before, -60, "a")
+    written = (tmp_path / "settings.txt").read_text(encoding="utf-8")
+    assert QUEUE_COL_SHARE_A_KEY in written and QUEUE_COL_SHARE_B_KEY in written
+    a, b = table.column_split()
+    assert settings.settings[QUEUE_COL_SHARE_A_KEY] == f"{a:.4f}"
+    assert settings.settings[QUEUE_COL_SHARE_B_KEY] == f"{b:.4f}"
+
+    # A fresh file read and a fresh table: both shares survive a restart.
+    restored = Settings(settings_file=str(tmp_path / "settings.txt"), default_output_folder=str(tmp_path))
+    other = _table(qapp, settings=restored)
+    assert other.column_split() == (a, b)
+    assert other.body().rows()[0].columns().title.right() == table.body().rows()[0].columns().title.right()

@@ -31,8 +31,15 @@ class RenderQueueTabPage:
 
     page_id = "renderQueueTab"
 
-    def build(self):
-        """Build the widget tree and return the page root."""
+    def build(self, settings=None):
+        """Build the widget tree and return the page root.
+
+        ``settings`` is the settings owner the window handed the process page (`ProcPagePage.build(settings=...)`).
+        Passing it to the table is what restores the two saved column shares at build and writes them once on a drag's
+        release. A page built bare (a test, the capture walker) passes nothing: the table then finds the same owner on
+        its window at first show, so the app's tab behaves the same without a new argument threaded through the page
+        builder. The video-info card builds the same table with no settings on purpose (see `DONE.md`).
+        """
         sizePolicy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
@@ -80,7 +87,7 @@ class RenderQueueTabPage:
         # row area and the rows are the table's own parts; this page only gives it the page's geometry. Rows are
         # toolkit Buttons (thumbnail, title block, properties, status, badge, "...") at every width - the narrow case
         # is defined in `queue_row_columns()`, the wide case is what happens when the page has room left over.
-        self.renderQueueListWidget = render_queue(rows=None, parent=self.widget_22)
+        self.renderQueueListWidget = render_queue(rows=None, parent=self.widget_22, settings=settings)
         self.renderQueueListWidget.setObjectName(u"renderQueueListWidget")
         sizePolicy.setHeightForWidth(self.renderQueueListWidget.sizePolicy().hasHeightForWidth())
         self.renderQueueListWidget.setSizePolicy(sizePolicy)

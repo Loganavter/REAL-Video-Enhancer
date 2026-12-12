@@ -18,6 +18,7 @@ the written bytes against a capture of the pre-move class.
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 
@@ -181,6 +182,37 @@ def preview_split(value, key: str = "") -> int | None:
     return split
 
 
+#: The Render Queue table's two saved column boundaries, as SHARES of the row's width (0..1). `a` is the
+#: Exports/Properties boundary, `b` the Properties/Status boundary. Shares, not pixels: the same fraction means the
+#: same layout at any UI factor or window width. Empty means "never dragged", i.e. today's arithmetic in
+#: `queue_row_columns()`, so the default is unchanged. Declared here (defaults AND the reader's known-key list, which
+#: in this store is `defaultSettings`) because an undeclared key is dropped on the next launch.
+QUEUE_COL_SHARE_A_KEY: str = "queue_col_share_a"
+QUEUE_COL_SHARE_B_KEY: str = "queue_col_share_b"
+QUEUE_COL_SHARE_KEYS: tuple[str, str] = (QUEUE_COL_SHARE_A_KEY, QUEUE_COL_SHARE_B_KEY)
+
+
+def queue_col_share(value, key: str = "") -> float | None:
+    """The saved column boundary as a share in 0..1, or ``None`` when nothing usable is stored.
+
+    The `preview_split` pattern: empty is the quiet "never dragged" state, and junk is reported by name once and read as
+    "no saved share", never raised on. A share is a float here (a length is an int in `preview_split`); the two clamps
+    that make 0.0 and 1.0 harmless live in `queue_row_columns()`, so a hand edit within 0..1 is honoured exactly.
+    """
+    text = str("" if value is None else value).strip()
+    if not text:
+        return None
+    try:
+        share = float(text.replace(",", "."))
+    except (TypeError, ValueError):
+        log(f"queue column split: {key or 'value'} {text!r} is not a share; keeping the default columns")
+        return None
+    if not math.isfinite(share) or not 0.0 <= share <= 1.0:
+        log(f"queue column split: {key or 'value'} {text!r} is not a share in 0..1; keeping the default columns")
+        return None
+    return share
+
+
 def log(message: str) -> None:
     """Write one diagnostic line through the app's logger, resolved lazily.
 
@@ -307,6 +339,10 @@ class Settings:
             PREVIEW_SPLIT_STACK_KEY: "",
 
             PREVIEW_SPLIT_SIDE_SHARE_KEY: "",
+            # The Render Queue column boundaries. Empty = the unchanged design geometry; a pair of shares is written
+            # on a header drag's RELEASE, never during its motion (one file write per gesture).
+            QUEUE_COL_SHARE_A_KEY: "",
+            QUEUE_COL_SHARE_B_KEY: "",
         }
         self.allowedSettings = {
             "encoder_command": "ANY",
@@ -385,6 +421,10 @@ class Settings:
             # A share is a fraction (0..1) written by the page; the file accepts any string and the page ignores what it
             # cannot parse, exactly like the lengths above.
             PREVIEW_SPLIT_SIDE_SHARE_KEY: "ANY",
+            # Shares are fractions written by the table; the file accepts any string and `queue_col_share` blanks one
+            # it cannot use, exactly like the splitter's lengths and shares above.
+            QUEUE_COL_SHARE_A_KEY: "ANY",
+            QUEUE_COL_SHARE_B_KEY: "ANY",
         }
         self.settings = self.defaultSettings.copy()
         #: Keys the file carries that this build does not know (a newer build's line, a hand edit). A diagnostic, never
@@ -500,6 +540,10 @@ class Settings:
         elif key in PREVIEW_SPLIT_KEYS and preview_split(value, key) is None:
             # A garbage split is reported once, here, and reads as "never dragged": the page then applies the design
             # split instead of parsing a bad number on every layout pass.
+            value = ""
+        elif key in QUEUE_COL_SHARE_KEYS and queue_col_share(value, key) is None:
+            # A garbage column share is reported once by the validator and reads as "never dragged", so the table
+            # keeps today's geometry instead of parsing a bad number on every rebuild.
             value = ""
         allowed = self.allowedSettings.get(key)
         if allowed is not None and allowed != "ANY" and value not in allowed:
