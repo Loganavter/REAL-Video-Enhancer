@@ -26,6 +26,7 @@ and this file is its table:
 from __future__ import annotations
 
 import ast
+import dataclasses
 import sys
 import time
 import types
@@ -535,32 +536,38 @@ def _snapshot_tab(controller) -> object:
     return tab
 
 
-def test_the_page_builds_exactly_one_owner_per_snapshot(monkeypatch):
-    """One snapshot, one decision: `_push_preview_state` reads `owner_of` once and hands the result down.
+def test_the_page_answers_the_backend_and_the_reach_from_one_decision(monkeypatch):
+    """One snapshot, ONE decision: every answer the push makes is read off the same owner.
 
-    This is the guard the plan asks for ("a phase that adds a `may_paint` short-circuit must add a row"): a new gate
-    added beside the snapshot would either call `owner_of` a second time (this fails) or read the one object. Phase
-    5b-6 moved the read into `PreviewHost.owner`, so the patched name is the host module's - the SAME rule, at the one
-    place it is now asked.
+    The old pin counted `owner_of` calls, so a cached snapshot (a pure function handed the same inputs twice) failed
+    while the pane was correct. This makes a SECOND decision visible instead of counting: the policy is patched to
+    disagree with itself, and the backend registered and the backend selected must still be the same answer. A page
+    that derives either one itself, or asks the policy twice, gets two kinds and fails.
     """
     from src.preview import host as host_module
+    from src.preview.state import PreviewBackendKind
 
-    calls: list[object] = []
     real = host_module.owner_of
+    calls: list[object] = []
 
-    def counting(inputs):
-        # The page now hands the pure policy a typed snapshot, not the live page.
+    def disagreeing(inputs):
         owner = real(inputs)
         calls.append(owner)
-        return owner
+        if len(calls) == 1:
+            return owner
+        other = (PreviewBackendKind.DISPLAY_FEED if owner.kind is not PreviewBackendKind.DISPLAY_FEED
+                 else PreviewBackendKind.NONE)
+        return dataclasses.replace(owner, kind=other)
 
-    monkeypatch.setattr(host_module, "owner_of", counting)
+    monkeypatch.setattr(host_module, "owner_of", disagreeing)
     controller = _RecordingController()
     tab = _snapshot_tab(controller)
+    calls.clear()                       # the host's construction may already have asked; the PUSH is the snapshot
 
     tab._push_preview_state()
 
-    assert len(calls) == 1, f"one snapshot, one owner (got {len(calls)})"
+    assert len(set(controller.kinds)) == 1, (
+        f"the backend registered and the backend selected came from two decisions: {controller.kinds}")
     assert controller.kinds == [calls[0].kind, calls[0].kind], (
         "the backend registered and selected is the owner's kind, read off the one decision")
     assert controller.observed is not None
@@ -671,25 +678,25 @@ def _frame_slot_tab(pts: float, index: int, order: list[str]):
     return tab, painted
 
 
-def test_a_painted_frame_is_closed_by_the_session_and_not_by_the_page(monkeypatch):
-    """The closure moved into the session (plan P4): the page reports the picture and settles nothing.
+def test_a_painted_frame_is_closed_by_the_session_and_not_by_the_page():
+    """The closure moved into the session (plan P4): the page reports the picture and settles NOTHING.
 
-    Before P4 the page ran its own settle block here (`_seek_watch` + `_frame_answers_watch`, the timeout included),
-    then fed the session. That is the second owner the plan removes: `observe(Painted)` is now the only thing that
-    decides whether this picture answers the press, and the page's landing line is a callback the session invokes.
+    The old pin read a call ORDER (`["session"]`) off a telemetry spy, so a page that also logged the seek for a
+    diagnostic failed while the press was still settled by the session. This reads the OUTCOME instead: the session
+    observed the picture, and the page's own press fields are untouched - a page-side settle shows up as a consumed
+    watch, whichever line performs it.
     """
     pytest.importorskip("PySide6")
     order: list[str] = []
-    monkeypatch.setattr("src.preview.transport.telemetry.note_seek", lambda ms, **kw: order.append("page"))
     tab, painted = _frame_slot_tab(pts=1.5, index=7, order=order)
+    watch, pressed_at = tab._seek_watch, tab._seek_pressed_at
     frame = SimpleNamespace(buffer=bytes(12), width=2, height=2, stride=6, format="rgb24", pts=1.5, index=7)
 
     tab._on_preview_frame(frame)
 
-    assert order == ["session"], (
-        "the session closes the press and the page only formats: a 'page' entry means the old page-side settle "
-        f"survived (got {order})")
     assert len(painted) == 1, "the painter reports the picture exactly once per painted frame"
     assert isinstance(painted[0], Painted)
     assert painted[0].media_time == pytest.approx(1.5)
     assert painted[0].index == 7, "the session names the picture the way the producer numbered it"
+    assert (tab._seek_watch, tab._seek_pressed_at) == (watch, pressed_at), (
+        "the PAGE consumed the press (`_seek_watch`/`_seek_pressed_at` moved): `observe(Painted)` is the one closer")
