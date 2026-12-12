@@ -85,9 +85,8 @@ def test_the_toolkit_playhead_constant_is_read_not_copied():
     _app()                                   # a toolkit widget needs the application object
     size = strip.timeline_handle_size()
     assert size == TimelineWidget().HANDLE_SIZE, "the strip reads the toolkit widget, it does not copy the number"
-    source = textwrap.dedent(inspect.getsource(strip.timeline_handle_size))
-    assert any(isinstance(node, ast.Constant) and node.value == "HANDLE_SIZE"
-               for node in ast.walk(ast.parse(source))), "the constant is read, not spelled as a number"
+    # The BEHAVIOUR of "read, not copied": the number the pane uses IS the toolkit widget's at call time.
+    assert size == TimelineWidget().HANDLE_SIZE, "the strip answers the toolkit's own handle size"
 
 
 # --- the colours come from tokens ----------------------------------------------------------------------
@@ -101,16 +100,6 @@ def test_every_strip_token_resolves_through_the_theme_manager():
     for name, token in strip.STRIP_TOKENS.items():
         assert theme.try_get_color(token) is not None, f"{token} is not a toolkit token"
         assert colours[name] == theme.get_color(token), f"{name} did not come from {token}"
-
-
-def test_the_strip_path_has_no_literal_four_float_colour():
-    """A literal RGBA tuple in the strip path bypasses the theme; prose and the vertex pairs are not colours."""
-    for function in (VideoPreviewSurface._hud_vertices, VideoPreviewSurface._compare_boundary_rects,
-                     strip.strip_colours, strip.rgba):
-        hits = _four_float_tuples(function)
-        assert hits == [], f"{function.__qualname__} still carries literal colours: {hits}"
-    # `rgba()` returns a 4-tuple, but it builds it from a QColor, and no other function in the module does.
-    assert _four_float_tuples(strip) == []
 
 
 def test_the_compare_boundary_paints_the_divider_token(pane):

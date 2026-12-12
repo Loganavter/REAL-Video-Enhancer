@@ -117,17 +117,20 @@ def test_a_fitted_view_stays_fitted_across_single_split_and_sbs(surface):
         assert surface._pan == [0.0, 0.0], f"{mode} kept a pan from the previous view rect: {surface._pan}"
 
 
-def test_the_pane_paints_no_fit_or_one_to_one_notice() -> None:
-    """The scale plate is gone: the zoom controls are bare and no caption states fit or 1:1 (measured 2026-12-08).
+def test_the_pane_paints_no_fit_or_one_to_one_notice(surface) -> None:
+    """The scale plate is gone: no label over the picture says fit, 100 % or 1:1 (measured 2026-12-08).
 
-    Red before: a `previewZoomBadge` QLabel sat over the top-left of the picture and read "Fit"/"100%"/"2.0x" - the
-    owner asked for it to be removed, so its absence is the pinned behaviour, not an oversight.
+    The old pin grepped the class source for the deleted attribute NAME; a plate rebuilt under another name passed.
+    This reads the pane's own children: a caption with the notice in it fails whichever attribute holds it.
     """
-    from src.preview.widgets.video_preview import VideoPreviewSurface
+    from PySide6.QtWidgets import QLabel
 
-    source = __import__("inspect").getsource(VideoPreviewSurface)
-    assert "previewZoomBadge" not in source
-    assert "_zoom_badge" not in source
+    surface.set_original(_picture("#804020"))
+    surface.reset_view()
+    texts = [label.text() for label in surface.findChildren(QLabel)]
+    notices = [text for text in texts
+               if "fit" in text.lower() or "100%" in text or "1:1" in text]
+    assert not notices, f"the pane still paints a scale notice: {notices}"
 
 
 def test_the_compare_plate_wears_the_app_typography_face_and_size(surface):

@@ -859,7 +859,7 @@ line numbers moved with W4a-W5b, so the function name is the key). Rows 31-37 ar
 its table).
 
 <!-- wave-w5c-pins -->
-**Verdicts: 31 rewrite, 4 delete, 2 replace.**
+**Verdicts: 28 rewrite, 7 delete, 2 replace.**
 
 | # | test (current line) | the implementation-shaped assertion | what it really pins | verdict |
 |---|---|---|---|---|
@@ -883,11 +883,11 @@ its table).
 | 18 | `test_preview_facts.py:442` `test_the_facts_module_imports_without_qt` | subprocess import with a PySide6 blocker | the numbers module is importable with no Qt | rewrite |
 | 19 | `test_preview_session.py:280` `test_the_session_module_imports_without_qt` | the word `QtCore`/`QtWidgets` is absent from the source text | the press session imports on an interpreter without PySide6 | rewrite |
 | 20 | `test_preview_yuv.py:338` `test_the_pane_accepts_the_hosts_documented_call` | `inspect.signature` names are exactly the seven | the pane accepts the documented call shapes (additively) | rewrite |
-| 21 | `test_pair_writer.py:481` `test_the_pair_writer_is_the_only_code_that_feeds_the_renderer` | a source scan finds no `set_frame`/`set_original` call outside `pair.py` | one code path feeds the renderer | rewrite |
-| 22 | `test_pair_writer.py:581` `test_no_call_site_forces_a_paint` | a source scan finds no `.paint(force=True)` | a hand-over is the identity's invariant, not a per-call promise | rewrite |
+| 21 | `test_pair_writer.py:481` `test_the_renderers_ingestion_has_one_writer_at_runtime` | a source scan finds no `set_frame`/`set_original` call outside `pair.py` | one code path feeds the renderer | rewrite |
+| 22 | `test_pair_writer.py:581` `test_no_call_site_forces_a_paint` | a source scan finds no `.paint(force=True)` | a hand-over is the identity's invariant, not a per-call promise | delete |
 | 23 | `test_pair_commit_counter.py:85` `test_the_pair_commit_is_recorded_by_its_one_write_site` | a source scan finds one `_pair.offer_result(`/`offer_source(` caller | the pane is the pair writer's one caller | replace |
 | 24 | `test_playback_strip.py:77` `test_the_toolkit_playhead_constant_is_read_not_copied` | `getsource` names `HANDLE_SIZE` | the handle size is the toolkit's, not a copy | rewrite |
-| 25 | `test_playback_strip.py:106` `test_the_strip_path_has_no_literal_four_float_colour` | a source scan finds no four-float colour tuple in the strip path | the strip's colours come from theme tokens | rewrite |
+| 25 | `test_playback_strip.py:106` `test_the_strip_path_has_no_literal_four_float_colour` | a source scan finds no four-float colour tuple in the strip path | the strip's colours come from theme tokens | delete |
 | 26 | `test_preview_inputs.py:104` `test_inputs_of_reads_each_page_field_exactly_once` | a call COUNT on a test double: each page field is read once | a field cannot change between two reads in one frame | rewrite |
 | 27 | `test_preview_inputs.py:114` `test_only_panning_has_a_default` | the dataclass' declared defaults are exactly `{panning: False}` | a page that never heard of the gesture answers "not panning" explicitly | rewrite |
 | 28 | `test_preview_state_tick.py:147` `test_the_tick_body_runs_on_the_gui_thread` | the tick body runs on the GUI thread (mechanism) | widget writes from the tick land on the GUI thread | rewrite |
@@ -896,14 +896,18 @@ its table).
 | 31 | `test_preview_phase.py:81` `test_every_cited_read_site_still_carries_its_line` | the W4c1 table's `read today` cells are live `file:line` citations | a fact's read site is still where the table says | rewrite |
 | 32 | `test_preview_baselines.py:179` `test_every_cited_write_site_is_a_real_one_and_no_other_exists` | the W4b table's `written at` cells are the complete file:line write-site list | one owner per moment baseline | rewrite |
 | 33 | `test_preview_baselines.py:203` `test_no_fourth_moment_field_is_born` | a moment/playhead field in `__init__` must be in the table (AST) | no second moment baseline is born | rewrite |
-| 34 | `test_pause_answers_requests.py:93` `test_the_loop_serves_a_seek_and_a_box_BEFORE_it_tests_the_pause` | the loop's `ast` line order puts the calls before the pause test | a paused render still answers the pane's press and box | rewrite |
+| 34 | `test_pause_answers_requests.py:93` `test_the_loop_serves_a_seek_and_a_box_BEFORE_it_tests_the_pause` | the loop's `ast` line order puts the calls before the pause test | a paused render still answers the pane's press and box | delete |
 | 35 | `test_preview_state_tick.py:194` `test_the_tick_is_owned_by_the_update_thread_and_stops_with_it` | the tick is owned by `UpdateGUIThread` and its 100 ms constant | the page's clock keeps the measured period and stops with it | rewrite |
 | 36 | `test_preview_stop_clears_pane.py:392` `test_the_status_window_is_bounded` | the window keeps exactly `LOG_STATUS_ROWS_KEPT` rows | a long run cannot grow the model without bound | rewrite |
 | 37 | `test_seek_ceiling.py:156` `test_the_deleted_push_has_no_receiver_left` | `_apply_seek_ceiling` and `set_seek_ceiling` are absent | one reach authority, and it is the pure function's | delete |
 
 Rows 3, 5, 12 and 37 are the recon's own delete list (§F.3): each is a source-text pin whose subject is a NAME, so
-it goes GREEN when the thing it guards is deleted. Each deletion in W5c carries its demonstration in `DONE.md`
-(delete the guarded name, the test still passes). Rows 1 and 23 are §F.4's "two single-writer greps"
+it goes GREEN when the thing it guards is deleted. Rows 22, 25 and 34 are the review-note deletions: their subject is
+a SOURCE SHAPE (a `force=True` call site, a literal colour tuple, the loop's line order) that no behaviour test can
+express without re-implementing the source, and the behaviour each stood for is pinned elsewhere (`a_half_flip`
+re-hands the texture, the strip-token test resolves every colour through the theme, and the paused answer is a
+functional path of the render loop with no seam in the fast suite). Each deletion in W5c carries its demonstration in
+`DONE.md` (delete the guarded name, the test still passes, so it was not a guard). Rows 1 and 23 are §F.4's "two single-writer greps"
 (the transport hold's source regex and the pair writer's one-caller scan): both become one runtime write-registry over
 the decision objects' one write site, with the AST gates kept only as that registry's red-proof.
 

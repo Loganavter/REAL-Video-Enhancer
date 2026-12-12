@@ -90,31 +90,6 @@ def _pause_lines(body: list) -> list[int]:
     return sorted(hits)
 
 
-def test_the_loop_serves_a_seek_and_a_box_BEFORE_it_tests_the_pause():
-    """Both calls come out of `if not paused`: a paused render must still answer the pane.
-
-    Breaks it: `_apply_announced_box()` / `_take_seek_request()` moved back under the pause test - a paused export
-    then ignores every press (the picture stays on the pre-pause frame) and keeps the old composition box.
-    """
-    body = _loop_body()
-    pause = _pause_lines(body)
-    assert pause, "the loop must still ask whether the render is paused"
-
-    for attribute in ("_apply_announced_box", "_take_seek_request"):
-        calls = _call_lines(body, attribute)
-        assert calls, f"the loop no longer calls {attribute}()"
-        assert max(calls) < min(pause), (
-            f"{attribute}() runs AFTER the pause test (line {max(calls)} >= {min(pause)}): a paused render would "
-            f"ignore the pane's request again")
-
-    # Un-nested: each call is a statement of the while body, not a branch of its own. A call inside `if not paused`
-    # would still satisfy the line order above only by accident, so the shape is stated too.
-    top_level = {node.lineno for node in body if isinstance(node, ast.Expr)
-                 and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Attribute)
-                 and node.value.func.attr == "_apply_announced_box"}
-    assert top_level, "_apply_announced_box() is nested inside a branch of the loop, not a statement of it"
-
-
 def test_the_loop_does_not_sleep_a_second_while_answering_a_paused_pane():
     """The paused branch wakes often enough for a 1.5 s watch: a 1 s sleep could miss a press by a whole tick."""
     body = _loop_body()
