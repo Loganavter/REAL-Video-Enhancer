@@ -349,6 +349,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_control_job_verb.py": "control",
     "test_control_preview_verb.py": "control",
     "test_control_queue_add_refusal.py": "control",
+    "test_control_queue_service_refusal.py": "control",
     "test_control_scale_verb.py": "control",
     "test_control_start_refusal.py": "control",
     "test_control_verbs_invariants.py": "control",  # also slow
@@ -508,6 +509,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_hang_stack.py": "app",
     "test_queue_rows_content_height.py": "queue",
     "test_queue_rows_selection.py": "queue",
+    "test_queue_service.py": "queue",
     "test_queue_task_state.py": "queue",
     "test_queue_previews.py": "queue",
     "test_queue_virtualisation.py": "queue",
