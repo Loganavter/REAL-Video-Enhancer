@@ -107,7 +107,7 @@ class PreviewHost(QObject):
         #: with `object.__new__(ProcessTab)` and the page's own fields, and those must keep working.
         self._page = page
         #: The runtime single-writer answer (wave W5c): `set_held` records itself beside the store.
-        self.write_registry = WriteRegistry()
+        self._write_registry = WriteRegistry()
         #: THE transport hold (`_preview_paused`): True = the pane stands on its frame. One writer, `set_held`.
         self.set_held(bool(paused))
         #: The pane's presenter, created on the first picture (`sink()`); `None` until then, because a page that has
@@ -116,6 +116,22 @@ class PreviewHost(QObject):
         #: The engine in SHADOW (plan P3b): it has its own state and its own effects, and NOTHING it computes is
         #: performed. A job start replaces it (`set_shadow`), so one job's epoch cannot leak into the next one's log.
         self._shadow = ShadowEngine() if shadow is _FRESH_ENGINE else shadow
+
+    # -- the runtime write registry ------------------------------------------------------------------
+
+    @property
+    def write_registry(self):
+        """The one registry this host records its writes into, created on first use.
+
+        A hand-built host (`PreviewHost.__new__(PreviewHost)` plus its fields, the harness pattern the suite uses in
+        dozens of places) never runs `__init__`, so the registry has to exist lazily: `set_held` is the first writer and
+        it must not turn a documented harness shape into an AttributeError (measured 2026-12-12 on the W5c branch).
+        """
+        registry = self.__dict__.get("_write_registry")
+        if registry is None:
+            registry = WriteRegistry()
+            self.__dict__["_write_registry"] = registry
+        return registry
 
     # -- the hold ------------------------------------------------------------------------------------
 
