@@ -177,6 +177,10 @@ class ShadowEngine:
                 state_source=new.source.value, state_serial=int(new.serial),
                 paused=int(bool(new.paused)), loan=int(bool(new.loan_pending)),
                 loan_seek="-" if new.loan_seek is None else int(new.loan_seek),
+                # The moment the outstanding ask NAMES. `moment` is where the covered painter stood, which is a
+                # different file's clock on a queue item (B.10) - without this field the engine's target could only
+                # be inferred from the page's own `show_item` line, never read (measured 2026-12-12).
+                loan_target="-" if new.loan_target is None else round(float(new.loan_target), 3),
                 moment="-" if new.moment is None else round(float(new.moment), 3),
             )
         except Exception:
