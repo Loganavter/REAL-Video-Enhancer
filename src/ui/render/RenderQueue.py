@@ -1,9 +1,5 @@
 import threading
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:  # the widget is only a type here: the model is plain Python and imports without Qt
-    from sli_ui_toolkit.widgets import TextListWidget
 
 
 @dataclass
@@ -366,11 +362,24 @@ class JobState:
 
 
 class RenderQueue:
-    """The render queue: the options, the names, and the list the user picks them from.
+    """The render queue STORE: the options, the names, their job states, and the render lock.
 
     Selection is the manager's business now: the page has no Remove / Move Up / Move Down buttons (owner, 2026-11-22),
     the actions live in the right-click menu and operate on everything selected - which is what makes a rubber-band
     selection worth having.
+
+    This class owns DATA ONLY. It used to own the visible list too (``qlistwidget``) and write it inside the critical
+    section, which forced the thread lock to be re-entrant: a Qt signal fired by ``addItem``/``setItems`` ran on the
+    same thread and asked the queue for its rows again. The lock was re-entrant because of the widget, not because the
+    data needed it - so the widget is gone and ``_lock`` is a plain ``threading.Lock``. A consumer without a window
+    (a control channel, a test, a future service) can build the store and run every mutation.
+
+    A caller that wants the rows on screen hands the store a VIEW. The view implements one hook,
+    ``apply(names, selection, current)``, and the store calls it after every mutation - GUI-side add/remove/move/clear
+    and render-side take_next_pending/mark_*/update_progress alike - so no caller can forget to repaint. ``selected_rows()``
+    and ``select(index)`` are the two reads/moves the store needs back from that view. The app's view is
+    ``src.ui.queue.queue_view.QueueView``; a plain list is adapted by ``src.ui.queue.list_view.ListView``. With no view
+    the store is still fully usable: every mutation answers what it always answered, and the selection reads empty.
 
     Two different locks live here, and they answer different questions:
 
@@ -381,23 +390,74 @@ class RenderQueue:
       list (``take_next_pending``), so one added while it runs is simply the next one.
     * ``_lock`` is a thread lock. ``queue`` and ``inputNameList`` are written by the GUI thread (add, remove, move,
       clear) and read by the render thread (``take_next_pending``, the job-state writers). Every access goes through
-      it: a lock on one side only is the race it exists to prevent. It is re-entrant because a Qt signal fired by
-      ``qlistwidget.addItem``/``setItems`` inside a critical section runs on the same thread and asks the queue for
-      its rows again.
+      it: a lock on one side only is the race it exists to prevent. It is NOT held while the view is written; the view
+      gets a snapshot after the critical section, which is what keeps a widget write off the data lock.
 
     A locked queue still SCROLLS - the old `disableProcessPage` disabled the whole page, which froze the list
     mid-render, and a log of finished files is exactly what a user scrolls through then.
     """
 
-    def __init__(self, qlistwidget: "TextListWidget"):
+    def __init__(self, view=None):
         self.queue = []
         self.inputNameList = []  # this list links up 1:1 with the queue, storing input names allow for index searching
-        self.qlistwidget = qlistwidget
+        self._view = self._coerce_view(view)
         self.locked = False
-        self._lock = threading.RLock()
+        self._lock = threading.Lock()
         #: The task whose row the pane was last moved to (`follow_current_task`). A key, not an index: the pass pulls
         #: the preview to each NEW task once, so a click on another row during a render is not undone every tick.
         self._followed_task = None
+
+    @staticmethod
+    def _coerce_view(view):
+        """Take a store view as-is, or adapt a plain list surface to the same one hook.
+
+        A view states ``apply``/``selected_rows`` (the store's protocol). An older caller (a test double, a list) only
+        knows the ``QListWidget`` spellings; ``ListView`` bridges those without importing Qt, so the store itself still
+        has no widget call and runs under an interpreter without PySide6.
+        """
+        if view is None:
+            return None
+        if callable(getattr(view, "apply", None)) and callable(getattr(view, "selected_rows", None)):
+            return view
+        from ..queue.list_view import ListView
+
+        return ListView(view)
+
+    def set_view(self, view) -> None:
+        """Attach the GUI view (the page builds it once its table exists)."""
+        self._view = self._coerce_view(view)
+
+    def list_widget(self):
+        """The model's own list surface, for the row source that binds it (`QueueRowSource`)."""
+        view = self._view
+        getter = getattr(view, "list_widget", None)
+        if not callable(getter):
+            return None
+        try:
+            return getter()
+        except Exception:                # pragma: no cover - a view torn down under a row source
+            return None
+
+    def sync(self) -> None:
+        """Publish the current rows through the view's one hook (idempotent; the add path calls it)."""
+        with self._lock:
+            names = list(self.inputNameList)
+        self._publish(names)
+
+    def get_names(self) -> list[str]:
+        """A copy of the visible names, taken under the lock (the queued view reads the latest, not a stale payload)."""
+        with self._lock:
+            return list(self.inputNameList)
+
+    def _publish(self, names, selection=None, current=None) -> None:
+        """Hand a snapshot to the view OUTSIDE the data lock - the only write path to a widget."""
+        view = self._view
+        if view is None:
+            return
+        apply = getattr(view, "apply", None)
+        if not callable(apply):
+            return
+        apply(list(names), selection, current)
 
     def set_locked(self, locked: bool) -> None:
         with self._lock:
@@ -413,8 +473,9 @@ class RenderQueue:
             self._ensure_state(renderable)
             self._stamp_added(renderable)
             self.queue.append(renderable)
-            self.qlistwidget.addItem(renderable.inputFile)
             self.inputNameList.append(renderable.inputFile)
+            names = list(self.inputNameList)
+        self._publish(names)
 
     def add_many(self, renderables) -> None:
         """Append a whole batch in ONE write - the batch add's rebuild, not one per file.
@@ -435,7 +496,8 @@ class RenderQueue:
                 self._stamp_added(renderable)
                 self.queue.append(renderable)
                 self.inputNameList.append(renderable.inputFile)
-            self.qlistwidget.addItems([renderable.inputFile for renderable in rows])
+            names = list(self.inputNameList)
+        self._publish(names)
 
     def addToStart(self, renderable: RenderOptions):
         """Insert a row at the top. Also allowed mid-run: the next ``take_next_pending`` picks it up first."""
@@ -443,8 +505,9 @@ class RenderQueue:
             self._ensure_state(renderable)
             self._stamp_added(renderable)
             self.queue.insert(0, renderable)
-            self.qlistwidget.insertItem(0, renderable.inputFile)
             self.inputNameList.insert(0, renderable.inputFile)
+            names = list(self.inputNameList)
+        self._publish(names)
 
     @staticmethod
     def _ensure_state(renderable: RenderOptions) -> None:
@@ -469,7 +532,8 @@ class RenderQueue:
             self._followed_task = None
             self.queue.clear()
             self.inputNameList.clear()
-            self.qlistwidget.clear()
+            names = list(self.inputNameList)
+        self._publish(names, selection=[], current=-1)
 
     def getQueue(self) -> list[RenderOptions]:
         """A COPY of the rows, taken under the lock.
@@ -503,8 +567,12 @@ class RenderQueue:
             for renderable in self.queue:
                 if getattr(getattr(renderable, "state", None), "status", "pending") == "pending":
                     self._mark_rendering_locked(renderable)
-                    return renderable
-            return None
+                    names = list(self.inputNameList)
+                    break
+            else:
+                return None
+        self._publish(names)
+        return renderable
 
     def _mark_rendering_locked(self, renderable: RenderOptions) -> None:
         """`mark_rendering`'s body, for callers already holding `_lock`."""
@@ -524,6 +592,8 @@ class RenderQueue:
     def mark_rendering(self, renderable: RenderOptions) -> None:
         with self._lock:
             self._mark_rendering_locked(renderable)
+            names = list(self.inputNameList)
+        self._publish(names)
         # A row taken from outside the pass (the capture channel's `job:start`) is the current task from here on.
         self.follow_current_task()
 
@@ -557,9 +627,10 @@ class RenderQueue:
                 state.fps = max(0.0, float(fps))
             if eta_seconds is not None:
                 state.eta_seconds = max(0.0, float(eta_seconds))
-        # The pane follows the task that is current (defect 1): this is the GUI-thread tick, the only place a widget
-        # may be moved from. Done outside the lock - the selection emits `currentRowChanged` and the queue's own
-        # slots re-enter this model.
+            names = list(self.inputNameList)
+        # The pane follows the task that is current (defect 1): this is the GUI-thread tick, the only place the pane may
+        # be moved from. Done outside the lock, and the row repaint is the same view hook every other mutation uses.
+        self._publish(names)
         self.follow_current_task()
 
     def current_task(self) -> RenderOptions | None:
@@ -614,22 +685,14 @@ class RenderQueue:
         if index < 0 or key == self._followed_task:
             return None
         self._followed_task = key
-        widget = self.qlistwidget
-        current = getattr(widget, "currentRow", None)
-        if callable(current):
-            try:
-                if int(current()) == index:
-                    return None          # already the current row: no re-emit, the pane is already on it
-            except Exception:            # pragma: no cover - a list double without a usable current row
-                pass
-        setter = getattr(widget, "setCurrentRow", None)
-        if not callable(setter):
+        view = self._view
+        select = getattr(view, "select", None)
+        if not callable(select):
             return None
         try:
-            setter(index)
-        except Exception:                # pragma: no cover - a list double without selection
+            return select(index)
+        except Exception:                # pragma: no cover - a view without a usable selection
             return None
-        return index
 
     def mark_finished(self, renderable: RenderOptions, *, ok: bool = True, error: str = "") -> None:
         with self._lock:
@@ -647,24 +710,18 @@ class RenderQueue:
             state.finished_mono = _monotonic()
             state.finished_wall = _wallclock()
             state.error = str(error)
+            names = list(self.inputNameList)
+        self._publish(names)
 
     def selectedRows(self) -> list[int]:
-        rows = getattr(self.qlistwidget, "selectedRows", None)
-        if callable(rows):
-            return list(rows())
-        current = self.qlistwidget.currentRow()
-        return [current] if current >= 0 else []
-
-    def _refresh(self, selection, current: int | None = None) -> None:
-        """Rebuild the visible rows from the model and restore the selection."""
-        self.qlistwidget.setItems(self.inputNameList)
-        valid = [row for row in selection if 0 <= row < len(self.inputNameList)]
-        if valid:
-            # Current row FIRST, selection after: `setCurrentRow` selects the one row it moves to (that is what a click
-            # does), so doing it second collapsed a moved block to a single row - the owner selected three, pressed Move
-            # Up and saw one highlighted (2026-11-22).
-            self.qlistwidget.setCurrentRow(valid[0] if current is None else current)
-            self.qlistwidget.setSelectedRows(valid)
+        view = self._view
+        getter = getattr(view, "selected_rows", None)
+        if not callable(getter):
+            return []
+        try:
+            return list(getter())
+        except Exception:                # pragma: no cover - a view without a usable selection
+            return []
 
     def cancel_selected(self) -> int:
         """Mark the selected pending/rendering rows CANCELLED - the rows STAY in the queue (owner, 2026-12-03).
@@ -673,8 +730,9 @@ class RenderQueue:
         neither could be rendered again. A cancelled row is terminal for the pass, keeps its place and its numbers,
         and `requeue_selected` puts it back.
         """
+        selection = self.selectedRows()
         with self._lock:
-            rows = sorted({row for row in self.selectedRows() if 0 <= row < len(self.queue)})
+            rows = sorted({row for row in selection if 0 <= row < len(self.queue)})
             cancelled = 0
             for row in rows:
                 state = getattr(self.queue[row], "state", None)
@@ -685,9 +743,10 @@ class RenderQueue:
                 state.finished_wall = _wallclock()
                 state.error = ""
                 cancelled += 1
-            if cancelled:
-                self._refresh(list(self.selectedRows()))
-            return cancelled
+            names = list(self.inputNameList)
+        if cancelled:
+            self._publish(names, selection)
+        return cancelled
 
     def requeue_selected(self) -> int:
         """Put the selected CANCELLED/FAILED rows back into the pass: `pending`, no leftovers of the old run.
@@ -695,8 +754,9 @@ class RenderQueue:
         The row keeps its place in the queue; the next `take_next_pending` picks it. Progress, error and the run's
         clock are cleared, so the row reads "Not yet started" again instead of a half-finished bar.
         """
+        selection = self.selectedRows()
         with self._lock:
-            rows = sorted({row for row in self.selectedRows() if 0 <= row < len(self.queue)})
+            rows = sorted({row for row in selection if 0 <= row < len(self.queue)})
             requeued = 0
             for row in rows:
                 state = getattr(self.queue[row], "state", None)
@@ -713,10 +773,12 @@ class RenderQueue:
                 state.fps = 0.0
                 state.eta_seconds = None
                 requeued += 1
+            names = list(self.inputNameList)
             if requeued:
                 self._followed_task = None
-                self._refresh(list(self.selectedRows()))
-            return requeued
+        if requeued:
+            self._publish(names, selection)
+        return requeued
 
     def removeSelected(self) -> int:
         """Remove every selected row (descending, so the indices stay valid); returns how many went.
@@ -724,25 +786,29 @@ class RenderQueue:
         Refused while a pass runs: the consumer holds one row at a time from the live list, and deleting a row shifts
         every index after it. Adding is allowed (`add`); removing is not.
         """
+        selection = self.selectedRows()
         with self._lock:
             if self.locked:
                 return 0
-            rows = sorted({row for row in self.selectedRows() if 0 <= row < len(self.queue)}, reverse=True)
+            rows = sorted({row for row in selection if 0 <= row < len(self.queue)}, reverse=True)
             if not rows:
                 return 0
             first = min(rows)
             for row in rows:
                 del self.queue[row]
                 del self.inputNameList[row]
-            self._refresh([], current=max(0, min(first, len(self.inputNameList) - 1)))
-            return len(rows)
+            names = list(self.inputNameList)
+            current = max(0, min(first, len(self.inputNameList) - 1))
+        self._publish(names, selection=[], current=current)
+        return len(rows)
 
     def moveSelected(self, direction: str = "up") -> bool:
         """Move the selected rows one place (a block moves as a block); returns True when anything moved."""
+        selection = self.selectedRows()
         with self._lock:
             if self.locked:
                 return False
-            rows = sorted({row for row in self.selectedRows() if 0 <= row < len(self.queue)})
+            rows = sorted({row for row in selection if 0 <= row < len(self.queue)})
             if not rows:
                 return False
             selected = set(rows)
@@ -762,10 +828,12 @@ class RenderQueue:
                 selected.discard(row)
                 selected.add(target)
                 moved = True
-            if moved:
-                order_after = sorted(selected)
-                self._refresh(order_after, current=order_after[0])
-            return moved
+            if not moved:
+                return False
+            order_after = sorted(selected)
+            names = list(self.inputNameList)
+        self._publish(names, order_after, current=order_after[0])
+        return True
 
     # -- the QListWidget-era names this manager answers (the toolkit control keeps the same calls) ------
 
@@ -799,8 +867,9 @@ class RenderQueue:
             self.queue[:] = rest[:insert_at] + carried + rest[insert_at:]
             self.inputNameList[:] = rest_names[:insert_at] + carried_names + rest_names[insert_at:]
             landed = list(range(insert_at, insert_at + len(carried)))
-            self._refresh(landed, current=landed[0])
-            return True
+            names = list(self.inputNameList)
+        self._publish(names, landed, current=landed[0])
+        return True
 
 
 def batch_add_message(added: int, *, total: int | None = None) -> str:
