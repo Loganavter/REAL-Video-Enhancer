@@ -476,6 +476,51 @@ def test_the_live_tail_thread_polls_without_a_caller_clock_and_takes_a_seek(qapp
     assert containers and containers[-1].closed is True, "the demuxer is released, not leaked"
 
 
+def test_the_loop_sleeps_only_when_a_poll_presented_nothing(qapp, scratch_dir, monkeypatch):
+    """Measured 2026-12-08 (owner's level-2 session): 200 painted, 40 dropped in 10 s, `ahead_ms` median -10.9 ms.
+
+    The loop slept `_interval_ms` after EVERY poll, including the poll that had just spent wall time pacing a frame,
+    so every cycle carried a fixed 20 ms of lateness that the drop rule then absorbed. Sleep belongs to a poll that
+    presented NOTHING (idle, held, a seek applied); a presenting poll goes straight back to reading and the pacing is
+    the clock. Pins `63fa023b`.
+    """
+    path = _emptied(scratch_dir)
+    with open(path, "ab") as handle:
+        handle.write(b"\x01" * (2 * FRAME_BYTES))       # two frames ready in the file
+
+    polls: list[int] = []
+    original_poll = TailReader.poll
+
+    def recording_poll(reader, max_frames=None):
+        produced = original_poll(reader, max_frames)
+        polls.append(int(produced or 0))
+        return produced
+
+    monkeypatch.setattr(TailReader, "poll", recording_poll)
+
+    thread = LiveTailThread(path, interval_ms=20, paused=False,
+                            container_factory=lambda target: _FakeContainer(target))
+    sleeps: list[int] = []
+
+    def recording_sleep(interval_ms):
+        #: `len(polls)` at the sleep: the poll that was immediately before it.
+        sleeps.append(len(polls))
+        thread._stop_requested = True                   # one idle sleep is the evidence this pin needs
+
+    monkeypatch.setattr(thread, "msleep", recording_sleep)
+    thread.start()
+    try:
+        assert thread.wait(5000), "the loop never reached an idle poll"
+    finally:
+        thread._stop_requested = True
+        thread.wait(3000)
+
+    assert polls[:2] == [2, 0], (
+        f"the two ready frames are one PRESENTING poll and then an empty one: {polls}")
+    assert sleeps and sleeps[0] == 2, (
+        f"the first sleep came after poll #{sleeps[0]} ({polls}): a poll that presented a frame must not sleep")
+
+
 def _wait_for(qapp, predicate, seconds: float = 5.0) -> bool:
     deadline = time.time() + seconds
     while time.time() < deadline:
@@ -809,6 +854,30 @@ def test_a_run_of_late_frames_catches_up_to_live_instead_of_freezing():
     assert emitted[-1] > emitted[0], "and it catches up FORWARD"
     assert tail._present_anchor is not None and tail._present_anchor[0] == pytest.approx(emitted[-1]), (
         "the clock re-anchors on the frame it presented: that is what makes the catch-up 1x, not slow motion")
+
+
+def test_the_drop_tolerance_sits_outside_the_measured_jitter():
+    """Measured 2026-12-08 (owner's level-2 session): 40 of 240 frames dropped in 10 s of content, `ahead_ms` spread
+    -58.6..+57.4 ms with a median of -10.9. A 1.5-frame tolerance (62 ms at 24 fps) sat INSIDE that spread, so one
+    frame in six was dropped for jitter the eye cannot see and every drop re-buffered the picture. Four intervals
+    (167 ms) is outside the spread; a genuinely slow source still catches up. Pins `2ea44a75` - the boundary is the
+    four-interval value itself, not merely "some drops happen".
+    """
+    interval = 1.0 / 24.0
+    tail, clock, emitted, frame = _presenter(edge=10.0)
+    tail._present(frame(0.0))                        # anchors at 0.0 media on 100.0 wall, and presents it
+
+    clock.now = 100.0 + 4.9 * interval               # the frame below is 3.9 intervals late: jitter, not an outage
+    tail._present(frame(interval))
+    assert emitted == [pytest.approx(0.0), pytest.approx(interval)], (
+        f"a frame inside the four-interval tolerance is shown, not dropped: {emitted}")
+    assert tail._dropped_late == 0, "the measured jitter spread must not cost a frame"
+
+    clock.now = 100.0 + 5.1 * interval               # the same frame is now 4.1 intervals late: beyond tolerance
+    tail._present(frame(interval))
+    assert emitted == [pytest.approx(0.0), pytest.approx(interval)], (
+        f"a frame past the tolerance is still dropped: {emitted}")
+    assert tail._dropped_late == 1, "the tolerance is still a bound, not an unconditional present"
 
 
 def test_a_held_pane_publishes_its_one_frame_without_pacing():

@@ -131,6 +131,7 @@ class _Host:
         object.__setattr__(self, "live_tail", None)
         object.__setattr__(self, "preview_decoder", None)
         object.__setattr__(self, "painted", [])
+        object.__setattr__(self, "wanted", [])
         object.__setattr__(self, "controller", None)
 
     def __setattr__(self, name, value) -> None:
@@ -217,7 +218,7 @@ class _Host:
         pass
 
     def update_wanted(self) -> None:
-        pass
+        self.wanted.append("wanted")
 
     def mint_generation(self) -> int:
         return 0
@@ -374,6 +375,47 @@ def test_a_frame_after_the_handover_is_refused():
     controller.on_frame(frame)
 
     assert host.pictures == [], "a pane the controller does not own refused the late picture"
+
+
+def test_reopening_the_item_holds_the_moment_the_pane_stands_on(decoder):
+    """Measured 2026-12-10: the reopen after a 1:1 press landed at `position=0.000s` over a frame shown at 3.670s.
+
+    While the render feeds the pane the queue controller's own clock (`_queue_pane_position`) is still 0.0, so the
+    reopen that follows a FIT <-> ZOOM transition used that clock and put the viewer back at the start. The pane's
+    playhead is the moment being watched; the controller's clock is only the fallback for a pane that reports none.
+    Pins `4a714766`.
+    """
+    host = _Host(jobs=[_job("/out/job.mkv")], playhead=3.670)
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller._queue_pane_path = "/out/job.mkv"
+    controller._queue_pane_position = 0.0       # the queue's own clock: still at the start
+
+    controller.reopen_at_current()
+
+    assert decoder.instances[-1].seeks == [pytest.approx(3.670)], (
+        "the reopened decoder must seek to the PANE's moment, not to the queue clock's 0.0")
+    assert controller.playhead() == pytest.approx(3.670), "and the item's playhead follows the pane"
+    assert host.pictures[-1] == (QUEUE_SOURCE, pytest.approx(3.670)), (
+        f"the picture lands on the moment the pane stood on: {host.pictures}")
+
+
+def test_showing_a_queue_item_re_asserts_the_request_byte(decoder):
+    """Pins 421681d8: entering the tab took the EMPTY field (which answers `may_want` for a live render), and showing
+    an item then left the renderer's last request byte at True while the queue owned the pane - the renderer was asked
+    to stage nothing. `show_item` re-asserts the byte for the item it just put on the pane; the furthest read a test
+    can make without a window is the host verb the page writes through (`_update_display_wanted`).
+    """
+    host = _Host(jobs=[_job("/out/job.mkv")])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.show_item("/out/job.mkv")
+
+    assert host.wanted == ["wanted"], (
+        f"showing an item must re-assert the request byte for the new owner, got {host.wanted}")
 
 
 def test_a_one_shot_still_lands_where_a_decoded_frame_lands():
