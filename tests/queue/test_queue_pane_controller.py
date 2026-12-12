@@ -47,7 +47,7 @@ pytest.importorskip("PySide6")
 
 from src.preview.transport import decode as video_decode  # noqa: E402
 from src.preview.queue_pane import QueuePaneController  # noqa: E402
-from src.preview.sink import FILE, QUEUE as QUEUE_SOURCE  # noqa: E402
+from src.preview.sink import FILE, QUEUE as QUEUE_SOURCE, PreviewSink  # noqa: E402
 
 sys.path[:] = _ORIGINAL_SYS_PATH
 
@@ -703,3 +703,119 @@ def test_a_rendering_item_still_shows_its_input_while_it_runs(decoder):
 
     assert controller.current_path() == "/in/a.mkv"
     assert controller._queue_pane_decoder is not None
+
+
+# --- the declared origin travels with the frame into the sink ---------------------------------------
+
+
+class _SinkHost(_Host):
+    """A host whose `show_picture` is the page's one funnel into a REAL sink.
+
+    The queue pane declares the origin where the decoder opened its file and stamps it on the picture it hands to
+    `show_picture`. This host builds the sink's frame from that stamp, so the sink reads the declaration instead of
+    defaulting the QUEUE source to RESULT (`_ORIGIN_BY_SOURCE`). No new keyword is added to `show_picture`: the host
+    reads the stamp off the picture, exactly as the page's funnel reads the picture's other facts.
+    """
+
+    def __init__(self, generation: int, *, jobs=None) -> None:
+        super().__init__(jobs=jobs)
+        self.serial = [int(generation)]
+        self.active = [QUEUE_SOURCE]
+        self.sink_painted: list[int] = []
+        self.sink = PreviewSink(active_source=lambda: self.active[0],
+                                current_serial=lambda: self.serial[0],
+                                commit=lambda moment, image, value: None)
+
+    def generation(self) -> int:
+        return int(self.serial[0])
+
+    def facts(self):
+        facts = super().facts()
+        facts.has_sink = True
+        facts.sink_source = self.sink.current_source()
+        return facts
+
+    def sink_accepts(self, source) -> bool:
+        return self.sink.accepts(source)
+
+    def show_picture(self, source, moment, image, **kwargs) -> None:
+        self.pictures.append((source, moment))
+        epoch = kwargs.get("epoch")
+        self.picture_epochs.append(epoch)
+        frame = SimpleNamespace(source=source,
+                                serial=0 if epoch is None else int(epoch),
+                                pts=moment,
+                                origin=getattr(image, "origin", None),
+                                instance_id=getattr(image, "instance_id", None),
+                                path_key=None, seek_answer=None)
+        admitted = self.sink.present(source, frame=frame)
+        if admitted:
+            self.sink_painted.append(int(self.sink._generation))
+
+
+def _frame_at(pts: float = 7.5):
+    return SimpleNamespace(buffer=bytes(12), width=2, height=2, stride=6, pts=pts, index=0)
+
+
+def test_stale_serial_input_queue_frame_is_admitted_by_identity_alone(decoder, tmp_path):
+    """Pins the declared-origin fix: a stopped pass's INPUT survives a mint that made its serial look stale.
+
+    The frame's serial is 1 while the pane's generation has climbed to 57. The sink admits it anyway: its origin is
+    INPUT, declared at decoder creation from the item's own (partial-output) file, so the epoch written on the
+    picture is a RECORD of the pane's current generation, not the fence. The old crutch - `show_still` re-stamping the
+    current epoch as the identity - is not what makes this pass; the frame arrives with serial 1 and is still admitted.
+    """
+    partial = tmp_path / "partial.mkv"
+    partial.write_bytes(b"x")
+    job = SimpleNamespace(inputFile="/in/a.mkv", outputPath=str(partial),
+                          state=SimpleNamespace(status="cancelled"))
+    host = _SinkHost(generation=2, jobs=[job])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller.show_item("/in/a.mkv")               # the stopped pass opens its own file, not the fragment
+
+    queue_decoder = decoder.instances[-1]
+    assert queue_decoder.origin == "INPUT", "a stopped pass opens its INPUT, so the decoder declares INPUT"
+    host.serial[0] = 57                             # a seek/sweep minted long after this file was opened
+    host.sink_painted.clear()
+    frame = _frame_at()
+    controller.on_frame(frame, epoch=1, producer=queue_decoder,
+                        instance_id=queue_decoder.instance_id)
+
+    assert frame.origin == "INPUT", "the declaration travels with the frame into the sink"
+    assert host.sink_painted == [57], "the stale-serial INPUT is admitted and paints with the CURRENT epoch"
+    assert host.picture_epochs[-1] == 57, "the generated epoch on the picture is a record, not the gate"
+
+
+def test_stale_serial_result_queue_frame_is_refused_at_both_gates(decoder, tmp_path):
+    """The other half: the job's own OUTPUT is a RESULT, fenced by the epoch it was produced in.
+
+    The same stale serial that an INPUT survives must be refused here - first at the queue gate (the producer is
+    current but its RESULT is older than the pane), and at the sink as well. This is what stops a superseded job's
+    finished file from painting over the current one, without ever defaulting the fact from the source name.
+    """
+    output = tmp_path / "out.mkv"
+    output.write_bytes(b"x")
+    host = _SinkHost(generation=2, jobs=[_done_job("/in/a.mkv", str(output))])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+    controller.show_item("/in/a.mkv")               # a done job resolves to its OUTPUT, which exists
+
+    queue_decoder = decoder.instances[-1]
+    assert queue_decoder.origin == "RESULT", "the job's own output file is declared RESULT from the file it opened"
+    host.serial[0] = 57
+    host.sink_painted.clear()
+    before = len(host.pictures)
+    frame = _frame_at()
+    controller.on_frame(frame, epoch=1, producer=queue_decoder,
+                        instance_id=queue_decoder.instance_id)
+
+    assert len(host.pictures) == before, "a RESULT with a stale serial is refused by the queue gate"
+    assert host.sink_painted == [], "and the stale RESULT never reached the pane"
+
+    result_frame = SimpleNamespace(source=QUEUE_SOURCE, serial=1, pts=1.0, origin="RESULT",
+                                   instance_id=queue_decoder.instance_id, path_key=None, seek_answer=None)
+    assert host.sink.present(QUEUE_SOURCE, frame=result_frame) is False, "the sink fences a stale RESULT too"
+    assert host.sink_painted == []

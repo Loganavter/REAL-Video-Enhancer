@@ -9,7 +9,7 @@ The host is passed in `__init__` (this module never imports `ProcessTab`, so the
 surface is six methods:
 
     pause()                                  hold the transport (once per tab switch)
-    show_picture(source, moment, image)       hand a RESULT frame to the pane
+    show_picture(source, moment, image)       hand a picture (INPUT or RESULT) to the pane
     open_playback(path, position)             re-open the render's finished file on a hand-back
     close_playback()                          close the finished-file publisher
     pane_box()                               the pane's device box (the decoder's cap)
@@ -37,6 +37,21 @@ from .transport import telemetry
 __all__ = ["QueuePaneController"]
 
 
+def _declared_origin(path: str | None, output: str | None) -> str:
+    """The origin of the file a queue decoder is about to open, decided from the FILE, not defaulted by the sink.
+
+    `job_paths` answers a job's OUTPUT only when the job is `done` and that file exists; `show_item` resolves the
+    asked INPUT to that OUTPUT and records it in `_queue_pane_output`. So the resolved path IS the job's result iff
+    it is that output (compared as `realpath`, like `shows_result`). Everything else - the item's own file, a
+    stopped pass's INPUT, the source-preview read of an item - is an INPUT whose identity is the decoder instance.
+    """
+    shown = str(path or "")
+    produced = str(output or "")
+    if shown and produced and os.path.realpath(shown) == os.path.realpath(produced):
+        return "RESULT"
+    return "INPUT"
+
+
 class QueuePaneController(QObject):
     """The queue pane's state and behaviour. Construction-time host injection, no import of the page."""
 
@@ -56,6 +71,10 @@ class QueuePaneController(QObject):
         self._queue_pane_duration = 0.0
         self._queue_pane_decoder = None
         self._queue_pane_decoder_path: str | None = None
+        #: The origin DECLARED by the one decoder that serves the queue tab, from the file it opened. INPUT is gated
+        #: by identity alone; RESULT is gated by the epoch it was produced in. It travels with every frame this pane
+        #: publishes, so the sink never has to default the queue source to RESULT (the killed-pass regression).
+        self._queue_pane_origin: str = "INPUT"
         self._queue_pane_owns = False
         #: The finished preview file set ASIDE when the tab took the pane with nothing to show.
         self._queue_pane_released_playback: str | None = None
@@ -383,6 +402,12 @@ class QueuePaneController(QObject):
                 return
             self._queue_pane_decoder = decoder
             self._queue_pane_decoder_path = path
+            # Declare the origin HERE, where the file is opened: the queue decoder knows which file it read, the sink
+            # does not. `job_paths` set `_queue_pane_output` to the job's own OUTPUT only when that file exists and the
+            # job is done - that is a RESULT. An item's own file, a stopped pass's INPUT and the source-preview read
+            # are INPUTs. The declaration rides on the decoder and on every frame it emits (`on_frame` -> `show_still`).
+            self._queue_pane_origin = _declared_origin(path, self._queue_pane_output)
+            decoder.origin = self._queue_pane_origin
             # A different picture on the pane: the crop reason and the "nothing to compare" line are per picture, so
             # a new job gets its own honest line instead of inheriting the previous job's silence.
             self._host.forget_source_crop()
@@ -460,36 +485,44 @@ class QueuePaneController(QObject):
         self._queue_pane_duration = float(duration) or 0.0
 
     def on_frame(self, frame, epoch=None, producer=None, instance_id=None) -> None:
-        """One INPUT frame from the queue decoder: admitted by INSTANCE, never by the result generation.
+        """One frame from the queue decoder, gated by its DECLARED origin (the same rule as `file_bridge._on_frame`).
+
+        The queue decoder names the file it opened when it was created (`show_item`), and that origin rides on the
+        frame into this arrival and on into the sink (`show_still`). An INPUT - the item's own file, a stopped pass,
+        the source-preview read - is admitted by INSTANCE alone: its epoch is a record, never a fence (the 2026-12-12
+        killed-pass hole, where a seek/sweep mint made a long-lived decoder's originals look stale forever). A RESULT
+        - the job's own finished output - is fenced by the epoch it was produced in as well as by its instance.
 
         `frame_ready` is delivered queued, so a decoder closed by a tab switch can deliver a frame it emitted before
         the close. That frame has no owner any more and is dropped: the hand-back is the rule, not the delivery order.
-        The raw ownership flag is the right read HERE and only here: this is a FRAME gate (does the picture that just
-        arrived still have a painter), while every decision about the pane reads the owner's kind.
-
-        `producer` is the DECODER INSTANCE that emitted the frame and `instance_id` its construction-time stamp. The
-        pane remembers the one decoder it shows (`_queue_pane_decoder`), so a replaced instance's queued picture is
-        refused by instance while the CURRENT one is admitted whatever the page's result generation has climbed to.
-        The generation is minted per seek/sweep (measured 2026-12-12 on the owner's log, `pane_epoch` 8 -> 201 within
-        seconds), so comparing an INPUT picture against it refused a long-lived decoder forever - the killed-pass
-        hole. The result generation is a fence for RESULTS only; here it is written for the record, never read.
-        `producer=None` (an older caller, a double) keeps the number check.
+        `producer` is the DECODER INSTANCE that emitted the frame and `instance_id` its construction-time stamp.
+        `producer=None` (an older caller, a double) has no identity to name, so it keeps the epoch check.
         """
         if not self._may_paint():
             return
         if frame is None:
             return                      # no picture arrived: no FrameArrived for the shadow either
+        # The declaration belongs to the decoder that opened the file; the pane's own value is the fallback for a
+        # caller that did not pass its producer (a one-shot still, an older double).
+        origin = getattr(producer, "origin", None) or getattr(self, "_queue_pane_origin", "INPUT")
+        pane_epoch = self._epoch_now()
+
+        def drop(why: str) -> None:
+            telemetry.event("producer dropped", source=QUEUE_SOURCE, why=why, origin=origin,
+                            epoch="-" if instance_id is None else int(instance_id),
+                            pane_epoch="-" if pane_epoch is None else int(pane_epoch))
+
         if producer is not None:
             if producer is not self._queue_pane_decoder:
-                telemetry.event("producer dropped", source=QUEUE_SOURCE, why="instance", origin="INPUT",
-                                epoch="-" if instance_id is None else int(instance_id),
-                                pane_epoch="-" if self._epoch_now() is None else int(self._epoch_now()))
+                drop("instance")
+                return
+            if origin == "RESULT" and not self._epoch_is_current(epoch):
+                # A RESULT's producing epoch is its fence; an INPUT's is written for the record only.
+                drop("epoch")
                 return
         elif not self._epoch_is_current(epoch):
             # The legacy no-producer caller has no instance to name; the result generation is its only identity.
-            telemetry.event("producer dropped", source=QUEUE_SOURCE, why="epoch", origin="INPUT",
-                            epoch="-" if instance_id is None else int(instance_id),
-                            pane_epoch="-" if self._epoch_now() is None else int(self._epoch_now()))
+            drop("epoch")
             return
         from PySide6.QtGui import QImage
 
@@ -498,13 +531,16 @@ class QueuePaneController(QObject):
         # (or the whole frame when there is no crop) is copied.
         raw = bytes(frame.buffer)
         image = QImage(raw, frame.width, frame.height, frame.stride, QImage.Format.Format_RGB888)
-        # An INPUT picture's epoch is MEANINGLESS: it is written as the pane's current generation for the record only.
-        # The instance gate above is this frame's identity. Borrowing the result fence as the identity was the
-        # 2026-12-12 killed-pass hole: a seek/sweep mint made a long-lived decoder's originals look stale forever.
-        current_epoch = self._epoch_now()
+        # The ORIGIN travels with the picture: the frame carries it for anyone who reads the arrival, and the image
+        # (the picture handed to the host's funnel) carries it into the sink, which must not default the queue source.
+        # An INPUT's epoch is the pane's CURRENT generation for the RECORD only - the instance gate above is its identity.
+        try:
+            setattr(frame, "origin", origin)
+        except Exception:
+            pass                        # a frozen/slotted frame double has no writable stamp; the gate still ran
         self.show_still(getattr(frame, "pts", None), image, index=getattr(frame, "index", None),
                         gui_ms=(time.perf_counter() - path_started) * 1000.0,
-                        epoch=epoch if current_epoch is None else int(current_epoch))
+                        epoch=epoch if pane_epoch is None else int(pane_epoch), origin=origin)
 
     def reopen_at_current(self) -> None:
         """Re-open the item's decoder at the CURRENT box, held where it stands.
@@ -529,15 +565,26 @@ class QueuePaneController(QObject):
         self._stop_queue_decoder()
         self.show_item(path, position)
 
-    def show_still(self, pts, image, *, index=None, gui_ms: float | None = None, epoch=None) -> None:
+    def show_still(self, pts, image, *, index=None, gui_ms: float | None = None, epoch=None,
+                   origin: str | None = None) -> None:
         """Paint ONE picture through the queue pane's OWN bookkeeping - the decoder's frames and a one-shot still.
 
         A paused press is answered by `ffmpeg -ss` when the GOP is long (`video/fast_seek.py`), and that picture must
         land exactly where a decoded frame lands: the same frame gate, the same playhead, the same `FrameArrived` for
         the shadow, the same state push. The decoder is the caller for a walk; the page is the caller for the still.
+
+        `origin` is the declaration made where the decoder opened its file. It is stamped on the PICTURE - the object
+        handed to the host's one funnel - so it travels to the sink with the frame instead of being defaulted from the
+        source name. The host's `show_picture` signature is unchanged: a host that does not read the stamp still gets
+        the same three keyword numbers it always did.
         """
         if not self._may_paint():
             return
+        origin = origin or getattr(self, "_queue_pane_origin", "INPUT")
+        try:
+            setattr(image, "origin", origin)
+        except Exception:
+            pass                        # a picture double that cannot carry a stamp keeps the pane's declaration
         self._host.show_picture(QUEUE_SOURCE, pts, image, index=index, gui_ms=gui_ms, epoch=epoch)
         moment = float(pts or 0.0)
         self._queue_pane_position = moment
