@@ -5,7 +5,7 @@ and 4), turned into gates instead of review notes:
 
 1. **The pane's "which picture am I showing" state has ONE writer per fact.** `VideoPreviewSurface` holds the result
    picture (`_frame`, `_planes_size`, `_pending_frame_obj`), its identity on screen (`_shown`, `_shown_time`,
-   `_result_moment`, `_result_frame_seconds`, `_result_generation`) and the source half (`_original`,
+   `_result_moment`, `_result_frame_seconds`, `_painted_generation`) and the source half (`_original`,
    `_original_shown`, `_original_time`, `_original_changed`). Each is decided in exactly one method, and a second
    `self._frame = ...` anywhere in the class has to be a red test rather than a code review (`CODE_PATTERNS.md` §2).
    Facts that already carry two writers today are recorded in `KNOWN_SECOND_WRITERS` (a ratchet: the recorded set is
@@ -52,7 +52,7 @@ PANE_PICTURE_FACTS = {
     "_shown": "_accept_result",                 # ("frame"|"seq", n) - the result's identity on screen
     "_shown_time": "_accept_result",            # the result's media time - the pane's one clock
     "_result_frame_seconds": "_accept_result",  # the pane's learned cadence (source tolerance = half of it)
-    "_result_generation": "_accept_result",     # the generation of the result on screen
+    "_painted_generation": "_accept_result",     # the generation of the result on screen
     "_result_gap": "_accept_result",            # "the half on screen is a gap" (cleared by an acceptance)
     "_original": "_apply_source_picture",       # the source picture as a QImage
     "_original_shown": "_apply_source_picture",  # the source picture's identity
@@ -67,7 +67,7 @@ FACT_MEANING = {
     "_shown": "the identity of the result picture on screen",
     "_shown_time": "the media time of the result picture on screen (the pane's one clock)",
     "_result_frame_seconds": "the pane's learned result cadence",
-    "_result_generation": "the generation of the result on screen",
+    "_painted_generation": "the generation of the result on screen",
     "_result_gap": "whether the result half on screen is a gap",
     "_original": "the source picture the compare is showing",
     "_original_shown": "the identity of the source picture",

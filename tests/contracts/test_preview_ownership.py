@@ -10,14 +10,14 @@ roles:
 
 * `tab._result_generation` in `use_cases/job.py` - the page's FACT, written by its one mint;
 * `self._result_generation` in `render_job.py:126` - the canonical STORAGE, written at construction;
-* `self._result_generation` in `widgets/video_preview.py:247,440` - the widget's own painted-generation CACHE;
-* `_result_generation = _job_field(...)` in `ProcessTab.py:1703` - a descriptor that only delegates.
+* `self._painted_generation` in `widgets/video_preview.py:249,443` - the widget's own painted-generation CACHE;
+* `_result_generation = _job_field(...)` in `ProcessTab.py:1711` - a descriptor that only delegates.
 
 Only the first is a decision-time writer of the fact. The others are distinct receivers, each named in the
-allowlist with a site and a reason, and the widget's two are there only until a follow-up (W5) renames the field
-to `_painted_generation`. A second writer on the fact's own receiver, or an undocumented same-name write on any
-other receiver, is a finding. `setattr(host, "<fact>", ...)` and the repo's `_set_host("<fact>", ...)` wrapper
-are counted as stores, not ignored as reads.
+allowlist with a site and a reason. The widget's cache was renamed to `_painted_generation` so its name no longer
+claims to be the page's epoch: it is declared as its OWN fact below, with the widget as its one writer. A second
+writer on a fact's own receiver, or an undocumented same-name write on any other receiver, is a finding.
+`setattr(host, "<fact>", ...)` and the repo's `_set_host("<fact>", ...)` wrapper are counted as stores, not reads.
 """
 
 from __future__ import annotations
@@ -67,6 +67,13 @@ FACTS: tuple[FactOwner, ...] = (
         writers=("src.preview.use_cases.job",),
         receiver="page",
         why="the page's descriptor delegates to the job controller; the mint is the one decision-time writer",
+    ),
+    FactOwner(
+        fact="_painted_generation",
+        canonical="src/preview/widgets/video_preview.py",
+        writers=("src.preview.widgets.video_preview",),
+        receiver="class:VideoPreviewSurface",
+        why="the widget's cached copy of the generation on the picture it last painted; a cache, never a mint",
     ),
     FactOwner(
         fact="_preview_playback_origin",
@@ -393,17 +400,22 @@ def test_every_declared_fact_has_one_writer_and_every_exception_is_declared():
     # Construction and the descriptor are ALLOWED, but they are not silent: both must appear in the report.
     assert any("construction" in note for note in report.notes), "construction writes were not reported"
     assert any("descriptor" in note for note in report.notes), "the delegating descriptor was not reported"
-    assert any("collision" in note for note in report.notes), "the widget's cache collision was not reported"
+    assert any("collision" in note for note in report.notes), "a colliding same-name write was not reported"
 
 
-def test_the_three_generation_spellings_are_discovered_as_distinct_receivers():
-    """The same name in four files is four facts; only the page's mint is a writer of the page's fact."""
-    sites = {write.site: write for write in census(_live_sources())["_result_generation"]}
+def test_the_generation_spellings_are_discovered_as_distinct_receivers():
+    """`_result_generation` in three files is three facts; the renamed widget cache is a fourth, separate fact.
+
+    Only the page's mint writes the page's fact - the cache is recorded under its own name with its own receiver.
+    """
+    writes = census(_live_sources())
+    sites = {write.site: write for write in writes["_result_generation"]}
     assert sites["src.preview.use_cases.job:41"].receiver == "page"
     assert sites["src.jobs.render_job:126"].receiver == "class:RenderJobController"
-    assert sites["src.preview.widgets.video_preview:247"].receiver == "class:VideoPreviewSurface"
-    assert sites["src.preview.widgets.video_preview:440"].receiver == "class:VideoPreviewSurface"
-    assert sites["src.ui.tabs.ProcessTab:1703"].receiver == "descriptor:ProcessTab"
+    assert sites["src.ui.tabs.ProcessTab:1711"].receiver == "descriptor:ProcessTab"
+    painted = {write.site: write for write in writes["_painted_generation"]}
+    assert painted["src.preview.widgets.video_preview:249"].receiver == "class:VideoPreviewSurface"
+    assert painted["src.preview.widgets.video_preview:443"].receiver == "class:VideoPreviewSurface"
     page_writers = {write.module for write in sites.values()
                     if write.receiver == "page" and not write.construction and not write.descriptor}
     assert page_writers == {"src.preview.use_cases.job"}, page_writers
