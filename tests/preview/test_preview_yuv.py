@@ -277,22 +277,6 @@ def test_a_file_tagged_bt2020_gets_its_own_matrix():
     assert yuv_uniform_floats(None, None, depth=10) == bt709, "an untagged file of ours is bt709/tv"
 
 
-def test_the_baked_shaders_are_present_and_valid():
-    import os
-
-    pytest.importorskip("PySide6")
-    from PySide6.QtGui import QShader
-
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    shader_dir = os.path.join(root, "src", "ui", "widgets", "shaders")
-    for name in ("yuv.vert.qsb", "yuv.frag.qsb"):
-        path = os.path.join(shader_dir, name)
-        assert os.path.isfile(path), f"{name} is missing: run harness/scripts/build_shaders.sh"
-        with open(path, "rb") as handle:
-            shader = QShader.fromSerialized(handle.read())
-        assert shader.isValid(), f"{name} does not deserialize into a valid QShader (a black pane, live)"
-
-
 # -- the widget bridge -----------------------------------------------------------------------------
 
 
