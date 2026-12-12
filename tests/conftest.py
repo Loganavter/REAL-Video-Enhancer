@@ -472,6 +472,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_preview_picture_ownership.py": "preview",
     "test_preview_seek_held.py": "seek",  # also slow
     "test_preview_session.py": "preview",
+    "test_preview_shaders.py": "preview",
     "test_preview_sink.py": "preview",
     "test_preview_splitter.py": "splitter",  # also slow
     "test_preview_state_matrix.py": "preview",
