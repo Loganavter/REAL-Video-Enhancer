@@ -3513,10 +3513,23 @@ class ProcessTab:
         The answer is the owner's (`may_want`: paints, the transport is not holding, a render is alive) ANDed with the
         one widget fact it may not carry (the pane is on screen).
         """
-        # The answer stays the owner's ANDed with the one widget fact; only the byte write moved into the bridge.
+        # The answer stays the owner's ANDed with the one widget fact; the engine is asked through the ONE writer.
         # Refresh the gesture FIRST: a pan withdraws `may_want` just like a pause, and the renderer must be told now.
         _mirror_pane_panning(self)
-        self._display_bridge.set_wanted(_owner_of(self).may_want and self._display_pane_shown())
+        self._write_display_wanted(_owner_of(self).may_want and self._display_pane_shown())
+
+    def _write_display_wanted(self, wanted: bool) -> None:
+        """THE one writer of the renderer's request byte (wave W4c2, B.6).
+
+        The page's desire is an event and the ENGINE answers the byte (`PreviewHost.wanted`): a pane nobody may paint
+        - a clear, an empty queue field - wants nothing even when the owner read still says otherwise, and the
+        renderer's staging stops there instead of waiting for an owner read that will never withdraw it. A page with
+        no engine writes what it asked for, which is the behaviour every hand-built harness had.
+        """
+        applied = bool(wanted)
+        if getattr(self, "_shadow", None) is not None:
+            applied = bool(self._ensure_host().wanted(bool(wanted)))
+        self._display_bridge.set_wanted(applied)
 
     #: The phases whose word the pane takes from the render-status block. Idle/Done are the pane's own
     #: transitions (the job's completion path sets them); taking them from the slot would announce "Idle"
@@ -3702,14 +3715,14 @@ class ProcessTab:
             # The owner withdrew the request (a hold, a hidden pane, or a pan). Tell the reader through the ONE route,
             # otherwise the renderer keeps paying for full-size pictures nobody shows. The loan renewal below is the
             # only exception: it re-asks the frame a held pane stands on, and never touches `wanted` itself.
-            bridge.set_wanted(False)
+            self._write_display_wanted(False)
             # A held start whose FIRST write never went out (the reader was not attached yet right after `Popen`)
             # has `pending` False, so the owner answers `may_want` False - but the loan is exactly the request that
             # has to be written. The renewal asks at most three times and sets the chain's own wanted byte when it
             # succeeds; until then there is nothing to poll.
             bridge._renew_start_loan()
             return
-        bridge.set_wanted(wanted)
+        self._write_display_wanted(wanted)
         # The held pane's one-frame loan is re-asked here while nothing answers it: the ask written at the start of a
         # render is the renderer's baseline (see `_renew_start_loan`), and without the retry the pane stays empty.
         bridge._renew_start_loan()

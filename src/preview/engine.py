@@ -107,6 +107,10 @@ while the queue tab shows its item, so "what leaving restores" has to be remembe
 same `Source` enum - it is not a new boolean describing a picture (the moratorium, `harness/docs/CODE_PATTERNS.md` §11
 "ask the pane; do not add a flag"), it is "which source the queue tab is covering".
 
+The renderer's request byte is the one effect the page PERFORMS (B.6): `Wanted(page_wants)` reports the owner table's
+answer and `SetWanted` answers the byte to write, because "nobody may paint" and "the queue field is empty" are the
+engine's facts and the page's byte was set before its own clear. Every other effect stays the engine's own reading.
+
 Every source change made while held asks for exactly one frame of the new source (`AskLoan`) - that follows from rule
 3 rather than adding to it: a held pane can only ever paint through the loan, so a switch that did not ask would leave
 the pane blank until the next press.
@@ -147,11 +151,13 @@ __all__ = [
     "SetPaused",
     "SetSerial",
     "SetSource",
+    "SetWanted",
     "Source",
     "SourceOpened",
     "SourcePreview",
     "TabChanged",
     "TailChanged",
+    "Wanted",
     "phase_of",
     "step",
 ]
@@ -242,6 +248,10 @@ class EngineState:
     #: The pane plays a queued item's own SOURCE while nothing renders (B.5). Its own file exists in full, so the
     #: whole clip is reachable - unlike an item whose job is mid-pass, where nothing of it is produced yet.
     source_preview: bool = False
+    #: The renderer's request byte as the engine last answered it (B.6): should the display block stage a picture right
+    #: now? Written by `Wanted` (the page's own owner read) and silenced by a clear - the byte's one place is the effect
+    #: `SetWanted`, which the page writes through one method.
+    wanted: bool = False
 
     def reachable(self) -> float:
         """The furthest content time this backend can show: the reported reach, else the produced edge.
@@ -536,6 +546,20 @@ class TailChanged:
     available: bool = True
 
 
+@dataclass(frozen=True)
+class Wanted:
+    """The page's answer to "does this pane want a picture right now?" - the renderer's request byte, as an event.
+
+    The byte is what makes the renderer stop staging for a pane nobody follows (`owner.may_want` ANDed with the pane
+    being on screen). The page is the only reader of that answer - the pan, the widget's visibility and the hold are
+    facts of the page - but the painting state is the engine's: the byte belongs to the pictures the pane may show, so
+    the engine holds the last answer and emits `SetWanted` when it changes. A page that clears its pane then has no
+    second place to clear the byte from (B.6): the clear silences it here, not at four write sites.
+    """
+
+    wanted: bool = False
+
+
 # --- effects: what the caller must do, named for the log ------------------------------------------------
 
 
@@ -579,6 +603,18 @@ class AskLoan:
 
 
 @dataclass(frozen=True)
+class SetWanted:
+    """The renderer's request byte changed: stage a picture (True) or stop paying for one (False).
+
+    The one effect the page PERFORMS (B.6): every other effect on these events is the engine's own reading and is
+    discarded by the shadow, but this byte has no second writer - the page's four write sites collapse into this.
+    """
+
+    wanted: bool = False
+    kind: str = field(default="set_wanted", init=False)
+
+
+@dataclass(frozen=True)
 class Clear:
     """Empty the pane."""
 
@@ -586,8 +622,9 @@ class Clear:
 
 
 Event = (JobStarted | FrameArrived | FrameShown | Press | PauseToggled | TabChanged | OwnerNamed | JobFinished
-         | Cleared | SerialMinted | SourceOpened | SourcePreview | LoanAsked | LoanClosed | TailChanged | Progressed)
-Effect = SetSource | SetSerial | SetPaused | AskLoan | Clear
+         | Cleared | SerialMinted | SourceOpened | SourcePreview | LoanAsked | LoanClosed | TailChanged | Wanted
+         | Progressed)
+Effect = SetSource | SetSerial | SetPaused | SetWanted | AskLoan | Clear
 
 
 def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, ...]]:
@@ -627,6 +664,8 @@ def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, .
         return _loan_closed(state, event)
     if isinstance(event, TailChanged):
         return _tail_changed(state, event)
+    if isinstance(event, Wanted):
+        return _wanted(state, event)
     if isinstance(event, Progressed):
         return _progressed(state, event)
     raise TypeError(f"step() does not know {type(event).__name__}")
@@ -788,6 +827,20 @@ def _tail_changed(state: EngineState, event: TailChanged) -> tuple[EngineState, 
     return replace(state, source=fallback,
                    covered=fallback if state.covered is Source.TAIL else state.covered,
                    open_frame=None if state.open_frame is Source.TAIL else state.open_frame), (SetSource(fallback),)
+
+
+def _wanted(state: EngineState, event: Wanted) -> tuple[EngineState, tuple[Effect, ...]]:
+    """B.6: the page's answer for the request byte, and the engine's own check on it.
+
+    The page's `may_want` is the transport's answer, not the pane's: it is computed from the owner table before a clear
+    lands (`take_the_empty_field` asks FIRST, then empties), so a byte set for a pane with nothing left to paint reached
+    the renderer and nothing took it back. "No painter" and "an empty queue field" are the engine's own facts, and both
+    mean no picture is wanted. A repeated answer is the SAME state: the page reports the byte on every tick.
+    """
+    wanted = bool(event.wanted) and state.source is not Source.NONE and not state.queue_empty
+    if wanted == state.wanted:
+        return state, ()
+    return replace(state, wanted=wanted), (SetWanted(wanted),)
 
 
 def _progressed(state: EngineState, event: Progressed) -> tuple[EngineState, tuple[Effect, ...]]:
@@ -972,20 +1025,24 @@ def _pane_cleared(state: EngineState) -> tuple[EngineState, tuple[Effect, ...]]:
     """Rule 5: the picture AND the ask go; the painter decision and the epoch stay.
 
     What may paint after a clear is what the page asks for next - the page's clear path is only reached where nobody
-    may paint, and it drops the sink's painter with the picture.
+    may paint, and it drops the sink's painter with the picture. The renderer's request byte goes with them (B.6): the
+    page's owner read runs BEFORE its own clear, so the byte it wrote for that pane was never taken back.
     """
     # The sink's `clear()` empties its PAINTER as well as the picture (`_current_source = None`), and every frame
     # route asks the sink for the name: a cleared pane admits nothing until a new painter is named (a tab, a start, an
     # owner change) or asked for. Keeping `source` made the engine admit a decoder frame the page refuses
     # (`engine=admit page=refuse why=loan source=file->-`, live 2026-12-03 3d run 3).
+    effects: list[Effect] = [Clear()]
+    if state.wanted:
+        effects.append(SetWanted(False))
     if state.queue_empty:
         # The EMPTY queue field clears its picture but not its NAME: the tab still owns the field (the owner table
         # answers `QUEUE_FILE` there, pinned), it simply has no item to show. Dropping the name made the tab's own
         # clear a disagreement (`engine=none page=queue`) and left the engine unable to name the painter the page
         # shows; `queue_empty` already refuses every picture, so the name paints nothing by construction.
-        return replace(state, has_picture=False, moment=None, picture_serial=0,
+        return replace(state, has_picture=False, moment=None, picture_serial=0, wanted=False,
                        loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None,
-                       open_frame=None), (Clear(),)
-    return replace(state, has_picture=False, moment=None, picture_serial=0, source=Source.NONE,
+                       open_frame=None), tuple(effects)
+    return replace(state, has_picture=False, moment=None, picture_serial=0, source=Source.NONE, wanted=False,
                    loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None,
-                   open_frame=None), (Clear(),)
+                   open_frame=None), tuple(effects)
