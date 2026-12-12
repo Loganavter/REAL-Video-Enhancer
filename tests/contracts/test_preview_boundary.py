@@ -1263,8 +1263,8 @@ NOT_A_TRANSITION: dict[str, str] = {
 }
 
 
-#: The two functions of the cover gate, as pure helpers: the AST side finds the branch entries, the trace side records
-#: what the rows execute. The gate's verdict is a function of the two, so it can be shown red on synthetic source.
+#: The cover gate as pure helpers: the AST side finds the branch entries, the trace side records what the rows
+#: execute, and the verdict is their difference - a function of the two, so it can be shown red on synthetic source.
 
 
 def _engine_functions(source: str) -> dict[str, ast.AST]:
