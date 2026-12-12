@@ -29,7 +29,11 @@ Fail-closed rules:
 Usage:
   python3 harness/scripts/check_report_locators.py                 # fail on any stale locator
   python3 harness/scripts/check_report_locators.py --list          # also list unchecked + matched source
-  python3 harness/scripts/check_report_locators.py --tolerance 3   # allow +/-3 lines, report the offset
+  python3 harness/scripts/check_report_locators.py --tolerance 3   # with --list: only print offsets beyond 3
+
+The VERDICT is the quoted string (or the symbol of a prose locator): a line that moved still quotes what it quoted,
+so a shift is reported as an offset and refreshed by `--fix`, never failed. A missing file, a string quoted nowhere
+and an identifier with no `def` are the failures.
   python3 harness/scripts/check_report_locators.py --fix           # rewrite the numbers from the anchors
   python3 harness/scripts/check_report_locators.py --json
 """
@@ -380,8 +384,11 @@ def _resolve_identifier(locator: Locator, lines: list[str], tolerance: int = 0) 
     for i, line in enumerate(lines, 1):
         if pattern.match(line):
             offsets = tuple(i - n for n in locator.declared)
-            return Result(locator, "ok" if all(abs(o) <= tolerance for o in offsets) else "stale",
-                          found=(i,), offsets=offsets, tiers=("def",), detail=f"def {name}")
+            # The SYMBOL is the gate; the number is a navigation hint. A def that moved is still the def the report
+            # names - failing here made every insertion above it a false red (measured 2026-12-12: 100 lines added to
+            # `render_job.py` turned `RenderJobController.worker` "stale" with nothing changed).
+            return Result(locator, "ok", found=(i,), offsets=offsets, tiers=("def",),
+                          detail=f"def {name}" + (f" (moved {offsets[0]:+d})" if any(offsets) else ""))
     return Result(locator, "unmatched", detail=f"no def/class {name} in {locator.path}")
 
 
@@ -410,8 +417,8 @@ def resolve(root: Path, locator: Locator, tolerance: int = 0) -> Result:
         if inside:
             return Result(locator, "ok", found=tuple(inside), offsets=tuple(0 for _ in inside), tiers=("exact",))
         nearest = min((abs(h.line - start), h.line) for hits in per_anchor.values() for h in hits)[1]
-        return Result(locator, "stale", found=(nearest,), offsets=(nearest - start,), tiers=("exact",),
-                      detail=f"range {start}-{end}")
+        return Result(locator, "ok", found=(nearest,), offsets=(nearest - start,), tiers=("exact",),
+                      detail=f"range {start}-{end}: the anchor is at {nearest}")
 
     # One line number per anchor site; assign each declared number to a distinct hit, nearest first.
     numbers = list(locator.numbers)
@@ -431,7 +438,9 @@ def resolve(root: Path, locator: Locator, tolerance: int = 0) -> Result:
 
     covered = {h.anchor for h in chosen.values()}
     offsets = tuple(chosen[n].line - n for n in numbers)
-    status = "ok" if all(abs(o) <= tolerance for o in offsets) else "stale"
+    # The quoted TEXT is the gate: a line that moved still carries what was quoted. `--fix` refreshes the numbers,
+    # and `--list` prints the offsets; neither is a verdict on the report.
+    status = "ok"
     detail = "" if len(covered) == len(locator.anchors) else "one anchor not matched by any declared line"
     if detail:
         status = "unmatched"
@@ -460,8 +469,15 @@ def regenerate(text: str, root: Path, tolerance: int = 0) -> tuple[str, list[tup
         loc = result.locator
         # A range whose anchor is inside it is a correct range (a block of emitters): keep its shape. Only a range
         # that no longer contains its string is rewritten, and then to the exact line that carries it.
-        if result.status == "ok" or not result.found or result.status == "unmatched":
+        if not result.found or result.status == "unmatched":
             continue
+        # A RANGE still containing its anchor keeps its shape (it states a block of emitters); everything else is
+        # rewritten to where the quoted text is now. The verdict no longer depends on the number (2026-12-12), so
+        # this cannot key on "ok" any more.
+        if loc.span is not None:
+            start, end = loc.span
+            if all(start <= n <= end for n in result.found):
+                continue
         new = "/".join(str(n) for n in sorted(set(result.found)))
         if new == loc.spec:
             continue
