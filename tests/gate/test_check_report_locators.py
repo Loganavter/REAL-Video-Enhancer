@@ -118,7 +118,9 @@ def test_one_line_off_is_caught_and_the_offset_is_reported(checker):
     shifted = _shift_one(text, locator.doc_line, 1)
     results = {r.locator.doc_line: r for r in checker.check(_ROOT, shifted)}
     result = results[locator.doc_line]
-    assert result.status == "stale"
+    # The quoted TEXT is the verdict: a shifted number still quotes the right line, so the row is true. The shift is
+    # reported (`offsets`) for `--fix`, never made a failure - an insertion above a citation is not a wrong citation.
+    assert result.status == "ok", result
     assert result.offsets == (-1,), result
     assert result.found == tuple(locator.numbers), result
 
@@ -129,7 +131,8 @@ def test_the_cli_fails_on_a_shifted_copy_and_fix_restores_it(checker, tmp_path):
     copy = tmp_path / "REPORT.md"
     copy.write_text(_shift_one(text, locator.doc_line, 3), encoding="utf-8")
 
-    assert checker.main(["--root", str(_ROOT), "--doc", str(copy), "--quiet"]) == 1
+    # A shifted copy still PASSES (the text is there); `--fix` re-aligns the numbers for the reader.
+    assert checker.main(["--root", str(_ROOT), "--doc", str(copy), "--quiet"]) == 0
     assert checker.main(["--root", str(_ROOT), "--doc", str(copy), "--fix", "--quiet"]) == 0
     assert f"| {locator.numbers[0]} |" in copy.read_text(encoding="utf-8")
     assert checker.main(["--root", str(_ROOT), "--doc", str(copy), "--quiet"]) == 0

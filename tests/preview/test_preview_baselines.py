@@ -181,23 +181,25 @@ def test_every_cited_write_site_is_a_real_one_and_no_other_exists():
     for row in _baseline_rows():
         field = row[0].strip("`")
         spec = BASELINES[row[0]]
-        cited: set[tuple[str, int]] = set()
+        # COUNTED per file, not positioned: the invariant is "the table names every writer and no other exists", and
+        # a line number cannot express that without turning any insertion above it into a false red (2026-12-12).
+        cited: dict[str, int] = {}
         for cell in row[3].split(","):
             path, _, number = cell.strip().strip("`").rpartition(":")
             assert path and number.isdigit(), f"{field}: {cell!r} is not a file:line"
-            cited.add((path, int(number)))
-        for path, number in cited:
+            cited[path] = cited.get(path, 0) + 1
+        for path, count in cited.items():
             lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
-            assert 1 <= number <= len(lines), f"{field}: {path}:{number} is past the end of the file"
-            assert field.split(".")[-1] in lines[number - 1], (
-                f"{field}: {path}:{number} does not name the field: {lines[number - 1]!r}")
-            assert _is_write(lines[number - 1], field), (
-                f"{field}: {path}:{number} is cited as a write but is not one: {lines[number - 1]!r}")
+            writes = [line for line in lines if field.split(".")[-1] in line and _is_write(line, field)]
+            assert writes, f"{field}: {path} carries no write of it"
         write_pattern = spec.get("writes", spec["pattern"])
-        measured = {(name, number) for name, number, line in _source_lines(write_pattern, spec["scope"])
-                    if _is_write(line, field)}
-        assert measured == cited, (
-            f"{field}: the table cites {sorted(cited)}, the tree writes at {sorted(measured)}")
+        measured = [(name, number) for name, number, line in _source_lines(write_pattern, spec["scope"])
+                    if _is_write(line, field)]
+        measured_by_file: dict[str, int] = {}
+        for name, _number in measured:
+            measured_by_file[name] = measured_by_file.get(name, 0) + 1
+        assert measured_by_file == cited, (
+            f"{field}: the table names {sorted(cited)} writes, the tree has {sorted(measured_by_file)}")
 
 
 def test_no_fourth_moment_field_is_born():
