@@ -45,3 +45,21 @@ def test_every_shader_the_renderer_loads_sits_beside_it():
     assert missing == [], (
         f"the renderer loads {missing} from {directory.relative_to(ROOT)}, which does not have them - a live pane "
         "raises on its first frame and every offscreen test stays green")
+
+
+def test_the_baked_shaders_deserialize():
+    """The bytes in the renderer's own directory must be a real QShader - a valid path with garbage is still a black pane."""
+    import pytest
+
+    pytest.importorskip("PySide6")
+    from PySide6.QtGui import QShader
+
+    directory = RENDERER.parent / _shader_dir()
+    for name in _shader_names():
+        path = directory / name
+        if not path.is_file():
+            continue                    # the presence test above owns the missing-file message
+        shader = QShader.fromSerialized(path.read_bytes())
+        assert shader.isValid(), (
+            f"{name} does not deserialize into a valid QShader (a black pane, live): "
+            "rebuild with harness/scripts/build_shaders.sh")
