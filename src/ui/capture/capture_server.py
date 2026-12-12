@@ -2359,9 +2359,17 @@ def install(window) -> None:
         queue = ensure() if callable(ensure) else None
         used = "controller"
         if queue is None or not callable(getattr(queue, "select", None)):
-            used = "list"
+            # `RenderQueueTable` is the list's own class and carries the click path itself (`select(index,
+            # modifiers=...)`, `src/ui/queue/queue_rows.py`); `setCurrentRow` is only the double-shaped fallback.
+            used = "table" if callable(getattr(widget, "select", None)) else "list"
+            table_select = getattr(widget, "select", None)
             mover = getattr(widget, "setCurrentRow", None)
-            if callable(mover):
+            if callable(table_select):
+                try:
+                    table_select(index)
+                except TypeError:
+                    table_select(index, modifiers=None)
+            elif callable(mover):
                 mover(index)
         else:
             queue.select(index)
