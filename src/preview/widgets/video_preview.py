@@ -675,7 +675,7 @@ class VideoPreviewSurface(QRhiWidget):
 
     def _log_draw_two(self, result: QImage | None, original: QImage | None, *,
                       present: bool | None = None, source_moment: float | None = None,
-                      source_name: tuple[str, int] | None = None, held: bool = False,
+                      source_name: tuple[str, int] | None = None, pair_held: bool = False,
                       original_present: bool | None = None, up: bool = False) -> None:
         """The compare modes paint both halves in ONE pass: name both pictures in one line.
 
@@ -701,7 +701,8 @@ class VideoPreviewSurface(QRhiWidget):
                         else (original is not None and not original.isNull()))
         fields: dict[str, object] = {
             "mode": self._view_mode,
-            "half": ("held" if held else
+            # A RETAINED pair (one picture, no committed second half) is `half=pair_held`, not the register's `held`.
+            "half": ("pair_held" if pair_held else
                      ("pair" if (has_result and has_original) else
                       ("lone:result" if has_result else "lone:source"))),
             # The renderer's upload verdict for this pass: a pair that was only repainted still says `up=0`.
@@ -775,7 +776,8 @@ class VideoPreviewSurface(QRhiWidget):
         decision = (why, snap_moment, snap_generation, self._painted_generation, self.shown_moment())
         if decision != getattr(self, "_source_decision", None):
             self._source_decision = decision
-            telemetry.event("source decision", why=why, moment=decision[4],
+            # `pane_moment` is the picture the pane ACCEPTED (`shown_moment()`); `snap`/`snap_gen` name the offered one.
+            telemetry.event("source decision", why=why, pane_moment=decision[4],
                             pane_gen=int(self._painted_generation), snap=snap_moment,
                             snap_gen=snap_generation, cleared=bool(self._pair.cleared))
         self._apply_source_picture(snapshot)
@@ -888,7 +890,8 @@ class VideoPreviewSurface(QRhiWidget):
                                          Qt.TransformationMode.FastTransformation)
                 if getattr(self, "_compare_aspect_noted", None) != (picture.size(), target):
                     self._compare_aspect_noted = (picture.size(), target)
-                    telemetry.event("compare aspect", source=f"{image.width()}x{image.height()}",
+                    # `size` is the incoming picture's PIXEL dimensions, not a producer name (`source`).
+                    telemetry.event("compare aspect", size=f"{image.width()}x{image.height()}",
                                     fitted=f"{picture.width()}x{picture.height()}",
                                     frame=f"{target.width()}x{target.height()}",
                                     diff_pct=f"{relative * 100.0:.2f}")
@@ -1464,7 +1467,8 @@ class VideoPreviewSurface(QRhiWidget):
                 self._flash_paint()
                 # WHY the flash ended is the whole diagnosis of "it sticks on the upscale": a release the user never
                 # made must read differently from the one they did.
-                telemetry.event("hold off", why="release", held=int(self._mouse_held()))
+                # A mouse button is not a register size (`held`): it gets its own name.
+                telemetry.event("hold off", why="release", mouse_held=int(self._mouse_held()))
                 self.set_original(None)   # one frame is held at a time; the next press asks again
             event.accept()
             return
@@ -1791,7 +1795,7 @@ class VideoPreviewSurface(QRhiWidget):
         frame from the result on screen, so a source in hand IS that result's partner. While it is missing, `sbs` keeps
         drawing the one picture it has, at FULL size - a two-half layout with an empty half is a hole the owner reads as
         a defect ("с дырой на месте где должен был быть оригинал", 2026-11-27), and the picture that is there is a whole
-        picture, not half of a pair (measured in the owner's own log: `draw mode=sbs half=held ... rect=950,289,950,713`
+        picture, not half of a pair (measured in the owner's own log: `draw mode=sbs half=pair_held ... rect=950,289,950,713`
         - the result alone in its half, the other half empty).
         """
         if self._has_picture() and self._original is not None and not self._original.isNull():
@@ -1987,7 +1991,7 @@ class VideoPreviewSurface(QRhiWidget):
         self._apply_pending_pan()
         # A COMPARE MODE DRAWS TWO HALVES ONLY WHEN THEY ARE ONE COMMITTED PAIR. The writer holds (paints nothing) while
         # a result waits for its source, and the renderer used to keep drawing the standing source texture beside the
-        # retained result - two pictures of DIFFERENT moments presented as a pair (measured live 2026-11-27: `half=held`
+        # retained result - two pictures of DIFFERENT moments presented as a pair (measured live 2026-11-27: `half=pair_held`
         # with the left half a wide frame and the right a close-up of the same scene, the owner's "пара не та"). The
         # held state shows ONE picture - the one that was on screen - until a pair commits.
         source = self._source_size()
@@ -2067,15 +2071,15 @@ class VideoPreviewSurface(QRhiWidget):
                                original_present=bool(drawn.drew_original), up=uploaded,
                                # A picture on screen with no committed pair is RETAINED: entering a compare mode keeps
                                # what the pane had while it waits (`preview/pair.py`), and calling that "lone:result"
-                               # would report a defect the user cannot see. `half=held` says exactly what it is.
-                               held=self._pair.painted() is None)
+                               # would report a defect the user cannot see. `half=pair_held` says exactly what it is.
+                               pair_held=self._pair.painted() is None)
             self._original_changed = False
             self._logged_geometry = geometry
         elif geometry_changed or telemetry.level() >= 2:
             # The box is the RESULT's, and a zoom/pan moves it whether or not the source half has arrived: a paused pane
             # with no source would otherwise leave a gesture with no trace at all (measured 2026-11-26).
             self._log_draw_two(self._frame, None, present=self._has_picture(),
-                               held=self._pair.painted() is None, original_present=False, up=uploaded)
+                               pair_held=self._pair.painted() is None, original_present=False, up=uploaded)
             self._logged_geometry = geometry
 
     def _geometry_signature(self) -> str:
@@ -2221,7 +2225,7 @@ class VideoPreviewSurface(QRhiWidget):
                         newest = getattr(self, "_shown_time", None)
                         lag = "" if newest is None else round(pair_distance_frames(newest, result, period), 2)
                         telemetry.event("painted pair", result=round(float(result), 3),
-                                        source=round(float(source), 3),
+                                        pair_source_moment=round(float(source), 3),
                                         delta_frames=round(delta_frames, 2), lag_frames=lag,
                                         frame_s=round(period, 5))
         self._renderer.set_scene(self._preview_scene(target))

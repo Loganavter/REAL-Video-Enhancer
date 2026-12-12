@@ -36,6 +36,7 @@ from ..preview.transport.channel import format_eta
 from ..preview.engine import JobFinished, JobStarted, SerialMinted
 from ..preview.inputs import inputs_of
 from ..preview.owner import owner_of
+from ..preview.port import PreviewHostPort
 from ..preview.shadow import MismatchView, ShadowEngine
 from ..preview.state import PreviewBackendKind
 from ..preview.use_cases import job
@@ -322,7 +323,8 @@ class RenderJobController(QObject):
         # HERE, before the worker exists, so no streaming frame can paint into the gap; the worker's start-hold (below)
         # only fills in the frame-0 loan, which needs the process it has just started.
         self._set_host("_preview_paused", True)
-        self._set_host("_preview_playhead", 0.0)
+        # A job START resets the pane's SHOWN moment to zero through the fact's one setter.
+        PreviewHostPort(self._host).set_shown_moment(0.0, why="job-start")
 
         host.startGUIUpdate()
         # The pass runs on its own plain thread; the host constructs it, so `Thread` keeps resolving in the page's
@@ -365,7 +367,7 @@ class RenderJobController(QObject):
             self._set_host("_source_crop_unknown_logged", False)
             # The previous job's playhead and duration say nothing about this clip, and the compare's clock must
             # start from this job's first picture rather than from a stale second.
-            self._set_host("_preview_playhead", 0.0)
+            PreviewHostPort(self._host).set_shown_moment(0.0, why="new-row")
             self._set_host("_preview_duration", 0.0)
             # A new job is a new input file: the previous file's source pictures are not answers for this one.
             host._next_result_generation()
@@ -721,7 +723,9 @@ class RenderJobController(QObject):
         """
         host = self._host
         self._set_host("_preview_paused", True)
-        self._set_host("_preview_playhead", 0.0)
+        # The hold-at-START is a lifecycle reset of SHOWN, written through the fact's one setter; it is a state-only
+        # write (no widget), so it is safe from this worker thread.
+        PreviewHostPort(self._host).set_shown_moment(0.0, why="hold-at-start")
         # The loan below is THIS job's question: a previous job's fraction must not be what a retry re-asks.
         # The intent is recorded BEFORE the ask (the first write can fail right after `Popen`); the body and its
         # comments moved to `preview/display_bridge.py::start_loan`.

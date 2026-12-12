@@ -1049,7 +1049,8 @@ class LiveTailThread(QThread):
                                     frames=produced_since, dropped_late=dropped,
                                     anchor=round(float(anchor[0]), 3) if anchor else "-",
                                     edge=round(float(getattr(reader, "_edge_pts", 0.0) or 0.0), 3),
-                                    size=int(getattr(reader, "_size", 0) or 0),
+                                    # A BYTE count, not pixel dimensions: `size` is reserved for `compare aspect`.
+                                    bytes=int(getattr(reader, "_size", 0) or 0),
                                     # A BURST SHOWS HERE: frames delivered together make `present_ms` rise and
                                     # `late_ms` peak in the same second the drops happen. Without these two a run of
                                     # six drops can only be inferred from the aggregate (measured 2026-12-08).

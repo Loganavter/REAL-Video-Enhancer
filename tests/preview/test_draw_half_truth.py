@@ -76,9 +76,9 @@ def test_a_picture_with_no_committed_pair_is_named_held(pane, draws):
 
     Calling that retained picture "lone:result" reported a defect the user cannot see (the pane is still showing a
     whole picture, just not yet a pair of this mode) - and the blank alternative made "ни одного кадра нет"
-    (2026-11-27). The line says `half=held`.
+    (2026-11-27). The line says `half=pair_held`, not the register's `held`.
     """
     pane.set_view_mode("sbs")
-    pane._log_draw_two(_image(), _image(Qt.GlobalColor.blue), present=True, held=True)
+    pane._log_draw_two(_image(), _image(Qt.GlobalColor.blue), present=True, pair_held=True)
 
-    assert draws and draws[-1]["half"] == "held"
+    assert draws and draws[-1]["half"] == "pair_held"

@@ -397,7 +397,7 @@ class DisplayBridge(QObject):
         decide = getattr(self._host, "_decide_frame", None)
         if callable(decide) and decide(FEED, self.shown_time(), self.picture_seek_answer()) is False:
             telemetry.decision_line("admission refused", (FEED, "engine"),
-                                    source=FEED, why="engine", moment=self.shown_time() or "-",
+                                    source=FEED, why="engine", pane_moment=self.shown_time() or "-",
                                     seek_answer=self.picture_seek_answer() or "-")
             # The engine refused a picture the page's comparison admitted. The engine is the adopter and there is no
             # "no presenter" answer left to fall back to (wave W3b): a refusal here is a real one.

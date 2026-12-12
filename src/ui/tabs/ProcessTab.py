@@ -3951,7 +3951,7 @@ class ProcessTab:
         generation = int(getattr(self, "_result_generation", 0))
         # The press's own line: a still that arrives by another road must be attributable to that road in the log, or
         # a reader cannot tell a one-shot from the decoder's walk (2026-11-24: "write what is shown, and from where").
-        telemetry.event("seek one-shot", source=source, seconds=f"{moment:.3f}")
+        telemetry.event("seek one-shot", route=source, seconds=f"{moment:.3f}")
 
         class _OneShot(QRunnable):
             def run(inner) -> None:  # pragma: no cover - a worker hop, exercised live
@@ -3977,7 +3977,7 @@ class ProcessTab:
         if int(getattr(self, "_result_generation", 0)) != int(generation):
             # The instrument for "the still never arrived": a dropped one-shot is otherwise indistinguishable from a
             # slow decoder, because the press still closes on the decoder's frame.
-            telemetry.event("seek one-shot dropped", reason="epoch", source=source,
+            telemetry.event("seek one-shot dropped", reason="epoch", route=source,
                             want=int(generation), have=int(getattr(self, "_result_generation", 0)))
             return
         if source == QUEUE_SOURCE:
@@ -3985,18 +3985,18 @@ class ProcessTab:
             show_still = getattr(controller, "show_still", None)
             if callable(show_still):
                 show_still(moment, image)
-                telemetry.event("seek one-shot painted", source=source, seconds=f"{moment:.3f}")
+                telemetry.event("seek one-shot painted", route=source, seconds=f"{moment:.3f}")
                 self._reposition_after_still(QUEUE_SOURCE, moment)
                 return
         _pane_result(self, pane, moment, image, source=source)
-        telemetry.event("seek one-shot painted", source=source, seconds=f"{moment:.3f}")
+        telemetry.event("seek one-shot painted", route=source, seconds=f"{moment:.3f}")
         fps = float(getattr(self, "fps", 0) or 0.0)
         self.observe_painted(moment, int(round(moment * fps)) if fps > 0 else None)
         self._reposition_after_still(source, moment)
 
     def _decoder_answers_after_a_missed_still(self, source: str, moment: float) -> None:
         """A one-shot that produced no picture hands the press back to the decoder - it is the only answer left."""
-        telemetry.event("seek one-shot failed", source=source, seconds=f"{moment:.3f}")
+        telemetry.event("seek one-shot failed", route=source, seconds=f"{moment:.3f}")
         decoder = getattr(self, "_preview_decoder", None) if source == FILE \
             else getattr(self, "_queue_pane_decoder", None)
         if decoder is not None:
@@ -4021,7 +4021,7 @@ class ProcessTab:
             decoder.seek(float(moment))
         except Exception as exc:
             log(f"preview: reposition after the still failed ({exc})")
-        telemetry.event("seek decoder repositioned", source=source, seconds=f"{moment:.3f}")
+        telemetry.event("seek decoder repositioned", route=source, seconds=f"{moment:.3f}")
 
     def _picture_seek_answer(self) -> int | None:
         """The seek generation the pane's current picture answers, or None when it is a streaming frame."""

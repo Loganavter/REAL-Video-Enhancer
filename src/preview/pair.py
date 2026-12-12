@@ -232,7 +232,7 @@ class PairWriter:
         self._generation = max(self._generation, int(half.generation))
         if (self._pending_result is not None and not _same(self._pending_result, half)
                 and telemetry.level() >= 2):
-            telemetry.event("pair drop", half="result", moment=_moment(self._pending_result.moment),
+            telemetry.event("pair drop", half="result", half_moment=_moment(self._pending_result.moment),
                             why="superseded", newest=_moment(half.moment))
         self._pending_result = half
 
@@ -250,12 +250,12 @@ class PairWriter:
             # is (a compare mode opened before its first result), which is the one case a lone source is painted.
             if self._cleared_moment is not None:
                 telemetry.event("pair refused", half="source", why="cleared-pane",
-                                moment=_moment(half.moment), generation=int(half.generation),
+                                half_moment=_moment(half.moment), generation=int(half.generation),
                                 cleared_moment=_moment(self._cleared_moment))
                 return
         if int(half.generation) < self._generation:
             telemetry.event("pair refused", half="source", why="older-generation",
-                            moment=_moment(half.moment), generation=int(half.generation),
+                            half_moment=_moment(half.moment), generation=int(half.generation),
                             held_generation=int(self._generation))
             return
         if self._mode == "single":
@@ -287,7 +287,7 @@ class PairWriter:
                 self._pending_result = None
                 self._lone_result = False
                 if telemetry.level() >= 2:
-                    telemetry.event("pair commit", moment=_moment(pending.moment),
+                    telemetry.event("pair commit", half_moment=_moment(pending.moment),
                                     generation=int(pending.generation))
                 return self._paint(pending, source, moment=pending.moment,
                                    generation=int(pending.generation))
@@ -298,14 +298,14 @@ class PairWriter:
                 # The one documented way a compare mode paints half a picture. It must be visible in the log, which is
                 # the difference between "the pane is broken again" and "the decoder gave up".
                 telemetry.event("pair stale", half="result", why="no-source-within-hold",
-                                waited_s=f"{MAX_PAIR_STALE_S:.2f}", moment=_moment(pending.moment),
+                                waited_s=f"{MAX_PAIR_STALE_S:.2f}", half_moment=_moment(pending.moment),
                                 generation=int(pending.generation))
                 return self._paint(pending, None, moment=pending.moment,
                                    generation=int(pending.generation), lone_half="result")
             if self._hold_started is None:
                 self._hold_started = self._clock()
                 telemetry.event("pair hold", half="result", why="no-source",
-                                moment=_moment(pending.moment), generation=int(pending.generation))
+                                half_moment=_moment(pending.moment), generation=int(pending.generation))
             return False
         source = self._pending_source
         if source is not None:
@@ -326,13 +326,13 @@ class PairWriter:
                 # the source painted alone and the owner saw the original with an empty right half).
                 self._pending_source = None
                 telemetry.event("pair lone", half="source", why="no-result-on-screen",
-                                moment=_moment(source.moment), generation=int(source.generation))
+                                half_moment=_moment(source.moment), generation=int(source.generation))
                 return self._paint(None, source, moment=source.moment,
                                    generation=int(source.generation), lone_half="source")
             # A source one moment ahead of the painted pair with no result to pair with: hold, never paint it alone.
             if telemetry.level() >= 2:
                 telemetry.event("pair hold", half="source", why="no-result",
-                                moment=_moment(source.moment), painted=_moment(committed.moment))
+                                half_moment=_moment(source.moment), painted=_moment(committed.moment))
             return False
         # Nothing new: the renderer keeps what it has. A forced re-hand exists for the paths that lost the textures
         # (`refresh`), not for a gap notification - a gap arrives many times a second during a drag.
@@ -467,7 +467,8 @@ class PairWriter:
         # draw line says `half=original` either way (it reports the RENDERER's flag, not the upload). This names whether
         # the source half was handed over, whether it was skipped as "the same picture", and which half the flag showed.
         if telemetry.level() >= 1 and (source is not None or (previous is not None and previous.source is not None)):
-            telemetry.event("pair hand", source="-" if source is None else _moment(source.moment),
+            # `pair_source_moment` is a TIME (the source half's stamp), not a producer name (`source`).
+            telemetry.event("pair hand", pair_source_moment="-" if source is None else _moment(source.moment),
                             handed=int(handed), skipped_same=int(source_same), shown=shown or "-")
         self._committed = pair
         self.write_registry.record("_committed", "_paint")

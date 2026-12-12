@@ -181,7 +181,7 @@ class ShadowEngine:
                 state_source=new.source.value, state_serial=int(new.serial),
                 paused=int(bool(new.paused)), loan=int(bool(new.loan_pending)),
                 loan_seek="-" if new.loan_seek is None else int(new.loan_seek),
-                # The moment the outstanding ask NAMES. `moment` is where the covered painter stood, which is a
+                # The moment the outstanding ask NAMES. `state_moment` is where the covered painter stood, which is a
                 # different file's clock on a queue item (B.10) - without this field the engine's target could only
                 # be inferred from the page's own `show_item` line, never read (measured 2026-12-12).
                 loan_target="-" if new.loan_target is None else round(float(new.loan_target), 3),
@@ -192,7 +192,7 @@ class ShadowEngine:
                 # render job's phase, the transport's run word and the queue row's status - is the page's, and it is
                 # one `preview: video` line per change (`ProcessTab._note_video_state`).
                 phase=new.phase().value,
-                moment="-" if new.moment is None else round(float(new.moment), 3),
+                state_moment="-" if new.moment is None else round(float(new.moment), 3),
                 cause=cause,
             )
         except Exception:
@@ -250,7 +250,8 @@ class ShadowEngine:
         """A tab/start/clear disagreement: the two names, and the generation the page reported."""
         facts: dict = {}
         if with_source:
-            facts["source"] = f"{new.source.value}->{_page_name(page)}"
+            # A painter TRANSITION, not a producer name: `source` on the other lines names `feed|tail|queue|file`.
+            facts["transition"] = f"{new.source.value}->{_page_name(page)}"
         if page.serial is not None:
             facts["serial"] = int(page.serial)
         return facts
