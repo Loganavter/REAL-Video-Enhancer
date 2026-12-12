@@ -859,3 +859,25 @@ def test_single_mode_keeps_the_flash_decoder_ask_for_a_paired_publication(qapp):
     assert pane.painted == [(4.0, 0)]
     assert tab._pair_asks == [pytest.approx(4.0)], "single keeps its own decoder ask"
     assert pane.original_shown_time() is None, "nothing is painted beside the result in single mode"
+
+
+# --- the two funnels take the same keyword set ----------------------------------------------------
+
+
+def test_both_result_funnels_accept_the_epoch_the_commit_passes():
+    """`commit_planes` hands the planes funnel the same `epoch` the QImage funnel takes - and it did not.
+
+    The live path raised `TypeError: _pane_result_planes() got an unexpected keyword argument 'epoch'` on every
+    committed plane frame (measured 2026-12-12 in a live pane; the offscreen suite never calls the plane funnel WITH
+    an epoch, so nothing here saw it). The QImage twin gained `epoch` in wave W2; the planes twin was left behind.
+    """
+    import inspect
+
+    from src.ui.tabs import ProcessTab as page_module
+
+    planes = set(inspect.signature(page_module._pane_result_planes).parameters)
+    missing = {"source", "index", "pts", "format", "color_space", "color_range", "gui_ms", "epoch"} - planes
+    assert missing == set(), f"_pane_result_planes does not accept {sorted(missing)}, which commit_planes passes"
+    for funnel in (page_module._pane_result, page_module._pane_result_planes):
+        assert "epoch" in inspect.signature(funnel).parameters, (
+            f"{funnel.__name__} lost the producer epoch the funnel is handed")
