@@ -595,21 +595,28 @@ def _publication_pair(feed) -> tuple[object | None, int | None]:
 
 def _pane_result_planes(page, pane, planes, strides, width, height, *, source: str | None = None,
                         index=None, pts=None, format="yuv420p10le", color_space=None,
-                        color_range=None, gui_ms=None) -> None:
-    """Hand one YUV result to the pane, stamped with the page's generation (the pane shares the guards)."""
+                        color_range=None, gui_ms=None, epoch: int | None = None) -> None:
+    """Hand one YUV result to the pane, stamped with the epoch it was PRODUCED in (the pane shares the guards).
+
+    `epoch` is the producing INSTANCE's stamp, exactly as `_pane_result` takes it (wave W2): the planes route was left
+    without the parameter when the QImage funnel gained it, so `commit_planes(..., epoch=...)` raised
+    `TypeError: _pane_result_planes() got an unexpected keyword argument 'epoch'` on the LIVE path - the offscreen
+    suite never calls the plane funnel with an epoch. A route that knows its epoch passes it; the display feed and the
+    hand-built callers keep the page's number.
+    """
     if _queue_field_is_empty(page):
         # The playback/decoder route (planes, not QImage) passes through this helper too: the empty queue field
         # refuses it for the same reason `_pane_result` does (see there).
         return
     # 3f STEP 2 (adopted): the engine decides, exactly as in `_pane_result` (a decoder names no display generation, so
     # the seek answer is `None`). A page that paints owns a presenter; a field bag has no method and no engine.
+    generation = int(epoch) if epoch is not None else int(getattr(page, "_result_generation", 0))
     verdict = None
     decide = getattr(page, "_decide_frame", None)
     if callable(decide) and source is not None:
-        verdict = decide(source, pts)
+        verdict = decide(source, pts, serial=generation)
     if verdict is False:
         return
-    generation = int(getattr(page, "_result_generation", 0))
     sink = getattr(page, "_preview_sink", None) if callable(getattr(page, "_preview_sink", None)) else None
     commit_planes = getattr(page, "_commit_result_planes", None)
     if sink is not None and source is not None and callable(commit_planes):
