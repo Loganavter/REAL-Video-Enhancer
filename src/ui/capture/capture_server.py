@@ -2348,6 +2348,13 @@ def install(window) -> None:
         # 2026-12-12 to answer `selectedRows: [0]` and produce no `show_item` line at all - the controller is the layer
         # that tells the previewer which item the pane must show.
         tab = getattr(window, "processTab", None)
+        if tab is None:
+            # The page is a CHILD widget, not a window attribute (measured 2026-12-12: `window.processTab` does not
+            # exist in this tree, so the controller branch never ran and the verb answered `via: "list"`).
+            for child in window.findChildren(QWidget):
+                if type(child).__name__ == "ProcessTab":
+                    tab = child
+                    break
         ensure = getattr(tab, "_ensure_queue", None)
         queue = ensure() if callable(ensure) else None
         used = "controller"
