@@ -2318,6 +2318,59 @@ def install(window) -> None:
         _finish(report)
         print(f"capture-server: select {spec} -> {report.get('selectedRows')}", flush=True)
 
+    def show_row(spec: str) -> None:
+        """Show a queue row the way a click does: `queue:show 0` (which fires `currentRowChanged` -> `show_item`).
+
+        Why this exists (2026-12-12): `select:` answers `selectedRows` but a bare selection does NOT make a row current,
+        so the queue pane never shows it and the `queue pane: show_item ... position=` line - the one a live proof of
+        the item's remembered moment needs - never appears. The Process page's tab buttons carry no `objectName`
+        (`name: ""` in `nav3.json`) and report `visible: false`, so `press:` cannot reach them either: this verb is the
+        named entry point those two rows were missing.
+        """
+        from PySide6.QtWidgets import QWidget
+
+        report = {"stamp": _stamp(), "kind": "queue_show", "error": None, "index": None, "count": None,
+                  "position": None}
+        widget = window.findChild(QWidget, "renderQueueListWidget")
+        if widget is None:
+            report["error"] = "no queue list"
+            _finish(report)
+            return
+        try:
+            index = max(0, int(str(spec or "0").strip()))
+        except ValueError:
+            index = 0
+        count = widget.count() if callable(getattr(widget, "count", None)) else None
+        report["index"] = index
+        report["count"] = count
+        # The app's own click path: the queue CONTROLLER's `select(row)`, which is what every context-menu action and
+        # the compact card read (`src/ui/queue/queue_rows.py:863-901`). A bare `setCurrentRow` on the list was measured
+        # 2026-12-12 to answer `selectedRows: [0]` and produce no `show_item` line at all - the controller is the layer
+        # that tells the previewer which item the pane must show.
+        tab = getattr(window, "processTab", None)
+        ensure = getattr(tab, "_ensure_queue", None)
+        queue = ensure() if callable(ensure) else None
+        used = "controller"
+        if queue is None or not callable(getattr(queue, "select", None)):
+            used = "list"
+            mover = getattr(widget, "setCurrentRow", None)
+            if callable(mover):
+                mover(index)
+        else:
+            queue.select(index)
+        report["via"] = used
+        for _ in range(4):
+            QApplication.processEvents()
+        else:
+            widget.setSelectedRows([index])
+        for _ in range(10):
+            QApplication.processEvents()
+        tab = getattr(window, "processTab", None)
+        report["position"] = getattr(tab, "_queue_pane_position", None)
+        report["playing"] = getattr(tab, "_preview_paused", None)
+        _finish(report)
+        print(f"capture-server: queue:show {index} -> {report.get('position')}", flush=True)
+
     def move(direction: str) -> None:
         """Run the queue's Move Up / Move Down on the current selection: `move:up`."""
         queue_model = window.renderQueue
@@ -2799,6 +2852,9 @@ def install(window) -> None:
             return
         if wanted.strip() == "rows:":
             queue_rows()
+            return
+        if wanted.startswith("queue:show"):
+            show_row(wanted[len("queue:show"):])
             return
         if wanted.startswith("queue:"):
             queue(wanted[len("queue:"):], request_id)
