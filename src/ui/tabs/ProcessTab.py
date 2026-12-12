@@ -4303,9 +4303,12 @@ class ProcessTab:
             return None
 
     def _produced_seconds_now(self, owner, duration: float) -> float:
-        """What the render has produced, in seconds, by the one derivation the strip itself uses."""
-        from ...preview.facts import produced_seconds
+        """What the render has produced, in seconds, read from the ONE band derivation the strip uses.
 
+        A second `produced_seconds` call site here used to answer the parked-moment re-ask independently of the
+        verdict's band; a re-ask now reads the same derivation (`_produced_for_band`) the state push feeds into
+        `pane_verdict`, so the tick cannot disagree with the strip it is recovering.
+        """
         total = float(getattr(self, "max_value", 0) or 0)
         produced = 0.0
         if total > 0:
@@ -4317,10 +4320,7 @@ class ProcessTab:
                 band = float(live_fraction())
             except Exception:
                 band = produced
-        try:
-            return float(produced_seconds(owner.kind, fraction=band, duration=duration, rendering=True) or 0.0)
-        except Exception:
-            return produced * duration
+        return self._produced_for_band(owner.kind, duration, fraction=band, rendering=True)
 
     def _reask_parked_moment(self) -> None:
         """A parked pane asks again once the render has PRODUCED the moment it stands on.
@@ -4783,9 +4783,13 @@ class ProcessTab:
         edge. `owner.may_seek_any` already carries the queue's own rule (a finished item is fully reachable and the
         feed stages nothing there), so no second read of the ownership flag is needed here.
 
-        This is the ONE ceiling authority. The pane has no seek port (its painted strip and the fraction-valued
-        `set_seek_ceiling` were deleted with it, audit 2026-11-27 §6.6), so nothing pushes a reach into a widget: the
-        value is published through `PreviewState.seek_ceiling` on every state push and the transport clamps with it.
+        This is the ONE ceiling INPUT to the pane verdict, not a second authority beside it: the state push feeds
+        it in as `askable_s` and reads the SAME number back from the verdict's inputs. It reads the band through
+        `_produced_for_band` - one derivation, one place - so a harness double asking this helper directly answers
+        the same number. The pane has no seek port (its painted strip and the fraction-valued `set_seek_ceiling`
+        were deleted with it,
+        audit 2026-11-27 §6.6), so nothing pushes a reach into a widget: the value is published through
+        `PreviewState.seek_ceiling` on every state push and the transport clamps with it.
         """
         from ...preview.facts import reach_seconds
 
@@ -5050,6 +5054,17 @@ class ProcessTab:
         # A failed pass is a failure even where the row cannot say so: a preview has no row, and a killed export's row
         # carries the app's own classification. The plate's caption and its rule both read this flag.
         failed = bool(self._queue_pane_failed() or _pass_failed_here(self))
+        # ONE verdict owns the plate, the band and the ceiling. The page supplies the facts it alone can read and
+        # FORMATS the three values back out of the verdict's inputs - it never derives a second band, reach or plate.
+        from ...preview.engine import pane_verdict, plate_stands
+
+        verdict = pane_verdict(
+            source_preview=bool(self._engine_source_preview()), failed=failed,
+            has_picture=bool(has_frame), duration=duration, band_s=produced, askable_s=reach,
+            moment_s=max(0.0, playhead), fps=fps, source=kind.value)
+        produced = float(verdict.inputs.get("band_s", produced) or 0.0)
+        reach = verdict.inputs.get("askable_s", reach)
+        not_ready = plate_stands(verdict)
         self._shadow_progressed(produced=max(0.0, produced), duration=duration, reach=reach,
                                 playhead=max(0.0, playhead), fps=fps, showable=has_picture, failed=failed)
         # Why the fill and the thumb can differ, in words the report can print: an open press is the only case where the
@@ -5069,12 +5084,14 @@ class ProcessTab:
             playhead=max(0.0, playhead),
             played=max(0.0, played),
             fill_source=fill_source,
+            # The strip's band is the verdict's `band_s`, not the page's own second derivation.
             produced=max(0.0, produced),
             duration=duration,
             source_frames=source_frames,
             frames_done=frames_done,
             output_frames=output_frames,
             fps=fps,
+            # The transport clamps with the verdict's `askable_s`, the same number the ceiling input carried.
             seek_ceiling=reach,
             mode=mode,
             zoom=zoom,
@@ -5086,8 +5103,9 @@ class ProcessTab:
             source_preview=self._engine_source_preview(),
             # … and the phase is the ENGINE's answer to those facts, not a second derivation here (wave W4c1).
             phase=self._engine_phase(),
-            # … and so is the PLATE (rule 10): a failed job must not be read as "a source to watch" (2026-12-12).
-            not_ready=self._engine_not_ready(),
+            # … and so is the PLATE (rule 10): FORMAT the same verdict the band and ceiling came from, so a failed
+            # job is not read as "a source to watch" and the page cannot hold a second plate opinion.
+            not_ready=not_ready,
         )
         # The state is now this tick's truth, and it is the ONE reading the per-second line prints (plan P5): the same
         # numbers the bars paint, so the file cannot describe a pane the user is not looking at.
@@ -5115,6 +5133,11 @@ class ProcessTab:
             "played": None if state.played is None else float(state.played),
             "playhead": float(state.playhead),
             "finished": bool(state.finished()),
+            # The three verdict values the dump serves too: the same keys, so `state:preview` and the snapshot
+            # line cannot describe a different pane from the one the control channel reads.
+            "not_ready": None if state.not_ready is None else bool(state.not_ready),
+            "band_s": float(state.produced),
+            "askable_s": None if state.seek_ceiling is None else float(state.seek_ceiling),
             "ticket.open": bool(getattr(ticket, "open", False)) if ticket is not None else False,
             "epoch": None if epoch is None else int(epoch),
             # The VIDEO's own state, beside the pane's: a phase word from the engine's rule, the transport's run word
@@ -5701,6 +5724,9 @@ class ProcessTab:
             # The plate's answer (rule 10) as the ENGINE named it - the same boolean the dark screen and the caption
             # act on, so a probe can read "the pane says not ready" without parsing `log.txt`.
             "not_ready": None if state is None else state.not_ready,
+            # The verdict's band and askable ceiling, read from the SAME state the bars paint (not re-derived here).
+            "band_s": None if state is None else float(getattr(state, "produced", 0.0) or 0.0),
+            "askable_s": None if state is None or state.seek_ceiling is None else float(state.seek_ceiling),
             "paint": self._preview_paint_record(),
             "owner": {
                 "kind": owner.kind.value,

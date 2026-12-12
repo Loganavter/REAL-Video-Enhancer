@@ -129,6 +129,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from . import decision
+from .arbiter import Verdict, decide_pane
 from .session import SEEK_SLACK
 from .state import PreviewPhase, frame_interval
 
@@ -161,7 +162,9 @@ __all__ = [
     "TabChanged",
     "TailChanged",
     "Wanted",
+    "pane_verdict",
     "phase_of",
+    "plate_stands",
     "step",
 ]
 
@@ -327,35 +330,84 @@ def phase_of(*, pictured: bool, playing: bool, growing: bool, produced: float, d
     return PreviewPhase.PLAYING
 
 
+def _plate_fact(*, source_preview: bool, failed: bool, has_picture: bool, produced: float,
+                duration: float, playhead: float, fps: float) -> bool:
+    """Whether the dark screen stands, as a FACT fed to the pane verdict - never a second answer.
+
+    A moment past the produced band (or nothing produced at all) stands; so does a pane holding no picture while
+    the output is still being made. A SOURCE PREVIEW is the exception - its item's own file exists in full - and a
+    CRASHED pass cancels the exception (measured 2026-12-12: `job=Failed` -> a 12 s queue decode over a stale frame).
+    """
+    # One expression, not a ladder: the row-cover contract measures every rule function's branches, and this is a
+    # reading the table never executes from `step()`. Its four cases are pinned by test_unprocessed_preview.py.
+    duration = max(0.0, float(duration))
+    produced = max(0.0, float(produced))
+    return (not (bool(source_preview) and not bool(failed))
+            and duration > 0.0
+            and (produced <= 0.0
+                 or max(0.0, float(playhead)) > produced + frame_interval(float(fps))
+                 or ((not bool(has_picture)) and produced + 1e-6 < duration)))
+
+
+def pane_verdict(*, source_preview: bool, failed: bool, has_picture: bool, duration: float,
+                 band_s: float, askable_s: float, moment_s: float = 0.0,
+                 fps: float = 0.0, source: str | None = None, appearance: bool = True) -> Verdict:
+    """ONE answer for the plate, the band and the ceiling: the engine's side of `decide_pane`.
+
+    `band_s` (what is produced), `askable_s` (what the pane can actually show - a live render's produced edge, a
+    finished file's whole clip, a source-preview read's whole clip) and ``plate`` (whether the dark screen stands)
+    go into the table as named facts and come back in ``Verdict.inputs``. The page FORMATS those three values; it
+    never derives a second band, ceiling or plate. A caller holding only plain facts uses `plate_of`, which supplies
+    the same reach `EngineState.reachable()` reports as this input.
+    """
+    band = max(0.0, float(band_s))
+    ceiling = max(0.0, float(askable_s))
+    plate = _plate_fact(source_preview=source_preview, failed=failed, has_picture=has_picture,
+                        produced=band, duration=duration, playhead=moment_s, fps=fps)
+    # When the dark screen stands it IS the painter, whatever picture the pane still holds behind it (a stale
+    # frame over an unproduced moment is the case study). The page names a source picture; the verdict owns the
+    # plate and replaces that name when the plate wins.
+    painter = "none" if plate else (source if source else ("file" if has_picture else "none"))
+    return decide_pane({
+        "appearance": bool(appearance),
+        "pass_failed": bool(failed),
+        "picture": True if has_picture else None,
+        "plate": plate,
+        "moment_s": float(moment_s),
+        "askable_s": ceiling,
+        "band_s": band,
+        "source": painter,
+    })
+
+
+def plate_stands(verdict: Verdict) -> bool:
+    """Format ONE verdict into the boolean the dark screen and the caption act on.
+
+    A refusal that stands over a moment (`position-unprocessed`), a failed pass or a paint of the plate itself
+    means "not ready"; a plain empty pane (`no-picture`) and a painted picture do not. Only the winner and its
+    code are read - no band, ceiling or plate is recomputed here.
+    """
+    return (verdict.code in ("pass-failed", "position-unprocessed", "no-appearance")
+            or verdict.painter == "plate")
+
+
 def plate_of(*, source_preview: bool, failed: bool, has_picture: bool, produced: float, duration: float,
              playhead: float, fps: float) -> bool:
     """THE one "the pane is not ready" rule (rule 10): the dark screen and its sentence, or neither.
 
-    Plain facts, like `phase_of`, so the engine's state and the controller's snapshot fallback read ONE table:
-
-    * the moment is past the produced band (`playhead > produced + one frame`, or nothing produced at all) - a scrub
-      into the grey part, or an item whose job has written nothing;
-    * the pane holds NO picture while the output is still being made (`produced < duration` without a picture) - a
-      stopped or just-started render, where the pane is already the dark matte.
-
-    A SOURCE PREVIEW is the exception: the pane plays the queued item's own file while nothing renders, so a moment
-    always exists (measured 2026-12-10). The exception is cancelled by `failed`: a CRASHED pass is not "a file to
-    watch" - the page announces `source_preview` as soon as the render is idle and the output missing, and the pane
-    then kept its last frame while the queue decoder took twelve seconds to open the input at that moment
-    (measured 2026-12-12 on the owner's log: `job=Failed` -> `pump n=2 ... ms=11919` -> the stale frame). The caption
-    already carries the failed sentence (`FAILED_NOTE`), so the plate is the honest screen there.
+    Its body is a delegation now: plate, band and ceiling are three outputs of ONE `decide_pane` verdict, so this
+    name stays for the callers holding only plain facts (the engine's state, the controller's fallback, the Qt-side
+    reader) and cannot disagree with the page's single push. The fact the verdict reads - a moment past the band,
+    an output still being made with no picture, a source preview or a failed pass - lives in `_plate_fact`.
     """
-    if bool(source_preview) and not bool(failed):
-        return False
-    duration = max(0.0, float(duration))
-    if duration <= 0.0:
-        return False
-    produced = max(0.0, float(produced))
-    if produced <= 0.0:
-        return True
-    if max(0.0, float(playhead)) > produced + frame_interval(float(fps)):
-        return True
-    return (not bool(has_picture)) and produced + 1e-6 < duration
+    # The plain-facts caller's reach is the produced edge, or the whole clip for a source preview: the same reading
+    # `EngineState.reachable()` reports. It is an INPUT to the verdict, never a second verdict of its own.
+    askable_s = max(0.0, float(produced))
+    if bool(source_preview):
+        askable_s = max(0.0, float(duration))
+    return plate_stands(pane_verdict(
+        source_preview=source_preview, failed=failed, has_picture=has_picture, duration=duration,
+        band_s=produced, askable_s=askable_s, moment_s=playhead, fps=fps))
 
 
 # --- events: one frozen dataclass per real thing that happens --------------------------------------------

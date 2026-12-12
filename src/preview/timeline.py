@@ -154,8 +154,9 @@ def not_ready(state: PreviewState) -> bool:
     Measured 2026-12-08: the caption and the dark screen were toggled by separate paths, so either could be seen
     alone. They read this one function now; `PreviewControls.set_state` is its only caller.
 
-    The RULE lives in `engine.plate_of` (one decision, beside `phase_of`): this function is the Qt-side reading of a
-    `PreviewState` for callers that hold no engine (the controller's fallback, a test). A SOURCE PREVIEW is not
+    The RULE lives in the arbiter's pane verdict, reached through `engine.plate_of` (W3 delegates its body there):
+    this function is the Qt-side reading of a `PreviewState` for callers that hold no engine (the controller's
+    fallback, a test). A SOURCE PREVIEW is not
     "not ready" - unless the job FAILED, where the pane has to say so instead of holding a stale frame.
     """
     from .engine import plate_of
@@ -236,6 +237,9 @@ class PreviewTimeline(Slider):
 
     def set_state(self, state: PreviewState) -> None:
         """Adopt the state's numbers; the thumb follows ONE authority at a time.
+
+        The blue band reads `PreviewState.produced`, which the page fills from the ONE `decide_pane` verdict's
+        `band_s` (W3); this widget never derives a band of its own.
 
         The order is: the pointer (a drag in flight), then the last seek this control emitted (until the state agrees
         with it, or it is past what the pane can show, or it has stood unanswered past `ASK_HOLD_WINDOW_S`), then the
