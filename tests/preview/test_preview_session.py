@@ -22,11 +22,15 @@ No Qt and no window: the module under test is Qt-free by construction, and a sou
 
 from __future__ import annotations
 
+import os
 import pathlib
+import subprocess
 import sys
 import time
 
 import pytest
+
+_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 import src.preview.session as session_module
 from src.preview.session import JobChanged, Painted, PreviewSession, SEEK_WATCH_TIMEOUT_S, Settled
@@ -252,10 +256,38 @@ def test_a_clock_that_cannot_show_the_time_closes_its_ticket_and_says_so(monkeyp
     assert session.refused_for_reach() is False, "the controller keeps its own wording for this one"
 
 
-def test_the_session_module_carries_no_qt():
-    source = pathlib.Path(session_module.__file__).read_text(encoding="utf-8")
-    for pattern in ("import PySide6", "from PySide6", "QtCore", "QtWidgets"):
-        assert pattern not in source, f"the press session must import on an interpreter without PySide6 ({pattern})"
+_NO_QT_SCRIPT = """
+import sys
+
+
+class _NoPySide6:
+    \"\"\"Refuse the toolkit at find time: an already-imported PySide6 would prove nothing.\"\"\"
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "PySide6" or name.startswith("PySide6."):
+            raise ImportError("PySide6 is blocked for this proof")
+        return None
+
+
+sys.meta_path.insert(0, _NoPySide6())
+import src.preview.session as session
+
+print(session.__file__)
+print(session.PreviewSession.__name__, session.SEEK_WATCH_TIMEOUT_S)
+"""
+
+
+def test_the_session_module_imports_without_qt():
+    """Prove it by importing it where PySide6 CANNOT be imported - not by grepping for `import PySide6`."""
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(_ROOT), os.path.join(str(_ROOT), "src"), env.get("PYTHONPATH", "")]).strip(os.pathsep)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    completed = subprocess.run([sys.executable, "-c", _NO_QT_SCRIPT], cwd=str(_ROOT), env=env,
+                               capture_output=True, text=True, timeout=120)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.splitlines()[0].endswith(os.path.join("src", "preview", "session.py")), completed.stdout
+    assert completed.stdout.splitlines()[1].startswith("PreviewSession "), completed.stdout
 
 
 # --- P4: the deadline is the session's, and the marker follows the picture ---------------------------------
