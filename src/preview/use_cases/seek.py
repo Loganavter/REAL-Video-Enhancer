@@ -178,6 +178,15 @@ def _log(message: str, level: str = "info") -> None:
     log(message, level=level)
 
 
+def _page_field(tab, name: str, default=None):
+    """Read one allowed page field, presenter-backed on a shipped page or plain on a hand-built double.
+
+    The field names are the ones the port's allowlist already names for this module; the single reader keeps the
+    page's getattr surface from growing when the seek facts are assembled.
+    """
+    return getattr(tab, name, default)
+
+
 def _past_the_produced_band(tab, target_s, edge_s) -> bool:
     """Whether the asked moment lies beyond what the render has produced (plus one frame of tolerance).
 
@@ -206,7 +215,9 @@ def on_preview_seek(tab, fraction: float) -> bool:
 
     The REACH is not checked here: `PreviewSession.seek_to` has already refused a target past it before this
     method is called (plan P1 - the clamp lives in one place). The press record is the session's too: this method
-    asks for the ticket for the press it is routing and fills in the route facts only the page knows.
+    asks for the ticket for the press it is routing and fills in the route facts only the page knows. Those facts
+    go to `decide_seek` once; the verdict's winner says whether the press is served by an askable route or parked
+    as unprocessed - the arbiter, not the order of the branches below, owns that precedence.
 
     Returns True when a route ACCEPTED the press and False on every refusal path. The answer is the whole point of
     audit §6.4: the refusal used to live only on the ticket and in the log, while the adapter above
@@ -216,6 +227,8 @@ def on_preview_seek(tab, fraction: float) -> bool:
 
     The generation is minted by a route that asks, never by the attempt (audit §6.3, fix `b33df4c1`).
     """
+    from ..arbiter import decide_seek
+
     fraction = float(fraction)
     # A SEEK starts a new result generation - but only a seek that is actually ASKED FOR. The bump used to run here,
     # before any route was chosen, so a press the pane could not serve invalidated the picture identity and cleared
@@ -266,18 +279,12 @@ def on_preview_seek(tab, fraction: float) -> bool:
     # the owner's three sessions pressed four times each and left no line about the result at all (2026-11-24).
     # The record lives in the pane's press session now (plan P1): a press that came through the controller already
     # owns one, and `press()` hands that back instead of opening a second; a direct press opens its own.
-    # The produced edge in SECONDS from the one derivation that knows what a band means per owner kind: a finished file
-    # (and a queue item, which IS a finished file) is fully produced, a live render is its progress. `produced` above
-    # is the render's share and would make every press on a finished file look "past the band".
+    # The produced edge in SECONDS is the band the strip paints, read from the page's ONE derivation. A second
+    # `produced_seconds` call used to live here and answer "past the band" from its own numbers; the grep invariant
+    # in the plan allows the function only in facts.py and the page's single state push. A hand-built page with no
+    # state push falls back to the same share the strip reports, without re-entering `preview.facts`.
     edge_s = None
     if duration_s > 0.0:
-        # The one derivation that knows what a band means per owner kind (`preview.facts`): a finished file and a queue
-        # item are fully produced, a live render is its progress. Read here by kind, not through a page method, so a
-        # hand-built page in the suite answers the same question a shipped one does.
-        from ..facts import produced_seconds
-
-        # The tail's own edge is its published seconds, not the render's share: a live tail reports what the muxer has
-        # flushed, and a press inside THAT is inside the band.
         band_fraction = produced
         live_fraction = getattr(tab, "_live_produced_fraction", None)
         if callable(live_fraction):
@@ -285,19 +292,65 @@ def on_preview_seek(tab, fraction: float) -> bool:
                 band_fraction = float(live_fraction())
             except Exception:
                 band_fraction = produced
-        queue_rendering = getattr(tab, "_queue_item_is_the_job", None)
-        try:
-            is_the_job = bool(queue_rendering()) if callable(queue_rendering) else False
-        except Exception:
-            is_the_job = False
-        edge_s = float(produced_seconds(owner.kind, fraction=band_fraction, duration=duration_s,
-                                        rendering=True, queue_rendering=is_the_job) or 0.0)
+        band_reader = _page_field(tab, "_produced_seconds_now")
+        if callable(band_reader):
+            edge_s = float(band_reader(owner, duration_s))
+        else:
+            # The hand-built page's own share, with the same finished-file exception `preview.facts` applies:
+            # a finished item (or a queue item that is not the live render) has the whole clip produced.
+            queue_rendering = getattr(tab, "_queue_item_is_the_job", None)
+            try:
+                is_the_job = bool(queue_rendering()) if callable(queue_rendering) else False
+            except Exception:
+                is_the_job = False
+            if owner.kind in (PreviewBackendKind.FINISHED_FILE, PreviewBackendKind.QUEUE_FILE) and not is_the_job:
+                edge_s = duration_s
+            else:
+                edge_s = max(0.0, min(1.0, band_fraction)) * duration_s
     ticket = tab._press_session().press(
         target_s=target_s, target_frame=target_frame, produced=produced, edge_s=edge_s)
     tab._press = ticket
-    # THE GREY BAND COMES FIRST: a press past what the render has produced is the unprocessed screen, whatever could
-    # have answered it - a usable block, a tail, or nothing at all. Nothing is decoded for it (2026-12-08).
-    if _past_the_produced_band(tab, target_s, edge_s):
+    # The ROUTE is the arbiter's, not statement order. A grey-band check used to stand ABOVE every route, so a stopped
+    # pass with a source-preview read parked at 160 s even though the item's own decoder could answer it (case study,
+    # 2026-12-12). The seek table orders the two: an askable route is SERVED and only `park-unproduced` paints the
+    # dark screen. The old one-shot/keyframe behaviour of every route below is untouched.
+    # The source-preview fact comes from the fields this use case is already allowed to read (the port's page-read
+    # budget): the pane names the item's OUTPUT only once that exists, and a pass that is no longer running leaves
+    # the item's own file as the playable subject. The engine's copy is the same fact, announced on the state push.
+    process = _page_field(tab, "renderProcess")
+    idle = process is None or process.poll() is not None
+    source_preview = bool(owner.kind is PreviewBackendKind.QUEUE_FILE and idle
+                          and not str(_page_field(tab, "_queue_pane_output", "") or ""))
+    fps_value = float(_page_field(tab, "fps", 0) or 0) or 24.0
+    route = "none"
+    askable = False
+    if owner.kind is PreviewBackendKind.QUEUE_FILE:
+        decoder = _page_field(tab, "_queue_pane_decoder")
+        decoder_duration = float(getattr(decoder, "duration", 0.0) or 0.0) if decoder is not None else 0.0
+        route = "queue" if decoder_duration > 0.0 else "none"
+        askable = decoder_duration > 0.0 and (target_s is None or decoder_duration + 1e-6 >= target_s)
+    elif owner.kind is PreviewBackendKind.LIVE_TAIL:
+        route = "tail"
+        tail = _page_field(tab, "_live_tail")
+        tail_edge = float(getattr(tail, "produced_seconds", 0.0) or 0.0) if tail is not None else 0.0
+        askable = tail_edge > 0.0 and target_s is not None and target_s <= tail_edge + 0.5 / fps_value
+    elif owner.kind is PreviewBackendKind.FINISHED_FILE:
+        route = "file"
+        askable = bool(_page_field(tab, "_preview_decoder") is not None) and (
+            target_s is None or duration_s + 1e-6 >= target_s)
+    elif owner.kind is PreviewBackendKind.DISPLAY_FEED:
+        route = "display"
+        reader = _page_field(tab, "_display")
+        # A live render's askable range is its PRODUCED EDGE, not every moment the block could render on demand:
+        # the grey band is a deliberate refusal to decode a frame the export does not contain (2026-12-08).
+        askable = bool(reader is not None and getattr(reader, "attached", False)
+                       and process is not None and process.poll() is None) and duration_s > 0.0 \
+            and (target_s is None or target_s <= edge_s + 0.5 / fps_value)
+    seek_verdict = decide_seek({
+        "duration": duration_s, "produced_edge_s": edge_s, "source_preview": source_preview,
+        "route": route, "askable": askable or source_preview, "target_s": target_s, "fps": fps_value,
+    })
+    if seek_verdict.code == "park-unproduced" and _past_the_produced_band(tab, target_s, edge_s):
         if bool(getattr(tab, "isPreview", False)) and not bool(getattr(tab, "_preview_paused", True)):
             # A preview press PARKS the transport, as every preview press does: a playing tail would paint its own
             # produced frame over the dark screen a moment later.

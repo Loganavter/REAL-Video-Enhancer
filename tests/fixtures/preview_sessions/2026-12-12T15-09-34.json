@@ -1132,7 +1132,8 @@
         "lineno": 802
       }
     ],
-    "presses": []
+    "presses": [],
+    "seek_replay": []
   },
   "header": "# preview telemetry session 2026-12-12T15:09:34 level=2 pid=3853150",
   "pid": "3853150",

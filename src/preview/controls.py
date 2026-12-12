@@ -855,9 +855,10 @@ class PreviewControls(QWidget):
         """THE one writer of the "not processed" state: the dark screen AND the caption together, or neither.
 
         Measured 2026-12-08: the two were painted by separate paths and could appear alone. A caller states one
-        boolean (`not_ready` of the state it is painting); this method is the only place the two widgets
-        are toggled, and it re-asserts both on every pass so a widget whose visibility was changed elsewhere cannot
-        drift from the other one.
+        boolean (`not_ready` of the state it is painting, formatted from the verdict's winner); this method is the
+        only place the two widgets are toggled, and it re-asserts both on every pass so a widget whose visibility
+        was changed elsewhere cannot drift from the other one. On the seek side this writer is reached ONLY from
+        the `park-unproduced` verdict, never from an askable route.
         """
         shown = bool(shown)
         # The sentence follows the state: a failed job must not promise an output that is not coming.

@@ -3391,6 +3391,100 @@
         "route": "queue",
         "target_s": "3.820"
       }
+    ],
+    "seek_replay": [
+      {
+        "lineno": 665,
+        "target_s": "4.880",
+        "facts": {
+          "duration": 406.672,
+          "produced_edge_s": 0.0,
+          "source_preview": false,
+          "route": "display",
+          "askable": false,
+          "target_s": 4.88,
+          "fps": 24.0
+        },
+        "winner": "seek.not-yet-produced",
+        "code": "not-yet-produced",
+        "painter": null,
+        "candidates": [
+          [
+            "seek.park-unproduced",
+            "park-unproduced"
+          ],
+          [
+            "seek.serve",
+            "serve"
+          ]
+        ]
+      },
+      {
+        "lineno": 1323,
+        "target_s": "4.880",
+        "facts": {
+          "duration": 406.672,
+          "produced_edge_s": 0.5,
+          "source_preview": false,
+          "route": "display",
+          "askable": false,
+          "target_s": 4.88,
+          "fps": 24.0
+        },
+        "winner": "seek.park-unproduced",
+        "code": "park-unproduced",
+        "painter": null,
+        "candidates": [
+          [
+            "seek.serve",
+            "serve"
+          ]
+        ]
+      },
+      {
+        "lineno": 2337,
+        "target_s": "10.315",
+        "facts": {
+          "duration": 406.672,
+          "produced_edge_s": 5.641,
+          "source_preview": false,
+          "route": "display",
+          "askable": false,
+          "target_s": 10.315,
+          "fps": 24.0
+        },
+        "winner": "seek.park-unproduced",
+        "code": "park-unproduced",
+        "painter": null,
+        "candidates": [
+          [
+            "seek.serve",
+            "serve"
+          ]
+        ]
+      },
+      {
+        "lineno": 2355,
+        "target_s": "3.820",
+        "facts": {
+          "duration": 382.041,
+          "produced_edge_s": 5.641,
+          "source_preview": false,
+          "route": "queue",
+          "askable": true,
+          "target_s": 3.82,
+          "fps": 24.0
+        },
+        "winner": "seek.owner-route",
+        "code": "owner-route",
+        "painter": "queue",
+        "candidates": [
+          [
+            "seek.serve",
+            "serve"
+          ]
+        ]
+      }
     ]
   },
   "header": "# preview telemetry session 2026-12-12T15:06:32 level=2 pid=3841331",

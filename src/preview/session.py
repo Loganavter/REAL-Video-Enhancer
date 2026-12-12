@@ -38,7 +38,8 @@ __all__ = ["JobChanged", "Painted", "PreviewSession", "SEEK_SLACK", "SEEK_WATCH_
 
 #: The state numbers the page feeds into `dump()` (plan P5). Same names as the aggregate log line's keys, so the debug
 #: channel and `preview-log.txt` cannot describe the pane in two different vocabularies.
-DUMP_STATE_KEYS = ("kind", "duration", "produced", "played", "playhead", "finished")
+DUMP_STATE_KEYS = ("kind", "duration", "produced", "played", "playhead", "finished",
+                   "not_ready", "band_s", "askable_s")
 
 #: A target this far past the reachable ceiling is a refusal, not a round-off (half a millisecond). The controller's
 #: phase derivation reads the same tolerance (`state.produced < state.duration - SEEK_SLACK`), so there is one number.
@@ -225,8 +226,9 @@ class PreviewSession:
         """The whole preview state as data, in ONE read: `{snapshot, ticket, epoch, paint, owner}` (plan P5).
 
         * `snapshot` - this session's `snapshot()` (epoch, open, press, route, target, landed, refusal) merged with the
-          state numbers only the page can read (kind, duration, produced, played, playhead, finished). One snapshot for
-          the whole pane, so the control channel and the aggregate log line carry the same keys;
+          state numbers only the page can read (kind, duration, produced, played, playhead, finished, plus the verdict's
+          `not_ready`, `band_s` and `askable_s`). One snapshot for the whole pane, so the control channel and the
+          aggregate log line carry the same keys;
         * `ticket` - the press record's own detail (id, route, target, generation, outcome), `None` before a press;
         * `epoch` - the sweep generation (`snapshot()["epoch"]`, repeated at the top for the dump's own shape);
         * `paint` - the scrubber's last painted rects (`scrub_report()["paint"]`), `None` without a scrubber;
@@ -245,7 +247,10 @@ class PreviewSession:
         snapshot = self.snapshot()
         snapshot["refusal"] = self._refusal
         for key in DUMP_STATE_KEYS:
-            snapshot[key] = extra.get(key)
+            # The verdict's three values are served when the page supplies them; a session with no dump source
+            # keeps the original state-only shape rather than inventing numbers it cannot read.
+            if key in extra or key not in ("not_ready", "band_s", "askable_s"):
+                snapshot[key] = extra.get(key)
         return {
             "snapshot": snapshot,
             "ticket": self._ticket_dump(),

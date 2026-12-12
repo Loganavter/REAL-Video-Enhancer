@@ -1933,6 +1933,161 @@
         "route": "unprocessed",
         "target_s": "160.255"
       }
+    ],
+    "seek_replay": [
+      {
+        "lineno": 731,
+        "target_s": "4.473",
+        "facts": {
+          "duration": 406.672,
+          "produced_edge_s": 0.917,
+          "source_preview": false,
+          "route": "display",
+          "askable": false,
+          "target_s": 4.473,
+          "fps": 24.0
+        },
+        "winner": "seek.park-unproduced",
+        "code": "park-unproduced",
+        "painter": null,
+        "candidates": [
+          [
+            "seek.serve",
+            "serve"
+          ]
+        ]
+      },
+      {
+        "lineno": 1243,
+        "target_s": "14.643",
+        "facts": {
+          "duration": 406.74,
+          "produced_edge_s": 7.508,
+          "source_preview": true,
+          "route": "queue",
+          "askable": true,
+          "target_s": 14.643,
+          "fps": 24.0
+        },
+        "winner": "seek.owner-route",
+        "code": "owner-route",
+        "painter": "queue",
+        "candidates": [
+          [
+            "seek.park-unproduced",
+            "park-unproduced"
+          ],
+          [
+            "seek.serve",
+            "serve"
+          ]
+        ],
+        "askable_fact": "source_preview"
+      },
+      {
+        "lineno": 1260,
+        "target_s": "4.881",
+        "facts": {
+          "duration": 406.74,
+          "produced_edge_s": 7.508,
+          "source_preview": true,
+          "route": "queue",
+          "askable": true,
+          "target_s": 4.881,
+          "fps": 24.0
+        },
+        "winner": "seek.owner-route",
+        "code": "owner-route",
+        "painter": "queue",
+        "candidates": [
+          [
+            "seek.serve",
+            "serve"
+          ]
+        ],
+        "askable_fact": "source_preview"
+      },
+      {
+        "lineno": 1281,
+        "target_s": "10.982",
+        "facts": {
+          "duration": 406.74,
+          "produced_edge_s": 7.508,
+          "source_preview": true,
+          "route": "queue",
+          "askable": true,
+          "target_s": 10.982,
+          "fps": 24.0
+        },
+        "winner": "seek.owner-route",
+        "code": "owner-route",
+        "painter": "queue",
+        "candidates": [
+          [
+            "seek.park-unproduced",
+            "park-unproduced"
+          ],
+          [
+            "seek.serve",
+            "serve"
+          ]
+        ],
+        "askable_fact": "source_preview"
+      },
+      {
+        "lineno": 1357,
+        "target_s": "95.177",
+        "facts": {
+          "duration": 406.74,
+          "produced_edge_s": 7.508,
+          "source_preview": true,
+          "route": "queue",
+          "askable": true,
+          "target_s": 95.177,
+          "fps": 24.0
+        },
+        "winner": "seek.owner-route",
+        "code": "owner-route",
+        "painter": "queue",
+        "candidates": [
+          [
+            "seek.park-unproduced",
+            "park-unproduced"
+          ],
+          [
+            "seek.serve",
+            "serve"
+          ]
+        ],
+        "askable_fact": "source_preview"
+      },
+      {
+        "lineno": 1373,
+        "target_s": "160.255",
+        "facts": {
+          "duration": 406.74,
+          "produced_edge_s": 7.508,
+          "source_preview": true,
+          "route": "queue",
+          "askable": true,
+          "target_s": 160.255,
+          "fps": 24.0
+        },
+        "winner": "seek.owner-route",
+        "code": "owner-route",
+        "painter": "queue",
+        "candidates": [
+          [
+            "seek.park-unproduced",
+            "park-unproduced"
+          ],
+          [
+            "seek.serve",
+            "serve"
+          ]
+        ],
+        "askable_fact": "source_preview"
+      }
     ]
   },
   "header": "# preview telemetry session 2026-12-12T15:10:14 level=2 pid=3856163",
