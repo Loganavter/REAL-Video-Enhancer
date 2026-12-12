@@ -1747,6 +1747,10 @@ class ProcessTab:
         (`run_card_state_word`), so no caller has to remember the rule.
         """
         self.status = str(text)
+        # The video-state line rides the STATUS write, not only the 100 ms tick: the tick lives with the job
+        # (`startGUIUpdate` is called by the render job), so the terminal word - `failed`, or the page's own
+        # teardown - would otherwise be the one phase the file never names.
+        self._note_video_state()
 
     # There is no `setProgressDetail`/`progressDetailText` any more: the caption line under the transport row was
     # removed by the owner (2026-11-28: "подписи надо убрать было"), and the run card is the ONE place that states the
@@ -4756,6 +4760,56 @@ class ProcessTab:
                 return str(getattr(getattr(row, "state", None), "status", "") or "") == "failed"
         return False
 
+    def _queue_row_status(self) -> str:
+        """The status word of the queue row this pane belongs to (`-` when the pane is not a queue item).
+
+        A STOPPED job is a row word, not a pane word: `cancelled` and `failed` are what the transport's cross and a
+        crashed pass leave behind, while the page's own `_render_state` returns to `idle` for both. The video-state
+        line names the row so "cancelled" and "finished" do not read as one state.
+        """
+        source = str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
+        if not source:
+            source = str(getattr(self, "_queue_pane_input", "") or "")
+        if not source:
+            return "-"
+        try:
+            target = os.path.realpath(source)
+        except Exception:
+            target = source
+        try:
+            rows = self.renderQueue.getQueue()
+        except Exception:
+            return "-"
+        for row in rows:
+            path = str(getattr(row, "inputFile", "") or "")
+            if not path:
+                continue
+            try:
+                same = os.path.realpath(path) == target
+            except Exception:
+                same = path == source
+            if same:
+                word = str(getattr(getattr(row, "state", None), "status", "") or "")
+                return word or "-"
+        return "-"
+
+    def _note_video_state(self) -> None:
+        """Level 2: the VIDEO's state as it changes - running/paused/idle, the backend's phase word, the row's status.
+
+        The engine trace says what the pane decided; it cannot say what the JOB is doing, and those are different
+        questions ("cancelled", "paused", "the engine has not loaded yet"). One line per CHANGE of the triple, so the
+        file reads as a timeline of the job instead of a flood of repeats (the 100 ms tick calls this).
+        """
+        if telemetry.level() < 2:
+            return
+        state = (str(getattr(self, "_render_state", "idle") or "idle"),
+                 str(getattr(self, "status", "") or "-"),
+                 self._queue_row_status())
+        if state == getattr(self, "_video_state_last", None):
+            return
+        self._video_state_last = state
+        telemetry.event("video", run=state[0], job=state[1], row=state[2])
+
     def _queue_item_is_the_job(self) -> bool:
         """Whether the item the Render Queue tab shows on the pane is the job being rendered.
 
@@ -4956,6 +5010,14 @@ class ProcessTab:
             "finished": bool(state.finished()),
             "ticket.open": bool(getattr(ticket, "open", False)) if ticket is not None else False,
             "epoch": None if epoch is None else int(epoch),
+            # The VIDEO's own state, beside the pane's: a phase word from the engine's rule, the transport's run word
+            # (idle/running/paused), the backend's phase as the run card shows it, and the queue row's status
+            # (pending/running/finished/cancelled/failed). Without them the file could say "the pane is ready" about a
+            # job that is cancelled, and "idle" about an engine that has not finished loading.
+            "phase": state.phase.value,
+            "run": str(getattr(self, "_render_state", "idle") or "idle"),
+            "job": str(getattr(self, "status", "") or "-"),
+            "row": self._queue_row_status(),
         })
 
     def _wire_preview_strip(self) -> None:
@@ -6188,6 +6250,8 @@ class ProcessTab:
         # "finished"; the render clock can, and that is what returns the card to its idle state instead of freezing the
         # last job's numbers on screen.
         self._update_run_card()
+        # The VIDEO's own state rides the same tick, change-only (level 2): `preview: video run=... job=... row=...`.
+        self._note_video_state()
         # The plan card rides the same tick: the option signals already schedule a repaint, and this catches a change
         # that arrived without one (a programmatic combo reset while a job runs). It is a compare of the facts the pane
         # already holds, so an idle second paints nothing.

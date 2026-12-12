@@ -184,6 +184,10 @@ class ShadowEngine:
                 # The renderer's request byte: `wanted=0` is "stop staging", and without it the B.6 row could be
                 # written and not read (measured 2026-12-12: the trace printed source/paused/loan/moment only).
                 wanted=int(bool(new.wanted)),
+                # The pane's phase (rule 9): `idle` / `ready` / `playing` / `buffering`. The VIDEO's own state - the
+                # render job's phase, the transport's run word and the queue row's status - is the page's, and it is
+                # one `preview: video` line per change (`ProcessTab._note_video_state`).
+                phase=new.phase().value,
                 moment="-" if new.moment is None else round(float(new.moment), 3),
             )
         except Exception:
