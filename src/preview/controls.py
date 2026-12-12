@@ -909,11 +909,9 @@ class PreviewControls(QWidget):
             # TRACE, same shape as the top bar's: one line per CHANGE with the numbers that decided it (and one on the
             # FIRST pass, so the log always carries a starting point), so "why is the sentence up" is answerable from
             # log.txt alone (2026-12-09).
-            from .timeline import not_ready as _nr
-
             state = getattr(self, "_state", None)
             _log(f"preview unprocessed -> {'shown' if shown else 'hidden'}{' (first pass)' if first and not changed else ''} "
-                 f"(not_ready={int(bool(_nr(state)))}, picture={int(bool(getattr(state, 'picture', False)))}, "
+                 f"(not_ready={int(bool(shown))}, picture={int(bool(getattr(state, 'picture', False)))}, "
                  f"duration={getattr(state, 'duration', 0.0)}, produced={getattr(state, 'produced', 0.0)}, "
                  f"playhead={getattr(state, 'playhead', 0.0)}, failed={int(bool(getattr(state, 'failed', False)))}, "
                  f"says={'failed' if bool(getattr(state, 'failed', False)) else 'not-processed-yet'})")
@@ -1120,7 +1118,10 @@ class PreviewControls(QWidget):
                  f"overflow_enabled={int(self.overflow_button.isEnabled())}, "
                  f"hidden_tools={[spec.id for spec in self._hidden_top]}, members=[{members}])")
             self.top_bar.setVisible(wanted)
-        self._show_unprocessed(not_ready(state))
+        # The ENGINE's answer rides the state (rule 10, one decision); `None` is "not reported" and the same rule
+        # over this snapshot is the fallback - never a second decision for a state that did report.
+        reported = getattr(state, "not_ready", None)
+        self._show_unprocessed(not_ready(state) if reported is None else bool(reported))
         # Visibility changes above can widen the row; re-run the collapse so the bars keep their place in the pane.
         self._place()
 

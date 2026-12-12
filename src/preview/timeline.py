@@ -154,15 +154,21 @@ def not_ready(state: PreviewState) -> bool:
     Measured 2026-12-08: the caption and the dark screen were toggled by separate paths, so either could be seen
     alone. They read this one function now; `PreviewControls.set_state` is its only caller.
 
-    A SOURCE PREVIEW is never "not ready": the pane is showing the queue item's own file while nothing renders, so
-    there is a picture to watch at every moment (measured 2026-12-10, superseding the plate this file's 2026-12-04
-    section pinned for that case - the plate now belongs to the moments that do not exist WHILE A RENDER RUNS).
+    The RULE lives in `engine.plate_of` (one decision, beside `phase_of`): this function is the Qt-side reading of a
+    `PreviewState` for callers that hold no engine (the controller's fallback, a test). A SOURCE PREVIEW is not
+    "not ready" - unless the job FAILED, where the pane has to say so instead of holding a stale frame.
     """
-    if bool(getattr(state, "source_preview", False)):
-        return False
-    if position_unprocessed(state):
-        return True
-    return (not bool(getattr(state, "picture", False))) and output_unfinished(state)
+    from .engine import plate_of
+
+    return plate_of(
+        source_preview=bool(getattr(state, "source_preview", False)),
+        failed=bool(getattr(state, "failed", False)),
+        has_picture=bool(getattr(state, "picture", False)),
+        produced=float(getattr(state, "produced", 0.0) or 0.0),
+        duration=float(getattr(state, "duration", 0.0) or 0.0),
+        playhead=float(getattr(state, "playhead", 0.0) or 0.0),
+        fps=float(getattr(state, "fps", 0.0) or 0.0),
+    )
 
 
 def _token(name: str, fallback: str) -> QColor:

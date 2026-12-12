@@ -241,6 +241,83 @@ def test_an_empty_pane_with_an_unfinished_output_shows_the_pair(qapp, controls):
 
 
 
+def test_a_failed_job_shows_the_plate_even_though_it_is_a_source_preview():
+    """A crashed pass is not a file to watch: the source-preview exemption must not swallow the plate.
+
+    Measured 2026-12-12 on the owner's log: `render failed: ... SIGTERM` -> `job=Failed` -> the page announced
+    `SourcePreview` (no output file, the render idle) -> `not_ready` answered False -> the pane kept its last frame
+    while the queue decoder took 12 s (`pump n=2 ... ms=11919`) to open the input at that moment. The caption
+    already carries the failed sentence; the rule must not hide it.
+    """
+    crashed = _state(source_preview=True, failed=True, produced=0.0, playhead=6.1, picture=True)
+    assert not_ready(crashed) is True, "a failed job's pane is not a source preview"
+
+    watching = _state(source_preview=True, failed=False, produced=0.0, playhead=6.1, picture=True)
+    assert not_ready(watching) is False, "a healthy queue item's own file is watchable at any moment"
+
+
+def test_a_failed_pass_is_not_a_source_preview():
+    """The page's own failure record cancels the source-preview exemption, so the plate holds after a crash.
+
+    Measured 2026-12-12 on the owner's log: a SIGTERM at 4.5 s produced `render failed: ... SIGTERM`, and the page
+    still announced `source_preview` (the item's output was missing and the render was idle), so the plate that had
+    just come up went down again and the queue decoder opened the input over the dead moment.
+    """
+    from types import SimpleNamespace
+
+    tab = SimpleNamespace(_render_state="idle", _render_failures=["killed by SIGTERM (outside the app)"],
+                          _queue_output_missing=lambda: True,
+                          currentRenderOptions=SimpleNamespace(inputFile="/tmp/clip.mov"),
+                          _queue_pane_input="/tmp/clip.mov")
+    assert ProcessTab._queue_source_preview(tab) is False, "a crashed pass is not 'watch the file'"
+    tab._queue_pane_input = "/tmp/other.mov"
+    assert ProcessTab._queue_source_preview(tab) is True, "another item's failure is not this pane's"
+    tab._queue_pane_input = "/tmp/clip.mov"
+    # A requeued row overrides the record: the person said "process it again", so the old failure is history.
+    row = SimpleNamespace(inputFile="/tmp/clip.mov", state=SimpleNamespace(status="pending"))
+    tab.parent = SimpleNamespace(renderQueue=SimpleNamespace(getQueue=lambda: [row]))
+    assert ProcessTab._queue_source_preview(tab) is True, "a pending row is not the failed pass any more"
+    tab._render_failures = []
+    assert ProcessTab._queue_source_preview(tab) is True, "a clean stop keeps the source preview"
+
+
+def test_the_window_holds_the_queue_the_plate_reads():
+    """`_queue_pane_failed` and the video line read `parent.renderQueue` - the page has no `renderQueue` field.
+
+    Measured 2026-12-12 on the owner's log: `row=-` for a whole session and `failed=0` after a killed pass, because
+    both readers caught the `AttributeError` and answered "no row". That is also why "Put back to work" moved the
+    row while the previewer showed nothing change.
+    """
+    from types import SimpleNamespace
+
+    row = SimpleNamespace(inputFile="/tmp/clip.mov", state=SimpleNamespace(status="failed"))
+    queue = SimpleNamespace(getQueue=lambda: [row])
+    tab = SimpleNamespace(parent=SimpleNamespace(renderQueue=queue), currentRenderOptions=None,
+                          _queue_pane_input="/tmp/clip.mov", _queue_owns_pane=lambda: True)
+    assert ProcessTab._queue_row_status(tab) == "failed"
+    assert ProcessTab._queue_pane_failed(tab) is True
+
+    row.state.status = "pending"
+    assert ProcessTab._queue_row_status(tab) == "pending"
+    assert ProcessTab._queue_pane_failed(tab) is False, "put back to work: the pane must not keep saying failed"
+
+
+def test_the_engines_answer_wins_over_the_snapshot_rule(qapp, controls):
+    """The plate reads the ENGINE's verdict when the state carries one (wave W4c1's pattern for `phase`).
+
+    A pure rule over `PreviewState` cannot know what the engine knows (a failed row, a loan, a source the engine
+    refused), so the push carries the engine's answer and the painter acts on it - the snapshot's own derivation is
+    only the fallback for a state that reported none.
+    """
+    snapshot_says_ready = _state(produced=CLIP, playhead=0.0, picture=True)
+    assert not_ready(snapshot_says_ready) is False
+    stated = _state(produced=CLIP, playhead=0.0, picture=True, not_ready=True)
+    controls.set_state(stated)
+    assert _note(controls).isVisible() is True, "the engine's verdict must paint the plate"
+    controls.set_state(snapshot_says_ready)
+    assert _note(controls).isVisible() is False, "no answer reported = the snapshot rule"
+
+
 # --- 2. a run in progress: the boundary advances ------------------------------------------------
 
 

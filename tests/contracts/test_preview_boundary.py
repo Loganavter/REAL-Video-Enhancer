@@ -1257,6 +1257,11 @@ NOT_A_TRANSITION: dict[str, str] = {
     "EngineState.reachable": (
         "a reading of the clip's numbers (reach, else the produced edge, else a source preview's length), not an event "
         "transition; pinned by tests/preview/test_preview_w4c2_facts.py (the reach rows) and by the phase edge rows."),
+    "plate_of": (
+        "rule 10 as a READING over the state's own facts, not an event transition: no table row reaches it from "
+        "step(). Its four branches are pinned by tests/preview/test_unprocessed_preview.py - the unproduced moment, "
+        "the empty pane over an unfinished output, a healthy source preview, and a FAILED one (the exemption that "
+        "must not swallow the plate)."),
     "EngineState.pictured": (
         "the page's `showable` report, else has_picture/source - the phase's input, not a transition; pinned through "
         "tests/preview/test_preview_phase.py's IDLE/READY rows."),

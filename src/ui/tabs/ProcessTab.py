@@ -1114,6 +1114,89 @@ class _ConsoleThemeRelay(QObject):
         self._page._recolour_console()
 
 
+def _pass_failed_here(page) -> bool:
+    """Whether the LAST pass failed ON THE FILE THE PANE SHOWS - a failure of another item is not this pane's.
+
+    The record (`_pass_failed`) outlives the pass until the next start, so without this a failed job would keep the
+    plate over every item the person selects afterwards. `currentRenderOptions` still names the failed job's input
+    after the process is gone (`render_job` keeps it on purpose), which is the file to compare.
+    """
+    if not _pass_failed(page):
+        return False
+    failed_input = str(getattr(getattr(page, "currentRenderOptions", None), "inputFile", "") or "")
+    shown = str(getattr(page, "_queue_pane_input", "") or "")
+    if not failed_input or not shown:
+        return False
+    try:
+        same = os.path.realpath(shown) == os.path.realpath(failed_input)
+    except Exception:
+        same = shown == failed_input
+    if not same:
+        return False
+    # THE ROW OVERRIDES THE RECORD: "Put back to work" moves a failed row to `pending`, and the person has said it
+    # is to be processed again - the previous failure is then history, not this pane's state (measured 2026-12-12:
+    # the requeued row read `pending` in the list while the plate kept the failed sentence). A PREVIEW has no row
+    # (`-`), so its own failure keeps applying.
+    return _row_status(page) in ("-", "failed", "cancelled")
+
+
+def _row_status(page) -> str:
+    """The status word of the queue row this pane belongs to (`-` when the pane is not a queue item).
+
+    A STOPPED job is a row word, not a pane word: `cancelled` and `failed` are what the transport's cross and a
+    crashed pass leave behind, while the page's own `_render_state` returns to `idle` for both. The video-state
+    line names the row so "cancelled" and "finished" do not read as one state.
+    """
+    source = str(getattr(getattr(page, "currentRenderOptions", None), "inputFile", "") or "")
+    if not source:
+        source = str(getattr(page, "_queue_pane_input", "") or "")
+    if not source:
+        return "-"
+    try:
+        target = os.path.realpath(source)
+    except Exception:
+        target = source
+    try:
+        rows = _queue_model(page).getQueue()
+    except Exception:
+        return "-"
+    for row in rows:
+        path = str(getattr(row, "inputFile", "") or "")
+        if not path:
+            continue
+        try:
+            same = os.path.realpath(path) == target
+        except Exception:
+            same = path == source
+        if same:
+            word = str(getattr(getattr(row, "state", None), "status", "") or "")
+            return word or "-"
+    return "-"
+
+
+def _queue_model(page):
+    """The render queue the page belongs to: the WINDOW's (`ProcessTab.parent.renderQueue`), never a page field.
+
+    Measured 2026-12-12: `self.renderQueue` does not exist on the page, and the two readers that used it caught the
+    `AttributeError` and answered "no row" - so `_queue_pane_failed` was False for every item (the plate never said
+    "failed") and "Put back to work" moved the row while the previewer saw nothing change.
+    """
+    return getattr(getattr(page, "parent", None), "renderQueue", None)
+
+
+def _pass_failed(page) -> bool:
+    """Whether the LAST pass ended in failure: the job controller's own record, one writer (`render_job`).
+
+    Not the row's status: a preview has no row at all, and a killed export's row carries the app's classification
+    (`mark_finished(ok=…)`), which answers a different question than "the process died". The list is cleared at every
+    start, so a new pass is clean; a missing record (a hand-built page) is "no failure" and keeps the old answer.
+    """
+    try:
+        return bool(getattr(page, "_render_failures", None) or ())
+    except Exception:
+        return False
+
+
 class ProcessTab:
     #: Kept here as well so the page's tick and the harness read the same constant the bridge renews with.
     START_LOAN_RETRY_S = DisplayBridge.START_LOAN_RETRY_S
@@ -2057,6 +2140,16 @@ class ProcessTab:
             return None
         return self._ensure_host().phase()
 
+    def _engine_not_ready(self):
+        """The plate's answer from the ENGINE, or `None` when this page carries no engine (wave W4c1's `phase` pattern).
+
+        The rule is `engine.plate_of` (one decision): the snapshot derivation in the controller is only the fallback
+        for a state that reported no answer, so the page must not re-spell "not ready" here.
+        """
+        if getattr(self, "_shadow", None) is None:
+            return None
+        return self._ensure_host().not_ready()
+
     def _shadow_half_frame(self) -> float:
         """The pane's own tolerance (half its learned result cadence), 0.0 when the pane cannot say."""
         pane = getattr(getattr(getattr(self, "page_handles", None), "proc", None), "previewLabel", None)
@@ -2819,6 +2912,18 @@ class ProcessTab:
             page.refresh_queue_preview_rows()
         self._sync_queue_preview()
 
+    def _refresh_pane_after_queue_change(self) -> None:
+        """Re-read the row-backed preview facts and push the pane ONCE, outside the job's clock.
+
+        The 100 ms tick that normally pushes them ends with its job (`startGUIUpdate` is called by the render), so a
+        queue change made while nothing renders would otherwise reach the list and stop there: "Put back to work"
+        moved a failed row to `pending` while the pane kept the failed sentence (measured 2026-12-12, the owner's
+        report). One push here is the same read the tick makes, made on demand.
+        """
+        push = getattr(self, "_push_preview_state", None)
+        if callable(push):
+            push()
+
     def installQueueMenu(self) -> None:
         """The queue's right-click menu - the replacement for the three buttons the page used to carry.
 
@@ -2872,6 +2977,7 @@ class ProcessTab:
             # A menu action mutates the model directly (the tab's list is refreshed by the model itself), so this is
             # the GUI-thread point where the pane's compact card catches up at once instead of on the next tick.
             self.refreshQueueRows()
+            self._refresh_pane_after_queue_change()
 
         def show_menu(widget, point) -> None:
             # A SECOND PRESS ON THE SAME ROW'S "..." CLOSES THE MENU IT OPENED (owner, 2026-12-04). The menu is an
@@ -4726,6 +4832,12 @@ class ProcessTab:
         """
         if not self._queue_output_missing():
             return False
+        if _pass_failed_here(self):
+            # A CRASHED pass is not "nothing is being rendered, watch the file": the failure record is the page's own
+            # (`render_job`'s `_render_failures`, cleared at every start), and the pane must say so instead of opening
+            # the input over the moment the render died on (measured 2026-12-12 on the owner's log: SIGTERM at 4.5 s
+            # -> `source_preview` -> the plate hid and the queue decoder took seconds to bring a frame).
+            return False
         return str(getattr(self, "_render_state", "idle") or "idle") == "idle"
 
     def _queue_pane_failed(self) -> bool:
@@ -4745,7 +4857,7 @@ class ProcessTab:
         except Exception:
             target = wanted
         try:
-            rows = self.renderQueue.getQueue()
+            rows = _queue_model(self).getQueue()
         except Exception:
             return False
         for row in rows:
@@ -4761,37 +4873,8 @@ class ProcessTab:
         return False
 
     def _queue_row_status(self) -> str:
-        """The status word of the queue row this pane belongs to (`-` when the pane is not a queue item).
-
-        A STOPPED job is a row word, not a pane word: `cancelled` and `failed` are what the transport's cross and a
-        crashed pass leave behind, while the page's own `_render_state` returns to `idle` for both. The video-state
-        line names the row so "cancelled" and "finished" do not read as one state.
-        """
-        source = str(getattr(getattr(self, "currentRenderOptions", None), "inputFile", "") or "")
-        if not source:
-            source = str(getattr(self, "_queue_pane_input", "") or "")
-        if not source:
-            return "-"
-        try:
-            target = os.path.realpath(source)
-        except Exception:
-            target = source
-        try:
-            rows = self.renderQueue.getQueue()
-        except Exception:
-            return "-"
-        for row in rows:
-            path = str(getattr(row, "inputFile", "") or "")
-            if not path:
-                continue
-            try:
-                same = os.path.realpath(path) == target
-            except Exception:
-                same = path == source
-            if same:
-                word = str(getattr(getattr(row, "state", None), "status", "") or "")
-                return word or "-"
-        return "-"
+        """The status word of the queue row this pane belongs to (`-` when the pane is not a queue item)."""
+        return _row_status(self)
 
     def _note_video_state(self) -> None:
         """Level 2: the VIDEO's state as it changes - running/paused/idle, the backend's phase word, the row's status.
@@ -4804,7 +4887,7 @@ class ProcessTab:
             return
         state = (str(getattr(self, "_render_state", "idle") or "idle"),
                  str(getattr(self, "status", "") or "-"),
-                 self._queue_row_status())
+                 _row_status(self))
         if state == getattr(self, "_video_state_last", None):
             return
         self._video_state_last = state
@@ -4944,7 +5027,9 @@ class ProcessTab:
         # it, and an announcement after the ceiling would leave the ceiling one push behind its own fact.
         self._shadow_source_preview(self._queue_source_preview())
         reach = self._preview_seek_ceiling(owner, duration)
-        failed = self._queue_pane_failed()
+        # A failed pass is a failure even where the row cannot say so: a preview has no row, and a killed export's row
+        # carries the app's own classification. The plate's caption and its rule both read this flag.
+        failed = bool(self._queue_pane_failed() or _pass_failed_here(self))
         self._shadow_progressed(produced=max(0.0, produced), duration=duration, reach=reach,
                                 playhead=max(0.0, playhead), fps=fps, showable=has_picture, failed=failed)
         # Why the fill and the thumb can differ, in words the report can print: an open press is the only case where the
@@ -4981,6 +5066,8 @@ class ProcessTab:
             source_preview=self._engine_source_preview(),
             # … and the phase is the ENGINE's answer to those facts, not a second derivation here (wave W4c1).
             phase=self._engine_phase(),
+            # … and so is the PLATE (rule 10): a failed job must not be read as "a source to watch" (2026-12-12).
+            not_ready=self._engine_not_ready(),
         )
         # The state is now this tick's truth, and it is the ONE reading the per-second line prints (plan P5): the same
         # numbers the bars paint, so the file cannot describe a pane the user is not looking at.
@@ -5591,6 +5678,9 @@ class ProcessTab:
             "played": None if getattr(state, "played", None) is None else float(state.played),
             "playhead": float(getattr(state, "playhead", 0.0) or 0.0),
             "finished": bool(state.finished()) if state is not None else None,
+            # The plate's answer (rule 10) as the ENGINE named it - the same boolean the dark screen and the caption
+            # act on, so a probe can read "the pane says not ready" without parsing `log.txt`.
+            "not_ready": None if state is None else state.not_ready,
             "paint": self._preview_paint_record(),
             "owner": {
                 "kind": owner.kind.value,

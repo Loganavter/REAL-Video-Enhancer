@@ -201,6 +201,16 @@ class PreviewHost(QObject):
         """Replace the engine: a fresh one per job; `None` leaves a page that cannot decide a frame (`NoPresenter`)."""
         self._shadow = engine
 
+    def not_ready(self):
+        """The ENGINE's plate answer (rule 10) for the facts the page last reported, `None` with no engine."""
+        shadow = self._shadow
+        if shadow is None:
+            return None
+        try:
+            return bool(shadow.state.not_ready())
+        except Exception:
+            return None
+
     def phase(self):
         """The ENGINE's phase for the facts the page last reported, or `None` when this page carries no engine.
 
