@@ -84,7 +84,9 @@ SETTINGS_BYTES = ('precision,auto\n'
  'font_family,\n'
  'preview_split_side,\n'
  'preview_split_stack,\n'
- 'preview_split_side_share,\n')
+ 'preview_split_side_share,\n'
+ 'queue_col_share_a,\n'
+ 'queue_col_share_b,\n')
 
 
 def make(tmp_path):
