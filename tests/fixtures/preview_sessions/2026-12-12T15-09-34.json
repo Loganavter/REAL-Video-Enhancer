@@ -1,0 +1,1146 @@
+{
+  "counts": {
+    "arrival": 2,
+    "cause": 5,
+    "clear": 159,
+    "decide": 0,
+    "plate": 0,
+    "press": 0,
+    "refusal": 0,
+    "scrub": 0,
+    "snapshot": 9,
+    "unknown": 639,
+    "video": 8
+  },
+  "expected": {
+    "arrival_linenos": [
+      519,
+      797
+    ],
+    "clears": [
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 3
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 6
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "frame cleared",
+        "lineno": 15
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "Cleared",
+        "lineno": 16
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 18
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "frame cleared",
+        "lineno": 23
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "Cleared",
+        "lineno": 24
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 26
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "frame cleared",
+        "lineno": 34
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "Cleared",
+        "lineno": 35
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 37
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 41
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 44
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 49
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 52
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 58
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 64
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": "gap",
+        "kind": "SourcePreview",
+        "lineno": 71
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 74
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 80
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 83
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": "source",
+        "kind": "SourcePreview",
+        "lineno": 97
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 100
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 103
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 106
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 111
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 114
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 120
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 123
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 129
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 132
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 138
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 141
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 147
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 150
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 156
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 160
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 167
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 170
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 176
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 179
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 187
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 190
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 199
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 202
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 208
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 211
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 217
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 220
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 226
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 229
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 235
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 238
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 244
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 247
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 253
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 257
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 263
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 266
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 274
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 277
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 283
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 286
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 292
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 295
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 301
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 304
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 310
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 313
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 319
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 322
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 328
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 331
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 338
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 341
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 347
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 351
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 357
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 360
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 367
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 370
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 376
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 379
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 385
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 388
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 394
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 397
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 403
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 406
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 413
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 416
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 422
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 425
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 431
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 434
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 440
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 444
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 450
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 453
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 460
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 463
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 470
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 473
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 480
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 483
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 490
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 493
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 499
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 502
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 508
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 511
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": "accepted",
+        "kind": "SourcePreview",
+        "lineno": 548
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 552
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 559
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 562
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 569
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 573
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 580
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 583
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 591
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 594
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 602
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 605
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 612
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 615
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 622
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 625
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 632
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 635
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 642
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 645
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 652
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 655
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 663
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 666
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 674
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 678
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 685
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 688
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 696
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 699
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 706
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 709
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 716
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 719
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 726
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 729
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 736
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 739
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 746
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 749
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 757
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 760
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 768
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 771
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 781
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 788
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 793
+      },
+      {
+        "arrival_followed": false,
+        "arrivals_after": 0,
+        "cause": null,
+        "kind": "SourcePreview",
+        "lineno": 802
+      }
+    ],
+    "presses": []
+  },
+  "header": "# preview telemetry session 2026-12-12T15:09:34 level=2 pid=3853150",
+  "pid": "3853150",
+  "raw_line_span": [
+    70142,
+    70964
+  ],
+  "selection": "last four sessions containing row=cancelled",
+  "stamp": "2026-12-12T15-09-34",
+  "verdicts_frozen": "2026-12-12"
+}
