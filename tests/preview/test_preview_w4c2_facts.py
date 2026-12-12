@@ -18,9 +18,12 @@ import pytest
 pytest.importorskip("PySide6")
 
 from src.preview.engine import (  # noqa: E402
+    AskLoan,
     EngineState,
     Progressed,
+    Source,
     SourcePreview,
+    TabChanged,
     step,
 )
 from src.preview.state import PreviewBackendKind  # noqa: E402
@@ -120,3 +123,52 @@ def test_the_page_reads_the_engines_copy_of_the_source_preview():
     no_engine = _queue_tab(output=None, render_state="idle")
     assert getattr(no_engine, "_shadow", None) is None
     assert no_engine._engine_source_preview() is True, "a page with no engine keeps the page's own rule"
+
+
+# --- 2. the remembered playhead (B.10) --------------------------------------------------------------
+
+
+def test_the_engines_tab_ask_names_the_items_remembered_playhead():
+    """B.10's red: the engine's ask named the RENDER's moment while the page re-opened the item at its own position.
+
+    `queue_pane.show_item` seeks the item to `_queue_pane_positions[path]` (12.5 s here); the engine's `TabChanged` ask
+    passed `state.moment` (8.4 s, where the covered painter stood), so one re-opened item had two moments. The event
+    now carries the page's position and the ask names it.
+    """
+    covered = EngineState(source=Source.FILE, serial=3, paused=True, has_picture=True, moment=8.4, picture_serial=3)
+    state, effects = step(covered, TabChanged(queue_shows_item=True, position=CLIP))
+    ask = next(effect for effect in effects if isinstance(effect, AskLoan))
+    assert ask.source is Source.QUEUE
+    assert ask.target_s == pytest.approx(CLIP), (
+        "the engine's ask names the render's moment, not the item's remembered playhead")
+    assert state.loan_target == pytest.approx(CLIP), "the engine's loan must record the moment its own ask named"
+    assert state.moment == pytest.approx(8.4), "a tab switch is not a picture: the baseline does not move"
+
+
+def test_an_item_with_no_remembered_playhead_keeps_the_old_ask():
+    """`position=None` is "the page named no moment" - a harness call from before the fact keeps its behaviour."""
+    covered = EngineState(source=Source.FILE, serial=3, paused=True, has_picture=True, moment=8.4, picture_serial=3)
+    state, effects = step(covered, TabChanged(queue_shows_item=True))
+    ask = next(effect for effect in effects if isinstance(effect, AskLoan))
+    assert ask.target_s == pytest.approx(8.4)
+    assert state.loan_target is None, "no moment was named, so the loan records none"
+
+
+def test_the_queue_pane_names_the_position_its_own_show_item_will_seek_to():
+    """The page's half: `enter` hands the engine the SAME number `show_item` will pass to the decoder."""
+    from src.preview.queue_pane import QueuePaneController
+
+    calls: list = []
+    host = SimpleNamespace(
+        pause=lambda: None, reset_press=lambda: None, selection=lambda: "/out/clip.mkv",
+        observe_owner=lambda event: calls.append(("owner", event)),
+        wire_strip=lambda: None, show_item=lambda path: calls.append(("show", path)),
+        follow_source=lambda: None, sync_transport=lambda: None, update_wanted=lambda: None,
+        clear_pane=lambda: None, facts=lambda: SimpleNamespace(live_tail=None),
+    )
+    controller = QueuePaneController(host)
+    controller._queue_pane_positions["/out/clip.mkv"] = CLIP
+    controller.enter()
+    event = next(event for kind, event in calls if kind == "owner")
+    assert isinstance(event, TabChanged) and event.position == pytest.approx(CLIP), (
+        "the tab entered without telling the engine where the item stands")

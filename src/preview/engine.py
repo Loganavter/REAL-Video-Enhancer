@@ -488,11 +488,20 @@ class PauseToggled:
 
 @dataclass(frozen=True)
 class TabChanged:
-    """The page tab changed: `queue_shows_item` is True while the Render Queue tab is showing one of its own items."""
+    """The page tab changed: `queue_shows_item` is True while the Render Queue tab is showing one of its own items.
+
+    `position` is the item's OWN remembered playhead - where the queue pane will re-open its decoder
+    (`queue_pane.show_item` seeks to `_queue_pane_positions[path]`). It is a different number from the render's
+    moment the covered painter stood on, and the tab switch is the moment the two were confused: the engine's ask
+    named the render's, while the page's own ask named the item's (B.10). `None` = "the page named no moment" (a
+    caller from before the fact), and the historical ask is kept.
+    """
 
     queue_shows_item: bool = False
     #: ... and its field is EMPTY (no item to show): the name is `queue`, the pane paints nothing.
     queue_empty: bool = False
+    #: The item's remembered playhead, in ITS file's time; `None` = the page named none.
+    position: float | None = None
 
 
 @dataclass(frozen=True)
@@ -853,19 +862,25 @@ def _tab_changed(state: EngineState, event: TabChanged) -> tuple[EngineState, tu
     """Rule 4: the queue tab takes the pane and holds; leaving restores what it covered and holds too."""
     if event.queue_shows_item:
         covered = state.covered if state.source is Source.QUEUE else state.source
+        # The item stands at its OWN remembered playhead (B.10): the page names it on the event, because that is the
+        # moment its own decoder seek will ask for. `state.moment` is the moment the COVERED painter stood on, which
+        # is a different file's clock - it is only the fallback for a caller that named no position.
+        target = state.moment if event.position is None else max(0.0, float(event.position))
         new = replace(state, source=Source.QUEUE, queue_empty=bool(event.queue_empty), covered=covered, paused=True,
-                      loan_pending=True, loan_source=Source.QUEUE, loan_seek=None, loan_target=None)
+                      loan_pending=True, loan_source=Source.QUEUE, loan_seek=None,
+                      loan_target=None if event.position is None else target)
         effects: list[Effect] = [SetSource(Source.QUEUE)]
         if not state.paused:
             effects.append(SetPaused(True))
-        effects.append(AskLoan(Source.QUEUE, state.serial, state.moment))
+        effects.append(AskLoan(Source.QUEUE, state.serial, target))
         return new, tuple(effects)
     # Leaving: the covered source paints again - FILE for a job that finished, FEED while a render feeds, TAIL for a
     # preview still writing. NONE when nothing was covered (the pane simply stops owning anything).
     #
-    # Neither direction names a MOMENT for its ask: a queue item stands at its own remembered position and a hand-back
-    # at the RENDER's, which is not the moment the pane was showing, so `state.moment` would be a guess the engine
-    # cannot check. A display ask is named by the page itself (`LoanAsked`, from `_request_display_seek`).
+    # The LEAVING direction names no MOMENT for its ask: a hand-back stands at the RENDER's position, which is not the
+    # moment the pane was showing, so `state.moment` would be a guess the engine cannot check. A display ask is named by
+    # the page itself (`LoanAsked`, from `_request_display_seek`). The ENTERING direction is the queue item's own
+    # remembered playhead (B.10), and the page names it on the event.
     source = state.covered
     new = replace(state, source=source, queue_empty=False, covered=Source.NONE, paused=True,
                   loan_pending=True, loan_source=source, loan_seek=None, loan_target=None)

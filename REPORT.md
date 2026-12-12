@@ -403,9 +403,9 @@ counts once), so a table entry can be checked against the tree with one grep.
 | baseline | role | mentions | written at | read by | answers |
 |---|---|---|---|---|---|
 | `VideoPreviewSurface._shown_time` | owner | 13 | `src/preview/widgets/video_preview.py:249`, `src/preview/widgets/video_preview.py:438`, `src/preview/widgets/video_preview.py:446`, `src/preview/widgets/video_preview.py:453` | `src/preview/widgets/video_preview.py` | "which moment is the picture on screen?" - THE owner: `shown_moment()` feeds the pane's refusal (`decision.may_paint`), the compare's clock, `_result_playhead` and (through `_note_shown_moment`) the page's playhead and the engine |
-| `EngineState.moment` | derived | 8 | `src/preview/engine.py:631`, `src/preview/engine.py:644`, `src/preview/engine.py:647`, `src/preview/engine.py:971`, `src/preview/engine.py:974` | `src/preview/engine.py` | the engine's COPY of the row above: written by an admission (`FrameArrived`) and corrected to the pane's own moment (`FrameShown`); its rule is `decision.older_than` and its tolerance is `FrameArrived.half_frame` - the pane's, at that picture |
+| `EngineState.moment` | derived | 9 | `src/preview/engine.py:640`, `src/preview/engine.py:653`, `src/preview/engine.py:656`, `src/preview/engine.py:986`, `src/preview/engine.py:989` | `src/preview/engine.py` | the engine's COPY of the row above: written by an admission (`FrameArrived`) and corrected to the pane's own moment (`FrameShown`); its rule is `decision.older_than` and its tolerance is `FrameArrived.half_frame` - the pane's, at that picture |
 | `ProcessTab._preview_playhead` | derived | 42 | `src/ui/tabs/ProcessTab.py:558`, `src/ui/tabs/ProcessTab.py:1420`, `src/ui/tabs/ProcessTab.py:4089`, `src/ui/tabs/ProcessTab.py:4267`, `src/preview/use_cases/seek.py:499`, `src/preview/use_cases/job.py:87`, `src/preview/use_cases/job.py:137`, `src/preview/file_bridge.py:193`, `src/jobs/render_job.py:281`, `src/jobs/render_job.py:324`, `src/jobs/render_job.py:662` | `src/ui/tabs/ProcessTab.py`, `src/preview/port.py`, `src/preview/backends.py`, `src/preview/file_bridge.py`, `src/preview/compare.py`, `src/preview/queue_pane.py`, `src/preview/use_cases/present.py`, `src/preview/use_cases/seek.py`, `src/preview/use_cases/job.py`, `src/jobs/render_job.py` | "where does the transport stand?" - Play resumes from it, the marker falls back to it. Its PICTURE half is read back from the owner (`ProcessTab.py:558`, `_note_shown_moment`); the other writes are position intents (a job start/stop, a parked moment, a held ask) |
-| `QueueItem._queue_pane_position` | position | 16 | `src/preview/queue_pane.py:54`, `src/preview/queue_pane.py:80`, `src/preview/queue_pane.py:396`, `src/preview/queue_pane.py:516` | `src/preview/queue_pane.py`, `src/ui/tabs/ProcessTab.py`, `src/preview/use_cases/seek.py`, `src/preview/port.py` | "where does the QUEUE item's picture stand?" - a position in the item's own file, a DIFFERENT timeline, not the refusal's baseline |
+| `QueueItem._queue_pane_position` | position | 16 | `src/preview/queue_pane.py:54`, `src/preview/queue_pane.py:80`, `src/preview/queue_pane.py:401`, `src/preview/queue_pane.py:521` | `src/preview/queue_pane.py`, `src/ui/tabs/ProcessTab.py`, `src/preview/use_cases/seek.py`, `src/preview/port.py` | "where does the QUEUE item's picture stand?" - a position in the item's own file, a DIFFERENT timeline, not the refusal's baseline |
 
 Before the wave the table had five rows: `VideoPreviewSurface._result_moment` was the pane's SECOND copy of its own
 `_shown_time` (same number, same writer, read only by the refusal), the engine kept a third copy with a tolerance of its
@@ -601,9 +601,17 @@ and the display block that attaches after a job started (B.8). Each row below is
 | item | where it lives today | who writes it | who reads it | what the engine owns |
 |---|---|---|---|---|
 | `B.5` | `src/ui/tabs/ProcessTab.py:4676` `def _queue_source_preview(self) -> bool:` | the page's predicate - the item has no output AND the render is idle - announced once per push | `ProcessTab._preview_seek_ceiling` (the reach) and the state push, both through the engine's copy | **yes** - `EngineState.source_preview`, one writer `SourcePreview`, read by `reachable()` |
+| `B.10` | `src/preview/queue_pane.py:352` `remembered = self._queue_pane_positions.get(path)` | `QueuePaneController.show_item` (each admitted picture, and `_remember_queue_position` on the way out) | `QueuePaneController.show_item`'s own seek - and now the engine's tab ask, through `TabChanged.position` | **yes** - `EngineState.loan_target` / the `AskLoan` target of `_tab_changed`, named by `TabChanged.position` |
 
 The red, measured on this tree with the real page predicate and the engine's own facts for one pane: the page's
 ceiling answered `20.0` (the item's whole clip) and `EngineState.reachable()` answered `0.0` (the produced edge of an
 item nobody upscaled). One question - "how far may a press reach?" - had two answers because the fact that separates
 an idle queue item from one mid-pass was not on the engine. `SourcePreview(active)` carries it and `reachable()`
 returns the clip's length while it holds.
+
+The other three reds, each measured on the tree before its own change:
+
+* **B.10.** `queue_pane.show_item` re-opens the item at `_queue_pane_positions[path]` (12.5 s in the test), while the
+  engine's `TabChanged` ask named `state.moment` - 8.4 s, where the COVERED painter stood. One re-opened item, two
+  moments, and the engine's loan recorded `None` for the moment its own effect named. `TabChanged.position` carries the
+  page's number; the ask and `loan_target` both use it, and `None` keeps the historical fallback.
