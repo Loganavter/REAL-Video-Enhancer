@@ -389,8 +389,15 @@ class TailBridge(_FileFollower):
     def on_frame(self, frame, epoch=None) -> None:
         """One frame from the loop: named TAIL here, so a queued frame keeps its NAME and its ORIGIN (RESULT)."""
         # A stopped tail has no owner: a frame it emitted before the stop arrives queued, and nobody paints it.
+        # Name the tail that EMITTED the frame (its stamped instance id) and the reason, through the funnel's own
+        # busy-drop policy: every queued frame is counted, one line prints per change (W7).
         tail = self._field("_live_tail")
         if tail is None:
+            tail_id = getattr(frame, "instance_id", None)
+            telemetry.event("producer dropped", source=TAIL, why="tail-stopped", origin="RESULT",
+                            tail="-" if tail_id is None else int(tail_id),
+                            epoch="-" if tail_id is None else int(tail_id),
+                            pane_epoch="-" if self.epoch_now() is None else int(self.epoch_now()))
             return
         # The file's own clock, once: the writer's `make_zero` muxes a content-zero frame at the encoder's B-frame
         # delay, and the tail subtracts that origin from every name (measured 2026-11-25: 0.083 s, two frames).
@@ -469,6 +476,10 @@ class FileBridge(_FileFollower):
             decoder.opened.connect(self.on_opened)
             decoder.error.connect(lambda message: log(f"preview decoder: {message}"))
             if not decoder.open(str(path)):
+                # The hand-over had a path but no decoder could open it: name both, once per path. This is the
+                # same `handover refused` vocabulary the other "nothing was handed over and why" guards use.
+                telemetry.decision_line("handover refused", ("cannot-open", str(path)),
+                                        why="cannot-open-file", source=FILE, path=str(path))
                 log(f"preview decoder: cannot open {path}")
                 return
             self._set("_preview_decoder", decoder)

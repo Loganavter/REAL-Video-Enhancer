@@ -86,6 +86,13 @@ def on_job_finished(tab) -> None:
     completed = pane_keeps_its_frame(port.return_codes(), failures=port.pass_failures())
     if port.render_options().isPreview:
         if not completed:
+            # Name the pass's own return codes and the outcome: nothing was handed over, so the pane keeps its frame.
+            # One line per distinct code set, in the `handover refused` vocabulary the other guards already use; the
+            # `completed` rule above stays exactly as it was (W7).
+            codes = tuple(port.return_codes())
+            from ..transport import telemetry  # local: keep the pinned mint line above at 52
+            telemetry.decision_line("handover refused", ("not-completed", str(codes)),
+                                    why="not-completed", codes=list(codes), pane_frame="kept")
             # A STOPPED PREVIEW HAS NO FILE OF ITS OWN: its output is a PARTIAL file, and opening it put a fragment on
             # the pane - the frames its attempt produced, then the plate past the killed edge - presented as the clip
             # (measured 2026-12-11). What the pane shows instead is the job's INPUT, held: `_clear_incomplete_job_pane`

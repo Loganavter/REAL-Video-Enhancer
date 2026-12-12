@@ -34,6 +34,11 @@ from src.preview.use_cases import seek as seek_use_case  # noqa: E402
 
 pytest.importorskip("PySide6")
 
+from src.preview.file_bridge import FileBridge, TailBridge  # noqa: E402
+from src.preview.queue_pane import QueuePaneController  # noqa: E402
+from src.preview.shadow import MismatchView, ShadowEngine  # noqa: E402
+from src.preview.use_cases import job as job_use_case  # noqa: E402
+
 FIXTURES = _ROOT / "tests" / "fixtures" / "preview_sessions"
 
 
@@ -270,6 +275,104 @@ def test_request_display_seek_names_why_the_ask_was_not_written(lines):
     tab = types.SimpleNamespace(_display=None, renderProcess=None, _clip_duration=lambda: 10.0)
     assert seek_use_case.request_display_seek(tab, 0.5, hold=True) is False
     assert any("handover refused" in line and "why=no-block" in line for line, _ in lines), lines
+
+
+# -- the five residual drops (W7) ---------------------------------------------------------------------
+
+
+def _drops_why(lines, why):
+    return [line for line, _ in lines if "producer dropped" in line and f"why={why}" in line]
+
+
+def test_the_stopped_tail_drop_names_the_tail_and_prints_once_per_change(lines):
+    host = types.SimpleNamespace(_live_tail=None, _result_generation=None)
+    bridge = TailBridge(host)
+    frame = types.SimpleNamespace(instance_id=7, pts=1.0)
+    bridge.on_frame(frame)
+    bridge.on_frame(frame)
+    found = _drops_why(lines, "tail-stopped")
+    assert len(found) == 1, found
+    for field in ("source=tail", "origin=RESULT", "tail=7", "epoch=7"):
+        assert field in found[0], found[0]
+    assert telemetry.snapshot()["drops"] == 2         # both frames counted, one line
+    bridge.on_frame(types.SimpleNamespace(instance_id=8, pts=1.1))
+    assert len(_drops_why(lines, "tail-stopped")) == 2   # a different tail is a new change
+
+
+def test_the_unopenable_finished_file_names_the_path_and_prints_once(lines):
+    host = types.SimpleNamespace(currentRenderOptions=None, _preview_paused=True)
+    bridge = FileBridge(host)
+    missing = "/definitely/not/a/real/preview-file-2026-12-12.mov"
+    bridge.start(missing)
+    bridge.start(missing)
+    found = [line for line, _ in lines
+             if "handover refused" in line and "why=cannot-open-file" in line]
+    assert len(found) == 1, found
+    assert f"path={missing}" in found[0] and "source=file" in found[0], found[0]
+
+
+def test_the_queue_frame_guards_name_which_one_and_print_once(lines):
+    facts = types.SimpleNamespace(has_sink=True)
+    host = types.SimpleNamespace(facts=lambda: facts, sink_accepts=lambda source: False,
+                                 generation=lambda: 9)
+    pane = QueuePaneController(host)
+    frame = types.SimpleNamespace(index=3, pts=1.0)
+    producer = types.SimpleNamespace(origin="INPUT")
+    pane.on_frame(frame, epoch=9, producer=producer, instance_id=4)
+    pane.on_frame(frame, epoch=9, producer=producer, instance_id=4)
+    found = _drops_why(lines, "no-painter")
+    assert len(found) == 1, found
+    for field in ("source=queue", "origin=INPUT", "path=-", "epoch=4", "pane_epoch=9"):
+        assert field in found[0], found[0]
+    assert not _drops_why(lines, "no-frame"), lines
+
+    host.sink_accepts = lambda source: True
+    pane.on_frame(None, epoch=9, producer=producer, instance_id=5)
+    pane.on_frame(None, epoch=9, producer=producer, instance_id=5)
+    none_found = _drops_why(lines, "no-frame")
+    assert len(none_found) == 1, none_found
+    assert "epoch=5" in none_found[0] and "pane_epoch=9" in none_found[0], none_found[0]
+    assert telemetry.snapshot()["drops"] == 4          # all four drops counted, two lines
+
+
+def test_the_empty_reopen_names_that_the_pane_has_nothing_to_reopen(lines):
+    pane = QueuePaneController(types.SimpleNamespace())
+    pane.reopen_at_current()
+    pane.reopen_at_current()
+    found = [line for line, _ in lines if "why=no-path-to-reopen" in line]
+    assert len(found) == 1, found
+    assert "handover refused" in found[0] and "source=queue" in found[0], found[0]
+    assert "path=-" in found[0], found[0]
+
+
+def test_the_incomplete_handover_names_the_code_and_keeps_the_frame(lines):
+    tab = types.SimpleNamespace(
+        return_codes=(1,), _render_failures=(),
+        currentRenderOptions=types.SimpleNamespace(isPreview=True, outputPath=""),
+        _restoreQueueAfterPreview=lambda: None,
+    )
+    job_use_case.on_job_finished(tab)
+    job_use_case.on_job_finished(tab)
+    found = [line for line, _ in lines
+             if "handover refused" in line and "why=not-completed" in line]
+    assert len(found) == 1, found
+    assert "codes=[1]" in found[0] and "pane_frame=kept" in found[0], found[0]
+    tab.return_codes = (1, 9)
+    job_use_case.on_job_finished(tab)
+    assert len([line for line, _ in lines if "why=not-completed" in line]) == 2
+
+
+def test_the_engine_event_trace_carries_the_clear_cause(monkeypatch, lines):
+    monkeypatch.setenv(telemetry.ENV_NAME, "2")
+    engine = ShadowEngine()
+    engine.observe(Cleared(cause="grey-band-park"), page=MismatchView())
+    found = [line for line, _ in lines
+             if line.startswith("preview: engine event ") and "what=Cleared" in line]
+    assert len(found) == 1, found
+    assert "cause=grey-band-park" in found[0], found[0]
+    engine.observe(JobFinished(readable=True, completed=True), page=MismatchView())
+    other = [line for line, _ in lines if "what=JobFinished" in line]
+    assert other and "cause=" not in other[-1], other   # a non-clear keeps its frozen shape
 
 
 # -- the oracle --------------------------------------------------------------------------------------

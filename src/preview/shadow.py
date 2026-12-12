@@ -168,6 +168,10 @@ class ShadowEngine:
                 return
             serial = getattr(event, "serial", None)
             source = getattr(event, "source", None)
+            # A clear's own cause (a grey-band park vs an explicit clear) travels with the event. Without this field
+            # the level-2 trace collapses five clear paths into one indistinguishable `what=Cleared` line; `event()`
+            # drops None fields, so every other event keeps its frozen line shape (W7).
+            cause = str(event.cause) if isinstance(event, Cleared) else None
             # `what=`, not `kind=`: the first positional of `telemetry.event` IS the kind, and a field with the same
             # name raises inside the guarded call (measured while writing the tracer: the line silently vanished).
             telemetry.event(
@@ -189,6 +193,7 @@ class ShadowEngine:
                 # one `preview: video` line per change (`ProcessTab._note_video_state`).
                 phase=new.phase().value,
                 moment="-" if new.moment is None else round(float(new.moment), 3),
+                cause=cause,
             )
         except Exception:
             pass        # a trace line may never change what the shadow observes

@@ -498,19 +498,25 @@ class QueuePaneController(QObject):
         `producer` is the DECODER INSTANCE that emitted the frame and `instance_id` its construction-time stamp.
         `producer=None` (an older caller, a double) has no identity to name, so it keeps the epoch check.
         """
-        if not self._may_paint():
-            return
-        if frame is None:
-            return                      # no picture arrived: no FrameArrived for the shadow either
         # The declaration belongs to the decoder that opened the file; the pane's own value is the fallback for a
-        # caller that did not pass its producer (a one-shot still, an older double).
+        # caller that did not pass its producer (a one-shot still, an older double). Read before the guards so an
+        # early drop still names who would have painted (W7).
         origin = getattr(producer, "origin", None) or getattr(self, "_queue_pane_origin", "INPUT")
         pane_epoch = self._epoch_now()
+        path = str(getattr(self, "_queue_pane_path", None) or "-")
 
         def drop(why: str) -> None:
             telemetry.event("producer dropped", source=QUEUE_SOURCE, why=why, origin=origin,
+                            path=path,
                             epoch="-" if instance_id is None else int(instance_id),
                             pane_epoch="-" if pane_epoch is None else int(pane_epoch))
+
+        if not self._may_paint():
+            drop("no-painter")          # the sink/page named no painter; a different fact from an empty frame
+            return
+        if frame is None:
+            drop("no-frame")            # no picture arrived: no FrameArrived for the shadow either
+            return
 
         if producer is not None:
             if producer is not self._queue_pane_decoder:
@@ -551,6 +557,8 @@ class QueuePaneController(QObject):
         """
         path = str(getattr(self, "_queue_pane_path", None) or "")
         if not path:
+            telemetry.decision_line("handover refused", ("no-reopen-path",),
+                                    why="no-path-to-reopen", source=QUEUE_SOURCE, path="-")
             return
         # The moment the PANE stands on, not the queue's own clock: while the render feeds the pane that clock still
         # reads 0.0, and reopening at it jumped the viewer back to the start (measured 2026-12-10: the reopen after a
