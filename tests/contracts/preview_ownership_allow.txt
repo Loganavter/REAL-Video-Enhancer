@@ -3,8 +3,6 @@
 # Reasons are load-bearing: an exception without a reason is not a decision, just slack.
 
 _result_generation | src.jobs.render_job:126 | canonical storage; the __init__ write constructs the field, not a decision-time writer
-_painted_generation | src.preview.widgets.video_preview:249 | the widget's own cached generation, written at construction; stays an exception only until a follow-up renames it to _painted_generation (W5 owns that rename)
-_painted_generation | src.preview.widgets.video_preview:443 | the widget's painted-generation cache written on a result arrival; stays an exception only until a follow-up renames it to _painted_generation (W5 owns that rename)
 _result_generation | src.ui.tabs.ProcessTab:1714 | the page's _job_field descriptor, a read/write surface delegating to the job controller, not a write of the fact
 _preview_playhead | src.jobs.render_job:325 | job-start lifecycle reset through the delegator, not a SHOWN decision; not consolidated: render_job is outside this wave's scope, a follow-up routes the three resets through port.set_shown_moment
 _preview_playhead | src.jobs.render_job:368 | new-row lifecycle reset through the delegator, not a SHOWN decision; not consolidated: render_job is outside this wave's scope, a follow-up routes the three resets through port.set_shown_moment
