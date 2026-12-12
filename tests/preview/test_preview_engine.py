@@ -22,11 +22,14 @@ from src.preview.engine import (
     AskLoan,
     Clear,
     Cleared,
+    DisplayAttached,
     EngineState,
     FrameArrived,
+    FrameShown,
     JobFinished,
     JobStarted,
     LoanAsked,
+    LoanClosed,
     OwnerNamed,
     PauseToggled,
     Press,
@@ -37,8 +40,10 @@ from src.preview.engine import (
     SetSource,
     Source,
     SourceOpened,
+    SourcePreview,
     TabChanged,
     TailChanged,
+    Wanted,
     step,
 )
 from src.preview.state import PreviewBackendKind
@@ -329,6 +334,64 @@ TABLE = (
         "a newly opened source earns exactly one frame on a held pane (P3d)",
         HELD_FILE, SourceOpened(Source.FILE),
         dict(open_frame=Source.FILE, source=Source.FILE, paused=True, moment=4.25), (), False,
+    ),
+    # --- W5a: the admission cover - every branch of _frame_admitted/_not_passed/_tolerance/_frame_shown -----
+    (
+        "rule 1: an EMPTY queue field refuses every picture of the painter it still names",
+        replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE, queue_empty=True),
+        FrameArrived(source=Source.QUEUE, serial=4, moment=1.0),
+        dict(source=Source.QUEUE, queue_empty=True, has_picture=True, moment=4.25), (), True,
+    ),
+    (
+        "rule 3: the first picture of a just-opened decoder is admitted while held, and spends the open",
+        replace(HELD_FILE, open_frame=Source.FILE), FrameArrived(source=Source.FILE, serial=4, moment=0.0),
+        dict(source=Source.FILE, has_picture=True, moment=0.0, open_frame=None, loan_pending=False), (), False,
+    ),
+    (
+        "rule 3: a held FEED refuses a picture that names no answer, and keeps the ask pending",
+        replace(HELD_FEED, loan_pending=True, loan_source=Source.FEED),
+        FrameArrived(source=Source.FEED, serial=4, seek_answer=None),
+        dict(loan_pending=True, loan_source=Source.FEED, moment=2.0), (), True,
+    ),
+    (
+        "rule 3: a held FEED admits the answer to the generation it asked for",
+        replace(HELD_FEED, loan_pending=True, loan_source=Source.FEED, loan_seek=5, loan_target=0.0,
+                half_frame=0.02),
+        FrameArrived(source=Source.FEED, serial=4, moment=2.5, seek_answer=5),
+        dict(loan_pending=False, loan_source=Source.NONE, moment=2.5), (), False,
+    ),
+    (
+        "rule 3: the answer to a SUPERSEDED ask is not this ask's answer",
+        replace(HELD_FEED, loan_pending=True, loan_source=Source.FEED, loan_seek=5, loan_target=0.0),
+        FrameArrived(source=Source.FEED, serial=4, moment=2.5, seek_answer=4),
+        dict(loan_pending=True, loan_seek=5, moment=2.0), (), True,
+    ),
+    (
+        "rule 3: a held decoder frame is admitted when nothing stands on the pane to be older than",
+        replace(HELD_TAIL, has_picture=False, moment=None),
+        FrameArrived(source=Source.TAIL, serial=7, moment=1.0),
+        dict(has_picture=True, moment=1.0, paused=True), (), False,
+    ),
+    (
+        "rule 3: a picture of the PREVIOUS epoch is not this pane's baseline, however old its moment",
+        replace(HELD_TAIL, moment=9.0, picture_serial=3),
+        FrameArrived(source=Source.TAIL, serial=7, moment=1.0),
+        dict(has_picture=True, moment=1.0, picture_serial=7), (), False,
+    ),
+    (
+        "rule 7: the pane's own accepted picture moves the engine's baseline",
+        HELD_FILE, FrameShown(moment=5.0),
+        dict(moment=5.0, has_picture=True), (), False,
+    ),
+    (
+        "rule 7: a `FrameShown` from a pane that accepted nothing moves nothing",
+        replace(HELD_FILE, has_picture=False, moment=None), FrameShown(moment=5.0),
+        dict(has_picture=False, moment=None), (), True,
+    ),
+    (
+        "rule 7: the pane's report of the moment it already holds is not a change",
+        HELD_FILE, FrameShown(moment=4.25),
+        dict(moment=4.25), (), True,
     ),
 )
 
