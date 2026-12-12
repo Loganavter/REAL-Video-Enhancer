@@ -131,6 +131,7 @@ class _Host:
         object.__setattr__(self, "live_tail", None)
         object.__setattr__(self, "preview_decoder", None)
         object.__setattr__(self, "painted", [])
+        object.__setattr__(self, "wanted", [])
         object.__setattr__(self, "controller", None)
 
     def __setattr__(self, name, value) -> None:
@@ -217,7 +218,7 @@ class _Host:
         pass
 
     def update_wanted(self) -> None:
-        pass
+        self.wanted.append("wanted")
 
     def mint_generation(self) -> int:
         return 0
@@ -398,6 +399,23 @@ def test_reopening_the_item_holds_the_moment_the_pane_stands_on(decoder):
     assert controller.playhead() == pytest.approx(3.670), "and the item's playhead follows the pane"
     assert host.pictures[-1] == (QUEUE_SOURCE, pytest.approx(3.670)), (
         f"the picture lands on the moment the pane stood on: {host.pictures}")
+
+
+def test_showing_a_queue_item_re_asserts_the_request_byte(decoder):
+    """Pins 421681d8: entering the tab took the EMPTY field (which answers `may_want` for a live render), and showing
+    an item then left the renderer's last request byte at True while the queue owned the pane - the renderer was asked
+    to stage nothing. `show_item` re-asserts the byte for the item it just put on the pane; the furthest read a test
+    can make without a window is the host verb the page writes through (`_update_display_wanted`).
+    """
+    host = _Host(jobs=[_job("/out/job.mkv")])
+    controller = QueuePaneController(host)
+    host.controller = controller
+    controller._queue_pane_owns = True
+
+    controller.show_item("/out/job.mkv")
+
+    assert host.wanted == ["wanted"], (
+        f"showing an item must re-assert the request byte for the new owner, got {host.wanted}")
 
 
 def test_a_one_shot_still_lands_where_a_decoded_frame_lands():
