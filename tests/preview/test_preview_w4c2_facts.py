@@ -20,17 +20,23 @@ pytest.importorskip("PySide6")
 from src.preview.engine import (  # noqa: E402
     AskLoan,
     Cleared,
+    DisplayAttached,
     EngineState,
+    FrameArrived,
+    JobStarted,
+    LoanAsked,
+    OwnerNamed,
     Progressed,
     SetSource,
     SetWanted,
     Source,
     SourcePreview,
     TabChanged,
+    TailChanged,
     Wanted,
     step,
 )
-from src.preview.state import PreviewBackendKind  # noqa: E402
+from src.preview.state import PreviewBackendKind, PreviewPhase  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORT = ROOT / "REPORT.md"
@@ -61,6 +67,8 @@ def test_the_wave_row_names_where_each_fact_lives_who_writes_it_and_what_changes
     """One row per item, each naming the fact, its reader, its writer and the engine field that now owns it."""
     header, *body = _rows()
     assert header == ["item", "where it lives today", "who writes it", "who reads it", "what the engine owns"], header
+    items = [row[0].strip("`") for row in body]
+    assert items == ["B.5", "B.10", "B.6", "B.8"], items
     for row in body:
         assert len(row) == 5, f"a row has {len(row)} cells: {row}"
         assert "**yes**" in row[4], f"{row[0]}: the engine does not own the fact: {row[4]}"
@@ -294,3 +302,110 @@ def test_the_request_byte_has_one_writer_on_the_page():
     assert "chain.set_wanted(True)" not in press, (
         "the press writes the renderer's byte behind the engine's back")
     assert "arm_display_wanted(tab, True)" in press, "the arm before a press must use the one writer"
+
+
+# --- 4. the late display attach (B.8) ---------------------------------------------------------------
+
+
+def test_a_block_that_attaches_after_the_start_is_named_by_the_engine():
+    """B.8's red: `JobStarted` snapshots `display_attached`, and for a PREVIEW nothing else names the block.
+
+    The start happens before the renderer's block exists (the engine build alone is tens of seconds), so the engine
+    named `NONE`. Today a later attach reaches the engine only as `OwnerNamed(FEED)` from the tick - and the owner
+    table answers NONE for a preview's block by construction (`display_attached and not is_preview`), so for the job's
+    whole life the engine keeps `NONE`. `DisplayAttached` is the fact kept live.
+    """
+    started, _ = step(EngineState(), JobStarted(preview=True, display_attached=False, rendering=True))
+    assert started.source is Source.NONE and started.feed is False
+    assert started.phase() is PreviewPhase.IDLE, "nothing may paint, so there is nothing to show"
+
+    attached, effects = step(started, DisplayAttached(available=True, rendering=True))
+    assert attached.feed is True, "the block may serve this job now"
+    assert attached.source is Source.FEED, "the block that attached is the painter the engine still calls NONE"
+    assert [effect.source for effect in effects if isinstance(effect, SetSource)] == [Source.FEED]
+    asks = [effect for effect in effects if isinstance(effect, AskLoan)]
+    assert asks and asks[0].source is Source.FEED, "a new painter on a held pane asks for one frame"
+    assert attached.phase() is PreviewPhase.READY, "the phase reads the painter the late attach named"
+
+
+def test_the_blocks_first_answer_is_admitted_after_a_late_attach():
+    """The press that used to be abandoned: the engine now admits the picture the block publishes for it."""
+    started, _ = step(EngineState(), JobStarted(preview=True, display_attached=False, rendering=True))
+    attached, _ = step(started, DisplayAttached(available=True, rendering=True))
+    # The page's own ask names the generation it went out with (`LoanAsked`, wave W4b); the block's answer carries it.
+    asked, _ = step(attached, LoanAsked(source=Source.FEED, serial=attached.serial, target_s=0.0, seek=7))
+    late = FrameArrived(source=Source.FEED, serial=asked.serial, moment=0.0, seek_answer=7)
+    admitted, _ = step(asked, late)
+    assert admitted.has_picture is True, "the block's own answer was refused for a painter the engine never named"
+
+
+def test_a_late_attach_gives_the_failed_tail_something_to_fall_back_to():
+    """Rule 8's fallback reads the same fact: a tail that fails to build hands the pane to the block, not to nothing."""
+    started, _ = step(EngineState(), JobStarted(preview=True, display_attached=False, rendering=True))
+    attached, _ = step(started, DisplayAttached(available=True, rendering=True))
+    tail, _ = step(attached, TailChanged(available=True))
+    assert tail.source is Source.TAIL
+    failed, effects = step(tail, TailChanged(available=False))
+    assert failed.source is Source.FEED, "the block was attached; the fallback still said NONE"
+    assert [effect.source for effect in effects if isinstance(effect, SetSource)] == [Source.FEED]
+
+
+def test_a_block_that_attaches_while_another_painter_holds_the_pane_moves_nothing():
+    """The fact is not a command: a tail or a finished file that already paints keeps the pane."""
+    tail = EngineState(source=Source.TAIL, serial=4, paused=False, has_picture=True, moment=1.0, picture_serial=4)
+    same, effects = step(tail, DisplayAttached(available=True, rendering=True))
+    assert same.source is Source.TAIL and [e for e in effects if isinstance(e, SetSource)] == []
+    assert same.feed is True, "the fact still says the block could serve a fallback"
+
+    away, effects = step(same, DisplayAttached(available=False, rendering=False))
+    assert away.feed is False and away.source is Source.TAIL, "a detach does not take a painting tail's pane"
+    assert effects == (), "a detach is a fact about a fallback, not a picture"
+
+
+def test_the_queue_tab_hands_back_to_a_block_that_attached_while_it_was_covered():
+    """The covered source is the same fact: leaving the tab restores the block that appeared while it owned the pane."""
+    covering = EngineState(source=Source.QUEUE, covered=Source.NONE, serial=5, paused=True)
+    attached, effects = step(covering, DisplayAttached(available=True, rendering=True))
+    assert attached.source is Source.QUEUE and attached.covered is Source.FEED
+    assert [effect for effect in effects if isinstance(effect, SetSource)] == [], (
+        "the tab still owns the pane: the fact only changes what leaving restores")
+    back, _ = step(attached, TabChanged(queue_shows_item=False))
+    assert back.source is Source.FEED
+
+
+def test_the_page_reports_the_live_attach_and_not_the_starts_snapshot():
+    """The wiring: the state push asks the block itself (`inputs_of`), so a block that appears later is reported."""
+    page_source = (ROOT / "src" / "ui" / "tabs" / "ProcessTab.py").read_text(encoding="utf-8")
+    push = page_source.split("def _push_preview_state", 1)[1].split("\n    def ", 1)[0]
+    assert "self._shadow_display_attached()" in push, "the state push does not report the block's live attachment"
+    reporter = page_source.split("def _shadow_display_attached", 1)[1].split("\n    def ", 1)[0]
+    assert "DisplayAttached(" in reporter and "inputs_of(self)" in reporter, (
+        "the report must read the block's own `attached` fact, not a cached snapshot")
+
+
+def test_a_preview_keeps_the_block_the_owner_table_names_no_clock_for():
+    """The tick's `OwnerNamed(NONE)` must not take a painter the block owns (B.8).
+
+    A preview with no tail has no ownership OBJECT, so the owner table answers `NONE` - and the tick reports that name
+    on every push. Letting it move the engine is what kept a started preview at `source=NONE`: the block was installed,
+    `JobStarted` had named it, and the next owner read took it back. "No transport object" is not "no painter".
+    """
+    started, _ = step(EngineState(), JobStarted(preview=True, display_attached=True, rendering=True))
+    assert started.source is Source.FEED and started.feed is True
+    kept, effects = step(started, OwnerNamed(source=Source.NONE))
+    assert kept is started and effects == (), "the owner table took a painter the block owns"
+
+    # ... and without a block there is nothing to keep: the table's answer is the only one there is.
+    bare, _ = step(EngineState(), JobStarted(preview=True, display_attached=False, rendering=True))
+    lost, effects = step(bare, OwnerNamed(source=Source.NONE))
+    assert lost is bare and effects == ()
+
+
+def test_a_repeated_attach_is_the_same_state():
+    """The page reports the live fact on every push: only a change is an event, so it cannot re-name a moved painter."""
+    attached, _ = step(EngineState(), DisplayAttached(available=True, rendering=True))
+    assert attached.source is Source.FEED
+    cleared, _ = step(attached, Cleared())
+    assert cleared.source is Source.NONE
+    same, effects = step(cleared, DisplayAttached(available=True, rendering=True))
+    assert same is cleared and effects == (), "a repeated report re-named the painter a clear had moved"

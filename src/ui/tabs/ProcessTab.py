@@ -70,7 +70,7 @@ from ...preview.source_register import ResultPicture
 from ...preview.frame import FrameRef
 # Phase 3b: the engine runs in SHADOW beside the page's decisions. Its events and effects are the same pure ones the
 # engine's tests read; `shadow` compares them with what the page actually did and writes only to the log.
-from ...preview.engine import (Cleared, FrameArrived, FrameShown, LoanAsked, LoanClosed, OwnerNamed,
+from ...preview.engine import (Cleared, DisplayAttached, FrameArrived, FrameShown, LoanAsked, LoanClosed, OwnerNamed,
                              PauseToggled, Press, Progressed, SerialMinted, Source, SourceOpened,
                              SourcePreview)
 from ...preview.shadow import MismatchView, source_of
@@ -1980,6 +1980,20 @@ class ProcessTab:
         except Exception:
             return
         self._shadow_observe(PauseToggled(paused=paused), MismatchView(paused=paused))
+
+    def _shadow_display_attached(self) -> None:
+        """Tell the engine whether the display block can serve THIS job's pictures (wave W4c2, B.8).
+
+        `JobStarted` carries a start-time snapshot, and for a PREVIEW nothing else names the block (the owner table
+        answers `NONE` for it by construction), so a late attach was invisible: the job ran with `source=NONE` and the
+        block's answer to a press was refused. The fact is live - `inputs_of` reads `display.attached` and the process
+        - and the engine keeps it as `feed`, the fallback a failed tail hands the pane to.
+        """
+        if getattr(self, "_shadow", None) is None:
+            return
+        inputs = inputs_of(self)
+        self._shadow_observe(DisplayAttached(available=bool(inputs.display_attached),
+                                            rendering=bool(inputs.rendering)), MismatchView())
 
     def _shadow_source_preview(self, active: bool) -> None:
         """Tell the engine whether the pane plays a queued item's own source (wave W4c2, B.5).
@@ -4766,6 +4780,9 @@ class ProcessTab:
         """
         # The painter can change without a tab switch (the queue field fills while its tab is already current).
         self._shadow_owner_named()
+        # ... and the display block can APPEAR after the job started (the engine build alone is tens of seconds): the
+        # start's snapshot is not the fact, the block's own `attached` is (wave W4c2, B.8).
+        self._shadow_display_attached()
         # ... and the HOLD can be written state-only (a job start/stop): the phase reads the engine's `paused`, so it
         # must be the page's hold before the phase is asked for (wave W4c1).
         self._shadow_hold_sync()
