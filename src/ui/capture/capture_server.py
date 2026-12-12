@@ -660,6 +660,45 @@ def add_to_queue(window) -> OverwriteRequired | None:
     return _overwrite_required(blocking)
 
 
+def queue_service(window):
+    """The queue's ONE `QueueService` for this window - the page's instance, resolved once and remembered.
+
+    The store, its view and its row source are the page's (Q1/Q2), so the service that commands them is recorded on
+    the page (`processTab.queue_service`) and asked for on every verb. A window with no page (a harness script, a
+    test double) keeps the same instance on the window. This is an ACCESSOR, not a constructor at the call site: a
+    second instance would be a second overwrite policy over one store, and the channel must see the page's.
+    """
+    page = getattr(window, "processTab", None)
+    owner = page if page is not None else window
+    service = getattr(owner, "queue_service", None)
+    if service is not None:
+        return service
+    from ..queue.service import QueueService
+
+    store = getattr(window, "renderQueue", None)
+    if store is None:
+        raise AttributeError("this window has no renderQueue to command")
+    service = QueueService(store)
+    try:
+        owner.queue_service = service
+    except Exception:                         # pragma: no cover - a slot that refuses attributes
+        pass
+    return service
+
+
+def queue_rows_payload(window) -> dict:
+    """Q3's snapshot: the queue exactly as `QueueService.rows()` states it - no widget, no page, no row painter.
+
+    A consumer without a window (a probe, a test, a future second process) gets the same eight numbers the table
+    paints, from the store's own read path. The verb only wraps this in `_finish`; the fields are the service's
+    `RowSnapshot`, so the wire shape and the snapshot cannot drift.
+    """
+    rows = [{"index": row.index, "input": row.input, "output": row.output, "status": row.status,
+             "progress": row.progress, "error": row.error, "fps": row.fps, "eta": row.eta}
+            for row in queue_service(window).rows()]
+    return {"stamp": _stamp(), "kind": "queue_rows", "rows": rows}
+
+
 def drain_requests(root: str, dispatch, *, state: dict | None = None, now: float | None = None,
                    grace_s: float = EMPTY_REQUEST_GRACE_S) -> int:
     """Take every readable request out of the drop box exactly once and hand it to `dispatch(verb, id)`.
@@ -2255,6 +2294,17 @@ def install(window) -> None:
                  "probing": bool(probe is not None and probe.isRunning())})
         print(f"capture-server: rows -> {len(rows)} row(s), refused={skipped}", flush=True)
 
+    def queue_rows_snapshot(_spec: str = "") -> None:
+        """The queue's store snapshot: `queue:rows` - the eight numbers the table paints, without the table.
+
+        The older `rows:` verb answers the folder add's own question (names and refused files, read off the window);
+        this one answers the STORE's question, from `QueueService.rows()` and nothing else, so a caller with no
+        window can read the queue it commands. `queue:show` is parsed first, hence the exact-match branch.
+        """
+        report = queue_rows_payload(window)
+        _finish(report)
+        print(f"capture-server: queue:rows -> {len(report['rows'])} row(s)", flush=True)
+
     def queue(spec: str, request_id: str | None = None) -> None:
         """Load a folder into the queue: `queue:<folder-or-file>` - the user's own clicks, without a file dialog.
 
@@ -2490,7 +2540,9 @@ def install(window) -> None:
         """Run the queue's Move Up / Move Down on the current selection: `move:up`."""
         queue_model = window.renderQueue
         before = [row.inputFile for row in queue_model.getQueue()]
-        moved = queue_model.moveSelected(direction.strip())
+        # The store's command goes through the ONE service (Q3): the channel is a consumer of the queue's API, not a
+        # second boundary over the store. The view is refreshed by the store's own hook; the wire shape is unchanged.
+        moved = queue_service(window).move(direction.strip())
         for _ in range(8):
             QApplication.processEvents()
         widget = window.page_handles.queue.renderQueueListWidget
@@ -2509,8 +2561,9 @@ def install(window) -> None:
         from ..tabs.ProcessTab import queue_job_status
 
         queue_model = window.renderQueue
+        service = queue_service(window)
         rendering = queue_job_status(queue_model) == "rendering"
-        cancelled = queue_model.cancel_selected()
+        cancelled = service.cancel()
         if rendering and cancelled:
             tab = getattr(window, "processTab", None)
             killer = getattr(tab, "killRenderProcess", None)
@@ -2521,21 +2574,19 @@ def install(window) -> None:
         widget = window.page_handles.queue.renderQueueListWidget
         _finish({"stamp": _stamp(), "kind": "canceljob", "cancelled": int(cancelled),
                  "was_rendering": bool(rendering), "rows": widget.count(),
-                 "statuses": [getattr(getattr(row, "state", None), "status", "pending")
-                              for row in queue_model.getQueue()],
+                 "statuses": [row.status for row in service.rows()],
                  "selectedRows": widget.selectedRows()})
         print(f"capture-server: canceljob -> cancelled={cancelled} was_rendering={rendering}", flush=True)
 
     def requeue_job(_spec: str = "") -> None:
         """Put the selected cancelled/failed row back to work: `requeue:`."""
-        queue_model = window.renderQueue
-        requeued = queue_model.requeue_selected()
+        service = queue_service(window)
+        requeued = service.requeue()
         for _ in range(8):
             QApplication.processEvents()
         widget = window.page_handles.queue.renderQueueListWidget
         _finish({"stamp": _stamp(), "kind": "requeue", "requeued": int(requeued),
-                 "statuses": [getattr(getattr(row, "state", None), "status", "pending")
-                              for row in queue_model.getQueue()],
+                 "statuses": [row.status for row in service.rows()],
                  "selectedRows": widget.selectedRows()})
         print(f"capture-server: requeue -> {requeued}", flush=True)
 
@@ -2856,11 +2907,12 @@ def install(window) -> None:
                 report["error"] = "no such job"
                 _finish(report)
                 return
-            window.renderQueue.mark_rendering(job)
+            service = queue_service(window)
+            service.mark_rendering(job)
             if status == "done":
-                window.renderQueue.mark_finished(job)
+                service.mark_finished(job)
             elif fraction_text:
-                window.renderQueue.update_progress(job, float(fraction_text))
+                service.update_progress(job, float(fraction_text))
             window.page_handles.queue.renderQueueListWidget.update()
             for _ in range(4):
                 QApplication.processEvents()
@@ -2967,6 +3019,9 @@ def install(window) -> None:
             return
         if wanted.strip() == "rows:":
             queue_rows()
+            return
+        if wanted.strip() == "queue:rows":
+            queue_rows_snapshot()
             return
         if wanted.startswith("queue:show"):
             show_row(wanted[len("queue:show"):])

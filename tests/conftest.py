@@ -349,6 +349,7 @@ TYPE_MARKERS: dict[str, str] = {
     "test_control_job_verb.py": "control",
     "test_control_preview_verb.py": "control",
     "test_control_queue_add_refusal.py": "control",
+    "test_control_queue_rows_snapshot.py": "control",
     "test_control_queue_service_refusal.py": "control",
     "test_control_scale_verb.py": "control",
     "test_control_start_refusal.py": "control",
