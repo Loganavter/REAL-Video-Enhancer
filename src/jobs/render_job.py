@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import subprocess
 import time
+from dataclasses import dataclass
 
 from PySide6.QtCore import QObject
 
@@ -39,26 +40,69 @@ from ..preview.shadow import MismatchView, ShadowEngine
 from ..preview.state import PreviewBackendKind
 from ..preview.use_cases import job
 
-__all__ = ["RenderJobController", "pane_keeps_its_frame"]
+__all__ = ["PassVerdict", "RenderJobController", "job_ok", "pane_keeps_its_frame", "pass_verdict"]
 
 
 #: The exit codes a completed pass may carry: a clean 0, and the Windows ncnn code the backend reports as success.
 COMPLETED_EXIT_CODES = (0, 3221225477)
 
 
-def pane_keeps_its_frame(return_codes) -> bool:
+def job_ok(code, failure: str = "") -> bool:
+    """Whether ONE job of a pass exited cleanly: an accepted code AND no failure line of its own.
+
+    The worker's own answer (`render_job`'s reader loop): a backend that printed `Error ...`/`Traceback` and then
+    exited 0 did not process the clip, and the row must say so.
+    """
+    return code in COMPLETED_EXIT_CODES and not failure
+
+
+@dataclass(frozen=True)
+class PassVerdict:
+    """THE one verdict of a finished pass: what the log says, what the card says, what the pane keeps.
+
+    Three consumers used to answer "did this pass succeed" independently - the worker (`job_ok`, which knew the
+    backend's own failure line), the log/card (`all(codes) or userKilled`, which knew neither the failure nor that an
+    empty code list is not a success), and the pane (`pane_keeps_its_frame`, codes only). Measured 2026-12-12 on the
+    owner's log: a SIGTERM at 4.5 s printed `render failed: ... SIGTERM`, then `All render processes completed
+    successfully`, and the pane kept a frame of a clip that was never produced - three answers to one question.
+
+    * `completed` - every job exited with an accepted code AND the pass recorded no failure line;
+    * `stopped` - the person stopped it (the ✕). NOT a failure, but NOT "completed successfully" either;
+    * `failed` - neither: the pass stopped before its clip, and the person must be told;
+    * `keep_frame` - may the pane keep its last picture: a completed pass may, and a pass with NO job at all may too
+      (there is no picture of this pass to clear).
+    """
+
+    completed: bool
+    failed: bool
+    stopped: bool
+    keep_frame: bool
+
+
+def pass_verdict(return_codes, *, failures=(), user_killed: bool = False) -> PassVerdict:
+    """By the pass's own facts, the verdict above - one reading for the log, the card, the popup and the pane."""
+    codes = [int(code) for code in (return_codes or ())]
+    recorded = bool(failures)
+    completed = bool(codes) and all(job_ok(code) for code in codes) and not recorded
+    stopped = bool(user_killed) and not completed
+    return PassVerdict(
+        completed=completed,
+        # `[]` (no job ran) is neither a success nor a failure: there is no pass to judge.
+        failed=bool(codes) and not completed and not stopped,
+        stopped=stopped,
+        # `[]` keeps: no job ran, so there is no result of this pass to take off the pane.
+        keep_frame=completed or not codes,
+    )
+
+
+def pane_keeps_its_frame(return_codes, *, failures=()) -> bool:
     """Whether a finished pass may leave its last picture on the pane: only a COMPLETED clip may.
 
-    A pass is complete when every job of it exited with `COMPLETED_EXIT_CODES`. Anything else - a kill from outside
-    (`-15`, the memory killer or the transport's cross), a cancel, a crash - stopped before the clip was complete, so
-    the pane has no result: keeping the last frame there states a result that does not exist. `[]` (no job ran) also
-    keeps, because there is no picture of this pass to clear.
-
-    Pure, so the decision is testable without a window: the caller (`finish`) performs it on the page.
+    Anything else - a kill from outside (`-15`, the memory killer or the transport's cross), a cancel, a crash, a
+    backend error line - stopped before the clip was complete, so the pane has no result to keep. The rule is
+    `pass_verdict`'s (`keep_frame`), not a second spelling of the code check.
     """
-    if not return_codes:
-        return True
-    return all(code in COMPLETED_EXIT_CODES for code in return_codes)
+    return pass_verdict(return_codes, failures=failures).keep_frame
 
 
 class RenderJobController(QObject):
@@ -476,7 +520,7 @@ class RenderJobController(QObject):
                 terminal_log.close()
             self.return_codes.append(self.renderProcess.wait())
             code = self.return_codes[-1]
-            ok = code in COMPLETED_EXIT_CODES and not render_failure
+            ok = job_ok(code, render_failure)
             if not ok and not render_failure:
                 # The MEANING of the code, not the number: `-15` is "killed by SIGTERM (stopped from outside - on this
                 # machine that is usually the memory killer)", and the backend's own last error line follows it.
@@ -529,8 +573,16 @@ class RenderJobController(QObject):
         # generation never moved while the ask's snapshot came from the hand-over's new generation). Resolving the
         # item through `_show_queue_item` opens the OUTPUT once it exists, which stamps the current generation.
         host._show_finished_job_on_queue_pane()
-        if all(return_code in COMPLETED_EXIT_CODES for return_code in self.return_codes) or self._host_field("userKilled"): # 3221225477 comes up when using ncnn on windows for some reason, but no error in output itself.
+        # THE PASS'S ONE VERDICT, read once here and carried by the log, the card and the popup. The three used to
+        # answer differently: this line printed "success" for an EMPTY code list (`all([])`) and for any stop, while
+        # the worker had already logged the backend's own failure - so a SIGTERM'd pass read as a success and the pane
+        # kept a frame the pass never produced (measured 2026-12-12 on the owner's log).
+        verdict = pass_verdict(self.return_codes, failures=self._host_field("_render_failures", ()),
+                              user_killed=bool(self._host_field("userKilled")))
+        if verdict.completed:
             log("All render processes completed successfully")
+        elif verdict.stopped:
+            log("The pass was stopped: not a failure, and not a completed clip")
         else:
             log("Some render processes failed: Error code: " + str(self.return_codes))
             # WHAT, not "check the logs": the sentence names the exit code's meaning (a signal death says which signal
@@ -561,11 +613,11 @@ class RenderJobController(QObject):
         # THE PASS'S ONE VERDICT, read once and carried by the event: `pane_keeps_its_frame` answers "may this pass leave
         # a result on the pane", and the engine's rule 6 asks the same question (`JobFinished.completed`). Computed here
         # rather than three times, so the log, the clear and the shadow cannot disagree.
-        completed = pane_keeps_its_frame(self.return_codes)
+        completed = verdict.keep_frame
         if completed:
             log("preview: keeping the last painted frame at the end of the job")
         host.parent.enableProcessPage()
-        finished_ok = all(code in COMPLETED_EXIT_CODES for code in self.return_codes) or self._host_field("userKilled")
+        finished_ok = not verdict.failed
         # THE FINISHED JOB KEEPS ITS NUMBERS ON THE CARD (owner, 2026-12-02). The 100 ms tick ends WITH the job
         # (`UpdateGUIThread.finished` is this method), so this is the last chance to state them - and the old body
         # stated the opposite: it cleared the render clock and let `_update_run_card` reset the card to `0 / 493`,
