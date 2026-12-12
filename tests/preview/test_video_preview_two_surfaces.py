@@ -703,7 +703,7 @@ def test_set_result_refuses_an_older_generation_and_keeps_the_last_picture(surfa
     first = _picture(*FRAME_SIZE, "#402060")
     surface.set_result(ResultPicture(moment=1.0, picture=first, generation=4))
     assert surface.shown_moment() == pytest.approx(1.0)
-    assert surface._result_generation == 4
+    assert surface._painted_generation == 4
     assert surface._frame.pixelColor(1, 1) == QColor("#402060")
 
     stale = _picture(*FRAME_SIZE, "#30a028")
@@ -729,7 +729,7 @@ def test_set_result_refuses_a_late_frame_within_one_generation(surface):
     # A NEW generation resets the baseline: a lower moment is a legitimate seek result, not a late frame.
     surface.set_result(ResultPicture(moment=0.5, picture=_picture(*FRAME_SIZE, "#204020"), generation=8))
     assert surface.shown_moment() == pytest.approx(0.5)
-    assert surface._result_generation == 8
+    assert surface._painted_generation == 8
     assert surface._result_gap is False
 
 

@@ -358,6 +358,17 @@ class PreviewSink(QObject):
                                    seek_answer=getattr(frame, "seek_answer", None))
         facts = self._frame_facts(source, frame, picture, origin=origin, current=current)
         verdict = self._frame_verdict(facts)
+        # ONE line for the picture the sink actually acted on: source, instance and moment identify WHICH picture,
+        # the three stamped inputs say WHY (a declared origin, the producer's serial, the pane's serial), and the
+        # candidates/winner name the rule that decided it. The `sink drop` / `source decision` lines below stay: they
+        # are this verdict's FORMATTERS, not a second decision. Deduped on (picture, winner) at level 0.
+        telemetry.arbitrate(
+            f"{source} instance={instance} t={0.0 if key.moment is None else float(key.moment):.3f}",
+            inputs={"origin": origin or "-", "serial": serial,
+                    "pane_serial": "-" if current is None else current},
+            candidates=getattr(verdict, "candidates", ()) or (),
+            winner=str(getattr(verdict, "winner", "-") or "-"),
+            code=str(getattr(verdict, "code", "source") or "source"))
         # The verdict IS the decision. `frame.admit` resolves to the picture's source painter; every refusal rule
         # resolves to none, so winner/painter decide whether to paint and code decides what the line names. The
         # RESULT epoch fence (`stale-result`) is the decision the sink has always printed as `why=serial`; that
@@ -461,6 +472,10 @@ class PreviewSink(QObject):
         whose decode came back empty is never asked again - the alternative is a local decode on every 33 ms tick.
         """
         if not path or self._poster_commit is None or self._poster_provider is None:
+            telemetry.decision_line("poster guard", ("no-pipeline", bool(path)),
+                                    why="no-path-or-provider", path=path or "-",
+                                    commit=int(self._poster_commit is not None),
+                                    provider=int(self._poster_provider is not None))
             return
         # A held picture that the current epoch/source cannot own is not this source's picture: drop it BEFORE the
         # "already painted" check, or a finished file from the previous job blocks the poster forever (D1's
@@ -472,11 +487,16 @@ class PreviewSink(QObject):
             self._current_source = None
             self._poster_frame = None
         if self._current_source is not None:
+            telemetry.decision_line("poster guard", ("painted", str(self._current_source)),
+                                    why="real-source-painted", source=str(self._current_source),
+                                    path=path, generation=int(generation))
             return                      # the real source already painted: no fallback needed
         self._cleared = False           # the page asks for the fallback again: an explicit clear is over
         epoch = int(generation)
         key = (str(path), epoch)
         if key in self._poster_failed:
+            telemetry.decision_line("poster guard", ("failed", str(key)),
+                                    why="decode-already-failed", path=str(key[0]), generation=key[1])
             return                      # a failed decode is final for THIS path IN THIS epoch; a new one still tries
         now = time.monotonic()
         if path != self._poster_path or epoch != self._poster_epoch:
@@ -491,6 +511,9 @@ class PreviewSink(QObject):
             self._show_poster(self._poster_epoch)
             return
         if self._poster_pending or now - self._poster_at < self.POSTER_AFTER_S:
+            telemetry.decision_line("poster guard", ("waiting", int(self._poster_pending)),
+                                    why="decode-in-flight-or-grace", pending=int(self._poster_pending),
+                                    path=str(path), generation=epoch)
             return
         self._poster_pending = True
         telemetry.event("sink poster", state="request", path=os.path.basename(str(path)))
@@ -521,8 +544,16 @@ class PreviewSink(QObject):
         """
         frame = self._poster_frame
         if self._cleared or frame is None or self._current_source is not None or self._poster_commit is None:
+            telemetry.decision_line("poster guard", ("cannot-show", int(self._cleared), frame is None,
+                                                     str(self._current_source)),
+                                    why="cleared-or-no-frame-or-painted",
+                                    cleared=int(self._cleared), frame=int(frame is not None),
+                                    source=str(self._current_source), generation=generation)
             return
         if generation is None or (self._page_serial() is not None and int(generation) != int(self._page_serial())):
+            telemetry.decision_line("poster guard", ("stale-epoch", str(generation), str(self._page_serial())),
+                                    why="epoch", generation=str(generation),
+                                    pane_serial=str(self._page_serial()))
             # The poster was decoded for an epoch the pane has left: showing it would put an older picture under the
             # current number. Fail closed - the next `ensure_poster` of THIS epoch decodes its own frame.
             telemetry.event("sink poster", state="dropped", why="epoch")

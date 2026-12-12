@@ -132,6 +132,7 @@ from . import decision
 from .arbiter import Verdict, decide_pane
 from .session import SEEK_SLACK
 from .state import PreviewPhase, frame_interval
+from .transport import telemetry
 
 __all__ = [
     "AskLoan",
@@ -368,7 +369,7 @@ def pane_verdict(*, source_preview: bool, failed: bool, has_picture: bool, durat
     # frame over an unproduced moment is the case study). The page names a source picture; the verdict owns the
     # plate and replaces that name when the plate wins.
     painter = "none" if plate else (source if source else ("file" if has_picture else "none"))
-    return decide_pane({
+    verdict = decide_pane({
         "appearance": bool(appearance),
         "pass_failed": bool(failed),
         "picture": True if has_picture else None,
@@ -378,6 +379,15 @@ def pane_verdict(*, source_preview: bool, failed: bool, has_picture: bool, durat
         "band_s": band,
         "source": painter,
     })
+    # THE pane line: the plate, the band and the askable ceiling are the verdict's inputs, the other rules that
+    # matched are its candidates, and its winner is the rule the page acts on. Deduped on (pane+moment, winner), so
+    # a tick that holds the same answer is silent and a changed verdict speaks.
+    # `t=` is the moment the pane stands on, the same number the verdict compares against `askable_s`.
+    telemetry.arbitrate(f"pane t={float(moment_s):.3f}",
+                        inputs={name: verdict.inputs.get(name) for name in ("band_s", "askable_s", "plate")},
+                        candidates=verdict.candidates,
+                        winner=verdict.winner, code=verdict.code)
+    return verdict
 
 
 def plate_stands(verdict: Verdict) -> bool:
@@ -630,7 +640,13 @@ class JobFinished:
 
 @dataclass(frozen=True)
 class Cleared:
-    """The pane was emptied on purpose (a stop, a job change handled by the page, an explicit clear)."""
+    """The pane was emptied on purpose (a stop, a job change handled by the page, an explicit clear).
+
+    `cause` is the caller's own name for which of those paths it was. It travels with the event so the clear's line
+    can say why, instead of five callers collapsing into one indistinguishable `what=Cleared` pair.
+    """
+
+    cause: str = "explicit"
 
 
 @dataclass(frozen=True)
@@ -767,7 +783,7 @@ def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, .
     if isinstance(event, JobFinished):
         return _job_finished(state, event)
     if isinstance(event, Cleared):
-        return _pane_cleared(state)
+        return _pane_cleared(state, event)
     if isinstance(event, SerialMinted):
         return _serial_minted(state, event)
     if isinstance(event, SourceOpened):
@@ -880,6 +896,10 @@ def _at_or_after_the_ask(state: EngineState, event: FrameArrived) -> bool:
 def _loan_asked(state: EngineState, event: LoanAsked) -> tuple[EngineState, tuple[Effect, ...]]:
     """Rule 3: the page wrote one ask; the loan names its generation and its moment, and supersedes the last one."""
     if event.source is Source.NONE:
+        # Nobody can answer an ask of nobody. It was a silent no-op; the guard now names the missing inputs.
+        telemetry.decision_line("loan guard", ("no-owner", str(event.source)),
+                                why="no-loan-of-nobody", source=str(event.source),
+                                seek=event.seek, target_s=event.target_s)
         return state, ()                 # nobody can answer an ask of nobody: no loan, no line
     return replace(state, loan_pending=True, loan_source=event.source, loan_seek=event.seek,
                    loan_target=event.target_s, half_frame=max(0.0, float(event.half_frame))), ()
@@ -892,6 +912,10 @@ def _loan_closed(state: EngineState, event: LoanClosed) -> tuple[EngineState, tu
     shadow's identity comparison still reads "nothing happened".
     """
     if not state.loan_pending or state.loan_source is not event.source:
+        telemetry.decision_line("loan guard", ("idempotent-close", str(event.source)),
+                                why="no-open-loan", source=str(event.source),
+                                pending=int(state.loan_pending),
+                                owner=str(state.loan_source))
         return state, ()
     return replace(state, loan_pending=False, loan_source=Source.NONE, loan_seek=None,
                    loan_target=None), ()
@@ -1112,6 +1136,10 @@ def _job_started(state: EngineState, event: JobStarted) -> tuple[EngineState, tu
         shape = Source.FEED
     else:
         shape = Source.NONE
+    if shape is Source.NONE:
+        telemetry.decision_line("handover refused", ("start", "no-painter"),
+                                why="no-process-or-block", preview=int(event.preview),
+                                display_attached=int(event.display_attached), rendering=int(event.rendering))
     # 3f STEP 3b (the mint): a start does not mint a number the engine does not own - the PAGE's
     # `_next_result_generation` is the one writer (the job mints at pick, the hold announces it). The start ASKS for the
     # next serial through `SetSerial` and keeps its own copy until the page reports it, so a hand-built start (a harness
@@ -1152,6 +1180,9 @@ def _job_finished(state: EngineState, event: JobFinished) -> tuple[EngineState, 
     """Rule 6: a COMPLETED, readable finish hands the pane to the file AT the moment the picture stood; anything else -
     no file, or a pass that did not finish its clip (its output is a partial file) - keeps the last state."""
     if not (event.readable and event.completed):
+        telemetry.decision_line("handover refused", ("finish", bool(event.readable), bool(event.completed)),
+                                why="not-a-completed-readable-file", readable=int(event.readable),
+                                completed=int(event.completed), source=str(state.source))
         return state, ()
     if state.source is Source.QUEUE:
         # The queue tab still owns the pane; what leaving restores becomes the file.
@@ -1173,7 +1204,7 @@ def _job_finished(state: EngineState, event: JobFinished) -> tuple[EngineState, 
     return new, tuple(effects)
 
 
-def _pane_cleared(state: EngineState) -> tuple[EngineState, tuple[Effect, ...]]:
+def _pane_cleared(state: EngineState, event: Cleared | None = None) -> tuple[EngineState, tuple[Effect, ...]]:
     """Rule 5: the picture AND the ask go; the painter decision and the epoch stay.
 
     What may paint after a clear is what the page asks for next - the page's clear path is only reached where nobody
@@ -1184,6 +1215,10 @@ def _pane_cleared(state: EngineState) -> tuple[EngineState, tuple[Effect, ...]]:
     # route asks the sink for the name: a cleared pane admits nothing until a new painter is named (a tab, a start, an
     # owner change) or asked for. Keeping `source` made the engine admit a decoder frame the page refuses
     # (`engine=admit page=refuse why=loan source=file->-`, live 2026-12-03 3d run 3).
+    cause = "explicit" if event is None else str(event.cause)
+    telemetry.decision_line("clear", (cause, str(state.source), int(state.queue_empty)),
+                            why=cause, source=str(state.source), queue_empty=int(state.queue_empty),
+                            serial=state.serial, had_picture=int(state.has_picture))
     effects: list[Effect] = [Clear()]
     if state.wanted:
         effects.append(SetWanted(False))

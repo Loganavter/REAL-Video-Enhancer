@@ -790,7 +790,7 @@ def test_a_refused_press_leaves_the_generation_and_the_register_untouched(monkey
     assert len(tab._source_register) == 3
     assert _colour_of(pane._original) == QColor(colours[2.0]).name(), (
         "the compare's half is on screen before the press")
-    pane_state_before = (pane.shown_moment(), int(pane._result_generation), _colour_of(pane._original))
+    pane_state_before = (pane.shown_moment(), int(pane._painted_generation), _colour_of(pane._original))
     paints.clear()
 
     tab._on_preview_seek(0.5)
@@ -804,7 +804,7 @@ def test_a_refused_press_leaves_the_generation_and_the_register_untouched(monkey
     assert tab._source_register.owner_of(2.0, generation=7) == "decoder"
     assert _colour_of(tab._source_register.picture_for(2.0, 0.5 / 24.0, generation=7).picture) == QColor(
         colours[2.0]).name(), "the register still holds the same picture for the same moment"
-    assert (pane.shown_moment(), int(pane._result_generation), _colour_of(pane._original)) == pane_state_before, (
+    assert (pane.shown_moment(), int(pane._painted_generation), _colour_of(pane._original)) == pane_state_before, (
         "a refused press changed the picture identity on the pane")
     assert paints.calls == [], "a refused press repainted the pane"
 

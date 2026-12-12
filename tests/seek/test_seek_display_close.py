@@ -135,7 +135,10 @@ def test_display_route_emits_exactly_one_close_line_with_matching_generation(lin
     ticket = tab._press
     assert ticket is session.ticket
     assert (ticket.route, ticket.generation) == ("display", 1)
-    assert [telemetry.parse(line)["_event"] for line in lines] == ["seek press", "seek decide"]
+    # The owner's inputs and the press's verdict now speak before the press action; the ticket's `seek decide`
+    # (the close this file pins) is still the last line, and no existing expectation is dropped.
+    assert [telemetry.parse(line)["_event"] for line in lines] == [
+        "owner decide", "seek press", "arbitrate", "seek decide"]
 
     assert seek.settle_display_answer(tab, landed=("seq", 12), landed_gen=1,
                                       landed_time=62.833, turnaround_ms=578.2) is True
