@@ -489,6 +489,62 @@ TABLE = (
         dict(paused=False, loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None),
         ("set_paused",), False,
     ),
+    # --- W5a: the start, the finish and the tail under the queue tab -----------------------------------------
+    (
+        "rule 8: a job started from the queue tab while PLAYING names the queue and holds it",
+        PLAYING_TAIL, JobStarted(display_attached=True, queue_owns=True, rendering=True),
+        dict(source=Source.QUEUE, covered=Source.FEED, paused=True, serial=7, feed=True,
+             loan_pending=True, loan_source=Source.QUEUE),
+        ("set_serial", "set_source", "set_paused", "ask_loan"), False,
+    ),
+    (
+        "rule 8: a start while the queue tab owns the pane names the queue again and covers the new shape",
+        QUEUE_OVER_FILE, JobStarted(display_attached=True, queue_owns=True, rendering=True),
+        dict(source=Source.QUEUE, covered=Source.FEED, serial=4, paused=True, moment=4.25),
+        ("set_serial", "set_source", "ask_loan"), False,
+    ),
+    (
+        "rule 4: a start while the queue tab owns a PLAYING pane holds it and asks nothing of the queue",
+        replace(QUEUE_OVER_FILE, paused=False), JobStarted(display_attached=True, rendering=True),
+        dict(source=Source.QUEUE, covered=Source.FEED, paused=True, serial=4, moment=4.25),
+        ("set_serial", "set_paused"), False,
+    ),
+    (
+        "rule 6: a finish the queue tab covers makes the file what leaving restores, at the moment it stood",
+        QUEUE_OVER_FILE, JobFinished(readable=True, completed=True),
+        dict(source=Source.QUEUE, covered=Source.FILE, paused=True, moment=4.25, loan_pending=True,
+             loan_source=Source.QUEUE, loan_target=4.25), (), False,
+    ),
+    (
+        "rule 6: a finish under a PLAYING queue pane holds it (the queue asks for nothing)",
+        replace(QUEUE_OVER_FILE, paused=False), JobFinished(readable=True, completed=True),
+        dict(source=Source.QUEUE, covered=Source.FILE, paused=True), ("set_paused",), False,
+    ),
+    (
+        "rule 8: an available tail becomes what the queue tab covers",
+        replace(QUEUE_OVER_FILE, covered=Source.FILE), TailChanged(available=True),
+        dict(source=Source.QUEUE, covered=Source.TAIL), (), False,
+    ),
+    (
+        "rule 8: an available tail the queue tab already covers is not a change",
+        replace(QUEUE_OVER_FILE, covered=Source.TAIL), TailChanged(available=True),
+        dict(source=Source.QUEUE, covered=Source.TAIL), (), True,
+    ),
+    (
+        "rule 8: an unavailable tail the queue tab does not cover corrects nothing",
+        replace(QUEUE_OVER_FILE, covered=Source.FILE), TailChanged(available=False),
+        dict(source=Source.QUEUE, covered=Source.FILE), (), True,
+    ),
+    (
+        "rule 8: an unavailable tail under the queue tab hands what it covered to the block",
+        replace(QUEUE_OVER_FILE, covered=Source.TAIL, feed=True), TailChanged(available=False),
+        dict(source=Source.QUEUE, covered=Source.FEED), (), False,
+    ),
+    (
+        "rule 8: an available tail that already paints says nothing",
+        replace(EMPTY, source=Source.TAIL, feed=True, serial=3, paused=True), TailChanged(available=True),
+        dict(source=Source.TAIL), (), True,
+    ),
 )
 
 
