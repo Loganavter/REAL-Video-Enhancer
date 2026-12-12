@@ -671,3 +671,47 @@ Gates the wave had to move, each named instead of absorbed:
 * The W4b baseline table and the W4b ask table's write sites, and the W4c1 table's read sites, were re-measured as the
   engine and the page grew above them; `check_report_locators.py --fix` rewrote the Logs locator and the README counts
   (297/295 -> 298/296).
+
+## Previewer wave W4c3: the four decisions the page keeps
+
+The plan's W4 tail records B.9, B.12, B.13 and B.14 as **deliberately page-owned**. This is a record plus a gate, not a
+refactor: nothing in this wave moved into the engine. Each row was re-read on this tree (2026-12-12) instead of copied
+from the recon, because `engine.py` has grown since that recon was written (`feed`, `wanted`, `source_preview`, the
+`phase_of` reading). The gate is `tests/contracts/test_preview_boundary.py`'s gate 9, and each row's subject is a symbol
+the gate checks - a rename or a deletion makes the row stale, not green.
+
+<!-- wave-w4c3-owned -->
+| item | the fact | where it lives today | why it stays page-owned | what would have to change for it to move |
+|---|---|---|---|---|
+| `B.9` | the tab hand-back, and the moment the restored painter is seeked to | `src/preview/queue_pane.py:173` `leave` (pause, remember the item's position, announce `TabChanged`, stop the queue decoder, repaint); `src/preview/queue_pane.py:220` `repaint_render_owner` (tail `:236-250`, finished-file decoder `:251-258`, released playback `:259-267`, display feed `:268-274`) | the engine names the source to restore (`EngineState.covered`, rule 4 at `src/preview/engine.py:987-1001`) but names **no moment**: its own comment says the leaving ask's `state.moment` is the covered painter's content time, a different file's clock, so it "would be a guess the engine cannot check". The actual position is the render's `_preview_playhead`, a page fact, and the restored painter is chosen among four page-owned owners (tail, decoder, released file, feed). Admission has already been decided - the engine holds the pane and names the painter - so this is a seek on the page's own transport, not a paint permission. | the engine would need the render's own position as a fact with one identity (the way B.10 gave `TabChanged.position` the queue item's own number), and the four hand-back branches would have to collapse to one seek the engine can name. Until then a `handback_moment` field/event would encode a guess, which is what the gate refuses. |
+| `B.12` | zoom / view mode | `src/preview/controller.py:241` `_on_set_mode`, `:257-263` zoom in/out, `:266` zoom fit, `:283` 1:1; `src/preview/state.py:84-87` `mode` / `zoom_fit` / `zoom`; the page reads the pane's own values at `src/ui/tabs/ProcessTab.py:4858` and `:4861` | a view fact: `phase_of` reads `pictured`, `playing`, `growing`, `produced`, `duration`, `reach`, `playhead`, `fps` (`src/preview/engine.py:296-315`) and the pane's `set_source` guard compares moment and generation (`src/preview/widgets/video_preview.py:725`), never zoom or mode. The controller stores the answer for the widgets and the surface port applies it to the pane. | admission or the engine's phase would have to depend on the view mode/zoom (for example a mode that changes which pixels answer a press), or the compare's picture selection would have to become the engine's decision instead of the pane's. Until then the fact is a display setting with one writer (`PreviewController`) and one storage (`PreviewState`). |
+| `B.13` | keyboard transport (Space, arrows, `.`, compare digits) gated by the phase | the keys are built in `src/preview/controls.py:744` `_build_shortcuts` and emitted through `:1062` `_emit_verb` -> `commandRequested`; wired at `src/ui/tabs/ProcessTab.py:4490`; `PreviewController.dispatch` gates at `src/preview/controller.py:148-158`; the stored phase is written at `:134` from `_resolve_phase(phase)`, and the page passes `phase=self._engine_phase()` at `src/ui/tabs/ProcessTab.py:4922`; the no-push fallback `_derived_phase` applies `engine.phase_of` at `src/preview/controller.py:364` | the widget-to-command map is page-owned INPUT (Qt chords, focus, the bar's shortcuts), but its gate is the phase. Since W4c1 the phase is `engine.phase_of`'s answer, so `dispatch` reads the stored answer (`state.phase`) and must not derive its own; a local derivation is the second rule W4c1 removed, even though `_derived_phase` still exists for command re-emits and a no-engine page. | the engine would have to own the key map or dispatch itself (it knows nothing about widgets), or the page would have to stop passing `_engine_phase()` and re-derive locally. The gate below catches the second case because that is the silent migration: `dispatch` would still compile, but the phase would no longer be the engine's. |
+| `B.14` | the compare mode switch and the compare hold | `src/preview/controller.py:241` `_on_set_mode` (forces the hold off when `single`, `:252-254`), `:297` compare down, `:309` compare up; `src/preview/state.py:87` `compare`; `src/preview/compare.py:67` `CompareController`; the source half is `src/preview/use_cases/present.py:34` `sync_compare_source` and `:234` `paint_publication_pair`; the page's surface port clears it at `src/ui/tabs/ProcessTab.py:352-372` | the compare's SOURCE half is the pane's own `set_source` snapshot for the moment the pane itself shows; the sink publishes the RESULT half and has no source API. No engine field or event carries the mode or the hold: `Source` names who may paint the result, and the pair writer's source/result policy lives on the pane (`compare.py`/`present.py`). The controller's switch is a view command; the hold is a decode/pair decision the pane already owns. | the engine would have to model the two halves and carry the source snapshot's identity (so an admission could accept or refuse a source half), or the sink would have to become the source-half painter. Either is a new admission design, not a rename; until then the named allowance below is the whole source-half surface. |
+
+### The gate
+
+`tests/contracts/test_preview_boundary.py` gate 9 holds four checks, each with a red probe:
+
+* **The engine's vocabulary.** `_engine_foreign_problems` parses every dataclass in `src/preview/engine.py` and fails a
+  class or field name carrying `zoom`, a view mode (`mode`/`*_mode`), `compare`, or a hand-back moment (a hand-back verb
+  plus `moment`/`seek`/`target`/`position`/`time`). `moment` and `covered` are still legal on their own; the red probe
+  adds `zoom`, `mode`, `CompareHeld` and `QueueLeaveMoment` and every one is caught.
+* **`dispatch`'s phase.** `_phase_chain_problems` fails a `dispatch` that calls `_derived_phase`/`phase_of`, fails a
+  gate that does not read `state.phase`, and separately pins that the page's state push still passes
+  `phase=self._engine_phase()`, `observe` stores `_resolve_phase(phase)`, `_resolve_phase` prefers the caller's
+  (engine) phase, `_derived_phase` calls `engine.phase_of`, and the controller imports it. The red probes are a
+  `dispatch` that calls `_derived_phase()` - W4c1 left that function as the same `phase_of`, so a grep for the engine
+  function would have passed it - and a page that passes `phase=None`.
+* **The compare's source half.** `_source_half_problems` names the modules allowed to spell the pane's `set_source`
+  (`ALLOWED_SOURCE_HALF_EDGES`: `present`, `transport`'s capability check, and the page's surface-port clear) and fails
+  any other module that spells it. `PreviewSink` is asserted to spell it not at all. The red probe puts a `set_source`
+  in `src/preview/sink` and a stale allowance with no spelling.
+* **The record's rot.** `_record_problems` checks every cited subject symbol (`QueuePaneController.leave`,
+  `PreviewController.dispatch`, `sync_compare_source`, the `PreviewState` fields, `engine.phase_of`, ...). The red probe
+  deletes the hand-back and the row for `B.9` fails naming `leave` and `repaint_render_owner`. The marker itself is
+  pinned exactly once, and the marked section must still carry all four rows and the four column headings.
+
+**Acceptance.** `tests/contracts`: **44 passed** (all green, including the nine new gate rows). Full suite: **3348
+passed / 66 skipped / 1 xfailed**, exit 0 - nine tests over the brief's 3340 / 65 / 1 baseline, with the environment's
+one-skip delta W4b/W4c1/W4c2 recorded (a source checkout skips one more than the isolated journal run). The journaled
+`test_preview_ui_image` flake passed in this run and was not "fixed".
