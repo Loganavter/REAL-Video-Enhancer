@@ -447,6 +447,48 @@ TABLE = (
         replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE), SourceOpened(Source.QUEUE),
         dict(source=Source.QUEUE, open_frame=Source.QUEUE, paused=True, moment=4.25), (), False,
     ),
+    # --- W5a: the tab hand-back, the owner's other names, and the hold ---------------------------------------
+    (
+        "rule 4: leaving the queue tab restores a preview that is STILL WRITING (covered TAIL)",
+        replace(HELD_FILE, source=Source.QUEUE, covered=Source.TAIL),
+        TabChanged(queue_shows_item=False),
+        dict(source=Source.TAIL, covered=Source.NONE, paused=True, loan_pending=True,
+             loan_source=Source.TAIL),
+        ("set_source", "ask_loan"), False,
+    ),
+    (
+        "rule 4: leaving a PLAYING queue pane holds the transport it hands the pane back to",
+        replace(QUEUE_OVER_FILE, paused=False), TabChanged(queue_shows_item=False),
+        dict(source=Source.FILE, covered=Source.NONE, paused=True),
+        ("set_source", "set_paused", "ask_loan"), False,
+    ),
+    (
+        "the queue field's emptiness travels with the QUEUE name alone, not with any painter",
+        replace(HELD_FILE, queue_empty=False), OwnerNamed(source=Source.FEED, queue_empty=True),
+        dict(source=Source.FEED, queue_empty=False), ("set_source",), False,
+    ),
+    (
+        "an owner change to the painter already named is not a change",
+        HELD_FILE, OwnerNamed(source=Source.FILE),
+        dict(source=Source.FILE), (), True,
+    ),
+    (
+        "rule 8: the owner table's NONE does not take the pane from a block that paints this job",
+        replace(PLAYING_FEED, feed=True), OwnerNamed(source=Source.NONE),
+        dict(source=Source.FEED, feed=True), (), True,
+    ),
+    (
+        "a pause on an EMPTY queue field is a hold like any other (the name stays)",
+        replace(QUEUE_OVER_FILE, queue_empty=True, paused=False), PauseToggled(paused=True),
+        dict(paused=True, queue_empty=True, source=Source.QUEUE), ("set_paused",), False,
+    ),
+    (
+        "rule 3: a resume drops an outstanding loan that belonged to another source",
+        replace(HELD_FEED, loan_pending=True, loan_source=Source.TAIL, loan_seek=9, loan_target=1.5),
+        PauseToggled(paused=False),
+        dict(paused=False, loan_pending=False, loan_source=Source.NONE, loan_seek=None, loan_target=None),
+        ("set_paused",), False,
+    ),
 )
 
 
