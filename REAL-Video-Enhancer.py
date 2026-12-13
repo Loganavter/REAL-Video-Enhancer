@@ -1204,76 +1204,27 @@ class MainWindow(QMainWindow):
         self.processTab.run(renderQueue, confirm_overwrite=False)
 
     def disableProcessPage(self):
-        from src.ui.layout.widget_tree import enabled_widget_children
-
-        # WIDGETS only: `children()` also returns plain `QObject`s, and the i18n relay (`src/ui/i18n._PageRelay`) is
-        # one - `child.setEnabled` on it raised AttributeError and killed `startRender` before the first frame
-        # (measured live 2026-11-24, found by a preview that answered nothing at all).
-        general = self.page_handles.general
-        for child in enabled_widget_children(general.generalSettings):
-            child.setEnabled(False)
-        for child in enabled_widget_children(self.page_handles.advanced.advancedSettings):
-            child.setEnabled(False)
-        # NOT `self.renderQueueTab.children()`: disabling the page disabled its LIST, and the wheel over a disabled
-        # widget does nothing - the owner could not scroll the queue while a render ran (2026-11-22). The tab stays
-        # interactive; only mutations are locked, which keeps the queue coherent under the writer thread that is
-        # consuming it.
+        # Only these locks survive a run, and they guard the queue/job itself rather than the form:
+        # - queue mutations (remove/move refused while the consumer walks the live list -
+        #   appending stays allowed), and
+        # - the rendered-preview controls (a preview render clears the queue and would start
+        #   a second backend job under the running pass).
+        # Everything else stays editable: a running job encodes from the snapshot taken when
+        # it was queued, settings hold pending edits until Apply, and the next queued item
+        # reads the widgets as they stand when it is added - locking the form only forbade
+        # preparing that item while the queue accepts it (carve-outs for the input row, the
+        # Add row, the command field and the pipeline deck all came from this one blanket).
         self.renderQueue.set_locked(True)
-        for child in enabled_widget_children(self.page_handles.encoder.encoderSettings):
-            child.setEnabled(False)
-        # The command line itself stays editable: a running job encodes from the snapshot taken
-        # when it was queued, and the field is the pending manual command the NEXT queued item
-        # will take - locking it only forbade preparing that item while the queue accepts it.
-        command_field = getattr(self.page_handles.encoder, "EncoderCommand", None)
-        if command_field is not None:
-            command_field.setEnabled(True)
         self.page_handles.proc.RenderedPreviewControlsContainer.setEnabled(False)
-        general.scrollArea_4.setEnabled(True)
-        # The settings form is locked through its SECTIONS, not by disabling the scroll contents: the contents also
-        # hold the two rows that stay usable during a render - the input row (choose the next file) and the Add row
-        # (`widget_25`). A child cannot be enabled under a disabled parent, so the parent has to stay enabled and the
-        # sections below it carry the lock (owner, 2026-11-26: the queue accepts new rows while a job runs).
-        general.scrollAreaWidgetContents_4.setEnabled(True)
-        for child in enabled_widget_children(general.scrollAreaWidgetContents_4):
-            child.setEnabled(False)
-        # ... except the two rows that make "add to the queue while a job runs" reachable: the file row (choose the
-        # next input) and the Add row. Their containers are the generated `inputFileContainer`/`widget_25`, reached
-        # through the controls the handles already expose rather than adding two more names to the page's edge. The
-        # path FIELD stays read-only: a typed path never went through the probe, so the only way to load a file is
-        # the Select button, which does.
-        for row in (general.inputFileSelectButton.parentWidget(),
-                    general.addToRenderQueueButton.parentWidget()):
-            if row is not None:
-                row.setEnabled(True)
-        general.widget_5.setEnabled(True)
-        general.outputFileContainer.setEnabled(True)
-        general.openOutputFolderButton.setEnabled(True)
-        general.outputFileContainer.setEnabled(True)
-        # The pipeline deck (stage cards with the model choices) stays usable for the same
-        # reason as the command field: a running job encodes from its snapshot, and the next
-        # queued item reads the combos as they stand when it is added - locking the cards
-        # only forbade choosing the next item's models while the queue accepts it.
-        pipeline_deck = getattr(general, "pipelineDeck", None)
-        if pipeline_deck is not None:
-            pipeline_deck.setEnabled(True)
+        # The input path field too: typing a path mid-render would queue it unprobed
+        # (stale dimensions), and the Select button - which probes - stays usable.
+        self.page_handles.general.inputFileText.setEnabled(False)
 
     def enableProcessPage(self):
-        from src.ui.layout.widget_tree import enabled_widget_children
-
-        general = self.page_handles.general
-        for child in enabled_widget_children(general.generalSettings):
-            child.setEnabled(True)
-        for child in enabled_widget_children(self.page_handles.advanced.advancedSettings):
-            child.setEnabled(True)
+        """Undo `disableProcessPage`'s locks (see there)."""
         self.renderQueue.set_locked(False)
-        for child in enabled_widget_children(self.page_handles.encoder.encoderSettings):
-            child.setEnabled(True)
         self.page_handles.proc.RenderedPreviewControlsContainer.setEnabled(True)
-        # Undo `disableProcessPage`'s section-by-section lock (it keeps two rows usable mid-run, so the contents stay
-        # enabled and every section under them was disabled one by one).
-        general.scrollAreaWidgetContents_4.setEnabled(True)
-        for child in enabled_widget_children(general.scrollAreaWidgetContents_4):
-            child.setEnabled(True)
+        self.page_handles.general.inputFileText.setEnabled(True)
 
     def loadVideo(self, inputFile, multi_file=False):
         if "{MULTIPLE_FILES}" in inputFile.strip().replace(" ", ""):

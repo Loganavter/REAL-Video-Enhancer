@@ -432,6 +432,9 @@ def test_the_add_row_stays_usable_while_a_render_runs(qapp):
     assert command_field.isEnabled(), (
         "the encoder command line is locked during a render - the next queued item "
         "cannot be given a manual command while the queue accepts it")
+    assert not window.page_handles.proc.RenderedPreviewControlsContainer.isEnabled(), (
+        "the rendered-preview controls stay locked: a preview render would clear the "
+        "queue and start a second backend job under the running pass")
 
     enable()
 
@@ -439,6 +442,7 @@ def test_the_add_row_stays_usable_while_a_render_runs(qapp):
     assert page.upscaleModelComboBox.isEnabled(), "enableProcessPage must undo every lock disableProcessPage set"
     assert page.qualityPresetComboBox.isEnabled()
     assert page.addToRenderQueueButton.isEnabled()
+    assert window.page_handles.proc.RenderedPreviewControlsContainer.isEnabled()
 
 
 # -- 8. a folder add queues every file, or names each one it left out (defect 11, 2026-12-08) -------------------------
