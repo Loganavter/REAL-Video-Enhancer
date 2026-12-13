@@ -1132,12 +1132,13 @@ def test_a_percent_that_arrives_later_puts_the_chip_on_and_a_still_percent_keeps
     assert _badge_region(row).override_bg_color == chip, "selecting the row dropped the badge's own plate"
 
 
-def test_the_tab_and_the_card_resolve_the_same_badge_chip_above_their_surface(qapp):
-    """No host paints the badge unpainted, and neither resolves the SELECTION colour for it.
+def test_the_tab_and_the_card_resolve_a_chip_clear_of_their_own_surface(qapp):
+    """Each host's chip (and selection plate) steps clear of ITS ground; the hosts need not agree with each other.
 
-    The chip used to borrow `list_item.background.focused`, which `QueueRowColors.selected` also resolves - so the
-    badge's plate was the row's selection plate, and on the card's `surface.list` it was one lightness step from the
-    surface: painted, and invisible. The chip is its own step up from both host surfaces now, and both hosts agree.
+    The grounds differ - the tab's `dialog.background`, the card's `surface.list`, which in the dark look IS
+    the shipped selection colour - so the card climbs one rung higher for both plates. The chip never resolves
+    its host's SELECTION colour (the old borrowing made it invisible on the card), and the card's selected
+    plate must differ from the card's ground (measured 2026-12-13: it used to equal it exactly).
     """
     from PySide6.QtGui import QColor
     from sli_ui_toolkit.theme import ThemeManager
@@ -1150,15 +1151,21 @@ def test_the_tab_and_the_card_resolve_the_same_badge_chip_above_their_surface(qa
     tab_chip = tab_table._colors.badge_bg
     card_chip = card_table._colors.badge_bg
     assert tab_chip is not None and card_chip is not None, "a host resolves no badge colour"
-    assert tab_chip == card_chip, f"the two hosts paint different chips: {tab_chip} vs {card_chip}"
-    assert tab_chip != tab_table._colors.selected, "the chip IS the selection colour - it disappears when selected"
-    assert card_chip != card_table._colors.selected
+    assert tab_chip != tab_table._colors.selected, "the tab chip IS its selection colour - it disappears when selected"
+    assert card_chip != card_table._colors.selected, "the card chip IS its selection colour - it disappears when selected"
 
     manager = ThemeManager.get_instance()
-    for surface_token in ("dialog.background", "surface.list"):
-        surface = QColor(manager.get_color(surface_token))
-        assert abs(tab_chip.lightness() - surface.lightness()) >= 4, (
-            f"the chip is {tab_chip.name()} on {surface_token} {surface.name()}: not a plate, a smudge")
+    tab_ground = QColor(manager.get_color("dialog.background"))
+    card_ground = QColor(manager.get_color("surface.list"))
+    assert tab_table._colors.selected != tab_ground, "the tab's selected plate IS its ground - selection invisible there"
+    assert card_table._colors.selected != card_ground, "the card's selected plate IS its plate - selection invisible there"
+    if card_ground.lightness() < 128:  # the dark look, where the two grounds differ by exactly the selected rung
+        assert card_table._colors.selected != tab_table._colors.selected, (
+            "both hosts paint the same selected plate although their grounds differ by a rung - "
+            "the card's plate must step clear of its own ground, not the tab's")
+    for chip, ground in ((tab_chip, tab_ground), (card_chip, card_ground)):
+        assert abs(chip.lightness() - ground.lightness()) >= 4, (
+            f"the chip is {chip.name()} on ground {ground.name()}: not a plate, a smudge")
 
 
 # --- 11. the frame: one rounded plate, the rows inside it, and a band that stays in the list -------
@@ -1347,19 +1354,15 @@ def test_the_selected_row_carries_white_text_on_the_highlight():
             return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
         return 0.2126 * channel(colour.red()) + 0.7152 * channel(colour.green()) + 0.0722 * channel(colour.blue())
 
-    for theme, expected in (("dark", "#343b47"), ("light", "#e8e3d8")):
+    for theme, expected in (("dark", "#2c313c"), ("light", "#e8e3d8")):
         palette = toolkit_theme.palette(theme)
         plate = palette["queue.row.selected"]
         value = plate.name().lower()
         assert value == expected, f"{theme}: the selected row paints {value}, not the expected {expected}"
-        # The plate must clear BOTH host surfaces - on the info card it sits on surface.list and used to equal
-        # it exactly (#2c313c in the dark look), which made selection on the card invisible (2026-12-13).
-        for surface_token in ("dialog.background", "surface.list"):
-            assert value != palette[surface_token].name().lower(), (
-                f"{theme}: the selected plate IS the {surface_token} surface - selection would be invisible there")
-        # The fps chip shares this rung's VALUE in the dark look (#343b47) but reads its own token
-        # (card.chip.background): changing one hex must not repaint the other - that coupling, not equal
-        # values, was the 2026-12-09 incident.
+        # The tab's plate must clear the tab's ground (dialog.background). The card's ground IS this colour in
+        # the dark look, so the card resolver steps above it per host - pinned in the chip test below.
+        assert value != palette["dialog.background"].name().lower(), (
+            f"{theme}: the selected plate IS the dialog.background surface - tab selection would be invisible")
         assert "card.chip.background" in palette and "queue.row.selected" in palette
         ink = palette["dialog.text"]
         lighter, darker = max(_lum(ink), _lum(plate)), min(_lum(ink), _lum(plate))

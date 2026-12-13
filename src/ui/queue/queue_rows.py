@@ -1178,8 +1178,14 @@ class QueueRowColors:
     menu_bg: QColor | None = None
 
 
-def queue_row_colors() -> "QueueRowColors":
+def queue_row_colors(*, surface_token: str | None = "dialog.background") -> "QueueRowColors":
     """The app's palette for a queue row, read from the toolkit tokens - ONE mapping for both hosts.
+
+    `surface_token` is the ground the rows sit on: the tab's own `dialog.background`, or `None` for the card,
+    whose plate is the host's `surface.list`. The selection and badge plates are picked as steps CLEAR of
+    that ground (and of each other): the shipped selected step IS the card's ground in the dark look, so at
+    the card's ground the resolver steps up a rung instead - each host gets a selection plate that reads on
+    its own underlay (measured 2026-12-13: card selected plate RGB == card surface RGB).
 
     A `ButtonRow.color` is a QColor taken once (a `Text(color_token=...)` would follow the theme by itself, a row cannot),
     so the palette has to be resolved somewhere and restated when the theme moves. It used to be the General page's
@@ -1195,9 +1201,8 @@ def queue_row_colors() -> "QueueRowColors":
     which is ALSO `selected` here and is tuned for `list_item.background.normal` (#383838) - on RVE's surfaces
     (#1f232a / #2c313c) that chip was a couple of luminance steps from the row and therefore invisible, and under the
     selection plate it was the very same colour, so the only plate ever seen under a percent was the ROW's. The badge
-    takes the pressed step (`button.toggle.background.pressed`): clearly above both host surfaces and still
-    above the selection plate (`queue.row.selected`, itself one step above the card's surface.list since
-    2026-12-13), so the chip stays a chip in every state.
+    takes a step clear of the host ground and of the selection plate (see the surface step above), so the
+    chip stays a chip in every state, on either host.
     """
     try:
         from sli_ui_toolkit.theme import ThemeManager
@@ -1212,17 +1217,33 @@ def queue_row_colors() -> "QueueRowColors":
             return None
         return QColor(colour) if colour is not None else None
 
+    def stepped(candidates: list[str], taken: list[QColor | None]) -> QColor | None:
+        """First candidate clearing every taken colour by a lightness step; the last resolvable as fallback."""
+        fallback = None
+        for name in candidates:
+            colour = token(name)
+            if colour is None:
+                continue
+            fallback = colour
+            if all(other is None or abs(colour.lightness() - other.lightness()) >= 8 for other in taken):
+                return colour
+        return fallback
+
+    ground = token(surface_token) if surface_token else token("surface.list")
+    # The row's OWN selection surface: one token, one meaning per host ground (see the docstring). Two widgets
+    # painted this before and a change for one repainted the other.
+    selected = stepped(["queue.row.selected", "dialog.button.hover", "button.toggle.background.pressed"], [ground])
+    # The badge's own chip: a step clear of the ground AND of the selection plate (see the docstring).
+    badge_bg = stepped(["dialog.button.hover", "button.toggle.background.pressed",
+                        "list_item.background.focused"], [ground, selected])
+
     return QueueRowColors(
         label=token("dialog.text"),
         muted=token("label.text.muted"),
         accent=token("accent"),
-        # The row's OWN selection surface: one token, one meaning. Two widgets painted this before and a change for
-        # one repainted the other (owner, 2026-12-09).
-        selected=token("queue.row.selected") or token("list_item.background.focused"),
+        selected=selected or token("list_item.background.focused"),
         thumb_bg=token("dialog.background"),
-        # The badge's own chip: one step above the row surface and NOT the selection colour (see the docstring).
-        badge_bg=(token("button.toggle.background.pressed") or token("dialog.button.hover")
-                  or token("list_item.background.hover") or token("dialog.background")),
+        badge_bg=badge_bg or token("dialog.background"),
         # The plate the whole row lights up under the pointer (`button.toggle.background.hover` is the toolkit's own
         # hover fill) - the only region that paints a background on hover.
         hover=token("button.toggle.background.hover"),
@@ -2242,7 +2263,7 @@ class QueueRowsView(SurfaceScrollArea):
         self._col_split: tuple[float | None, float | None] = (None, None)
         # A body built on its own (a probe or a test) resolves the app's palette too; the table overrides it through
         # `set_colors` with the same answer.
-        self._colors = queue_row_colors()
+        self._colors = queue_row_colors(surface_token=surface_token)
         self._source: QueueRowSource | None = None
         self._jobs: list[Any] = []
         self._keys: list[str] = []
@@ -3669,8 +3690,9 @@ class RenderQueueTable(QWidget):
         super().__init__(parent)
         self._metrics = metrics or QueueRowMetrics.resolve()
         # Resolved here, not by the host: the tab and the card are the same widget and must not depend on one of them
-        # remembering to hand the palette over. A host may still `set_colors(...)` an explicit snapshot.
-        self._colors = queue_row_colors()
+        # remembering to hand the palette over. A host may still `set_colors(...)` an explicit snapshot. The
+        # surface is this table's own ground (the card's `None` selects its plate-relative steps).
+        self._colors = queue_row_colors(surface_token=surface_token)
         self._items: list[str] = []
         self._current = -1
         self._selected: set[int] = set()
@@ -4282,7 +4304,7 @@ class RenderQueueTable(QWidget):
 
     def _on_theme_changed(self, *_args) -> None:
         """Restate the row palette from the new tokens (the rows carry QColors, not token names)."""
-        self.set_colors(queue_row_colors())
+        self.set_colors(queue_row_colors(surface_token=getattr(self, "_surface_token", "dialog.background")))
 
     def set_colors(self, colors: QueueRowColors) -> None:
         self._colors = colors

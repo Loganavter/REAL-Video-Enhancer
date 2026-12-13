@@ -2248,7 +2248,8 @@ class GeneralSettingsPage:
         was resolving nothing at all, so one host had colours and the other did not. One mapping, and the table
         re-resolves it on `theme_changed` by itself - this call keeps the card's own scale/theme pass explicit.
         """
-        self.infoQueueRows.set_colors(queue_row_colors())
+        # surface_token=None: the card's ground is its own surface.list plate, so the palette steps clear of it.
+        self.infoQueueRows.set_colors(queue_row_colors(surface_token=None))
 
     def _render_queue_preview_text(self, language: str | None = None) -> None:
         """The card's one sentence and its column captions, from the catalogue - restated on every pane pass."""
