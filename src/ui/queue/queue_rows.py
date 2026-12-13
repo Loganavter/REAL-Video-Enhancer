@@ -341,18 +341,21 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics,
     """The row's column geometry at `width` x `height`, narrow case first.
 
     `share_a` and `share_b` are optional FRACTIONS OF THE ROW'S WIDTH: `a` is the Exports/Properties boundary (the end
-    of the title column), `b` the Properties/Status boundary (the end of the properties column, just left of the fixed
-    right block). Both ``None`` is the shipped arithmetic, byte for byte - the default is not a change. When present,
-    the same rules hold: the title never below `title_min`, the properties column dropped when it cannot hold a path,
-    the fixed right block (status/badge/menu) keeps its width AND its right-aligned position, and `a < b` with at
-    least one `gap` of air between them. Absurd shares (0.0, 1.0, `a > b`) are clamped into that space, never raised.
+    of the title column), `b` the Properties/Status boundary - the properties column's right edge AND the status
+    column's left edge, one `gap` of air between them. Both ``None`` is the shipped arithmetic, byte for byte - the
+    default is not a change. When present, the same rules hold: the title never below `title_min`, the properties
+    column dropped when it cannot hold a path, the badge and the menu keep their width AND their right-aligned
+    position, the status column is the FLEXIBLE part of the right side (its left edge is `b`, its width runs to the
+    badge and never drops below `status_w`, so a long state word like "Canceled" fits whole when `b` is dragged
+    left), and `a < b` with at least one `gap` of air between them. Absurd shares (0.0, 1.0, `a > b`) are clamped
+    into that space, never raised.
 
-    The order of the decisions is the design: the fixed parts are placed first (thumbnail, then the right block
-    status/badge/menu, which never shrink), the middle is whatever is left, the title takes `title_share` of it (never
-    less than `title_min`), and the properties column takes the REST - no cap, so a wide row gives the pipeline and the
-    path the room the card does not have. When that rest is narrower than `path_min` the column is dropped entirely and
-    the title takes the whole middle; when it can hold the path but not the pipeline line (`props_min`), only the path
-    is painted.
+    The order of the decisions is the design: the fixed parts are placed first (thumbnail, then the badge and menu,
+    which never shrink, and the status column at its floor width), the middle is whatever is left, the title takes
+    `title_share` of it (never less than `title_min`), and the properties column takes the REST - no cap, so a wide
+    row gives the pipeline and the path the room the card does not have. When that rest is narrower than `path_min`
+    the column is dropped entirely and the title takes the whole middle; when it can hold the path but not the
+    pipeline line (`props_min`), only the path is painted.
 
     At 1.0 (metrics resolved from the shipped font: 214 px of fixed parts, both gaps and the two 6/8 px insets
     included) the ROW's thresholds are:
@@ -391,17 +394,21 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics,
     thumb_y = max(0, (height - metrics.thumb_h) // 2)
     thumb = QRectF(inset, thumb_y, min(metrics.thumb_w, width), min(metrics.thumb_h, height))
 
-    right = (metrics.status_w + metrics.status_gap + metrics.badge_w + metrics.badge_gap + metrics.menu_w)
-    right_x = max(0, width - inset - right)
     band = max(0, height - 2 * pad)
-    status = QRectF(right_x, pad, metrics.status_w, band)
-    badge = QRectF(right_x + metrics.status_w + metrics.status_gap,
-                   max(0, (height - metrics.badge_h) // 2), metrics.badge_w, metrics.badge_h)
-    menu_x = right_x + metrics.status_w + metrics.status_gap + metrics.badge_w + metrics.badge_gap
+    # The badge and the menu are the fixed right block. The STATUS column left of the badge is flexible: with
+    # shares its left edge is the `b` boundary, so dragging `b` left widens it instead of leaving dead air before
+    # a fixed-width status whose text then elides ("Canceled" did not fit its 46px). Its floor is the shipped
+    # `status_w`, which is also where it sits with no shares - the default stays byte-identical.
+    status_min = metrics.status_w
+    badge_x = max(0, width - inset - metrics.menu_w - metrics.badge_gap - metrics.badge_w)
+    badge = QRectF(badge_x, max(0, (height - metrics.badge_h) // 2), metrics.badge_w, metrics.badge_h)
+    menu_x = badge_x + metrics.badge_w + metrics.badge_gap
     menu = QRectF(menu_x, pad, metrics.menu_w, band)
+    status_x_default = badge_x - metrics.status_gap - status_min
+    status = QRectF(status_x_default, pad, status_min, band)
 
     left = inset + metrics.thumb_w + gap
-    middle = max(0, right_x - gap - left)
+    middle = max(0, status_x_default - gap - left)
     title = QRectF(left, 0, middle, height)
     props = empty
     path_icon = empty
@@ -416,10 +423,11 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics,
         title_w = max(metrics.title_min, int(round(metrics.title_share * middle)))
         column_w = middle - gap - title_w
     else:
-        # The two boundaries as fractions of the ROW's width. The fixed right block stays at `right_x`, so `b` (the
-        # properties column's right edge) can never pass `right_x - gap`; `a` keeps a `gap` of air before it.
+        # The two boundaries as fractions of the ROW's width. The badge stays put, so `b` (the properties column's
+        # right edge and the status column's left edge, minus its air) can never pass the status floor:
+        # `status_x_default - gap`; `a` keeps a `gap` of air before it.
         default_title_w = max(metrics.title_min, int(round(metrics.title_share * middle)))
-        limit = max(0, right_x - gap)
+        limit = max(0, status_x_default - gap)
 
         def boundary(value: float | None, fallback: float) -> float:
             if value is None:
@@ -441,6 +449,12 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics,
             a_x = max(left + metrics.title_min, b_x - gap)
         title_w = min(max(metrics.title_min, int(round(a_x - left))), middle)
         column_w = int(round(b_x)) - left - title_w - gap
+    # The status column starts at the `b` boundary (plus its air) and runs to the badge; with no shares that is
+    # the shipped fixed cell. A dropped properties column leaves the title the whole span up to the status air.
+    status_x = status_x_default if share_a is None and share_b is None else int(round(b_x)) + gap
+    status = QRectF(status_x, pad, max(0, badge_x - metrics.status_gap - status_x), band)
+    middle = max(0, status_x - gap - left)
+    title = QRectF(left, 0, middle, height)
     if column_w >= metrics.path_min:
         title = QRectF(left, 0, max(0, title_w), height)
         column_x = left + title.width() + gap
@@ -3024,7 +3038,9 @@ class QueueHeaderStrip(QWidget):
         columns = self._columns()
         shift = float(getattr(self, "_row_span", 0))
         a = float(columns.title.right()) if not columns.title.isEmpty() else float(columns.title.x())
-        b = float(columns.props.right()) if not columns.props.isEmpty() else float(columns.status.x())
+        # `b` is one boundary: the properties column's right edge and the status column's left edge minus its air.
+        b = (float(columns.props.right()) if not columns.props.isEmpty()
+             else float(columns.status.x()) - float(self._metrics.gap))
         return a + shift, b + shift
 
     def _hit_boundary(self, x: float) -> str | None:

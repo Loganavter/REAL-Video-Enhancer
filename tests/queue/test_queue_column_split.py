@@ -6,7 +6,8 @@ that one answer, never to a second renderer. What this file pins:
 * **the default is not a change** - with no saved shares the geometry is byte-for-byte the pre-change arithmetic at
   three widths, and the table/header report ``(None, None)``;
 * **shares move the boundaries, clamps hold** - the title keeps its floor, the properties column is dropped when it
-  cannot hold a path, the fixed right block keeps its width, ``a < b`` with air, and absurd shares (0.0, 1.0, a > b)
+  cannot hold a path, ``b`` is the status column's left edge (badge/menu stay right-aligned; the status column
+  widens/narrows between its floor and the badge), ``a < b`` with air, and absurd shares (0.0, 1.0, a > b)
   and a hand-edited junk string never raise or leave a region outside its own row;
 * **the gesture is on the header** - a synthetic drag moves a boundary live and emits ``split_changed`` exactly once,
   on release, not on each move;
@@ -190,6 +191,53 @@ def test_shares_move_both_boundaries(qapp):
     assert moved.props.right() < default.props.right() - 50
     assert not moved.props.isEmpty() and not moved.title.isEmpty()
     _sane(moved, width, 44, m)
+
+
+def test_status_column_left_edge_is_the_b_boundary(qapp):
+    """`b` moves the status column's LEFT edge; badge and menu stay pinned.
+
+    The status column is the flexible part of the right side: dragging `b`
+    left widens it (a long state word like "Canceled" fits whole instead of
+    eliding in the shipped 46px), dragging right narrows it to its floor -
+    never below `status_w` - while badge/menu keep their right-aligned x.
+    """
+    m = QueueRowMetrics()
+    width = 1200
+    default = queue_row_columns(width, 44, m)
+    widened = queue_row_columns(width, 44, m, 0.35, 0.70)
+    assert widened.status.x() < default.status.x() - 100
+    assert widened.status.width() > default.status.width() + 100
+    assert widened.props.right() == pytest.approx(widened.status.x() - m.gap)
+    assert widened.badge.x() == default.badge.x()
+    assert widened.menu.x() == default.menu.x()
+    _sane(widened, width, 44, m)
+
+    floored = queue_row_columns(width, 44, m, 0.35, 1.0)
+    assert floored.status.width() == pytest.approx(m.status_w)
+    assert floored.status.x() == pytest.approx(default.status.x())
+    _sane(floored, width, 44, m)
+
+
+def test_dragging_b_moves_the_status_column_and_its_caption(qapp):
+    table = _table(qapp)
+    header = table.header()
+    row = table.body().rows()[0]
+    _a, b_before = header._boundaries()
+    status_before = row.region_rect("status")
+    badge_before = row.region_rect("badge")
+    caption_before = header.caption_labels()[QUEUE_CAPTION_STATUS].x()
+
+    _drag(qapp, header, b_before, -180, "b")
+    _settle(qapp)
+
+    status_after = row.region_rect("status")
+    assert status_after.x() < status_before.x() - 100
+    assert status_after.width() > status_before.width() + 100
+    assert row.region_rect("badge").x() == badge_before.x()
+    assert header.caption_labels()[QUEUE_CAPTION_STATUS].x() < caption_before - 100
+    # No dead air: the properties column's right edge is the status air line.
+    columns = row.columns()
+    assert columns.props.right() == pytest.approx(columns.status.x() - row._metrics.gap)
 
 
 def test_absurd_shares_and_narrow_row_are_clamped(qapp):
