@@ -1044,7 +1044,12 @@ class QueueRowSource:
         landed at 358,137). The row passes the pressed REGION's centre; a caller with no point (a synthetic open) keeps
         the row's centre, which is the answer it always had.
         """
-        self.select(row)
+        # The menu's subject becomes the selection WITHOUT moving the model's cursor: `select()` also sets
+        # the current row, and the preview pane follows currentRowChanged - so a "..." click used to open
+        # the row's video in the pane on its way to the menu (reported 2026-12-13). Set-only, like the
+        # right-click path, and a row already inside a multi-selection keeps the whole selection.
+        if int(row) not in self.selected():
+            self.set_selected([int(row)])
         widget = self.list_widget()
         if widget is None:
             return
@@ -1067,6 +1072,16 @@ class QueueRowSource:
             widget.customContextMenuRequested.emit(widget.mapFromGlobal(global_point))
         except Exception:  # pragma: no cover - a list double without the signal
             pass
+        # The asking host's plates read the model, and this sync arrives without currentRowChanged (the
+        # signal a mirrored card rides for foreign restates) - restate the asking table itself, as the
+        # band commit does, or its row keeps painting the pre-menu selection.
+        owner = getattr(anchor, "_key_owner", None)
+        body = getattr(owner, "_body", None) if owner is not None and owner is not widget else None
+        if body is not None:
+            try:
+                body.restate()
+            except Exception:  # pragma: no cover - a host double without a body
+                pass
 
 
 class QueueRowPainter:

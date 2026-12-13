@@ -500,6 +500,36 @@ def test_the_menu_region_asks_the_tab_for_its_menu(qapp, language):
     assert queue.selectedRows() == [0], "the menu must open for the row the card picked"
 
 
+def test_a_menu_press_does_not_move_the_current_row(qapp, language):
+    """Reported 2026-12-13: a "..." click opened the row's video in the preview on its way to the menu.
+
+    `open_menu` selected through `select()`, which also moves the model's current row - and the preview
+    follows currentRowChanged. The menu's subject becomes the selection without moving the cursor (the
+    right-click path's own shape): selectedRows names the row, currentRow (and the preview) stays put.
+    """
+    from PySide6.QtTest import QTest
+
+    wired = _wired(qapp)
+    page, queue, tab, tab_list = wired.page, wired.queue, wired.tab, wired.tab_list
+    for index in range(3):
+        queue.add(_option(f"/videos/menu_{index}.mkv"))
+    tab.refreshQueueRows()
+    tab_list.select(0)
+    _settle(qapp)
+    assert tab_list.currentRow() == 0
+
+    seen = []
+    tab_list.customContextMenuRequested.connect(lambda point: seen.append(point))
+    row = page.infoQueueRows.row_widget(2)
+    QTest.mouseClick(row, Qt.MouseButton.LeftButton, pos=row.columns().menu.center().toPoint())
+    _settle(qapp)
+
+    assert seen, "the '...' did not ask for its context menu"
+    assert queue.selectedRows() == [2], "the menu's subject must be the row that was picked"
+    assert tab_list.currentRow() == 0, "the '...' click moved the current row - the preview would follow it"
+    assert page.infoQueueRows.row_widget(2).row_text().selected, "the card row did not restate after the menu sync"
+
+
 # --- 8. the card's row plate: ONE rect, and the card clears the MODEL's selection ----------------
 
 def _edge_run(row):
