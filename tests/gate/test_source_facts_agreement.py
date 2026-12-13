@@ -43,8 +43,9 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {"brand_raw":
 from src.media.encode_plan import SourceFacts, describe_encode, resolve_encode_plan  # noqa: E402
 from src.media.video_probe import source_bit_depth  # noqa: E402
 
-#: A 10-bit bt709 clip with auto-HDR ON: the delivery keeps 10 bits because the SOURCE does, and the tags are
-#: the source's. This is the configuration where the card used to say `8 bit`.
+#: A 10-bit bt709 clip with auto-HDR ON and the combo at its 8-bit default: the delivery is the combo's
+#: format (the resolver no longer upgrades behind the user's choice, 2026-12-13), and the tags are the
+#: source's. This is the configuration where the card used to say `8 bit` beside a 10-bit line.
 SETTINGS = {"encoder": "hevc_nvenc", "video_encoder_speed": "p1", "video_quality": "10",
             "video_pixel_format": "yuv420p", "auto_hdr_mode": "True", "encoder_command": ""}
 SOURCE = SourceFacts(pixel_format="yuv420p10le", color_space="bt709",
@@ -78,11 +79,12 @@ def test_the_plan_the_line_and_the_backend_argv_declare_one_format(monkeypatch) 
     plan = resolve_encode_plan(_Settings(SETTINGS), SOURCE)
     line = plan.command_line()
 
-    # 1. what the plan declares and what the line states are the same fact, read two ways
+    # 1. what the plan declares and what the line states are the same fact, read two ways: the combo's
+    # 8-bit choice, NOT upgraded behind it despite the 10-bit source.
     facts = describe_encode(line)
-    assert plan.pixel_format == "yuv420p10le", plan.pixel_format
+    assert plan.pixel_format == "yuv420p", plan.pixel_format
     assert facts.pixel_format == plan.pixel_format, (facts.pixel_format, plan.pixel_format)
-    assert facts.bit_depth == plan.bit_depth == 10, (facts.bit_depth, plan.bit_depth)
+    assert facts.bit_depth == plan.bit_depth == 8, (facts.bit_depth, plan.bit_depth)
 
     # 2. the backend argv carries that same name in its encoder string
     from src.ui.render import render_command
@@ -102,7 +104,8 @@ def test_the_plan_the_line_and_the_backend_argv_declare_one_format(monkeypatch) 
                    "precision": "auto", "tensorrt_optimization_level": "5"}),
         is_overwrite=True, notice=lambda _m: None)
     encoder_text = argv[argv.index("--custom_encoder") + 1]
-    assert "-pix_fmt yuv420p10le" in " ".join(shlex.split(encoder_text)), encoder_text
+    encoder_tokens = shlex.split(encoder_text)
+    assert encoder_tokens[encoder_tokens.index("-pix_fmt") + 1] == "yuv420p", encoder_text
 
 
 def test_the_facts_card_shows_the_declared_format_and_depth(qapp) -> None:
@@ -121,8 +124,11 @@ def test_the_facts_card_shows_the_declared_format_and_depth(qapp) -> None:
     shown_depth = page.infoFactValues["Bit Depth:"].text()
     # in == out, so the cell states ONE value, and it is the declared one
     assert plan.pixel_format in shown_format, (shown_format, plan.pixel_format)
-    assert shown_depth == f"{plan.bit_depth} bit", (shown_depth, plan.bit_depth)
-    assert "8 bit" not in shown_depth, "the card re-derived the depth instead of reading the plan"
+    expected_depth = (
+        f"{plan.bit_depth} bit" if SOURCE.bit_depth == plan.bit_depth
+        else f"{SOURCE.bit_depth} bit → {plan.bit_depth} bit"
+    )
+    assert shown_depth == expected_depth, (shown_depth, plan.bit_depth)
 
 
 @pytest.mark.parametrize("name, expected", [

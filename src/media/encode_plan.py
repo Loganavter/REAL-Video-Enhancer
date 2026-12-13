@@ -33,14 +33,6 @@ PIXEL_FORMAT_ITEMS: dict[str, str] = {
     "yuv444p (10 bit)": "yuv444p10le",
 }
 
-#: The 10-bit sibling of an 8-bit delivery format: what a >=10-bit source or an HDR delivery is upgraded to.
-TEN_BIT_SIBLING: dict[str, str] = {
-    "yuv420p": "yuv420p10le",
-    "yuv422p": "yuv422p10le",
-    "yuv444p": "yuv444p10le",
-}
-
-
 @dataclass(frozen=True)
 class SourceFacts:
     """What the probe found. Empty strings are honest: an untagged file says nothing."""
@@ -93,9 +85,11 @@ def resolve_encode_plan(settings, source: SourceFacts, *, hdr_mode: bool | None 
 
     The two decisions worth stating, because both were wrong somewhere before:
 
-    * **Delivery depth follows the SOURCE**, not the HDR flag: a 10-bit bt709 clip keeps 10 bits with auto
-      HDR off, and the backend's pipe keeps 16-bit for the same reason (`SettingsTab` carried this rule for
-      the command while the facts card recomputed it from `auto_hdr` and said 8).
+    * **The combo's pixel format is the delivery format.** A >=10-bit source or an HDR delivery used to
+      upgrade an 8-bit choice to its 10-bit sibling here, so the value the user saw in the Video Pixel
+      Format combo was silently not what encoded (reported 2026-12-13). The resolver no longer rewrites
+      it: want 10-bit out, pick the 10-bit item. (The facts card still reads the depth from this plan,
+      so card and line cannot disagree the way they did in 2026-12-09.)
     * **HDR is the transfer/primaries signal**, never the bit depth (a 10-bit bt709 clip is SDR), and only
       when the user's auto switch is on. `hdr_mode` may be passed explicitly by a caller that already
       decided; otherwise it is resolved here from the same rule.
@@ -107,9 +101,6 @@ def resolve_encode_plan(settings, source: SourceFacts, *, hdr_mode: bool | None 
         hdr_mode = bool(source.hdr_signal and str(stored.get("auto_hdr_mode", "True")) == "True")
     else:
         hdr_mode = bool(hdr_mode)
-
-    if hdr_mode or source.bit_depth >= 10:
-        pixel_format = TEN_BIT_SIBLING.get(pixel_format, pixel_format)
 
     # The tags the encoder is told are the SOURCE's, and only when the pipe is not plain 8-bit 4:2:0: an
     # untagged source keeps the encoder's own default rather than an invented one.

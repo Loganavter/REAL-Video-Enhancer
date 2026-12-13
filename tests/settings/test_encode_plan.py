@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from src.media.encode_plan import describe_encode  # noqa: E402
+from src.media.encode_plan import SourceFacts, describe_encode, resolve_encode_plan  # noqa: E402
 
 NVENC_10_BIT_BT709 = ("-c:v hevc_nvenc -cq:v 10 -preset p1 -pix_fmt yuv420p10le "
                       "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a copy")
@@ -67,3 +67,23 @@ def test_an_unparsable_line_says_unknown_rather_than_guessing() -> None:
     facts = describe_encode("")
     assert facts.known is False
     assert facts.bit_depth is None, "an invented 8 bit is the defect this replaces"
+
+
+class _Settings:
+    def __init__(self, values: dict) -> None:
+        self.settings = values
+
+
+def test_the_combo_pixel_format_is_the_delivery_format() -> None:
+    """Reported 2026-12-13: picking the 8-bit item still delivered 10-bit - the resolver upgraded behind it.
+
+    The combo's value is the delivery format, full stop: a 10-bit source no longer rewrites an 8-bit
+    choice to its sibling. Want 10-bit out, pick the 10-bit item.
+    """
+    settings = _Settings({"encoder": "hevc_nvenc", "video_encoder_speed": "p1", "video_quality": "10",
+                          "video_pixel_format": "yuv420p", "auto_hdr_mode": "True"})
+    source = SourceFacts(pixel_format="yuv420p10le", color_space="bt709",
+                         color_primaries="bt709", color_transfer="bt709")
+
+    plan = resolve_encode_plan(settings, source)
+    assert (plan.pixel_format, plan.bit_depth) == ("yuv420p", 8), plan
