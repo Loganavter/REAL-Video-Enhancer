@@ -3039,10 +3039,8 @@ class QueueHeaderStrip(QWidget):
             self.set_column_split(pair[0], pair[1])
         self._drag = hit
         self.setCursor(Qt.CursorShape.SplitHCursor)
-        try:
-            self.grabMouse()
-        except Exception:  # pragma: no cover - a widget not yet in a window
-            pass
+        # No grabMouse: the xcb/Wayland plugins support grabbing only for popup windows and print a warning per
+        # call, while the pointer stays inside this widget for the whole drag anyway - moves arrive regardless.
         event.accept()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt API
