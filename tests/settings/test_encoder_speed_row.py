@@ -404,3 +404,36 @@ def test_the_tune_row_follows_the_codec_and_reaches_the_command(glue):
     assert tune.isEnabled() is True
     assert "grain" in [tune.itemData(i) for i in range(tune.count())]
     assert tune.currentData() == "", "uhq coerced to the default for a codec that has no uhq"
+
+
+def test_the_tune_row_aligns_with_the_encoder_rows(glue):
+    """The tune row is a bare layout in the same stack: its insets must match the wrapper rows'.
+
+    Measured live 2026-12-13: with no stated margins the tune label sat flush left and its
+    combo ended past the other rows' right edge, and the row sat tighter vertically.
+    """
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    page = glue.page
+    host = QWidget()
+    layout = QHBoxLayout(host)
+    layout.addWidget(page.encoderOptions)
+    host.resize(900, 700)
+    host.show()
+    _settle(QApplication.instance(), turns=8)
+
+    def global_x(widget):
+        return widget.mapToGlobal(QPoint(0, 0)).x()
+
+    def global_right(widget):
+        return global_x(widget) + widget.width()
+
+    assert global_x(page.encoderLabelTune) == global_x(page.encoderLabel), (
+        "the tune label does not start where the other row labels start")
+    assert global_right(page.video_tune) == global_right(page.encoder), (
+        "the tune combo does not end where the other combos end")
+    assert global_right(page.video_tune) == global_right(page.video_quality)
+    host.hide()
+    page.encoderOptions.setParent(None)
+    host.deleteLater()

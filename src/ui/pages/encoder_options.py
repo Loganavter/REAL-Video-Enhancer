@@ -17,7 +17,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # `QComboBox`, `CustomLineEdit` where it had a `QLineEdit`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.widgets import ComboBox, CustomLineEdit, OverlayScrollArea, SurfacePanel, Text
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
-from src.ui.widgets.combo_width import cap_combo_to_row
+from src.ui.widgets.combo_width import MINIMUM_FIELD_WIDTH, cap_combo_to_row
 from ..text.typography import apply, BODY_PT, GROUP_TITLE_PT
 from ..layout.scale_follower import ScaleFollower
 from src.ui.pages.handles import EncoderHandles
@@ -186,6 +186,8 @@ def populate_video_tune(tune_combo, encoder_combo, stored_value=None) -> str:
                 tune_combo.setCurrentIndex(index)
             finally:
                 tune_combo.blockSignals(was_blocked)
+        # No row container to cap against (a layout row, not a wrapper): cap at the widest item.
+        tune_combo.setMaximumWidth(max(MINIMUM_FIELD_WIDTH, tune_combo.sizeHint().width()))
         tune_combo.setToolTip(tune_tooltip(codec))
         return chosen
     was_blocked = tune_combo.signalsBlocked()
@@ -199,6 +201,7 @@ def populate_video_tune(tune_combo, encoder_combo, stored_value=None) -> str:
         tune_combo.setCurrentIndex(index if index >= 0 else 0)
     finally:
         tune_combo.blockSignals(was_blocked)
+    tune_combo.setMaximumWidth(max(MINIMUM_FIELD_WIDTH, tune_combo.sizeHint().width()))
     tune_combo.setToolTip(tune_tooltip(codec))
     return chosen
 
@@ -397,6 +400,9 @@ class EncoderOptionsPage:
         # tune; the row says so (disabled "—") for the rest, like the speed row does.
         self.videoTuneLayout = QHBoxLayout()
         self.videoTuneLayout.setObjectName(u"videoTuneLayout")
+        # The sibling rows carry their insets as wrapper-layout margins (9px, the captured
+        # design default); this layout states the same numbers so the row aligns with them.
+        scale_layout(self.videoTuneLayout, spacing=6, margins=(9, 9, 9, 9))
         self.encoderLabelTune = Text(parent=self.widget_15)
         self.encoderLabelTune.setObjectName(u"encoderLabelTune")
         apply(self.encoderLabelTune, BODY_PT)
