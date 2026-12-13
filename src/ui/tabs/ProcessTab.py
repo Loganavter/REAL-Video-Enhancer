@@ -167,6 +167,19 @@ def queue_menu_entries(queue, render_state: str = "idle"):
     from sli_ui_toolkit.widgets import ContextMenuAction, ContextMenuSeparator
 
     has_selection = bool(queue.selectedRows())
+    # The rendering row is anchored: it can be paused or cancelled, but not removed or
+    # moved under its own pass (the model refuses both, so the menu says so up front).
+    selected_statuses: list[str] = []
+    try:
+        items = queue.getQueue()
+        selected_statuses = [
+            getattr(getattr(items[row], "state", None), "status", "pending")
+            for row in queue.selectedRows() if 0 <= int(row) < len(items)
+        ]
+    except Exception:
+        selected_statuses = []
+    removable = has_selection and (not selected_statuses or any(s != "rendering" for s in selected_statuses))
+    movable = has_selection and all(s != "rendering" for s in selected_statuses)
     # What the selected row IS decides which of the two transport rows apply (owner, 2026-12-02: pause and cancel for
     # every row that is not done). A done/failed row is history: it can be inspected and removed, never paused or
     # cancelled, and a pending row can only be cancelled (there is no render to pause yet).
@@ -187,10 +200,10 @@ def queue_menu_entries(queue, render_state: str = "idle"):
         ContextMenuAction("queue.requeue", "Put back to work",
                           enabled=has_selection and status in ("cancelled", "failed")),
         ContextMenuSeparator(),
-        ContextMenuAction("queue.remove", "Remove from queue", enabled=has_selection),
+        ContextMenuAction("queue.remove", "Remove from queue", enabled=removable),
         ContextMenuSeparator(),
-        ContextMenuAction("queue.up", "Move Up", enabled=has_selection),
-        ContextMenuAction("queue.down", "Move Down", enabled=has_selection),
+        ContextMenuAction("queue.up", "Move Up", enabled=movable),
+        ContextMenuAction("queue.down", "Move Down", enabled=movable),
         # "Clear queue" is GONE (owner, 2026-12-09): one click that empties the whole queue sat at the end of the menu
         # under the move actions, and every row can already be removed one at a time - a destructive action with no
         # undo does not earn a one-line entry next to "Move Down".

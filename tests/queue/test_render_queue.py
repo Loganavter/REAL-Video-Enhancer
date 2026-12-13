@@ -139,6 +139,23 @@ def test_mutations_during_a_run_are_seen_by_the_next_take():
     assert queue.take_next_pending().inputFile == "d"
 
 
+def test_the_rendering_row_cannot_be_moved_but_pending_rows_can():
+    """The current task is anchored while its pass runs; the next take is a top-down
+    status scan, so moving pending rows decides what comes next and moving the
+    rendering row would decide nothing (it is skipped by status at every take)."""
+    queue, rows = _queue("a", "b", "c")
+    assert queue.take_next_pending().inputFile == "a"
+
+    rows.setSelectedRows([0])
+    assert queue.moveSelected("down") is False
+    assert queue.move_rows_to([0], 3) is False
+    assert [job.inputFile for job in queue.getQueue()] == ["a", "b", "c"]
+
+    rows.setSelectedRows([2])
+    assert queue.moveSelected("up") is True
+    assert queue.take_next_pending().inputFile == "c"
+
+
 def test_clear_resets_all_three_lists():
     queue, rows = _queue("a", "b")
     rows.setSelectedRows([0])

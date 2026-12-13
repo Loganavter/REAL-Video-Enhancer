@@ -272,24 +272,31 @@ def test_a_row_removed_before_its_turn_is_not_taken_and_does_not_crash():
     assert [job.inputFile for job in queue.getQueue()] == ["a", "c"]
 
 
-def test_removing_the_row_being_rendered_leaves_the_pass_alive():
-    """The row the pass holds is detached, not destroyed: the render finishes, nothing looks it up again."""
-    queue, rows = _queue("a", "b")
+def test_the_rendering_row_cannot_be_removed_but_the_pass_lives_on():
+    """The current task is anchored: stop or cancel it, do not delete it under its own pass.
+
+    A mixed selection still removes the pending rows and keeps the rendering one.
+    """
+    queue, rows = _queue("a", "b", "c")
     running = queue.take_next_pending()
 
     rows.setSelectedRows([0])
-    assert queue.removeSelected() == 1
+    assert queue.removeSelected() == 0, "the rendering row itself must not be removable"
+    assert [job.inputFile for job in queue.getQueue()] == ["a", "b", "c"]
 
-    assert queue.take_next_pending().inputFile == "b"
-    queue.mark_finished(running)                  # the detached job's own accounting still works
+    rows.setSelectedRows([0, 1])
+    assert queue.removeSelected() == 1, "only the pending row goes"
+    assert [job.inputFile for job in queue.getQueue()] == ["a", "c"]
+
+    assert queue.take_next_pending().inputFile == "c"
+    queue.mark_finished(running)
     assert queue.take_next_pending() is None
-    assert [job.inputFile for job in queue.getQueue()] == ["b"]
 
 
 def test_the_shipped_ui_allows_removing_a_pending_row_while_a_pass_runs():
     """Mid-run mutations are allowed: the consumer holds the current row object and re-scans
-    by status at each take, so removing a pending row (or the rendering one, above) cannot
-    move the ground under it - the next take simply sees the list as it stands.
+    by status at each take, so removing a pending row cannot move the ground under it - the
+    next take simply sees the list as it stands. (The rendering row itself is anchored.)
     """
     queue, rows = _queue("a", "b")
     assert queue.take_next_pending().inputFile == "a"  # a pass is running "a" now

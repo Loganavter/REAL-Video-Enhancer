@@ -104,7 +104,7 @@ def test_a_rendering_queue_shows_and_enables_the_rows():
     entries = _entries(_Queue(["rendering"], locked=True))
     assert entries["queue.pause"].enabled is True
     assert entries["queue.cancel"].enabled is True
-    assert entries["queue.remove"].enabled is True
+    assert entries["queue.remove"].enabled is False, "the rendering row is anchored: cancel it, do not remove it"
 
 
 @pytest.mark.parametrize("status,requeue", [
@@ -135,4 +135,5 @@ def test_no_entry_is_painted_red():
     entries = _entries(_Queue(["rendering"]))
     red = [action_id for action_id, entry in entries.items() if getattr(entry, "danger", False)]
     assert red == [], f"rows painted red: {red}"
-    assert entries["queue.cancel"].enabled is True and entries["queue.remove"].enabled is True
+    assert entries["queue.cancel"].enabled is True
+    assert entries["queue.remove"].enabled is False, "the rendering row is anchored: cancel it, do not remove it"

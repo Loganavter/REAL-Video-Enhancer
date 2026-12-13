@@ -870,16 +870,24 @@ class RenderQueue:
             self._publish(names, selection)
         return requeued
 
+    @staticmethod
+    def _is_rendering(item) -> bool:
+        return getattr(getattr(item, "state", None), "status", "pending") == "rendering"
+
     def removeSelected(self) -> int:
         """Remove every selected row (descending, so the indices stay valid); returns how many went.
 
-        Safe while a pass runs: the consumer holds the row object itself and re-scans by
-        status at the next take, so deleting a row (even the rendering one, which then
-        finishes detached) moves no ground under it.
+        The rendering row is never removed - it can be paused or cancelled, not deleted
+        under its own pass; in a mixed selection it simply stays while the others go.
+        Removing pending rows mid-run is safe: the consumer holds the current row object
+        and re-scans by status at the next take.
         """
         selection = self.selectedRows()
         with self._lock:
-            rows = sorted({row for row in selection if 0 <= row < len(self.queue)}, reverse=True)
+            rows = sorted(
+                {row for row in selection
+                 if 0 <= row < len(self.queue) and not self._is_rendering(self.queue[row])},
+                reverse=True)
             if not rows:
                 return 0
             first = min(rows)
@@ -897,8 +905,8 @@ class RenderQueue:
         selection = self.selectedRows()
         with self._lock:
             rows = sorted({row for row in selection if 0 <= row < len(self.queue)})
-            if not rows:
-                return False
+            if not rows or any(self._is_rendering(self.queue[row]) for row in rows):
+                return False  # the rendering row is anchored while its pass runs
             selected = set(rows)
             moved = False
             # Ascending for up, descending for down: each row checks the neighbour it is moving towards, so a selected
@@ -937,8 +945,8 @@ class RenderQueue:
         with self._lock:
             total = len(self.queue)
             rows = sorted({int(row) for row in (rows or ()) if 0 <= int(row) < total})
-            if not rows:
-                return False
+            if not rows or any(self._is_rendering(self.queue[row]) for row in rows):
+                return False  # the rendering row is anchored while its pass runs
             target = max(0, min(int(target), total))
             block = set(rows)
             if block == set(range(int(rows[0]), int(rows[-1]) + 1)) and int(rows[0]) <= target <= int(rows[-1]) + 1:

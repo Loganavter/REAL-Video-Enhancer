@@ -4723,9 +4723,18 @@ class RenderQueueTable(QWidget):
         return {int(row)}
 
     def _can_reorder(self) -> bool:
-        """Rows move even while a pass runs: the consumer holds the current row object and
-        re-scans by status at each take, so a reorder only changes what comes next."""
-        return True
+        """Rows move even while a pass runs - except the rendering row itself, which is
+        anchored while its pass runs (the model refuses it too, so no ghost for a no-op)."""
+        queue = getattr(self._source, "queue", None) if self._source is not None else None
+        try:
+            items = queue.getQueue() if queue is not None else []
+            return not any(
+                0 <= row < len(items)
+                and getattr(getattr(items[row], "state", None), "status", "pending") == "rendering"
+                for row in self._drag_rows()
+            )
+        except Exception:  # pragma: no cover - a model double without the queue surface
+            return True
 
     def _maybe_start_drag(self, global_pos: QPoint) -> None:
         if self._drag_row is None or self._dragging or not self._can_reorder():
