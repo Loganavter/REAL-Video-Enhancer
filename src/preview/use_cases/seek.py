@@ -30,6 +30,7 @@ calls is a method with its current name on the tab (the owner), and the tab keep
 
 from __future__ import annotations
 
+import os
 import time
 
 from ..engine import OwnerNamed, Source
@@ -231,6 +232,17 @@ def _page_field(tab, name: str, default=None):
     page's getattr surface from growing when the seek facts are assembled.
     """
     return getattr(tab, name, default)
+
+
+def _streamable_output(path: str) -> bool:
+    """Whether a render's output can be READ while it is still being written.
+
+    MKV (and a fragmented MP4) can; a plain MP4 export cannot - `+faststart` writes the index at close, so until then
+    the file has none. This is the writer's own split (`backend/src/io/ffmpeg_write.resolve_movflags`), asked about the
+    PATH here because the press runs before the file has an identity to probe.
+    """
+    suffix = os.path.splitext(str(path))[1].lower()
+    return suffix not in (".mp4", ".m4v", ".mov")
 
 
 def _past_the_produced_band(tab, target_s, edge_s) -> bool:
@@ -548,6 +560,36 @@ def on_preview_seek(tab, fraction: float) -> bool:
                                 why="preview-without-a-block", route="none", preview=1)
         ticket.refused("preview-without-a-block")
         return False
+    # EXPORT/FEED with no tail yet: the output MAY be readable while it grows (MKV is; an MP4 export is not, its
+    # `+faststart` index is written at close). Starting the tail here is what makes a press during an export read the
+    # written frame instead of keeping the last rendered one - the same reader the Play button starts, opened on a
+    # press (measured 2026-12-13: an export's press had no file route at all, because the tail was only created on
+    # Play, so the pane kept a stale frame although the mkv held the asked moment).
+    if live is None and not idle:
+        options = _page_field(tab, "currentRenderOptions", None)
+        path = str(getattr(options, "outputPath", "") or "")
+        start_tail = _page_field(tab, "_start_live_tail", None)
+        ensure_tail = _page_field(tab, "_ensure_live_tail", None)
+        if path and _streamable_output(path) and callable(start_tail):
+            try:
+                start_tail(path)
+                if callable(ensure_tail):
+                    ensure_tail()
+                live = _page_field(tab, "_live_tail", None)
+            except Exception as exc:  # a tail that cannot start must not cost the press its record
+                telemetry.decision_line("handover refused", ("export", "tail-start-failed"),
+                                        why="tail-start-failed", path=os.path.basename(path),
+                                        error=str(exc)[:60])
+                live = None
+            if live is not None:
+                target = float(target_s) if target_s is not None else fraction * float(clip)
+                bump_generation()
+                name_display_painter(tab)
+                live.seek(target)
+                ticket.decide(route="tail", answerable=True)
+                _log(f"seek: tail started on the export's own file and asked for {target:.3f}s "
+                     f"(the frame the renderer wrote, no model pass)")
+                return True
     # EXPORT/FEED: no tail (the output cannot be followed while it grows) and no finished-file decoder.
     if idle:
         # No render is running either, so there is no growing output to read and nothing to show that was not

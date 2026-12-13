@@ -235,6 +235,57 @@ def test_an_accepted_press_mints_the_token_exactly_once_per_press():
     assert session.watches == pytest.approx([1.0, 2.0, 3.0])
 
 
+# --- an EXPORT's press reads its own growing file -------------------------------------------------
+
+def test_an_export_press_starts_the_tail_on_the_file_the_renderer_wrote():
+    """A press during an export has no tail until someone asks for one: the press does.
+
+    Measured 2026-12-13: the tail was created only by Play, so a scrub during an export had no file route at all and
+    the pane kept a stale frame although the mkv already held the asked moment.
+    """
+    tail = SimpleNamespace(produced_seconds=0.0, seeks=[], seek=lambda target: tail.seeks.append(float(target)))
+    started: list[str] = []
+
+    def ensure() -> None:
+        tab._live_tail = tail
+
+    tab = _owner(
+        currentRenderOptions=SimpleNamespace(outputPath="/tmp/out/clip.mkv"),
+        renderProcess=_Process(alive=True),
+        _clip_duration=lambda owner=None: 30.0,
+        _start_live_tail=lambda path: started.append(path),
+        _ensure_live_tail=ensure,
+        _result_generation=0,
+    )
+
+    assert seek.on_preview_seek(tab, 0.25) is True
+
+    assert started == ["/tmp/out/clip.mkv"], "the press starts the one reader that can answer it"
+    assert tail.seeks == pytest.approx([7.5]), "and asks it for the moment, not for the render's newest frame"
+
+
+def test_an_mp4_export_press_keeps_the_last_frame_and_says_why():
+    """`+faststart` writes the index at close: until then there is nothing to read, and nothing is rendered."""
+    tail = SimpleNamespace(produced_seconds=0.0, seeks=[], seek=lambda target: tail.seeks.append(float(target)))
+    started: list[str] = []
+    session = _Session()
+    tab = _owner(
+        currentRenderOptions=SimpleNamespace(outputPath="/tmp/out/clip.mp4"),
+        renderProcess=_Process(alive=True),
+        _clip_duration=lambda owner=None: 30.0,
+        _start_live_tail=lambda path: started.append(path),
+        _ensure_live_tail=lambda: None,
+        _press_session=lambda: session,
+        _result_generation=0,
+    )
+
+    assert seek.on_preview_seek(tab, 0.25) is True
+
+    assert started == [], "an unreadable container is not opened"
+    assert tail.seeks == [], "and no frame is asked of it"
+    assert session.tickets[-1].route == "unreadable", "the press is recorded as served by the last frame"
+
+
 # --- the display seek refuses without an answerer, writes nothing ---------------------------------
 
 def test_request_display_seek_returns_false_and_writes_nothing_without_a_process_or_a_clip():
