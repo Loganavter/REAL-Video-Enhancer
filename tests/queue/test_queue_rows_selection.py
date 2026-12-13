@@ -343,3 +343,6 @@ def test_an_air_drag_draws_the_selection_band_on_the_single_mode_card(qapp):
     assert card.selectedRows() == [0, 1, 2], f"the card band selected {card.selectedRows()}, not the touched range"
     assert queue.selectedRows() == [0, 1, 2], (
         f"the card band did not commit to the model selection: {queue.selectedRows()}")
+    # The plates follow the model, and the sync arrives without currentRowChanged - the card must restate
+    # itself at commit or its rows keep painting the pre-drag selection (measured live 2026-12-13).
+    assert card.row_at(1).row_text().selected is True, "the card's rows did not restate after the band commit"

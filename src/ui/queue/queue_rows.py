@@ -4984,6 +4984,11 @@ class RenderQueueTable(QWidget):
             # seek the preview on every pixel of the drag.
             if self._source is not None and self._model_list is not None and self._model_list is not self:
                 self._source.set_selected(touched)
+                # The model's list announces the sync as selectionChanged, NOT currentRowChanged - the signal
+                # this card rides for foreign restates - so without this the card's plates keep showing the
+                # pre-drag selection until some unrelated tick restates them (measured live 2026-12-13: model
+                # selected, card row still unpainted-selected seconds later).
+                self._body.restate()
             # The row that took the press still gets its release and would collapse the band to one row.
             self._suppress_click = True
         self._band.set_active(False)
