@@ -273,20 +273,20 @@ def test_the_still_at_zero_is_the_previews_tail_first_frame():
     assert tab._preview_paused is True, "the first picture does not start the transport"
 
 
-def test_a_display_fed_export_asks_the_renderer_for_frame_zero():
-    """The EXPORT half of the still: a held pane paints only the frame it ASKED for, so it asks for frame 0.
+def test_a_display_fed_export_start_holds_without_asking_the_renderer_for_frame_zero():
+    """The EXPORT half of the start: the pane is held at 0 s, and no on-demand frame is asked for.
 
-    Breaks it: a start that leaves the export's feed following the renderer (`wanted` 0 with no request), which shows
-    nothing at all while held.
+    The renderer used to be asked for frame 0 and armed for one frame to publish it. There is no model pass to
+    produce that frame now, so the start only parks the transport: the still comes from the file, not from a request.
     """
     reader = _Reader()
     tab = _tab(preview=False, alive=True, reader=reader)
 
     tab._hold_pane_at_the_start(display_fed=True)
 
-    assert reader.seeks == [0.0], f"the still at 0 s must be ASKED for, got {reader.seeks}"
-    assert reader.wants == [True], "the one-frame loan is what makes the renderer publish it"
-    assert tab._display_seek_pending is True, "the pane is waiting for exactly that frame"
+    assert reader.seeks == [], "no on-demand frame is asked for: no model pass buys the still"
+    assert reader.wants == [], "the held pane never arms the request byte"
+    assert tab._display_seek_pending is False and tab._seek_generation is None
     assert tab._preview_paused is True and tab._preview_playhead == 0.0
 
 

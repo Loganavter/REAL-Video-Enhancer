@@ -322,82 +322,69 @@ def _tab(pane: _RecordingPane, *, reader: _Reader | None = None, preview: bool =
 # --- 1. the start is a still ------------------------------------------------------------------------
 
 
-def test_a_start_is_a_still_and_only_the_one_frame_loan_answers_it(qapp):
-    """A start pause paints NOTHING from the stream; the loan's answer paints; then the still returns.
+def test_a_start_is_a_still_and_no_stream_paints_over_it(qapp):
+    """A start holds the pane: no streaming frame paints, and no renderer request is written to buy one.
 
-    Breaks it: removing `if holding and not pending: return` in `_on_display_frame` (the third
-    offer then paints over the held picture), or removing the pending answer check (the FIRST
-    offer paints a streaming frame as the loan's answer).
+    The one-frame loan is gone with the on-demand render - the start no longer writes a seek of 0.0 or arms
+    `wanted` to get a still. What survives is the requirement the loan served: a start is a still, and the
+    renderer's stream cannot paint over it. The still comes from the finished file.
     """
     pane = _RecordingPane()
     tab = _tab(pane, preview=False, paused=False, alive=True)
     tab._hold_pane_at_the_start(display_fed=True)
     reader = tab._display
-    assert reader.seeks == [0.0] and reader.wants[-1] is True
-    assert tab._preview_paused is True and tab._display_seek_pending is True
+    assert tab._preview_paused is True
+    assert reader.seeks == [] and reader.wants == [], "the start writes no request: no model pass buys the still"
+    assert tab._display_seek_pending is False and tab._result_generation == 0
 
-    def why():
-        if not tab._display_seek_pending:
-            return "held"                 # the loan is paid; the HOLD gate is what refuses now
-        if tab._display.seek_answer is None:
-            return "no-seek-answer"
-        return "-"
-
-    # The renderer streams while the loan is outstanding: not its answer, so no picture.
+    # The renderer streams while the pane is held: not a result, so no picture.
     pane.offer(FEED, 3.5, tab._result_generation,
-               lambda: tab._on_display_frame(_picture("#102030")), why=why)
-    # The one frame the loan asked for does paint.
-    reader.seek_answer = 1                      # the generation the start's request minted
-    reader.media_time = 0.0
-    reader.seq = 4
-    pane.offer(FEED, 0.0, tab._result_generation,
-               lambda: tab._on_display_frame(_picture("#306090")), why=why)
-    # The loan is paid; a later streaming frame finds a held pane and paints nothing.
-    reader.seek_answer = None
-    reader.seq = 5
+               lambda: tab._on_display_frame(_picture("#102030")), why=lambda: "held")
+    # The still from the file paints.
+    pane.offer(FILE, 0.0, tab._result_generation,
+               lambda: pane.set_result(ResultPicture(0.0, _picture("#306090"), 0)))
+    # A later streaming frame finds a held pane and paints nothing.
     pane.offer(FEED, 4.0, tab._result_generation,
-               lambda: tab._on_display_frame(_picture("#a0b0c0")), why=why)
+               lambda: tab._on_display_frame(_picture("#a0b0c0")), why=lambda: "held")
 
     assert [row.verdict for row in pane.rows] == ["refused", "accepted", "refused"]
-    assert [row.reason for row in pane.rows] == ["no-seek-answer", "-", "held"]
-    assert pane.painted == [(0.0, 0)], "the pane holds the loan's picture, not the stream's"
+    assert [row.reason for row in pane.rows] == ["held", "-", "held"]
+    assert pane.painted == [(0.0, 0)], "the pane holds the file's still, not the stream's"
 
 
 # --- 2. a press moves the pane ----------------------------------------------------------------------
 
 
 def test_a_press_paints_only_its_own_answer_not_a_stream_or_a_stale_generation(qapp):
-    """A held pane moved by a press accepts the answer frame and refuses everything around it.
+    """A held pane moved by a press accepts the file's answer and refuses everything around it.
 
-    Breaks it: a hold gate that lets streaming frames through, or an answer check that compares
-    the picture's time instead of the seek generation it names.
+    The press goes to the finished file's own decoder, which mints the result generation it answers; no
+    display ask or loan exists. The requirement is unchanged: the stream is not the press's answer, and a
+    picture minted by an older press cannot paint over the newest one.
     """
     pane = _RecordingPane()
     reader = _Reader()
-    tab = _tab(pane, preview=False, paused=True, alive=True, reader=reader)
-    assert tab._on_preview_seek(0.5) is True
-    assert reader.seeks == [pytest.approx(5.0)]
-    wanted = tab._seek_generation
-    assert wanted is not None and tab._display_seek_pending is True
+    decoder = _Decoder()
+    tab = _tab(pane, preview=False, paused=True, alive=True, reader=reader, decoder=decoder)
+    assert tab._on_preview_seek(0.2) is True              # generation 1
+    assert tab._on_preview_seek(0.5) is True              # generation 2, the one whose answer we accept
+    assert decoder.seeks == [pytest.approx(2.0), pytest.approx(5.0)]
+    assert reader.seeks == [] and reader.wants == [], "the display block is not asked to render a frame"
     generation = tab._result_generation
+    assert generation == 2 and tab._display_seek_pending is False
 
-    def why():
-        answer = tab._display.seek_answer
-        if answer is None:
-            return "no-seek-answer"
-        if int(answer) < int(wanted):
-            return "wrong-generation"
-        return "-"
+    # The renderer streams beside the file: not the press's answer, so no picture.
+    pane.offer(FEED, 8.0, generation, lambda: tab._on_display_frame(_picture("#111111")),
+               why=lambda: "streaming")
+    # The newest press's own frame from the file paints.
+    pane.offer(FILE, 5.0, generation,
+               lambda: pane.set_result(ResultPicture(5.0, _picture("#222222"), generation)))
+    # A frame minted by the earlier press arrives late: refused by generation, not by its moment.
+    pane.offer(FILE, 9.0, generation,
+               lambda: pane.set_result(ResultPicture(9.0, _picture("#333333"), generation - 1)))
 
-    pane.offer(FEED, 8.0, generation, lambda: tab._on_display_frame(_picture("#111111")), why=why)
-    reader.seek_answer = int(wanted) - 1                  # a picture answering an OLDER press
-    pane.offer(FEED, 5.0, generation, lambda: tab._on_display_frame(_picture("#222222")), why=why)
-    reader.seek_answer = int(wanted)
-    reader.media_time = 5.0
-    pane.offer(FEED, 5.0, generation, lambda: tab._on_display_frame(_picture("#333333")), why=why)
-
-    assert [row.verdict for row in pane.rows] == ["refused", "refused", "accepted"]
-    assert [row.reason for row in pane.rows] == ["no-seek-answer", "wrong-generation", "-"]
+    assert [row.verdict for row in pane.rows] == ["refused", "accepted", "refused"]
+    assert [row.reason for row in pane.rows] == ["streaming", "-", "older generation"]
     assert pane.painted == [(5.0, generation)], "the pressed moment is the one on the pane"
 
 
@@ -405,21 +392,21 @@ def test_a_press_paints_only_its_own_answer_not_a_stream_or_a_stale_generation(q
 
 
 def test_three_presses_leave_only_the_newest_generation_on_the_pane(qapp):
-    """Three presses mint 1/2/3; answer 3 lands first, then 1 and 2 are refused BY GENERATION.
+    """Three presses mint 1/2/3 on the file's decoder; answer 3 lands first, then 1 and 2 are refused BY GENERATION.
 
     The late pictures deliberately name NEWER moments (9 s and 8 s vs the winner's 2 s): a
-    time-based guard would admit them, so a refusal here can only be the generation identity.
-
-    Breaks it: removing `if generation < self._result_generation: return "older generation"` in
-    `VideoPreviewSurface._result_refusal`.
+    time-based guard would admit them, so a refusal here can only be the generation identity. A seek now mints
+    the generation on the route that serves it - the finished file's decoder - not on a display ask.
     """
     pane = _RecordingPane()
     reader = _Reader()
-    tab = _tab(pane, preview=False, paused=True, alive=True, reader=reader)
+    decoder = _Decoder()
+    tab = _tab(pane, preview=False, paused=True, alive=True, reader=reader, decoder=decoder)
     for fraction in (0.2, 0.5, 0.8):
         assert tab._on_preview_seek(fraction) is True
     assert tab._result_generation == 3
-    assert reader.seeks == [pytest.approx(2.0), pytest.approx(5.0), pytest.approx(8.0)]
+    assert decoder.seeks == [pytest.approx(2.0), pytest.approx(5.0), pytest.approx(8.0)]
+    assert reader.seeks == [] and reader.wants == [], "no on-demand frame was asked for"
 
     reader.seek_answer = 3
     reader.media_time = 2.0
@@ -438,33 +425,37 @@ def test_three_presses_leave_only_the_newest_generation_on_the_pane(qapp):
 # --- 4. a refused press changes nothing --------------------------------------------------------------
 
 
-def test_a_refused_press_leaves_the_pane_the_loan_and_the_wanted_byte_alone(qapp):
+def test_a_refused_press_leaves_the_pane_and_the_request_alone(qapp):
     """With no tail, no file decoder and no process the press is refused — the whole state stands.
 
-    This extends the wave-0 "a refusal cannot cancel a loan" row to the pane's own content and to
-    the result generation: nothing is painted, no token is minted, no request byte is rewritten.
+    The refused press used to be pinned against an outstanding one-frame loan and the renderer's wanted byte;
+    neither exists now. The requirement is the same: the refusal is the point, so the picture on the pane,
+    the compare register and the generation must not move, and no request may be written.
     """
     pane = _RecordingPane()
     reader = _Reader()
-    tab = _tab(pane, preview=False, paused=True, alive=True, reader=reader)
-    tab._on_preview_seek(0.5)                       # first press buys a frame
-    reader.seek_answer = tab._seek_generation
-    reader.media_time = 5.0
-    tab._on_display_frame(_picture("#204060"))     # and it paints: the pane holds a picture
-    tab._on_preview_seek(0.8)                       # a second loan is outstanding
-    assert tab._display_seek_pending is True
+    decoder = _Decoder()
+    tab = _tab(pane, preview=False, paused=True, alive=True, reader=reader, decoder=decoder)
+    assert tab._on_preview_seek(0.5) is True        # the file's decoder takes the first press
+    pane.offer(FILE, 5.0, 1,
+               lambda: pane.set_result(ResultPicture(5.0, _picture("#204060"), 1)))
+    assert tab._on_preview_seek(0.8) is True        # a second press from the file
 
     rows, painted = list(pane.rows), list(pane.painted)
     wants, seeks = list(reader.wants), list(reader.seeks)
     generation, pending = tab._result_generation, tab._display_seek_pending
+    decoder_seeks = list(decoder.seeks)
     registered = len(tab._source_register)
 
-    tab.renderProcess = _Process(alive=False)       # nobody can answer the third press
+    tab._preview_decoder = None                     # no file decoder and no process can answer
+    tab.renderProcess = _Process(alive=False)
     assert tab._on_preview_seek(0.9) is False
+    assert tab._press.reason == "no-render-and-no-file-decoder"
 
     assert pane.rows == rows and pane.painted == painted, "a refused press painted over the held picture"
-    assert tab._display_seek_pending is pending is True
-    assert reader.wants == wants and reader.seeks == seeks, "the refusal rewrote the one-frame loan"
+    assert tab._display_seek_pending is pending is False
+    assert reader.wants == wants and reader.seeks == seeks, "the refusal wrote a renderer request"
+    assert decoder.seeks == decoder_seeks, "the refusal asked the file's decoder for a frame"
     assert tab._result_generation == generation, "a refused press minted a generation"
     assert len(tab._source_register) == registered, "a refused press emptied the compare register"
 

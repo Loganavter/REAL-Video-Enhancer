@@ -7,8 +7,10 @@ Offscreen and without a GPU. What is pinned here is the seam the deleted 640x360
 * **the reader** (`QTcustom.DisplayReader`) turns a hand-written block - 15-byte header plus a payload slot - into a
   `QImage` of the announced size, and copies the slot the writer's `seq` says is complete;
 * **`wanted`** follows "pane visible AND transport playing AND a render is publishing", and a pause clears it;
-* **a strip press during an export** writes `(seconds, generation + 1)` into the seek block - never `(seconds,
-  generation)` - and writes nothing when no render is alive;
+* **a strip press during an export** writes NOTHING to the seek block: there is no on-demand render to answer it.
+  A live export keeps the last rendered frame (or the unprocessed plate before one exists) and logs the reason once;
+  when no render is alive the press paints the plate instead. Neither case opens a display ask or mints a seek
+  generation;
 * **one painter**: a display frame is dropped while a preview's tail owns the pane, and a tail frame is dropped while
   the export's display feed owns it.
 
@@ -569,7 +571,14 @@ def test_a_preview_never_asks_the_renderer_for_display_frames():
     assert reader.wants[-1] is False, "a preview's tail owns the pane; the display feed must not compete"
 
 
-def test_a_strip_press_during_an_export_asks_for_the_next_generation():
+def test_a_strip_press_during_an_export_writes_no_renderer_seek_block():
+    """A press never asks an export's renderer for a frame: no on-demand render exists to answer it.
+
+    The old pin recorded `(seconds, generation + 1)` in the seek block, which was the instruction to decode that
+    moment through restoration/upscale. That instruction - and the generation it carried - are gone. What survives
+    is the other half of the old requirement: the block is left alone when no process could answer it, and now it
+    is left alone when one could too. The press is still answered by the route that keeps the last rendered frame.
+    """
     reader = DisplayReader(_segment_name("seek"), box=(2, 2))
     try:
         struct.pack_into("<dI", reader._seek_shm.buf, 0, 0.0, 5)
@@ -578,17 +587,16 @@ def test_a_strip_press_during_an_export_asks_for_the_next_generation():
         tab.currentFrame, tab.max_value = 60, 100   # the press below lands inside the produced band
         tab.currentRenderOptions = SimpleNamespace(videoFrameCount=100, videoFps=10, inputFile="/tmp/clip.mkv")  # 10 s clip
 
-        tab._on_preview_seek(0.5)
+        assert tab._on_preview_seek(0.5) is True, "a live export's press keeps the frame the renderer wrote"
+        assert reader.seek_request() == pytest.approx((0.0, 5)), "no request is written, and no generation is minted"
+        assert tab._seek_generation is None
+        assert tab._press.route == "unreadable"
 
-        seconds, generation = reader.seek_request()
-        assert seconds == pytest.approx(5.0)
-        assert generation == 6, "the writer must bump the generation it read (5), never repeat it"
-        assert generation != 5
-
-        # Nothing renders: the block is left alone (no process would answer the request).
+        # No render at all: the block is still left alone; the press paints the plate instead.
         tab.renderProcess = _Process(alive=False)
-        tab._on_preview_seek(0.9)
-        assert reader.seek_request() == pytest.approx((5.0, 6))
+        assert tab._on_preview_seek(0.9) is True
+        assert reader.seek_request() == pytest.approx((0.0, 5))
+        assert tab._seek_generation is None
     finally:
         reader.release()
 
@@ -610,7 +618,7 @@ def test_a_press_that_replaces_an_unanswered_one_says_so(monkeypatch):
     tab._on_preview_seek(0.25)
     first = tab._press
     assert first is not None and first.open, "the first press is a record with a decision"
-    assert first.route == "display"
+    assert first.route == "unreadable", "the export's growing MP4 has no readable index; no on-demand frame is asked for"
 
     tab._on_preview_seek(0.5)
     second = tab._press
@@ -646,17 +654,23 @@ def test_four_presses_leave_four_records_and_no_silence(monkeypatch):
     superseded = [fields for kind, fields in events if kind == "seek superseded"]
     assert len(decides) == 4, f"one decision per press: {decides}"
     assert len(superseded) == 3, "each press replaced the previous one, and said so"
-    assert all(fields["route"] == "display" for fields in decides)
+    assert all(fields["route"] == "unreadable" for fields in decides), \
+        "an export's growing MP4 cannot be read, so every press keeps the last rendered frame"
     assert all(fields["answerable"] == 1 for fields in decides), \
-        "the display route decodes any timestamp on demand, so it is answerable even ahead of the export"
-    assert all(fields["ahead"] == 0 for fields in decides), \
-        "the press fixture keeps every target inside the produced band, so none is ahead"
+        "the export answers every press by keeping its last rendered frame - it is never silent"
+    assert all("faststart" in fields["why"] for fields in decides), \
+        "the one line per press names why no frame is decoded from the growing file"
     assert [ticket.open for ticket in tickets] == [False, False, False, True], \
         "three ended as superseded, the last one is still waiting for its picture"
 
 
-def test_a_seek_while_paused_buys_exactly_that_one_frame():
-    """A held pane has `wanted` 0; the requested frame is the one exception, then the hold resumes."""
+def test_a_seek_while_paused_buys_no_frame_from_the_model():
+    """A held pane's one-frame exception is gone: a seek reads a file, or keeps what the renderer wrote.
+
+    The old pin armed `wanted` for one frame, wrote a seek into the block and closed it on that answer. There is no
+    on-demand render, so none of that happens. The requirement that survives is that a press on a held pane is
+    answered and the pane has a picture - the plate while the growing file cannot be read - with the hold intact.
+    """
     pane = _Pane()
     reader = _Reader()
     tab = _tab(pane=pane, paused=True, reader=reader)
@@ -664,18 +678,13 @@ def test_a_seek_while_paused_buys_exactly_that_one_frame():
     tab.max_value = 100
     tab.currentFrame = 50
 
-    tab._on_preview_seek(0.5)
-    assert reader.seeks == [pytest.approx(5.0)]
-    assert reader.wants[-1] is True, "the renderer must publish the frame the pane asked for"
-    assert tab._display_seek_pending is True
-    # A display answer NAMES the ask it answers (the real reader's `shown_seek`); the engine's held-pane rule is the
-    # same one the page's comparison applies, so the harness frame must carry the generation the press wrote.
-    reader.seek_answer = int(tab._seek_generation)
-
-    tab._on_display_frame(QImage(2, 2, QImage.Format.Format_RGB888))
-    assert pane.frames, "a press while held still shows its target"
-    assert tab._display_seek_pending is False
-    assert reader.wants[-1] is False, "after that one frame the hold costs the renderer nothing again"
+    assert tab._on_preview_seek(0.5) is True
+    assert reader.seeks == [], "no seek is written: no model pass buys a frame for a held pane"
+    assert reader.wants == [], "the hold is not armed for a frame no renderer will produce on demand"
+    assert tab._display_seek_pending is False, "no display ask is opened by the press"
+    assert tab._press.route == "unreadable"
+    assert pane.frames, "the press still shows a picture: the unprocessed plate"
+    assert tab._preview_paused is True, "the hold survives a press it did not answer from the model"
 
 
 def test_a_preview_without_a_usable_block_never_writes_the_renderer_seek_block():
@@ -1636,19 +1645,28 @@ def test_a_planes_frame_goes_to_the_pane_as_planes_and_an_rgb_frame_as_an_image(
     assert image_call[1:3] == (2, 2)
 
 
-def test_a_press_inside_the_band_but_past_the_tails_flushed_edge_goes_on_demand():
+def test_a_press_inside_the_band_but_past_the_tails_flushed_edge_shows_the_plate():
     """The band is the RENDERER's progress; the tail only serves what the muxer flushed. A press between the two used
     to die inside the tail ("not in the flushed file") while the strip advertised the band as reachable - the owner's
     own log (2026-11-26) pressed 8.164 s at produced=0.603 and the picture stayed at 4.17 s.
+
+    The press is no longer silent and no renderer is asked to decode the missing frame: the unprocessed plate is
+    painted instead. The requirement - a press in the gap still moves the pane - survives; only the answerer changed.
     """
+    pane = _Pane()
     reader = _Reader()
-    tab = _tab(preview=True, paused=False, alive=True, reader=reader)
+    tab = _tab(pane=pane, preview=True, paused=False, alive=True, reader=reader)
     tab.currentRenderOptions = SimpleNamespace(videoFrameCount=100, videoFps=10, inputFile="/tmp/clip.mkv")   # a 10 s clip
     tab.currentFrame, tab.max_value = 60, 100                                       # the renderer says 60%
     tab.fps = 10
-    tab._live_tail = SimpleNamespace(produced_seconds=2.0, seek=lambda *a, **k: None)
-    tab._on_preview_seek(0.5)                                                       # 5 s: inside the band, past 2 s
-    assert reader.seeks == [pytest.approx(5.0)], "the tail cannot answer 5 s; the renderer can"
+    tail_seeks = []
+    tab._live_tail = SimpleNamespace(produced_seconds=2.0, seek=lambda *a, **k: tail_seeks.append(a))
+    assert tab._on_preview_seek(0.5) is True                                         # 5 s: inside the band, past 2 s
+    assert tail_seeks == [], "the tail cannot answer a moment it has not flushed"
+    assert reader.seeks == [], "no on-demand render: the model is never asked for the missing frame"
+    assert tab._press.route == "unprocessed"
+    assert "not in the written output" in tab._press.reason
+    assert pane.frames, "the plate replaces the stale picture instead of leaving the press silent"
 
 
 def test_a_backward_seek_shows_a_gap_instead_of_the_frame_it_left():

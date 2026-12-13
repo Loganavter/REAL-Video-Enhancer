@@ -12,8 +12,8 @@ from threading import Thread, current_thread
 # entry point imports, so its mark is the closest honest "the process exists" a phase line can use (telemetry audit
 # 2026-11-27, 5.10). A line that says "since process start" now means the same thing everywhere.
 
-#: How long the streaming publishes stand aside after a seek's picture went out, seconds. The pane polls at ~10 Hz;
-#: 250 ms covers two polls, so the stamped picture is read instead of being overwritten by the next stream frame.
+#: Legacy hold after a forced publish. No seek can set it now (the pane reads the frame the renderer wrote), but the
+#: streaming guard that reads it is kept untouched - playback must not change when the seek path was removed.
 DISPLAY_SEEK_HOLD_S = 0.25
 import torch
 
@@ -195,8 +195,9 @@ class Render:
         merge_subtitles: bool = True,
         # misc
         pause_shared_memory_id=None,
-        # The pane's composited-frame block and its seek request (both GUI-owned segments, see
-        # utils/DisplayChannel.py for the byte layout). None = no viewer, nothing is paid.
+        # The pane's composited-frame block (a GUI-owned segment, see utils/DisplayChannel.py).
+        # None = no viewer, nothing is paid. `seek_state_id` is accepted for the CLI's sake but
+        # unused: seeks read the output file in the pane, so nothing writes or reads that block.
         display_state_id: str | None = None,
         display_size: tuple[int, int] | None = None,
         seek_state_id: str | None = None,
@@ -625,37 +626,11 @@ class Render:
                 log(f"display: channel setup failed ({_display_exc}); the render runs without it")
                 self.displayChannel = None
                 self.displayStager = None
-        # Newest-wins seek request. One slot: a newer request overwrites an older one, and an iteration
-        # that finds nothing pays a 12-byte read before it blocks on the reader.
-        self.seekState = None
-        self.lastSeekSeconds = None
-        #: The resident preview decoder (`utils/SeekReader.py`), built by the first seek request and kept
-        #: for the rest of the render; closed with the other resources at the end of `render()`.
-        self._seekReader = None
-        #: The frame-grid probe runs from HERE, not from the first press: it is a second ffmpeg decoding 13 frames
-        #: (~133 ms at 1440x1080, measured), and starting it during engine load takes that cost off the first seek.
-        self._gridProbe = None
-        if seek_state_id:
-            try:
-                from .utils.DisplayChannel import SeekState
-
-                self.seekState = SeekState(seek_state_id)
-                if self.seekState.attached:
-                    log(f"seek: watching '{seek_state_id}' (newest request wins, "
-                        f"generation {self.seekState.last_generation})")
-                else:
-                    log(f"seek: block '{seek_state_id}' is not usable; the pane cannot seek")
-            except Exception as _seek_exc:
-                log(f"seek: request block setup failed ({_seek_exc}); the render runs without it")
-                self.seekState = None
-        self.temporalReuse = None
-        if seek_state_id and self.seekState is not None and self.seekState.attached:
-            try:
-                from .utils.SeekReader import GridProbe
-
-                self._gridProbe = GridProbe(self.inputFile, self.readBuffer.ffmpeg_path)
-            except Exception as _probe_exc:
-                log(f"seek: grid probe could not start ({_probe_exc}); the first press will probe inline")
+        # Seeks are answered by the pane's reader over the frame the renderer WROTE to the output file,
+        # never by this loop. An on-demand decode + model pass here ran INSIDE the export and stalled it
+        # once per served press; there is no seek request block, resident decoder or grid probe now.
+        # The streaming publish below (`_publish_display`, gated by `wanted`) is unchanged - playback
+        # is not a seek.
 
         # created together with the gate, below; None means a reused frame is emitted verbatim
         self.temporalCorrection = None
@@ -1610,153 +1585,6 @@ class Render:
             log(f"display: pane announced {want_w}x{want_h} but the block holds {real_w}x{real_h}; fitting that "
                 f"(generation {generation}, slot {channel.slot_size} bytes)")
 
-    def _take_seek_request(self):
-        """The newest requested time when the generation moved since the last one acted on, else None."""
-        state = self.seekState
-        if state is None:
-            return None
-        try:
-            return state.pending()
-        except Exception as exc:
-            log(f"seek: request read failed ({exc}); ignoring seeks for this render")
-            self.seekState = None
-            return None
-
-    def _seek_reader(self, seconds: float):
-        """The resident preview decoder, built on the first seek and reused for the rest of the render.
-
-        A seek cannot reuse the export's reader: its ffmpeg is already streaming the sequential range
-        down a pipe, and restarting it would either drop frames the writer is still waiting for or put
-        the output out of order. So the seek path owns a decoder of its own - but ONE, not one per
-        request: the pane's request block is newest-wins, and a scrub used to be served by a chain of
-        ffmpeg spawns (start-up + demux seek + decoder init each). `utils/SeekReader.py` walks the
-        resident decoder forward instead and re-opens it only for a request behind it or further ahead
-        than a walk is worth. The options are the export's own, so a seek frame is the export's frame.
-        """
-        if getattr(self, "_seekReader", None) is None:
-            from .utils.SeekReader import SeekReader
-
-            reader = self.readBuffer
-            self._seekReader = SeekReader(
-                inputFile=self.inputFile,
-                width=reader.width,
-                height=reader.height,
-                start_time=float(seconds),
-                end_time=None,
-                borderX=reader.borderX,
-                borderY=reader.borderY,
-                hdr_mode=reader.hdr_mode,
-                high_bitdepth=reader.high_bitdepth,
-                backend=reader.backend,
-                device=reader.device,
-                gpu_id=reader.gpu_id,
-                dtype=reader.dtype,
-                color_space=reader.color_space,
-                color_primaries=reader.color_primaries,
-                color_transfer=reader.color_transfer,
-                color_range=reader.color_range,
-                input_pixel_format=reader.input_pixel_format,
-                ffmpeg_path=reader.ffmpeg_path,
-                grid_probe=getattr(self, "_gridProbe", None),
-            )
-        return self._seekReader
-
-    def _seek_preview(self, seconds: float, generation: int | None = None) -> None:
-        """Decode one frame at `seconds`, run it through the model path and show it - nothing else.
-
-        Not written to the writer, not counted in `frames_rendered`, no gate/tuner state touched: the
-        export's stream must stay sequential and valid, so this is a side branch that reads the source
-        again and publishes only to the pane.
-        """
-        up = getattr(self, "upscaleOption", None)
-        channel = self.displayChannel
-        if channel is None or not channel.attached:
-            # Nothing to show it on: do not spend an ffmpeg spawn on a pane that is not wired.
-            return
-        pipelined = (getattr(up, "num_streams", 1) or 1) > 1 and getattr(up, "tile_upscaler", None) is None \
-            and getattr(up, "backend", self.backend) == "tensorrt"
-        if pipelined:
-            # `_call_pipelined` keeps N-1 frames inside the engine and emits them a call later; pushing a
-            # seek frame through it would shift that queue and swap one exported frame for the seek's.
-            if not getattr(self, "_seekPipelinedWarned", False):
-                self._seekPipelinedWarned = True
-                log("seek: preview disabled - this upscaler emits frames N-1 late (tensorrt, "
-                    "trt_streams > 1), and a seek frame through it would corrupt the export")
-            return
-        _t_pick = _perf_counter()
-        # Wall clock at the moment the loop ACTED on the request. `monotonic` cannot cross into the pane's process;
-        # `time.time()` can (one host), and the pane stamps its press with the same clock - the difference is the
-        # queue/renderer-loop latency that no other number in either log covers.
-        _wall_pick = _time.time()
-        _t_reader = _perf_counter()
-        try:
-            # Split on purpose: `_seek_reader` may BUILD a decoder (a spawn) and that is a different cost from
-            # decoding a frame with one that already exists. Folded together, a cold seek looked like a slow decode.
-            reader = self._seek_reader(seconds)
-            _t_decoding = _perf_counter()
-            chunk = reader.frame_at(seconds)
-        except Exception as exc:
-            log(f"seek: could not decode a frame at {seconds:.3f}s ({exc})")
-            return
-        _t_decoded = _perf_counter()
-        if chunk is None:
-            return
-        try:
-            from .utils.frame import Frame
-
-            source = self.readBuffer
-            frame = Frame(source.backend, source.width, source.height, source.device, source.gpu_id,
-                          source.hdr_mode, source.dtype, high_bitdepth=source.high_bitdepth)
-            # identity: the seek path names this picture from the reader's own `last_pts` (below), not from a source
-            # frame - the request is NOT the frame's time, and copying one here would look authoritative and be wrong.
-            frame.yuv10_input = bool(source.high_bitdepth and not source.hdr_mode)
-            frame.set_frame_bytes(chunk)
-            _t_bytes = _perf_counter()
-            # The MODEL is the cost people mean by "the seek is slow", and it used to be buried inside `prepare=`
-            # together with the byte copy and the resize.
-            for extraRestoration in self.extraRestorationModels:
-                frame = extraRestoration(frame)
-            if self.upscaleModel:
-                frame = self.upscaleOption(frame)
-            if frame is None:
-                return
-            # The seek path KNOWS the media time of this picture - it decoded that exact frame - so this is the one
-            # publish whose content can be checked against the request. The streaming publishes hold off briefly so
-            # this picture is the one the pane's next poll reads.
-            #
-            # The generation goes into the header too: the pane can then close a seek on the picture that ANSWERS it
-            # instead of on the first picture that happens to carry a media time - the streaming path names every
-            # frame it draws, so "named" stopped meaning "asked for" (measured 2026-11-24: a press at 1.888 s was
-            # closed by the streaming frame at 4.046 s, +2.158 s off).
-            _t_prepared = _perf_counter()
-            # The picture's OWN time, not the request: `-ss 3.620` returns the frame at 3.629, and naming it 3.620 made
-            # the pane's `landed_time`/`delta_s` structurally zero - the instrument could not have shown a desync even
-            # if there was one (measured 2026-11-25). The resident reader knows the grid time of the frame it returned.
-            frame_pts = getattr(reader, "last_pts", None)
-            published = self._publish_display(frame, force=True,
-                                              time_s=float(seconds) if frame_pts is None else float(frame_pts),
-                                              seek_generation=generation)
-            _t_published = _perf_counter()
-            if published:
-                self._displayHoldUntil = _time.monotonic() + DISPLAY_SEEK_HOLD_S
-            self.lastSeekSeconds = float(seconds)
-            # The stages, so a turnaround can be read instead of guessed: decode is whatever the resident reader paid,
-            # prepare is restoration/upscale, publish is the channel (staging copy + header). The pane's own poll is
-            # the fourth stage and only the app side can see it.
-            log(f"seek: displayed the frame at {seconds:.3f}s"
-                f"{'' if frame_pts is None else f' (frame pts {frame_pts:.3f}s)'}"
-                f" (generation {generation}, not written to the export); "
-                f"stages "
-                f"reader={(_t_decoding - _t_reader) * 1000.0:.1f}ms "
-                f"decode={(_t_decoded - _t_decoding) * 1000.0:.1f}ms "
-                f"bytes={(_t_bytes - _t_decoded) * 1000.0:.1f}ms "
-                f"model={(_t_prepared - _t_bytes) * 1000.0:.1f}ms "
-                f"publish={(_t_published - _t_prepared) * 1000.0:.1f}ms "
-                f"backend_total={(_t_published - _t_pick) * 1000.0:.1f}ms "
-                f"pickup_wall={_wall_pick:.3f}", level=LEVEL_DEBUG)
-        except Exception as exc:
-            log(f"seek: frame at {seconds:.3f}s could not be displayed ({exc})")
-
     def _note_written_pts(self, value) -> None:
         """Record the source time of one QUEUED picture, and make it readable NOW.
 
@@ -1824,18 +1652,12 @@ class Render:
         # disagreed by ~1.2 ms/frame on 2026-12-07 and the accounting line's "unaccounted" inherited it.
         _t_loop0 = _perf_counter()
         while True:
-            # THE PANE'S TWO REQUESTS ARE ANSWERED IN BOTH STATES. A seek and a box announcement only answer a slot the
-            # pane owns - neither advances the export's stream - and a PAUSED render is exactly when the owner looks at
-            # a frame and asks for another one. Both used to sit inside `if not paused`, so a paused render ignored
-            # them: the press gave up after its watch deadline (`seek abandoned ... reason=watch-timeout`, the picture
-            # stayed on the pre-pause frame) and a new box waited for a frame boundary that never came, which is why
-            # the full-resolution picture only appeared after the render was prodded back to life (measured 2026-12-10).
+            # The pane's box announcement is answered in BOTH states: it only re-fits a slot the pane owns and a
+            # PAUSED render is exactly when the owner resizes the pane. It used to sit inside `if not paused`, so a
+            # paused render ignored it and the full-resolution picture only appeared after the render was prodded
+            # back to life (measured 2026-12-10). A seek is NOT answered here any more: the pane reads the frame
+            # this loop WROTE from the output file, so no decode or model pass may run inside the export loop.
             self._apply_announced_box()
-            requested = self._take_seek_request()
-            if requested is not None:
-                self._held_frame = None          # a seek restarts the reader; the held frame is from the old stream
-                self._seek_preview(requested, getattr(self.seekState, "last_generation", None))
-                continue
             if not self.informationHandler.get_is_paused():
                 _t_read = _perf_counter()
                 frame = self._take_frame()
@@ -2227,22 +2049,12 @@ class Render:
         self._close_encoder_and_settle(frames_rendered)
         # Detach the GUI-owned blocks: closing never unlinks a segment we did not create. A block the
         # backend created as a fallback (the window had not attached yet) is removed by close().
-        for _block in (self.displayChannel, self.seekState, getattr(self, "statusChannel", None)):
+        for _block in (self.displayChannel, getattr(self, "statusChannel", None)):
             if _block is not None:
                 try:
                     _block.close()
                 except Exception:
                     pass
-        # The preview decoder is this render's own ffmpeg, not the export's: it is closed here, and its
-        # line says what the seek path actually cost (one spawn vs one per request).
-        _seek_reader = getattr(self, "_seekReader", None)
-        if _seek_reader is not None:
-            try:
-                log(_seek_reader.stats())
-                _seek_reader.close()
-            except Exception:
-                pass
-            self._seekReader = None
         """
         tracer.stop()
         tracer.save()

@@ -290,7 +290,11 @@ def test_the_page_answers_the_byte_through_the_engine():
 
 
 def test_the_request_byte_has_one_writer_on_the_page():
-    """Every page-side write goes through `_write_display_wanted`; the chain is written nowhere else by the page."""
+    """Every page-side write goes through `_write_display_wanted`; the chain is written nowhere else by the page.
+
+    The retired on-demand ask used to arm the byte before a press. It fails closed now, so the same invariant is
+    stronger: no press writes the byte at all - there is no frame for it to publish.
+    """
     page_source = (ROOT / "src" / "ui" / "tabs" / "ProcessTab.py").read_text(encoding="utf-8")
     assert page_source.count("_display_bridge.set_wanted(") == 1, (
         "the byte is written from more than one place on the page")
@@ -299,9 +303,9 @@ def test_the_request_byte_has_one_writer_on_the_page():
 
     seek_source = (ROOT / "src" / "preview" / "use_cases" / "seek.py").read_text(encoding="utf-8")
     press = seek_source.split("def request_display_seek", 1)[1].split("\ndef ", 1)[0]
-    assert "chain.set_wanted(True)" not in press, (
-        "the press writes the renderer's byte behind the engine's back")
-    assert "arm_display_wanted(tab, True)" in press, "the arm before a press must use the one writer"
+    assert "set_wanted(" not in press, "a press writes the renderer's byte behind the engine's back"
+    assert "arm_display_wanted(" not in press, "a press arms the byte for a frame no renderer produces on demand"
+    assert "return False" in press, "the retired ask must fail closed"
 
 
 # --- 4. the late display attach (B.8) ---------------------------------------------------------------

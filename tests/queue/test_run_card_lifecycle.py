@@ -481,53 +481,35 @@ def _still_tab(pane=None, channel=None) -> ProcessTab:
     return tab
 
 
-def test_the_start_loan_is_asked_again_and_the_returned_frame_paints_the_pane():
-    """The still at 0 s: the loan written before the renderer attached is re-asked, and its answer paints.
+def test_the_start_holds_the_pane_without_asking_the_renderer_for_a_still():
+    """A start holds the pane; no on-demand frame is written for the still and no stream paints over the hold.
 
-    The first ask goes out at the start, when the backend has not attached the seek block yet - `SeekState` reads that
-    generation as its baseline and never acts on it, so a pane that only asks ONCE stands empty for the whole render,
-    refusing every streaming picture at its seek gate (the owner's log: "the pane holds frame 0 ... (paused)" three
-    times, no frame after). The tick re-writes the request; the answer (a picture that NAMES that generation) is
-    painted through the pane's result API, and the transport is still paused.
-
-    Breaks it: the pre-fix one-shot loan (no second `request_seek`, so nothing ever paints) and any "fix" that paints
-    a streaming frame instead - the frame on the plate would then be the render's head, not the held 0 s.
+    The old pin re-asked a one-frame loan until the renderer answered with frame 0. That answer no longer exists:
+    there is no model pass to produce a frame on demand. What survives is the requirement the loan served - a start
+    is a still, and the renderer's stream may not paint over it - now asserted against an empty request block.
     """
     pane = _Pane()
     channel = _Channel()
     tab = _still_tab(pane=pane, channel=channel)
 
     tab._hold_pane_at_the_start(display_fed=True)
-    assert channel.seeks == [0.0], f"the still at 0 s was not asked for: {channel.seeks}"
-    assert tab._display_seek_pending is True
+    assert channel.seeks == [] and channel.wants == [], "the start writes no request: no model pass buys the still"
+    assert tab._display_seek_pending is False and tab._seek_generation is None
     assert tab._preview_paused is True, "the start must leave the transport PAUSED"
 
-    # A STREAMING picture arrives first: it answers no seek, so it may not take the plate (that is the gate, and it is
-    # the reason the pane stayed empty once the loan was lost).
+    # A streaming picture arrives: it is not the still, so it may not take the plate.
     channel.publish(4.046, answers=None)
     tab._on_display_frame()
     assert pane.moments == [], f"a streaming frame was painted as the still: {pane.moments}"
 
-    # The renderer has attached late and is now PRODUCING (its first frame is on the status block): the loan is
-    # older than its retry window, so the tick asks again. Before that first frame the block is still the writer's
-    # baseline and the renewal deliberately waits (the supersede row below pins that half).
+    # The renderer is now PRODUCING, but that changes no ask: the tick never writes one for a held pane.
     tab.currentFrame = 3
     tab._display_loan_at = time.monotonic() - (ProcessTab.START_LOAN_RETRY_S + 1.0)
     tab._tick_display()
-    assert len(channel.seeks) == 2, f"the unanswered loan was not asked again: {channel.seeks}"
-    assert channel.seeks[-1] == pytest.approx(0.0), "the retry moved off frame 0"
-    assert tab._seek_generation == channel.generation, "the retry did not record the generation it waits for"
-    assert tab._display_seek_pending is True
-
-    # THE ANSWER: frame 0, naming the generation the retry wrote.
-    channel.publish(0.0, answers=tab._seek_generation)
-    tab._on_display_frame()
-
-    assert pane.moments == [pytest.approx(0.0)], (
-        f"the loan's answer did not reach the pane's result API: {pane.moments}")
-    assert tab._preview_paused is True, "painting the still must not resume the transport"
-    assert tab._display_seek_pending is False, "the pane kept waiting for a loan that was answered"
-    assert tab._display_loan_fraction is not None, "the loan's own record was dropped before it could be renewed"
+    assert channel.seeks == []
+    assert not any(channel.wants), "a held pane never arms the request byte"
+    assert tab._display_seek_pending is False and tab._seek_generation is None
+    assert tab._preview_paused is True, "the hold survives a tick that wrote nothing"
 
 
 def test_the_start_loan_written_before_the_renderer_attaches_is_the_baseline():
@@ -568,73 +550,62 @@ def test_the_start_loan_written_before_the_renderer_attaches_is_the_baseline():
         reader.release()
 
 
-def test_an_answered_start_loan_is_not_asked_again():
-    """Once a picture answers the loan, the tick stops asking: the retry is for an EMPTY plate, not a standing poll.
+def test_a_shown_start_still_is_never_asked_for_again():
+    """Once the still is on the pane, the tick writes no renderer request: no standing poll for a held pane.
 
-    Breaks it: a renewal keyed on a clock alone, which would re-ask a renderer that already painted and make every
-    held pane pay a decode per window for ever.
+    This used to pin that an answered loan was not re-asked. A loan is no longer written at all, so the same
+    requirement - a picture on the plate must not cost a decode per tick - is asserted on the still itself.
     """
     pane = _Pane()
     channel = _Channel()
     tab = _still_tab(pane=pane, channel=channel)
 
     tab._hold_pane_at_the_start(display_fed=True)
-    channel.publish(0.0, answers=tab._seek_generation)
-    tab._on_display_frame()
+    # The still comes from the file, not from a renderer answer: the pane's result API holds it.
+    pane.set_result(SimpleNamespace(moment=0.0))
     assert pane.moments == [pytest.approx(0.0)]
 
     tab._display_loan_at = time.monotonic() - (ProcessTab.START_LOAN_RETRY_S + 1.0)
     tab._tick_display()
     tab._tick_display()
-    assert len(channel.seeks) == 1, f"an answered loan was asked again: {channel.seeks}"
+    assert channel.seeks == [], f"the held still was asked for again: {channel.seeks}"
+    assert not any(channel.wants), "a held pane never arms the request byte"
+    assert tab._display_seek_pending is False and tab._seek_generation is None
 
 
-def test_the_renewal_waits_for_the_first_frame_and_never_supersedes_its_own_ask():
-    """The renewal is a bounded repair, not a poll: it waits for the renderer, asks once, and stops on payment.
+def test_the_start_hold_never_supersedes_a_request_between_ticks():
+    """The held pane writes no request before or after the renderer's first frame, so it cannot supersede one.
 
-    Measured live (2026-12-02, a 96-frame 1080p export): the once-a-second renewal wrote ELEVEN generations during
-    one 11 s render, every one of them before the backend's first frame - so each write was the seek block's
-    attach-time baseline, and every answer to a previous write was refused as older than the newest ask
-    (`_picture_answers_seek` is `>=` the current generation). The pane followed the render instead of holding
-    frame 0.
-
-    Breaks it: a renewal keyed on a clock alone (the eleven-write render), one that asks while `currentFrame` is 0
-    (a write nobody will ever act on), and one that keeps asking after the answer painted (a standing decode per
-    window). The cap is asserted too: a lost write gets a second chance, not a poll.
+    This used to pin a bounded renewal: no ask before the first frame, one after, and none once paid - eleven writes
+    in an 11 s render had each been the seek block's baseline. The renewal is gone with on-demand rendering; the
+    requirement that survives is that no tick can supersede a request of its own, because no tick writes one.
     """
     pane = _Pane()
     channel = _Channel()
     tab = _still_tab(pane=pane, channel=channel)
 
     tab._hold_pane_at_the_start(display_fed=True)
-    assert channel.seeks == [0.0], f"the still at 0 s was not asked for: {channel.seeks}"
-    asked = len(channel.seeks)
 
-    # The renderer has produced nothing yet: the seek block is not attached, so this write would be its baseline.
+    # The renderer has produced nothing yet: nothing is written to a block it has not attached.
     tab._display_loan_at = time.monotonic() - (ProcessTab.START_LOAN_RETRY_S + 1.0)
     tab._tick_display()
-    assert len(channel.seeks) == asked, (
-        f"the renewal wrote before the renderer's first frame (it would be the baseline): {channel.seeks}")
+    assert channel.seeks == []
 
-    # The first frame is on the status block: ONE post-attach ask goes out.
+    # The first frame is on the status block: still no ask, so no generation can be superseded later.
     tab.currentFrame = 1
     tab._tick_display()
-    assert len(channel.seeks) == asked + 1, "the first post-attach ask was not written"
-    answered = tab._seek_generation
-
-    # A second tick inside the window must not supersede it: an answer older than the newest ask is refused.
     tab._tick_display()
-    assert len(channel.seeks) == asked + 1, f"the renewal superseded its own ask: {channel.seeks}"
+    assert channel.seeks == []
+    assert not any(channel.wants), "a held pane never arms the request byte"
+    assert tab._seek_generation is None, "no seek generation is minted by the start hold"
+    assert tab._display_seek_pending is False
 
-    channel.publish(0.0, answers=answered)
+    # A streaming frame and a clock window change none of that.
+    channel.publish(0.0, answers=None)
     tab._on_display_frame()
-    assert pane.moments == [pytest.approx(0.0)], f"the loan's answer did not reach the pane: {pane.moments}"
-    assert tab._display_loan_paid is True
-
     tab._display_loan_at = time.monotonic() - (ProcessTab.START_LOAN_RETRY_S + 1.0)
     tab._tick_display()
-    assert len(channel.seeks) == asked + 1, f"a paid loan was asked again: {channel.seeks}"
-    assert tab._display_loan_asks <= 3, "the ask cap was not honoured"
+    assert channel.seeks == [] and pane.moments == []
 
 
 # --- 3. the compare: a paused pane asks its own moment again in a NEW generation ---------------------
