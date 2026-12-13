@@ -495,16 +495,43 @@ class VideoDecoder(QObject):
         self._pack_ms += (time.monotonic() - started) * 1000.0
         return packed
 
+    def _take_decoded(self):
+        """Decode ONE frame and name it, without converting a pixel: `(decoded, pts, index)` or None at the end."""
+        if self._frame_iter is None:
+            return None
+        try:
+            started = time.monotonic()
+            decoded = next(self._frame_iter)
+            self._decode_ms += (time.monotonic() - started) * 1000.0
+        except StopIteration:
+            return None
+        pts, index = self._named_time(decoded)
+        return decoded, pts, index
+
+    def _pack_item(self, item):
+        """The picture of one `_take_decoded` item (the ONLY place a walked frame becomes pixels)."""
+        return self._pack_decoded(item[0], item[1], item[2])
+
     def _pack(self, decoded) -> FrameRef:
+        pts, index = self._named_time(decoded)
+        return self._pack_decoded(decoded, pts, index)
+
+    def _named_time(self, decoded) -> tuple[float, int]:
+        """(effective pts, output ordinal) of one DECODED frame, without touching a pixel.
+
+        The derivation `_pack` used to do inline, split out so a rewind walk can compare timestamps WITHOUT converting
+        every picture it passes: after a job finished, the pane reads the 2880x2160 HEVC output, whose GOP is 250
+        frames, and converting all of them to RGB24 on the GUI thread is why a seek that took 0.5 s during the render
+        took 10+ s afterwards (measured 2026-12-13).
+        """
         raw = frame_pts(decoded)
         if getattr(decoded, "time", None) is None:
             raw = self._decode_pts + self._interval
         self._decode_pts = raw
-        self._packed += 1
         # The name the pane reads is CONTENT time when this decoder was opened for a rendered output (`_origin` is 0
         # for a source file, so a compare's own decoder keeps the source's absolute times).
         pts = raw - self._origin
-        index = int(round(pts / self._interval)) if self._fps > 0 else self._packed
+        index = int(round(pts / self._interval)) if self._fps > 0 else self._packed + 1
         # The name is looked up by the picture's OUTPUT ORDINAL, which is the container's own grid (`index` above) -
         # never by `_packed`: after a seek the decoder re-reads from a keyframe and the counter no longer matches the
         # file's frame number (measured 2026-11-27: the last frame of a 495-frame file was named 0.167, the name of
@@ -516,6 +543,10 @@ class VideoDecoder(QObject):
             # container's own start offset must NOT be subtracted from it again (that subtraction put the last frame
             # back on 20.521 while its picture is the source's 20.604, measured 2026-11-27).
             pts = float(named)
+        return float(pts), int(index)
+
+    def _pack_decoded(self, decoded, pts: float, index: int) -> FrameRef:
+        self._packed += 1
         # ONE resample, not two. `_fit` scaled the picture (YUV -> YUV) and `pack_frame` then converted it to the
         # requested pixel format - two full passes over the pixels to produce one picture. `pack_frame(size=)` does
         # both in a single swscale call, and the split instrument says the resample is the wall, not the codec:
@@ -579,32 +610,37 @@ class VideoDecoder(QObject):
         #: same frame forever - an infinite loop on the GUI thread (measured live 2026-11-25: the request logged and
         #: then the app stopped answering, no further line in either log).
         fallback: FrameRef | None = None
+        # The walk compares TIMESTAMPS and converts only what it will publish. Packing every frame it passes was the
+        # whole cost of a seek on a finished 4K output: a 250-frame GOP at ~100 ms a picture is 25 s of GUI thread,
+        # while the two or three pictures that actually reach the pane cost ~300 ms (measured 2026-12-13).
         self._rewind_walk = []
         while True:
-            frame = self._take()
-            if frame is None:
+            item = self._take_decoded()
+            if item is None:
                 break
-            self._rewind_walk.append(frame)
+            self._rewind_walk.append(item)
             if announce:
-                if not frame_belongs_to(frame.pts, target):
+                if not frame_belongs_to(item[1], target):
                     # First frame after the name: it belongs to the next playback tick, not to this seek's result.
-                    self._held = frame
+                    self._held = self._pack_item(item)
                     break
-                published = frame
+                published = item
                 continue
             # EXACT when the caller's target is the frame's own timestamp (the renderer names its pictures with the
             # source PTS now): no slack, so a frame BEFORE the target can never be chosen. The slack exists only for a
             # FITTED name - the seek answer's grid time can sit a few milliseconds off - and a half-frame slack was
             # measured to be the one thing that picks the previous frame (mpv's own tolerance is 3-5 ms, inclusive on
             # the past side; tdesktop uses none when the timestamp is exact).
-            if frame_at_or_after(frame.pts, target,
+            if frame_at_or_after(item[1], target,
                                  tolerance=0.0 if exact else 0.5 * self._interval):
-                published = frame
+                published = item
                 break
-            fallback = frame
+            fallback = item
         if published is None:
             published = fallback if fallback is not None else self._held
             self._held = None
+        elif not isinstance(published, (FrameRef, type(None))):
+            published = self._pack_item(published)
         # NEVER CONSUME WITHOUT PUBLISHING, bounded: the rewind's walk starts at a keyframe and can be a whole GOP, so
         # publishing all of it would hand the caller hundreds of pictures in one tick. The frames that matter are the
         # ones at/after the ask's target (the target's own frame and its neighbours): everything older belongs to the
@@ -615,7 +651,8 @@ class VideoDecoder(QObject):
         # jumped past it (measured 2026-11-27: `compare gap wanted=0.584 nearest=0.0 held=1` on every paint). Bounded
         # by the caller's lead, never by the GOP.
         near = max(self._interval, float(tail_s))
-        walked_tail = [f for f in getattr(self, "_rewind_walk", []) if float(f.pts) >= target - near]
+        walked_tail = [self._pack_item(item) for item in getattr(self, "_rewind_walk", [])
+                       if float(item[1]) >= target - near]
         for frame in walked_tail:
             self.frame_ready.emit(frame)
         if published is not None and not any(frame is published for frame in walked_tail):

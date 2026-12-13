@@ -156,7 +156,18 @@ def _decoder_with(frames, *, position=1.0, fps=24.0, origin=0.0):
     def take():
         return remaining.pop(0) if remaining else None
 
+    def take_decoded():
+        # The rewind walk compares TIMESTAMPS first and packs only what it publishes (2026-12-13): a double that only
+        # stubs `_take` would leave the walk with no stream, so it stubs the raw half too, and `_pack_item` names the
+        # fake picture the walk would have converted.
+        if not remaining:
+            return None
+        frame = remaining.pop(0)
+        return frame, frame.pts, 0
+
     decoder._take = take
+    decoder._take_decoded = take_decoded
+    decoder._pack_item = lambda item: item[0]
     published = []
     decoder.frame_ready.connect(published.append)
     return decoder, published
