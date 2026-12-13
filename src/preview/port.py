@@ -38,13 +38,13 @@ REPORTS: tuple[str, ...] = (
     "_resume_tail_at_the_pane", "_shadow_loan_closed", "_show_unprocessed", "_source_fill",
     "_source_tolerance", "_start_live_tail",
     "_start_preview_playback", "_stop_live_tail", "_sync_compare_source", "_sync_preview_transport",
-    "_update_display_wanted", "clear_pane", "clip_duration", "close_playback",
+    "_update_display_wanted", "clear_pane", "clip_duration",
     "compare_mode_active", "facts",
-    "follow_source", "forget_source_crop", "generation", "hold_render", "item_is_the_job", "mint_generation",
-    "new_decoder", "observe", "observe_owner", "observe_painted", "observe_source_opened", "open_playback",
+    "follow_source", "forget_source_crop", "generation", "item_is_the_job", "mint_generation",
+    "name_owner", "new_decoder", "observe", "observe_owner", "observe_painted", "observe_source_opened",
     "open_source_decoder", "pane", "pane_box", "pause", "paused", "produced_fraction", "push_state",
-    "queue_jobs", "render_head", "repaint_owner", "request_seek", "reset_press", "selection", "show_item",
-    "show_picture", "shown_time", "sink_accepts", "sink_source", "source_name", "stop_playback_tail",
+    "queue_jobs", "render_head", "request_seek", "reset_press", "show_item",
+    "show_picture", "shown_time", "sink_accepts", "sink_source", "source_name",
     "stop_source_decoder", "sync_transport", "update_wanted", "wire_strip",
 )
 

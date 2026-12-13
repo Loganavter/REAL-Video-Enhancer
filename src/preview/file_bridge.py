@@ -416,9 +416,7 @@ class TailBridge(_FileFollower):
 class FileBridge(_FileFollower):
     """The finished preview file: one decoder, opened HELD at the picture's position, into the same pane.
 
-    Owns ``_preview_decoder`` / ``_preview_playback_path`` / ``_preview_duration``. The path survives a closed
-    decoder because the queue tab may close the playback to take an empty pane and the hand-back must know what to
-    re-open (``_queue_pane_released_playback`` stays the queue's fact on the host).
+    Owns ``_preview_decoder`` / ``_preview_playback_path`` / ``_preview_duration``.
     """
 
     def _open_origin(self, path: str) -> str:
@@ -489,12 +487,8 @@ class FileBridge(_FileFollower):
             # Plan P3d: this decoder publishes ITS OWN first picture (the seek/play below), and a held pane admits
             # that one - the engine buys exactly one frame for the open (`why=paused` in the 2026-12-03 session).
             self._call("_shadow_observe", SourceOpened(Source.FILE), MismatchView())
-            # The file this playback plays, kept because the queue tab may CLOSE it to take the pane and the hand-back
-            # has to know what to re-open (`_queue_pane_released_playback`).
+            # The file this playback plays.
             self._set("_preview_playback_path", str(path))
-            queue = self._call("_ensure_queue")
-            if queue is not None:
-                queue.forget_released_playback()
             self.wire_strip()
             if self.paused():
                 # A paused preview stands at the POSITION a hand-over chose (the render's edge after a live tail),
@@ -514,7 +508,7 @@ class FileBridge(_FileFollower):
         self._call("_stop_source_decoder")
         decoder = self._field("_preview_decoder")
         # The file is forgotten with the decoder that played it: a path whose decoder is gone is a picture nobody
-        # paints, and the queue tab keeps its own copy while it holds the pane (`_queue_pane_released_playback`).
+        # paints.
         self._set("_preview_playback_path", None)
         if decoder is not None:
             try:

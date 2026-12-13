@@ -463,29 +463,28 @@ def test_a_refused_press_leaves_the_pane_and_the_request_alone(qapp):
 # --- 5. tab switch: pause and hand the pane to the item ----------------------------------------------
 
 
-def test_entering_the_queue_tab_refuses_the_render_and_leaving_repairs_the_render_file(qapp):
-    """The queue item owns the pane there: a render frame cannot paint over it.
+def test_selecting_the_item_refuses_the_render_and_releasing_repairs_the_render_file(qapp):
+    """The selected queue item owns the pane: a render frame cannot paint over it.
 
-    Leaving stops the item's decoder and hands the pane back to the finished render file, HELD at
-    the render's own playhead — never at the item's moment — and that file paints again.
+    Releasing (the item left the queue) stops the item's decoder and hands the pane back to the finished render
+    file, HELD at the render's own playhead — never at the item's moment — and that file paints again.
     """
     pane = _RecordingPane()
     reader = _Reader()
     render = _Decoder(duration=10.0)
     # The render has finished, so its FILE decoder is the painter the pane is handed back to.
     tab = _tab(pane, preview=False, paused=True, alive=False, reader=reader, decoder=render)
-    tab._queue_pane_path = "/items/clip.mkv"
     # A DIFFERENT finished item: the one being rendered would hand the pane back to the render's
-    # feed (owner's "нет сравнения" rule), which is not the tab-switch case under test here.
+    # feed (owner's "нет сравнения" rule), which is not the case under test here.
     tab._queue_pane_input = "/in/other.mkv"
     tab._preview_playhead = 3.0
     tab._repaint_render_owner = lambda: ProcessTab._repaint_render_owner(tab)   # the real hand-back
 
-    tab._enter_queue_pane()
+    tab._ensure_queue().show_item("/items/clip.mkv")
     assert tab._queue_pane_owns is True
     item = pane.offer(QUEUE, 1.0, tab._result_generation,
                       lambda: tab._on_queue_pane_frame(_frame(1.0, index=5)))
-    assert item is True, "the selected item is the picture on its own tab"
+    assert item is True, "the selected item is the picture on the pane"
     held = list(pane.painted)
 
     pane.offer(FEED, 6.0, tab._result_generation,
@@ -494,7 +493,7 @@ def test_entering_the_queue_tab_refuses_the_render_and_leaving_repairs_the_rende
     assert pane.rows[-1].verdict == "refused" and pane.rows[-1].reason == "active=queue"
     assert pane.painted == held, "a render frame painted over the queue item"
 
-    tab._leave_queue_pane()
+    tab._ensure_queue().release_pane()
     assert tab._queue_pane_owns is False
     assert render.pauses >= 1 and render.seeks[-1] == pytest.approx(3.0), \
         "the render's file came back held where the RENDER stood, not at the item's 1 s"

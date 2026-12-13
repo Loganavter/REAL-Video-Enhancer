@@ -801,9 +801,9 @@ OWNED_RECORD_MARKER = "<!-- wave-w4c3-owned -->"
 #: row stale - it must be re-read, not left green (the same "an entry whose read is gone fails" rule the other gates
 #: use). The strings are `"<module>:<Class>.<member>"` or `"<module>:<function>"`.
 PAGE_OWNED_RECORDS: dict[str, tuple[str, ...]] = {
-    # B.9 - the queue tab hands the pane back and seeks the restored painter itself.
+    # B.9 - losing the queue selection hands the pane back and seeks the restored painter itself.
     "B.9": (
-        "src.preview.queue_pane:QueuePaneController.leave",
+        "src.preview.queue_pane:QueuePaneController.release_pane",
         "src.preview.queue_pane:QueuePaneController.repaint_render_owner",
         "src.preview.queue_pane:QueuePaneController._remembered_position",
     ),

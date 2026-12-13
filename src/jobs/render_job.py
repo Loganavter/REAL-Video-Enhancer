@@ -297,9 +297,6 @@ class RenderJobController(QObject):
         # decoder running, and its frames would land on top of the live render (and onto the transport's state).
         host._stop_preview_playback()
         host._stop_live_tail()
-        # A playback the queue tab set aside belongs to the job that finished, not to this one: the job's own end
-        # (`job.on_job_finished`) decides what the pane shows next.
-        host._ensure_queue().forget_released_playback()
         # A render is an owner of the pane from its first thumbnail, so the transport must say so now rather than
         # keep a state left over from the previous job (an enabled button that holds nothing is the trap this closes).
         host._sync_preview_transport()
@@ -709,8 +706,8 @@ class RenderJobController(QObject):
         BOTH job kinds - an export's feed no longer follows the renderer frame by frame and a preview's tail no longer
         runs at the media rate. What starts playback is exactly one thing: a press on the transport's Play
         (`transport.on_preview_pause_toggled` -> `decoder.play()` / `tail.set_paused(False)`). The strip still scrubs
-        (a press is a one-frame loan, or a tail seek), and the tab-switch rule is untouched
-        (`_pause_pane_transport` on every inner-tab change).
+        (a press is a one-frame loan, or a tail seek); a tab switch no longer pauses anything - ownership follows
+        the queue selection, not the open tab.
 
         `display_fed` is the EXPORT whose pane the display block feeds. A held pane paints only the one frame it ASKED
         for, so that pane needs frame 0 through the one-frame loan - `_on_display_frame` paints it and holds again, and

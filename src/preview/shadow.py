@@ -19,7 +19,6 @@ The comparisons are deliberately only the ones the plan names; nothing speculati
   with its reasons (`serial`/`source`/`paused`/`loan`) - and the live session must stay silent, which is the gate.
 * `Press` - `SetSerial` in the effects vs the page's `minted` (did the generation move?).
 * `PauseToggled` - the engine's hold vs the page's hold.
-* `TabChanged` - the engine's source vs the page's sink source name, mapped onto `Source`.
 * `JobStarted` / `Cleared` - the engine's source and hold vs the page's.
 * `JobFinished` - the engine's HOLD vs the page's, and the source is deliberately NOT compared: this runs inside
   `on_job_finished`, before the hand-over has painted, so the sink still names the painter that is being replaced.
@@ -58,7 +57,6 @@ from .engine import (
     Press,
     SetSerial,
     Source,
-    TabChanged,
     step,
 )
 
@@ -218,14 +216,6 @@ class ShadowEngine:
             if engine != observed:
                 self._mismatch("pause", engine, observed, "hold")
             return
-        if isinstance(event, TabChanged):
-            if page.source is None:
-                return
-            engine = new.source.value
-            observed = source_of(page.source).value
-            if engine != observed:
-                self._mismatch("tab", engine, observed, "owner", self._owner_facts(new, page))
-            return
         if isinstance(event, OwnerNamed):
             return                      # a fact the page observed; nothing to compare (see `_owner_named`)
         if isinstance(event, (JobStarted, JobFinished, Cleared)):
@@ -247,7 +237,7 @@ class ShadowEngine:
 
     @staticmethod
     def _owner_facts(new: EngineState, page: MismatchView, *, with_source: bool = True) -> dict:
-        """A tab/start/clear disagreement: the two names, and the generation the page reported."""
+        """A start/clear disagreement: the two names, and the generation the page reported."""
         facts: dict = {}
         if with_source:
             # A painter TRANSITION, not a producer name: `source` on the other lines names `feed|tail|queue|file`.

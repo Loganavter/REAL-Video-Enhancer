@@ -1,21 +1,22 @@
-"""The process page's preview pane follows the INNER TAB, and the Render Queue tab gets its own video.
+"""The process page's preview pane follows the QUEUE SELECTION, not the open settings tab.
 
-(2026-11-24)
+(2026-11-24, tab-capture removed 2026-12-13)
 
-What is pinned here, offscreen and with fakes (no GPU, no `av`, no window):
+The pane used to be captured by whichever inner tab was open: entering the Render Queue tab took it (and paused
+every switch); leaving handed it back. Ownership now follows the item's own lifecycle - selecting a row shows
+that file on any settings page, and losing the selection hands the pane back to the render owner. What is pinned
+here, offscreen and with fakes (no GPU, no `av`, no window):
 
-(a) a switch to the queue tab pauses the transport and, with no remembered selection, CLEARS the pane;
-(b) a remembered selection is shown at its remembered playhead, held;
-(c) a row click loads that row's file and the playhead is remembered per PATH across a leave/return;
-(d) leaving the queue tab pauses and hands the pane back to the render owner at ITS position (the produced edge);
-(e) a switch between two NON-queue tabs pauses too (General <-> Encoder Options);
-(f) one painter: a render frame arriving while the queue owns the pane never reaches `set_frame`, and a queue frame
-    arriving after the queue tab was left does not either;
-(g) the queue decoder opens at the PANE's box, not the file's full resolution (the playback-cost cap);
-(h) an EMPTY field TAKES the pane: the finished-file playback is closed (not merely paused), the field is still empty
-    after ten ticks and a late frame from that producer, and the leave re-opens the render's file at ITS head.
+(a) with no selection the queue does not own the pane, and selecting a row captures it;
+(b) a selected item is shown at its remembered playhead, held;
+(c) a row click loads that row's file, the playhead is remembered per PATH, and the decoder survives (there is
+    no leave anymore) - re-selecting the same file reuses it at the remembered position;
+(d) losing the selection pauses and hands the pane back to the render owner at ITS position (the produced edge);
+(f) one painter: a render frame arriving while the queue owns the pane never reaches `set_frame`, and a queue
+    frame arriving after the pane was released does not either;
+(g) the queue decoder opens at the PANE's box, not the file's full resolution (the playback-cost cap).
 
-The tab-level tests build `ProcessTab` with `object.__new__` (the house style of `test_display_wiring.py`), so the
+The tests build `ProcessTab` with `object.__new__` (the house style of `test_display_wiring.py`), so the
 methods under test are the shipped ones and nothing else is constructed.
 """
 
@@ -271,23 +272,35 @@ def fake_decoder(monkeypatch):
     return _FakeDecoder
 
 
-# --- (a) entering the queue tab: pause, and empty without a remembered selection ----------------------
+# --- (a) ownership follows the selection, never a tab -------------------------------------------------
 
 
-def test_switching_to_the_queue_tab_pauses_and_clears_the_pane():
+def test_no_selection_means_the_queue_does_not_own_the_pane(fake_decoder):
+    """The capture is the row click now, not a tab: nothing selected, nothing captured.
+
+    The tab-driven version paused the transport and cleared the pane on entry; both effects belonged to the tab
+    capture that no longer exists. What remains is the state read itself: with no row ever chosen the queue
+    owns nothing, no decoder opens, and the standing picture is the render's.
+    """
     pane = _Pane()
     pane.set_frame(QImage(2, 2, QImage.Format.Format_RGB888))       # the render's standing picture
-    decoder = _FakeDecoder()
-    decoder.playing = True
-    tab = _tab(pane=pane, paused=False, decoder=decoder)
+    tab = _tab(pane=pane, paused=False)
 
-    tab._on_inner_tab_changed(_QUEUE_TAB)
+    assert tab._queue_owns_pane() is False
+    assert fake_decoder.instances == [], "no selection, no queue decoder"
+    assert pane.frames[-1] is not None, "the render's picture was never cleared by an absent selection"
 
-    assert tab._preview_paused is True, "every tab switch holds the picture"
-    assert decoder.playing is False
+
+def test_selecting_a_row_captures_the_pane_from_any_settings_page(fake_decoder):
+    """The click IS the capture: ownership follows the item wherever the settings tabs stand."""
+    pane = _Pane()
+    queue = SimpleNamespace(getQueue=lambda: [_job("/in/a.mkv")])
+    tab = _tab(pane=pane, queue=queue, paused=False)
+
+    tab._on_queue_row_changed(0)
+
     assert tab._queue_owns_pane() is True
-    assert pane.frames[-1] is None, "no remembered selection: the queue tab's field is EMPTY"
-    assert pane.progress[-1] == {"rendered": 0, "total": 0, "playhead": 0.0, "duration": 0.0}
+    assert fake_decoder.instances[-1].path == "/in/a.mkv"
 
 
 # --- (b) a remembered selection comes back at its own playhead ---------------------------------------
@@ -295,11 +308,11 @@ def test_switching_to_the_queue_tab_pauses_and_clears_the_pane():
 
 def test_a_remembered_queue_selection_is_shown_at_its_position_paused(fake_decoder):
     pane = _Pane()
-    tab = _tab(pane=pane, paused=False)
-    tab._queue_pane_path = "/in/a.mkv"
+    queue = SimpleNamespace(getQueue=lambda: [_job("/in/a.mkv")])
+    tab = _tab(pane=pane, queue=queue, paused=False)
     tab._queue_pane_positions["/in/a.mkv"] = 3.5
 
-    tab._on_inner_tab_changed(_QUEUE_TAB)
+    tab._on_queue_row_changed(0)
 
     decoder = fake_decoder.instances[-1]
     assert decoder.path == "/in/a.mkv"
@@ -313,59 +326,61 @@ def test_a_remembered_queue_selection_is_shown_at_its_position_paused(fake_decod
 # --- (c) a click loads a row; the position is remembered per path ------------------------------------
 
 
-def test_clicking_a_row_loads_it_and_remembers_the_position_across_a_leave_and_return(fake_decoder):
+def test_clicking_a_row_loads_it_and_remembers_the_position(fake_decoder):
     pane = _Pane()
     queue = SimpleNamespace(getQueue=lambda: [_job("/in/a.mkv"), _job("/in/b.mkv")])
     tab = _tab(pane=pane, queue=queue, paused=True)
-    tab._queue_pane_owns = True
 
     tab._on_queue_row_changed(1)
     first = fake_decoder.instances[-1]
     assert first.path == "/in/b.mkv"
     assert tab._queue_pane_path == "/in/b.mkv"
+    assert tab._queue_owns_pane() is True, "the click itself is the capture; no tab is involved"
 
-    # playback reaches 4.2 s and the pane is held/left there
+    # playback reaches 4.2 s; re-selecting the same row reuses the one decoder at the remembered position
     tab._on_queue_pane_frame(_frame(4.2))
     assert tab._queue_pane_positions["/in/b.mkv"] == pytest.approx(4.2)
 
-    tab._on_inner_tab_changed(0)                                    # leave: the decoder is released
-    assert first.closed is True, "nothing decodes while the queue tab does not own the pane"
-    assert tab._queue_pane_positions["/in/b.mkv"] == pytest.approx(4.2)
-
-    tab._on_inner_tab_changed(_QUEUE_TAB)                           # return: same file, same playhead
-    second = fake_decoder.instances[-1]
-    assert second is not first
-    assert second.path == "/in/b.mkv"
-    assert second.seeks == [pytest.approx(4.2)]
-    assert second.playing is False
+    tab._on_queue_row_changed(1)
+    assert fake_decoder.instances[-1] is first, "there is no leave/return any more: one decoder per file"
+    assert first.closed is False
+    assert first.seeks[-1] == pytest.approx(4.2)
+    assert first.playing is False
 
 
 # --- (d) leaving: pause, and the render owner repaints at ITS position -------------------------------
 
 
-def test_leaving_the_queue_tab_pauses_and_the_tail_repaints_at_the_render_head(fake_decoder):
+def test_losing_the_selection_pauses_and_the_tail_repaints_at_the_render_head(fake_decoder):
+    """The hand-back trigger is the item leaving the queue, not a tab switch.
+
+    The row is removed (the list empties, `currentRowChanged` says -1): the release pauses, stops the item's
+    decoder and points the tail at the render's own head - never at the queue item's position.
+    """
     pane = _Pane()
     tail = _Tail(produced_seconds=1.0)
-    tab = _tab(pane=pane, paused=False, tail=tail)
+    items = [_job("/in/a.mkv")]
+    queue = SimpleNamespace(getQueue=lambda: list(items))
+    tab = _tab(pane=pane, queue=queue, paused=False, tail=tail)
     tab.max_value = 100
     tab.currentFrame = 60                                           # 60 % of a 10 s clip = 6.0 s
-    tab._queue_pane_path = "/in/a.mkv"                              # a queue item owned the pane before the leave
-    tab._on_inner_tab_changed(_QUEUE_TAB)
+    tab._on_queue_row_changed(0)
     queue_decoder = fake_decoder.instances[-1]
     assert tab._queue_owns_pane() is True
 
-    tab._on_inner_tab_changed(0)
+    items.clear()
+    tab._on_queue_row_changed(-1)
 
     assert tab._queue_owns_pane() is False
     assert queue_decoder.closed is True
-    assert tab._preview_paused is True, "leaving the tab holds the render's picture"
+    assert tab._preview_paused is True, "the hand-back holds the render's picture"
     assert tail.paused is True
     assert tail.seeks == [pytest.approx(6.0)], "the render owner stands at ITS produced edge, not at the queue item's"
     assert tail.sought_past_edge == [True], "the head is the renderer's, not the tail's own stale edge"
 
 
-def test_leaving_the_queue_tab_hands_the_render_edge_to_the_tail_not_the_display_feed(fake_decoder):
-    """Leaving still points the pane at what can answer the render's edge - now the tail, never a display ask.
+def test_losing_the_selection_hands_the_render_edge_to_the_tail_not_the_display_feed(fake_decoder):
+    """The hand-back points the pane at what can answer the render's edge - the tail, never a display ask.
 
     The on-demand feed used to be handed a seek for the produced edge and a one-frame loan. No renderer decodes a
     frame on demand, so the hand-back goes to the live tail, which reads the frame from the growing output file.
@@ -373,47 +388,23 @@ def test_leaving_the_queue_tab_hands_the_render_edge_to_the_tail_not_the_display
     pane = _Pane()
     reader = _Reader()
     tail = _Tail(produced_seconds=2.0)
-    tab = _tab(pane=pane, paused=False, reader=reader, alive=True, tail=tail)
+    items = [_job("/in/a.mkv")]
+    queue = SimpleNamespace(getQueue=lambda: list(items))
+    tab = _tab(pane=pane, queue=queue, paused=False, reader=reader, alive=True, tail=tail)
     tab.max_value = 100
     tab.currentFrame = 60                                           # 60 % of a 10 s clip = 6.0 s
-    tab._on_inner_tab_changed(_QUEUE_TAB)                           # no remembered selection: empty
+    tab._on_queue_row_changed(0)
 
-    tab._on_inner_tab_changed(0)
+    items.clear()
+    tab._on_queue_row_changed(-1)
 
     assert tab._queue_owns_pane() is False
     assert tail.seeks == [pytest.approx(6.0)], "the tail is pointed at the render's produced edge"
     assert tail.paused is True
-    assert tab._preview_paused is True, "leaving the tab holds the render's picture"
+    assert tab._preview_paused is True, "the hand-back holds the render's picture"
     assert reader.seeks == [], "no on-demand frame is asked of the display feed"
     assert not any(reader.wants), "the held pane never arms the request byte"
     assert tab._display_seek_pending is False and tab._seek_generation is None
-
-
-# --- (e) every switch pauses, queue or not -----------------------------------------------------------
-
-
-def test_a_switch_between_two_non_queue_tabs_pauses(fake_decoder):
-    pane = _Pane()
-    tail = _Tail(produced_seconds=2.0)
-    decoder = _FakeDecoder()
-    decoder.path = "/out/preview.mkv"
-    decoder.playing = True
-    tab = _tab(pane=pane, paused=False, tail=tail, decoder=decoder)
-    fake_decoder.instances.clear()                                   # the preview decoder is not a queue item
-
-    tab._on_inner_tab_changed(0)                                    # General
-    assert tab._preview_paused is True
-    assert decoder.playing is False
-
-    decoder.playing = True
-    tab._preview_paused = False
-    tab._on_inner_tab_changed(1)                                    # Encoder Options
-
-    assert tab._preview_paused is True, "a switch between two non-queue tabs holds the picture too"
-    assert decoder.playing is False
-    assert tail.paused is True
-    assert fake_decoder.instances == [], "no queue item was ever opened"
-    assert pane.frames == [], "and the pane was not cleared: only the queue tab owns its content"
 
 
 # --- (f) one painter ---------------------------------------------------------------------------------
@@ -428,26 +419,26 @@ def test_a_render_frame_does_not_reach_the_pane_while_the_queue_owns_it(fake_dec
     tab.currentRenderOptions = SimpleNamespace(videoFrameCount=240, videoFps=24)
     image = QImage(2, 2, QImage.Format.Format_RGB888)
 
-    tab._on_inner_tab_changed(_QUEUE_TAB)
     tab._on_queue_row_changed(0)
     painted = len(pane.frames)
 
     tab._on_display_frame(image)                                    # the export feed's frame
     tab._on_preview_frame(_frame(1.0))                              # the tail's frame
 
-    assert len(pane.frames) == painted, "the queue item is the pane's one owner while its tab is current"
+    assert len(pane.frames) == painted, "the queue item is the pane's one owner while it is selected"
     assert reader.wants[-1] is False, "and the renderer is asked to stage nothing"
 
 
-def test_a_queue_frame_does_not_reach_the_pane_once_the_queue_tab_was_left(fake_decoder):
+def test_a_queue_frame_does_not_reach_the_pane_once_the_selection_was_lost(fake_decoder):
     pane = _Pane()
-    queue = SimpleNamespace(getQueue=lambda: [_job("/in/a.mkv")])
+    items = [_job("/in/a.mkv")]
+    queue = SimpleNamespace(getQueue=lambda: list(items))
     tab = _tab(pane=pane, queue=queue, paused=True)
-    tab._on_inner_tab_changed(_QUEUE_TAB)
     tab._on_queue_row_changed(0)
     decoder = fake_decoder.instances[-1]
 
-    tab._on_inner_tab_changed(0)
+    items.clear()
+    tab._on_queue_row_changed(-1)                                   # the release stops the decoder
     painted = len(pane.frames)
 
     decoder.frame_ready.emit(_frame(5.0))                           # a queued delivery after the hand-back
@@ -455,12 +446,11 @@ def test_a_queue_frame_does_not_reach_the_pane_once_the_queue_tab_was_left(fake_
     assert len(pane.frames) == painted, "a retired queue decoder is not a painter"
 
 
-def test_clearing_the_queue_empties_its_tab_but_keeps_the_remembered_path(fake_decoder):
+def test_clearing_the_queue_empties_the_pane_but_keeps_the_remembered_path(fake_decoder):
     pane = _Pane()
     items = [_job("/in/a.mkv")]
     queue = SimpleNamespace(getQueue=lambda: list(items))
     tab = _tab(pane=pane, queue=queue, paused=True)
-    tab._on_inner_tab_changed(_QUEUE_TAB)
     tab._on_queue_row_changed(0)
     assert pane.frames[-1] is not None
 
@@ -575,191 +565,30 @@ def test_the_finished_preview_decoder_is_capped_to_the_pane_box(fake_decoder):
     assert decoder.path == "/out/preview.mkv"
 
 
-# --- (h) an EMPTY field TAKES the pane: no publisher is left, and it stays empty ----------------------
-#
-# The live state matrix caught this on a leased display (2026-11-27, `scratch/seek-clip.mp4`, leased :91): with no
-# queue item, the switch into the Render Queue tab cleared the field and the render's finished file kept painting the
-# result half for at least 10 s (`generation=14 t=4.900` at the switch, `generation=18 t=2.300` sixteen seconds later).
-# The tab had paused a CLOSED set of owners (its own decoder) and left the finished-file playback publishing: the field
-# was empty only until the next frame of the producer it had not stopped. Row `cleared pane` in
-# `harness/scripts/live_matrix.sh` is the acceptance on a real display.
-
-
-def _surface(mode: str = "single", *, playhead: float = 0.0) -> VideoPreviewSurface:
-    """A REAL pane, sized and in a mode, with the strip's progress published (`test_preview_state_matrix`'s shape)."""
-    from PySide6.QtWidgets import QApplication
-
-    QApplication.instance() or QApplication([])
-    widget = VideoPreviewSurface()
-    widget.resize(800, 600)
-    widget.set_view_mode(mode)
-    widget.set_progress(0.0, 0.0, playhead=playhead, duration=10.0)
-    return widget
-
-
-def _painted(pane):
-    """The pair the pane says is on screen (`CommittedPair`), or None - the acceptance's own read."""
-    read = getattr(pane, "painted_pair", None)
-    return read() if callable(read) else None
-
-
-def _picture(width: int = 64, height: int = 36, colour: str = "#3060a0") -> QImage:
-    image = QImage(width, height, QImage.Format.Format_RGBA8888)
-    image.fill(QColor(colour))
-    return image
-
-
-def _live_tab(pane, *, paused: bool, decoder=None, playback_path: str | None = None):
-    """A `ProcessTab` shell whose picture path can run: the frame/picture ticks, no window, no controller."""
-    tab = _tab(pane=pane, paused=paused, decoder=decoder)
-    tab._preview_playback_path = playback_path
-    tab._preview_playhead = 4.9
-    tab._queue_pane_released_playback = None
-    tab._playback_tail = False
-    tab._live_tail_wanted = False
-    tab._feed = None
-    tab._source_register = None
-    tab._press = None
-    tab._seek_watch = None
-    tab._preview_controller = None
-    tab._preview_controls = None
-    tab.currentRenderOptions = SimpleNamespace(videoFrameCount=240, videoFps=24, interpolateTimes=1)
-    return tab
-
-
-def test_the_empty_queue_field_takes_the_pane_from_the_finished_playback(fake_decoder):
-    """`cleared pane`: entering with no item CLOSES the finished-file playback and empties the field.
-
-    Who was still publishing: the decoder `_start_preview_playback` installed when the job ended. The tab paused its
-    OWN decoder and cleared the picture, then the playback's next frame painted it back - the field was never taken,
-    only repainted. A pause is not enough either (a paused decoder still delivers a frame it emitted before the pause):
-    the tab closes it and keeps the FILE for the hand-back.
-
-    Breaks it: `_take_the_empty_field` returning to `_pause_pane_transport` + `_clear_pane` (the shipped shape).
-    """
-    pane = _surface("single", playhead=4.9)
-    decoder = _FakeDecoder()
-    decoder.path = "/out/preview.mkv"
-    decoder.playing = True
-    tab = _live_tab(pane, paused=False, decoder=decoder, playback_path="/out/preview.mkv")
-    _pane_result(tab, pane, 4.9, _picture())
-    assert _painted(pane) is not None, "the finished file is on the pane before the switch"
-
-    tab._on_inner_tab_changed(_QUEUE_TAB)
-
-    assert tab._queue_owns_pane() is True
-    assert decoder.closed is True, "the finished-file playback is still open: it is a publisher, not a picture"
-    assert decoder.playing is False
-    assert tab._preview_decoder is None, "a closed decoder must not be left as the page's owner"
-    assert tab._queue_pane_released_playback == "/out/preview.mkv", (
-        "the file the hand-back has to re-open was not kept")
-    assert _painted(pane) is None, "the tab owns the pane and has nothing to show: the field is EMPTY"
-
-
-def test_the_empty_queue_field_stays_empty_over_ten_ticks_and_late_frames(fake_decoder):
-    """`cleared pane`: empty at 2 s and at 10 s - a late frame from the stopped producer must not paint it back.
-
-    Two late routes are driven for ten ticks of the tab's own picture clock: a `frame_ready` delivery queued before the
-    decoder was closed, and a publication straight into the page's result point (`_pane_result`) - the route every frame
-    handler shares. `harness/docs/CODE_PATTERNS.md` §12: a clear takes away the right to paint a leftover picture back,
-    and the pane alone cannot tell "empty because nobody has painted yet" from "empty because the owner says so".
-
-    Breaks it: dropping the `_queue_field_is_empty` refusal from `_pane_result` (the pane ACCEPTS a result after a
-    clear - its latch is about sources, not about results).
-    """
-    pane = _surface("single", playhead=4.9)
-    decoder = _FakeDecoder()
-    decoder.path = "/out/preview.mkv"
-    decoder.playing = True
-    tab = _live_tab(pane, paused=True, decoder=decoder, playback_path="/out/preview.mkv")
-    tab._on_inner_tab_changed(_QUEUE_TAB)
-    assert _painted(pane) is None
-
-    for _tick in range(10):
-        decoder.frame_ready.emit(_frame(5.0))                  # emitted before the close, delivered after it
-        tab._picture_tick()
-        tab._sync_preview_transport()
-        tab._refresh_held_progress()
-        _pane_result(tab, pane, 5.0, _picture(colour="#a03060"))  # any other route to the pane's result API
-        assert _painted(pane) is None, "the empty field was painted by a producer the tab does not own"
-        assert pane._frame is None and pane._planes_size is None, "the result half came back onto the empty field"
-
-
-def test_leaving_an_empty_queue_tab_reopens_the_render_playback_at_its_head(fake_decoder):
-    """`cleared pane` -> back: the pane returns to the render at ITS head, not at 0 and not at the item's position.
-
-    The tab closed the playback on the way in, so the way back re-opens that same file - held, at `_preview_playhead`,
-    the position the render's picture stood on when the tab took it. The queue item's playhead is a different clock
-    (`_queue_pane_position`) and must not travel into the render's decoder.
-
-    Breaks it: `_repaint_render_owner` without the `_queue_pane_released_playback` branch (the decoder is gone, so the
-    pane would fall through to `_clear_pane` and the render's picture would never come back).
-    """
-    pane = _Pane()
-    decoder = _FakeDecoder()
-    decoder.path = "/out/preview.mkv"
-    decoder.playing = True
-    tab = _live_tab(pane, paused=False, decoder=decoder, playback_path="/out/preview.mkv")
-    tab._preview_playhead = 6.25                                   # where the render's picture stood
-    tab._queue_pane_position = 2.0                                # the queue item's own playhead, a different clock
-
-    tab._on_inner_tab_changed(_QUEUE_TAB)                         # takes the empty field, closing the playback
-    assert fake_decoder.instances and fake_decoder.instances[-1].closed is True
-
-    tab._on_inner_tab_changed(0)
-
-    restored = fake_decoder.instances[-1]
-    assert restored is not decoder, "the hand-back must install the render's playback again"
-    assert restored.path == "/out/preview.mkv"
-    assert restored.seeks == [pytest.approx(6.25)], (
-        f"the hand-back must land on the render's head (6.25 s), not 0 and not the item's 2.0 s; got {restored.seeks}")
-    assert restored.playing is False, "a tab switch holds the picture: the render's file comes back paused"
-    assert tab._preview_paused is True
-    assert tab._queue_pane_released_playback is None, "the released file is consumed by the hand-back"
-
-
-def test_a_remembered_path_the_queue_no_longer_holds_leaves_the_field_empty(fake_decoder):
+def test_a_remembered_path_the_queue_no_longer_holds_does_not_capture_the_pane(fake_decoder):
     """The selection memory is the PATH (`_on_queue_row_changed(-1)` keeps it); a file nobody queued is not an item.
 
     Measured live 2026-11-27: a preview job puts itself in the Render Queue and its end restores the previous queue, so
-    the remembered path outlives the row - and the tab re-opened a file that was no longer queued, which reads exactly
-    like "the empty field shows a picture". The memory stays (a return to a still-queued item is the 2026-11-24
-    behaviour); the field stays EMPTY while the queue does not hold it.
+    the remembered path outlives the row. The memory stays (choosing the file again later is the 2026-11-24
+    behaviour), but while the queue does not hold it the memory captures nothing: no decoder opens and the queue
+    does not own the pane.
 
-    Breaks it: `_enter_queue_pane` showing `_queue_pane_path` without `_queue_selection`'s check.
+    Breaks it: `owns()` answering from the remembered path alone, without the queue still holding the file.
     """
     pane = _Pane()
     queue = SimpleNamespace(getQueue=lambda: [])
     tab = _tab(pane=pane, queue=queue, paused=True)
     tab._queue_pane_path = "/in/gone.mkv"
+    tab._queue_pane_input = "/in/gone.mkv"
     tab._queue_pane_positions["/in/gone.mkv"] = 3.5
+    tab._queue_pane_owns = True
+    assert tab._queue_owns_pane() is True, "the remembered selection still reads as owned until a row change re-asks"
 
-    tab._on_inner_tab_changed(_QUEUE_TAB)
+    tab._on_queue_row_changed(-1)
 
+    assert tab._queue_owns_pane() is False, "the release drops ownership once the item is gone from the queue"
     assert fake_decoder.instances == [], "a decoder was opened for a file the queue no longer holds"
-    assert pane.frames and pane.frames[-1] is None, "the field is EMPTY"
     assert tab._queue_pane_path == "/in/gone.mkv", "the selection memory is the path, not the row: it is kept"
-
-
-def test_a_switch_while_the_transport_already_reads_paused_stops_a_playing_decoder():
-    """Every switch pauses: a decoder that is playing while the flag already says "paused" is still a publisher.
-
-    The flag and the decoders can disagree - a hand-back installs the render's playback held while the transport still
-    reads "playing", and a Play pressed behind the queue tab never reaches the render's decoder - and the old body only
-    paused the QUEUE decoder in that branch. That is the state the live row 7 was in: the tab switch paused nothing.
-
-    Breaks it: `_pause_pane_transport`'s old body (flag already true -> only `_queue_pane_decoder.pause()`).
-    """
-    pane = _Pane()
-    decoder = _FakeDecoder()
-    decoder.path = "/out/preview.mkv"
-    decoder.playing = True
-    tab = _tab(pane=pane, paused=True, decoder=decoder)
-
-    tab._on_inner_tab_changed(0)                                  # a non-queue switch: General
-
-    assert decoder.playing is False, "the flag said paused, the decoder was playing, and the switch left it playing"
-    assert decoder.pause_calls == [True]
 
 
 def test_the_queue_pane_shows_the_result_through_any_path_spelling():

@@ -29,7 +29,7 @@ import time
 from PySide6.QtCore import QObject
 
 from .diagnostics import log
-from .engine import OwnerNamed, Source, TabChanged
+from .engine import OwnerNamed, Source
 from .frame_key import next_instance_id
 from .sink import QUEUE as QUEUE_SOURCE
 from .transport import telemetry
@@ -75,25 +75,29 @@ class QueuePaneController(QObject):
         #: by identity alone; RESULT is gated by the epoch it was produced in. It travels with every frame this pane
         #: publishes, so the sink never has to default the queue source to RESULT (the killed-pass regression).
         self._queue_pane_origin: str = "INPUT"
+        #: Whether the queue's selected item is the pane's picture right now. Raised by the item's own lifecycle
+        #: (`show_item`/`on_row_changed` with a path) and dropped by `release_pane` when the remembered item leaves
+        #: the queue - never by which settings tab happens to be open: the pane follows the queue's state, so a
+        #: tab switch neither captures nor releases it (removed 2026-12-13: the tab-driven capture was the last
+        # place where the same file painted differently depending on the visible tab).
         self._queue_pane_owns = False
-        #: The finished preview file set ASIDE when the tab took the pane with nothing to show.
-        self._queue_pane_released_playback: str | None = None
         #: The queue picture for which "there is nothing to compare against yet" was logged, so one input asks once.
         self._queue_compare_no_result_for: str | None = None
 
     # -- the fields `inputs_of` reads, and the predicates the page asks --------------------------------
 
     def owns(self) -> bool:
-        """Whether the selected queue item, not the render, is the picture on the pane right now."""
+        """Whether the selected queue item, not the render, is the picture on the pane right now.
+
+        A property of the selection's lifetime, not of the visible tab: raised by `show_item`/`on_row_changed`,
+        dropped by `release_pane` when the remembered item is no longer queued. `inputs()` reads it as the
+        `queue_owns` fact the owner table decides from.
+        """
         return bool(getattr(self, "_queue_pane_owns", False))
 
     def current_path(self):
         """The path the pane actually opened - the per-path playhead key (the selection memory)."""
         return getattr(self, "_queue_pane_path", None)
-
-    def forget_released_playback(self) -> None:
-        """A new job owns the render file the queue tab had set aside; the hand-back no longer has a file to re-open."""
-        self._queue_pane_released_playback = None
 
     def reset_position(self) -> None:
         """The empty pane has no queue playhead and no queue timeline (the render's own playhead is untouched)."""
@@ -159,83 +163,47 @@ class QueuePaneController(QObject):
 
     # -- owning and handing back the pane ------------------------------------------------------------
 
-    def enter(self) -> None:
-        """The queue tab now owns the pane: the remembered item at its playhead, or an EMPTY field."""
-        self._host.pause()
-        self._reset_press_for_job()
-        self._queue_pane_owns = True
-        # Plan P3d: the tab IS this pane's owner from the line above, and the engine has to know it BEFORE the
-        # hand-over publishes anything: the item's seek, an empty field's clear and a hand-back seek all reach the
-        # pane from here, and the first picture gated as the queue's would otherwise be judged against the painter
-        # this tab just covered (live 2026-12-03: `pane owner source=queue`, then `frame engine=refuse page=admit
-        # why=source`). `observe_owner` reports the OWNER table's answer, not the sink's last painter.
-        # An EMPTY field is still the queue's OWNER (the owner table names it `QUEUE_FILE`, pinned by
-        # `test_an_empty_queue_field_with_a_live_render_is_the_feed_and_paints`): the engine gets the same name plus the
-        # fact that there is no item to paint (`queue_empty`), which is what step 1 of 3f needs.
-        path = self._host.selection()
-        # The item stands at its OWN remembered playhead, and the engine's ask names it (B.10). The number is read
-        # BEFORE `show_item` for the same reason `show_item` reads it: it is where the decoder will be seeked, and the
-        # engine's ask and the page's ask must be one number - `state.moment` is the covered painter's, another file's
-        # clock.
-        self._host.observe_owner(TabChanged(queue_shows_item=True, queue_empty=not path,
-                                            position=self._remembered_position(path)))
-        # The strip's signals are wired by the render owners, so on an instance that has not rendered yet the queue
-        # item's strip was deaf: a press was accepted by the widget and emitted into nothing (measured live
-        # 2026-11-24). Wiring here is idempotent.
-        self._host.wire_strip()
-        if path:
-            self._host.show_item(path)
-            self._host.follow_source()
-        else:
-            self.take_the_empty_field()
-        self._host.sync_transport()
+    def _selection_alive(self) -> bool:
+        """Whether the remembered item is still queued - a membership read, no files touched, nothing written.
 
-    def leave(self) -> None:
-        """Give the pane back to the render owner at ITS position, and stop the queue decoder entirely."""
+        A host that cannot name its queue answers True: releasing the pane on a guess would drop a live item's
+        picture for a failed read, and the next row change re-asks anyway.
+        """
+        remembered = str(getattr(self, "_queue_pane_input", None) or "")
+        if not remembered:
+            remembered = str(getattr(self, "_queue_pane_path", None) or "")
+        if not remembered:
+            return False
+        try:
+            items = self._host.queue_jobs()
+        except Exception:
+            return True
+        return any(str(getattr(job, "inputFile", "") or "") == remembered
+                   or str(getattr(job, "outputPath", "") or "") == remembered
+                   for job in (items or ()))
+
+    def release_pane(self) -> None:
+        """The remembered item left the queue: stop its decoder and hand the pane back to the render owner.
+
+        The hand-back's first frames must meet an engine that has already adopted the render owner, so the new
+        owner is named (the host's `name_owner`: the owner table's answer, read after ownership dropped) BEFORE
+        anything repaints - the same order the tab-era `TabChanged` kept. The position is remembered first, so
+        re-adding or re-selecting the file lands where it stood. The pause stays: it is the hand-back's own hold
+        (the render's picture comes back held, at ITS position), not a tab rule - and flag and decoders must
+        agree on it.
+        """
         self._host.pause()
         self._reset_press_for_job()
         self._remember_queue_position()
         self._queue_pane_owns = False
-        # Plan P3d: the painter the tab covered owns the pane from the line above, and the engine hears it BEFORE the
-        # hand-back runs - a synchronous tail/file seek or a clear repaints from inside `repaint_render_owner`, and
-        # that picture is the RESTORED painter's.
-        self._host.observe_owner(TabChanged(queue_shows_item=False))
+        self._host.name_owner()
         self._stop_queue_decoder()
-        self._host.repaint_owner()
+        self.repaint_render_owner()
         self._host.sync_transport()
 
     def _reset_press_for_job(self) -> None:
         """Close the pane's open ticket because the JOB changed: a press cannot outlive it."""
         self._host.reset_press()
-
-    def take_the_empty_field(self) -> None:
-        """Nothing to show on the queue tab: EMPTY the pane and leave no publisher behind it.
-
-        An empty field is empty only if nobody paints it. The previous owner can still be publishing: a finished
-        preview file's decoder keeps delivering frames after the job it belonged to. The tab CLOSES that playback
-        rather than pausing it - a paused decoder is still able to deliver a frame it emitted before the pause - and
-        keeps the FILE, not the decoder, for the hand-back (`repaint_render_owner` re-opens it at the render's head).
-
-        A tail is paused, not stopped: it belongs to the render, which has to paint again on the way back. A playback
-        tail (one the Play button created for a finished job) is stopped like the decoder - it is the same publication.
-
-        """
-        facts = self._host.facts()
-        if facts.preview_decoder is not None or facts.playback_tail:
-            self._queue_pane_released_playback = facts.playback_path or None
-            self._host.close_playback()
-            if facts.playback_tail:
-                self._host.stop_playback_tail()
-            tail = self._host.facts().live_tail
-        else:
-            tail = facts.live_tail
-        if tail is not None:
-            try:
-                tail.set_paused(True)
-            except Exception as exc:
-                log(f"queue pane: pausing the tail failed ({exc})")
-        self._host.update_wanted()
-        self._host.clear_pane()
 
     def repaint_render_owner(self) -> None:
         """Hand the pane back to whoever followed the render, standing where IT stood.
@@ -250,9 +218,6 @@ class QueuePaneController(QObject):
         # never writes it. Restoring THAT is what keeps a switch away from the queue from looking like a reload: the
         # render head / produced edge below are the fallbacks for a pane that has no moment yet, not the default.
         standing = max(0.0, float(getattr(facts, "preview_playhead", 0.0) or 0.0))
-        # One shot: whichever owner answers below consumes the file the tab set aside.
-        released = str(getattr(self, "_queue_pane_released_playback", None) or "")
-        self._queue_pane_released_playback = None
         if tail is not None:
             # Follow the live edge only when the pane has NO moment of its own. `standing <= 0` treated "the render
             # stands on frame 0" as "no moment yet" and seeked the pane forward to the produced edge on the way out of
@@ -276,15 +241,6 @@ class QueuePaneController(QObject):
             except Exception as exc:
                 log(f"queue pane: handing back to the finished file failed ({exc})")
             return
-        if released:
-            # The tab closed this playback on the way IN, so the render's picture comes back from that same file at
-            # the render's own head: `_preview_playhead` is untouched by the queue item, so this is neither 0 nor the
-            # item's position. Held, like every other hand-back: a tab switch pauses.
-            self._host.hold_render()
-            self._host.open_playback(released, standing)
-            if self._host.facts().preview_decoder is not None:
-                return
-            log(f"queue pane: the render's file {released!r} could not be re-opened; falling back to the feed")
         if facts.display_attached:
             clip = self._host.clip_duration()
             fraction = standing / clip if clip > 0.0 and standing > 0.0 else self._host.produced_fraction()
@@ -292,7 +248,7 @@ class QueuePaneController(QObject):
                 fraction = min(1.0, max(0.0, float(facts.preview_playhead or 0.0) / clip))
             if self._host.request_seek(fraction):
                 return
-        # No render owner at all: nobody may paint a queue item outside its tab.
+        # No render owner at all: nobody may paint a queue item outside the queue's ownership.
         self._host.clear_pane()
 
     # -- a row, an item and its decoder --------------------------------------------------------------
@@ -305,11 +261,12 @@ class QueuePaneController(QObject):
             return
         items = self._host.queue_jobs()
         if row < 0:
-            # `-1` is the list saying "nothing is current" (a rebuild, or the queue emptied). A cleared queue must not
-            # leave a picture of an item that is gone on the pane; the remembered PATH is kept - it is the selection
-            # memory, not the row.
-            if self.owns() and not items:
-                self._host.clear_pane()
+            # `-1` is the list saying "nothing is current" (a rebuild, a removal, or the queue emptied). A rebuild
+            # keeps the remembered item queued and the pane alone; a remembered item that LEFT the queue releases
+            # the pane to the render owner - its picture must not outlive it. The remembered PATH is kept either
+            # way: it is the selection memory, not the row.
+            if self.owns() and not self._selection_alive():
+                self.release_pane()
             return
         if not 0 <= row < len(items):
             return
@@ -318,12 +275,14 @@ class QueuePaneController(QObject):
         if not input_path:
             return
         # BOTH paths for the selected row: the job's input is the compare's source, the shown path is what the pane
-        # opens. `_queue_pane_path` stays the path ACTUALLY opened - it is the per-path playhead key.
+        # opens. `_queue_pane_path` stays the path ACTUALLY opened - it is the per-path playhead key. Recording the
+        # selection IS the capture now: ownership follows the item, not the open tab, so the pane shows it from
+        # any settings page (and the owner table's live-render exceptions still take it back while the job runs).
         self._queue_pane_input = input_path
         self._queue_pane_output = (shown_path or None) if shown_path != input_path else None
         self._queue_pane_path = shown_path
-        if not self.owns():
-            return
+        self._queue_pane_owns = True
+        self._host.wire_strip()
         self._host.show_item(input_path)
         self._host.follow_source()
 
@@ -352,19 +311,22 @@ class QueuePaneController(QObject):
         if not path:
             self._queue_pane_path = None
             self._reset_press_for_job()
-            # The field is EMPTY now: the engine names it and refuses its pictures, so a decoder the tab closed cannot
-            # paint a frame it emitted before the close. Only while this tab OWNS the pane - a selection made behind
-            # another tab must not claim the painter.
+            # The field is EMPTY now: the engine names it and refuses its pictures, so a decoder this call closes
+            # cannot paint a frame it emitted before the close. Name it while the queue still owns the pane, then
+            # drop the ownership: nothing is queued on the pane any more, so the render owners are free to take it.
             if self.owns():
                 self._host.observe_owner(OwnerNamed(source=Source.QUEUE, queue_empty=True))
+            self._queue_pane_owns = False
+            self._stop_queue_decoder()
             self._host.clear_pane()
             return
-        # The field has an ITEM: say so BEFORE the first frame arrives. A tab entered with nothing selected left
-        # `queue_empty` true, and filling the field changes no painter - the engine then refused every picture of an
-        # item the pane was showing (measured 2026-12-10: the pane stayed empty until another row was chosen). Only
-        # while this tab OWNS the pane: a selection remembered for later must not claim the painter early.
-        if self.owns():
-            self._host.observe_owner(OwnerNamed(source=Source.QUEUE, queue_empty=False))
+        # The field has an ITEM: the queue owns the pane from here (ownership follows the item now, not a tab),
+        # and says so BEFORE the first frame arrives. An empty field left `queue_empty` true, and filling it
+        # changes no painter - the engine then refused every picture of an item the pane was showing (measured
+        # 2026-12-10: the pane stayed empty until another row was chosen).
+        self._queue_pane_owns = True
+        self._host.wire_strip()
+        self._host.observe_owner(OwnerNamed(source=Source.QUEUE, queue_empty=False))
         if path != getattr(self, "_queue_pane_path", None):
             # Another item on the pane is another job: a press that was open on the previous file cannot answer here.
             self._reset_press_for_job()
@@ -493,7 +455,7 @@ class QueuePaneController(QObject):
         killed-pass hole, where a seek/sweep mint made a long-lived decoder's originals look stale forever). A RESULT
         - the job's own finished output - is fenced by the epoch it was produced in as well as by its instance.
 
-        `frame_ready` is delivered queued, so a decoder closed by a tab switch can deliver a frame it emitted before
+        `frame_ready` is delivered queued, so a decoder closed by a release can deliver a frame it emitted before
         the close. That frame has no owner any more and is dropped: the hand-back is the rule, not the delivery order.
         `producer` is the DECODER INSTANCE that emitted the frame and `instance_id` its construction-time stamp.
         `producer=None` (an older caller, a double) has no identity to name, so it keeps the epoch check.
@@ -654,7 +616,7 @@ class QueuePaneController(QObject):
         return max(0.0, float(remembered))
 
     def _stop_queue_decoder(self) -> None:
-        """Release the queue decoder: nothing decodes while the queue tab does not own the pane."""
+        """Release the queue decoder: nothing decodes while the queue does not own the pane."""
         decoder = getattr(self, "_queue_pane_decoder", None)
         self._queue_pane_decoder = None
         self._queue_pane_decoder_path = None

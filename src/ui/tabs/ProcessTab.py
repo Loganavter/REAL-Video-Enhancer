@@ -1538,10 +1538,7 @@ class ProcessTab:
         #: stands on frame 0, and treating that as "no moment yet" made the hand-back seek to the produced edge when a
         #: person left the queue tab (measured 2026-12-09: `playhead 0.000s -> 4.963s` on the switch out).
         self._pane_moment_known = False
-        #: The finished file's path is owned by `FileBridge`; the queue tab closes that playback to take an empty
-        #: pane and the hand-back re-opens THIS file at the render's head - the path survives in
-        #: `_queue_pane_released_playback` while the decoder does not.
-        #: The queue pane's owner (owner, 2026-11-24): one object now holds the selected file's path, the playhead
+        #: The queue pane's controller: one object holds the selected file's path, the playhead
         #: remembered per path, the one decoder that serves the tab and the "nothing to compare" marker. The page
         #: keeps a thin `self._queue` and the old `_queue_*` names as delegators; the controller owns the fields.
         self._queue = QueuePaneController(self)
@@ -1696,14 +1693,6 @@ class ProcessTab:
     @_queue_pane_owns.setter
     def _queue_pane_owns(self, value):
         self._ensure_queue()._queue_pane_owns = value
-
-    @property
-    def _queue_pane_released_playback(self):
-        return self._ensure_queue()._queue_pane_released_playback
-
-    @_queue_pane_released_playback.setter
-    def _queue_pane_released_playback(self, value):
-        self._ensure_queue()._queue_pane_released_playback = value
 
     @property
     def _queue_compare_no_result_for(self):
@@ -2047,12 +2036,13 @@ class ProcessTab:
             return None
 
     def _shadow_owner_named(self) -> None:
-        """Tell the engine when the OWNER TABLE's painter changed without a tab switch (3d run 6, level 2).
+        """Tell the engine when the OWNER TABLE's painter changed (3d run 6, level 2).
 
-        The app opens the Render Queue tab on start, so a job can begin with that tab already current and the pane's
-        owner flips to `QUEUE_FILE` later, when a row fills the field - no `TabChanged` is ever emitted, and the engine
-        kept the old painter (`source=file->queue`, `engine=refuse page=admit`). This observes the policy's own answer,
-        idempotently: a change is an event, the same painter is nothing.
+        A job can begin while the queue's field is empty, and the pane's owner flips to `QUEUE_FILE` later, when a
+        row fills the field; without this the engine kept the old painter (`source=file->queue`,
+        `engine=refuse page=admit`). This observes the policy's own answer, idempotently: a change is an event, the
+        same painter is nothing. Ownership changes never come from a tab switch any more - the queue owns the pane
+        while its item is selected and queued, on any settings page.
         """
         shadow = getattr(self, "_shadow", None)
         if shadow is None:
@@ -2356,7 +2346,7 @@ class ProcessTab:
         answer, where the tail owns the pane but the block may paint exactly the frame the press asked for. Without
         that frame the tail's own offers are `tail`/`file`; the queue item's decoder is `queue`.
 
-        PLAN 3F STEP 1 (adoption): the engine is fed every owner change (`OwnerNamed`, `TabChanged`, `JobStarted`,
+        PLAN 3F STEP 1 (adoption): the engine is fed every owner change (`OwnerNamed`, `JobStarted`,
         `JobFinished`) and its `source` is the one decision, so it names the painter here once it has one; the owner
         table stays as the SEED for the first frame of a job and for a page that never observed (a harness double).
         `NONE` means "nobody named yet" and falls through - it never means "refuse everything".
@@ -3139,12 +3129,12 @@ class ProcessTab:
         self._install_queue_view()
         self.installQueueMenu()
         self.installQueueRows()
-        # The pane follows the INNER tab (owner, 2026-11-24): every switch holds the picture, entering the queue tab
-        # shows the remembered queue item (or nothing), leaving it hands the pane back to the render. The queue tab's
-        # index is resolved by identity, so inserting a tab cannot make this listen to the wrong page.
-        host = self.page_handles.proc.processSettingsContainer
-        self._queue_tab_index = host.indexOf(self.page_handles.proc.renderQueueTab)
-        host.currentChanged.connect(self._on_inner_tab_changed)
+        # The pane no longer follows the inner tab: ownership is the queue item's own state (see
+        # `QueuePaneController.owns`), and a tab switch neither captures nor pauses it. The queue tab's index is
+        # still resolved by identity - for the programmatic jump to the tab (`select_render_queue_tab`), so
+        # inserting a tab cannot make that jump land on the wrong page.
+        self._queue_tab_index = self.page_handles.proc.processSettingsContainer.indexOf(
+            self.page_handles.proc.renderQueueTab)
         # A click on a queue row selects it (`TextListWidget`'s own single-click behaviour) and the pane follows.
         self.page_handles.queue.renderQueueListWidget.currentRowChanged.connect(self._on_queue_row_changed)
         self.page_handles.general.inputFileSelectButton.clicked.connect(self.parent.openInputFile)
@@ -5347,32 +5337,6 @@ class ProcessTab:
         """Where the QUEUE ITEM's picture stands, in ITS file's time - the playhead its bar must show."""
         return self._ensure_queue().playhead()
 
-    def _on_inner_tab_changed(self, index: int) -> None:
-        """One inner-tab switch: hold the picture, then hand the pane over if the queue tab is involved.
-
-        The owner's rule is "on ANY switch between tabs, playback pauses automatically" (2026-11-24), so the pause is
-        not conditional on which tabs are involved - General <-> Encoder Options included. Only the hand-over itself
-        is about the queue tab. The controller's `enter`/`leave` ask the host to pause exactly once, before ownership
-        flips; a switch that does not involve the queue tab asks the host here.
-        """
-        queue_index = getattr(self, "_queue_tab_index", None)
-        # TRACE the moment the owner reports as "the pane re-seeks itself to the last rendered frame when I switch
-        # tabs" (2026-12-09). One line per switch, with the playhead BEFORE and AFTER the hand-over this switch performs:
-        # a number that moves here names the switch as the cause, and a number that does not points at the tick.
-        before = float(getattr(self, "_preview_playhead", 0.0) or 0.0)
-        entering = queue_index is not None and int(index) == int(queue_index)
-        leaving = (not entering) and self._queue_owns_pane()
-        if entering:
-            self._ensure_queue().enter()
-        elif leaving:
-            self._ensure_queue().leave()
-        else:
-            self.pause()
-        log(f"preview tabs: switch -> index={int(index)} entering_queue={int(entering)} leaving_queue={int(leaving)} "
-            f"playhead {before:.3f}s -> {float(getattr(self, '_preview_playhead', 0.0) or 0.0):.3f}s")
-        # Plan P3d: the OWNERSHIP event is observed where the ownership flips, not here - the controller's enter/leave
-        # name the painter before their hand-over can publish (or refuse) a single picture.
-
     def _pause_pane_transport(self) -> None:
         """Pause whoever paints: the tail, the finished-file playback and the queue decoder, in one place."""
         if not bool(getattr(self, "_preview_paused", True)):
@@ -5399,10 +5363,6 @@ class ProcessTab:
                 log(f"queue pane: pause failed ({exc})")
         self._update_display_wanted()
 
-    def _enter_queue_pane(self) -> None:
-        """The queue tab now owns the pane: the remembered item at its playhead, or an EMPTY field."""
-        self._ensure_queue().enter()
-
     def _queue_jobs(self) -> list:
         """The queue's jobs, as a plain list; empty when a tab was wired by hand (no queue object)."""
         queue = getattr(getattr(self, "parent", None), "renderQueue", None)
@@ -5417,14 +5377,6 @@ class ProcessTab:
     def _queue_selection(self) -> str | None:
         """The item the queue tab may show: the remembered path, while the queue still HOLDS that file."""
         return self._ensure_queue().selection()
-
-    def _take_the_empty_field(self) -> None:
-        """Nothing to show on the queue tab: EMPTY the pane and leave no publisher behind it."""
-        self._ensure_queue().take_the_empty_field()
-
-    def _leave_queue_pane(self) -> None:
-        """Give the pane back to the render owner at ITS position, and stop the queue decoder entirely."""
-        self._ensure_queue().leave()
 
     def _on_queue_row_changed(self, row: int) -> None:
         """A queue row was selected (a click, or the list's own selection move): that file goes on the pane."""
@@ -5531,7 +5483,7 @@ class ProcessTab:
     # -- host surface for QueuePaneController --------------------------------------------------------
 
     def pause(self) -> None:
-        """The one pause every tab switch asks for (the controller calls this exactly once per enter/leave)."""
+        """The one pause the queue hand-back asks for (the controller calls this exactly once per release)."""
         self._pause_pane_transport()
 
     def show_picture(self, source, moment, image, *, index=None, gui_ms=None, epoch=None) -> None:
@@ -5601,6 +5553,10 @@ class ProcessTab:
 
     def observe_owner(self, event, view: MismatchView | None = None) -> None:
         self._shadow_observe(event, view if view is not None else self._shadow_owner_view())
+
+    def name_owner(self) -> None:
+        """Name the owner table's painter NOW - the hand-back's frames must meet an engine that already knows."""
+        self._shadow_owner_named()
 
     def observe_source_opened(self) -> None:
         self._shadow_observe(SourceOpened(Source.QUEUE), MismatchView())

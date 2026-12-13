@@ -296,7 +296,7 @@ def test_file_start_opens_held_at_the_page_position_and_stop_closes(monkeypatch)
     assert decoder.kwargs["content_time"] is True and decoder.kwargs["max_frames_per_tick"] == 1
     assert decoder.seeks == [3.0] and decoder.plays == 0, "a finished file opens HELD at the page's position"
     assert file._field("_preview_playback_path") == "/out/clip.mkv"
-    assert "forget" in host.calls and host.wired == 1
+    assert host.wired == 1
 
     decoder.opened.emit(10.0, 24.0, 240)
     assert file._field("_preview_duration") == 10.0 and "warm_source" in host.calls

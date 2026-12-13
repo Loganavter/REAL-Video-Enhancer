@@ -31,7 +31,6 @@ from src.preview.engine import (  # noqa: E402
     SetWanted,
     Source,
     SourcePreview,
-    TabChanged,
     TailChanged,
     Wanted,
     step,
@@ -140,50 +139,56 @@ def test_the_page_reads_the_engines_copy_of_the_source_preview():
 # --- 2. the remembered playhead (B.10) --------------------------------------------------------------
 
 
-def test_the_engines_tab_ask_names_the_items_remembered_playhead():
-    """B.10's red: the engine's ask named the RENDER's moment while the page re-opened the item at its own position.
+def test_show_item_seeks_the_item_to_its_remembered_playhead():
+    """B.10 without the tab ask: the position the page opens the item at is `show_item`'s own seek.
 
-    `queue_pane.show_item` seeks the item to `_queue_pane_positions[path]` (12.5 s here); the engine's `TabChanged` ask
-    passed `state.moment` (8.4 s, where the covered painter stood), so one re-opened item had two moments. The event
-    now carries the page's position and the ask names it.
+    The tab-capture era carried the item's remembered playhead to the engine on `TabChanged`; ownership no longer
+    arrives by tab, and the seek that matters is the decoder's - `show_item` reads the same per-path map and
+    seeks there. Pinned on the controller with a fake decoder.
     """
-    covered = EngineState(source=Source.FILE, serial=3, paused=True, has_picture=True, moment=8.4, picture_serial=3)
-    state, effects = step(covered, TabChanged(queue_shows_item=True, position=CLIP))
-    ask = next(effect for effect in effects if isinstance(effect, AskLoan))
-    assert ask.source is Source.QUEUE
-    assert ask.target_s == pytest.approx(CLIP), (
-        "the engine's ask names the render's moment, not the item's remembered playhead")
-    assert state.loan_target == pytest.approx(CLIP), "the engine's loan must record the moment its own ask named"
-    assert state.moment == pytest.approx(8.4), "a tab switch is not a picture: the baseline does not move"
-
-
-def test_an_item_with_no_remembered_playhead_keeps_the_old_ask():
-    """`position=None` is "the page named no moment" - a harness call from before the fact keeps its behaviour."""
-    covered = EngineState(source=Source.FILE, serial=3, paused=True, has_picture=True, moment=8.4, picture_serial=3)
-    state, effects = step(covered, TabChanged(queue_shows_item=True))
-    ask = next(effect for effect in effects if isinstance(effect, AskLoan))
-    assert ask.target_s == pytest.approx(8.4)
-    assert state.loan_target is None, "no moment was named, so the loan records none"
-
-
-def test_the_queue_pane_names_the_position_its_own_show_item_will_seek_to():
-    """The page's half: `enter` hands the engine the SAME number `show_item` will pass to the decoder."""
     from src.preview.queue_pane import QueuePaneController
 
-    calls: list = []
+    class _Decoder:
+        instances: list = []
+
+        def __init__(self, *args, **kwargs) -> None:
+            _Decoder.instances.append(self)
+            self.path = None
+            self.seeks: list[float] = []
+
+        def open(self, path):
+            self.path = str(path)
+            return True
+
+        def pause(self) -> None:
+            pass
+
+        def seek(self, seconds):
+            self.seeks.append(float(seconds))
+
+        def close(self) -> None:
+            pass
+
+    _Decoder.instances = []
     host = SimpleNamespace(
-        pause=lambda: None, reset_press=lambda: None, selection=lambda: "/out/clip.mkv",
-        observe_owner=lambda event: calls.append(("owner", event)),
-        wire_strip=lambda: None, show_item=lambda path: calls.append(("show", path)),
-        follow_source=lambda: None, sync_transport=lambda: None, update_wanted=lambda: None,
-        clear_pane=lambda: None, facts=lambda: SimpleNamespace(live_tail=None),
+        queue_jobs=lambda: [SimpleNamespace(inputFile="/out/clip.mkv", outputPath="")],
+        new_decoder=lambda: _Decoder(),
+        pane_box=lambda: (960, 540),
+        generation=lambda: 0, facts=lambda: SimpleNamespace(has_sink=False),
+        sink_accepts=lambda source: True, shown_time=lambda: None,
+        observe_owner=lambda event, view=None: None, observe_source_opened=lambda: None,
+        observe_painted=lambda pts, index: None, push_state=lambda: None, reset_press=lambda: None,
+        mint_generation=lambda: 0, forget_source_crop=lambda: None,
+        update_wanted=lambda: None, wire_strip=lambda: None,
+        show_picture=lambda *a, **k: None, source_name=lambda: "",
     )
     controller = QueuePaneController(host)
     controller._queue_pane_positions["/out/clip.mkv"] = CLIP
-    controller.enter()
-    event = next(event for kind, event in calls if kind == "owner")
-    assert isinstance(event, TabChanged) and event.position == pytest.approx(CLIP), (
-        "the tab entered without telling the engine where the item stands")
+
+    controller.show_item("/out/clip.mkv")
+
+    assert _Decoder.instances[-1].seeks == [pytest.approx(CLIP)], (
+        "show_item must land the item on its remembered playhead, not on zero")
 
 
 # --- 3. SetWanted (B.6) -----------------------------------------------------------------------------
@@ -366,14 +371,14 @@ def test_a_block_that_attaches_while_another_painter_holds_the_pane_moves_nothin
     assert effects == (), "a detach is a fact about a fallback, not a picture"
 
 
-def test_the_queue_tab_hands_back_to_a_block_that_attached_while_it_was_covered():
-    """The covered source is the same fact: leaving the tab restores the block that appeared while it owned the pane."""
+def test_a_block_that_attaches_while_the_queue_owns_is_what_the_hand_back_restores():
+    """The covered source is the same fact: the hand-back restores the block that appeared while the queue owned."""
     covering = EngineState(source=Source.QUEUE, covered=Source.NONE, serial=5, paused=True)
     attached, effects = step(covering, DisplayAttached(available=True, rendering=True))
     assert attached.source is Source.QUEUE and attached.covered is Source.FEED
     assert [effect for effect in effects if isinstance(effect, SetSource)] == [], (
-        "the tab still owns the pane: the fact only changes what leaving restores")
-    back, _ = step(attached, TabChanged(queue_shows_item=False))
+        "the queue still owns the pane: the fact only changes what the hand-back restores")
+    back, _ = step(attached, OwnerNamed(source=Source.FEED))
     assert back.source is Source.FEED
 
 

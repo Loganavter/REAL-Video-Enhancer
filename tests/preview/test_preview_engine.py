@@ -44,7 +44,6 @@ from src.preview.engine import (
     Source,
     SourceOpened,
     SourcePreview,
-    TabChanged,
     TailChanged,
     Wanted,
     step,
@@ -68,7 +67,7 @@ HELD_FEED = replace(PLAYING_FEED, paused=True)
 #: A finished preview file held on a picture: the hand-over's destination.
 HELD_FILE = EngineState(source=Source.FILE, serial=4, paused=True, has_picture=True, moment=4.25,
                         picture_serial=4)
-#: The Render Queue tab showing one of its own items over that finished file (`f17cbfff`).
+#: The queue showing one of its own items over that finished file (`f17cbfff`).
 QUEUE_OVER_FILE = replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE)
 #: Nothing has happened yet.
 EMPTY = EngineState()
@@ -90,9 +89,9 @@ EVERY_EVENT = (
     Press(serial=9, target_s=5.0, served=False),
     PauseToggled(paused=True),
     PauseToggled(paused=False),
-    TabChanged(queue_shows_item=True),
-    TabChanged(queue_shows_item=True, queue_empty=True),
-    TabChanged(queue_shows_item=False),
+    OwnerNamed(source=Source.QUEUE),
+    OwnerNamed(source=Source.QUEUE, queue_empty=True),
+    OwnerNamed(source=Source.FILE),
     JobFinished(readable=True, completed=True),
     JobFinished(readable=True, completed=False),
     JobFinished(readable=False),
@@ -191,21 +190,21 @@ TABLE = (
         dict(source=Source.QUEUE, queue_empty=False), ("set_source",), False,
     ),
     (
-        "rule 4: the queue tab takes the pane, holds it and asks the item's one frame",
-        HELD_FILE, TabChanged(queue_shows_item=True),
-        dict(source=Source.QUEUE, covered=Source.FILE, paused=True, loan_pending=True, moment=4.25),
-        ("set_source", "ask_loan"), False,
+        "rule 4: naming the queue adopts it as the painter - no hold, no loan, no covered rewrite",
+        HELD_FILE, OwnerNamed(source=Source.QUEUE),
+        dict(source=Source.QUEUE, covered=Source.NONE, paused=True, loan_pending=False, moment=4.25),
+        ("set_source",), False,
     ),
     (
-        "rule 4: a tab switch never starts playback - the queue tab takes a PLAYING pane and holds it",
-        PLAYING_FEED, TabChanged(queue_shows_item=True),
-        dict(source=Source.QUEUE, covered=Source.FEED, paused=True), ("set_source", "set_paused", "ask_loan"), False,
+        "rule 4: naming the queue does not hold a PLAYING pane - the hold is the page's own fact (PauseToggled)",
+        PLAYING_FEED, OwnerNamed(source=Source.QUEUE),
+        dict(source=Source.QUEUE, paused=False, loan_pending=False), ("set_source",), False,
     ),
     (
-        "rule 4: the queue tab on an EMPTY field names the field and holds - and admits nothing (queue_empty)",
-        HELD_FILE, TabChanged(queue_shows_item=True, queue_empty=True),
-        dict(source=Source.QUEUE, queue_empty=True, covered=Source.FILE, paused=True, loan_pending=True),
-        ("set_source", "ask_loan"), False,
+        "rule 4: an EMPTY queue field is named with its emptiness - and admits nothing (queue_empty)",
+        HELD_FILE, OwnerNamed(source=Source.QUEUE, queue_empty=True),
+        dict(source=Source.QUEUE, queue_empty=True, paused=True, loan_pending=False),
+        ("set_source",), False,
     ),
     (
         "rule 5: a clear on an EMPTY queue field keeps the field's NAME (it has no picture, not no owner)",
@@ -214,27 +213,27 @@ TABLE = (
         ("clear",), False,
     ),
     (
-        "rule 4: leaving an EMPTY field clears the flag and hands the pane back like any other queue view",
+        "rule 4: the queue stops owning: the page names the render file and the empty flag clears with it",
         replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE, queue_empty=True),
-        TabChanged(queue_shows_item=False),
-        dict(source=Source.FILE, queue_empty=False, covered=Source.NONE, paused=True),
-        ("set_source", "ask_loan"), False,
+        OwnerNamed(source=Source.FILE),
+        dict(source=Source.FILE, queue_empty=False, covered=Source.FILE, paused=True),
+        ("set_source",), False,
     ),
     (
-        "rule 4: leaving the queue tab hands the pane back to the readable file, still held",
-        QUEUE_OVER_FILE, TabChanged(queue_shows_item=False),
-        dict(source=Source.FILE, covered=Source.NONE, paused=True, moment=4.25), ("set_source", "ask_loan"), False,
+        "rule 4: handing back names the readable file; the picture and its moment do not move",
+        QUEUE_OVER_FILE, OwnerNamed(source=Source.FILE),
+        dict(source=Source.FILE, covered=Source.FILE, paused=True, moment=4.25), ("set_source",), False,
     ),
     (
-        "rule 4: leaving restores the feed when a render feeds it (no file was ever readable)",
+        "rule 4: handing back names the feed when a render feeds it (no file was ever readable)",
         replace(PLAYING_FEED, source=Source.QUEUE, covered=Source.FEED, paused=True),
-        TabChanged(queue_shows_item=False),
-        dict(source=Source.FEED, covered=Source.NONE, paused=True), ("set_source", "ask_loan"), False,
+        OwnerNamed(source=Source.FEED),
+        dict(source=Source.FEED, covered=Source.FEED, paused=True), ("set_source",), False,
     ),
     (
-        "rule 4: leaving with nothing covered stops owning the pane",
-        replace(EMPTY, source=Source.QUEUE), TabChanged(queue_shows_item=False),
-        dict(source=Source.NONE, covered=Source.NONE, paused=True), ("set_source", "ask_loan"), False,
+        "rule 4: naming no painter stops owning the pane",
+        replace(EMPTY, source=Source.QUEUE), OwnerNamed(source=Source.NONE),
+        dict(source=Source.NONE, covered=Source.NONE, paused=True), ("set_source",), False,
     ),
     (
         "rule 6: a readable finish of a COMPLETED pass hands the pane to the file at the moment the picture stood",
@@ -450,20 +449,19 @@ TABLE = (
         replace(HELD_FILE, source=Source.QUEUE, covered=Source.FILE), SourceOpened(Source.QUEUE),
         dict(source=Source.QUEUE, open_frame=Source.QUEUE, paused=True, moment=4.25), (), False,
     ),
-    # --- W5a: the tab hand-back, the owner's other names, and the hold ---------------------------------------
+    # --- W5a: the hand-back, the owner's other names, and the hold ---------------------------------------
     (
-        "rule 4: leaving the queue tab restores a preview that is STILL WRITING (covered TAIL)",
+        "rule 4: handing back names a preview that is STILL WRITING (the covered TAIL)",
         replace(HELD_FILE, source=Source.QUEUE, covered=Source.TAIL),
-        TabChanged(queue_shows_item=False),
-        dict(source=Source.TAIL, covered=Source.NONE, paused=True, loan_pending=True,
-             loan_source=Source.TAIL),
-        ("set_source", "ask_loan"), False,
+        OwnerNamed(source=Source.TAIL),
+        dict(source=Source.TAIL, covered=Source.TAIL, paused=True, loan_pending=False),
+        ("set_source",), False,
     ),
     (
-        "rule 4: leaving a PLAYING queue pane holds the transport it hands the pane back to",
-        replace(QUEUE_OVER_FILE, paused=False), TabChanged(queue_shows_item=False),
-        dict(source=Source.FILE, covered=Source.NONE, paused=True),
-        ("set_source", "set_paused", "ask_loan"), False,
+        "rule 4: handing back names the file without holding a playing pane (the hold is PauseToggled's)",
+        replace(QUEUE_OVER_FILE, paused=False), OwnerNamed(source=Source.FILE),
+        dict(source=Source.FILE, covered=Source.FILE, paused=False),
+        ("set_source",), False,
     ),
     (
         "the queue field's emptiness travels with the QUEUE name alone, not with any painter",
@@ -639,9 +637,9 @@ def test_the_serial_never_decreases_over_a_long_sequence():
         FrameArrived(source=Source.TAIL, serial=1, moment=0.2),
         PauseToggled(paused=False),
         FrameArrived(source=Source.TAIL, serial=2, moment=0.5),
-        TabChanged(queue_shows_item=True),
+        OwnerNamed(source=Source.QUEUE),
         SourceOpened(Source.QUEUE),
-        TabChanged(queue_shows_item=False),
+        OwnerNamed(source=Source.FEED),
         JobFinished(readable=True, completed=True),
         SerialMinted(serial=2),
         FrameArrived(source=Source.FILE, serial=2, moment=0.9),
@@ -1032,12 +1030,13 @@ def test_a_job_started_from_the_queue_tab_keeps_the_queue_as_the_painter():
     assert refused is state and none == (), "the renderer's feed must not paint over the queue item"
 
 
-def test_an_owner_change_without_a_tab_switch_is_carried_by_owner_named():
-    """Live 2026-12-03 (3d run 6, level 2): the Render Queue tab is already current when its field fills.
+def test_an_owner_change_is_carried_by_owner_named():
+    """Live 2026-12-03 (3d run 6, level 2): the queue field fills while the pane still names another painter.
 
-    The page's owner table flips `FEED`/`FILE` -> `QUEUE_FILE` with NO tab change, so a `TabChanged` never happens and
-    the engine used to keep the old painter (`source=file->queue`, `engine=refuse page=admit`). `OwnerNamed` carries
-    the fact the page observed; it adopts the painter, keeps the picture and the epoch, and touches no `covered`.
+    The page's owner table flips `FEED`/`FILE` -> `QUEUE_FILE` when a row fills the field; if nothing names the
+    change, the engine keeps the old painter (`source=file->queue`, `engine=refuse page=admit`). `OwnerNamed`
+    carries the fact the page observed; it adopts the painter, keeps the picture and the epoch, and touches no
+    `covered`.
     """
     from src.preview.engine import EngineState, OwnerNamed, SetSource, Source, step
 
@@ -1046,17 +1045,17 @@ def test_an_owner_change_without_a_tab_switch_is_carried_by_owner_named():
 
     assert next_state.source is Source.QUEUE, "the owner table's answer is the engine's painter"
     assert next_state.serial == 4 and next_state.moment == 0.042, "an owner change names no new epoch and moves no picture"
-    assert next_state.covered is Source.NONE, "only a tab switch covers a painter"
+    assert next_state.covered is Source.NONE, "naming a painter covers nothing"
     assert any(isinstance(effect, SetSource) and effect.source is Source.QUEUE for effect in effects)
 
     same, none = step(next_state, OwnerNamed(source=Source.QUEUE))
     assert same is next_state and none == (), "the same painter is not a change"
 
 
-def test_the_field_filling_after_the_tab_was_entered_admits_the_items_first_picture():
-    """A tab entered with nothing selected says `queue_empty`; filling the field must clear it, or nothing paints.
+def test_the_field_filling_admits_the_items_first_picture():
+    """A field named empty says `queue_empty`; filling it must clear the flag, or nothing paints.
 
-    Measured 2026-12-10 from the owner's level-2 log: the pane was entered on an empty field (`TabChanged` with
+    Measured 2026-12-10 from the owner's level-2 log: the pane was named on an empty field (`OwnerNamed` with
     `queue_empty`), the item was shown, the decoder published - and the engine refused the picture while the pane
     stayed blank; choosing ANOTHER row was the first thing that painted. The name never moved (queue -> queue), so
     `OwnerNamed` fired for the FLAG, not for the painter.

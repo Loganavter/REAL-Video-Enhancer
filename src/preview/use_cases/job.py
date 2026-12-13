@@ -72,7 +72,7 @@ def on_job_finished(tab) -> None:
     NOTHING here starts playback (owner, 2026-12-02: "не включать автоматическое воспроизведение. Просто сик на 0
     секунде"). A hand-over opens a decoder that STANDS at 0 (`_start_preview_playback` seeks when the transport is
     paused); the only thing that starts the media-rate player is a press on the transport's Play
-    (`transport.on_preview_pause_toggled`). The tab-switch and queue hand-back rules are unchanged - they already pause.
+    (`transport.on_preview_pause_toggled`). The queue hand-back rule is unchanged - it already pauses.
 
     The failure flag is recomputed from the tab's own return codes rather than passed in, so the function answers
     "did this job finish successfully" from the state the tab already owns.

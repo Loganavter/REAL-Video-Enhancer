@@ -412,6 +412,12 @@ class _QueueHost:
     def reset_press(self) -> None:
         pass
 
+    def wire_strip(self) -> None:
+        pass
+
+    def name_owner(self) -> None:
+        pass
+
     def pane_box(self) -> tuple[int, int]:
         return (320, 180)
 

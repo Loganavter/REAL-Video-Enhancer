@@ -39,13 +39,15 @@ The rules, and where each comes from:
    and the display route all ask): a picture of an older epoch is not this pane's
    (rule 1), an answer naming another seek generation is not this ask's, and a moment older than the picture on
    screen by more than half a frame is a picture the pane has already passed.
-4. **A tab switch moves the pane and never starts it.** `TabChanged(queue_shows_item=True)` makes the queue the
-   painter (`QUEUE`) and holds; leaving restores what the queue covered - `FILE` when the job's file is readable,
-   `FEED` while a render can feed it - and holds. A switch is never a play.
+4. **Ownership is named by the page, never by a tab.** `OwnerNamed` adopts the painter the owner table answered
+   (`QUEUE` while a queued item is shown, the render's source otherwise) and touches neither `covered` nor the
+   epoch: the first picture of the new painter still arrives through its own ask/open. No tab switch captures,
+   releases or pauses the pane - the queue owns it while its item is selected and queued, and hands it back when
+   the item leaves the queue.
 5. **A clear empties the picture, the ask, and the painter it named.** `Cleared()` drops `has_picture`/`moment`, the
    open-frame allowance, the outstanding loan - and, because the page's clear drops the SINK's painter as well, the
    source, which becomes `NONE`. `serial` is untouched: only a mint moves an epoch. What may paint after a clear is
-   what the page asks for next, and that is a tab switch, a start or an owner read - each of which names a painter. An
+   what the page asks for next, and that is a start or an owner read - each of which names a painter. An
    ask does not: `LoanAsked` records a loan, it does not name who paints.
    That is what the page does: `ProcessTab._clear_pane` is only reached where NOTHING may paint (the empty Render
    Queue field, whose `_queue_field_is_empty` refuses every publication; an item that would not open; no render owner
@@ -65,7 +67,7 @@ The rules, and where each comes from:
    verdict, and anything else keeps the last state.
 7. **Two counters never lie.** `serial` never decreases and `moment` changes only on an admitted frame, on the pane's
    own report of the picture it ACCEPTED (`FrameShown` - the pane can refuse an admission, and the baseline belongs to
-   the screen), or on an explicit clear: a job start, a press, a tab switch, a mint, an open and a pause all leave the
+   the screen), or on an explicit clear: a job start, a press, a mint, an open and a pause all leave the
    picture where it stood.
 8. **A start names what EXISTS, and a tail that is built names itself.** `JobStarted` is emitted when the pane is
    handed a new job, which is before the tail thread exists - so a start names the display block when that block may
@@ -105,17 +107,18 @@ still answers no ask, and a named one is admitted only at or after the moment th
 pane's own moment rule (a moment older than the picture, or than the ask, is a picture already passed).
 
 `EngineState.covered` is the one field the rules need that the page has no name for yet: `source` becomes `QUEUE`
-while the queue tab shows its item, so "what leaving restores" has to be remembered somewhere else. It carries the
-same `Source` enum - it is not a new boolean describing a picture (the moratorium, `harness/docs/CODE_PATTERNS.md` §11
-"ask the pane; do not add a flag"), it is "which source the queue tab is covering".
+while the queue owns the pane, so "what the queue ownership covers" has to be remembered somewhere else. It
+carries the same `Source` enum - it is not a new boolean describing a picture (the moratorium,
+`harness/docs/CODE_PATTERNS.md` §11 "ask the pane; do not add a flag"), it is "which source the queue ownership
+is covering".
 
 The renderer's request byte is the one effect the page PERFORMS (B.6): `Wanted(page_wants)` reports the owner table's
 answer and `SetWanted` answers the byte to write, because "nobody may paint" and "the queue field is empty" are the
 engine's facts and the page's byte was set before its own clear. Every other effect stays the engine's own reading.
 
 Every source change made while held asks for exactly one frame of the new source (`AskLoan`) - that follows from rule
-3 rather than adding to it: a held pane can only ever paint through the loan, so a switch that did not ask would leave
-the pane blank until the next press.
+3 rather than adding to it: a held pane can only ever paint through the loan, so an owner change that did not ask
+would leave the pane blank until the next press.
 
 The page imports this module: `ProcessTab` builds one `PreviewHost` per page and the host owns that page's engine, so a
 verdict given here is the shipped decision, not a second opinion beside it. `PreviewHost.decide` has two answers,
@@ -160,7 +163,6 @@ __all__ = [
     "Source",
     "SourceOpened",
     "SourcePreview",
-    "TabChanged",
     "TailChanged",
     "Wanted",
     "pane_verdict",
@@ -205,7 +207,7 @@ class EngineState:
       `picture_serial` is what makes the pane's "older than the picture" gate an IN-EPOCH rule: a mint resets the
       pane's baseline (`VideoPreviewSurface._accept_result` drops its shown moment when the generation rises, and
       `FrameArrived.half_frame` carries the pane's own tolerance so the two use one rule - wave W4b);
-    * `covered` - the source the queue tab covers, i.e. what leaving the queue tab restores (rule 4). It is `NONE`
+    * `covered` - the source the queue ownership covers, i.e. what handing the pane back restores (rule 4). It is `NONE`
       whenever no tab switch is covering anything.
     * `produced` / `duration` / `reach` / `playhead` / `fps` - the clip's own numbers as the page reports them
       (`Progressed`): how much the backend has produced, how long the clip is, the furthest moment a press may ask for
@@ -580,18 +582,18 @@ class LoanClosed:
 
 @dataclass(frozen=True)
 class OwnerNamed:
-    """The page's painter changed WITHOUT a tab switch: the Render Queue tab is already current when its field fills.
+    """The page's painter changed: the owner table answers differently now than the engine's last name.
 
-    Measured live 2026-12-03 (3d run 6, level 2): the app opens the Render Queue tab on start, so a job begins with
-    the tab already current; the pane's owner becomes `QUEUE_FILE` later, when a row fills the field, and no
-    `TabChanged` is ever emitted. The engine heard nothing and kept `FILE` while the page painted the item
-    (`source=file->queue`). This event carries the fact the page OBSERVED (the policy's own answer), not a guess.
+    Measured live 2026-12-03 (3d run 6, level 2): a job begins while the queue's field is empty, and the pane's
+    owner becomes `QUEUE_FILE` later, when a row fills the field; if nothing names the change, the engine keeps
+    `FILE` while the page paints the item (`source=file->queue`). This event carries the fact the page OBSERVED
+    (the policy's own answer), not a guess. It is the ONLY ownership event now: the tab-driven capture it used to
+    sit beside is gone, and a settings-tab switch changes no painter at all.
 
     `queue_empty` is the other half of the same hand-over, and it is why this event also fires when the NAME has not
-    moved: a tab entered with nothing selected tells the engine `queue_empty=True`, and the field filling afterwards
-    changes no name at all - so the engine kept refusing every picture of an item the pane was showing (measured
-    2026-12-10: the pane stayed empty over a selected queue item, and choosing ANOTHER row was the first thing that
-    painted, because that path re-enters the pane's owner).
+    moved: a field that fills afterwards changes no name at all - so the engine kept refusing every picture of an
+    item the pane was showing (measured 2026-12-10: the pane stayed empty over a selected queue item, and choosing
+    ANOTHER row was the first thing that painted, because that path re-enters the pane's owner).
     """
 
     source: Source = Source.NONE
@@ -604,24 +606,6 @@ class PauseToggled:
     """The user toggled the transport, or the page reported the hold it decided."""
 
     paused: bool = True
-
-
-@dataclass(frozen=True)
-class TabChanged:
-    """The page tab changed: `queue_shows_item` is True while the Render Queue tab is showing one of its own items.
-
-    `position` is the item's OWN remembered playhead - where the queue pane will re-open its decoder
-    (`queue_pane.show_item` seeks to `_queue_pane_positions[path]`). It is a different number from the render's
-    moment the covered painter stood on, and the tab switch is the moment the two were confused: the engine's ask
-    named the render's, while the page's own ask named the item's (B.10). `None` = "the page named no moment" (a
-    caller from before the fact), and the historical ask is kept.
-    """
-
-    queue_shows_item: bool = False
-    #: ... and its field is EMPTY (no item to show): the name is `queue`, the pane paints nothing.
-    queue_empty: bool = False
-    #: The item's remembered playhead, in ITS file's time; `None` = the page named none.
-    position: float | None = None
 
 
 @dataclass(frozen=True)
@@ -753,7 +737,7 @@ class Clear:
     kind: str = field(default="clear", init=False)
 
 
-Event = (JobStarted | FrameArrived | FrameShown | Press | PauseToggled | TabChanged | OwnerNamed | JobFinished
+Event = (JobStarted | FrameArrived | FrameShown | Press | PauseToggled | OwnerNamed | JobFinished
          | Cleared | SerialMinted | SourceOpened | SourcePreview | LoanAsked | LoanClosed | TailChanged | Wanted
          | DisplayAttached | Progressed)
 Effect = SetSource | SetSerial | SetPaused | SetWanted | AskLoan | Clear
@@ -776,8 +760,6 @@ def step(state: EngineState, event: Event) -> tuple[EngineState, tuple[Effect, .
         return _owner_named(state, event)
     if isinstance(event, PauseToggled):
         return _pause_toggled(state, event)
-    if isinstance(event, TabChanged):
-        return _tab_changed(state, event)
     if isinstance(event, JobStarted):
         return _job_started(state, event)
     if isinstance(event, JobFinished):
@@ -1003,7 +985,7 @@ def _wanted(state: EngineState, event: Wanted) -> tuple[EngineState, tuple[Effec
     """B.6: the page's answer for the request byte, and the engine's own check on it.
 
     The page's `may_want` is the transport's answer, not the pane's: it is computed from the owner table before a clear
-    lands (`take_the_empty_field` asks FIRST, then empties), so a byte set for a pane with nothing left to paint reached
+    lands (the empty-field clear asks FIRST, then empties), so a byte set for a pane with nothing left to paint reached
     the renderer and nothing took it back. "No painter" and "an empty queue field" are the engine's own facts, and both
     mean no picture is wanted. A repeated answer is the SAME state: the page reports the byte on every tick.
     """
@@ -1054,15 +1036,17 @@ def _pressed(state: EngineState, event: Press) -> tuple[EngineState, tuple[Effec
 def _owner_named(state: EngineState, event: OwnerNamed) -> tuple[EngineState, tuple[Effect, ...]]:
     """The page named a new painter: adopt it, keep the picture, do not touch `covered` or the epoch.
 
-    A tab switch is a hand-over with its own covered/restore rules; this is the plainer fact "the owner table answers
-    differently now" (the queue field filled while its tab was already current). The first picture of the new painter
-    is admitted by the ask/open the page emits (`SourceOpened`, `LoanAsked`), never by this event alone.
+    This is the plainer fact "the owner table answers differently now" (the queue field filled, or its item left
+    the queue). The first picture of the new painter is admitted by the ask/open the page emits (`SourceOpened`,
+    `LoanAsked`), never by this event alone.
 
     The QUEUE field's emptiness travels with it because that flag is what admits or refuses the painter's pictures: a
     field that fills after the tab was entered changes no name, and `queue_empty` staying true refused every picture of
     an item the pane was showing (measured 2026-12-10).
     """
-    empty = bool(event.queue_empty) if event.source is Source.QUEUE else state.queue_empty
+    # The flag describes the QUEUE field: naming any other painter clears it (the tab rule used to reset it on
+    # the way out; without the reset it stayed set for the render's whole life and choked `wanted`).
+    empty = bool(event.queue_empty) if event.source is Source.QUEUE else False
     if event.source is Source.NONE and state.source is Source.FEED and state.feed:
         # The owner table names no CLOCK object (`NONE`) while the display block can still serve this job's pictures:
         # a preview with no tail is exactly that (`owner.py`: `display_attached and not is_preview`). "No transport
@@ -1085,39 +1069,6 @@ def _pause_toggled(state: EngineState, event: PauseToggled) -> tuple[EngineState
     if new == state:
         return state, ()
     return new, (SetPaused(paused),)
-
-
-def _tab_changed(state: EngineState, event: TabChanged) -> tuple[EngineState, tuple[Effect, ...]]:
-    """Rule 4: the queue tab takes the pane and holds; leaving restores what it covered and holds too."""
-    if event.queue_shows_item:
-        covered = state.covered if state.source is Source.QUEUE else state.source
-        # The item stands at its OWN remembered playhead (B.10): the page names it on the event, because that is the
-        # moment its own decoder seek will ask for. `state.moment` is the moment the COVERED painter stood on, which
-        # is a different file's clock - it is only the fallback for a caller that named no position.
-        target = state.moment if event.position is None else max(0.0, float(event.position))
-        new = replace(state, source=Source.QUEUE, queue_empty=bool(event.queue_empty), covered=covered, paused=True,
-                      loan_pending=True, loan_source=Source.QUEUE, loan_seek=None,
-                      loan_target=None if event.position is None else target)
-        effects: list[Effect] = [SetSource(Source.QUEUE)]
-        if not state.paused:
-            effects.append(SetPaused(True))
-        effects.append(AskLoan(Source.QUEUE, state.serial, target))
-        return new, tuple(effects)
-    # Leaving: the covered source paints again - FILE for a job that finished, FEED while a render feeds, TAIL for a
-    # preview still writing. NONE when nothing was covered (the pane simply stops owning anything).
-    #
-    # The LEAVING direction names no MOMENT for its ask: a hand-back stands at the RENDER's position, which is not the
-    # moment the pane was showing, so `state.moment` would be a guess the engine cannot check. A display ask is named by
-    # the page itself (`LoanAsked`, from `_request_display_seek`). The ENTERING direction is the queue item's own
-    # remembered playhead (B.10), and the page names it on the event.
-    source = state.covered
-    new = replace(state, source=source, queue_empty=False, covered=Source.NONE, paused=True,
-                  loan_pending=True, loan_source=source, loan_seek=None, loan_target=None)
-    effects = [SetSource(source)]
-    if not state.paused:
-        effects.append(SetPaused(True))
-    effects.append(AskLoan(source, state.serial, state.moment))
-    return new, tuple(effects)
 
 
 def _job_started(state: EngineState, event: JobStarted) -> tuple[EngineState, tuple[Effect, ...]]:

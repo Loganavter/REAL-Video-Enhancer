@@ -5,9 +5,10 @@ Render Queue tab does; these three pin the extraction itself:
 
 (a) the controller is the ONLY writer of the five fields `inputs()` reports - a page double records every direct
     assignment to those names and must stay untouched after the controller changed its own state;
-(b) `enter()`/`leave()` ask the host to pause exactly once each, and the pane's source goes from the queue item to
-    the render file on the hand-back;
-(c) `on_frame` refuses a picture after the queue tab was left (a decoder's queued delivery is not a painter).
+(b) losing the selection releases the pane: the host is asked to pause exactly once, and the pane's source goes
+    from the queue item to the render owner on the hand-back;
+(c) `on_frame` refuses a picture while the controller does not own the pane (a decoder's queued delivery is not
+    a painter).
 
 The host here is a plain double with the declared surface (plus the thin internal hooks the moved methods call); no
 window, no app construction and no real decoder - only the patch that lets `new_decoder` build a fake one.
@@ -204,6 +205,9 @@ class _Host:
     def observe_owner(self, event, view=None) -> None:
         pass
 
+    def name_owner(self) -> None:
+        pass
+
     def observe_source_opened(self) -> None:
         pass
 
@@ -284,10 +288,8 @@ def test_the_controller_is_the_only_writer_of_its_inputs_fields(decoder):
     host = _Host(jobs=[_job("/in/a.mkv")])
     controller = QueuePaneController(host)
     host.controller = controller
-    controller._queue_pane_owns = True
-    controller._queue_pane_path = "/in/a.mkv"
 
-    controller.enter()                      # writes owns, path, input, output and the decoder
+    controller.on_row_changed(0)            # writes owns, path, input, output and the decoder
 
     assert host.writes == [], f"the host was written through the input names: {host.writes}"
     owns, path, shown_input, output, queue_decoder = controller.inputs()
@@ -295,24 +297,31 @@ def test_the_controller_is_the_only_writer_of_its_inputs_fields(decoder):
     assert queue_decoder is not None, "show_item opened the controller's one decoder"
 
 
-def test_enter_and_leave_pause_once_and_move_the_pane_source(decoder):
-    """(b) One pause per ownership change; the pane shows the item, then the render's file on the hand-back."""
-    host = _Host(jobs=[_job("/in/a.mkv")], released="/out/render.mkv")
+def test_release_pauses_once_and_hands_the_pane_back_to_the_render_decoder(decoder):
+    """(b) Selecting captures without a host pause; losing the selection pauses once and hands back.
+
+    The hand-back goes to the render's finished-file decoder, held at the pane's own moment - the queue item's
+    decoder is stopped entirely, so nothing of it can paint after the release.
+    """
+    host = _Host(jobs=[_job("/in/a.mkv")], playhead=2.0)
+    render_decoder = _Decoder()
+    host.preview_decoder = render_decoder
     controller = QueuePaneController(host)
     host.controller = controller
-    controller._queue_pane_path = "/in/a.mkv"
-    controller._queue_pane_released_playback = host.released
 
-    controller.enter()
-    assert host.pauses == [True], "enter() asks the host to pause exactly once"
+    controller.on_row_changed(0)
+    assert host.pauses == [], "capturing the pane by selection asks the host for no pause"
+    queue_decoder = decoder.instances[-1]
+    assert host.pictures[-1] == (QUEUE_SOURCE, pytest.approx(0.0))
 
-    controller.leave()
-    assert host.pauses == [True, True], "leave() asks for exactly one more pause"
+    host.jobs.clear()
+    controller.on_row_changed(-1)
 
-    assert host.pictures == [(QUEUE_SOURCE, pytest.approx(0.0)), (FILE, pytest.approx(0.0))], (
-        f"the pane's source must go item -> render file, got {host.pictures}")
-    assert host.playbacks == [("/out/render.mkv", pytest.approx(0.0))], (
-        "the hand-back re-opens the render file the queue tab set aside")
+    assert host.pauses == [True], "the release asks the host to pause exactly once"
+    assert controller.owns() is False
+    assert queue_decoder.closed is True, "the item's decoder is stopped entirely on the hand-back"
+    assert render_decoder.seeks == [pytest.approx(2.0)], (
+        "the render's decoder stands where the pane stood, held")
 
 
 def test_the_hand_back_restores_the_pane_moment_not_the_render_head():
@@ -432,7 +441,7 @@ def test_the_current_decoder_paints_in_the_panes_epoch_after_any_mint(decoder):
 
 
 def test_a_frame_after_the_handover_is_refused():
-    """(c) A decoder's queued delivery after the queue tab was left cannot paint the pane."""
+    """(c) A decoder's queued delivery while the controller owns nothing cannot paint the pane."""
     host = _Host()
     controller = QueuePaneController(host)
     host.controller = controller
@@ -647,7 +656,7 @@ def test_a_stopped_item_answers_its_input_and_never_its_output():
         "a pending item shows its input: it is what the job will process")
 
 
-def test_entering_the_queue_tab_on_a_stopped_item_shows_its_input(decoder, tmp_path):
+def test_selecting_a_stopped_item_shows_its_input(decoder, tmp_path):
     """A stopped item shows the WHOLE clip, in the original - never the partial output its attempt left behind.
 
     Measured 2026-12-11: the pane painted the partial file, so its produced prefix showed frames and the rest showed
@@ -661,9 +670,8 @@ def test_entering_the_queue_tab_on_a_stopped_item_shows_its_input(decoder, tmp_p
     host = _Host(jobs=[job])
     controller = QueuePaneController(host)
     host.controller = controller
-    controller._queue_pane_path = "/in/a.mkv"
 
-    controller.enter()
+    controller.on_row_changed(0)
 
     assert decoder.instances[-1].path == "/in/a.mkv", (
         f"the pane opened {[d.path for d in decoder.instances]!r} instead of the clip itself")
