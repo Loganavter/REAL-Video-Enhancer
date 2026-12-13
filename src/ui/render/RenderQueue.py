@@ -1,3 +1,4 @@
+import os
 import threading
 from dataclasses import dataclass
 
@@ -326,6 +327,12 @@ class JobState:
     finished_mono: float | None = None
     finished_wall: float | None = None
     source_seconds: float = 0.0      # the input's duration
+    #: The resolved (symlink-free) input path, filled lazily by `RenderQueue.row_for_input`'s index build and
+    #: never written by a reader of the status. A row's `inputFile` is set at construction and never rewritten
+    #: afterwards, so the resolution is a property of the row, not of the moment: resolving it per lookup instead
+    #: (the old per-tick queue scan) put an `lstat` chain into ntfs-3g on every 100 ms GUI tick (measured
+    #: 2026-12-13: the frozen window's every stack sample sat in `os.path.realpath`).
+    resolved_input: str | None = None
     error: str = ""
     #: The rate the PROCESSING CORE published for THIS task - `RenderQueue.update_progress(fps=...)` is its only
     #: writer, and the queue cell, the run card, the log line and the row's summary all read it. The backend measures
@@ -406,6 +413,12 @@ class RenderQueue:
         #: The task whose row the pane was last moved to (`follow_current_task`). A key, not an index: the pass pulls
         #: the preview to each NEW task once, so a click on another row during a render is not undone every tick.
         self._followed_task = None
+        #: The resolved-input -> row index behind `row_for_input`, plus its membership version. Built lazily from
+        #: already-resolved row keys (no filesystem work under the lock), dropped by every mutation that changes
+        #: WHO is queued or in WHAT ORDER - the first of two rows for one file wins, as the old linear scan's did,
+        #: so a reorder must invalidate too.
+        self._identity_index: dict[str, RenderOptions] | None = None
+        self._identity_version = 0
 
     @staticmethod
     def _coerce_view(view):
@@ -474,6 +487,7 @@ class RenderQueue:
             self._stamp_added(renderable)
             self.queue.append(renderable)
             self.inputNameList.append(renderable.inputFile)
+            self._invalidate_identity_locked()
             names = list(self.inputNameList)
         self._publish(names)
 
@@ -496,6 +510,7 @@ class RenderQueue:
                 self._stamp_added(renderable)
                 self.queue.append(renderable)
                 self.inputNameList.append(renderable.inputFile)
+            self._invalidate_identity_locked()
             names = list(self.inputNameList)
         self._publish(names)
 
@@ -506,6 +521,7 @@ class RenderQueue:
             self._stamp_added(renderable)
             self.queue.insert(0, renderable)
             self.inputNameList.insert(0, renderable.inputFile)
+            self._invalidate_identity_locked()
             names = list(self.inputNameList)
         self._publish(names)
 
@@ -532,6 +548,7 @@ class RenderQueue:
             self._followed_task = None
             self.queue.clear()
             self.inputNameList.clear()
+            self._invalidate_identity_locked()
             names = list(self.inputNameList)
         self._publish(names, selection=[], current=-1)
 
@@ -543,6 +560,70 @@ class RenderQueue:
         """
         with self._lock:
             return list(self.queue)
+
+    @staticmethod
+    def _resolve_path(path) -> str:
+        """`os.path.realpath` that cannot raise: the raw path is its own fallback."""
+        text = str(path or "")
+        try:
+            return os.path.realpath(text)
+        except Exception:
+            return text
+
+    @staticmethod
+    def _row_identity(renderable: RenderOptions) -> str:
+        """The row's resolved input, resolved ONCE and remembered on its `JobState`.
+
+        The one write of `resolved_input` outside `_ensure_state`; a row whose state predates the field (a
+        hand-built double that reached the store without `add`) resolves here and is remembered the same way.
+        """
+        state = getattr(renderable, "state", None)
+        cached = getattr(state, "resolved_input", None) if state is not None else None
+        if cached:
+            return str(cached)
+        resolved = RenderQueue._resolve_path(getattr(renderable, "inputFile", ""))
+        if state is not None:
+            try:
+                state.resolved_input = resolved
+            except Exception:
+                pass
+        return resolved
+
+    def _invalidate_identity_locked(self) -> None:
+        """Drop the resolved-input index. Caller holds `_lock` (every membership/order mutation does)."""
+        self._identity_version += 1
+        self._identity_index = None
+
+    def row_for_input(self, raw_path: str) -> RenderOptions | None:
+        """The queued row whose INPUT is `raw_path`, by resolved path - or None.
+
+        The identity the page's tick used to re-derive by walking `getQueue()` and resolving every row's path
+        (measured 2026-12-13: that scan, repeated several times per 100 ms tick over NTFS-FUSE paths, saturated
+        the GUI thread and froze the window while the render finished behind it). The index is built ONCE per
+        membership version from keys resolved at build time - all filesystem work happens outside `_lock`, and a
+        version that moved during the build discards it and rebuilds rather than publishing a stale map.
+        Two rows for one file: the first queued wins, the answer the linear scan always gave.
+        """
+        resolved = self._resolve_path(raw_path)
+        if not resolved:
+            return None
+        while True:
+            with self._lock:
+                index = self._identity_index
+                version = self._identity_version
+                rows = list(self.queue) if index is None else []
+            if index is not None:
+                return index.get(resolved)
+            built: dict[str, RenderOptions] = {}
+            for renderable in rows:
+                key = self._row_identity(renderable)
+                if key and key not in built:
+                    built[key] = renderable
+            with self._lock:
+                if self._identity_version != version:
+                    continue            # membership moved under the build: rebuild against the new snapshot
+                self._identity_index = built
+                return built.get(resolved)
 
     def pending_jobs(self) -> list[RenderOptions]:
         """Jobs still to render - a finished row stays in the list as history, it is not run again.
@@ -816,6 +897,7 @@ class RenderQueue:
             for row in rows:
                 del self.queue[row]
                 del self.inputNameList[row]
+            self._invalidate_identity_locked()
             names = list(self.inputNameList)
             current = max(0, min(first, len(self.inputNameList) - 1))
         self._publish(names, selection=[], current=current)
@@ -849,6 +931,7 @@ class RenderQueue:
                 moved = True
             if not moved:
                 return False
+            self._invalidate_identity_locked()
             order_after = sorted(selected)
             names = list(self.inputNameList)
         self._publish(names, order_after, current=order_after[0])
@@ -885,6 +968,7 @@ class RenderQueue:
             insert_at = max(0, min(len(rest), target - sum(1 for row in rows if row < target)))
             self.queue[:] = rest[:insert_at] + carried + rest[insert_at:]
             self.inputNameList[:] = rest_names[:insert_at] + carried_names + rest_names[insert_at:]
+            self._invalidate_identity_locked()
             landed = list(range(insert_at, insert_at + len(carried)))
             names = list(self.inputNameList)
         self._publish(names, landed, current=landed[0])

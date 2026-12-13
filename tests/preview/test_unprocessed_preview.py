@@ -302,6 +302,49 @@ def test_the_window_holds_the_queue_the_plate_reads():
     assert ProcessTab._queue_pane_failed(tab) is False, "put back to work: the pane must not keep saying failed"
 
 
+def test_the_tick_reads_the_queue_row_without_resolving_every_row(tmp_path, monkeypatch):
+    """The pane's row-status reads must not resolve the whole queue on every call.
+
+    Measured 2026-12-13 on a live window (13 stack samples, every one of them inside `os.path.realpath`):
+    the 100 ms tick read the pane's queue row through up to four linear scans, each resolving ~100 inputs on
+    NTFS-FUSE - the tick overran its own interval and the window froze while the render finished behind it.
+    With the store's index a read resolves the ONE path it was asked about. The count is the contract: after
+    the index warms, 100 reads over a 100-row queue resolve at most 100 paths, not 10 000.
+    """
+    import os
+
+    from src.ui.render.RenderQueue import RenderQueue
+
+    queue = RenderQueue()
+    rows = []
+    for index in range(100):
+        target = tmp_path / f"clip{index:03d}.mov"
+        target.touch()
+        rows.append(SimpleNamespace(inputFile=str(target), outputPath=f"/out/{index}.mkv",
+                                   videoFrameCount=120, videoFps=24, state=None))
+    queue.add_many(rows)
+    rows[-1].state.status = "failed"
+    last = rows[-1].inputFile
+    tab = SimpleNamespace(parent=SimpleNamespace(renderQueue=queue),
+                          currentRenderOptions=SimpleNamespace(inputFile=last),
+                          _queue_pane_input=last, _queue_owns_pane=lambda: True)
+
+    realpath = os.path.realpath
+    calls: list[str] = []
+
+    def counting(path, *args, **kwargs):
+        calls.append(str(path))
+        return realpath(path, *args, **kwargs)
+
+    monkeypatch.setattr(os.path, "realpath", counting)
+    assert ProcessTab._queue_row_status(tab) == "failed"          # warm-up builds the index
+    calls.clear()
+    for _ in range(50):
+        assert ProcessTab._queue_row_status(tab) == "failed"
+        assert ProcessTab._queue_pane_failed(tab) is True
+    assert len(calls) <= 100, f"100 reads over 100 rows resolved {len(calls)} paths (the scan resolved 100 per read)"
+
+
 def test_the_engines_answer_wins_over_the_snapshot_rule(qapp, controls):
     """The plate reads the ENGINE's verdict when the state carries one (wave W4c1's pattern for `phase`).
 

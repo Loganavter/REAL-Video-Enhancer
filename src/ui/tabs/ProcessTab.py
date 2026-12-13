@@ -1163,12 +1163,27 @@ def _row_status(page) -> str:
         source = str(getattr(page, "_queue_pane_input", "") or "")
     if not source:
         return "-"
+    model = _queue_model(page)
+    # The store's index answers by resolved path with ONE resolution: this reader runs on the 100 ms GUI tick,
+    # once per state line, and resolving every row's path per call saturated that thread over NTFS-FUSE inputs
+    # (measured 2026-12-13: every stack sample of the frozen window sat here). A model without the index - a
+    # test double - keeps the linear scan below, which is its only shape.
+    finder = getattr(model, "row_for_input", None)
+    if callable(finder):
+        try:
+            row = finder(source)
+        except Exception:
+            return "-"
+        if row is None:
+            return "-"
+        word = str(getattr(getattr(row, "state", None), "status", "") or "")
+        return word or "-"
     try:
         target = os.path.realpath(source)
     except Exception:
         target = source
     try:
-        rows = _queue_model(page).getQueue()
+        rows = model.getQueue()
     except Exception:
         return "-"
     for row in rows:
@@ -4891,12 +4906,22 @@ class ProcessTab:
         wanted = str(getattr(self, "_queue_pane_input", "") or "")
         if not wanted:
             return False
+        model = _queue_model(self)
+        # Same index as `_row_status` (and for the same measured reason): one resolution per call, not one per
+        # queued row. A model without the index keeps the scan below.
+        finder = getattr(model, "row_for_input", None)
+        if callable(finder):
+            try:
+                row = finder(wanted)
+            except Exception:
+                return False
+            return row is not None and str(getattr(getattr(row, "state", None), "status", "") or "") == "failed"
         try:
             target = os.path.realpath(wanted)
         except Exception:
             target = wanted
         try:
-            rows = _queue_model(self).getQueue()
+            rows = model.getQueue()
         except Exception:
             return False
         for row in rows:

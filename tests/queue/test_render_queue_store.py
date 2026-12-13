@@ -303,3 +303,70 @@ def test_the_thread_lock_is_not_reentrant():
     assert type(queue._lock).__name__ == "lock"
     assert not isinstance(queue._lock, type(threading.RLock()))
     assert not hasattr(queue._lock, "_is_owned"), "an RLock exposes _is_owned; a plain Lock does not"
+
+
+# --- 4. row_for_input: the resolved-path identity index ----------------------------------------------
+#
+# The page's 100 ms tick asked "which row is this file" several times per tick, and each answer used to walk
+# the whole queue resolving every row's path (measured 2026-12-13: the frozen window's stack samples all sat
+# in that walk, over NTFS-FUSE inputs). The index resolves each row once, at build time; these pin its answers
+# and its invalidation, because a stale index would hand one row's status to another file - the exact
+# content-identity failure the scan existed to prevent.
+
+
+def _indexed_queue(tmp_path, names=("a.mov", "b.mov", "c.mov")):
+    queue = RenderQueue()
+    rows = []
+    for name in names:
+        target = tmp_path / name
+        target.touch()
+        job = _Job(str(target))
+        queue.add(job)
+        rows.append(job)
+    return queue, rows
+
+
+def test_row_for_input_finds_by_resolved_path(tmp_path):
+    """The same file under a symlink alias is the same row - resolution, not string equality."""
+    queue, rows = _indexed_queue(tmp_path)
+    alias = tmp_path / "alias.mov"
+    alias.symlink_to(tmp_path / "b.mov")
+    assert queue.row_for_input(str(alias)) is rows[1]
+    assert queue.row_for_input(str(tmp_path / "b.mov")) is rows[1]
+    assert queue.row_for_input(str(tmp_path / "missing.mov")) is None
+    assert queue.row_for_input("") is None
+
+
+def test_row_for_input_first_duplicate_wins(tmp_path):
+    """Two rows for one file: the first queued answers, as the linear scan always answered."""
+    queue = RenderQueue()
+    first, second = _Job(str(tmp_path / "a.mov")), _Job(str(tmp_path / "a.mov"))
+    queue.add(first)
+    queue.add(second)
+    assert queue.row_for_input(str(tmp_path / "a.mov")) is first
+
+
+def test_row_for_input_forgets_removed_and_cleared_rows(tmp_path):
+    """Membership changes invalidate: a removed row must not answer for its file from beyond the queue."""
+    view = _View()
+    queue = RenderQueue(view)
+    jobs = [_Job(str(tmp_path / name)) for name in ("a.mov", "b.mov")]
+    queue.add_many(jobs)
+    assert queue.row_for_input(str(tmp_path / "a.mov")) is jobs[0]
+    view.selected = [0]
+    assert queue.removeSelected() == 1
+    assert queue.row_for_input(str(tmp_path / "a.mov")) is None
+    queue.clear()
+    assert queue.row_for_input(str(tmp_path / "b.mov")) is None
+
+
+def test_row_for_input_reorder_changes_the_winning_duplicate(tmp_path):
+    """Order is part of identity when two rows share a file: moving the block moves the answer with it."""
+    view = _View()
+    queue = RenderQueue(view)
+    first, second = _Job(str(tmp_path / "a.mov")), _Job(str(tmp_path / "a.mov"))
+    queue.add_many([first, second])
+    assert queue.row_for_input(str(tmp_path / "a.mov")) is first
+    view.selected = [0]
+    assert queue.moveSelected("down") is True
+    assert queue.row_for_input(str(tmp_path / "a.mov")) is second
