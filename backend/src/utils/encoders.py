@@ -157,6 +157,48 @@ class av1_vaapi(VideoEncoder):
     qualityControlMode: str = "-qp"
 
 
+class h264_qsv(VideoEncoder):
+    preset_tag = "h264_qsv"
+    preInputsettings = "-hwaccel qsv -hwaccel_output_format qsv"
+    postInputSettings = "-c:v h264_qsv"
+    qualityControlMode: str = "-qp"
+
+
+class hevc_qsv(VideoEncoder):
+    preset_tag = "hevc_qsv"
+    preInputsettings = "-hwaccel qsv -hwaccel_output_format qsv"
+    postInputSettings = "-c:v hevc_qsv"
+    qualityControlMode: str = "-qp"
+
+
+class av1_qsv(VideoEncoder):
+    preset_tag = "av1_qsv"
+    preInputsettings = "-hwaccel qsv -hwaccel_output_format qsv"
+    postInputSettings = "-c:v av1_qsv"
+    qualityControlMode: str = "-qp"
+
+
+class h264_amf(VideoEncoder):
+    preset_tag = "h264_amf"
+    preInputsettings = None
+    postInputSettings = "-c:v h264_amf"
+    qualityControlMode: str = "-qp"
+
+
+class hevc_amf(VideoEncoder):
+    preset_tag = "hevc_amf"
+    preInputsettings = None
+    postInputSettings = "-c:v hevc_amf"
+    qualityControlMode: str = "-qp"
+
+
+class av1_amf(VideoEncoder):
+    preset_tag = "av1_amf"
+    preInputsettings = None
+    postInputSettings = "-c:v av1_amf"
+    qualityControlMode: str = "-qp"
+
+
 class EncoderSettings:
     def __init__(self, encoder_preset, type="video"):
         self.encoder_preset = encoder_preset

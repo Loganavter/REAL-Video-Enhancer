@@ -34,8 +34,8 @@ class Encoder:
     """One encoder as the settings row and the command builder both see it.
 
     `settings_name` is the value stored in `settings.txt` (what the combo's item data carries);
-    `ffmpeg_name` is the `-c:v` argument. They differ only for AV1 NVENC, whose stored label carries
-    a hardware hint. `option` is the flag that carries the rung (`-preset` or `-cpu-used`); `None`
+    `ffmpeg_name` is the `-c:v` argument (the legacy NVENC/VAAPI tokens differ from it; the row
+    shows the ffmpeg name). `option` is the flag that carries the rung (`-preset` or `-cpu-used`); `None`
     means the encoder has no speed control at all (an intra-only or lossless codec) and the row must
     not pretend otherwise.
     """
@@ -93,6 +93,20 @@ _VP9_HEAD = ("-deadline", "good")
 _VP9_RUNGS = tuple(str(value) for value in range(8, -1, -1))
 _VP9_LEGACY = _legacy("8", "6", "4", "2", "0")
 
+#: VAAPI: `-quality` trades speed against quality, higher is faster (`-h encoder=h264_vaapi`:
+#: "Set encode quality (trades off against speed, higher is faster)", the Intel/AMD driver
+#: range is 1..7). Display order fastest first.
+_VAAPI_RUNGS = ("7", "6", "5", "4", "3", "2", "1")
+_VAAPI_LEGACY = _legacy("7", "6", "4", "2", "1")
+
+#: QSV: `-preset` takes the x264 preset names (`-h encoder=hevc_qsv`: veryfast 7 .. veryslow 1).
+_QSV_RUNGS = ("veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow")
+_QSV_LEGACY = _legacy("veryfast", "fast", "medium", "slow", "veryslow")
+
+#: AMF: `-preset` is balanced/speed/quality/high_quality (`-h encoder=h264_amf`).
+_AMF_RUNGS = ("speed", "balanced", "quality", "high_quality")
+_AMF_LEGACY = _legacy("speed", "speed", "balanced", "quality", "high_quality")
+
 
 ENCODERS: dict[str, Encoder] = {
     encoder.settings_name: encoder
@@ -109,9 +123,62 @@ ENCODERS: dict[str, Encoder] = {
         Encoder("utvideo", "utvideo", None, (), ()),
         Encoder("x264_nvenc", "h264_nvenc", "-preset", _NVENC_RUNGS, _NVENC_LEGACY),
         Encoder("x265_nvenc", "hevc_nvenc", "-preset", _NVENC_RUNGS, _NVENC_LEGACY),
-        Encoder("av1_nvenc (40 series and up)", "av1_nvenc", "-preset", _NVENC_RUNGS, _NVENC_LEGACY),
+        # Plain name now: inapplicable cards are filtered out of the row by
+        # `encoder_applicable` instead of carrying a "(40 series and up)" hint the row
+        # would happily offer on a card that cannot run it.
+        Encoder("av1_nvenc", "av1_nvenc", "-preset", _NVENC_RUNGS, _NVENC_LEGACY),
+        # Hardware encoders for Intel/AMD GPUs. VAAPI is the Linux path both vendors'
+        # drivers speak; QSV is Intel's own stack, AMF AMD's. The tokens match the
+        # backend preset tags (`backend/src/utils/encoders.py`).
+        Encoder("x264_vaapi", "h264_vaapi", "-quality", _VAAPI_RUNGS, _VAAPI_LEGACY),
+        Encoder("x265_vaapi", "hevc_vaapi", "-quality", _VAAPI_RUNGS, _VAAPI_LEGACY),
+        Encoder("av1_vaapi", "av1_vaapi", "-quality", _VAAPI_RUNGS, _VAAPI_LEGACY),
+        Encoder("h264_qsv", "h264_qsv", "-preset", _QSV_RUNGS, _QSV_LEGACY),
+        Encoder("hevc_qsv", "hevc_qsv", "-preset", _QSV_RUNGS, _QSV_LEGACY),
+        Encoder("av1_qsv", "av1_qsv", "-preset", _QSV_RUNGS, _QSV_LEGACY),
+        Encoder("h264_amf", "h264_amf", "-preset", _AMF_RUNGS, _AMF_LEGACY),
+        Encoder("hevc_amf", "hevc_amf", "-preset", _AMF_RUNGS, _AMF_LEGACY),
+        Encoder("av1_amf", "av1_amf", "-preset", _AMF_RUNGS, _AMF_LEGACY),
     )
 }
+
+#: AV1 NVENC needs Ada Lovelace or newer (RTX 40 series): compute capability 8.9.
+AV1_NVENC_MIN_CAPABILITY = (8, 9)
+
+
+def encoder_applicable(
+    settings_name: str,
+    *,
+    compute_capability=None,
+    vendors=frozenset(),
+    platform: str = "linux",
+) -> bool:
+    """Whether this machine can actually run the encoder - the row's filter, pure and testable.
+
+    Software encoders always apply. NVENC needs an NVIDIA card (a compute capability is
+    the evidence; the vendor set is the fallback), AV1 NVENC additionally Ada or newer.
+    VAAPI needs a DRM render node (any vendor - the set is non-empty exactly then, on
+    Linux). QSV needs Intel, AMF needs AMD; off Linux there are no render nodes to read,
+    so Windows falls back to offering both (the common Intel/AMD-on-Windows cases) and
+    macOS offers neither (its hardware path is VideoToolbox, not in this catalog).
+    An encoder this build does not know stays offered: filtering must never hide a
+    codec a newer catalog added without its rule.
+    """
+    found = spec(settings_name)
+    if found is None:
+        return True
+    ffmpeg_name = found.ffmpeg_name
+    if ffmpeg_name.endswith("_nvenc"):
+        if ffmpeg_name == "av1_nvenc":
+            return compute_capability is not None and tuple(compute_capability) >= AV1_NVENC_MIN_CAPABILITY
+        return compute_capability is not None or "nvidia" in vendors
+    if ffmpeg_name.endswith("_vaapi"):
+        return bool(vendors)
+    if ffmpeg_name.endswith("_qsv"):
+        return "intel" in vendors or platform == "win32"
+    if ffmpeg_name.endswith("_amf"):
+        return "amd" in vendors or platform == "win32"
+    return True
 
 
 def _base(codec: str) -> str:

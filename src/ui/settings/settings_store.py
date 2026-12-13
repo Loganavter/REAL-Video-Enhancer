@@ -363,7 +363,16 @@ class Settings:
                 "utvideo",
                 "x264_nvenc",
                 "x265_nvenc",
-                "av1_nvenc (40 series and up)",
+                "av1_nvenc",
+                "x264_vaapi",
+                "x265_vaapi",
+                "av1_vaapi",
+                "h264_qsv",
+                "hevc_qsv",
+                "av1_qsv",
+                "h264_amf",
+                "hevc_amf",
+                "av1_amf",
             ),
             "video_encoder_speed": encoder_speeds,
             "audio_encoder": ("aac", "libmp3lame", "opus", "copy_audio"),
@@ -535,7 +544,11 @@ class Settings:
         enumerated key is outside its domain like any other misfit, so it reads as that key's default here (a line
         with no comma used to leave `encoder` empty and the command then carried `-c:v ""`).
         """
-        if key == "language":
+        if key == "encoder":
+            # The suffixed AV1 NVENC label retired with applicability filtering: a stored
+            # suffixed value reads as the plain token instead of falling back to the default.
+            value = {"av1_nvenc (40 series and up)": "av1_nvenc"}.get(value.strip(), value)
+        elif key == "language":
             # An unknown language is not a value the UI can render; it reads as English instead of being kept.
             value = validate_language(value)
         elif key == "font_family":

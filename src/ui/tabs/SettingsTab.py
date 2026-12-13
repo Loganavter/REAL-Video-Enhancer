@@ -509,6 +509,32 @@ class SettingsTab:
         # The pale overrides hold colours resolved in the previous look; restate them now.
         self._sync_encoder_field_muted()
 
+    def _apply_encoder_applicability(self) -> None:
+        """Filter the Video Encoder row to codecs this machine can run.
+
+        The probe facts are the ones this tab already receives: the CUDA compute
+        capability (NVIDIA presence + the Ada floor for AV1 NVENC) and the DRM
+        render-node vendors (VAAPI/QSV/AMF applicability). Inapplicable codecs
+        are not offered at all - no hint labels for encoders that cannot run.
+        """
+        try:
+            from ...models import VideoEncoderCatalog as catalog
+            from ..system.GPUDetect import compute_capability, render_node_vendors
+
+            capability = compute_capability()
+            vendors = render_node_vendors()
+            if capability is not None:
+                vendors = vendors | {"nvidia"}
+            page = getattr(
+                getattr(getattr(self.parent, "shell", None), "procPage_page", None),
+                "encoder_options_page", None)
+            setter = getattr(page, "set_encoder_applicability", None)
+            if callable(setter):
+                setter(lambda name: catalog.encoder_applicable(
+                    name, compute_capability=capability, vendors=vendors, platform=PLATFORM))
+        except Exception:
+            return
+
     def _apply_font_family(self, shell, window) -> None:
         """Apply the face the row shows (or the shell's own `_font_family_chosen`, the existing call)."""
         handler = getattr(shell, "_font_family_chosen", None)
@@ -934,6 +960,7 @@ class SettingsTab:
 
         applyQualityPresetTooltip(self.page_handles.general.qualityPresetComboBox)
         hide_int8_preset_if_unsupported(self.parent, self.settings)
+        self._apply_encoder_applicability()
         # The two boxes' stored values are restored by `connectSettingText` (one restore, one owner); here they get
         # their behaviour.
         self.page_handles.general.frameReuse.setToolTip(

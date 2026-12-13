@@ -457,6 +457,51 @@ class EncoderOptionsPage:
         self.scrollArea_6.setMaximumSize(QSize(16777215, row))
         self.EncoderCommand.setMinimumWidth(scaled_px(ENCODER_COMMAND_MIN_WIDTH))
 
+    def set_encoder_applicability(self, predicate) -> None:
+        """Restrict the Video Encoder row to codecs this machine can run (`None` = all).
+
+        `SettingsTab` states the predicate after its hardware probe (compute capability +
+        DRM render-node vendors); inapplicable codecs are not offered at all instead of
+        carrying a hint label the row cannot enforce.
+        """
+        self._encoder_applicable = predicate
+        self._populate_encoders()
+
+    def _populate_encoders(self) -> None:
+        """Rebuild the Video Encoder row from the catalog, filtered by applicability.
+
+        Display text is the ffmpeg name, item data the catalog token (what the store
+        carries). Signal-blocked rebuild preserving the selection by data, and a no-op
+        when the row already says the same thing - a language pass reaches this page
+        while the dropdown may be open, and a blind clear there closes it under the pointer.
+        """
+        combo = self.encoder
+        predicate = getattr(self, "_encoder_applicable", None)
+        wanted = [
+            (spec.ffmpeg_name, spec.settings_name)
+            for spec in catalog.ENCODERS.values()
+            if predicate is None or predicate(spec.settings_name)
+        ]
+        if not wanted:
+            wanted = [(spec.ffmpeg_name, spec.settings_name)
+                      for spec in catalog.ENCODERS.values()][:1]
+        current = [(combo.itemText(i), combo.itemData(i)) for i in range(combo.count())]
+        if current == wanted:
+            return
+        selected = combo.currentData()
+        was_blocked = combo.signalsBlocked()
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            for text, data in wanted:
+                combo.addItem(text, data)
+            index = combo.findData(selected) if selected is not None else -1
+            combo.setCurrentIndex(index if index >= 0 else 0)
+        finally:
+            combo.blockSignals(was_blocked)
+        combo.updateGeometry()
+        combo.update()
+
     def populate_video_encoder_speed(self, stored_value=None) -> str:
         """Repaint the speed row for the encoder selected now and return the token it lands on.
 
@@ -476,22 +521,9 @@ class EncoderOptionsPage:
         self.encoderLabel.setText(QCoreApplication.translate("MainWindow", u"Video Encoder", None))
         # The row shows the ffmpeg encoder names; the stored setting keeps its catalog token
         # as item data (the catalog translates token -> ffmpeg name for the command line, and
-        # settings files/backend tags keep the token they have always carried).
-        self.encoder.setItemText(0, u"libx264")
-        self.encoder.setItemText(1, u"libx265")
-        self.encoder.setItemText(2, u"libvpx-vp9")
-        self.encoder.setItemText(3, u"libsvtav1")
-        self.encoder.setItemText(4, u"prores_ks")
-        self.encoder.setItemText(5, u"ffv1")
-        self.encoder.setItemText(6, u"utvideo")
-        self.encoder.setItemText(7, u"h264_nvenc")
-        self.encoder.setItemText(8, u"hevc_nvenc")
-        self.encoder.setItemText(9, u"av1_nvenc (40 series and up)")
-        for index, token in enumerate((
-            "libx264", "libx265", "vp9", "av1", "prores", "ffv1", "utvideo",
-            "x264_nvenc", "x265_nvenc", "av1_nvenc (40 series and up)",
-        )):
-            self.encoder.setItemData(index, token)
+        # settings files/backend tags keep the token they have always carried). Inapplicable
+        # codecs are filtered out by the predicate SettingsTab states after its probe.
+        self._populate_encoders()
         self.encoderLabel_2.setText(QCoreApplication.translate("MainWindow", u"Video Encoder Speed", None))
         # The ladder is per codec (`src/VideoEncoderCatalog.py`), fastest first; the language pass rebuilds
         # it so the labels are translated while the user's own rung stays selected. The tooltip is rebuilt

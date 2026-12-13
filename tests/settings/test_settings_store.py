@@ -185,6 +185,19 @@ def test_a_value_outside_the_allowed_set_is_kept_in_memory_but_never_written(tmp
     assert make(tmp_path).settings["precision"] == "auto"
 
 
+def test_a_suffixed_av1_nvenc_value_reads_as_the_plain_token(tmp_path):
+    """The retired "(40 series and up)" label must not fall back to the default encoder.
+
+    Files written while the label was the stored value carry the suffix; applicability
+    filtering replaced the hint, so the load normalizes it to the plain token instead of
+    treating a valid choice as outside the allowed set.
+    """
+    path = tmp_path / "settings.txt"
+    path.write_text("encoder,av1_nvenc (40 series and up)\n", encoding="utf-8")
+    settings = Settings(settings_file=str(path), default_output_folder="/fixed/Videos")
+    assert settings.settings["encoder"] == "av1_nvenc"
+
+
 def test_the_defaults_are_what_the_settings_page_expects(tmp_path):
     """The keys the window reads by name; a rename here is a `KeyError` at launch, so it fails in the suite."""
     settings = make(tmp_path)

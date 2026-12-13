@@ -31,7 +31,8 @@ if "resources_rc" not in sys.modules:
 
 from src.models import VideoEncoderCatalog as catalog  # noqa: E402
 
-#: The ten encoders the row offers, in the row's own order (`encoderOptions.retranslate`).
+#: The encoders the row offers when no applicability predicate is set (the test glue
+#: sets none), in catalog order.
 ENCODERS = (
     "libx264",
     "libx265",
@@ -42,7 +43,16 @@ ENCODERS = (
     "utvideo",
     "x264_nvenc",
     "x265_nvenc",
-    "av1_nvenc (40 series and up)",
+    "av1_nvenc",
+    "x264_vaapi",
+    "x265_vaapi",
+    "av1_vaapi",
+    "h264_qsv",
+    "hevc_qsv",
+    "av1_qsv",
+    "h264_amf",
+    "hevc_amf",
+    "av1_amf",
 )
 
 X264_RUNGS = (
@@ -52,6 +62,9 @@ X264_RUNGS = (
 NVENC_RUNGS = ("p1", "p2", "p3", "p4", "p5", "p6", "p7")
 SVT_AV1_RUNGS = tuple(str(value) for value in range(13, -1, -1))
 VP9_RUNGS = tuple(str(value) for value in range(8, -1, -1))
+VAAPI_RUNGS = ("7", "6", "5", "4", "3", "2", "1")
+QSV_RUNGS = ("veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow")
+AMF_RUNGS = ("speed", "balanced", "quality", "high_quality")
 
 LADDERS = {
     "libx264": X264_RUNGS,
@@ -60,7 +73,16 @@ LADDERS = {
     "av1": SVT_AV1_RUNGS,
     "x264_nvenc": NVENC_RUNGS,
     "x265_nvenc": NVENC_RUNGS,
-    "av1_nvenc (40 series and up)": NVENC_RUNGS,
+    "av1_nvenc": NVENC_RUNGS,
+    "x264_vaapi": VAAPI_RUNGS,
+    "x265_vaapi": VAAPI_RUNGS,
+    "av1_vaapi": VAAPI_RUNGS,
+    "h264_qsv": QSV_RUNGS,
+    "hevc_qsv": QSV_RUNGS,
+    "av1_qsv": QSV_RUNGS,
+    "h264_amf": AMF_RUNGS,
+    "hevc_amf": AMF_RUNGS,
+    "av1_amf": AMF_RUNGS,
 }
 NO_SPEED = ("prores", "ffv1", "utvideo")
 
@@ -325,3 +347,28 @@ def test_a_retranslate_with_nothing_to_say_leaves_an_open_list_open(glue):
     assert speed._overlay is not None and speed._overlay.isHidden() is False, "the card was hidden by a no-op rebuild"
     assert [value for _label, value in _row(speed)] == ["p1", "p2", "p3", "p4", "p5", "p6", "p7"]
     speed.hideDropdown()
+
+
+def test_inapplicable_encoders_are_not_offered(glue):
+    """The row filters by machine applicability instead of carrying hint labels.
+
+    Setup: an NVIDIA card below Ada (CC 8.0) plus an Intel render node - NVENC H.264/HEVC
+    and VAAPI/QSV stay, AV1 NVENC (needs 8.9) and AMF (no AMD node) go.
+    """
+    encoder = glue.handles.encoder.encoder
+    _select_encoder(glue, "x265_nvenc")
+
+    glue.page.set_encoder_applicability(lambda name: catalog.encoder_applicable(
+        name, compute_capability=(8, 0), vendors={"nvidia", "intel"}, platform="linux"))
+
+    offered = [encoder.itemData(i) for i in range(encoder.count())]
+    assert "x265_nvenc" in offered and "av1_nvenc" not in offered, offered
+    assert "x264_vaapi" in offered and "h264_qsv" in offered, offered
+    assert "h264_amf" not in offered, offered
+    assert "libx264" in offered, "software encoders always stay"
+    assert encoder.currentData() == "x265_nvenc", "filtering moved the user's selection"
+    assert encoder.currentText() == "hevc_nvenc", "the row shows the ffmpeg name"
+
+    glue.page.set_encoder_applicability(None)
+    assert [encoder.itemText(i) for i in range(encoder.count())] == [
+        spec.ffmpeg_name for spec in catalog.ENCODERS.values()]

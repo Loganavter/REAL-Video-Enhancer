@@ -105,6 +105,34 @@ if __name__ == '__main__':
 INT8_MIN_CAPABILITY = (8, 0)
 
 
+_DRM_VENDOR_NAMES = {"0x8086": "intel", "0x1002": "amd", "0x10de": "nvidia"}
+
+
+def render_node_vendors() -> set[str]:
+    """GPU vendors behind DRM render nodes (`/sys/class/drm/renderD*`), as names.
+
+    Linux-only evidence (empty elsewhere): a node exists exactly when a
+    kernel driver exposes hardware acceleration - VAAPI applicability reads
+    the set's non-emptiness, QSV the Intel entry, AMF the AMD one. An unknown
+    vendor id keeps its hex form, so a future GPU still counts as a node.
+    """
+    vendors: set[str] = set()
+    try:
+        import glob
+
+        for path in glob.glob("/sys/class/drm/renderD*/device/vendor"):
+            try:
+                with open(path, "r") as handle:
+                    raw = handle.read().strip().lower()
+            except OSError:
+                continue
+            if raw:
+                vendors.add(_DRM_VENDOR_NAMES.get(raw, raw))
+    except Exception:
+        pass
+    return vendors
+
+
 def compute_capability():
     """(major, minor) of the first CUDA GPU, or None when it cannot be determined without a full torch import."""
     try:

@@ -159,23 +159,44 @@ class FFMpegCommand:
                 command +=['-init_hw_device', 'vaapi=va:/dev/dri/renderD128', '-filter_hw_device', 'vaapi', '-filter:v', f'format={self._video_pixel_format},hwupload']
                 command +=["-c:v","h264_vaapi"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality))]
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
             case "x265_vaapi":
                 command +=['-init_hw_device', 'vaapi=va:/dev/dri/renderD128', '-filter_hw_device', 'vaapi', '-filter:v', f'format={self._video_pixel_format},hwupload']
                 command +=["-c:v","hevc_vaapi"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality))]
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
             case "av1_vaapi":
                 command +=["-c:v","av1_vaapi"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality))]
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
+
+            case "h264_qsv":
+                command +=['-init_hw_device', 'qsv=qsdev:0', '-filter_hw_device', 'qsdev', '-filter:v', f'format={self._video_pixel_format},hwupload']
+                command +=["-c:v","h264_qsv"]
+                command +=["-crf", str(self._get_video_quality(self._video_quality))]
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
+            case "hevc_qsv":
+                command +=['-init_hw_device', 'qsv=qsdev:0', '-filter_hw_device', 'qsdev', '-filter:v', f'format={self._video_pixel_format},hwupload']
+                command +=["-c:v","hevc_qsv"]
+                command +=["-crf", str(self._get_video_quality(self._video_quality))]
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
+            case "av1_qsv":
+                command +=["-c:v","av1_qsv"]
+                command +=["-crf", str(self._get_video_quality(self._video_quality))]
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
 
             case "h264_amf":
                 command +=["-c:v","h264_amf"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality))]
-            case "h265_amf":
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
+            case "hevc_amf" | "h265_amf":
                 command +=["-c:v","hevc_amf"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality))]
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
             case "av1_amf":
                 command +=["-c:v","av1_amf"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality))]
+                command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
             case _:
                 command +=["-c:v", self._video_encoder]
                 command +=["-crf", str(self._get_video_quality(self._video_quality))]

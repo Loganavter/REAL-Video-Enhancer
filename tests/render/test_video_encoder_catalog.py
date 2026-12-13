@@ -77,10 +77,16 @@ def test_the_ffmpeg_name_is_what_goes_on_the_command_line():
     assert catalog.ffmpeg_name("av1_nvenc (40 series and up)") == "av1_nvenc"
     # either spelling resolves (`libvpx-vp9` is the ffmpeg name of the stored `vp9`)
     assert catalog.spec("libvpx-vp9") is catalog.spec("vp9")
+    # VAAPI/QSV/AMF are carried now: token -> ffmpeg name, real speed ladder
+    assert catalog.ffmpeg_name("x264_vaapi") == "h264_vaapi"
+    assert catalog.spec("x264_vaapi") is not None
+    assert catalog.option_args("x264_vaapi", "medium") == ["-quality", "4"]
+    assert catalog.ffmpeg_name("hevc_qsv") == "hevc_qsv"
+    assert catalog.ffmpeg_name("hevc_amf") == "hevc_amf"
     # an encoder this build does not carry is passed through, never invented
-    assert catalog.ffmpeg_name("x264_vaapi") == "x264_vaapi"
-    assert catalog.spec("x264_vaapi") is None
-    assert catalog.option_args("x264_vaapi", "medium") == []
+    assert catalog.ffmpeg_name("some_future_codec") == "some_future_codec"
+    assert catalog.spec("some_future_codec") is None
+    assert catalog.option_args("some_future_codec", "medium") == []
 
 
 def test_a_hand_edited_value_lands_on_the_default_rung():
@@ -137,21 +143,40 @@ def test_a_codec_without_a_speed_control_carries_no_speed_flag(codec):
 
 
 def test_every_encoder_the_settings_row_offers_exists_in_the_table():
-    tree = ast.parse(PAGE.read_text(encoding="utf-8"))
-    offered: list[str] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        if getattr(func, "attr", "") != "setItemText":
-            continue
-        if getattr(getattr(func, "value", None), "attr", "") != "encoder":
-            continue
-        if len(node.args) < 2:
-            continue
-        text = node.args[1]
-        if isinstance(text, ast.Constant) and isinstance(text.value, str):
-            offered.append(text.value)
-    assert offered, "encoderOptions no longer names its encoders in `self.encoder.setItemText`; move this pin"
+    # The row is populated from this table (`_populate_encoders` iterates
+    # `catalog.ENCODERS.values()`), so the offered set is the table by construction;
+    # pin the wiring, not a literal list that would drift from it.
+    source = PAGE.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    assert "catalog.ENCODERS.values()" in source, (
+        "encoderOptions no longer populates its row from the catalog; move this pin")
+    assert any(
+        isinstance(node, ast.Attribute) and node.attr == "ENCODERS" for node in ast.walk(tree))
+    offered = [spec.ffmpeg_name for spec in catalog.ENCODERS.values()]
     missing = [name for name in offered if catalog.spec(name) is None]
     assert missing == [], f"the row offers encoders the table cannot answer for: {missing}"
+
+
+def test_applicability_gates_the_hardware_encoders():
+    """Inapplicable codecs are not offered instead of carrying a hint label."""
+    # Software always applies, hardware facts or not.
+    assert catalog.encoder_applicable("libx264") is True
+    assert catalog.encoder_applicable("some_future_codec") is True
+    # NVENC needs an NVIDIA card; AV1 NVENC additionally Ada (compute capability 8.9).
+    assert catalog.encoder_applicable("x265_nvenc", compute_capability=(7, 5)) is True
+    assert catalog.encoder_applicable("x265_nvenc") is False
+    assert catalog.encoder_applicable("x265_nvenc", vendors={"nvidia"}) is True
+    assert catalog.encoder_applicable("av1_nvenc", compute_capability=(8, 6)) is False
+    assert catalog.encoder_applicable("av1_nvenc", compute_capability=(8, 9)) is True
+    # VAAPI needs a render node (any vendor); without one there is nothing to encode on.
+    assert catalog.encoder_applicable("x264_vaapi", vendors={"intel"}) is True
+    assert catalog.encoder_applicable("x264_vaapi", vendors={"amd"}) is True
+    assert catalog.encoder_applicable("x264_vaapi") is False
+    # QSV is Intel's, AMF is AMD's; on Windows (no render-node probe) both stay offered.
+    assert catalog.encoder_applicable("hevc_qsv", vendors={"intel"}) is True
+    assert catalog.encoder_applicable("hevc_qsv", vendors={"amd"}) is False
+    assert catalog.encoder_applicable("hevc_qsv", platform="win32") is True
+    assert catalog.encoder_applicable("hevc_amf", vendors={"amd"}) is True
+    assert catalog.encoder_applicable("hevc_amf", vendors={"intel"}) is False
+    assert catalog.encoder_applicable("hevc_amf", platform="win32") is True
+    assert catalog.encoder_applicable("hevc_amf", platform="darwin") is False
