@@ -326,6 +326,32 @@ def test_reset_is_one_restore_and_the_file_dict_and_controls_agree(qapp, tmp_pat
     assert general.encoder_source()[0] == "encoder"
 
 
+def test_discarding_a_taken_back_command_restores_the_manual_line(qapp, tmp_path, monkeypatch):
+    """Discard must actually discard: a taken-back manual command is pending removal, and the
+    restore it goes through cannot reach the field while the generated line owns it - the prompt
+    used to return on every following strip switch (measured live 2026-12-13).
+    """
+    tab, store, _general = _glue(
+        qapp, tmp_path, monkeypatch, stored_values={"encoder_command": USER_COMMAND})
+    handles = tab.page_handles
+    assert tab.encoder_command_user is True
+    assert handles.encoder.EncoderCommand.text() == USER_COMMAND
+
+    # A row the command is built from moved: the generated line takes the field back.
+    tab.regenerateEncoderCommand()
+    assert tab.encoder_command_user is False
+    assert tab.encoder_command_cleared is True
+    assert tab.is_dirty(), "the pending removal should ask before it discards"
+
+    tab._ask_unsaved_settings = lambda: "discard"
+    tab._on_settings_tab_changed(1)
+
+    assert not tab.is_dirty(), f"Discard left pending: {tab.pending_changes()}"
+    assert handles.encoder.EncoderCommand.text() == USER_COMMAND
+    assert tab.encoder_command_user is True
+    assert tab.encoder_command_cleared is False
+
+
 # --- F7: a mode inside reuse cannot stand without its parent -------------------------------------------------------
 
 def test_a_stored_cel_mode_is_withdrawn_when_reuse_starts_off(qapp, tmp_path, monkeypatch):

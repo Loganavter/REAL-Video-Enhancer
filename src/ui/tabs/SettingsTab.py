@@ -194,8 +194,12 @@ def ask_unsaved_settings(parent, message: str, *, apply_text: str = "Apply",
     # The badge and the content-sized floor, the same shape the message windows use: no width constant here, the
     # dialog takes what the question and its three buttons need.
     dialog = ToolkitDialog(parent=parent, title="REAL Video Enhancer", min_width=0, min_height=0, modal=True)
-    message_row, _, _ = _message_row(dialog, str(message), "warning")
+    # Pinned width + the label kept, like the message windows: without them the label has
+    # no width to wrap at when the dialog is built, and its first frame clips (the same
+    # defect `_fit_to_text` exists for on the other dialogs).
+    message_row, dialog.label, _ = _message_row(dialog, str(message), "warning", text_width=400)
     dialog.root_layout.addLayout(message_row, 1)
+    dialog._fit_to_text()
 
     answer = {"value": UNSAVED_STAY}
 
@@ -507,6 +511,10 @@ class SettingsTab:
         if not self.is_dirty():
             self._settings_tab_index = index
             return
+        # Name the pending keys in the log: the prompt itself only asks Apply/Discard/Stay, and
+        # "why does it think anything changed" needs the list (measured 2026-12-13: the prompt
+        # reappeared on every strip switch with nothing visibly edited).
+        log(f"settings: leaving the strip with pending changes {sorted(self.pending_changes())}")
         answer = self._ask_unsaved_settings()
         if answer == UNSAVED_STAY:
             self._settings_tab_guard_busy = True
@@ -521,8 +529,27 @@ class SettingsTab:
             # Discard changes nothing in the store: the widgets are seeded from it again with signals blocked.
             self.connectSettingText()
             self._restore_output_path()
+            self._restore_encoder_command()
+            self.updateFFMpegCommand()
             self._refresh_apply_state()
         self._settings_tab_index = index
+
+    def _restore_encoder_command(self) -> None:
+        """Discard's command-line half: the restore above cannot reach a taken-back command.
+
+        `connectSettingText` only mirrors `encoder_command` while the user owns the field; after
+        a row took the generated line back (`encoder_command_cleared`), the stored manual line is
+        neither in the field nor owned, so Discard left it pending forever and the prompt returned
+        on the next switch. Restoring ownership here makes Discard actually discard.
+        """
+        saved = str(self.settings.settings.get("encoder_command", "") or "")
+        self.encoder_command_cleared = False
+        self.encoder_command_user = bool(saved)
+        field = getattr(
+            getattr(self.page_handles, "encoder", None), "EncoderCommand", None)
+        if field is not None and saved and field.text() != saved:
+            field.setText(saved)
+        self._sync_encoder_chevron()
 
     def _ask_unsaved_settings(self) -> str:
         """The translated three-answer prompt (`ask_unsaved_settings`), as one call the tests can replace."""

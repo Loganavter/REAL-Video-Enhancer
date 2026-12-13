@@ -362,6 +362,13 @@ class ToolkitDialog(BaseDialog):
         content = layout.minimumSize()
         width = max(int(base.width()), int(content.width()))
         height = max(int(base.height()), int(content.height()))
+        # The window title is not in the content layout, but the first frame must not elide
+        # it: the floor carries the title text plus the caption buttons' room.
+        title = self.windowTitle()
+        if title:
+            from PySide6.QtGui import QFontMetrics
+
+            width = max(width, QFontMetrics(self.font()).horizontalAdvance(title) + 140)
         screen = self.screen() or QApplication.primaryScreen()
         available = screen.availableGeometry() if screen is not None else None
         if available is not None:
@@ -405,6 +412,19 @@ class ToolkitDialog(BaseDialog):
                 continue
             apply_font(label, BODY_PT)
         apply_control_fonts(self)
+        # First-show refit (grow only): the window was sized at exec() from the
+        # pre-typography minimum, and the fonts just applied are larger - a wrapped
+        # label then paints taller than the window that was sized for it and its
+        # first/last lines clip (measured live 2026-12-13 on the unsaved-changes
+        # prompt: text cut at both edges on the first frame).
+        for label in self.findChildren(Text):
+            if label.wordWrap() and label.width() > 0:
+                need = int(label.heightForWidth(label.width()))
+                if need > int(label.height()):
+                    label.setFixedHeight(need)
+        hint = self.minimumSizeHint()
+        if self.width() < hint.width() or self.height() < hint.height():
+            self.resize(max(self.width(), hint.width()), max(self.height(), hint.height()))
 
 
 class ConsoleSurface(ConsoleView):  # type: ignore[misc,valid-type]
