@@ -550,7 +550,7 @@ def test_no_rate_is_stated_before_the_first_frame():
     assert building[0] == "5s", f"the row must state the elapsed time instead: {building}"
 
 
-# --- the pipeline line: every stage names its model, and the names go when they do not fit ------------------------
+# --- the pipeline line: every stage names its model; names elide one by one, extensions never paint ------------
 
 def _job_with_models(**overrides):
     """A job running denoise, deblur, interpolate and upscale - the pipeline the screenshot showed half-named."""
@@ -577,24 +577,48 @@ def test_every_stage_that_runs_names_its_own_model():
     assert facts[QUEUE_REGION_PROPS] == text.props, "the tooltip states the full line, models included"
 
 
-def test_the_model_names_are_dropped_when_the_column_cannot_hold_them(qapp):
-    """The fallback, on the PRODUCTION table: a compact column paints stage names and factors, never a cut model name.
+def test_the_model_names_fall_back_when_even_cut_names_do_not_fit(qapp):
+    """The last-resort fallback: a compact column where even the stage words leave no room for a cut name.
 
-    The line used to end in `2x-Futsuu-Anime(1...` - an ellipsis through a model's own name states neither the model
-    nor the pipeline. The names live in the tooltip, which the pointer can open.
+    Stage names and factors paint, the model files live in the tooltip, which the pointer can open. Anything
+    wider gets the per-model elision of the next test instead of this wholesale drop.
     """
     table, _queue, row, _job_ = _table_row(qapp, width=480, **_job_with_models().__dict__)
     painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]
     assert painted == ["Denoise, Deblur, Interpolate 2x, Upscale 2x, MKV"], (
         f"a narrow column painted the model names anyway: {painted}")
-    assert "(1..." not in "".join(painted), "a model name was elided instead of dropped"
     assert "2x-Futsuu-Anime(1).pth" in row.tooltip_for_region(QUEUE_REGION_PROPS), (
         "the tooltip must still name the model the row could not print")
 
 
+def test_model_names_are_elided_one_by_one_when_the_column_is_tight(qapp):
+    """Reported 2026-12-13: the names were deleted wholesale - one not fitting took every model with it.
+
+    At a width where the stage words and container fit but the full names do not, every stage keeps its model,
+    cut with an ellipsis to its share of the column (`Deblur (deblur-a…)`), the fitted line fits the column,
+    and no `.pth` extension is painted (the tooltip still states the full file names).
+    """
+    from src.ui.queue.queue_rows import _props_line_fits
+
+    table, _queue, row, _job_ = _table_row(qapp, width=1000, **_job_with_models().__dict__)
+    painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]
+    assert len(painted) == 1, painted
+    line = painted[0]
+    for head in ("Denoise (", "Deblur (", "Interpolate 2x (", "Upscale 2x ("):
+        assert head in line, f"{head!r} lost its model instead of eliding it: {line!r}"
+    assert line.endswith(", MKV"), f"the container was cut: {line!r}"
+    assert ".pth" not in line, f"the painted line still spends width on extensions: {line!r}"
+    assert _props_line_fits(line, row._props_column_width(), row._metrics.meta_font), (
+        f"the fitted line does not fit its column ({row._props_column_width()}px): {line!r}")
+    assert "2x-Futsuu-Anime(1).pth" in row.tooltip_for_region(QUEUE_REGION_PROPS)
+
+
 def test_a_wide_column_paints_the_model_names(qapp):
-    """The other side: when the column holds the full line, the row prints it - the names are not reserved for hover."""
+    """The other side: when the column holds the full line, the row prints it - the names are not reserved for hover.
+
+    Without the `.pth` extensions: the painted line drops them (2026-12-13), the tooltip keeps the file names.
+    """
     table, _queue, row, _job_ = _table_row(qapp, width=1600, **_job_with_models().__dict__)
     painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]
-    assert painted == ["Denoise (drunet_color.pth), Deblur (deblur-anime.pth), "
-                       "Interpolate 2x (rife-4.25.pth), Upscale 2x (2x-Futsuu-Anime(1).pth), MKV"], painted
+    assert painted == ["Denoise (drunet_color), Deblur (deblur-anime), "
+                       "Interpolate 2x (rife-4.25), Upscale 2x (2x-Futsuu-Anime(1)), MKV"], painted

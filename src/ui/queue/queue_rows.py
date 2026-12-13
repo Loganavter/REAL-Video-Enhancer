@@ -1314,21 +1314,159 @@ def _props_line_fits(text: str, width: int, font_px: int) -> bool:
     return metrics.horizontalAdvance(str(text)) <= max(0, width - 2)
 
 
+def _props_segments(full: str) -> list[tuple[str, str | None]]:
+    """Split a full properties line into `(head, model|None)` segments.
+
+    Segments are the `, `-joined stage words of `queue_row_properties` plus
+    the container; a split only counts outside parentheses, so a model file
+    named like `2x-Futsuu-Anime(1).pth` stays one segment. The model is the
+    parenthesised file after the stage head (`Upscale 2x (m.pth)`); a
+    segment without one (a bare stage, the container) is fixed text.
+    """
+    segments: list[str] = []
+    depth = 0
+    start = 0
+    index = 0
+    while index < len(full):
+        char = full[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0 and full.startswith(", ", index):
+            segments.append(full[start:index])
+            index += 2
+            start = index
+            continue
+        index += 1
+    segments.append(full[start:])
+
+    parsed: list[tuple[str, str | None]] = []
+    for segment in segments:
+        open_at = segment.find(" (")
+        if open_at > 0 and segment.endswith(")"):
+            parsed.append((segment[:open_at], segment[open_at + 2:-1]))
+        else:
+            parsed.append((segment, None))
+    return parsed
+
+
+def _strip_model_extensions(full: str) -> str:
+    """`full` with each model file's extension cut (`2x-AniScale.pth` -> `2x-AniScale`), stages untouched."""
+    return ", ".join(f"{head} ({os.path.splitext(name)[0]})" if name is not None else head
+                     for head, name in _props_segments(full))
+
+
+def _fit_props_line(full: str, width: int, font_px: int) -> str | None:
+    """`full` with every model name elided to share the width left by the stage words.
+
+    The owner asked for the names to be cut with an ellipsis instead of
+    deleted wholesale (2026-12-13): when one model did not fit, BOTH model
+    names used to vanish into the short form. Here every stage keeps its
+    name (factor included) and the container; the remaining pixels are
+    split between the model files in proportion to their lengths and each
+    is elided on its own (`Deblur (nafnet_g…), Upscale 2x (2x-Ani…), MKV`).
+    A model whose share cannot hold even the ellipsis is dropped for its
+    stage only. `None` when the stage words alone do not fit - the caller
+    falls back to the short form then.
+    """
+    width = int(width)
+    if width <= 0 or not str(full or ""):
+        return None
+    try:
+        from PySide6.QtGui import QFontMetrics
+
+        from sli_ui_toolkit.ui.managers.ui_font import ui_font
+
+        fm = QFontMetrics(ui_font(pixel_size=font_px))
+    except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
+        return None
+
+    available = max(0, width - 2)  # the same 2px slack as `_props_line_fits`
+    # The painted line drops the model files' extension (`2x-AniScale.pth` -> `2x-AniScale`): the tooltip keeps
+    # the full file name, the cell does not spend its width on `.pth` (2026-12-13).
+    segments = [(head, os.path.splitext(name)[0] if name else None)
+                for head, name in _props_segments(full)]
+    if not any(name is not None for _head, name in segments):
+        return full
+
+    def assemble(shown: list[str | None]) -> str:
+        parts = [f"{head} ({name})" if name is not None else head
+                 for (head, _model), name in zip(segments, shown)]
+        return ", ".join(parts)
+
+    ellipsis_w = fm.horizontalAdvance("…")
+    fixed = assemble([("" if name is not None else None) for _head, name in segments])
+    budget = available - fm.horizontalAdvance(fixed)
+    if budget < ellipsis_w:
+        return None
+
+    shown: list[str | None] = [name for _head, name in segments]
+    live = [index for index, (_head, name) in enumerate(segments) if name is not None]
+    while live:
+        total_advance = sum(fm.horizontalAdvance(segments[index][1] or "") for index in live)
+        if total_advance <= 0:
+            break
+        starved = []
+        for index in live:
+            name = segments[index][1] or ""
+            share = int(budget * fm.horizontalAdvance(name) / total_advance)
+            if share < ellipsis_w:
+                starved.append(index)
+                shown[index] = None
+            else:
+                shown[index] = fm.elidedText(name, Qt.TextElideMode.ElideRight, share)
+        if not starved:
+            break
+        # A starved model's pixels go back into the pool for the others (budget recomputed below).
+        live = [index for index in live if index not in starved]
+        if not live:
+            break
+        budget = available - fm.horizontalAdvance(
+            assemble([("" if (name is not None and index in live) else shown[index])
+                      for index, (_head, name) in enumerate(segments)]))
+
+    fitted = assemble(shown)
+    # Rounding in the proportional shares can leave a few pixels over; shave the longest shown name until it fits.
+    guard = 0
+    while fm.horizontalAdvance(fitted) > available and guard < 200:
+        guard += 1
+        widest = max((index for index, name in enumerate(shown) if name),
+                     key=lambda index: fm.horizontalAdvance(shown[index] or ""), default=None)
+        if widest is None:
+            return None
+        current = shown[widest] or ""
+        shown[widest] = fm.elidedText(segments[widest][1] or "", Qt.TextElideMode.ElideRight,
+                                       max(0, fm.horizontalAdvance(current) - 2))
+        if shown[widest] == "…":
+            shown[widest] = None
+        fitted = assemble(shown)
+    return fitted if fm.horizontalAdvance(fitted) <= available else None
+
+
 def _props_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors,
                 width: int | None = None) -> list[ButtonRow]:
     """The pipeline line, over the path inside the properties column.
 
-    THE MODEL NAMES ARE THE FIRST THING TO GO. The line used to end in `2x-Futsuu-Anime(1...` - an ellipsis through a
-    model's own name, which states neither the model nor the pipeline (reported 2026-12-11). When the full line does
-    not fit the column, the row paints the stage names, their factors and the container instead, and the model files
-    stay in the region's tooltip. A short line that still does not fit elides as every other row does.
+    When the full line does not fit the column, the model names are elided
+    one by one (`_fit_props_line`): every stage and the container stay, each
+    model file is cut with an ellipsis to its share of the width - deleting
+    every name because one did not fit was reported 2026-12-13. Only when
+    even the stage words alone do not fit does the row fall back to the
+    short form (stage names, factors, container; the model files stay in
+    the region's tooltip, which always states the full line).
     """
     full = text.props
     if not full:
         return []
-    line = full
-    if text.props_short and width is not None and not _props_line_fits(full, width, metrics.meta_font):
-        line = text.props_short
+    # Painted without the model files' extensions (see `_fit_props_line`); the tooltip states `text.props` whole.
+    line = _strip_model_extensions(full)
+    if width is not None and not _props_line_fits(line, width, metrics.meta_font):
+        fitted = _fit_props_line(full, width, metrics.meta_font)
+        if fitted is not None:
+            line = fitted
+        elif text.props_short:
+            line = text.props_short
     return [ButtonRow(text=line, size=metrics.meta_font, elide=True, ratio=1.0,
                       h_align=Qt.AlignmentFlag.AlignLeft, color=colors.muted)]
 
