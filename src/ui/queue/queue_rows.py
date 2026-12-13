@@ -2898,6 +2898,8 @@ class QueueHeaderStrip(QWidget):
         self._drag: str | None = None
         #: Whether the app-level drag filter is installed (see `eventFilter`).
         self._split_filter_on = False
+        #: The inputs the last `_place()` ran on; a repeat with the same key is a no-op (see `_place`).
+        self._placed_key: tuple | None = None
         self.setMouseTracking(True)
         from ..text.typography import CAPTION_PT, apply
         from sli_ui_toolkit.widgets import Text
@@ -2990,6 +2992,16 @@ class QueueHeaderStrip(QWidget):
     def column_split(self) -> tuple[float | None, float | None]:
         """The shares this band is currently placing its captions with."""
         return self._split
+
+    def relayout(self) -> None:
+        """Re-place the captions at the CURRENT row width (memoised in `_place`).
+
+        The table asks after every body resize/window rebuild: a layout pass
+        resizes this band before the rows take their new width, so its own
+        `resizeEvent` placed the captions at the pre-resize geometry and
+        nothing corrected them after (measured 2026-12-13).
+        """
+        self._place()
 
     def _band_width(self) -> int:
         """The width the captions are computed at (the rows' width when there is a row to ask)."""
@@ -3146,6 +3158,16 @@ class QueueHeaderStrip(QWidget):
         # must give up the same strip or every caption sits that many pixels right of its own column (owner's report,
         # 2026-12-09).
         width = self._band_width()
+        # Memo: the table re-asks for a place on every body resize/scroll (see
+        # `relayout`), and a layout pass resizes the band BEFORE the rows take
+        # their new width - so the key, not the call count, decides. Measured
+        # 2026-12-13: at the band's resize event `_band_width()` still read the
+        # pre-resize row width, and nothing placed the captions again after.
+        key = (width, height, self._split, float(getattr(self, "_row_span", 0)),
+               self._captions_visible, id(self._metrics))
+        if key == self._placed_key:
+            return
+        self._placed_key = key
         columns = queue_row_columns(width, height, self._metrics, self._split[0], self._split[1])
         # The rows are placed `_row_span` px inside the body, so every caption moves with them - the band itself keeps
         # the plate's width (the bar's strip stays on the plate's edge).
@@ -3880,6 +3902,12 @@ class RenderQueueTable(QWidget):
     def _on_window_changed(self) -> None:
         """The built window moved (a scroll or a resize): the pictures follow the rows that are actually on screen."""
         self._apply_thumbnails()
+        if self._header is not None:
+            # The band's own resize ran before the rows took their new width,
+            # so its captions still stand at the pre-resize columns; re-place
+            # them now that `_layout_rows` has run (memoised - a pure scroll
+            # re-asks with the same key and costs one comparison).
+            self._header.relayout()
 
     def _on_preview_ready(self, key, frame) -> None:
         """A decode landed: paint the row(s) whose CURRENT content is exactly this key, drop everything else.

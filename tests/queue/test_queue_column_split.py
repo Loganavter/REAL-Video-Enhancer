@@ -299,6 +299,59 @@ def test_captions_stay_over_their_columns_after_a_drag(qapp):
     assert row.columns().props.right() == columns.props.right()
 
 
+def test_captions_and_row_regions_follow_a_window_resize(qapp):
+    """A resize re-places the captions AND every row region at the new width.
+
+    Measured 2026-12-13: a layout pass can deliver the band's resize BEFORE
+    the rows take their new width (at the band's resize event the row width
+    still read the pre-resize value), so the band placed its captions -
+    Properties and Status alike - at the old geometry and nothing corrected
+    them; pooled rows resized while hidden likewise kept answering their
+    creation-width region rects. The band/body-as-siblings layout below is
+    the topology that reproduces it (the table's internal layout happens to
+    deliver in the safe order today - the guard must not depend on that).
+    """
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from src.ui.queue.queue_rows import QueueHeaderStrip
+
+    _toolkit(qapp)
+    table = RenderQueueTable()
+    header = QueueHeaderStrip(metrics=table._metrics)
+    table._header = header
+    header.set_split_controller(table)
+    window = QWidget()
+    window.resize(1200, 400)
+    layout = QVBoxLayout(window)
+    layout.addWidget(header)
+    layout.addWidget(table.body())
+    window.show()
+    header.set_captions_visible(True)
+    table.body().set_names(["D:/videos/clip.mkv"])
+    _settle(qapp)
+
+    window.resize(900, 400)
+    _settle(qapp)
+
+    labels = header.caption_labels()
+    columns = header._columns()
+    shift = float(header._row_span)
+    assert labels[QUEUE_CAPTION_EXPORTS].x() == int(columns.title.x() + shift)
+    assert labels[QUEUE_CAPTION_PROPERTIES].x() == int(columns.props.x() + shift)
+    assert labels[QUEUE_CAPTION_STATUS].x() == int(columns.status.x() + shift)
+
+    row = table.body().rows()[0]
+    live = row.columns()
+    for region_id, rect in (
+        ("thumb", live.thumb), ("main", live.title), ("props", live.props),
+        ("path.icon", live.path_icon), ("path", live.path),
+        ("status", live.status), ("badge", live.badge), ("menu", live.menu),
+    ):
+        got = row.region_rect(region_id)
+        assert (round(got.x()), round(got.y()), round(got.width()), round(got.height())) == (
+            round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height())), region_id
+
+
 # -- 4. persistence --------------------------------------------------------------------------------------
 
 
