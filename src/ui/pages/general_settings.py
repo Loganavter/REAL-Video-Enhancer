@@ -1183,7 +1183,7 @@ class GeneralSettingsPage:
         # to its step, the Designer pins this box to whole scale factors (`decimals(0)`), and the toolkit lifts the step
         # to that quantum so one ▲ press is one visible scale factor.
         self.upscaleScaleSpinBox = DoubleSpinBox(self.widget_42, single_step=0.1, decimals=1, show_step_buttons=True,
-            alignment=SPIN_ALIGNMENT)
+            alignment=SPIN_ALIGNMENT, underline_vertical_offset=1.5, underline_inset_x=6.0)
         self.upscaleScaleSpinBox.setObjectName(u"upscaleScaleSpinBox")
         sizePolicy5.setHeightForWidth(self.upscaleScaleSpinBox.sizePolicy().hasHeightForWidth())
         self.upscaleScaleSpinBox.setSizePolicy(sizePolicy5)

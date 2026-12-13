@@ -170,3 +170,40 @@ def test_the_derived_grey_sits_between_the_plate_and_the_text(captured, qapp):
         assert grey.name() != text.name(), "the mix collapsed onto the text colour - that is the white line again"
     finally:
         field.close()
+
+
+def test_a_spinbox_uses_the_family_underline_tokens(captured, qapp):
+    """The field underline setting, on the spinbox the Upscale Scale row carries.
+
+    The app palette defines no `input.underline` family, so every field fell back to painting the button
+    family's edge colour at alpha 60 - an underline in name only. With the tokens in the palette the spinbox
+    paints the family steps: unfocused `input.underline`, focused `input.underline.focused`, both solid.
+    """
+    _module, seen = captured
+    from PySide6.QtGui import QColor
+
+    from sli_ui_toolkit.widgets import DoubleSpinBox
+
+    spin = DoubleSpinBox(single_step=0.1, decimals=1, show_step_buttons=True)
+    spin.resize(140, 32)
+    spin.show()
+    try:
+        for _ in range(6):
+            qapp.processEvents()   # let the show/focus land before clearing it below
+        spin.clearFocus()          # a shown field grabs focus; the unfocused step is the one being pinned here
+        spin.setEnabled(True)
+        spin.update()
+        for _ in range(6):
+            qapp.processEvents()
+        plain = QColor(spin.theme_manager.get_color("input.underline"))
+        assert any(cfg.color == plain and cfg.alpha is None for cfg in seen), (
+            f"no unfocused paint asked for input.underline {plain.name()}: {seen}")
+        spin.setFocus()
+        spin.update()
+        for _ in range(6):
+            qapp.processEvents()
+        focused_colour = QColor(spin.theme_manager.get_color("input.underline.focused"))
+        assert any(cfg.color == focused_colour and cfg.alpha is None for cfg in seen), (
+            f"no focused paint asked for input.underline.focused {focused_colour.name()}: {seen}")
+    finally:
+        spin.close()

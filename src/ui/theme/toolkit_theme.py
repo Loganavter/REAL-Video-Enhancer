@@ -146,6 +146,10 @@ LOOK: dict[str, tuple[str, str]] = {
     "list_item.background.hover (toolkit token)": ("list_item.background.hover", "#343b47"),
     # control hairline
     "input.border.thin (toolkit token)": ("input.border.thin", "#676e7b"),
+    # field underline family: solid steps on the input plate (no token = alpha-60 button-edge fallback)
+    "input.underline (toolkit token)": ("input.underline", "#676e7b"),
+    "input.underline.focused (toolkit token)": ("input.underline.focused", "#ffffff"),
+    "input.underline.disabled (toolkit token)": ("input.underline.disabled", "#4a4a4a"),
     # toggle hover
     "button.toggle.background.hover (toolkit token)": ("button.toggle.background.hover", "#343b47"),
     # field text
@@ -406,6 +410,10 @@ LOOK_LIGHT: dict[str, tuple[str, str]] = {
     "list_item.background.hover (toolkit token)": ("list_item.background.hover", "#f7f4ed"),
     # control hairline
     "input.border.thin (toolkit token)": ("input.border.thin", "#bdb5a6"),
+    # field underline family: solid steps on the input plate (no token = alpha-60 button-edge fallback)
+    "input.underline (toolkit token)": ("input.underline", "#bdb5a6"),
+    "input.underline.focused (toolkit token)": ("input.underline.focused", "#134b8f"),
+    "input.underline.disabled (toolkit token)": ("input.underline.disabled", "#cfc7b7"),
     # toggle hover
     "button.toggle.background.hover (toolkit token)": ("button.toggle.background.hover", "#f7f4ed"),
     # field text
