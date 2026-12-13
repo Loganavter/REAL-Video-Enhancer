@@ -84,6 +84,45 @@ def _scale_factor(control) -> str:
     return f"{control.value() / 100.0:.2f}"
 
 
+def _blend_toward(front, back, amount: float):
+    """`front` shifted `amount` of the way toward `back` (per channel, alpha kept from `front`)."""
+    from PySide6.QtGui import QColor
+
+    out = QColor(front)
+    out.setRed(round(front.red() + (back.red() - front.red()) * amount))
+    out.setGreen(round(front.green() + (back.green() - front.green()) * amount))
+    out.setBlue(round(front.blue() + (back.blue() - front.blue()) * amount))
+    return out
+
+
+def _encoder_pale_overrides() -> dict[str, Any]:
+    """The veil colours for an inert encoder row, derived from the look in force.
+
+    The plate blends toward the page surface (it recedes), the ink blends from the disabled
+    ink toward the plate (it dims): both moves are visible in either look, unlike the
+    disabled plate token itself - in these palettes it equals the enabled plate, so writing
+    it as the override changed no pixel (measured live 2026-12-13).
+    """
+    try:
+        from sli_ui_toolkit.theme import ThemeManager
+
+        manager = ThemeManager.get_instance()
+        plate = manager.try_get_color("input.background")
+        ink = manager.try_get_color("input.text")
+        if plate is None or ink is None:
+            return {}
+        page = manager.try_get_color("dialog.background") or manager.try_get_color("surface.background")
+        disabled_ink = manager.try_get_color("input.text.disabled") or ink
+        overrides: dict[str, Any] = {}
+        veil_bg = _blend_toward(plate, page, 0.62) if page is not None else plate
+        overrides["input.background"] = veil_bg
+        overrides["input.background.hover"] = veil_bg
+        overrides["input.text"] = _blend_toward(disabled_ink, plate, 0.35)
+        return overrides
+    except Exception:
+        return {}
+
+
 @dataclass(frozen=True)
 class ControlFact:
     """A stored key, the control that mirrors it, and the read that control's write handler uses."""
@@ -302,7 +341,7 @@ class SettingsTab:
         # the file holds. This runs LAST on purpose - it reports the state the user actually sees, not an intermediate
         # one (`precision` loses `float16` a few lines above; a GPU stepper is bounded by its count).
         self.report_setting_mirror("startup")
-        self._sync_encoder_chevron()
+        self._sync_encoder_field_muted()
         self._bind_apply()
 
     def _render_settings_page(self):
@@ -459,14 +498,16 @@ class SettingsTab:
         handler = getattr(shell, "_theme_chosen", None)
         if callable(handler):
             handler(window)
-            return
-        from PySide6.QtWidgets import QApplication
-        from sli_ui_toolkit.theme import ThemeManager
+        else:
+            from PySide6.QtWidgets import QApplication
+            from sli_ui_toolkit.theme import ThemeManager
 
-        chosen = validate_theme(_data(self._app_settings_tab().theme))
-        manager = ThemeManager.get_instance()
-        if getattr(manager, "current_theme", None) != chosen:
-            manager.set_theme(chosen, QApplication.instance(), await_ripples=False)
+            chosen = validate_theme(_data(self._app_settings_tab().theme))
+            manager = ThemeManager.get_instance()
+            if getattr(manager, "current_theme", None) != chosen:
+                manager.set_theme(chosen, QApplication.instance(), await_ripples=False)
+        # The pale overrides hold colours resolved in the previous look; restate them now.
+        self._sync_encoder_field_muted()
 
     def _apply_font_family(self, shell, window) -> None:
         """Apply the face the row shows (or the shell's own `_font_family_chosen`, the existing call)."""
@@ -549,7 +590,7 @@ class SettingsTab:
             getattr(self.page_handles, "encoder", None), "EncoderCommand", None)
         if field is not None and saved and field.text() != saved:
             field.setText(saved)
-        self._sync_encoder_chevron()
+        self._sync_encoder_field_muted()
 
     def _ask_unsaved_settings(self) -> str:
         """The translated three-answer prompt (`ask_unsaved_settings`), as one call the tests can replace."""
@@ -608,19 +649,40 @@ class SettingsTab:
             # A stand without the combo's full surface must not take the command builder down.
             return
 
-    def _sync_encoder_chevron(self) -> None:
-        """The encoder rows' arrows go pale while the command is the user's, not theirs.
+    def _sync_encoder_field_muted(self) -> None:
+        """The encoder rows' whole fields go pale while the command is the user's, not theirs.
 
-        A hand-edited line means the combos no longer build it; the arrow is the field's affordance and says which of
-        the two is the source right now. The combos stay usable - picking one takes the line back
-        (`takeBackEncoderCommand`) and the arrow returns to full ink.
+        A hand-edited line means the combos no longer build it; the field fill (not only its
+        arrow) says which of the two is the source right now. The combos stay usable - picking
+        one takes the line back (`takeBackEncoderCommand`) and the fill returns to full ink.
+
+        The paling is the app's, by token override: a veil colour blended from the look in
+        force (plate toward the page, ink toward the plate) is written as per-instance
+        overrides on the three combos (the generic toolkit mechanism), so no widget-specific
+        muting API exists for this. The disabled tokens themselves cannot carry it: in this
+        app's palettes the disabled plate is the same colour as the enabled one, so an
+        override to it changed no pixel (measured live 2026-12-13).
         """
         muted = bool(self.encoder_command_user)
         handles = getattr(self.page_handles, "encoder", None)
+        overrides: dict[str, Any] = {}
+        if muted:
+            overrides = _encoder_pale_overrides()
         for name in ("encoder", "video_quality", "video_pixel_format"):
-            setter = getattr(getattr(handles, name, None), "set_chevron_muted", None)
-            if callable(setter):
-                setter(muted)
+            combo = getattr(handles, name, None)
+            if combo is None:
+                continue
+            # The arrow keeps its own flag at rest: the fill carries the signal now.
+            chevron = getattr(combo, "set_chevron_muted", None)
+            if callable(chevron):
+                chevron(False)
+            clear = getattr(combo, "clear_token_overrides", None)
+            if callable(clear):
+                for key in ("input.background", "input.background.hover", "input.text"):
+                    clear(key)
+            setter = getattr(combo, "set_token_overrides", None)
+            if overrides and callable(setter):
+                setter(overrides)
 
     def restoreEncoderCommand(self) -> None:
         """A hand-edited command line comes back after a restart; an empty stored value means "generate it"."""
@@ -629,7 +691,7 @@ class SettingsTab:
             return
         self.encoder_command_user = True
         self.page_handles.encoder.EncoderCommand.setText(saved)
-        self._sync_encoder_chevron()
+        self._sync_encoder_field_muted()
 
     def applyLanguageSetting(self) -> None:
         """Apply the language chosen in the row - no restart, and no write.
@@ -653,7 +715,7 @@ class SettingsTab:
         text = self.page_handles.encoder.EncoderCommand.text()
         self.encoder_command_user = bool(text.strip())
         self.encoder_command_cleared = not self.encoder_command_user
-        self._sync_encoder_chevron()
+        self._sync_encoder_field_muted()
         # The pane's claim follows the ownership flag, not the next settings change: a typed command line is what
         # runs from this keystroke on.
         self.publishEncoderSource()
@@ -823,7 +885,7 @@ class SettingsTab:
         if not self.encoder_command_user:
             return
         self.encoder_command_user = False
-        self._sync_encoder_chevron()
+        self._sync_encoder_field_muted()
         # The removal is PENDING: the stored manual line is still in the file until Apply writes the difference.
         self.encoder_command_cleared = True
         log("encoder settings: a row the command is built from changed - the generated command takes the field back")

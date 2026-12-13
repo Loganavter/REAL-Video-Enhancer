@@ -186,32 +186,50 @@ def test_loading_an_input_clip_does_not_take_the_command_back(tmp_path, monkeypa
     assert store.settings["encoder_command"] == MANUAL
 
 
-def test_the_encoder_arrows_go_pale_while_the_command_is_the_users(tmp_path, monkeypatch, qapp):
-    """The combo's chevron is the field's affordance, so it says who owns the line right now.
+def test_the_encoder_fields_go_pale_while_the_command_is_the_users(tmp_path, monkeypatch, qapp):
+    """The whole field fill says who owns the line right now, not only its arrow.
 
-    A hand-edited command means the three encoder rows no longer build it: their arrows go pale (the combos still
-    work - a pick takes the line back and the ink returns). A saved manual line does the same at startup.
+    A hand-edited command means the three encoder rows no longer build it: their fields go pale
+    (the combos still work - a pick takes the line back and the ink returns). A saved manual
+    line does the same at startup.
     """
     tab, _store = _glue(qapp, tmp_path, monkeypatch, {"encoder": "libx264"})
     combos = [tab.page_handles.encoder.encoder, tab.page_handles.encoder.video_quality,
               tab.page_handles.encoder.video_pixel_format]
-    assert [combo.chevron_muted() for combo in combos] == [False, False, False], (
-        "a generated command must keep the arrows at full ink")
+    def pale(combo) -> bool:
+        # Paling is the app's token override on the field's own tokens, not a widget flag.
+        return "input.background" in combo.token_overrides()
+
+    assert [pale(combo) for combo in combos] == [False, False, False], (
+        "a generated command must keep the fields at full ink")
+    encoder_combo = tab.page_handles.encoder.encoder
+    encoder_combo.resize(220, 36)
+    qapp.processEvents()
+    live_plate = encoder_combo.grab().toImage().pixelColor(encoder_combo.width() // 2, 6)
 
     tab.page_handles.encoder.EncoderCommand.setText("ffmpeg -i in.mkv -c:v libx264 out.mkv")
     tab.onEncoderCommandEdited()
-    assert [combo.chevron_muted() for combo in combos] == [True, True, True], (
-        "a hand-edited command must pale the arrows that no longer build it")
+    assert [pale(combo) for combo in combos] == [True, True, True], (
+        "a hand-edited command must pale the fields that no longer build it")
+    # The veil must be visible, not just present: the disabled plate colour equals the
+    # enabled one in these palettes, so the override colour is blended toward the page.
+    encoder_combo.resize(220, 36)
+    qapp.processEvents()
+    pale_plate = encoder_combo.grab().toImage().pixelColor(encoder_combo.width() // 2, 6)
+    assert abs(pale_plate.lightness() - live_plate.lightness()) >= 6, (
+        f"the paled plate {pale_plate.name()} is indistinguishable from the live {live_plate.name()}")
+    assert [combo.chevron_muted() for combo in combos] == [False, False, False], (
+        "the arrow keeps its own flag at rest - the fill carries the signal now")
 
     tab.takeBackEncoderCommand()
-    assert [combo.chevron_muted() for combo in combos] == [False, False, False], (
-        "a row taking the line back must restore the arrows")
+    assert [pale(combo) for combo in combos] == [False, False, False], (
+        "a row taking the line back must restore the fields")
 
 
-def test_a_saved_manual_command_opens_with_the_arrows_pale(tmp_path, monkeypatch, qapp):
-    """The state survives a restart: the stored line is shown AND the arrows say it is not theirs."""
+def test_a_saved_manual_command_opens_with_the_fields_pale(tmp_path, monkeypatch, qapp):
+    """The state survives a restart: the stored line is shown AND the fields say it is not theirs."""
     tab, _store = _frozen(tmp_path, monkeypatch, qapp)
     combos = [tab.page_handles.encoder.encoder, tab.page_handles.encoder.video_quality,
               tab.page_handles.encoder.video_pixel_format]
     assert _field(tab) == MANUAL, "the saved manual line is not shown"
-    assert [combo.chevron_muted() for combo in combos] == [True, True, True]
+    assert ["input.background" in combo.token_overrides() for combo in combos] == [True, True, True]
