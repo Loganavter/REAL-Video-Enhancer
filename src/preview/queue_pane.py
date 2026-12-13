@@ -546,7 +546,8 @@ class QueuePaneController(QObject):
             pass                        # a frozen/slotted frame double has no writable stamp; the gate still ran
         self.show_still(getattr(frame, "pts", None), image, index=getattr(frame, "index", None),
                         gui_ms=(time.perf_counter() - path_started) * 1000.0,
-                        epoch=epoch if pane_epoch is None else int(pane_epoch), origin=origin)
+                        epoch=epoch if pane_epoch is None else int(pane_epoch), origin=origin,
+                        instance_id=instance_id)
 
     def reopen_at_current(self) -> None:
         """Re-open the item's decoder at the CURRENT box, held where it stands.
@@ -574,7 +575,7 @@ class QueuePaneController(QObject):
         self.show_item(path, position)
 
     def show_still(self, pts, image, *, index=None, gui_ms: float | None = None, epoch=None,
-                   origin: str | None = None) -> None:
+                   origin: str | None = None, instance_id: int | None = None) -> None:
         """Paint ONE picture through the queue pane's OWN bookkeeping - the decoder's frames and a one-shot still.
 
         A paused press is answered by `ffmpeg -ss` when the GOP is long (`video/fast_seek.py`), and that picture must
@@ -591,6 +592,9 @@ class QueuePaneController(QObject):
         origin = origin or getattr(self, "_queue_pane_origin", "INPUT")
         try:
             setattr(image, "origin", origin)
+            # The producing INSTANCE travels with the picture too: `instance=None` in the frame verdict was the log
+            # saying the sink had no identity to compare (measured 2026-12-13).
+            setattr(image, "instance_id", instance_id)
         except Exception:
             pass                        # a picture double that cannot carry a stamp keeps the pane's declaration
         self._host.show_picture(QUEUE_SOURCE, pts, image, index=index, gui_ms=gui_ms, epoch=epoch)

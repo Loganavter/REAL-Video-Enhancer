@@ -5514,12 +5514,19 @@ class ProcessTab:
 
         `epoch` is the producing instance's stamp (wave W2): the queue controller passes its decoder's own number so a
         superseded decoder's queued picture is refused instead of being re-stamped by this funnel.
+
+        The picture's DECLARED origin and instance (stamped by the producer) are forwarded here, and only here: the
+        funnel is a carrier, never a second authority (measured 2026-12-13 on the owner's log: a queue frame reached
+        the sink with `instance=None` and an origin the sink had to DEFAULT from the source name, because this call
+        dropped both stamps and the producer's `image.origin` write had no reader).
         """
         pane = getattr(getattr(self.page_handles, "proc", None), "previewLabel", None)
         if pane is None:
             return
         if hasattr(pane, "set_frame") or hasattr(pane, "set_result"):
-            _pane_result(self, pane, moment, image, source=source, index=index, gui_ms=gui_ms, epoch=epoch)
+            _pane_result(self, pane, moment, image, source=source, index=index, gui_ms=gui_ms, epoch=epoch,
+                         origin=getattr(image, "origin", None),
+                         instance_id=getattr(image, "instance_id", None))
         elif hasattr(pane, "setPixmap"):
             pane.setPixmap(self.getRoundedPixmap(QtGui.QPixmap.fromImage(image), corner_radius=10))
 
