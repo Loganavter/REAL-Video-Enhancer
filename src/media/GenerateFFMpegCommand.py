@@ -11,7 +11,8 @@ class FFMpegCommand:
                  hdr_mode: bool,
                  color_space: str,
                  color_primaries: str,
-                 color_transfer: str,):
+                 color_transfer: str,
+                 video_tune: str = ""):
         self._video_encoder = video_encoder
         self._video_encoder_speed = video_encoder_speed
         self._video_quality = video_quality
@@ -20,6 +21,7 @@ class FFMpegCommand:
         self._color_space = color_space
         self._color_primaries = color_primaries
         self._color_transfer = color_transfer
+        self._video_tune = video_tune
     
     def _get_video_quality(self, 
                            quality: str,
@@ -73,6 +75,7 @@ class FFMpegCommand:
                 command +=["-c:v","libx264"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality))]
                 command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
+                command += catalog.tune_args(self._video_encoder, self._video_tune)
                 if self._hdr_mode:
                     command += ["-x264-params", f'"{encoder_params}"']
                 if self._video_quality == "Lossless":
@@ -83,6 +86,7 @@ class FFMpegCommand:
                 command +=["-c:v","libx265"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality))]
                 command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
+                command += catalog.tune_args(self._video_encoder, self._video_tune)
                 if self._hdr_mode:
                     if self._video_quality == "Lossless":
                         encoder_params += ":lossless=1"
@@ -94,6 +98,7 @@ class FFMpegCommand:
                 command +=["-c:v","libvpx-vp9"]
                 command +=["-crf", str(self._get_video_quality(self._video_quality, high_crf=20, medium_crf=30, low_crf=40))]
                 command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
+                command += catalog.tune_args(self._video_encoder, self._video_tune)
 
             case "av1":
                 command +=["-c:v","libsvtav1"]
@@ -144,16 +149,19 @@ class FFMpegCommand:
                 command +=["-c:v","h264_nvenc"]
                 command +=["-cq:v", str(self._get_video_quality(self._video_quality))]
                 command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
+                command += catalog.tune_args(self._video_encoder, self._video_tune)
 
 
             case "x265_nvenc":
                 command +=["-c:v","hevc_nvenc"]
                 command +=["-cq:v", str(self._get_video_quality(self._video_quality))]
                 command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
+                command += catalog.tune_args(self._video_encoder, self._video_tune)
             case "av1_nvenc":
                 command +=["-c:v","av1_nvenc"]
                 command +=["-cq:v", str(self._get_video_quality(self._video_quality))]
                 command += catalog.option_args(self._video_encoder, self._video_encoder_speed)
+                command += catalog.tune_args(self._video_encoder, self._video_tune)
                 
             case "x264_vaapi":
                 command +=['-init_hw_device', 'vaapi=va:/dev/dri/renderD128', '-filter_hw_device', 'vaapi', '-filter:v', f'format={self._video_pixel_format},hwupload']

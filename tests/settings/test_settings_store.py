@@ -87,7 +87,8 @@ SETTINGS_BYTES = ('precision,auto\n'
  'preview_split_side_share,\n'
  'queue_col_share_a,\n'
  'queue_col_share_b,\n'
- 'pixel_format_depth_warning,True\n')
+ 'pixel_format_depth_warning,True\n'
+ 'video_tune,\n')
 
 
 def make(tmp_path):

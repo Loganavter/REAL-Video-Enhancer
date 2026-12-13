@@ -89,6 +89,34 @@ def test_the_ffmpeg_name_is_what_goes_on_the_command_line():
     assert catalog.option_args("some_future_codec", "medium") == []
 
 
+def test_tune_args_only_for_codecs_that_expose_a_tune():
+    assert catalog.tune_args("x265_nvenc", "uhq") == ["-tune", "uhq"]
+    assert catalog.tune_args("x264_nvenc", "uhq") == []  # h264 NVENC has no uhq rung
+    assert catalog.tune_args("libx264", "grain") == ["-tune", "grain"]
+    assert catalog.tune_args("vp9", "film") == ["-tune-content", "film"]
+    assert catalog.tune_args("av1", "film") == []  # SVT-AV1 exposes no tune
+    assert catalog.tune_args("hevc_qsv", "uhq") == []
+    # the default (and anything unrecognized) passes no flag at all
+    assert catalog.tune_args("x265_nvenc", "") == []
+    assert catalog.tune_args("x265_nvenc", "bogus") == []
+    assert catalog.has_tune("x265_nvenc") is True
+    assert catalog.has_tune("prores") is False
+    assert catalog.tune_options("prores") == []
+    assert catalog.tune_options("hevc_amf") == []
+
+
+def test_the_builder_carries_the_chosen_tune():
+    from src.media.GenerateFFMpegCommand import FFMpegCommand
+
+    command = FFMpegCommand(
+        "x265_nvenc", "p4", "High", "yuv420p", False, None, None, None,
+        video_tune="uhq").build_command()
+    assert _run_positions(command, ["-tune", "uhq"]), " ".join(command)
+    default = FFMpegCommand(
+        "x265_nvenc", "p4", "High", "yuv420p", False, None, None, None).build_command()
+    assert "-tune" not in default, " ".join(default)
+
+
 def test_a_hand_edited_value_lands_on_the_default_rung():
     for codec in ("libx264", "vp9", "av1", "x264_nvenc"):
         assert catalog.coerce(codec, "9") in [value for _label, value in catalog.options(codec)]

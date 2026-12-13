@@ -149,6 +149,60 @@ def populate_video_encoder_speed(speed_combo, encoder_combo, stored_value=None) 
     return chosen
 
 
+def tune_tooltip(codec: str) -> str:
+    """The tune row's tooltip for this codec: what a tune is here, or that this codec has none."""
+    document = i18n.tooltip(
+        'Video Tune:',
+        '- The encoder tuning preset, on par with quality for the codecs that expose one '
+        '(x264/x265 tunes, NVENC hq/uhq, VP9 tune-content).',
+        '- Default passes no tune flag: the encoder own tuning applies.',
+    )
+    if not catalog.has_tune(codec):
+        return _with_speed_note(
+            document, "This encoder has no tune option: there is no tune to choose for it.")
+    return document
+
+
+def populate_video_tune(tune_combo, encoder_combo, stored_value=None) -> str:
+    """Fill `tune_combo` from the catalog for the encoder `encoder_combo` selects.
+
+    Mirrors `populate_video_encoder_speed`: signal-blocked rebuild, identical items are a
+    no-op (a retranslate during an open list must not close it), the stored value coerced
+    to a tune this codec accepts ("" = the encoder default, no flag). A codec without a
+    tune gets ONE neutral entry and a disabled row.
+    """
+    codec = encoder_codec(encoder_combo)
+    rows = catalog.tune_options(codec)
+    no_tune = not rows
+    wanted = [(QCoreApplication.translate("MainWindow", NO_SPEED_LABEL, None), "")] if no_tune else list(rows)
+    current = [(tune_combo.itemText(index), tune_combo.itemData(index)) for index in range(tune_combo.count())]
+    chosen = catalog.coerce_tune(codec, stored_value)
+    if current == wanted and tune_combo.isEnabled() == (not no_tune):
+        index = tune_combo.findData(chosen)
+        if index >= 0 and index != tune_combo.currentIndex():
+            was_blocked = tune_combo.signalsBlocked()
+            tune_combo.blockSignals(True)
+            try:
+                tune_combo.setCurrentIndex(index)
+            finally:
+                tune_combo.blockSignals(was_blocked)
+        tune_combo.setToolTip(tune_tooltip(codec))
+        return chosen
+    was_blocked = tune_combo.signalsBlocked()
+    tune_combo.blockSignals(True)
+    try:
+        tune_combo.clear()
+        for label, value in wanted:
+            tune_combo.addItem(label, value)
+        tune_combo.setEnabled(not no_tune)
+        index = tune_combo.findData(chosen)
+        tune_combo.setCurrentIndex(index if index >= 0 else 0)
+    finally:
+        tune_combo.blockSignals(was_blocked)
+    tune_combo.setToolTip(tune_tooltip(codec))
+    return chosen
+
+
 class _EncoderCommandTooltip(QObject):
     """Keep the whole encoder command in the field's tooltip: the field itself is only as wide as its column.
 
@@ -338,6 +392,22 @@ class EncoderOptionsPage:
         self.video_encoder_speed.setMinimumSize(QSize(0, 0))
         self.horizontalLayout_36.addWidget(self.video_encoder_speed)
         self.verticalLayout_26.addWidget(self.widget_16)
+        # The tune row, between speed and quality: a layout, not a wrapper widget (the
+        # bare-wrapper ratchet counts containers, not rows). Only some codecs expose a
+        # tune; the row says so (disabled "—") for the rest, like the speed row does.
+        self.videoTuneLayout = QHBoxLayout()
+        self.videoTuneLayout.setObjectName(u"videoTuneLayout")
+        self.encoderLabelTune = Text(parent=self.widget_15)
+        self.encoderLabelTune.setObjectName(u"encoderLabelTune")
+        apply(self.encoderLabelTune, BODY_PT)
+        self.videoTuneLayout.addWidget(self.encoderLabelTune)
+        self.videoTuneLayout.addStretch(1)
+        self.video_tune = ComboBox(self.widget_15)
+        self.video_tune.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.video_tune.setObjectName(u"video_tune")
+        self.video_tune.setMinimumSize(QSize(0, 0))
+        self.videoTuneLayout.addWidget(self.video_tune)
+        self.verticalLayout_26.addLayout(self.videoTuneLayout)
         self.widget_18 = QWidget(self.widget_15)
         self.widget_18.setObjectName(u"widget_18")
         self.horizontalLayout_33 = QHBoxLayout(self.widget_18)
@@ -418,6 +488,7 @@ class EncoderOptionsPage:
             video_pixel_format=self.video_pixel_format,
             video_quality=self.video_quality,
             video_encoder_speed=self.video_encoder_speed,
+            video_tune=self.video_tune,
             encoderSettings=self.encoderSettings,
         )
         # The page pass needs a QObject to walk; the relay is that object and forwards
@@ -511,6 +582,10 @@ class EncoderOptionsPage:
         """
         return populate_video_encoder_speed(self.video_encoder_speed, self.encoder, stored_value)
 
+    def populate_video_tune(self, stored_value=None) -> str:
+        """Repaint the tune row for the encoder selected now and return the token it lands on."""
+        return populate_video_tune(self.video_tune, self.encoder, stored_value)
+
     def retranslate(self, language: str | None = None) -> None:
         self._encoder_command_tooltip.set_help(QCoreApplication.translate(
             "MainWindow",
@@ -529,6 +604,8 @@ class EncoderOptionsPage:
         # it so the labels are translated while the user's own rung stays selected. The tooltip is rebuilt
         # with it, because it names the option this codec actually has (VP9's is `-cpu-used`).
         self.populate_video_encoder_speed(self.video_encoder_speed.currentData())
+        self.encoderLabelTune.setText(QCoreApplication.translate("MainWindow", u"Video Tune", None))
+        self.populate_video_tune(self.video_tune.currentData())
         self.encoderLabel_5.setText(QCoreApplication.translate("MainWindow", u"Video Quality", None))
         self.video_quality.setItemText(0, QCoreApplication.translate("MainWindow", u"Lossless", None))
         self.video_quality.setItemText(1, QCoreApplication.translate("MainWindow", u"Ultra", None))

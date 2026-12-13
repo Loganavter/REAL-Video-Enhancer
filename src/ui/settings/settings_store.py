@@ -347,6 +347,9 @@ class Settings:
             # frame, the highlighted matching format and their tooltips). Appended like the rows
             # above so an existing `settings.txt` gains it at the end on the next write.
             "pixel_format_depth_warning": "True",
+            # The encoder tune ("" = the encoder's own default, no flag). Appended like the
+            # rows above so an existing `settings.txt` gains it at the end on the next write.
+            "video_tune": "",
         }
         self.allowedSettings = {
             "encoder_command": "ANY",
@@ -439,6 +442,7 @@ class Settings:
             QUEUE_COL_SHARE_A_KEY: "ANY",
             QUEUE_COL_SHARE_B_KEY: "ANY",
             "pixel_format_depth_warning": ("True", "False"),
+            "video_tune": "ANY",
         }
         self.settings = self.defaultSettings.copy()
         #: Keys the file carries that this build does not know (a newer build's line, a hand edit). A diagnostic, never

@@ -20,8 +20,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..models.VideoEncoderCatalog import coerce_tune as _catalog_coerce_tune
 from .GenerateFFMpegCommand import FFMpegCommand
 from .video_probe import is_hdr_signal, source_bit_depth
+
+
+def _coerce_tune(encoder: str, tune) -> str:
+    """The tune token THIS encoder accepts, or "" (no flag) - one table, the catalog's."""
+    return _catalog_coerce_tune(encoder, tune)
 
 #: The settings page stores what the combo SHOWS; the encoder needs the ffmpeg name.
 PIXEL_FORMAT_ITEMS: dict[str, str] = {
@@ -62,6 +68,7 @@ class EncodePlan:
     encoder: str
     speed: str
     quality: str
+    tune: str = ""
 
     def command(self) -> list[str]:
         """The encoder line, built from the plan and nothing else."""
@@ -74,6 +81,7 @@ class EncodePlan:
             self.color_space,
             self.color_primaries,
             self.color_transfer,
+            video_tune=self.tune,
         ).build_command()
 
     def command_line(self) -> str:
@@ -115,6 +123,7 @@ def resolve_encode_plan(settings, source: SourceFacts, *, hdr_mode: bool | None 
         encoder=str(stored["encoder"]).replace(" (experimental)", "").replace(" (40 series and up)", ""),
         speed=str(stored["video_encoder_speed"]),
         quality=str(stored["video_quality"]),
+        tune=_coerce_tune(str(stored["encoder"]), stored.get("video_tune", "")),
     )
 
 

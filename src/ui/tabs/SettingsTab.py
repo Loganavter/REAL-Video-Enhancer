@@ -14,7 +14,7 @@ from ...media.encode_plan import PIXEL_FORMAT_ITEMS, EncodeFacts, EncodePlan, So
 from ...media.video_probe import is_probeable_input, source_bit_depth
 from ..widgets.combo_depth_warning import ComboDepthWarning, depth_warning_state
 from ..pages.handles import WindowHandles
-from ..pages.encoder_options import populate_video_encoder_speed
+from ..pages.encoder_options import populate_video_encoder_speed, populate_video_tune
 from ..text import i18n
 from ..files import output_path
 
@@ -704,7 +704,7 @@ class SettingsTab:
         manual_tokens: list[str] = []
         expected = None
         expected_tokens: list[str] = []
-        encoder_token = speed_token = ""
+        encoder_token = speed_token = tune_token = ""
         if bool(getattr(self, "encoder_command_user", False)):
             try:
                 import shlex
@@ -722,12 +722,14 @@ class SettingsTab:
                 pixel_combo = getattr(handles, "video_pixel_format", None)
                 encoder_token = _data_or_text(encoder_combo) if encoder_combo is not None else ""
                 speed_token = _data(speed_combo) if speed_combo is not None else ""
+                tune_combo = getattr(handles, "video_tune", None)
+                tune_token = _data(tune_combo) if tune_combo is not None else ""
                 quality_token = _data(quality_combo) if quality_combo is not None else ""
                 pixel_label = pixel_combo.currentText() if pixel_combo is not None else ""
                 pixel_ffmpeg = PIXEL_FORMAT_ITEMS.get(pixel_label, pixel_label)
                 expected_tokens = FFMpegCommand(
                     encoder_token, speed_token, quality_token, pixel_ffmpeg,
-                    False, None, None, None).build_command()
+                    False, None, None, None, video_tune=tune_token).build_command()
                 expected = describe_encode(expected_tokens)
             except Exception:
                 manual = None
@@ -748,6 +750,19 @@ class SettingsTab:
 
                 args = catalog.option_args(encoder_token, speed_token)
                 return bool(args) and not _contains_run(manual_tokens, args)
+            if name == "video_tune":
+                from ...models import VideoEncoderCatalog as catalog
+
+                args = catalog.tune_args(encoder_token, tune_token)
+                if args:
+                    return not _contains_run(manual_tokens, args)
+                found = catalog.spec(encoder_token)
+                if found is None or not found.tune_option or found.tune_option not in manual_tokens:
+                    return False
+                manual_tune = manual_tokens[manual_tokens.index(found.tune_option) + 1] \
+                    if manual_tokens.index(found.tune_option) + 1 < len(manual_tokens) else None
+                default_tune = "hq" if found.ffmpeg_name.endswith("_nvenc") else "default"
+                return manual_tune != default_tune
             if name == "video_quality":
                 if expected.quality_flag is None:
                     return False  # codec carries no crf/qp (profile codecs): nothing to disagree on
@@ -756,7 +771,7 @@ class SettingsTab:
             return manual.pixel_format != expected.pixel_format
 
         overrides: dict[str, Any] = {}
-        for name in ("encoder", "video_encoder_speed", "video_quality", "video_pixel_format"):
+        for name in ("encoder", "video_encoder_speed", "video_tune", "video_quality", "video_pixel_format"):
             combo = getattr(handles, name, None)
             if combo is None:
                 continue
@@ -826,6 +841,11 @@ class SettingsTab:
             self.page_handles.encoder.video_encoder_speed, encoder, current or self.settings.settings.get(
                 "video_encoder_speed", "")
         )
+        populate_video_tune(
+            self.page_handles.encoder.video_tune, encoder,
+            self.page_handles.encoder.video_tune.currentData() or self.settings.settings.get(
+                "video_tune", "")
+        )
 
     def _effective_settings(self) -> dict[str, str]:
         """The store's values with every settings control's current value laid over them.
@@ -840,6 +860,7 @@ class SettingsTab:
         overrides = (
             (("encoder", "encoder"), _data_or_text),
             (("encoder", "video_encoder_speed"), _data),
+            (("encoder", "video_tune"), _data),
             (("encoder", "video_quality"), _data),
             (("encoder", "video_pixel_format"), _text),
             (("render_settings", "auto_hdr_mode"), _checked),
@@ -1071,6 +1092,9 @@ class SettingsTab:
         self.page_handles.encoder.video_encoder_speed.currentIndexChanged.connect(
             self.regenerateEncoderCommand
         )
+        tune_combo = getattr(self.page_handles.encoder, "video_tune", None)
+        if tune_combo is not None:
+            tune_combo.currentIndexChanged.connect(self.regenerateEncoderCommand)
         # `textEdited`, not `textChanged`: the latter also fires for the programmatic `setText` above, which would mark
         # the field as user-owned the moment the app generated it.
         self.page_handles.encoder.EncoderCommand.textEdited.connect(self.onEncoderCommandEdited)
@@ -1190,6 +1214,7 @@ class SettingsTab:
             ControlFact("dynamic_tensorrt_engine", ph.render_settings.dynamic_tensorrt_engine, _checked),
             ControlFact("auto_hdr_mode", ph.render_settings.auto_hdr_mode, _checked),
             ControlFact("video_encoder_speed", ph.encoder.video_encoder_speed, _data),
+            ControlFact("video_tune", ph.encoder.video_tune, _data),
             ControlFact("quality_preset", ph.general.qualityPresetComboBox, _quality_preset),
             ControlFact("gpu_yield_percent", ph.advanced.gpuYieldComboBox, _data),
             ControlFact("temporal_reuse", ph.general.frameReuse, _checked),
@@ -1344,6 +1369,11 @@ class SettingsTab:
             self.page_handles.encoder.video_encoder_speed,
             self.page_handles.encoder.encoder,
             self.settings.settings["video_encoder_speed"],
+        )
+        populate_video_tune(
+            self.page_handles.encoder.video_tune,
+            self.page_handles.encoder.encoder,
+            self.settings.settings.get("video_tune", ""),
         )
         self.page_handles.general.qualityPresetComboBox.setCurrentIndex(
             max(0, self.page_handles.general.qualityPresetComboBox.findData(

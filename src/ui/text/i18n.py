@@ -277,6 +277,12 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Warning: the selected bit depth ({chosen} bit) is below the source video's ({depth} bit). This can shift colours in the output. In most cases we recommend using the source bit depth. If you know what you are doing, you can turn this warning off in the Settings.":
             "Внимание: выбранная битность ({chosen} бит) ниже исходной у видео ({depth} бит). Это может создать отклонения на выходе. В большинстве случаев советуем использовать исходную битность. Если вы знаете, что делаете, можете отключить это предупреждение в настройках.",
         "This is the recommended setting": "Это рекомендованный параметр",
+        "Video Tune": "Параметр tune",
+        "Video Tune:": "Параметр tune:",
+        "- The encoder tuning preset, on par with quality for the codecs that expose one (x264/x265 tunes, NVENC hq/uhq, VP9 tune-content).":
+            "- Настройка кодирования: у кодеков, которые её поддерживают (x264/x265, NVENC hq/uhq, VP9 tune-content), влияет на качество наравне с параметром качества.",
+        "- Default passes no tune flag: the encoder own tuning applies.":
+            "- «Default» не передаёт флаг: работает собственная настройка кодека.",
         "Quality Preset": "Пресет качества",
         "Precision": "Точность",
         "TensorRT Optimization Level": "Уровень оптимизации TensorRT",

@@ -230,6 +230,7 @@ class EncoderHandles:
     video_pixel_format: "ComboBox"
     video_quality: "ComboBox"
     video_encoder_speed: "ComboBox"
+    video_tune: "ComboBox"
     # The tab's own body: the window disables its children as a group while a render runs.
     encoderSettings: "QWidget"
 

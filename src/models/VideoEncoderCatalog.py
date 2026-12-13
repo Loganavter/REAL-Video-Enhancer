@@ -45,10 +45,25 @@ class Encoder:
     option: str | None
     rungs: tuple[str, ...]  # native tokens, fastest first
     legacy: tuple[tuple[str, str], ...]  # class name -> native token
+    #: The tune flag (`-tune`, `-tune-content` for VP9) and its values; `None` = the
+    #: encoder exposes no tune, so the row says so instead of offering a knob that does nothing.
+    tune_option: str | None = None
+    tunes: tuple[str, ...] = ()
 
     def options(self) -> list[tuple[str, str]]:
         """`[(label, stored value)]`, fastest first - what the combo is populated with."""
         return [(rung, rung) for rung in self.rungs]
+
+    def tune_options(self) -> list[tuple[str, str]]:
+        """`[(label, stored value)]` for the tune row: the encoder default (no flag) first."""
+        if not self.tune_option:
+            return []
+        return [("default", "")] + [(tune, tune) for tune in self.tunes]
+
+    def coerce_tune(self, value: str | None) -> str:
+        """A tune token THIS encoder accepts, or "" (no flag) for anything else incl. None."""
+        text = str(value or "").strip()
+        return text if text in self.tunes else ""
 
     def coerce(self, value: str | None) -> str:
         """A native token for THIS encoder, from a native token, a legacy class, or nothing.
@@ -111,9 +126,15 @@ _AMF_LEGACY = _legacy("speed", "speed", "balanced", "quality", "high_quality")
 ENCODERS: dict[str, Encoder] = {
     encoder.settings_name: encoder
     for encoder in (
-        Encoder("libx264", "libx264", "-preset", _X26X_RUNGS, _X26X_LEGACY),
-        Encoder("libx265", "libx265", "-preset", _X26X_RUNGS, _X26X_LEGACY),
-        Encoder("vp9", "libvpx-vp9", "-cpu-used", _VP9_RUNGS, _VP9_LEGACY),
+        Encoder("libx264", "libx264", "-preset", _X26X_RUNGS, _X26X_LEGACY,
+                tune_option="-tune",
+                tunes=("film", "animation", "grain", "stillimage", "psnr", "ssim", "fastdecode", "zerolatency")),
+        Encoder("libx265", "libx265", "-preset", _X26X_RUNGS, _X26X_LEGACY,
+                tune_option="-tune",
+                tunes=("film", "animation", "grain", "stillimage", "psnr", "ssim", "fastdecode", "zerolatency")),
+        # VP9's `-tune` is only psnr/ssim metric tuning; `-tune-content` is its quality lever.
+        Encoder("vp9", "libvpx-vp9", "-cpu-used", _VP9_RUNGS, _VP9_LEGACY,
+                tune_option="-tune-content", tunes=("default", "screen", "film")),
         Encoder("av1", "libsvtav1", "-preset", _SVTAV1_RUNGS, _SVTAV1_LEGACY),
         # Intra-only / lossless codecs: no speed control exists, and the row must say so instead of
         # offering five values that reach no option. `prores_ks` has `-profile`, `ffv1` its coder,
@@ -121,12 +142,15 @@ ENCODERS: dict[str, Encoder] = {
         Encoder("prores", "prores_ks", None, (), ()),
         Encoder("ffv1", "ffv1", None, (), ()),
         Encoder("utvideo", "utvideo", None, (), ()),
-        Encoder("x264_nvenc", "h264_nvenc", "-preset", _NVENC_RUNGS, _NVENC_LEGACY),
-        Encoder("x265_nvenc", "hevc_nvenc", "-preset", _NVENC_RUNGS, _NVENC_LEGACY),
+        Encoder("x264_nvenc", "h264_nvenc", "-preset", _NVENC_RUNGS, _NVENC_LEGACY,
+                tune_option="-tune", tunes=("hq", "ll", "ull", "lossless")),
+        Encoder("x265_nvenc", "hevc_nvenc", "-preset", _NVENC_RUNGS, _NVENC_LEGACY,
+                tune_option="-tune", tunes=("hq", "uhq", "ll", "ull", "lossless")),
         # Plain name now: inapplicable cards are filtered out of the row by
         # `encoder_applicable` instead of carrying a "(40 series and up)" hint the row
         # would happily offer on a card that cannot run it.
-        Encoder("av1_nvenc", "av1_nvenc", "-preset", _NVENC_RUNGS, _NVENC_LEGACY),
+        Encoder("av1_nvenc", "av1_nvenc", "-preset", _NVENC_RUNGS, _NVENC_LEGACY,
+                tune_option="-tune", tunes=("hq", "uhq", "ll", "ull", "lossless")),
         # Hardware encoders for Intel/AMD GPUs. VAAPI is the Linux path both vendors'
         # drivers speak; QSV is Intel's own stack, AMF AMD's. The tokens match the
         # backend preset tags (`backend/src/utils/encoders.py`).
@@ -240,6 +264,32 @@ def option_args(codec: str, value: str | None) -> list[str]:
         return []
     args = list(_VP9_HEAD) if found.ffmpeg_name == "libvpx-vp9" else []
     return args + [found.option, found.coerce(value)]
+
+
+def has_tune(codec: str) -> bool:
+    found = spec(codec)
+    return bool(found and found.tune_option and found.tunes)
+
+
+def tune_options(codec: str) -> list[tuple[str, str]]:
+    """The tune combo's `[(label, stored value)]` for this codec; empty when it has no tune."""
+    found = spec(codec)
+    return found.tune_options() if found else []
+
+
+def coerce_tune(codec: str, value: str | None) -> str:
+    """A tune token THIS codec accepts, or "" (no flag) for anything else incl. None."""
+    found = spec(codec)
+    return found.coerce_tune(value) if found else ""
+
+
+def tune_args(codec: str, value: str | None) -> list[str]:
+    """The command-line args for the chosen tune; `[]` for the default or a tuneless codec."""
+    found = spec(codec)
+    if found is None or not found.tune_option:
+        return []
+    tune = found.coerce_tune(value)
+    return [found.tune_option, tune] if tune else []
 
 
 def ffmpeg_name(codec: str) -> str:

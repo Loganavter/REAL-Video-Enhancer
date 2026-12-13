@@ -372,3 +372,35 @@ def test_inapplicable_encoders_are_not_offered(glue):
     glue.page.set_encoder_applicability(None)
     assert [encoder.itemText(i) for i in range(encoder.count())] == [
         spec.ffmpeg_name for spec in catalog.ENCODERS.values()]
+
+
+def test_the_tune_row_follows_the_codec_and_reaches_the_command(glue):
+    """Tune is a real per-codec knob: NVENC offers uhq, tuneless codecs disable the row.
+
+    The chosen tune lands on the generated line (`-tune uhq`), and switching to a codec
+    that cannot take it coerces it back to the default (no flag).
+    """
+    handles = glue.handles
+    tune = handles.encoder.video_tune
+
+    _select_encoder(glue, "x265_nvenc")
+    _settle(QApplication.instance())
+    assert tune.isEnabled() is True
+    assert [tune.itemData(i) for i in range(tune.count())] == [
+        "", "hq", "uhq", "ll", "ull", "lossless"]
+
+    tune.setCurrentIndex(tune.findData("uhq"))
+    _settle(QApplication.instance())
+    assert "-tune uhq" in handles.encoder.EncoderCommand.text(), (
+        handles.encoder.EncoderCommand.text())
+
+    _select_encoder(glue, "prores")
+    _settle(QApplication.instance())
+    assert tune.isEnabled() is False, "a tuneless codec must not offer a tune knob"
+    assert tune.currentData() == ""
+
+    _select_encoder(glue, "libx264")
+    _settle(QApplication.instance())
+    assert tune.isEnabled() is True
+    assert "grain" in [tune.itemData(i) for i in range(tune.count())]
+    assert tune.currentData() == "", "uhq coerced to the default for a codec that has no uhq"
