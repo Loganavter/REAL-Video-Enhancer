@@ -57,7 +57,9 @@ KNOWN_GENERATED_NAMES: dict[str, int] = {
     "render_settings.py": 14,
     "rve_settings.py": 8,
     "logs_page.py": 1,
-    "encoder_options.py": 31,
+    # 31 -> 17 (2026-12-13): the six encoder-option rows are built by `_encoder_row`
+    # (one factory on the page) instead of Designer-spelled wrappers/layouts/labels.
+    "encoder_options.py": 17,
 }
 
 #: ``QWidget``/``QFrame`` containers whose only call is ``setObjectName`` (a layout inside, nothing else): the wrapper
@@ -76,8 +78,9 @@ KNOWN_BARE_WRAPPERS: dict[str, int] = {
     "render_settings.py": 1,
     "rve_settings.py": 5,   # 4 Designer wrappers + the Interface Scale row (`uiScaleContainer`): the row exists so
                      # label + slider + readout are ONE navigation target (2026-12-04).
-    "encoder_options.py": 9,   # 8 -> 9 (2026-12-13): the Video Tune row (`videoTuneRow`), built exactly
-                     # like its sibling rows so its insets/spacing/cap cannot drift from theirs.
+    # 9 -> 3 (2026-12-13): the six encoder-option rows come from `_encoder_row` (one
+    # construction site); only the header/command wrappers remain spelled out.
+    "encoder_options.py": 3,
 }
 
 #: Designer spacers. The toolkit shape is ``layout.addStretch()``; a ``QSpacerItem`` is a widget-less item the page has
@@ -93,7 +96,8 @@ KNOWN_SPACERS: dict[str, int] = {
     "output_settings.py": 5,
     "render_settings.py": 4,
     "rve_settings.py": 3,
-    "encoder_options.py": 7,   # 6 -> 7 (2026-12-13): the Video Tune row's spacer, same shape as its siblings.
+    # 7 -> 2 (2026-12-13): the six encoder-option rows' spacers come from `_encoder_row`.
+    "encoder_options.py": 2,
 }
 
 #: Window attributes that collide with a `QMainWindow` member (a later call to the Qt method/property would hit the
