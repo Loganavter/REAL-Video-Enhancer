@@ -1602,8 +1602,14 @@ class QueueRowButton(Button):
         self._col_split = split
         ids = (QUEUE_REGION_THUMB, QUEUE_REGION_TITLE, QUEUE_REGION_PROPS, QUEUE_REGION_PATH_ICON,
                QUEUE_REGION_PATH, QUEUE_REGION_STATUS, QUEUE_REGION_BADGE, QUEUE_REGION_MENU)
-        changes = {region: {"rect_fn": _row(region, self._metrics, split)} for region in ids}
-        changes.update(self._restate_changes(force=True))
+        changes: dict[str, dict] = {region: {"rect_fn": _row(region, self._metrics, split)} for region in ids}
+        # Merge FIELD-wise, not by region key: _restate's rows for TITLE/
+        # PROPS/PATH used to overwrite the rect_fn just staged here, pinning
+        # those regions to the shipped (None, None) geometry forever - the
+        # folder glyph (not restated) followed the drag, the text columns
+        # did not (measured 2026-12-13 on a live drag).
+        for region_id, fields in self._restate_changes(force=True).items():
+            changes.setdefault(region_id, {}).update(fields)
         self._replace_regions(changes)
 
     def _props_column_width(self) -> int:
