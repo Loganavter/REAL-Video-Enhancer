@@ -424,9 +424,11 @@ def test_the_add_row_stays_usable_while_a_render_runs(qapp):
     assert page.batchSelectButton.isEnabled()
     assert not page.inputFileText.isEnabled(), (
         "the path field stays read-only: only a probed file (the Select button) may become a job")
-    assert not page.upscaleModelComboBox.isEnabled(), (
-        "the settings form must stay locked: a running job's options are not editable")
-    assert not page.qualityPresetComboBox.isEnabled()
+    assert page.upscaleModelComboBox.isEnabled(), (
+        "the pipeline cards are locked during a render - the next item's models "
+        "cannot be chosen while the queue accepts it (its job reads a snapshot)")
+    assert page.qualityPresetComboBox.isEnabled(), (
+        "the quality preset lives in the deck's upscale card, so it stays usable with the deck")
     assert command_field.isEnabled(), (
         "the encoder command line is locked during a render - the next queued item "
         "cannot be given a manual command while the queue accepts it")

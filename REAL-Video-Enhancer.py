@@ -1249,6 +1249,13 @@ class MainWindow(QMainWindow):
         general.outputFileContainer.setEnabled(True)
         general.openOutputFolderButton.setEnabled(True)
         general.outputFileContainer.setEnabled(True)
+        # The pipeline deck (stage cards with the model choices) stays usable for the same
+        # reason as the command field: a running job encodes from its snapshot, and the next
+        # queued item reads the combos as they stand when it is added - locking the cards
+        # only forbade choosing the next item's models while the queue accepts it.
+        pipeline_deck = getattr(general, "pipelineDeck", None)
+        if pipeline_deck is not None:
+            pipeline_deck.setEnabled(True)
 
     def enableProcessPage(self):
         from src.ui.layout.widget_tree import enabled_widget_children
