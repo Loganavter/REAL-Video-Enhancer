@@ -233,3 +233,6 @@ def test_a_saved_manual_command_opens_with_the_fields_pale(tmp_path, monkeypatch
               tab.page_handles.encoder.video_pixel_format]
     assert _field(tab) == MANUAL, "the saved manual line is not shown"
     assert ["input.background" in combo.token_overrides() for combo in combos] == [True, True, True]
+    # The row shows the ffmpeg name; the stored setting keeps its catalog token as data.
+    assert combos[0].currentText() == "hevc_nvenc", combos[0].currentText()
+    assert combos[0].currentData() == "x265_nvenc", combos[0].currentData()

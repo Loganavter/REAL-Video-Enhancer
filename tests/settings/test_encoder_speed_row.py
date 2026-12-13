@@ -156,7 +156,9 @@ def glue(qapp, tmp_path, monkeypatch):
 
 def _select_encoder(glue, name: str) -> None:
     combo = glue.handles.encoder.encoder
-    index = combo.findText(name)
+    index = combo.findData(name)
+    if index < 0:
+        index = combo.findText(name)
     assert index >= 0, f"the encoder row does not offer {name!r}"
     combo.setCurrentIndex(index)
     _settle(QApplication.instance())

@@ -474,16 +474,24 @@ class EncoderOptionsPage:
             None))
         self.label_74.setText(QCoreApplication.translate("MainWindow", u"Encoder Settings", None))
         self.encoderLabel.setText(QCoreApplication.translate("MainWindow", u"Video Encoder", None))
+        # The row shows the ffmpeg encoder names; the stored setting keeps its catalog token
+        # as item data (the catalog translates token -> ffmpeg name for the command line, and
+        # settings files/backend tags keep the token they have always carried).
         self.encoder.setItemText(0, u"libx264")
         self.encoder.setItemText(1, u"libx265")
-        self.encoder.setItemText(2, u"vp9")
-        self.encoder.setItemText(3, u"av1")
-        self.encoder.setItemText(4, u"prores")
+        self.encoder.setItemText(2, u"libvpx-vp9")
+        self.encoder.setItemText(3, u"libsvtav1")
+        self.encoder.setItemText(4, u"prores_ks")
         self.encoder.setItemText(5, u"ffv1")
         self.encoder.setItemText(6, u"utvideo")
-        self.encoder.setItemText(7, u"x264_nvenc")
-        self.encoder.setItemText(8, u"x265_nvenc")
+        self.encoder.setItemText(7, u"h264_nvenc")
+        self.encoder.setItemText(8, u"hevc_nvenc")
         self.encoder.setItemText(9, u"av1_nvenc (40 series and up)")
+        for index, token in enumerate((
+            "libx264", "libx265", "vp9", "av1", "prores", "ffv1", "utvideo",
+            "x264_nvenc", "x265_nvenc", "av1_nvenc (40 series and up)",
+        )):
+            self.encoder.setItemData(index, token)
         self.encoderLabel_2.setText(QCoreApplication.translate("MainWindow", u"Video Encoder Speed", None))
         # The ladder is per codec (`src/VideoEncoderCatalog.py`), fastest first; the language pass rebuilds
         # it so the labels are translated while the user's own rung stays selected. The tooltip is rebuilt

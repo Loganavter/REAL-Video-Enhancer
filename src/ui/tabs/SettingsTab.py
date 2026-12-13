@@ -1157,8 +1157,12 @@ class SettingsTab:
         store again. `normalize=True` additionally commits the app's own startup corrections (`apply_reuse_child_gate`).
         """
         if PLATFORM == "darwin":
-            index = self.page_handles.encoder.encoder.findText("av1")
-            self.page_handles.encoder.encoder.removeItem(index)
+            encoder_combo = self.page_handles.encoder.encoder
+            index = encoder_combo.findData("av1")
+            if index < 0:
+                index = encoder_combo.findText("libsvtav1")
+            if index >= 0:
+                encoder_combo.removeItem(index)
 
         blocked = [(fact.control, fact.control.signalsBlocked()) for fact in self._control_facts()]
         for control, _was_blocked in blocked:
@@ -1180,7 +1184,13 @@ class SettingsTab:
         self.page_handles.render_settings.tensorrt_optimization_level.setCurrentText(
             self.settings.settings["tensorrt_optimization_level"]
         )
-        self.page_handles.encoder.encoder.setCurrentText(self.settings.settings["encoder"])
+        # By data, not text: the row shows ffmpeg names, the store carries catalog tokens.
+        _encoder_combo = self.page_handles.encoder.encoder
+        _encoder_index = _encoder_combo.findData(self.settings.settings["encoder"])
+        if _encoder_index >= 0:
+            _encoder_combo.setCurrentIndex(_encoder_index)
+        else:
+            _encoder_combo.setCurrentText(self.settings.settings["encoder"])
         self.page_handles.app_settings.preview_enabled.setChecked(
             self.settings.settings["preview_enabled"] == "True"
         )
