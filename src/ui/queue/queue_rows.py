@@ -4968,6 +4968,22 @@ class RenderQueueTable(QWidget):
         touched = set(self._band_base) if self._band_additive else set()
         touched.update(self._rows_touched_by(rect))
         self._set_selected(touched)
+        self._sync_band_to_model(touched)
+
+    def _sync_band_to_model(self, touched: set[int]) -> None:
+        """Land a band's selection in the MODEL's list when this table only mirrors it (the card).
+
+        The tab IS the model's list, so its local `_selected` IS the model selection and its plates follow
+        the band live. The card's plates read the model through its source, so a band that only writes the
+        card's local set shows nothing during the drag and a stale plate after it (measured live
+        2026-12-13) - hence the sync on every update, not just at finish. `setSelectedRows` does not move
+        the model's cursor, so this does not seek the preview per move; that follows `currentRowChanged`.
+        The restate is ours to make: the sync announces `selectionChanged`, not the `currentRowChanged`
+        this card rides for foreign restates.
+        """
+        if self._source is not None and self._model_list is not None and self._model_list is not self:
+            self._source.set_selected(touched)
+            self._body.restate()
 
     def _on_band_finish(self, rect: QRect) -> None:
         """Commit the band; a tiny drag is a CLICK and leaves the press-time selection alone."""
@@ -4978,17 +4994,7 @@ class RenderQueueTable(QWidget):
             touched = set(self._band_base) if self._band_additive else set()
             touched.update(self._rows_touched_by(rect))
             self._set_selected(touched)
-            # A bound card's selection lives in the MODEL's list (its plates and `selectedRows()` read it there),
-            # so the committed band must land there too - locally it selected rows nobody could see
-            # (2026-12-13). The tab IS the model's list, so it needs no sync. Finish-only: per-move sync would
-            # seek the preview on every pixel of the drag.
-            if self._source is not None and self._model_list is not None and self._model_list is not self:
-                self._source.set_selected(touched)
-                # The model's list announces the sync as selectionChanged, NOT currentRowChanged - the signal
-                # this card rides for foreign restates - so without this the card's plates keep showing the
-                # pre-drag selection until some unrelated tick restates them (measured live 2026-12-13: model
-                # selected, card row still unpainted-selected seconds later).
-                self._body.restate()
+            self._sync_band_to_model(touched)
             # The row that took the press still gets its release and would collapse the band to one row.
             self._suppress_click = True
         self._band.set_active(False)

@@ -336,6 +336,10 @@ def test_an_air_drag_draws_the_selection_band_on_the_single_mode_card(qapp):
 
         band_rect = QRect(0, body.row_top(0), 220, body.row_top(2) + card.row_height() - body.row_top(0))
         card._on_band_update(band_rect)
+        # Mid-drag the card's plates follow the MODEL (the tab's local set IS the model, the card's is not),
+        # so the band must sync on update too - before this, the card showed no selection until release.
+        assert queue.selectedRows() == [0, 1, 2], f"mid-drag model selection is {queue.selectedRows()}"
+        assert card.row_at(1).row_text().selected is True, "mid-drag card plate did not follow the band"
         card._on_band_finish(band_rect)
     finally:
         card._marquee.start = real_start
