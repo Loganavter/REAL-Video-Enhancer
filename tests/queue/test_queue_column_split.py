@@ -400,6 +400,37 @@ def test_captions_and_row_regions_follow_a_window_resize(qapp):
             round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height())), region_id
 
 
+def test_column_captions_elide_instead_of_hard_clipping(qapp):
+    """The caption labels elide like the cell lines below them.
+
+    Measured 2026-12-13: the captions were plain `Text` widgets on the
+    default `body` variant, whose `elide` is False - a caption in a
+    dragged-narrow column (or a longer localized word at the column's
+    minimum width) was hard-clipped at the label edge with no ellipsis.
+    """
+    table = _table(qapp)
+    header = table.header()
+    table.set_language("en")
+    _settle(qapp)
+    labels = header.caption_labels()
+    props_label = labels[QUEUE_CAPTION_PROPERTIES]
+    long_caption = "Properties of the queued jobs"
+    props_label.setText(long_caption)
+
+    # ~90px properties column: shown (above the drop threshold), far below the long caption.
+    table.set_column_split(0.40, 0.50)
+    _settle(qapp)
+
+    columns = header._columns()
+    assert columns.props.width() > 0, "the properties column is dropped at this split - nothing to elide into"
+    assert props_label.text() != long_caption
+    assert props_label.text().endswith("…"), props_label.text()
+    # Widening the column again restores the whole caption.
+    table.set_column_split(None, None)
+    _settle(qapp)
+    assert props_label.text() == long_caption
+
+
 # -- 4. persistence --------------------------------------------------------------------------------------
 
 

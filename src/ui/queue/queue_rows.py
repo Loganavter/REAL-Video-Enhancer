@@ -2924,7 +2924,10 @@ class QueueHeaderStrip(QWidget):
         from sli_ui_toolkit.widgets import Text
 
         for key in (QUEUE_CAPTION_EXPORTS, QUEUE_CAPTION_PROPERTIES, QUEUE_CAPTION_STATUS):
-            label = Text(parent=self, color_token="label.text.muted")
+            # elide=True: the default `body` variant does not elide, so a caption in a dragged-narrow column was
+            # hard-clipped at its label's edge ("Propert") instead of ending in an ellipsis like the cell lines
+            # below it (measured 2026-12-13). The label's width is its column's width (see `_place_label`).
+            label = Text(parent=self, color_token="label.text.muted", elide=True)
             apply(label, CAPTION_PT)
             label.setVisible(False)
             self._captions[key] = label
