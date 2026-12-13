@@ -288,6 +288,82 @@ def test_dragging_a_far_right_keeps_the_properties_column(qapp):
     assert b2 - a2 >= row._metrics.gap + row._metrics.props_min - 1
 
 
+def test_splitter_drag_holds_an_app_wide_cursor_and_restores_it(qapp):
+    """The drag cursor is app-wide (the band is a thin strip; its own cursor vanished mid-drag outside it).
+
+    Measured 2026-12-13: the SplitH cursor was set only on the band widget, so it flickered away while the
+    pointer was below/above the strip during a drag - and could stick after a lost release. The drag now
+    holds a `QGuiApplication` override cursor and restores it exactly once at drag end.
+    """
+    from PySide6.QtGui import QGuiApplication
+
+    table = _table(qapp)
+    header = table.header()
+    a0, _b0 = header._boundaries()
+    y = max(1, header.height() // 2)
+    start = QPoint(int(a0), y)
+    assert QGuiApplication.overrideCursor() is None
+    QTest.mousePress(header, Qt.MouseButton.LeftButton, pos=start)
+    qapp.processEvents()
+    override = QGuiApplication.overrideCursor()
+    assert override is not None and override.shape() == Qt.CursorShape.SplitHCursor
+    QTest.mouseRelease(header, Qt.MouseButton.LeftButton, pos=start)
+    qapp.processEvents()
+    assert QGuiApplication.overrideCursor() is None, "the override cursor was not restored after the drag"
+    assert header._drag is None
+
+
+def test_a_lost_release_ends_the_drag_and_restores_the_cursor(qapp):
+    """Release outside the window never arrives: the next buttonless move must finish the drag.
+
+    Before this, `_drag`, the app filter and the SplitH cursor stayed stuck forever and plain hover moves
+    kept dragging the boundary with no button held.
+    """
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QGuiApplication, QMouseEvent
+
+    table = _table(qapp)
+    header = table.header()
+    announced = []
+    header.split_changed.connect(lambda a, b: announced.append((a, b)))
+    a0, _b0 = header._boundaries()
+    y = max(1, header.height() // 2)
+    QTest.mousePress(header, Qt.MouseButton.LeftButton, pos=QPoint(int(a0), y))
+    qapp.processEvents()
+    assert header._drag == "a" and QGuiApplication.overrideCursor() is not None
+
+    header.mouseMoveEvent(QMouseEvent(QEvent.Type.MouseMove, QPointF(a0 + 30, y), QPointF(a0 + 30, y),
+                                      Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+                                      Qt.KeyboardModifier.NoModifier))
+    qapp.processEvents()
+    assert header._drag is None, "the drag survived a buttonless move (lost release not recovered)"
+    assert not header._split_filter_on
+    assert QGuiApplication.overrideCursor() is None
+    assert len(announced) == 1, f"the recovered drag must still announce exactly once: {announced}"
+
+
+def test_hover_cursor_clears_on_leave_and_captions_do_not_swallow_moves(qapp):
+    """Hover SplitH must not stick after the pointer leaves the band; captions must not eat hover moves.
+
+    The caption labels sit over the columns with their edges on the splitter lines; if they took the mouse
+    events, the band never learned the pointer crossed a boundary and its cursor went stale.
+    """
+    from PySide6.QtCore import QEvent
+
+    table = _table(qapp)
+    header = table.header()
+    for label in header.caption_labels().values():
+        assert label.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    a0, _b0 = header._boundaries()
+    y = max(1, header.height() // 2)
+    QTest.mouseMove(header, QPoint(int(a0), y))
+    qapp.processEvents()
+    assert header.cursor().shape() == Qt.CursorShape.SplitHCursor
+    header.leaveEvent(QEvent(QEvent.Type.Leave))
+    assert header.cursor().shape() == Qt.CursorShape.ArrowCursor
+
+
 def test_absurd_shares_and_narrow_row_are_clamped(qapp):
     m = QueueRowMetrics()
     for width in (300, 900):

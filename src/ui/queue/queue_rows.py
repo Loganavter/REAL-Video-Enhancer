@@ -44,7 +44,7 @@ from types import SimpleNamespace
 from typing import Any, Callable
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QRegion
+from PySide6.QtGui import QColor, QGuiApplication, QRegion
 from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
 from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
 from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea
@@ -3048,6 +3048,8 @@ class QueueHeaderStrip(QWidget):
         self._drag: str | None = None
         #: Whether the app-level drag filter is installed (see `eventFilter`).
         self._split_filter_on = False
+        #: Whether this band currently holds an app-wide override cursor for a split drag (see `_set_split_override_cursor`).
+        self._split_override_on = False
         #: The inputs the last `_place()` ran on; a repeat with the same key is a no-op (see `_place`).
         self._placed_key: tuple | None = None
         self.setMouseTracking(True)
@@ -3059,6 +3061,9 @@ class QueueHeaderStrip(QWidget):
             # hard-clipped at its label's edge ("Propert") instead of ending in an ellipsis like the cell lines
             # below it (measured 2026-12-13). The label's width is its column's width (see `_place_label`).
             label = Text(parent=self, color_token="label.text.muted", elide=True)
+            # Captions are display-only: mouse-transparent so hover/drag hit-testing and the splitter cursor
+            # belong to the band even where a caption covers a boundary zone (its edge sits on the splitter).
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
             apply(label, CAPTION_PT)
             label.setVisible(False)
             self._captions[key] = label
@@ -3213,13 +3218,29 @@ class QueueHeaderStrip(QWidget):
         else:
             self.set_column_split(pair[0], pair[1])
         self._drag = hit
-        self.setCursor(Qt.CursorShape.SplitHCursor)
+        # App-wide override cursor for the drag's duration: the band's own cursor only shows while the pointer
+        # is over this thin strip, so mid-drag outside it flickered back to the arrow underneath (and a widget
+        # cursor left set could stick after a lost release - measured 2026-12-13).
+        self._set_split_override_cursor(True)
         # No grabMouse (the plugins support it only for popups and warn per
         # call): an app-level filter carries the drag instead, so moves keep
         # arriving after the pointer leaves this thin band - without it the
         # drag died the moment the cursor left the header strip.
         self._set_split_filter(True)
         event.accept()
+
+    def _set_split_override_cursor(self, on: bool) -> None:
+        """Hold (`True`) or release (`False`) the app-wide SplitH override cursor, restoring exactly once."""
+        if on is self._split_override_on:
+            return
+        self._split_override_on = bool(on)
+        try:
+            if on:
+                QGuiApplication.setOverrideCursor(Qt.CursorShape.SplitHCursor)
+            else:
+                QGuiApplication.restoreOverrideCursor()
+        except Exception:
+            self._split_override_on = False
 
     def _set_split_filter(self, on: bool) -> None:
         if on is self._split_filter_on:
@@ -3241,9 +3262,14 @@ class QueueHeaderStrip(QWidget):
             return False
         etype = event.type()
         if etype == QEvent.Type.MouseMove:
+            local = self.mapFromGlobal(event.globalPosition().toPoint())
             if event.buttons() & Qt.MouseButton.LeftButton:
-                local = self.mapFromGlobal(event.globalPosition().toPoint())
                 self._split_drag_to(float(local.x()))
+            else:
+                # A move with no button held while a drag is live means the release was lost (released
+                # outside the window, focus stolen): end the drag here instead of leaving the filter,
+                # the override cursor and `_drag` stuck on forever.
+                self._split_drag_end(float(local.x()))
             return False
         if etype == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
             local = self.mapFromGlobal(event.globalPosition().toPoint())
@@ -3262,11 +3288,16 @@ class QueueHeaderStrip(QWidget):
             self.set_column_split(pair[0], pair[1])
 
     def _split_drag_end(self, x: float) -> None:
+        if self._drag is None:
+            return
         share = (x - float(getattr(self, "_row_span", 0))) / float(max(1, self._band_width()))
         a, b = self._split
         pair = (share, b) if self._drag == "a" else (a, share)
         self._drag = None
         self._set_split_filter(False)
+        self._set_split_override_cursor(False)
+        # Hover shape for the widget itself (the override above owned the screen during the drag): if the
+        # pointer ends the drag on a boundary it stays SplitH, anywhere else it is the standard arrow again.
         self.setCursor(Qt.CursorShape.SplitHCursor if self._hit_boundary(x) is not None
                        else Qt.CursorShape.ArrowCursor)
         self.split_changed.emit(pair[0], pair[1])
@@ -3278,8 +3309,20 @@ class QueueHeaderStrip(QWidget):
                            else Qt.CursorShape.ArrowCursor)
             super().mouseMoveEvent(event)
             return
+        if not (event.buttons() & Qt.MouseButton.LeftButton):
+            # Lost release (see `eventFilter`): finish the drag instead of dragging on buttonless hover.
+            self._split_drag_end(x)
+            return
         self._split_drag_to(x)
         event.accept()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802 - Qt API
+        # The hover SplitH is this widget's own cursor; clear it on the way out so it cannot stick after
+        # a fast diagonal exit that never delivered a miss move inside the band. (During a drag the
+        # app-wide override owns the cursor, so there is nothing to clear here.)
+        if self._drag is None:
+            self.unsetCursor()
+        super().leaveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt API
         if self._drag is None:
