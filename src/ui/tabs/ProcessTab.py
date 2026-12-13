@@ -160,15 +160,12 @@ def queue_menu_entries(queue, render_state: str = "idle"):
 
     Module level (not a closure inside `installQueueMenu`) so the menu the app shows is the menu the harness pins:
     the previous inline version could only be reached by building a whole page. The entries are rebuilt on every
-    request because their enabled state depends on the selection and on the render lock.
-
-    **Properties** is read-only and therefore does NOT follow the render lock: a locked queue is being consumed by the
-    writer thread, but what a queued file IS does not change, and looking it up while the render runs is exactly when
-    a user asks. The mutating rows keep following it.
+    request because their enabled state depends on the selection and the selected row's status. There is no
+    render lock to follow: the consumer holds the current row object and re-scans by status at each take, so
+    mutating rows mid-run (remove/move/cancel a pending row) is safe and stays enabled.
     """
     from sli_ui_toolkit.widgets import ContextMenuAction, ContextMenuSeparator
 
-    locked = queue.is_locked()
     has_selection = bool(queue.selectedRows())
     # What the selected row IS decides which of the two transport rows apply (owner, 2026-12-02: pause and cancel for
     # every row that is not done). A done/failed row is history: it can be inspected and removed, never paused or
@@ -177,25 +174,23 @@ def queue_menu_entries(queue, render_state: str = "idle"):
     pausable = has_selection and status == "rendering"
     cancellable = has_selection and status in ("pending", "rendering")
     pause_label = "Resume" if render_state == "paused" else "Pause"
-    # A locked queue is being consumed by the running render: the actions are shown DISABLED rather than the
-    # whole list being disabled, so the user can still scroll it while the render runs.
     return (
         ContextMenuAction("queue.properties", "Properties…", enabled=has_selection),
         ContextMenuSeparator(),
-        ContextMenuAction("queue.pause", pause_label, enabled=pausable and not locked),
+        ContextMenuAction("queue.pause", pause_label, enabled=pausable),
         # NO `danger` on the queue's destructive rows (owner, 2026-12-03: *"убрать выделение красным"*): the toolkit
         # paints a danger row's TEXT in its own hardcoded red, and in this menu three rows did, so the menu read as a
         # red list. The rows keep their words and their enabled state; the colour cue is gone.
-        ContextMenuAction("queue.cancel", "Cancel", enabled=cancellable and not locked),
+        ContextMenuAction("queue.cancel", "Cancel", enabled=cancellable),
         # A cancelled (or failed) row STAYS in the queue and this puts it back to work (owner, 2026-12-03: *"отмену -
         # можно потом вернуть в работу заново"*). Enabled exactly for the states `requeue_selected` accepts.
         ContextMenuAction("queue.requeue", "Put back to work",
-                          enabled=has_selection and status in ("cancelled", "failed") and not locked),
+                          enabled=has_selection and status in ("cancelled", "failed")),
         ContextMenuSeparator(),
-        ContextMenuAction("queue.remove", "Remove from queue", enabled=has_selection and not locked),
+        ContextMenuAction("queue.remove", "Remove from queue", enabled=has_selection),
         ContextMenuSeparator(),
-        ContextMenuAction("queue.up", "Move Up", enabled=has_selection and not locked),
-        ContextMenuAction("queue.down", "Move Down", enabled=has_selection and not locked),
+        ContextMenuAction("queue.up", "Move Up", enabled=has_selection),
+        ContextMenuAction("queue.down", "Move Down", enabled=has_selection),
         # "Clear queue" is GONE (owner, 2026-12-09): one click that empties the whole queue sat at the end of the menu
         # under the move actions, and every row can already be removed one at a time - a destructive action with no
         # undo does not earn a one-line entry next to "Move Down".

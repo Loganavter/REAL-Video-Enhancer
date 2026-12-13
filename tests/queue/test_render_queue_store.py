@@ -126,10 +126,6 @@ def test_the_store_builds_without_a_widget_and_answers_every_mutation():
     queue.mark_finished(taken, ok=True)
     assert taken.state.status == "done"
 
-    queue.set_locked(True)
-    assert queue.is_locked() is True and queue.moveSelected("down") is False
-    queue.set_locked(False)
-
     queue.clear()
     assert queue.getQueue() == [] and queue.inputNameList == []
 

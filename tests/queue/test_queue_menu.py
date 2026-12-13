@@ -98,11 +98,13 @@ def test_nothing_selected_disables_both():
     assert entries["queue.properties"].enabled is False, "no selection means no subject for Properties either"
 
 
-def test_a_locked_queue_shows_the_rows_but_refuses_them():
+def test_a_rendering_queue_shows_and_enables_the_rows():
+    # No render lock: the consumer holds the current row and re-scans by status at each
+    # take, so pause/cancel/remove stay available while a pass runs.
     entries = _entries(_Queue(["rendering"], locked=True))
-    assert entries["queue.pause"].enabled is False
-    assert entries["queue.cancel"].enabled is False
-    assert "queue.pause" in entries and "queue.cancel" in entries, "the rows stay visible while the render runs"
+    assert entries["queue.pause"].enabled is True
+    assert entries["queue.cancel"].enabled is True
+    assert entries["queue.remove"].enabled is True
 
 
 @pytest.mark.parametrize("status,requeue", [
@@ -119,9 +121,9 @@ def test_put_back_to_work_is_offered_for_a_stopped_row_only(status, requeue):
     assert entries["queue.requeue"].enabled is requeue, f"put-back-to-work for a {status} row"
 
 
-def test_put_back_to_work_follows_the_render_lock_like_every_mutation():
+def test_put_back_to_work_stays_offered_while_a_pass_runs():
     entries = _entries(_Queue(["cancelled"], locked=True))
-    assert entries["queue.requeue"].enabled is False
+    assert entries["queue.requeue"].enabled is True
 
 
 def test_no_entry_is_painted_red():

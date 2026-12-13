@@ -388,17 +388,16 @@ class RenderQueue:
     ``src.ui.queue.queue_view.QueueView``; a plain list is adapted by ``src.ui.queue.list_view.ListView``. With no view
     the store is still fully usable: every mutation answers what it always answered, and the selection reads empty.
 
-    Two different locks live here, and they answer different questions:
-
-    * ``locked`` is the RENDER lock. While a pass walks this queue, removing or reordering a row moves the ground under
-      the consumer, so ``removeSelected``/``moveSelected`` refuse while it is set. It does **not** close the queue:
-      a row added mid-run is the owner's request (2026-11-26, "добавить возможность пополнять очередь во время
-      работы"), and an append changes no row the consumer already holds. The pass takes rows by STATUS from the live
-      list (``take_next_pending``), so one added while it runs is simply the next one.
-    * ``_lock`` is a thread lock. ``queue`` and ``inputNameList`` are written by the GUI thread (add, remove, move,
-      clear) and read by the render thread (``take_next_pending``, the job-state writers). Every access goes through
-      it: a lock on one side only is the race it exists to prevent. It is NOT held while the view is written; the view
-      gets a snapshot after the critical section, which is what keeps a widget write off the data lock.
+    There is no render lock, and the consumer does not need one: it holds the current
+    ``RenderOptions`` object and re-scans the live list by STATUS at every take
+    (``take_next_pending``), so a row added, removed or reordered mid-run changes nothing it
+    already holds - the next take simply sees the list as it stands at that moment (a row
+    removed while rendering is detached and finishes orphaned, harmlessly). ``_lock`` is a
+    thread lock. ``queue`` and ``inputNameList`` are written by the GUI thread (add, remove,
+    move, clear) and read by the render thread (``take_next_pending``, the job-state writers).
+    Every access goes through it: a lock on one side only is the race it exists to prevent.
+    It is NOT held while the view is written; the view gets a snapshot after the critical
+    section, which is what keeps a widget write off the data lock.
 
     A locked queue still SCROLLS - the old `disableProcessPage` disabled the whole page, which froze the list
     mid-render, and a log of finished files is exactly what a user scrolls through then.
@@ -408,7 +407,6 @@ class RenderQueue:
         self.queue = []
         self.inputNameList = []  # this list links up 1:1 with the queue, storing input names allow for index searching
         self._view = self._coerce_view(view)
-        self.locked = False
         self._lock = threading.Lock()
         #: The task whose row the pane was last moved to (`follow_current_task`). A key, not an index: the pass pulls
         #: the preview to each NEW task once, so a click on another row during a render is not undone every tick.
@@ -471,14 +469,6 @@ class RenderQueue:
         if not callable(apply):
             return
         apply(list(names), selection, current)
-
-    def set_locked(self, locked: bool) -> None:
-        with self._lock:
-            self.locked = bool(locked)
-
-    def is_locked(self) -> bool:
-        with self._lock:
-            return bool(self.locked)
 
     def add(self, renderable: RenderOptions):
         """Append a row. Allowed while a pass runs: that is what "add to the queue during a render" is."""
@@ -883,13 +873,12 @@ class RenderQueue:
     def removeSelected(self) -> int:
         """Remove every selected row (descending, so the indices stay valid); returns how many went.
 
-        Refused while a pass runs: the consumer holds one row at a time from the live list, and deleting a row shifts
-        every index after it. Adding is allowed (`add`); removing is not.
+        Safe while a pass runs: the consumer holds the row object itself and re-scans by
+        status at the next take, so deleting a row (even the rendering one, which then
+        finishes detached) moves no ground under it.
         """
         selection = self.selectedRows()
         with self._lock:
-            if self.locked:
-                return 0
             rows = sorted({row for row in selection if 0 <= row < len(self.queue)}, reverse=True)
             if not rows:
                 return 0
@@ -907,8 +896,6 @@ class RenderQueue:
         """Move the selected rows one place (a block moves as a block); returns True when anything moved."""
         selection = self.selectedRows()
         with self._lock:
-            if self.locked:
-                return False
             rows = sorted({row for row in selection if 0 <= row < len(self.queue)})
             if not rows:
                 return False
@@ -945,12 +932,9 @@ class RenderQueue:
         The menu's Move Up/Down steps the selected block by one place; this is a drag's landing, where the distance is
         whatever the pointer covered. `target` follows the list's own convention: `0` puts the block in front of the
         first row and `len(queue)` behind the last one, and a slot inside the block's own span changes nothing (the
-        rows are already there). A locked queue refuses: while a pass walks the rows, the ground under it must not
-        move (see the class docstring).
+        rows are already there).
         """
         with self._lock:
-            if self.locked:
-                return False
             total = len(self.queue)
             rows = sorted({int(row) for row in (rows or ()) if 0 <= int(row) < total})
             if not rows:

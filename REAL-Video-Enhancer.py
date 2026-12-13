@@ -1204,17 +1204,15 @@ class MainWindow(QMainWindow):
         self.processTab.run(renderQueue, confirm_overwrite=False)
 
     def disableProcessPage(self):
-        # Only these locks survive a run, and they guard the queue/job itself rather than the form:
-        # - queue mutations (remove/move refused while the consumer walks the live list -
-        #   appending stays allowed), and
+        # Only these locks survive a run, and they guard the job itself rather than the form:
         # - the rendered-preview controls (a preview render clears the queue and would start
-        #   a second backend job under the running pass).
+        #   a second backend job under the running pass), and
+        # - the input path field (below).
         # Everything else stays editable: a running job encodes from the snapshot taken when
-        # it was queued, settings hold pending edits until Apply, and the next queued item
-        # reads the widgets as they stand when it is added - locking the form only forbade
-        # preparing that item while the queue accepts it (carve-outs for the input row, the
-        # Add row, the command field and the pipeline deck all came from this one blanket).
-        self.renderQueue.set_locked(True)
+        # it was queued, settings hold pending edits until Apply, the next queued item reads
+        # the widgets as they stand when it is added, and the queue consumer holds the current
+        # row object and re-scans by status at each take - so removing, reordering and
+        # cancelling rows mid-run is safe and stays allowed.
         self.page_handles.proc.RenderedPreviewControlsContainer.setEnabled(False)
         # The input path field too: typing a path mid-render would queue it unprobed
         # (stale dimensions), and the Select button - which probes - stays usable.
@@ -1222,7 +1220,6 @@ class MainWindow(QMainWindow):
 
     def enableProcessPage(self):
         """Undo `disableProcessPage`'s locks (see there)."""
-        self.renderQueue.set_locked(False)
         self.page_handles.proc.RenderedPreviewControlsContainer.setEnabled(True)
         self.page_handles.general.inputFileText.setEnabled(True)
 

@@ -286,20 +286,19 @@ def test_removing_the_row_being_rendered_leaves_the_pass_alive():
     assert [job.inputFile for job in queue.getQueue()] == ["b"]
 
 
-def test_the_shipped_ui_locks_remove_but_not_add_while_a_pass_runs():
-    """Recorded behaviour, because the brief's "the UI allows removing a pending row" is not what the code does.
-
-    `startRender` -> `disableProcessPage` locks the queue; `removeSelected`/`moveSelected` refuse while locked, so a
-    pending row cannot be removed from the window mid-run. The model is still written to survive it (the two tests
-    above), and the next owner to unlock removal will find that guarantee already pinned.
+def test_the_shipped_ui_allows_removing_a_pending_row_while_a_pass_runs():
+    """Mid-run mutations are allowed: the consumer holds the current row object and re-scans
+    by status at each take, so removing a pending row (or the rendering one, above) cannot
+    move the ground under it - the next take simply sees the list as it stands.
     """
     queue, rows = _queue("a", "b")
-    queue.set_locked(True)
+    assert queue.take_next_pending().inputFile == "a"  # a pass is running "a" now
     rows.setSelectedRows([1])
 
-    assert queue.removeSelected() == 0
+    assert queue.removeSelected() == 1
     queue.add(_option("c"))
-    assert [job.inputFile for job in queue.getQueue()] == ["a", "b", "c"]
+    assert [job.inputFile for job in queue.getQueue()] == ["a", "c"]
+    assert queue.take_next_pending().inputFile == "c"
 
 
 # -- 5. two consumers never take the same row (the lock's actual job) -------------------------------------------------
@@ -417,7 +416,6 @@ def test_the_add_row_stays_usable_while_a_render_runs(qapp):
 
     disable()
 
-    assert window.renderQueue.locked is True
     assert page.addToRenderQueueButton.isEnabled(), (
         "the Add button is greyed during a render - the queue cannot be topped up from the window")
     assert page.inputFileSelectButton.isEnabled(), "the next file cannot be chosen while a render runs"
@@ -438,7 +436,6 @@ def test_the_add_row_stays_usable_while_a_render_runs(qapp):
 
     enable()
 
-    assert window.renderQueue.locked is False
     assert page.upscaleModelComboBox.isEnabled(), "enableProcessPage must undo every lock disableProcessPage set"
     assert page.qualityPresetComboBox.isEnabled()
     assert page.addToRenderQueueButton.isEnabled()

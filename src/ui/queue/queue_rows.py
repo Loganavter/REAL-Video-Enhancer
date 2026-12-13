@@ -4723,13 +4723,9 @@ class RenderQueueTable(QWidget):
         return {int(row)}
 
     def _can_reorder(self) -> bool:
-        """A queue that is RENDERING does not move its rows under the pass - and the model refuses, so no ghost."""
-        queue = getattr(self._source, "queue", None) if self._source is not None else None
-        locked = getattr(queue, "is_locked", None)
-        try:
-            return not (callable(locked) and bool(locked()))
-        except Exception:  # pragma: no cover - a model double whose lock raises
-            return True
+        """Rows move even while a pass runs: the consumer holds the current row object and
+        re-scans by status at each take, so a reorder only changes what comes next."""
+        return True
 
     def _maybe_start_drag(self, global_pos: QPoint) -> None:
         if self._drag_row is None or self._dragging or not self._can_reorder():

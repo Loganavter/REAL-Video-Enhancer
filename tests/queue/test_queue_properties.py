@@ -250,11 +250,11 @@ def test_queue_menu_offers_properties_and_follows_the_selection():
     assert empty_actions["queue.properties"].enabled is False, "no selection -> nothing to show"
 
 
-def test_queue_menu_properties_stays_enabled_while_the_queue_is_locked():
+def test_queue_menu_properties_stays_enabled_while_rendering():
     entries = queue_menu_entries(_Queue(items=[_job("a.mp4")], selected=[0], locked=True))
     actions = {entry.action_id: entry for entry in entries if hasattr(entry, "action_id")}
     assert actions["queue.properties"].enabled is True, "reading a job's properties is not a queue mutation"
-    assert actions["queue.remove"].enabled is False, "the destructive rows still follow the lock"
+    assert actions["queue.remove"].enabled is True, "there is no render lock: destructive rows follow the selection"
 
 
 # --- (b) which row, and what the window says about it -------------------------------------------------

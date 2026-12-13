@@ -1595,8 +1595,9 @@ def test_a_drag_inside_a_multi_selection_carries_the_whole_block(qapp):
     assert table.selectedRows() == [3, 4], table.selectedRows()
 
 
-def test_a_queue_that_is_rendering_takes_no_drag(qapp):
-    """While a pass walks the rows the model refuses, so the gesture never starts (no ghost, nothing moves)."""
+def test_rows_can_be_reordered_while_a_pass_runs(qapp):
+    """No render lock: the consumer holds the current row object and re-scans by status at
+    each take, so dragging a pending row to the top mid-run is seen by the next take."""
     from PySide6.QtCore import QEvent, QPoint
 
     _tab_page, table, queue = _wired_tab(qapp)
@@ -1605,20 +1606,22 @@ def test_a_queue_that_is_rendering_takes_no_drag(qapp):
     table.refresh()
     table.resize(880, 300)
     _settle(qapp)
-    queue.set_locked(True)
-    before = [row.inputFile for row in queue.getQueue()]
+    assert queue.take_next_pending().inputFile.endswith("locked_0.mkv")  # a pass is running it
 
     body = table.body()
     content = body.widget()
-    row = table.row_at(0)
-    start = QPoint(body.span() + 30, body.row_top(0) + table.row_height() // 2)
+    row = table.row_at(3)
+    start = QPoint(body.span() + 30, body.row_top(3) + table.row_height() // 2)
     _send_mouse(row, QEvent.Type.MouseButtonPress, row.mapFrom(content, start))
-    target = QPoint(body.span() + 30, body.row_top(3) + table.row_height() - 2)
+    target = QPoint(body.span() + 30, body.row_top(0) + 2)
     _send_mouse(row, QEvent.Type.MouseMove, row.mapFrom(content, target), buttons=Qt.MouseButton.LeftButton)
     _settle(qapp)
 
-    assert not table._dragging, "a locked queue started a drag"
-    assert table._ghost is None, "a locked queue showed a ghost"
+    assert table._dragging, "a rendering queue refused a drag"
     _send_mouse(row, QEvent.Type.MouseButtonRelease, row.mapFrom(content, target))
     _settle(qapp)
-    assert [row.inputFile for row in queue.getQueue()] == before
+    assert [row.inputFile for row in queue.getQueue()] == [
+        "D:/videos/locked_3.mkv", "D:/videos/locked_0.mkv",
+        "D:/videos/locked_1.mkv", "D:/videos/locked_2.mkv"]
+    assert queue.take_next_pending().inputFile.endswith("locked_3.mkv"), (
+        "the reordered row did not become the next take")

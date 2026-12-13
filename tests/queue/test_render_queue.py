@@ -119,26 +119,24 @@ def test_moving_down_keeps_the_selection_on_the_same_items():
     assert [rows.items[row] for row in rows.selected] == ["a"]
 
 
-def test_a_locked_queue_refuses_mutations_but_still_accepts_an_append():
-    """The render lock stops rows MOVING under a running pass, not rows ARRIVING.
+def test_mutations_during_a_run_are_seen_by_the_next_take():
+    """No render lock: the consumer holds the current row and re-scans by status at each take.
 
-    A pass takes its rows by status from the live list (`take_next_pending`), so an append changes nothing it already
-    holds - and adding work to a queue while a job runs is the owner's request (2026-11-26). Removing and reordering
-    still refuse: those move the ground under the consumer.
+    Removing a pending row mid-run takes it out of the next take; reordering decides what
+    comes next; an append lands at the end. None of it moves the row being rendered.
     """
-    queue, rows = _queue("a", "b")
-    rows.setSelectedRows([0])
-    queue.set_locked(True)
-    assert queue.is_locked() is True
+    queue, rows = _queue("a", "b", "c")
+    assert queue.take_next_pending().inputFile == "a"  # a pass is running "a" now
 
-    assert queue.removeSelected() == 0
-    assert queue.moveSelected("down") is False
-    queue.add(_option("c"))
-    assert rows.items == ["a", "b", "c"], "a row added mid-run lands at the end, and nothing it held moved"
-    assert [job.inputFile for job in queue.pending_jobs()] == ["a", "b", "c"]
+    rows.setSelectedRows([2])
+    assert queue.moveSelected("up") is True  # c ahead of b
+    queue.add(_option("d"))
+    assert [job.inputFile for job in queue.pending_jobs()] == ["c", "b", "d"]
 
-    queue.set_locked(False)
-    assert queue.moveSelected("down") is True
+    rows.setSelectedRows([2])  # b, still pending (a rendering, c moved ahead of it)
+    assert queue.removeSelected() == 1
+    assert queue.take_next_pending().inputFile == "c"
+    assert queue.take_next_pending().inputFile == "d"
 
 
 def test_clear_resets_all_three_lists():
