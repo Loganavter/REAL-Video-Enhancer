@@ -347,8 +347,10 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics,
     column dropped when it cannot hold a path, the badge and the menu keep their width AND their right-aligned
     position, the status column is the FLEXIBLE part of the right side (its left edge is `b`, its width runs to the
     badge and never drops below `status_w`, so a long state word like "Canceled" fits whole when `b` is dragged
-    left), and `a < b` with at least one `gap` of air between them. Absurd shares (0.0, 1.0, `a > b`) are clamped
-    into that space, never raised.
+    left), and `a < b` with at least one `gap` of air between them - plus, whenever the row has room for every
+    floor, the properties span between the splitters keeps its visible minimum (`path_min`): a splitter dragged
+    toward the other stops short of it instead of swallowing the column (and merging the two grab points).
+    Absurd shares (0.0, 1.0, `a > b`) are clamped into that space, never raised.
 
     The order of the decisions is the design: the fixed parts are placed first (thumbnail, then the badge and menu,
     which never shrink, and the status column at its floor width), the middle is whatever is left, the title takes
@@ -442,11 +444,19 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics,
 
         a_x = boundary(share_a, left + default_title_w)
         b_x = boundary(share_b, limit)
-        # Clamp a into the flexible span (title keeps its floor), then b after it with the minimum air.
-        a_x = min(max(a_x, left + metrics.title_min), limit)
-        b_x = min(max(b_x, a_x + gap), limit)
+        # Clamp a into the flexible span (title keeps its floor), then b after it - with the properties column's
+        # VISIBLE minimum between the two splitters: dragged toward each other they stop `path_min` short instead
+        # of swallowing the column between them (the grab points merged into one and the column vanished under
+        # the drag). `path_min` is the smallest width the column is painted at all (the drop rule below), so one
+        # character narrower would still be invisible. A row too narrow for every floor keeps the drop rule.
+        span_min = gap + metrics.path_min
+        a_min = left + metrics.title_min
+        a_hi = limit - span_min
+        a_x = min(max(a_x, a_min), a_hi if a_hi >= a_min else limit)
+        b_x = (min(max(b_x, a_x + span_min), limit) if limit >= a_x + span_min
+               else min(max(b_x, a_x + gap), limit))
         if b_x - a_x < gap:  # a > b, or both pinned at the limit - keep the order and the air
-            a_x = max(left + metrics.title_min, b_x - gap)
+            a_x = max(a_min, b_x - gap)
         title_w = min(max(metrics.title_min, int(round(a_x - left))), middle)
         column_w = int(round(b_x)) - left - title_w - gap
     # The status column starts at the `b` boundary (plus its air) and runs to the badge; with no shares that is

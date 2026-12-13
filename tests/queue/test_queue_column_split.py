@@ -124,7 +124,9 @@ def _sane(columns, width: int, height: int, m: QueueRowMetrics) -> None:
         assert rect.x() >= -0.01 and rect.y() >= -0.01
         assert rect.right() <= width + 0.01 and rect.bottom() <= height + 0.01
     if columns.properties or columns.source:
-        assert columns.props.x() >= columns.title.right() + m.gap - 0.01
+        # In the path-only band [path_min, props_min) the props LINE rect is empty (x=0) while the path shows.
+        shown = columns.props if columns.properties else columns.path_icon
+        assert shown.x() >= columns.title.right() + m.gap - 0.01
         assert columns.props.right() <= columns.status.x() - m.gap + 0.01
 
 
@@ -238,6 +240,47 @@ def test_dragging_b_moves_the_status_column_and_its_caption(qapp):
     # No dead air: the properties column's right edge is the status air line.
     columns = row.columns()
     assert columns.props.right() == pytest.approx(columns.status.x() - row._metrics.gap)
+
+
+def test_splitters_stop_a_column_minimum_short_of_each_other(qapp):
+    """Neither splitter can be dragged through the other into its column.
+
+    Measured 2026-12-13: `a` could be dragged right until it met `b`` - the
+    properties column vanished under the drag (and the two grab points
+    merged), and `b` could do the same from the left. Whenever the row has
+    room for every floor, the span between the splitters keeps the
+    properties column's visible minimum (`path_min`, the smallest width it
+    is painted at all); only a row too narrow for the floors drops it.
+    """
+    m = QueueRowMetrics()
+    width = 1200
+    for pair in ((0.95, 1.0), (0.20, 0.25)):
+        columns = queue_row_columns(width, 44, m, *pair)
+        assert columns.source, f"{pair}: the properties column vanished between the splitters"
+        span = columns.status.x() - m.gap - columns.title.right()
+        assert span >= m.path_min - 1, f"{pair}: span between splitters is {span} < path_min {m.path_min}"
+        _sane(columns, width, 44, m)
+    # A row too narrow for every floor still drops the column, as shipped.
+    narrow = queue_row_columns(300, 44, m, 0.5, 0.9)
+    assert not narrow.properties and not narrow.source
+
+
+def test_dragging_a_far_right_keeps_the_properties_column(qapp):
+    table = _table(qapp)
+    header = table.header()
+    row = table.body().rows()[0]
+    a0, _b0 = header._boundaries()
+    _drag(qapp, header, a0, 500, "a")
+    _settle(qapp)
+    assert row.columns().source, "dragging a far right swallowed the properties column"
+    a1, b1 = header._boundaries()
+    assert b1 - a1 >= row._metrics.gap + row._metrics.path_min - 1
+
+    _drag(qapp, header, b1, -600, "b")
+    _settle(qapp)
+    assert row.columns().source, "dragging b far left swallowed the properties column"
+    a2, b2 = header._boundaries()
+    assert b2 - a2 >= row._metrics.gap + row._metrics.path_min - 1
 
 
 def test_absurd_shares_and_narrow_row_are_clamped(qapp):
