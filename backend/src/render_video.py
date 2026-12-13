@@ -1021,17 +1021,31 @@ class Render:
                 # true only when the gate is ON: it renders tiles, and the body is wired into the
                 # whole-frame path only. With the gate off the body DOES run, and the old message here
                 # said "fp16 engine runs" in exactly that case - a log line contradicting the render.
-                log("int8 body: the probe admits this video, but the temporal gate renders tiles and the "
-                    "body is wired into the whole-frame path only - against the tiled engine the body "
-                    "loses (56.8 vs 35.85 ms at 1080p), so the fp16 engine runs")
+                log("int8 body: the probe admits this video, but this render takes the TILE path (a tile "
+                    "upscaler exists or `tilesize` is set) and the body is wired into the whole-frame "
+                    "branch only - against the tiled engine the body loses (56.8 vs 35.85 ms at 1080p), "
+                    "so the fp16 engine runs")
             return verdict
         except Exception as error:  # a probe failure must never cost the render
             log(f"int8 probe failed ({error}); staying on the fp16 engine")
             return "fp16"
 
     def _int8_body_serves_this_render(self) -> bool:
-        """The body is wired into the whole-frame path; a created gate means the render is tiled."""
-        return getattr(self, "temporalReuse", None) is None
+        """Whether THIS render takes the whole-frame branch the int8 body is wired into.
+
+        `Upscaler.tile_upscale` (`upscale_torch.py:575-586`) is the one place that decides: a tile
+        upscaler wins first, and the whole-frame branch reaches the body only at `tilesize == 0`. So ask
+        exactly that. The old test - "a gate object exists" - was a proxy for it, and a proxy is how a
+        log line names the wrong cause: the gate USUALLY turns tiling on, but the two facts are distinct
+        and the render is the authority (measured 2026-12-13: a render with the gate on reported the body
+        as excluded "because the gate renders tiles" without ever asking the upscaler).
+        """
+        upscaler = getattr(self, "upscaleOption", None)
+        if upscaler is None:
+            return False
+        if getattr(upscaler, "tile_upscaler", None) is not None:
+            return False
+        return int(getattr(upscaler, "tilesize", 0) or 0) == 0
 
     def _accept_lowpass(self, rgb8, sigma):
         """The acceptance statistic's own coarse scale: the same low-pass the gate's decision is taken at.

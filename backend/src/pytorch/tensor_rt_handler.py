@@ -191,6 +191,15 @@ class TorchTensorRTHandler:
                 "(tensorrt_dynamic_shapes), so torch_tensorrt builds it")
         """Builds a TensorRT engine from the provided model."""
         log(f"Building TensorRT engine {os.path.basename(trt_engine_name)}. This may take a while...")
+        if dtype == torch.float16:
+            # Why fp16 is built even when the preset says int8: this app's int8 is a Triton BODY (the sixteen
+            #64-channel body convolutions) that runs INSIDE this fp16 engine - head, tail, upsampler and the
+            # residual stay here (`pytorch/compact/int8_body.py`). The line above used to read as a bug next to a
+            # "Fast (int8)" setting; naming the split is cheaper than explaining it again (measured 2026-12-13).
+            log("TensorRT fp16 is the CARRIER engine: head, tail, upsampler and residual run here. The int8 body "
+                "replaces only the sixteen body convolutions inside it, and only on the whole-frame path - never on "
+                "a tiled render. The Fast preset FORCES that body with no comparison; a per-video verdict exists "
+                "only under `auto`, which the window does not send (the certification was withdrawn 2026-11-19).")
         
         with suppress_stdout_stderr():
             exported_program = nnmodule_to_dynamo(model, example_inputs, dynamic_shapes=dynamic_shapes)
