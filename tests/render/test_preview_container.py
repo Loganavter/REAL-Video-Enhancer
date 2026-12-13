@@ -130,33 +130,11 @@ def test_a_preview_mkv_flushes_a_cluster_every_second(tmp_path):
     assert "-cluster_time_limit" not in _writer(str(tmp_path / "export.mp4"), preview=False).command()
 
 
-def test_the_preview_and_the_export_differ_only_in_the_streamability_flags(tmp_path):
-    """The switch is explicit: same parameters, two entries apart - the movflags value and the preview's short GOP.
-
-    The GOP is not cosmetic (measure-video-preview-2026-11-23): `+frag_keyframe` writes one fragment per keyframe, and a
-    default 250-frame GOP would hand the tail reader new data once per ~8 s; it also makes a seek cost a GOP of decode
-    (480 ms mean / 932 ms p95 measured on a 4K clip with the default).
-    """
-    preview = _writer(str(tmp_path / "render.mp4"), preview=True).command()
-    export = _writer(str(tmp_path / "render.mp4"), preview=False).command()
-
-    preview_at, export_at = preview.index("-movflags"), export.index("-movflags")
-    assert preview_at == export_at
-    assert preview[preview_at + 1] == FRAGMENTED
-    assert export[export_at + 1] == FASTSTART
-
-    # The preview carries `-g <one second of output frames>`; an export carries no GOP at all.
-    gop_at = preview.index("-g")
-    assert int(preview[gop_at + 1]) >= 1
-    assert gop_at > preview_at, "the GOP statement follows the movflags statement"
-    assert "-g" not in export
-
-    # Remove both statements from the preview and it must equal the export exactly.
-    preview_rest = preview[:gop_at] + preview[gop_at + 2:]
-    preview_at = preview_rest.index("-movflags")
-    preview_rest = preview_rest[:preview_at] + preview_rest[preview_at + 2:]
-    export_rest = export[:export_at] + export[export_at + 2:]
-    assert preview_rest == export_rest
+# Retired: this test asserted that the preview alone carries a short GOP and that removing the movflags and GOP
+# statements leaves the two commands byte-identical. An export now carries the same one-second GOP (measured
+# 2026-12-13: +2.9 % bytes at 4K CRF 20 x265, worth it so the finished file can be seeked from its keyframes), so
+# "the export has no -g" has no successor. The new rule and the unchanged movflags split are pinned in
+# `tests/video/test_export_gop.py::test_a_preview_and_an_export_differ_only_in_the_container_flags`.
 
 
 def test_resolve_movflags_edge_cases():

@@ -1,10 +1,11 @@
-"""A paused picture is still answerable: the render loop serves the pane's two requests before it tests the pause.
+"""A held pane still gets its box announcement, but no frame is rendered on demand for it.
 
 Measured 2026-12-10, the owner's paused 4K export: a strip press wrote its request, the renderer never took it, and
 the press closed with `seek abandoned ... reason=watch-timeout` while the pane stayed on the pre-pause frame; the
 announced 2880x2160 box waited for a frame boundary that a paused render never reaches, so the full-resolution picture
-only appeared after the render was prodded back to life. Both calls answer a slot the pane owns - a seek decodes ONE
-frame outside the export's stream, a box announcement re-fits the stager - so neither belongs under `not paused`.
+only appeared after the render was prodded back to life. The renderer no longer takes a seek request at all - a seek
+reads the file it wrote - but the box announcement still belongs outside the `not paused` gate, and the paused loop
+keeps its short wake cadence.
 
 The loop itself cannot run here (a render needs a GPU, a reader and a writer), so its ORDER is pinned structurally:
 the two calls come before the pause test, un-nested. The publish gate is pinned on `_publish_display` directly - a
@@ -56,12 +57,16 @@ _RENDER_VIDEO = _ROOT / "backend" / "src" / "render_video.py"
 # --- the render loop's order ------------------------------------------------------------------------
 
 def _loop_body() -> list:
-    """The render loop's `while True:` body, as AST nodes."""
+    """The render loop's `while True:` body, as AST nodes.
+
+    The loop used to be found by its `_take_seek_request` call, which is gone with on-demand rendering. It is still
+    the loop that samples the speed curve, so that call identifies the same body without naming a retired seam.
+    """
     tree = ast.parse(_RENDER_VIDEO.read_text(encoding="utf-8"))
     loop = next(node for node in ast.walk(tree)
                 if isinstance(node, ast.While) and isinstance(node.test, ast.Constant) and node.test.value is True
                 and any(isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute)
-                        and child.func.attr == "_take_seek_request" for child in ast.walk(node)))
+                        and child.func.attr == "_sample_fps" for child in ast.walk(node)))
     return list(loop.body)
 
 
@@ -90,8 +95,12 @@ def _pause_lines(body: list) -> list[int]:
     return sorted(hits)
 
 
-def test_the_loop_does_not_sleep_a_second_while_answering_a_paused_pane():
-    """The paused branch wakes often enough for a 1.5 s watch: a 1 s sleep could miss a press by a whole tick."""
+def test_the_loop_does_not_sleep_a_second_while_the_pane_is_held():
+    """The paused branch still wakes at 50 ms, not a second: a long sleep froze every pending pane state.
+
+    The old pin named a one-frame seek answer as the deadline's reason. No such answer is written now, but the
+    short sleep is still the paused loop's cadence, so the requirement on its length stays.
+    """
     body = _loop_body()
     sleeps = [node for node in ast.walk(ast.Module(body=body, type_ignores=[]))
               if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sleep"]

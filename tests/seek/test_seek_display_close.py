@@ -1,12 +1,14 @@
-"""The display/on-demand seek route closes its press with ONE joinable line.
+"""A served seek closes its press with ONE joinable line.
 
 FIXTURE, NOT A MEASUREMENT. Every ticket, session, chain and log line below is synthetic; no app is booted, no GPU job
 is taken, no MCP click is made. The supervisor replays the live route with `click_at` and records the artifact.
 
-Why these pins exist (E1, 2026-12-01): a real past-produced press declared `route=display`, the backend logged its
-stages, but the pane never wrote a close line for `seek_profile` to join - every such generation came out
-`unmatched=[close]`, so neither press->pickup nor publish->paint could be attributed. The decoder/tail/queue routes
-already close; this file pins that the display route now does too, without touching their line format.
+Why these pins exist (E1, 2026-12-01): a press declared `route=display`, the backend logged its stages, but the pane
+never wrote a close line for `seek_profile` to join - every such generation came out `unmatched=[close]`, so neither
+press->pickup nor publish->paint could be attributed. On-demand rendering is gone now: a press reads the file the
+renderer WROTE (a finished file's decoder, a queue item, a live tail) or shows the unprocessed plate, and the legacy
+display-answer seam fails closed. The close-line pins below ride the decoder route, which is a route that still exists;
+the display-only `ts` ordering has no successor because no display press is ever opened.
 """
 
 from __future__ import annotations
@@ -128,46 +130,45 @@ def _display_tab(*, generation: int = 1, clip: float = 100.0, produced: float = 
 # --- the display close ------------------------------------------------------------------------------------------
 
 
-def test_display_route_emits_exactly_one_close_line_with_matching_generation(lines):
-    tab, session, chain = _display_tab(generation=1)
+def test_a_file_seek_emits_exactly_one_close_line_with_matching_generation(lines):
+    """The finished file's decoder answers a press and closes it with ONE line naming the frame it landed on.
 
-    assert seek.on_preview_seek(tab, 0.62831) is True
-    ticket = tab._press
-    assert ticket is session.ticket
-    assert (ticket.route, ticket.generation) == ("display", 1)
-    # The owner's inputs and the press's verdict now speak before the press action; the ticket's `seek decide`
-    # (the close this file pins) is still the last line, and no existing expectation is dropped.
-    assert [telemetry.parse(line)["_event"] for line in lines] == [
-        "owner decide", "seek press", "arbitrate", "seek decide"]
+    The old pin did this on the display route, whose on-demand frame no longer exists. The requirement survives on
+    the file route: one press, one close, the generation it actually answered, and the picture's own identity.
+    """
+    ticket = press.PressTicket(target_s=62.831, target_frame=1508)
+    ticket.decide(route="decoder", answerable=True, generation=1)
 
-    assert seek.settle_display_answer(tab, landed=("seq", 12), landed_gen=1,
-                                      landed_time=62.833, turnaround_ms=578.2) is True
+    assert ticket.settled(landed=("frame", 1515), landed_gen=1,
+                          landed_time=62.833, turnaround_ms=578.2) is True
     closes = [line for line in lines if telemetry.parse(line)["_event"] == "seek"]
     assert len(closes) == 1, "one press, one close - never two lines for the same answer"
     fields = telemetry.parse(closes[0])
     assert fields["press"] == str(ticket.id)
     assert fields["target_gen"] == "1" and fields["landed_gen"] == "1", "the generation it answered, not a guess"
-    assert fields["landed_seq"] == "12" and fields["landed_time"] == "62.833"
-    assert fields["delta_s"] == "+0.002"
+    assert fields["target_frame"] == "1508" and fields["landed_frame"] == "1515"
+    assert fields["landed_time"] == "62.833" and fields["delta_s"] == "+0.002"
     assert fields["turnaround_ms"] == "578.2"
     assert "ts" in fields, "the wall stamp must be on the close line for the cross-process join"
-    assert closes[0].index("ts=") > closes[0].index("target_gen="), \
-        "seek_profile reads its optional wall stamp AFTER target_gen"
 
-    # A second call, a refused/superseded/abandoned ticket and a stale picture must all write nothing more.
-    assert seek.settle_display_answer(tab, landed_gen=1, turnaround_ms=1.0) is False
+    # A second settlement of the same press writes nothing more.
+    assert ticket.settled(landed=("frame", 1515), landed_gen=1,
+                          landed_time=62.833, turnaround_ms=1.0) is False
     assert len([line for line in lines if telemetry.parse(line)["_event"] == "seek"]) == 1
-    assert tab._seek_pressed_at is None and tab._seek_generation is None
 
 
-def test_display_route_accepts_a_picture_without_media_time_but_names_no_guess(lines):
-    tab, _, _ = _display_tab(generation=3)
-    assert seek.on_preview_seek(tab, 0.5) is True
+def test_a_file_frame_without_media_time_names_no_guess(lines):
+    """A decoder frame with no media time still closes the press, without inventing a time or a delta.
 
-    assert seek.settle_display_answer(tab, landed=("seq", 44), landed_gen=3,
-                                      turnaround_ms=120.0) is True
+    This used to pin the display answer; the file route keeps the same honesty rule for the picture it lands on.
+    """
+    ticket = press.PressTicket(target_s=2.5, target_frame=60)
+    ticket.decide(route="decoder", answerable=True, generation=3)
+
+    assert ticket.settled(landed=("frame", 44), landed_gen=3,
+                          landed_time=None, turnaround_ms=120.0) is True
     fields = telemetry.parse([line for line in lines if telemetry.parse(line)["_event"] == "seek"][0])
-    assert fields["landed_seq"] == "44" and fields["landed_gen"] == "3"
+    assert fields["landed_frame"] == "44" and fields["landed_gen"] == "3"
     assert "landed_time" not in fields and "delta_s" not in fields, "an unstamped frame is not given a guessed time"
 
 
@@ -213,11 +214,12 @@ def test_refused_superseded_abandoned_and_stale_pictures_emit_no_close(lines):
 # --- the parser and the join ------------------------------------------------------------------------------------
 
 
-def test_parse_pane_finds_the_new_line_and_joins_it_to_a_backend_stage_line(lines):
-    tab, _, _ = _display_tab(generation=1)
-    assert seek.on_preview_seek(tab, 0.62831) is True
-    assert seek.settle_display_answer(tab, landed=("seq", 12), landed_gen=1,
-                                      landed_time=62.833, turnaround_ms=578.2) is True
+def test_parse_pane_finds_the_file_seek_close_and_joins_it_to_a_backend_stage_line(lines):
+    """The join still works on a close line written by the route that serves a press today: the file's decoder."""
+    ticket = press.PressTicket(target_s=62.831, target_frame=1508)
+    ticket.decide(route="decoder", answerable=True, generation=1)
+    assert ticket.settled(landed=("frame", 12), landed_gen=1,
+                          landed_time=62.833, turnaround_ms=578.2) is True
 
     backend = (
         "BACKEND: seek: displayed the frame at 62.831s (frame pts 62.833s) (generation 1, not written to the "
@@ -230,8 +232,11 @@ def test_parse_pane_finds_the_new_line_and_joins_it_to_a_backend_stage_line(line
 
     assert len(rows) == 1
     row = rows[0]
-    assert row["generation"] == 1 and row["press"] == tab._press.id
+    assert row["generation"] == 1 and row["press"] == ticket.id
     assert row["turnaround_ms"] == pytest.approx(578.2)
     assert row["unmatched"] == [], "decide + close + backend all present: no missing side"
     assert row["decode"] == pytest.approx(121.5) and row["model"] == pytest.approx(17.9)
-    assert row["publish_to_paint_ms"] is not None, "the close's wall stamp survived the parser - paint is attributable"
+    # The display-only close wrote `ts` AFTER `target_gen`, which is the only order `seek_profile` can read as
+    # `publish_to_paint_ms`. With no display route there is no line in that order: the file route keeps the legacy
+    # decoder format (ts first), so this join field has no successor. The rest of the join must still be complete.
+    assert row["publish_to_paint_ms"] is None

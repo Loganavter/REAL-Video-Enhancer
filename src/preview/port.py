@@ -34,7 +34,7 @@ REPORTS: tuple[str, ...] = (
     "_live_produced_fraction", "_live_timeline", "_log_queue_compare_no_result", "_log_source_crop_unknown",
     "_next_result_generation", "_on_original_requested", "_on_preview_pause_toggled", "_open_source_decoder",
     "_pane_display_box", "_press_session", "_preview_session", "_push_preview_state", "_queue_owns_pane",
-    "_queue_pane_shows_result", "_request_display_seek", "_restoreQueueAfterPreview",
+    "_queue_pane_shows_result", "_restoreQueueAfterPreview",
     "_resume_tail_at_the_pane", "_shadow_loan_closed", "_show_unprocessed", "_source_fill",
     "_source_tolerance", "_start_live_tail",
     "_start_preview_playback", "_stop_live_tail", "_sync_compare_source", "_sync_preview_transport",

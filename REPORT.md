@@ -1,9 +1,9 @@
 # The Logs block: emitter audit and policy
 
 The Logs tab (`src/ui/pages/tab_5.py` -> `ConsoleView`) is a **pure consumer**. `RenderJobController.worker`
-reads the backend child's merged stdout/stderr line by line (`src/jobs/render_job.py:290`), runs every line
+reads the backend child's merged stdout/stderr line by line (`src/jobs/render_job.py:336`), runs every line
 through `src/ui/render/render_log.py:RenderLogFilter`, and appends what survives to `renderLogLines`; `syncRenderConsole`
-(`src/ui/tabs/ProcessTab.py:6131`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
+(`src/ui/tabs/ProcessTab.py:6277`) paints them. The app's own `src/Util.log()` writes `log.txt`, not the block. So a
 policy for the block belongs at the backend emitters, and that is where this change puts it.
 
 One shared module, `backend/src/utils/LogPolicy.py`, is imported by both processes (`src/Util.py` loads it by path
@@ -39,38 +39,38 @@ frame/body call; **250f** = every 250 rendered frames.
 |---|---|---|---|
 | 119/131 | `borders: ...` / machine `BORDERS ...` record | job | info |
 | 278/281/285 | working directory, invalid input | job | info |
-| 357 | **new** `phase: video probe N ms (WxH, frames, fps)` | job | info |
+| 358 | **new** `phase: video probe N ms (WxH, frames, fps)` | job | info |
 | 326/348/351 | 10-bit / 8-bit pipe decisions | job | info |
-| 429 | `Detecting borders` | job | info |
-| 441 | `Detected borders: ...` | job | info |
-| 451 | `Using backend: ...` | job | info |
-| 460 | **new** `phase: model load upscale '<name>' N ms` | job | info |
-| 462 | `Using Upscaling Model: ...` | job | info |
-| 474/477 | `Using Extra Restoration Model` + **new** `phase: model load restoration '<name>' N ms` | job, per model | info |
-| 484/486 | **new** `phase: model load interpolation '<name>' N ms` + `Using Interpolation Model` | job | info |
-| 490 | `debug: after hotReload ...` (was `DEBUG after hotReload`) | job | **debug** |
+| 430 | `Detecting borders` | job | info |
+| 442 | `Detected borders: ...` | job | info |
+| 452 | `Using backend: ...` | job | info |
+| 461 | **new** `phase: model load upscale '<name>' N ms` | job | info |
+| 463 | `Using Upscaling Model: ...` | job | info |
+| 475/478 | `Using Extra Restoration Model` + **new** `phase: model load restoration '<name>' N ms` | job, per model | info |
+| 485/487 | **new** `phase: model load interpolation '<name>' N ms` + `Using Interpolation Model` | job | info |
+| 491 | `debug: after hotReload ...` (was `DEBUG after hotReload`) | job | **debug** |
 | 423-430 | override/model scale/config lines | job | info |
-| 548 | **new** `phase: reader open N ms` | job | info |
-| 588 | **new** `phase: writer/encoder init N ms` | job | info |
+| 549 | **new** `phase: reader open N ms` | job | info |
+| 589 | **new** `phase: writer/encoder init N ms` | job | info |
 | 519-545 | display / seek channel setup | job | info |
 | 573-635 | reuse gate, auto-gate and correction config | job | info |
-| 836 | **new** `phase: backend init N ms (backend, device, precision); N s since process start` | job | info |
+| 811 | **new** `phase: backend init N ms (backend, device, precision); N s since process start` | job | info |
 | 725-730 | tile probe stats / reason / failure | job | info |
 | 764-779 | int8 probe stats / verdict / failure | job | info |
 | 839/976/987/1001/1010/1021 | auto-gate calibration and tuner summaries | job | info |
 | 1042/1046/1374/1382 | reuse/correction/calibration failures | job (on failure) | info |
 | 1115/1117 | run report written / failed | job | info |
 | 1165/1226/1232/1252/1254 | seek request/preview lines | req | info |
-| 2102 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
-| 2110 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
-| 2157 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
+| 1924 | `startup: first frame enqueued N s after process start` | job (guarded by `JobPhases`) | info |
+| 1932 | `reuse: ...` progress | 250f, **now rate-limited to <=1/s** | info |
+| 1979 | `render loop: N s for M frames (N ms/frame), total ...` | job (guarded) | info |
 | 1465/1467/1487/1503 | temporal-reuse, tuner, tile and seek-reader summaries | job | info |
-| 2177 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
+| 1999 | `profile over N frames: gate ... model wall ... unaccounted ...` | job | **debug** |
 | 1512 | pyinstrument dump (inside a `"""` block, dead) | never | - |
-| 2369/2377/2500 | `Setting up ...` | job | info |
+| 2181/2189/2312 | `Setting up ...` | job | info |
 | 1611/1617 | int8 calibration frames / forced fit | job | info |
 | 1637/1648/1651 | determinism diagnostics (`RVE_DIAG_*`) | job, env-gated | info |
-| 2473 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
+| 2285 | `debug: after assign ...` (was `DEBUG after assign`) | job | **debug** |
 | 1692/1695 | scene detection on/off | job | info |
 
 ### `backend/src/utils/util.py`
@@ -142,7 +142,7 @@ emitter-level debt: the same `debug` gate should be applied when that file is ne
 | file:line | what | frequency |
 |---|---|---|
 | `backend/src/utils/scene_detect.py:150` | `Transition Mismatch ... skipping` | per mismatch |
-| `backend/src/io/ffmpeg_write.py:776` | `Failed to read FFmpeg log file` | job failure |
+| `backend/src/io/ffmpeg_write.py:790` | `Failed to read FFmpeg log file` | job failure |
 | `backend/src/utils/frame.py:39` | `Initialized Frame PyTorch utils` | once |
 | `backend/src/utils/util.py:63` | `Failed to remove file!` | on failure |
 | `backend/src/utils/get_ffmpeg.py:18-30` | download progress | startup only |
@@ -451,7 +451,7 @@ After the wave the field has ONE writer and two assignment sites in the whole tr
 
 | site | writes | announces to the engine |
 |---|---|---|
-| `src/preview/use_cases/seek.py:99` (`set_display_ask`) | `True` (a press arms the ask, then names its generation) and `False` (an answer, a new job's loan, a clear, a transport toggle) | `LoanAsked` (open, with the generation) / `LoanClosed` (close) - one fact, one announcement; the ASKED moment moved to `_preview_asked_moment` without moving this write surface |
+| `src/preview/use_cases/seek.py:113` (`set_display_ask`) | `True` (a press arms the ask, then names its generation) and `False` (an answer, a new job's loan, a clear, a transport toggle) | `LoanAsked` (open, with the generation) / `LoanClosed` (close) - one fact, one announcement; the ASKED moment moved to `_preview_asked_moment` without moving this write surface |
 | `src/preview/display_bridge.py:82` | `False` (the constructor's default: a fresh block has no ask) | nothing - a block that has never been asked cannot close an ask |
 
 The four closes and the open all call `set_display_ask`; none of them touches the field. `ProcessTab._admit_picture`

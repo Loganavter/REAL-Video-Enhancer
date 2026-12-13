@@ -257,8 +257,11 @@ def test_request_display_seek_returns_false_and_writes_nothing_without_a_process
     assert getattr(unknown_clip, "_display_seek_pending", False) is False
 
 
-def test_request_display_seek_asks_the_chain_and_parks_a_held_pane():
-    """The accepted request writes the newest-wins slot and the generation; a held pane asks for that one frame."""
+def test_request_display_seek_fails_closed_even_with_a_live_process_and_clip():
+    """A block, a live render and a known length used to make this ask succeed; now none of them can answer it.
+
+    The request writes no seek slot, no wanted byte, no ask and no generation: no backend renders a frame on demand.
+    """
     chain = _Chain()
     tab = _owner(
         _display=SimpleNamespace(attached=True),
@@ -266,16 +269,17 @@ def test_request_display_seek_asks_the_chain_and_parks_a_held_pane():
         _clip_duration=lambda owner=None: 10.0,
         _display_chain=lambda: chain,
         _preview_paused=True,
+        _preview_playhead=0.0,
         _seek_pressed_at=1.0,
     )
 
-    assert seek.request_display_seek(tab, 0.5, hold=True) is True
+    assert seek.request_display_seek(tab, 0.5, hold=True) is False
 
-    assert chain.seeks == [5.0], "the share must become seconds once, against the clip"
-    assert chain.wants == [True], "a held pane must ask the renderer for exactly the requested frame"
-    assert tab._seek_generation == 4
-    assert tab._display_seek_pending is True
-    assert tab._preview_playhead == pytest.approx(5.0)
+    assert chain.seeks == [], "no on-demand frame is asked for, even with a process to answer a request"
+    assert chain.wants == [], "the held pane never arms the renderer for a frame it will not render"
+    assert getattr(tab, "_seek_generation", None) is None
+    assert getattr(tab, "_display_seek_pending", False) is False
+    assert tab._preview_playhead == 0.0
 
 
 # --- the pause toggle must not drop an in-flight request (audit §6.8) -----------------------------
@@ -450,11 +454,12 @@ def _refused(tab, fraction: float, reason: str):
         f"{reason}: the record must name the reason, got {None if ticket is None else ticket.reason!r}")
 
 
-def test_a_refused_press_answers_false_for_every_refusal_the_audit_names():
-    """No block / no process / unknown clip length: the three refusals §6.4 names, each one an ANSWER.
+def test_a_press_answers_every_case_the_audit_names():
+    """The three §6.4 cases still report an answer in the record - never silence, never a bare `return`.
 
-    Breaks it: the pre-fix shape of `use_cases/seek.py` (every refusal a bare `return`), which makes this test see
-    `None` instead of `False` - the state the adapter above read as "accepted".
+    A preview with no route refuses. The other two used to refuse because nothing would render a frame on demand;
+    now they ARE answered - by the unprocessed plate and by keeping the last rendered frame - and the record names
+    which rule served the press. The audit's requirement is the ANSWER, not which route supplies it.
     """
     # A preview without a usable block: its tail is all there is, and this press cannot reach it.
     session = PreviewSession()
@@ -462,22 +467,27 @@ def test_a_refused_press_answers_false_for_every_refusal_the_audit_names():
                       _clip_duration=lambda owner=None: 10.0, _live_produced_fraction=lambda: 0.9)
     _refused(no_block, 0.4, "preview-without-a-block")
 
-    # A preview whose block is attached but whose render is gone: nothing would render that one frame.
+    # A preview whose render is gone: a press past the written band shows the plate; no frame is rendered for it.
     no_process = _owner(isPreview=True, _display=SimpleNamespace(attached=True), renderProcess=None,
                         _press_session=lambda: PreviewSession(),
                         _clip_duration=lambda owner=None: 10.0, _live_produced_fraction=lambda: 0.9)
     no_process._request_display_seek = lambda fraction, hold: seek.request_display_seek(
         no_process, fraction, hold=hold)
-    _refused(no_process, 0.4, "no-process-or-unknown-length")
+    assert seek.on_preview_seek(no_process, 0.4) is True
+    ticket = no_process._press
+    assert (ticket.route, ticket.reason) == ("unprocessed", "the frame is not in the written output yet")
 
-    # An export with a live render but an unknown clip length: a share cannot become seconds.
+    # An export with a live render but an unknown clip length: no share can become seconds, but the last rendered
+    # frame (or the plate) is still an answer, and the growing MP4's index is named as the reason.
     unknown_clip = _owner(isPreview=False, _display=SimpleNamespace(attached=True),
                           renderProcess=_Process(alive=True), _press_session=lambda: PreviewSession(),
                           _clip_duration=lambda owner=None: 0.0, _live_produced_fraction=lambda: 0.9,
                           _update_display_wanted=lambda: None, _display_seek_pending=True)
     unknown_clip._request_display_seek = lambda fraction, hold: seek.request_display_seek(
         unknown_clip, fraction, hold=hold)
-    _refused(unknown_clip, 0.4, "no-render-and-no-file-decoder")
+    assert seek.on_preview_seek(unknown_clip, 0.4) is True
+    ticket = unknown_clip._press
+    assert ticket.route == "unreadable" and "faststart" in ticket.reason
 
 
 def test_the_decoder_route_answers_an_acceptance_and_watches_the_asked_time():

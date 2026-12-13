@@ -364,18 +364,29 @@ def test_leaving_the_queue_tab_pauses_and_the_tail_repaints_at_the_render_head(f
     assert tail.sought_past_edge == [True], "the head is the renderer's, not the tail's own stale edge"
 
 
-def test_leaving_the_queue_tab_asks_the_display_feed_for_the_render_edge(fake_decoder):
+def test_leaving_the_queue_tab_hands_the_render_edge_to_the_tail_not_the_display_feed(fake_decoder):
+    """Leaving still points the pane at what can answer the render's edge - now the tail, never a display ask.
+
+    The on-demand feed used to be handed a seek for the produced edge and a one-frame loan. No renderer decodes a
+    frame on demand, so the hand-back goes to the live tail, which reads the frame from the growing output file.
+    """
     pane = _Pane()
     reader = _Reader()
-    tab = _tab(pane=pane, paused=False, reader=reader, alive=True)
+    tail = _Tail(produced_seconds=2.0)
+    tab = _tab(pane=pane, paused=False, reader=reader, alive=True, tail=tail)
     tab.max_value = 100
-    tab.currentFrame = 60
+    tab.currentFrame = 60                                           # 60 % of a 10 s clip = 6.0 s
     tab._on_inner_tab_changed(_QUEUE_TAB)                           # no remembered selection: empty
 
     tab._on_inner_tab_changed(0)
 
-    assert reader.seeks == [pytest.approx(6.0)], "the feed is asked for the frame at the render's produced edge"
-    assert tab._display_seek_pending is True, "a held pane buys exactly that one frame"
+    assert tab._queue_owns_pane() is False
+    assert tail.seeks == [pytest.approx(6.0)], "the tail is pointed at the render's produced edge"
+    assert tail.paused is True
+    assert tab._preview_paused is True, "leaving the tab holds the render's picture"
+    assert reader.seeks == [], "no on-demand frame is asked of the display feed"
+    assert not any(reader.wants), "the held pane never arms the request byte"
+    assert tab._display_seek_pending is False and tab._seek_generation is None
 
 
 # --- (e) every switch pauses, queue or not -----------------------------------------------------------
