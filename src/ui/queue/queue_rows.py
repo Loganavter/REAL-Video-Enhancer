@@ -1333,13 +1333,18 @@ def _path_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowCol
 
 
 def _status_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors) -> list[ButtonRow]:
-    """The estimate over the rate, right-aligned in the status column - two short rows, one narrow column."""
+    """The estimate over the rate, right-aligned in the status column - two short rows, one narrow column.
+
+    Both rows elide like every other text line in the cell: the column is flexible (the `b` splitter is its left
+    edge), but at its floor width - or on a narrow row, or in a language whose state word is long ("Cancelled",
+    «Отменено») - a non-eliding row was hard-clipped mid-glyph at the region edge with no ellipsis to say so.
+    """
     from ..theme.toolkit_boot import MONO_ROLE
 
-    rows = [ButtonRow(text=text.status_top, size=metrics.status_font, elide=False,
+    rows = [ButtonRow(text=text.status_top, size=metrics.status_font, elide=True,
                       h_align=Qt.AlignmentFlag.AlignRight, color=colors.label, family=MONO_ROLE)]
     if text.status_bottom:
-        rows.append(ButtonRow(text=text.status_bottom, size=metrics.status_font, elide=False,
+        rows.append(ButtonRow(text=text.status_bottom, size=metrics.status_font, elide=True,
                               h_align=Qt.AlignmentFlag.AlignRight, color=colors.muted, family=MONO_ROLE))
     return rows
 
@@ -1377,7 +1382,7 @@ def _badge_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowCo
 
     if not text.percent:
         return []
-    return [ButtonRow(text=text.percent, size=metrics.badge_font, elide=False, ratio=1.0,
+    return [ButtonRow(text=text.percent, size=metrics.badge_font, elide=True, ratio=1.0,
                       h_align=Qt.AlignmentFlag.AlignHCenter, color=colors.accent, family=MONO_ROLE)]
 
 

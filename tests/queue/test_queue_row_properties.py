@@ -225,6 +225,33 @@ def test_the_percentage_badge_is_square_and_its_text_is_centred(qapp):
     assert QUEUE_BADGE_RADIUS_PX != QUEUE_ROW_RADIUS_PX, "the badge took the row's radius"
 
 
+# --- 2b. every text line in the cell elides when it does not fit --------------------------------------------
+
+
+def test_every_text_line_in_the_cell_elides(qapp):
+    """Title, properties, path, status and badge rows all truncate with an ellipsis.
+
+    Measured 2026-12-13: the status and badge rows were the only `elide=False`
+    lines in the cell, so at the status column's floor width (or a narrow
+    row, or a long localized state word) their text was hard-clipped
+    mid-glyph at the region edge instead of ending in an ellipsis like the
+    title, properties and path lines beside them.
+    """
+    _table, _queue, row, _job_ = _table_row(qapp, rendering=True)
+    text = row.row_text()
+    assert text.status_top and text.percent, "the row has no status/badge text to paint"
+
+    seen = {}
+    for region_id in (QUEUE_REGION_TITLE, QUEUE_REGION_PROPS, QUEUE_REGION_PATH,
+                      QUEUE_REGION_STATUS, QUEUE_REGION_BADGE):
+        rows = row.region_rows(region_id)
+        seen[region_id] = rows
+        for item in rows:
+            assert item.elide, f"{region_id}: {item.text!r} does not elide at the region edge"
+    assert seen[QUEUE_REGION_STATUS], "the status region paints no text rows"
+    assert seen[QUEUE_REGION_BADGE], "the badge region paints no text rows"
+
+
 # --- 3. the folder glyph and the path line share one vertical centre -----------------------------------------------
 
 
