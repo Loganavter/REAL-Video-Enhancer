@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QRegion
 from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
 from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
@@ -2890,6 +2890,8 @@ class QueueHeaderStrip(QWidget):
         #: The table (or a probe) that applies a share pair to the rows on every move.
         self._controller: Any = None
         self._drag: str | None = None
+        #: Whether the app-level drag filter is installed (see `eventFilter`).
+        self._split_filter_on = False
         self.setMouseTracking(True)
         from ..text.typography import CAPTION_PT, apply
         from sli_ui_toolkit.widgets import Text
@@ -3039,17 +3041,44 @@ class QueueHeaderStrip(QWidget):
             self.set_column_split(pair[0], pair[1])
         self._drag = hit
         self.setCursor(Qt.CursorShape.SplitHCursor)
-        # No grabMouse: the xcb/Wayland plugins support grabbing only for popup windows and print a warning per
-        # call, while the pointer stays inside this widget for the whole drag anyway - moves arrive regardless.
+        # No grabMouse (the plugins support it only for popups and warn per
+        # call): an app-level filter carries the drag instead, so moves keep
+        # arriving after the pointer leaves this thin band - without it the
+        # drag died the moment the cursor left the header strip.
+        self._set_split_filter(True)
         event.accept()
 
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt API
-        x = float(event.position().x())
-        if self._drag is None:
-            self.setCursor(Qt.CursorShape.SplitHCursor if self._hit_boundary(x) is not None
-                           else Qt.CursorShape.ArrowCursor)
-            super().mouseMoveEvent(event)
+    def _set_split_filter(self, on: bool) -> None:
+        if on is self._split_filter_on:
             return
+        self._split_filter_on = bool(on)
+        app = QCoreApplication.instance()
+        if app is None:
+            return
+        try:
+            if on:
+                app.installEventFilter(self)
+            else:
+                app.removeEventFilter(self)
+        except Exception:
+            self._split_filter_on = False
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
+        if not self._split_filter_on or obj is self or self._drag is None:
+            return False
+        etype = event.type()
+        if etype == QEvent.Type.MouseMove:
+            if event.buttons() & Qt.MouseButton.LeftButton:
+                local = self.mapFromGlobal(event.globalPosition().toPoint())
+                self._split_drag_to(float(local.x()))
+            return False
+        if etype == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            local = self.mapFromGlobal(event.globalPosition().toPoint())
+            self._split_drag_end(float(local.x()))
+            return False
+        return False
+
+    def _split_drag_to(self, x: float) -> None:
         share = (x - float(getattr(self, "_row_span", 0))) / float(max(1, self._band_width()))
         a, b = self._split
         pair = (share, b) if self._drag == "a" else (a, share)
@@ -3058,24 +3087,32 @@ class QueueHeaderStrip(QWidget):
             controller.set_column_split(pair[0], pair[1])
         else:
             self.set_column_split(pair[0], pair[1])
+
+    def _split_drag_end(self, x: float) -> None:
+        share = (x - float(getattr(self, "_row_span", 0))) / float(max(1, self._band_width()))
+        a, b = self._split
+        pair = (share, b) if self._drag == "a" else (a, share)
+        self._drag = None
+        self._set_split_filter(False)
+        self.setCursor(Qt.CursorShape.SplitHCursor if self._hit_boundary(x) is not None
+                       else Qt.CursorShape.ArrowCursor)
+        self.split_changed.emit(pair[0], pair[1])
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt API
+        x = float(event.position().x())
+        if self._drag is None:
+            self.setCursor(Qt.CursorShape.SplitHCursor if self._hit_boundary(x) is not None
+                           else Qt.CursorShape.ArrowCursor)
+            super().mouseMoveEvent(event)
+            return
+        self._split_drag_to(x)
         event.accept()
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt API
         if self._drag is None:
             super().mouseReleaseEvent(event)
             return
-        x = float(event.position().x())
-        share = (x - float(getattr(self, "_row_span", 0))) / float(max(1, self._band_width()))
-        a, b = self._split
-        pair = (share, b) if self._drag == "a" else (a, share)
-        self._drag = None
-        try:
-            self.releaseMouse()
-        except Exception:  # pragma: no cover - no grab was taken
-            pass
-        self.setCursor(Qt.CursorShape.SplitHCursor if self._hit_boundary(x) is not None
-                       else Qt.CursorShape.ArrowCursor)
-        self.split_changed.emit(pair[0], pair[1])
+        self._split_drag_end(float(event.position().x()))
         event.accept()
 
     def heightHint(self) -> int:
