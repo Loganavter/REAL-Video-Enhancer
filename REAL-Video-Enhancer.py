@@ -1221,6 +1221,12 @@ class MainWindow(QMainWindow):
         self.renderQueue.set_locked(True)
         for child in enabled_widget_children(self.page_handles.encoder.encoderSettings):
             child.setEnabled(False)
+        # The command line itself stays editable: a running job encodes from the snapshot taken
+        # when it was queued, and the field is the pending manual command the NEXT queued item
+        # will take - locking it only forbade preparing that item while the queue accepts it.
+        command_field = getattr(self.page_handles.encoder, "EncoderCommand", None)
+        if command_field is not None:
+            command_field.setEnabled(True)
         self.page_handles.proc.RenderedPreviewControlsContainer.setEnabled(False)
         general.scrollArea_4.setEnabled(True)
         # The settings form is locked through its SECTIONS, not by disabling the scroll contents: the contents also

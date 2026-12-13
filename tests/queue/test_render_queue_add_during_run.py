@@ -399,12 +399,16 @@ def test_the_add_row_stays_usable_while_a_render_runs(qapp):
         def set_locked(self, locked: bool) -> None:
             self.locked = bool(locked)
 
+    from sli_ui_toolkit.widgets import CustomLineEdit
+
+    encoder_settings = QWidget()
+    command_field = CustomLineEdit(encoder_settings)
     window = SimpleNamespace(
         page_handles=SimpleNamespace(
             general=page,
             proc=SimpleNamespace(RenderedPreviewControlsContainer=QWidget()),
             advanced=SimpleNamespace(advancedSettings=QWidget()),
-            encoder=SimpleNamespace(encoderSettings=QWidget()),
+            encoder=SimpleNamespace(encoderSettings=encoder_settings, EncoderCommand=command_field),
         ),
         renderQueue=_Queue(),
     )
@@ -423,6 +427,9 @@ def test_the_add_row_stays_usable_while_a_render_runs(qapp):
     assert not page.upscaleModelComboBox.isEnabled(), (
         "the settings form must stay locked: a running job's options are not editable")
     assert not page.qualityPresetComboBox.isEnabled()
+    assert command_field.isEnabled(), (
+        "the encoder command line is locked during a render - the next queued item "
+        "cannot be given a manual command while the queue accepts it")
 
     enable()
 
