@@ -447,12 +447,15 @@ class DisplayBridge(QObject):
     # -- the one-frame loan -------------------------------------------------------------------------
 
     def ask(self, fraction: float, *, hold: bool = True) -> bool:
-        """Ask the running render for one frame at `fraction`; True when the request went out.
+        """The legacy frame-0 ask; fails closed because no renderer decodes a frame on demand any more.
 
-        The ask is REMEMBERED here because a rendered pane can be empty for a while after it: a request written before
-        the renderer attaches is that process's baseline and is never acted on, so the tick re-asks until a picture
-        answers it (`_renew_start_loan`). The seek use case is the one writer of the block and the transport.
+        A seek now reads the frame the renderer WROTE from the output file (the live tail) and past the produced edge
+        shows the unprocessed plate. The ask/loan fields stay on this object for pictures already in flight and for
+        hand-built pages, but nothing new is written: a loan nobody can pay would leave the pane refusing its own
+        stream. `_renew_start_loan` keeps calling the same seam through the page's delegator; it is answered False.
         """
+        if not seek_use_case.ON_DEMAND_SEEK_AVAILABLE:
+            return False
         sent = seek_use_case.request_display_seek(self._host, float(fraction), hold=bool(hold))
         if sent:
             self._set("_display_loan_fraction", float(fraction))

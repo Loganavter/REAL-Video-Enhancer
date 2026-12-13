@@ -4252,9 +4252,9 @@ class ProcessTab:
         asked for, which is where the marker already stands.
 
         The moment is REMEMBERED as parked, because nothing else would ever come back for it: a held pane receives no
-        streaming frames, so the dark plate outlived the production - the render reached that time, the picture existed,
-        and the pane stayed empty until the owner pressed again (measured 2026-12-10). `_reask_parked_moment` asks the
-        block for that one frame the first time the produced edge reaches it.
+        streaming frames, so the dark plate outlived the production (measured 2026-12-10). `_reask_parked_moment` tries
+        the file seam when the produced edge reaches it; no renderer decodes a frame on demand, so a pane whose output
+        cannot be read while growing keeps this plate instead of asking for a model pass.
 
         The pane and the PRESENTER are emptied by one event: the sink drops its painter (`PreviewSink.clear`) and the
         engine is told (`Cleared`), because a sink that still names a painter over an empty pane is the disagreement
@@ -5821,20 +5821,20 @@ class ProcessTab:
         after = int(getattr(self, "_result_generation", before))
         # The press is made under the epoch it was made in; the page's mint inside the route has already been
         # announced to the engine (`SerialMinted`, from `_next_result_generation`), so the engine's own press-mint
-        # cannot run ahead of the page's. `_seek_generation` is the generation the ask went out with - the fact a
-        # held pane's answer is judged by - and it is read AFTER the route, like the mint.
+        # cannot run ahead of the page's. `_seek_generation` is read AFTER the route, like the mint, for a picture
+        # already in flight from the retired ask seam; a seek itself writes no generation.
         self._shadow_observe(Press(serial=before, served=served,
                                    seek=getattr(self, "_seek_generation", None)),
                              self._shadow_view(minted=after != before))
         return served
 
     def _request_display_seek(self, fraction: float, *, hold: bool) -> bool:
-        """Ask the running render for one frame at `fraction`; True when the request went out. Logic: `seek`.
+        """The legacy one-frame ask seam; always False now. Logic: `seek`.
 
-        The bridge remembers the ask and renews it while nothing answers it: a request written before the renderer
-        attaches is that process's baseline and is never acted on (see `display_bridge._display_loan_fraction`), so
-        the tick re-asks until a picture answers it (`DisplayBridge._renew_start_loan`). The seek use case remains
-        the one writer of the block and the transport.
+        No renderer renders a frame on demand: a seek reads the frame it WROTE from the output file through the live
+        tail, and an output that cannot be read while growing keeps the last rendered frame. The page keeps the name
+        because the start hold and the parked-moment tick still call it, and because hand-built pages provide it; the
+        use case writes no ask, loan, generation or `wanted` byte and reports the reason once.
         """
         return self._display_bridge.ask(fraction, hold=hold)
 

@@ -1,18 +1,28 @@
-"""Seek use cases: a press on the strip, and the renderer's one-frame request.
+"""Seek use cases: a press on the strip, routed to a reader of the frame the renderer WROTE.
+
+The rule (2026-12-13): **a seek never runs the model.** Not on press, not on release, in no mode. The backend's
+on-demand render is gone, so a press never opens a display ask or a one-frame loan and never mints a seek generation:
+
+* a live render's tail is pointed at the target (`live.seek(target)`) and the frame it reads from the growing output
+  is published by the tail itself;
+* a finished file (or a queue item) is sought by its own decoder;
+* past the produced edge the pane shows the unprocessed plate;
+* an output that cannot be read while growing (an MP4 export's `+faststart` index is written at close) keeps the last
+  rendered frame - or the plate when none exists - and logs the reason once. No route decodes a fresh frame through
+  restoration/upscale, so a scrub cannot stall the export with a model pass per step.
 
 What this module owns:
 
-* routing a press/drag to the object that can answer it (queue item, live tail, finished-file decoder, the renderer's
-  on-demand block), and refusing when no route can;
+* routing a press/drag to the object that can answer it (queue item, live tail, finished-file decoder) and refusing
+  when no route can;
 * the ANSWER of that routing (`on_preview_seek` -> bool). Audit §6.4: the route recorded its refusal on the ticket and
   in the log but answered nothing, so the adapter above it reported every press as accepted and the marker stood on a
   request nothing would answer until the 1.5 s deadline abandoned it. A route that cannot take the press now says so to
   its caller; the record and the log keep exactly the shape they had;
-* the result-generation bump: it happens ONLY where a route actually asks (`bump_generation`), never at the top of the
-  press. That is the fix for audit §6.3 (commit `b33df4c1`): a refused press used to bump `_result_generation` and clear
-  the compare register while nothing on screen moved, so every source offer was refused as the wrong generation until
-  the next result - the blank left half after a click, and a register wiped 10-60x/second during a drag;
-* the display-seek request (`(seconds, generation + 1)` in the renderer's one slot, newest wins) and its parking.
+* the result-generation bump: it happens ONLY where a route actually serves a press (`bump_generation`), never at the
+  top of the press. That is the fix for audit §6.3 (commit `b33df4c1`): a refused press used to bump `_result_generation`
+  and clear the compare register while nothing on screen moved. This is the COMPARE identity, not the old seek-slot
+  generation - no ask is written any more.
 
 What it may NOT touch: widgets, signal connections, the pane's picture APIs, or any state of its own. Every helper it
 calls is a method with its current name on the tab (the owner), and the tab keeps a delegator with the old name.
@@ -38,6 +48,10 @@ __all__ = ["arm_display_wanted", "close_press", "on_preview_seek", "open_press",
 #: "the generation is not part of this write": `None` is a VALUE (an ask the block could not name), so the writer needs
 #: a sentinel of its own.
 _UNSET = object()
+
+#: No backend renders a frame on demand any more. `request_display_seek` keeps its signature (the start hold and the
+#: parked-moment tick still call it through the page's delegator) but fails closed: there is no model pass to ask for.
+ON_DEMAND_SEEK_AVAILABLE = False
 
 
 def arm_display_wanted(tab, wanted: bool) -> None:
@@ -238,12 +252,11 @@ def on_preview_seek(tab, fraction: float) -> bool:
     """A press or drag on the strip seeks whoever owns the picture - the ROUTE is all that is decided here.
 
     Live, that is the tail: it repositions inside what the renderer has already written, and the next poll
-    (120 ms) shows the target. A press PAST the produced band is different only while the pane's block is usable:
-    the tail has nothing there, but the renderer can render that one frame on demand - so the press becomes a
-    newest-wins request (`_request_display_seek`) and the pane holds it until play hands it back. A finished file
-    seeks its own decoder. The strip reports a share of the WHOLE timeline, so while the timeline length is
-    unknown the produced share stands in for it - which is the same assumption the strip itself makes when it
-    fills its white band.
+    (120 ms) reads and publishes the target from the output file. A press PAST the produced band has no frame to
+    read, so the pane shows the unprocessed plate - it never asks the renderer to decode one, which used to cost a
+    model pass inside the export. A finished file seeks its own decoder. An export whose output cannot be read while
+    it grows (MP4 `+faststart`) keeps the last rendered frame and names the reason in the log. The strip reports a
+    share of the WHOLE timeline, so while the timeline length is unknown the produced share stands in for it.
 
     The REACH is not checked here: `PreviewSession.seek_to` has already refused a target past it before this
     method is called (plan P1 - the clamp lives in one place). The press record is the session's too: this method
@@ -257,7 +270,8 @@ def on_preview_seek(tab, fraction: float) -> bool:
     request nothing would answer until the deadline abandoned it. The ticket calls and the log lines below are
     unchanged - this is about the ANSWER, not the record.
 
-    The generation is minted by a route that asks, never by the attempt (audit §6.3, fix `b33df4c1`).
+    The COMPARE generation is minted by a route that serves, never by the attempt (audit §6.3, fix `b33df4c1`); no
+    display-seek generation exists any more.
     """
     from ..arbiter import decide_seek
 
@@ -376,12 +390,10 @@ def on_preview_seek(tab, fraction: float) -> bool:
             target_s is None or duration_s + 1e-6 >= target_s)
     elif owner.kind is PreviewBackendKind.DISPLAY_FEED:
         route = "display"
-        reader = _page_field(tab, "_display")
-        # A live render's askable range is its PRODUCED EDGE, not every moment the block could render on demand:
-        # the grey band is a deliberate refusal to decode a frame the export does not contain (2026-12-08).
-        askable = bool(reader is not None and getattr(reader, "attached", False)
-                       and process is not None and process.poll() is None) and duration_s > 0.0 \
-            and (target_s is None or target_s <= edge_s + 0.5 / fps_value)
+        # The block still PUBLISHES the frames the renderer wrote, but it does not render one on demand any more:
+        # there is no ask to service, so the feed is never an askable seek route. An unfollowable export (MP4 with
+        # +faststart) has no tail either; the press falls through to the rule that keeps the last rendered frame.
+        askable = False
     seek_verdict = decide_seek({
         "duration": duration_s, "produced_edge_s": edge_s, "source_preview": source_preview,
         "route": route, "askable": askable or source_preview, "target_s": target_s, "fps": fps_value,
@@ -464,20 +476,24 @@ def on_preview_seek(tab, fraction: float) -> bool:
     if (bool(getattr(tab, "isPreview", False))
             and owner.may_seek_any
             and (live is None or fraction > produced + 1e-6 or past_tail)):
-        # Past the produced band there is nothing to show yet, so the pane paints the UNPROCESSED screen instead of
-        # decoding a frame the render has not reached (2026-12-08). Asking the renderer for one frame there was the
-        # old behaviour - it cost a model pass and showed a picture the export does not contain, over a strip whose
-        # grey band says otherwise.
-        if tab._request_display_seek(fraction, hold=True):
-            bump_generation()
-            name_display_painter(tab)
-            return True                # the renderer will render that one frame
-        telemetry.decision_line("handover refused", ("display", "no-process-or-unknown-length"),
-                                why="no-process-or-unknown-length", route="display",
-                                process="none" if idle else "alive", clip=f"{clip:.3f}")
-        ticket.refused("no-process-or-unknown-length")
-        _log("seek: refused - the running render cannot answer that press (no process, or the clip length is unknown)")
-        return False
+        # The renderer has not written that moment, so there is no frame to read and the pane paints the UNPROCESSED
+        # screen (the grey band's plate). It used to ask the renderer for one frame here - a model pass inside the
+        # export loop, and a picture the export does not contain. No ask, no loan, no model pass now.
+        reason = "the frame is not in the written output yet"
+        moment = float(target_s) if target_s is not None else fraction * float(clip)
+        _log(f"seek: {reason} at {moment:.3f}; showing the unprocessed plate (no model pass)")
+        if not bool(getattr(tab, "_preview_paused", True)):
+            # A preview press parks the transport, as every preview press does: a playing tail would paint its own
+            # produced frame over the dark plate a moment later.
+            park = _page_field(tab, "_on_preview_pause_toggled")
+            if callable(park):
+                park(True)
+        bump_generation()
+        ticket.decide(route="unprocessed", answerable=True, why=reason)
+        show = _page_field(tab, "_show_unprocessed")
+        if callable(show):              # a hand-built page may have no painter, but must still get the route
+            show(moment)
+        return True
     if live is not None:
         edge = float(getattr(live, "produced_seconds", 0.0) or 0.0)
         if edge <= 0.0:
@@ -526,117 +542,79 @@ def on_preview_seek(tab, fraction: float) -> bool:
         decoder.seek(target)
         _log(f"seek: decoder asked for {target:.3f}s")
         return True                    # the file's own decoder took the target
-    # EXPORT, third route: no tail and no file decoder, but a renderer is alive and publishing into the pane's
-    # block. The strip's share becomes a newest-wins request - `(seconds, generation + 1)` - and the renderer
-    # decodes that one frame through the model path and publishes it without writing it to the export. A request
-    # only ever goes out while something renders; with no process the block is left alone (nothing would answer).
-    # A PREVIEW with no usable block keeps today's refusal: its tail is all there is.
     if bool(getattr(tab, "isPreview", False)):
+        # A preview's only painter is its tail; without one there is no file to read and no model pass to ask for.
         telemetry.decision_line("handover refused", ("preview", "preview-without-a-block"),
                                 why="preview-without-a-block", route="none", preview=1)
         ticket.refused("preview-without-a-block")
-        return False                   # a preview's tail is all there is, and this press cannot reach it
-    # An export press used to pass `hold=False` - "its feed keeps painting the moving band" - which is exactly what
-    # the owner saw: the newest upscaled frame painted over his request and the marker dragged to the produced edge,
-    # pause notwithstanding (2026-11-24). A press on a PAUSED pane parks on the requested picture; while playing it
-    # stays a live follow, and the answer is one publication in the stream.
-    if tab._request_display_seek(fraction, hold=bool(getattr(tab, "_preview_paused", False))):
-        bump_generation()
-        name_display_painter(tab)
-        return True                    # the export's feed took the request
-    # Nobody will answer: the render has finished (or never started), and an export has no file decoder behind
-    # the pane. Refusing keeps the pane honest - it also clears the pending flag, because a parked pane that
-    # waits forever for a picture is the "video became unavailable after the render" the owner reported
-    # (2026-11-25). Reported instead of silent: the press was logged as decided and then vanished.
-    # A REFUSAL DOES NOT TOUCH A LOAN IT DID NOT ASK FOR. This branch used to clear `_display_seek_pending` and
-    # re-assert `wanted`, so a press nothing could answer cancelled the one-frame loan an EARLIER press had in
-    # flight - the answer then arrived with its pending flag gone and was refused (2026-12-03 review). The loan is
-    # cleared by its own answer (`_on_display_frame`) or by the pause toggle; `_request_display_seek` returns False
-    # without setting it when there is nobody to answer.
-    telemetry.decision_line("handover refused", ("export", "no-render-and-no-file-decoder"),
-                            why="no-render-and-no-file-decoder", route="none",
-                            process="none" if idle else "alive",
-                            decoder="none" if decoder is None else "present")
-    ticket.refused("no-render-and-no-file-decoder")
-    return False
+        return False
+    # EXPORT/FEED: no tail (the output cannot be followed while it grows) and no finished-file decoder.
+    if idle:
+        # No render is running either, so there is no growing output to read and nothing to show that was not
+        # already there. Refuse without touching a loan, the pane or the compare identity.
+        telemetry.decision_line("handover refused", ("export", "no-render-and-no-file-decoder"),
+                                why="no-render-and-no-file-decoder", route="none",
+                                process="none", decoder="none" if decoder is None else "present")
+        ticket.refused("no-render-and-no-file-decoder")
+        return False
+    # A render IS alive: the frames it WROTE and published are all there is. Keep the LAST RENDERED frame, or the
+    # unprocessed plate when nothing has been written yet, and say why ONCE. The old route asked the renderer to
+    # decode the requested moment through restoration/upscale - a model pass inside the export, which is gone now.
+    reason = "the growing MP4 has no readable index (+faststart is written at close)"
+    shown = _page_field(tab, "_pane_shown_time", None)
+    shown_at = None
+    if callable(shown):
+        try:
+            shown_at = shown()
+        except Exception:
+            shown_at = None
+    show = _page_field(tab, "_show_unprocessed")
+    if shown_at is None and callable(show):
+        show(float(target_s) if target_s is not None else 0.0)
+    _log(f"seek: {reason}; "
+         f"{'no frame written yet, showing the unprocessed plate' if shown_at is None else 'showing the last rendered frame'} "
+         "(no model pass)")
+    ticket.decide(route="unreadable", answerable=True, why=reason)
+    return True
 
 
 def request_display_seek(tab, fraction: float, *, hold: bool) -> bool:
-    """Ask the running render for ONE frame at `fraction` of the clip; True when the request went out.
+    """Fails closed: there is no on-demand render to ask for a frame any more.
 
-    The block holds one `(seconds, generation + 1)` slot, so a drag replaces its predecessor (newest wins) and the
-    renderer decodes the requested timestamp between frames (`RenderVideo._seek_preview`), publishing it without
-    writing it to the export. `_on_display_frame` paints it.
+    The callers that still spell the old intent (the start hold's frame 0 and the parked-moment tick through the
+    page's delegator) keep a working seam, but nothing is written: no display ask, no one-frame loan, no generation
+    in the seek slot, and no `wanted` arm. The backend no longer decodes a requested timestamp or runs the model for
+    one, so a written ask would only leave the pane waiting for a picture that can never arrive. A seek reads the
+    frame the renderer WROTE from the output file (the live tail) and shows the unprocessed plate past the produced
+    edge; an output that cannot be read while growing keeps the last rendered frame.
 
-    `hold` is a PREVIEW press: its tail cannot pass a frame it has not produced, so the transport parks on the
-    requested picture (and play hands the pane back, following the produced edge as before). An export's press
-    does not park anything - its feed keeps painting the moving band.
-
-    Returns False without writing anything when no block is attached, no process is alive, or the clip length is
-    unknown: nothing would answer, so the seek slot is left alone.
+    Returns False on every call. The refusal is reported ONCE per process (the tick calls this often) and names the
+    reason, so a pane that has no new picture is never silent.
     """
-    reader = getattr(tab, "_display", None)
-    if reader is None or not bool(getattr(reader, "attached", False)):
-        # The ask did not go out and no press was touched: without this line the refusal lived only in the return.
-        telemetry.decision_line("handover refused", ("display-ask", "no-block"),
-                                why="no-block", route="display", attached=0, fraction=f"{float(fraction):.4f}")
-        return False
-    process = getattr(tab, "renderProcess", None)
-    if process is None or process.poll() is not None:
-        telemetry.decision_line("handover refused", ("display-ask", "no-process"),
-                                why="no-process", route="display", attached=1, fraction=f"{float(fraction):.4f}")
-        return False                # nothing would answer a request; the block is left alone
-    clip = tab._clip_duration()
-    if clip <= 0.0:
-        telemetry.decision_line("handover refused", ("display-ask", "unknown-length"),
-                                why="unknown-length", route="display", attached=1, clip="0.000")
-        return False                # the timeline length is unknown, so a share cannot become seconds
-    target = fraction * clip
-    # The seek slot belongs to the reader's block; with a feed attached the write goes through the feed, which
-    # is the object that owns "the pane asked for this generation" (newest wins, one slot).
-    chain = tab._display_chain()
-    if hold and not bool(getattr(tab, "_preview_paused", True)):
-        # Park the transport on the frame it asked for. A playing tail would otherwise paint its own (produced)
-        # frame over it a moment later; play resumes the follow from the produced edge, as before.
-        tab._on_preview_pause_toggled(True)
-    # ARM BEFORE THE WRITE. A held pane has `wanted` 0, and the renderer only PUBLISHES an on-demand frame while that
-    # byte is set (`RenderVideo` gates the forced publish on it), while the generation is consumed when the channel
-    # takes it. Writing the generation first therefore hands the ask to a channel whose publish gate is still shut:
-    # the generation is spent, the picture never comes, the 1.5 s watch expires and the strip snaps back - and the
-    # NEXT press works, because the lost ask left `_display_seek_pending` set (measured from the owner's log
-    # 2026-12-07: press#1 lost at 1.871 s, press#2 answered in 561 ms; report in the research cell's REPORT.md).
-    held_ask = hold or bool(getattr(tab, "_preview_paused", True))
-    if held_ask:
-        # The ask's ONE writer opens it here, before the block is written (see the paragraph above): the generation is
-        # not known yet, and the engine hears the ask as one it could not name until the second call names it. The
-        # byte is armed through the page's ONE writer (wave W4c2, B.6): a direct chain write would be a second writer
-        # the engine never hears, and the next tick's clear would then contradict a byte nobody set.
-        set_display_ask(tab, pending=True, fraction=fraction, why="press")
-        arm_display_wanted(tab, True)
-    generation = chain.request_seek(target)
-    # ONE call for the slot's generation in both cases: a held ask is already open (the arm above) and this names the
-    # generation it went out with; an export's un-held press names it too, without touching the ask.
-    set_display_ask(tab, pending=True if held_ask else None, generation=generation or None,
-                    fraction=fraction if held_ask else None, why="press")
-    spot = getattr(tab, "_press", None)
-    if spot is not None and spot.open:
-        # "Can this be answered" is known now, in milliseconds: a produced frame exists or it does not. No stopwatch
-        # - `answerable=0` with `why=target-past-produced-edge` is the explanation for a press that used to leave no
-        # line at all (owner, 2026-11-24: four presses, produced=0.0000, nothing drawn, nothing logged).
-        produced_s = float(tab._live_produced_fraction() or 0.0) * clip
-        ahead = target > produced_s + 1e-6
-        spot.decide(route="display", answerable=True, ahead=ahead,
-                    why="decoded-on-demand" if ahead else None, generation=generation)
-    if hold:
-        # ASKED is its own fact now: the press's target is recorded by the ask's one writer before any answer exists.
-        set_display_ask(tab, pending=None, asked_moment=float(target), why="held-press")
-        # The pane is parked on that frame, so the legacy SHOWN mirror moves through ITS one setter as well. A reader
-        # that only wants the picture's moment keeps answering the same number as before the split.
-        from ..port import PreviewHostPort
-
-        PreviewHostPort(tab).set_shown_moment(float(target), why="held-press")
-    _log(f"seek: requested {target:.3f}s (generation {generation}) from the running render", level="debug")
-    return True
+    if not ON_DEMAND_SEEK_AVAILABLE:
+        # Still name WHY nothing is written: the start hold and the parked-moment tick call this often, and a pane
+        # with no new picture must not be silent. The three reasons are the ones the old refusal reported.
+        reader = getattr(tab, "_display", None)
+        if reader is None or not bool(getattr(reader, "attached", False)):
+            telemetry.decision_line("handover refused", ("display-ask", "no-block"),
+                                    why="no-block", route="display", attached=0,
+                                    fraction=f"{float(fraction):.4f}")
+            return False
+        process = getattr(tab, "renderProcess", None)
+        if process is None or process.poll() is not None:
+            telemetry.decision_line("handover refused", ("display-ask", "no-process"),
+                                    why="no-process", route="display", attached=1,
+                                    fraction=f"{float(fraction):.4f}")
+            return False
+        clip = tab._clip_duration()
+        if clip <= 0.0:
+            telemetry.decision_line("handover refused", ("display-ask", "unknown-length"),
+                                    why="unknown-length", route="display", attached=1, clip="0.000")
+            return False
+        telemetry.decision_line("display-ask retired", ("no-on-demand-render",),
+                                why="seek-reads-the-output-file", route="none",
+                                fraction=f"{float(fraction):.4f}")
+    return False
 
 
 def settle_display_answer(tab, *, landed_gen: int | None, landed=None,
@@ -644,10 +622,9 @@ def settle_display_answer(tab, *, landed_gen: int | None, landed=None,
                           turnaround_ms: float | None = None, now: float | None = None) -> bool:
     """Close an open display press on the picture it ACTUALLY painted, named by that picture's generation.
 
-    The on-demand route used to leave its press open after the renderer published the answer: its decide line existed
-    and the backend's stage line existed, but the pane had no close line for `seek_profile` to join (E1, 2026-12-01).
-    This is that route's settlement entry point, called with the frame the painter handed to the pane and the seek
-    generation that frame answers - never with a frame or generation reconstructed from the tab's current state.
+    Kept for the legacy display-answer seam (a picture already in flight from an older ask, and hand-built pages in
+    tests). No seek opens an ask now, so the normal path never reaches it; it still fails closed when it is called
+    with a picture that cannot name the generation it answers (E1, 2026-12-01).
 
     Fails closed: no line for a press that is already closed (refused, superseded, abandoned, or settled), none when
     the frame cannot name its generation (a streaming picture, not an answer), and none when the generation is OLDER

@@ -41,6 +41,19 @@ def resolve_movflags(output_file: str | None, extension: str | None, preview: bo
     return ["+frag_keyframe+empty_moov"] if preview else ["+faststart"]
 
 
+def declares_gop(custom_encoder: str | None) -> bool:
+    """Whether a verbatim `-c:v` line already names ffmpeg's `-g` (gop_size).
+
+    The app's `encoder_command` is passed through token for token; an explicit `-g 60` there is the user's
+    choice and must not be doubled by the writer's one-second flag. Only the exact option counts - a token
+    that merely starts with `-g` (an unrelated flag) does not.
+    """
+    if not custom_encoder:
+        return False
+    return any(token == "-g" or token.startswith(("-g=", "-g:"))
+               for token in str(custom_encoder).split())
+
+
 def resolve_output_pixel_format(requested: str | None, high_bitdepth: bool,
                                 interpolating: bool = False) -> str:
     """Output pixel format when the caller did not choose one.
@@ -628,12 +641,13 @@ class FFmpegWrite(WriteBuffer):
                 # frames in a row then stop the pane (MAX_LATE_STREAK). ffmpeg's OTHER buffering is already off above
                 # (`-max_interleave_delta 0`, `-muxpreload 0`, `-muxdelay 0`); this is the I/O buffer's flush.
                 command += ["-flush_packets", "1"]
-            if self.preview:
-                # A SHORT GOP (~one second of output frames). Two measured reasons
-                # (projects/rve/docs/measurements/measure-video-preview-2026-11-23.md): with the encoder's default GOP
-                # a seek costs ~0.5-1 s of decode (480 ms mean, 932 ms p95 on a 4K clip), and `+frag_keyframe` emits a
-                # fragment per keyframe - a 250-frame GOP would hand the tail reader new data once per ~8 s instead of
-                # ~1 Hz. `-g` is AVCodecContext's gop_size: generic for every encoder this app exposes.
+            # A SHORT GOP (~one second of output frames) on EVERY render, export included. The pane and any player
+            # seek this file from its keyframes: with the encoder's default 250-frame GOP a seek cost 480 ms mean /
+            # 932 ms p95 on a 4K clip, and `+frag_keyframe` handed the tail reader a fragment only once per ~8 s.
+            # Measured cost (2026-12-13, 4K, CRF 20, x265): +2.9 % bytes for a 1 s GOP against the 250-frame default -
+            # cheap for a file people scrub. `-g` is AVCodecContext's gop_size, generic for every encoder here.
+            # A user's own `-c:v` line that already names `-g` wins: never add a second one behind its back.
+            if not declares_gop(getattr(self, "custom_encoder", None)):
                 command += ["-g", str(max(1, int(round(float(self.outputFPS or 30)))))]
 
             if str(self.outputFile) == "null":
