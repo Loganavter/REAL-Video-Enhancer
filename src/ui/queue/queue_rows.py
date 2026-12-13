@@ -1358,17 +1358,17 @@ def _strip_model_extensions(full: str) -> str:
 
 
 def _fit_props_line(full: str, width: int, font_px: int) -> str | None:
-    """`full` with every model name elided to share the width left by the stage words.
+    """`full` with the model names elided greedily, left to right, into the width the stage words leave.
 
     The owner asked for the names to be cut with an ellipsis instead of
     deleted wholesale (2026-12-13): when one model did not fit, BOTH model
-    names used to vanish into the short form. Here every stage keeps its
-    name (factor included) and the container; the remaining pixels are
-    split between the model files in proportion to their lengths and each
-    is elided on its own (`Deblur (nafnet_g…), Upscale 2x (2x-Ani…), MKV`).
-    A model whose share cannot hold even the ellipsis is dropped for its
-    stage only. `None` when the stage words alone do not fit - the caller
-    falls back to the short form then.
+    names used to vanish into the short form. Every stage keeps its name
+    (factor included) and the container. The width is spent in order: a
+    model that fits whole keeps its full name untouched, only the one the
+    budget runs out on is elided (`Deblur (nafnet_gopro1x), Upscale 2x
+    (2x-AniS…), MKV`), and stages after it lose their model (not even the
+    ellipsis fits) while keeping their stage word. `None` when the stage
+    words alone do not fit - the caller falls back to the short form then.
     """
     width = int(width)
     if width <= 0 or not str(full or ""):
@@ -1401,46 +1401,25 @@ def _fit_props_line(full: str, width: int, font_px: int) -> str | None:
     if budget < ellipsis_w:
         return None
 
-    shown: list[str | None] = [name for _head, name in segments]
-    live = [index for index, (_head, name) in enumerate(segments) if name is not None]
-    while live:
-        total_advance = sum(fm.horizontalAdvance(segments[index][1] or "") for index in live)
-        if total_advance <= 0:
-            break
-        starved = []
-        for index in live:
-            name = segments[index][1] or ""
-            share = int(budget * fm.horizontalAdvance(name) / total_advance)
-            if share < ellipsis_w:
-                starved.append(index)
-                shown[index] = None
-            else:
-                shown[index] = fm.elidedText(name, Qt.TextElideMode.ElideRight, share)
-        if not starved:
-            break
-        # A starved model's pixels go back into the pool for the others (budget recomputed below).
-        live = [index for index in live if index not in starved]
-        if not live:
-            break
-        budget = available - fm.horizontalAdvance(
-            assemble([("" if (name is not None and index in live) else shown[index])
-                      for index, (_head, name) in enumerate(segments)]))
+    # Greedy left to right (2026-12-13): a model that fits whole keeps its full name; only the one the
+    # remaining budget runs out on is elided, and stages after it lose their model entirely.
+    shown: list[str | None] = []
+    remaining = budget
+    for _head, name in segments:
+        if name is None:
+            shown.append(None)
+            continue
+        advance = fm.horizontalAdvance(name)
+        if advance <= remaining:
+            shown.append(name)
+            remaining -= advance
+        elif remaining >= ellipsis_w:
+            shown.append(fm.elidedText(name, Qt.TextElideMode.ElideRight, remaining))
+            remaining = 0
+        else:
+            shown.append(None)
 
     fitted = assemble(shown)
-    # Rounding in the proportional shares can leave a few pixels over; shave the longest shown name until it fits.
-    guard = 0
-    while fm.horizontalAdvance(fitted) > available and guard < 200:
-        guard += 1
-        widest = max((index for index, name in enumerate(shown) if name),
-                     key=lambda index: fm.horizontalAdvance(shown[index] or ""), default=None)
-        if widest is None:
-            return None
-        current = shown[widest] or ""
-        shown[widest] = fm.elidedText(segments[widest][1] or "", Qt.TextElideMode.ElideRight,
-                                       max(0, fm.horizontalAdvance(current) - 2))
-        if shown[widest] == "…":
-            shown[widest] = None
-        fitted = assemble(shown)
     return fitted if fm.horizontalAdvance(fitted) <= available else None
 
 
@@ -1449,9 +1428,10 @@ def _props_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowCo
     """The pipeline line, over the path inside the properties column.
 
     When the full line does not fit the column, the model names are elided
-    one by one (`_fit_props_line`): every stage and the container stay, each
-    model file is cut with an ellipsis to its share of the width - deleting
-    every name because one did not fit was reported 2026-12-13. Only when
+    greedily left to right (`_fit_props_line`): every stage and the container
+    stay, a model that fits whole keeps its full name, and only the one the
+    width runs out on is cut with an ellipsis - deleting every name because
+    one did not fit was reported 2026-12-13. Only when
     even the stage words alone do not fit does the row fall back to the
     short form (stage names, factors, container; the model files stay in
     the region's tooltip, which always states the full line).

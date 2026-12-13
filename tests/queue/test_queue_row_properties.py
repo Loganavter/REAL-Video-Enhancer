@@ -594,9 +594,10 @@ def test_the_model_names_fall_back_when_even_cut_names_do_not_fit(qapp):
 def test_model_names_are_elided_one_by_one_when_the_column_is_tight(qapp):
     """Reported 2026-12-13: the names were deleted wholesale - one not fitting took every model with it.
 
-    At a width where the stage words and container fit but the full names do not, every stage keeps its model,
-    cut with an ellipsis to its share of the column (`Deblur (deblur-a…)`), the fitted line fits the column,
-    and no `.pth` extension is painted (the tooltip still states the full file names).
+    At a width where the stage words and container fit but the full names do not, the width is spent greedily
+    left to right: a model that fits whole keeps its full name, only the one the budget runs out on is cut with
+    an ellipsis, stages after it keep their stage word (and the container) without a model. No `.pth`
+    extension is painted (the tooltip still states the full file names).
     """
     from src.ui.queue.queue_rows import _props_line_fits
 
@@ -604,9 +605,9 @@ def test_model_names_are_elided_one_by_one_when_the_column_is_tight(qapp):
     painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]
     assert len(painted) == 1, painted
     line = painted[0]
-    for head in ("Denoise (", "Deblur (", "Interpolate 2x (", "Upscale 2x ("):
-        assert head in line, f"{head!r} lost its model instead of eliding it: {line!r}"
-    assert line.endswith(", MKV"), f"the container was cut: {line!r}"
+    assert "Denoise (drunet_color)" in line, f"the first model was cut although it fits whole: {line!r}"
+    assert "Deblur (deblur-a…)" in line, f"the model the width ran out on was not elided: {line!r}"
+    assert "Interpolate 2x, Upscale 2x, MKV" in line, f"later stages/container lost: {line!r}"
     assert ".pth" not in line, f"the painted line still spends width on extensions: {line!r}"
     assert _props_line_fits(line, row._props_column_width(), row._metrics.meta_font), (
         f"the fitted line does not fit its column ({row._props_column_width()}px): {line!r}")
