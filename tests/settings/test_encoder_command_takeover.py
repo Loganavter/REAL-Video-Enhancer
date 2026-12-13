@@ -187,52 +187,61 @@ def test_loading_an_input_clip_does_not_take_the_command_back(tmp_path, monkeypa
 
 
 def test_the_encoder_fields_go_pale_while_the_command_is_the_users(tmp_path, monkeypatch, qapp):
-    """The whole field fill says who owns the line right now, not only its arrow.
+    """Per row: a field pales only when ITS value is not the one the manual line runs.
 
-    A hand-edited command means the three encoder rows no longer build it: their fields go pale
-    (the combos still work - a pick takes the line back and the ink returns). A saved manual
-    line does the same at startup.
+    The manual line below already encodes with the row's own codec, so the encoder row
+    stays bright while speed/quality/pixel (absent from the line) go pale. The combos
+    still work - a pick takes the line back and the ink returns.
     """
     tab, _store = _glue(qapp, tmp_path, monkeypatch, {"encoder": "libx264"})
-    combos = [tab.page_handles.encoder.encoder, tab.page_handles.encoder.video_quality,
-              tab.page_handles.encoder.video_pixel_format]
+    handles = tab.page_handles.encoder
+    combos = [handles.encoder, handles.video_encoder_speed, handles.video_quality,
+              handles.video_pixel_format]
+
     def pale(combo) -> bool:
         # Paling is the app's token override on the field's own tokens, not a widget flag.
         return "input.background" in combo.token_overrides()
 
-    assert [pale(combo) for combo in combos] == [False, False, False], (
+    assert [pale(combo) for combo in combos] == [False, False, False, False], (
         "a generated command must keep the fields at full ink")
-    encoder_combo = tab.page_handles.encoder.encoder
-    encoder_combo.resize(220, 36)
+    quality_combo = handles.video_quality
+    quality_combo.resize(220, 36)
     qapp.processEvents()
-    live_plate = encoder_combo.grab().toImage().pixelColor(encoder_combo.width() // 2, 6)
+    live_plate = quality_combo.grab().toImage().pixelColor(quality_combo.width() // 2, 6)
 
     tab.page_handles.encoder.EncoderCommand.setText("ffmpeg -i in.mkv -c:v libx264 out.mkv")
     tab.onEncoderCommandEdited()
-    assert [pale(combo) for combo in combos] == [True, True, True], (
-        "a hand-edited command must pale the fields that no longer build it")
+    assert [pale(combo) for combo in combos] == [False, True, True, True], (
+        "the encoder row matches the line's codec and stays bright; the other rows go pale")
     # The veil must be visible, not just present: the disabled plate colour equals the
     # enabled one in these palettes, so the override colour is blended toward the page.
-    encoder_combo.resize(220, 36)
+    quality_combo.resize(220, 36)
     qapp.processEvents()
-    pale_plate = encoder_combo.grab().toImage().pixelColor(encoder_combo.width() // 2, 6)
+    pale_plate = quality_combo.grab().toImage().pixelColor(quality_combo.width() // 2, 6)
     assert abs(pale_plate.lightness() - live_plate.lightness()) >= 6, (
         f"the paled plate {pale_plate.name()} is indistinguishable from the live {live_plate.name()}")
-    assert [combo.chevron_muted() for combo in combos] == [False, False, False], (
+    assert [combo.chevron_muted() for combo in combos] == [False, False, False, False], (
         "the arrow keeps its own flag at rest - the fill carries the signal now")
 
     tab.takeBackEncoderCommand()
-    assert [pale(combo) for combo in combos] == [False, False, False], (
+    assert [pale(combo) for combo in combos] == [False, False, False, False], (
         "a row taking the line back must restore the fields")
 
 
 def test_a_saved_manual_command_opens_with_the_fields_pale(tmp_path, monkeypatch, qapp):
-    """The state survives a restart: the stored line is shown AND the fields say it is not theirs."""
+    """The state survives a restart: the stored line is shown AND matching rows stay bright.
+
+    The frozen manual line encodes `hevc_nvenc -preset p1 ... yuv420p10le` while the rows
+    store x265_nvenc / p7 / yuv420p (10 bit): encoder and pixel match the line, speed and
+    quality (stored High vs the line's `-cq:v 10`) do not.
+    """
     tab, _store = _frozen(tmp_path, monkeypatch, qapp)
-    combos = [tab.page_handles.encoder.encoder, tab.page_handles.encoder.video_quality,
-              tab.page_handles.encoder.video_pixel_format]
+    handles = tab.page_handles.encoder
+    combos = [handles.encoder, handles.video_encoder_speed, handles.video_quality,
+              handles.video_pixel_format]
     assert _field(tab) == MANUAL, "the saved manual line is not shown"
-    assert ["input.background" in combo.token_overrides() for combo in combos] == [True, True, True]
+    assert ["input.background" in combo.token_overrides() for combo in combos] == [
+        False, True, True, False]
     # The row shows the ffmpeg name; the stored setting keeps its catalog token as data.
     assert combos[0].currentText() == "hevc_nvenc", combos[0].currentText()
     assert combos[0].currentData() == "x265_nvenc", combos[0].currentData()

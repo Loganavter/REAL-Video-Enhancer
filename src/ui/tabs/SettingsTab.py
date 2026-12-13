@@ -676,25 +676,87 @@ class SettingsTab:
             return
 
     def _sync_encoder_field_muted(self) -> None:
-        """The encoder rows' whole fields go pale while the command is the user's, not theirs.
+        """A row's whole field goes pale when its value is not the one the user's line runs.
 
-        A hand-edited line means the combos no longer build it; the field fill (not only its
-        arrow) says which of the two is the source right now. The combos stay usable - picking
-        one takes the line back (`takeBackEncoderCommand`) and the fill returns to full ink.
+        A hand-edited line means the combos no longer build it as a set; per row, the field
+        fill (not only its arrow) says whether THIS row's value is the one in effect. The
+        combos stay usable - picking one takes the line back (`takeBackEncoderCommand`) and
+        the fill returns to full ink.
 
         The paling is the app's, by token override: a veil colour blended from the look in
         force (plate toward the page, ink toward the plate) is written as per-instance
-        overrides on the three combos (the generic toolkit mechanism), so no widget-specific
+        overrides on the rows (the generic toolkit mechanism), so no widget-specific
         muting API exists for this. The disabled tokens themselves cannot carry it: in this
         app's palettes the disabled plate is the same colour as the enabled one, so an
         override to it changed no pixel (measured live 2026-12-13).
+
+        Per row: a field pales only when ITS value is not the one the manual line runs -
+        the encoder row stays bright when the line encodes with the combo's own codec
+        (`hevc_nvenc` in the line, `x265_nvenc` in the row), the speed row when the line
+        carries the row's preset, and so on. The expected side is the command the combos
+        would build (`FFMpegCommand` over their current values), read back through the
+        same `describe_encode` as the manual line, so the two cannot disagree in spelling.
         """
-        muted = bool(self.encoder_command_user)
         handles = getattr(self.page_handles, "encoder", None)
+        if handles is None:
+            return
+        manual = None
+        manual_tokens: list[str] = []
+        expected = None
+        expected_tokens: list[str] = []
+        encoder_token = speed_token = ""
+        if bool(getattr(self, "encoder_command_user", False)):
+            try:
+                import shlex
+
+                from ...media.GenerateFFMpegCommand import FFMpegCommand
+                from ...models import VideoEncoderCatalog as catalog
+
+                field = getattr(handles, "EncoderCommand", None)
+                manual_text = field.text() if field is not None else ""
+                manual_tokens = shlex.split(manual_text or "")
+                manual = describe_encode(manual_tokens)
+                encoder_combo = getattr(handles, "encoder", None)
+                speed_combo = getattr(handles, "video_encoder_speed", None)
+                quality_combo = getattr(handles, "video_quality", None)
+                pixel_combo = getattr(handles, "video_pixel_format", None)
+                encoder_token = _data_or_text(encoder_combo) if encoder_combo is not None else ""
+                speed_token = _data(speed_combo) if speed_combo is not None else ""
+                quality_token = _data(quality_combo) if quality_combo is not None else ""
+                pixel_label = pixel_combo.currentText() if pixel_combo is not None else ""
+                pixel_ffmpeg = PIXEL_FORMAT_ITEMS.get(pixel_label, pixel_label)
+                expected_tokens = FFMpegCommand(
+                    encoder_token, speed_token, quality_token, pixel_ffmpeg,
+                    False, None, None, None).build_command()
+                expected = describe_encode(expected_tokens)
+            except Exception:
+                manual = None
+                expected = None
+
+        def _contains_run(tokens: list[str], run: list[str]) -> bool:
+            return any(tokens[i:i + len(run)] == run for i in range(len(tokens) - len(run) + 1))
+
+        def _row_pale(name: str) -> bool:
+            if manual is None:
+                return False
+            if expected is None:
+                return True  # unparseable on either side: the manual line owns it, blankly
+            if name == "encoder":
+                return manual.encoder != expected.encoder
+            if name == "video_encoder_speed":
+                from ...models import VideoEncoderCatalog as catalog
+
+                args = catalog.option_args(encoder_token, speed_token)
+                return bool(args) and not _contains_run(manual_tokens, args)
+            if name == "video_quality":
+                if expected.quality_flag is None:
+                    return False  # codec carries no crf/qp (profile codecs): nothing to disagree on
+                return (manual.quality_flag, manual.quality_value) != (
+                    expected.quality_flag, expected.quality_value)
+            return manual.pixel_format != expected.pixel_format
+
         overrides: dict[str, Any] = {}
-        if muted:
-            overrides = _encoder_pale_overrides()
-        for name in ("encoder", "video_quality", "video_pixel_format"):
+        for name in ("encoder", "video_encoder_speed", "video_quality", "video_pixel_format"):
             combo = getattr(handles, name, None)
             if combo is None:
                 continue
@@ -706,9 +768,12 @@ class SettingsTab:
             if callable(clear):
                 for key in ("input.background", "input.background.hover", "input.text"):
                     clear(key)
-            setter = getattr(combo, "set_token_overrides", None)
-            if overrides and callable(setter):
-                setter(overrides)
+            if _row_pale(name):
+                if not overrides:
+                    overrides = _encoder_pale_overrides()
+                setter = getattr(combo, "set_token_overrides", None)
+                if overrides and callable(setter):
+                    setter(overrides)
 
     def restoreEncoderCommand(self) -> None:
         """A hand-edited command line comes back after a restart; an empty stored value means "generate it"."""

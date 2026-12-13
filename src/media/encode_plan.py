@@ -137,6 +137,11 @@ class EncodeFacts:
     color_primaries: str | None
     color_transfer: str | None
     source: str
+    # The encoder name and quality flag/value the line carries (`-c:v`, `-cq:v`/`-crf`/`-qp`):
+    # read so a row can tell whether ITS value is the one the line runs, not only the format.
+    encoder: str | None = None
+    quality_flag: str | None = None
+    quality_value: str | None = None
 
     @property
     def known(self) -> bool:
@@ -189,6 +194,10 @@ def describe_encode(command: str | list[str]) -> EncodeFacts:
     transfer = _option(tokens, ("-color_trc", "-color_transfer"))
     primaries = _option(tokens, ("-color_primaries",))
     space = _option(tokens, ("-colorspace", "-color_space"))
+    quality_flag = next(
+        (flag for flag in ("-cq:v", "-crf", "-qp") if _option(tokens, (flag,)) is not None),
+        None,
+    )
     return EncodeFacts(
         pixel_format=pixel_format,
         bit_depth=bit_depth,
@@ -197,4 +206,7 @@ def describe_encode(command: str | list[str]) -> EncodeFacts:
         color_primaries=primaries,
         color_transfer=transfer,
         source=command if isinstance(command, str) else " ".join(command),
+        encoder=_option(tokens, ("-c:v", "-codec:v")),
+        quality_flag=quality_flag,
+        quality_value=_option(tokens, (quality_flag,)) if quality_flag else None,
     )
