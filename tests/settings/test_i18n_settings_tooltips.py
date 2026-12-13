@@ -33,8 +33,9 @@ pytest.importorskip("sli_ui_toolkit")
 _HERE = Path(__file__).resolve()
 
 #: The catalogue-document tooltip on each settings page, by the widget's object name, with the English title it
-#: carries. 4 (Output Settings) + 7 (Render Settings) + 1 (RVE Settings) + 4 (Advanced) on the settings page, 5
-#: (Encoder Options, incl. the pixel-format depth-warning switch) on the process page = 21 documents, plus the
+#: carries. 4 (Output Settings) + 7 (Render Settings) + 2 (RVE Settings, incl. the pixel-format
+#: depth-warning switch) + 4 (Advanced) on the settings page, 4 (Encoder Options) on the process
+#: page = 21 documents, plus the
 #: GPU-yield combo added 2026-12-07 = 22; plus the two plain-text tooltips asserted below = 24 tooltips.
 CATALOGUE_TOOLTIPS = {
     "outputSettings": {
@@ -54,13 +55,13 @@ CATALOGUE_TOOLTIPS = {
     },
     "rveSettings": {
         "discord_rich_presence": "Show REAL Video Enhancer in discord.",
+        "pixel_format_depth_warning": "Pixel Format Depth Warning:",
     },
     "encoderOptions": {
         "encoder": "Encoder:",
         "video_encoder_speed": "Encoder Speed:",
         "video_container": "Video Container",
         "video_pixel_format": "Pixel Format",
-        "pixel_format_depth_warning": "Pixel Format Depth Warning:",
     },
     "advancedSettings": {
         "benchmarkModeCheckBox": "Perform processing without outputing new video.",

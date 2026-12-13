@@ -53,7 +53,7 @@ WARNING_FALLBACK = "#e57373"
 _WARNING_KEY = (
     "Warning: the selected bit depth ({chosen} bit) is below the source video's ({depth} bit). "
     "This can shift colours in the output. In most cases we recommend using the source bit depth. "
-    "If you know what you are doing, you can turn this warning off in the Encoder Settings."
+    "If you know what you are doing, you can turn this warning off in the Settings."
 )
 _RECOMMENDED_KEY = "This is the recommended setting"
 

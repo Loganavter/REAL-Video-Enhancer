@@ -94,6 +94,20 @@ class RveSettingsPage:
         self.discord_rich_presence.setObjectName(u"discord_rich_presence")
         self.horizontalLayout_12.addWidget(self.discord_rich_presence)
         self.verticalLayout_20.addWidget(self.discordRPCSettingsContainer)
+        # The pixel-format depth warning's switch. A layout, not a wrapper QWidget (the same
+        # row shape as the language row below: bare wrappers are counted on purpose).
+        self.pixelFormatDepthWarningLayout = QHBoxLayout()
+        scale_layout(self.pixelFormatDepthWarningLayout, spacing=10)
+        scale_layout(self.pixelFormatDepthWarningLayout, margins=(0, 0, 0, 0))
+        self.pixelFormatDepthWarningLabel = Text(parent=self.GUIOptionsContainer)
+        self.pixelFormatDepthWarningLabel.setObjectName(u"pixelFormatDepthWarningLabel")
+        apply(self.pixelFormatDepthWarningLabel, BODY_PT)
+        self.pixelFormatDepthWarningLayout.addWidget(self.pixelFormatDepthWarningLabel)
+        self.pixelFormatDepthWarningLayout.addStretch(1)
+        self.pixel_format_depth_warning = _row_checkbox(self.GUIOptionsContainer)
+        self.pixel_format_depth_warning.setObjectName(u"pixel_format_depth_warning")
+        self.pixelFormatDepthWarningLayout.addWidget(self.pixel_format_depth_warning)
+        self.verticalLayout_20.addLayout(self.pixelFormatDepthWarningLayout)
         # The interface language. A layout, not a wrapper QWidget: the row is a line of content, and the page already
         # has the column that stacks it (`test_toolkit_native.py` counts bare wrappers on purpose).
         self.languageLayout = QHBoxLayout()
@@ -218,6 +232,7 @@ class RveSettingsPage:
         self._handles = AppSettingsHandles(
             preview_enabled=self.preview_enabled,
             discord_rich_presence=self.discord_rich_presence,
+            pixel_format_depth_warning=self.pixel_format_depth_warning,
             language=self.language,
             openRVEFolderBtn=self.openRVEFolderBtn,
         )
@@ -232,6 +247,9 @@ class RveSettingsPage:
         self.preview_enabled.setText("")
         self.label_23.setText(QCoreApplication.translate("MainWindow", u"Discord Rich Presence", None))
         self.discord_rich_presence.setText("")
+        self.pixelFormatDepthWarningLabel.setText(QCoreApplication.translate(
+            "MainWindow", u"Warn If Pixel Depth Is Below Source", None))
+        self.pixel_format_depth_warning.setText("")
         self.languageLabel.setText(QCoreApplication.translate("MainWindow", u"Language", None))
         self.fontFamilyLabel.setText(QCoreApplication.translate("MainWindow", u"Font Family", None))
         self.uiScaleLabel.setText(QCoreApplication.translate("MainWindow", u"Interface Scale", None))
@@ -244,4 +262,10 @@ class RveSettingsPage:
         # the labels, not left at the language the page was built in.
         self.discord_rich_presence.setToolTip(i18n.tooltip(
             'Show REAL Video Enhancer in discord.'
+        ))
+        self.pixel_format_depth_warning.setToolTip(i18n.tooltip(
+            'Pixel Format Depth Warning:',
+            '- When the chosen format is shallower than the source video, the Video Pixel Format '
+            'field gets a red border and the format matching the source is highlighted in its list.',
+            '- Turn this off if you deliberately encode at a lower bit depth.'
         ))

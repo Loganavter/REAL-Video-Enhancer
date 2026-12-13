@@ -554,7 +554,8 @@ class SettingsTab:
             if helper is None:
                 helper = ComboDepthWarning(combo)
                 combo._pixel_format_depth_warning = helper
-            switch = getattr(encoder_handles, "pixel_format_depth_warning", None)
+            app_handles = getattr(getattr(self, "page_handles", None), "app_settings", None)
+            switch = getattr(app_handles, "pixel_format_depth_warning", None)
             if switch is not None:
                 enabled = bool(switch.isChecked())
             else:
@@ -880,7 +881,7 @@ class SettingsTab:
         # The depth-warning switch restates the warning at once (pending, like every row: the
         # frame follows the checkbox the user just moved, Apply only persists it).
         depth_warning_switch = getattr(
-            self.page_handles.encoder, "pixel_format_depth_warning", None)
+            self.page_handles.app_settings, "pixel_format_depth_warning", None)
         if depth_warning_switch is not None:
             depth_warning_switch.stateChanged.connect(self.regenerateEncoderCommand)
         self.page_handles.encoder.video_quality.currentIndexChanged.connect(
@@ -1013,7 +1014,7 @@ class SettingsTab:
             ControlFact("temporal_reuse", ph.general.frameReuse, _checked),
             ControlFact("temporal_reuse_statistic", ph.general.celReuse, _coarse),
         ]
-        depth_warning_switch = getattr(ph.encoder, "pixel_format_depth_warning", None)
+        depth_warning_switch = getattr(ph.app_settings, "pixel_format_depth_warning", None)
         if depth_warning_switch is not None:
             facts.append(ControlFact(
                 "pixel_format_depth_warning", depth_warning_switch, _checked))
@@ -1129,7 +1130,7 @@ class SettingsTab:
             self.settings.settings["video_pixel_format"]
         )
         depth_warning_switch = getattr(
-            self.page_handles.encoder, "pixel_format_depth_warning", None)
+            self.page_handles.app_settings, "pixel_format_depth_warning", None)
         if depth_warning_switch is not None:
             depth_warning_switch.setChecked(
                 str(self.settings.settings.get("pixel_format_depth_warning", "True")) == "True")

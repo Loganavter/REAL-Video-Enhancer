@@ -234,6 +234,6 @@ def test_the_settings_page_warns_below_the_source_and_the_switch_silences_it(
     assert "below the source" in combo.toolTip()
     assert store.settings["pixel_format_depth_warning"] == "True"
 
-    tab.page_handles.encoder.pixel_format_depth_warning.setChecked(False)
+    tab.page_handles.app_settings.pixel_format_depth_warning.setChecked(False)
     assert helper.warning_active is False
     assert tab.pending_changes().get("pixel_format_depth_warning") == "False"

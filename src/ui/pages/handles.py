@@ -215,6 +215,7 @@ class AppSettingsHandles:
 
     preview_enabled: "CheckBox"
     discord_rich_presence: "CheckBox"
+    pixel_format_depth_warning: "CheckBox"
     language: "ComboBox"
     openRVEFolderBtn: "Button"
 
@@ -227,7 +228,6 @@ class EncoderHandles:
     EncoderCommand: "CustomLineEdit"
     video_container: "ComboBox"
     video_pixel_format: "ComboBox"
-    pixel_format_depth_warning: "CheckBox"
     video_quality: "ComboBox"
     video_encoder_speed: "ComboBox"
     # The tab's own body: the window disables its children as a group while a render runs.

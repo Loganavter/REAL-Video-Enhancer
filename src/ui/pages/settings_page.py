@@ -208,6 +208,7 @@ class SettingsPagePage:
             return [
                 self.rve_settings_page.previewEnabledContainer,
                 self.rve_settings_page.discordRPCSettingsContainer,
+                self.rve_settings_page.pixel_format_depth_warning,
                 self.rve_settings_page.language,
                 self.rve_settings_page.font_family,
                 self.rve_settings_page.uiScaleContainer,
