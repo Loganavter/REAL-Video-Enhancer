@@ -76,7 +76,8 @@ KNOWN_BARE_WRAPPERS: dict[str, int] = {
     "render_settings.py": 1,
     "rve_settings.py": 5,   # 4 Designer wrappers + the Interface Scale row (`uiScaleContainer`): the row exists so
                      # label + slider + readout are ONE navigation target (2026-12-04).
-    "encoder_options.py": 8,
+    "encoder_options.py": 9,   # 8 -> 9 (2026-12-13): the Video Tune row (`videoTuneRow`), built exactly
+                     # like its sibling rows so its insets/spacing/cap cannot drift from theirs.
 }
 
 #: Designer spacers. The toolkit shape is ``layout.addStretch()``; a ``QSpacerItem`` is a widget-less item the page has
@@ -92,7 +93,7 @@ KNOWN_SPACERS: dict[str, int] = {
     "output_settings.py": 5,
     "render_settings.py": 4,
     "rve_settings.py": 3,
-    "encoder_options.py": 6,
+    "encoder_options.py": 7,   # 6 -> 7 (2026-12-13): the Video Tune row's spacer, same shape as its siblings.
 }
 
 #: Window attributes that collide with a `QMainWindow` member (a later call to the Qt method/property would hit the

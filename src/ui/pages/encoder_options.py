@@ -17,7 +17,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # `QComboBox`, `CustomLineEdit` where it had a `QLineEdit`. Nothing here needs a Qt-shaped compatibility adapter.
 from sli_ui_toolkit.widgets import ComboBox, CustomLineEdit, OverlayScrollArea, SurfacePanel, Text
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
-from src.ui.widgets.combo_width import MINIMUM_FIELD_WIDTH, cap_combo_to_row
+from src.ui.widgets.combo_width import cap_combo_to_row
 from ..text.typography import apply, BODY_PT, GROUP_TITLE_PT
 from ..layout.scale_follower import ScaleFollower
 from src.ui.pages.handles import EncoderHandles
@@ -186,8 +186,6 @@ def populate_video_tune(tune_combo, encoder_combo, stored_value=None) -> str:
                 tune_combo.setCurrentIndex(index)
             finally:
                 tune_combo.blockSignals(was_blocked)
-        # No row container to cap against (a layout row, not a wrapper): cap at the widest item.
-        tune_combo.setMaximumWidth(max(MINIMUM_FIELD_WIDTH, tune_combo.sizeHint().width()))
         tune_combo.setToolTip(tune_tooltip(codec))
         return chosen
     was_blocked = tune_combo.signalsBlocked()
@@ -201,7 +199,6 @@ def populate_video_tune(tune_combo, encoder_combo, stored_value=None) -> str:
         tune_combo.setCurrentIndex(index if index >= 0 else 0)
     finally:
         tune_combo.blockSignals(was_blocked)
-    tune_combo.setMaximumWidth(max(MINIMUM_FIELD_WIDTH, tune_combo.sizeHint().width()))
     tune_combo.setToolTip(tune_tooltip(codec))
     return chosen
 
@@ -395,25 +392,28 @@ class EncoderOptionsPage:
         self.video_encoder_speed.setMinimumSize(QSize(0, 0))
         self.horizontalLayout_36.addWidget(self.video_encoder_speed)
         self.verticalLayout_26.addWidget(self.widget_16)
-        # The tune row, between speed and quality: a layout, not a wrapper widget (the
-        # bare-wrapper ratchet counts containers, not rows). Only some codecs expose a
-        # tune; the row says so (disabled "—") for the rest, like the speed row does.
-        self.videoTuneLayout = QHBoxLayout()
+        # The tune row, between speed and quality - built exactly like its siblings
+        # (wrapper + layout + spacer + capped combo), so its insets, spacing and width
+        # cap cannot drift from theirs. Only some codecs expose a tune; the row says
+        # so (disabled "—") for the rest, like the speed row does.
+        self.videoTuneRow = QWidget(self.widget_15)
+        self.videoTuneRow.setObjectName(u"videoTuneRow")
+        self.videoTuneLayout = QHBoxLayout(self.videoTuneRow)
         self.videoTuneLayout.setObjectName(u"videoTuneLayout")
-        # The sibling rows carry their insets as wrapper-layout margins (9px, the captured
-        # design default); this layout states the same numbers so the row aligns with them.
-        scale_layout(self.videoTuneLayout, spacing=6, margins=(9, 9, 9, 9))
-        self.encoderLabelTune = Text(parent=self.widget_15)
+        self.encoderLabelTune = Text(parent=self.videoTuneRow)
         self.encoderLabelTune.setObjectName(u"encoderLabelTune")
         apply(self.encoderLabelTune, BODY_PT)
         self.videoTuneLayout.addWidget(self.encoderLabelTune)
-        self.videoTuneLayout.addStretch(1)
-        self.video_tune = ComboBox(self.widget_15)
+        self.videoTuneSpacer = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.videoTuneLayout.addItem(self.videoTuneSpacer)
+        self.video_tune = ComboBox(self.videoTuneRow)
         self.video_tune.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        cap_combo_to_row(self.video_tune)
+        self.video_tune.addItem("")
         self.video_tune.setObjectName(u"video_tune")
         self.video_tune.setMinimumSize(QSize(0, 0))
         self.videoTuneLayout.addWidget(self.video_tune)
-        self.verticalLayout_26.addLayout(self.videoTuneLayout)
+        self.verticalLayout_26.addWidget(self.videoTuneRow)
         self.widget_18 = QWidget(self.widget_15)
         self.widget_18.setObjectName(u"widget_18")
         self.horizontalLayout_33 = QHBoxLayout(self.widget_18)
@@ -515,6 +515,7 @@ class EncoderOptionsPage:
             self.widget_33,
             self.widget_17,
             self.widget_16,
+            self.videoTuneRow,
             self.widget_18,
             self.widget_27,
             self.widget_21,
