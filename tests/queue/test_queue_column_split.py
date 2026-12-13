@@ -249,16 +249,19 @@ def test_splitters_stop_a_column_minimum_short_of_each_other(qapp):
     properties column vanished under the drag (and the two grab points
     merged), and `b` could do the same from the left. Whenever the row has
     room for every floor, the span between the splitters keeps the
-    properties column's visible minimum (`path_min`, the smallest width it
-    is painted at all); only a row too narrow for the floors drops it.
+    properties column's visible minimum (`props_min`, the smallest width
+    its LINE is painted at all - `path_min` alone left a half-vanished
+    column: path showing, line and caption gone); only a row too narrow
+    for the floors drops it.
     """
     m = QueueRowMetrics()
     width = 1200
     for pair in ((0.95, 1.0), (0.20, 0.25)):
         columns = queue_row_columns(width, 44, m, *pair)
         assert columns.source, f"{pair}: the properties column vanished between the splitters"
+        assert columns.properties, f"{pair}: the properties LINE vanished between the splitters"
         span = columns.status.x() - m.gap - columns.title.right()
-        assert span >= m.path_min - 1, f"{pair}: span between splitters is {span} < path_min {m.path_min}"
+        assert span >= m.props_min - 1, f"{pair}: span between splitters is {span} < props_min {m.props_min}"
         _sane(columns, width, 44, m)
     # A row too narrow for every floor still drops the column, as shipped.
     narrow = queue_row_columns(300, 44, m, 0.5, 0.9)
@@ -273,14 +276,16 @@ def test_dragging_a_far_right_keeps_the_properties_column(qapp):
     _drag(qapp, header, a0, 500, "a")
     _settle(qapp)
     assert row.columns().source, "dragging a far right swallowed the properties column"
+    assert row.columns().properties, "dragging a far right swallowed the properties line"
     a1, b1 = header._boundaries()
-    assert b1 - a1 >= row._metrics.gap + row._metrics.path_min - 1
+    assert b1 - a1 >= row._metrics.gap + row._metrics.props_min - 1
 
     _drag(qapp, header, b1, -600, "b")
     _settle(qapp)
     assert row.columns().source, "dragging b far left swallowed the properties column"
+    assert row.columns().properties, "dragging b far left swallowed the properties line"
     a2, b2 = header._boundaries()
-    assert b2 - a2 >= row._metrics.gap + row._metrics.path_min - 1
+    assert b2 - a2 >= row._metrics.gap + row._metrics.props_min - 1
 
 
 def test_absurd_shares_and_narrow_row_are_clamped(qapp):
@@ -472,6 +477,27 @@ def test_column_captions_elide_instead_of_hard_clipping(qapp):
     table.set_column_split(None, None)
     _settle(qapp)
     assert props_label.text() == long_caption
+
+
+def test_properties_caption_stays_over_a_path_only_column(qapp):
+    """In the path-only band the caption stands over the path, not nowhere.
+
+    Measured 2026-12-13: between `path_min` and `props_min` the props LINE
+    rect is empty while the path still shows, and the caption was placed
+    over the empty rect - the column kept its path but lost its name.
+    """
+    table = _table(qapp, width=412)
+    table.set_language("en")
+    _settle(qapp)
+    header = table.header()
+    columns = header._columns()
+    assert not columns.properties and columns.source, "the fixture row is not in the path-only band"
+    label = header.caption_labels()[QUEUE_CAPTION_PROPERTIES]
+    shift = float(header._row_span)
+    assert label.width() > 0, "the Properties caption vanished over a visible path column"
+    assert label.x() == int(columns.path.x() + shift)
+    # Narrow label + elide: the name is truncated with an ellipsis, not clipped bare or whole-but-overflowing.
+    assert label.text().startswith("Prop") and label.text().endswith("…"), label.text()
 
 
 # -- 4. persistence --------------------------------------------------------------------------------------

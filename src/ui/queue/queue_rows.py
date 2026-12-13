@@ -348,8 +348,9 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics,
     position, the status column is the FLEXIBLE part of the right side (its left edge is `b`, its width runs to the
     badge and never drops below `status_w`, so a long state word like "Canceled" fits whole when `b` is dragged
     left), and `a < b` with at least one `gap` of air between them - plus, whenever the row has room for every
-    floor, the properties span between the splitters keeps its visible minimum (`path_min`): a splitter dragged
-    toward the other stops short of it instead of swallowing the column (and merging the two grab points).
+    floor, the properties span between the splitters keeps its visible minimum (`props_min`, where the
+    properties line itself is painted): a splitter dragged toward the other stops short of it instead of
+    swallowing the column (and merging the two grab points).
     Absurd shares (0.0, 1.0, `a > b`) are clamped into that space, never raised.
 
     The order of the decisions is the design: the fixed parts are placed first (thumbnail, then the badge and menu,
@@ -445,11 +446,13 @@ def queue_row_columns(width: int, height: int, metrics: QueueRowMetrics,
         a_x = boundary(share_a, left + default_title_w)
         b_x = boundary(share_b, limit)
         # Clamp a into the flexible span (title keeps its floor), then b after it - with the properties column's
-        # VISIBLE minimum between the two splitters: dragged toward each other they stop `path_min` short instead
-        # of swallowing the column between them (the grab points merged into one and the column vanished under
-        # the drag). `path_min` is the smallest width the column is painted at all (the drop rule below), so one
-        # character narrower would still be invisible. A row too narrow for every floor keeps the drop rule.
-        span_min = gap + metrics.path_min
+        # VISIBLE minimum between the two splitters: dragged toward each other they stop `props_min` short
+        # instead of swallowing the column between them (the grab points merged into one and the column vanished
+        # under the drag, props line and caption first). `props_min` is the smallest width the properties LINE
+        # is painted at all (the drop rules below); `path_min` would keep the path while the line and its
+        # caption disappear - a half-vanished column (measured 2026-12-13). A row too narrow for every floor
+        # keeps the drop rules.
+        span_min = gap + metrics.props_min
         a_min = left + metrics.title_min
         a_hi = limit - span_min
         a_x = min(max(a_x, a_min), a_hi if a_hi >= a_min else limit)
@@ -3208,7 +3211,11 @@ class QueueHeaderStrip(QWidget):
         shift = float(getattr(self, "_row_span", 0))
         exported = self._captions[QUEUE_CAPTION_EXPORTS]
         self._place_label(exported, columns.title.translated(shift, 0))
-        self._place_label(self._captions[QUEUE_CAPTION_PROPERTIES], columns.props.translated(shift, 0))
+        # The caption names the whole properties COLUMN: in the path-only band [path_min, props_min) the props
+        # rect is empty while the path still shows, and the caption used to vanish with the line (measured
+        # 2026-12-13) - place it over the path rect there instead.
+        props_caption = columns.props if not columns.props.isEmpty() else columns.path
+        self._place_label(self._captions[QUEUE_CAPTION_PROPERTIES], props_caption.translated(shift, 0))
         status = columns.status
         badge_right = columns.badge.right() if not columns.badge.isEmpty() else status.right()
         self._place_label(self._captions[QUEUE_CAPTION_STATUS],
