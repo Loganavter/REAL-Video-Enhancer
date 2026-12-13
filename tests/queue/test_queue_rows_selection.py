@@ -301,3 +301,45 @@ def test_a_right_click_outside_the_selection_still_moves_it_to_that_row(qapp):
     _settle(qapp)
 
     assert queue.selectedRows() == [3], "a right click outside the selection must select the row under the cursor"
+
+
+def test_an_air_drag_draws_the_selection_band_on_the_single_mode_card(qapp):
+    """The band is the widget's own mechanism in both hosts; only the click semantics differ by mode.
+
+    Reported 2026-12-13: drag-selection did nothing on the card because the band start was gated on
+    `mode != "single"`. The card is the same widget class as the tab - an air drag now draws the band and
+    selects the touched range there too, while a plain row press keeps the single-mode toggle above.
+    """
+    from PySide6.QtCore import QRect
+
+    queue, _tab, card = _wired(qapp, rows=4)
+    _settle(qapp)
+    body = card.body()
+    widget = body.widget()
+
+    started: list = []
+    real_start = card._marquee.start
+
+    def spy(point, *args, **kwargs):
+        started.append(point)
+        return real_start(point, *args, **kwargs)
+
+    card._marquee.start = spy
+    try:
+        # Air: the cells' span at the left edge, level with the third row - a press ON a row belongs to that row.
+        # Delivered like the tab's band tests: synthetic events through the table filter on the body widget.
+        in_span = QPoint(1, body.row_top(2) + card.row_height() // 2)
+        event = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(in_span), QPointF(widget.mapToGlobal(in_span)),
+                            Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        card.eventFilter(widget, event)
+        assert len(started) == 1, "an air press on the card did not start the band"
+
+        band_rect = QRect(0, body.row_top(0), 220, body.row_top(2) + card.row_height() - body.row_top(0))
+        card._on_band_update(band_rect)
+        card._on_band_finish(band_rect)
+    finally:
+        card._marquee.start = real_start
+
+    assert card.selectedRows() == [0, 1, 2], f"the card band selected {card.selectedRows()}, not the touched range"
+    assert queue.selectedRows() == [0, 1, 2], (
+        f"the card band did not commit to the model selection: {queue.selectedRows()}")

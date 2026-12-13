@@ -1010,6 +1010,27 @@ class QueueRowSource:
         except Exception:  # pragma: no cover - a list double without selection
             pass
 
+    def set_selected(self, rows) -> None:
+        """Set the MODEL's selection to exactly `rows` - the marquee band's commit path for a bound card.
+
+        A click goes through `select` above, but a band drag computes a SET, and on the card the selection
+        lives in the model (the tab's list), not in the card's local `_selected`: without this the band
+        selected rows nowhere the plates or the preview could see (2026-12-13). `setSelectedRows` is the
+        list's own API; a double without it falls back to clearing + `select`ing the first row.
+        """
+        widget = self.list_widget()
+        if widget is None:
+            return
+        wanted = sorted({int(row) for row in rows})
+        setter = getattr(widget, "setSelectedRows", None)
+        try:
+            if callable(setter):
+                setter(wanted)
+            elif wanted:
+                self.select(wanted[0])
+        except Exception:  # pragma: no cover - a list double without selection
+            pass
+
     def open_menu(self, row: int, anchor: QWidget, point=None) -> None:
         """Ask the tab's list for its context menu AT this row: one menu implementation, not a second one.
 
@@ -1174,8 +1195,9 @@ def queue_row_colors() -> "QueueRowColors":
     which is ALSO `selected` here and is tuned for `list_item.background.normal` (#383838) - on RVE's surfaces
     (#1f232a / #2c313c) that chip was a couple of luminance steps from the row and therefore invisible, and under the
     selection plate it was the very same colour, so the only plate ever seen under a percent was the ROW's. The badge
-    takes RVE's own raised-plate step (`dialog.button.hover`, #343b47): clearly above both host surfaces, and still
-    above the selection plate, so the chip stays a chip in every state.
+    takes the pressed step (`button.toggle.background.pressed`): clearly above both host surfaces and still
+    above the selection plate (`queue.row.selected`, itself one step above the card's surface.list since
+    2026-12-13), so the chip stays a chip in every state.
     """
     try:
         from sli_ui_toolkit.theme import ThemeManager
@@ -1199,8 +1221,8 @@ def queue_row_colors() -> "QueueRowColors":
         selected=token("queue.row.selected") or token("list_item.background.focused"),
         thumb_bg=token("dialog.background"),
         # The badge's own chip: one step above the row surface and NOT the selection colour (see the docstring).
-        badge_bg=(token("dialog.button.hover") or token("list_item.background.hover")
-                  or token("dialog.background")),
+        badge_bg=(token("button.toggle.background.pressed") or token("dialog.button.hover")
+                  or token("list_item.background.hover") or token("dialog.background")),
         # The plate the whole row lights up under the pointer (`button.toggle.background.hover` is the toolkit's own
         # hover fill) - the only region that paints a background on hover.
         hover=token("button.toggle.background.hover"),
@@ -4252,7 +4274,8 @@ class RenderQueueTable(QWidget):
         return self.selectedRows()
 
     def set_selection_mode(self, mode) -> None:
-        """``"single"`` (the card) or ``"extended"`` (the tab): Ctrl toggles, Shift extends, a drag draws a band."""
+        """``"single"`` (the card) or ``"extended"`` (the tab): Ctrl toggles and Shift extends in extended only;
+        an air drag draws the selection band in both (the band is the widget's, the mode is the host's click policy)."""
         self.setSelectionMode(mode)
 
     # -- the palette / the scale / the catalogue -------------------------------------------------------
@@ -4593,8 +4616,10 @@ class RenderQueueTable(QWidget):
                     self.clearSelection()
                 # A press ON a row belongs to that row (select it, open it, drag it as a file) - the ruler only starts
                 # in the air: the cells' span, the gap between two cards, the inset above the first one or the empty
-                # tail (reported 2026-12-10: a drag from a cell painted a band over its neighbours).
-                if self._selection_mode != "single" and index is None:
+                # tail (reported 2026-12-10: a drag from a cell painted a band over its neighbours). The band itself
+                # is mode-independent (the card is the same widget as the tab; only its click semantics are single),
+                # so an air drag draws the selection band on the card too (2026-12-13).
+                if index is None:
                     self._band_base = set(self._selected) if additive else set()
                     self._band_additive = additive
                     self._marquee.start(pos)
@@ -4931,6 +4956,12 @@ class RenderQueueTable(QWidget):
             touched = set(self._band_base) if self._band_additive else set()
             touched.update(self._rows_touched_by(rect))
             self._set_selected(touched)
+            # A bound card's selection lives in the MODEL's list (its plates and `selectedRows()` read it there),
+            # so the committed band must land there too - locally it selected rows nobody could see
+            # (2026-12-13). The tab IS the model's list, so it needs no sync. Finish-only: per-move sync would
+            # seek the preview on every pixel of the drag.
+            if self._source is not None and self._model_list is not None and self._model_list is not self:
+                self._source.set_selected(touched)
             # The row that took the press still gets its release and would collapse the band to one row.
             self._suppress_click = True
         self._band.set_active(False)

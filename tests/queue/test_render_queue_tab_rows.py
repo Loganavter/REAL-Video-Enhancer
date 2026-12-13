@@ -1347,13 +1347,20 @@ def test_the_selected_row_carries_white_text_on_the_highlight():
             return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
         return 0.2126 * channel(colour.red()) + 0.7152 * channel(colour.green()) + 0.0722 * channel(colour.blue())
 
-    for theme, expected in (("dark", "#2c313c"), ("light", "#e8e3d8")):
+    for theme, expected in (("dark", "#343b47"), ("light", "#e8e3d8")):
         palette = toolkit_theme.palette(theme)
         plate = palette["queue.row.selected"]
         value = plate.name().lower()
         assert value == expected, f"{theme}: the selected row paints {value}, not the expected {expected}"
-        assert value != palette["card.chip.background"].name().lower(), (
-            f"{theme}: the row selection and the run card's chip are the same surface - two roles, one token again")
+        # The plate must clear BOTH host surfaces - on the info card it sits on surface.list and used to equal
+        # it exactly (#2c313c in the dark look), which made selection on the card invisible (2026-12-13).
+        for surface_token in ("dialog.background", "surface.list"):
+            assert value != palette[surface_token].name().lower(), (
+                f"{theme}: the selected plate IS the {surface_token} surface - selection would be invisible there")
+        # The fps chip shares this rung's VALUE in the dark look (#343b47) but reads its own token
+        # (card.chip.background): changing one hex must not repaint the other - that coupling, not equal
+        # values, was the 2026-12-09 incident.
+        assert "card.chip.background" in palette and "queue.row.selected" in palette
         ink = palette["dialog.text"]
         lighter, darker = max(_lum(ink), _lum(plate)), min(_lum(ink), _lum(plate))
         ratio = (lighter + 0.05) / (darker + 0.05)

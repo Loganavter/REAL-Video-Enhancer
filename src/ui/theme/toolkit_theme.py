@@ -168,7 +168,10 @@ LOOK: dict[str, tuple[str, str]] = {
     # A row's SELECTION is its own surface, and its own token: `list_item.background.focused` is the toolkit's list-focus
     # colour read by the fps chip as well, so using it here repainted an unrelated widget blue (owner, 2026-12-09:
     # "этим токеном почему-то пользуются несколько совсем разных виджетов"). A quiet step above the row, not a hue.
-    "Queue row selection{background-color}": ("queue.row.selected", "#2c313c"),
+    # One step above BOTH host surfaces - the tab's dialog.background (#1f232a) and the info card's surface.list
+    # (#2c313c): at #2c313c the selected plate was exactly the card's plate, so selection on the card was
+    # invisible (measured 2026-12-13: selected plate RGB == card surface RGB).
+    "Queue row selection{background-color}": ("queue.row.selected", "#343b47"),
     # A control plate laid OVER the picture (the transport strip and the two top capsules). Its own role, not a
     # button's fill: the bar's members paint `button.dialog.default.background` themselves, and in the light look the
     # pane is white too, so a plate in that colour dissolved into it (measured 2026-12-10). `overlay.plate` is the
