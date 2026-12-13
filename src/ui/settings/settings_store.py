@@ -343,6 +343,10 @@ class Settings:
             # on a header drag's RELEASE, never during its motion (one file write per gesture).
             QUEUE_COL_SHARE_A_KEY: "",
             QUEUE_COL_SHARE_B_KEY: "",
+            # Warn when the Video Pixel Format choice is shallower than the source (the red field
+            # frame, the highlighted matching format and their tooltips). Appended like the rows
+            # above so an existing `settings.txt` gains it at the end on the next write.
+            "pixel_format_depth_warning": "True",
         }
         self.allowedSettings = {
             "encoder_command": "ANY",
@@ -425,6 +429,7 @@ class Settings:
             # it cannot use, exactly like the splitter's lengths and shares above.
             QUEUE_COL_SHARE_A_KEY: "ANY",
             QUEUE_COL_SHARE_B_KEY: "ANY",
+            "pixel_format_depth_warning": ("True", "False"),
         }
         self.settings = self.defaultSettings.copy()
         #: Keys the file carries that this build does not know (a newer build's line, a hand edit). A diagnostic, never

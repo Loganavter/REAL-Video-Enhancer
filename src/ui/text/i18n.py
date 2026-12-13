@@ -266,6 +266,17 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "Video Quality": "Качество видео",
         "Video Container": "Контейнер",
         "Video Pixel Format": "Формат пикселей",
+        # --- The pixel-format depth warning (`src/ui/widgets/combo_depth_warning.py`, the Encoder
+        # Settings row in `src/ui/pages/encoder_options.py`) --------------------------------------
+        "Warn If Pixel Depth Is Below Source": "Предупреждать при битности ниже исходной",
+        "Pixel Format Depth Warning:": "Предупреждение о глубине формата пикселей:",
+        "- When the chosen format is shallower than the source video, the Video Pixel Format field gets a red border and the format matching the source is highlighted in its list.":
+            "- Если выбранный формат мельче исходного видео, поле «Формат пикселей» получит красную рамку, а формат, соответствующий исходнику, будет подсвечен в списке.",
+        "- Turn this off if you deliberately encode at a lower bit depth.":
+            "- Отключите, если сознательно кодируете в меньшей битности.",
+        "Warning: the selected bit depth ({chosen} bit) is below the source video's ({depth} bit). This can shift colours in the output. In most cases we recommend using the source bit depth. If you know what you are doing, you can turn this warning off in the Encoder Settings.":
+            "Внимание: выбранная битность ({chosen} бит) ниже исходной у видео ({depth} бит). Это может создать отклонения на выходе. В большинстве случаев советуем использовать исходную битность. Если вы знаете, что делаете, можете отключить это предупреждение в настройках кодировщика.",
+        "This is the recommended setting": "Это рекомендованный параметр",
         "Quality Preset": "Пресет качества",
         "Precision": "Точность",
         "TensorRT Optimization Level": "Уровень оптимизации TensorRT",

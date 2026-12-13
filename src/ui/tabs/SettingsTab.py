@@ -10,8 +10,9 @@ from ...Util import currentDirectory, open_folder, log
 # window's entry point and `ProcessTab` import `Settings` from this module, and that edge is not this move's subject.
 from ..settings.settings_store import Settings, validate_theme, validate_ui_scale
 from ...media.VideoInfo import VideoLoader
-from ...media.encode_plan import EncodeFacts, EncodePlan, SourceFacts, describe_encode, resolve_encode_plan
-from ...media.video_probe import is_probeable_input
+from ...media.encode_plan import PIXEL_FORMAT_ITEMS, EncodeFacts, EncodePlan, SourceFacts, describe_encode, resolve_encode_plan
+from ...media.video_probe import is_probeable_input, source_bit_depth
+from ..widgets.combo_depth_warning import ComboDepthWarning, depth_warning_state
 from ..pages.handles import WindowHandles
 from ..pages.encoder_options import populate_video_encoder_speed
 from ..text import i18n
@@ -537,6 +538,48 @@ class SettingsTab:
             stay_text=QCoreApplication.translate("MainWindow", u"Stay", None),
         )
 
+    def _sync_pixel_format_depth_warning(self) -> None:
+        """Restate the pixel-format depth warning from the probe facts and the pending rows.
+
+        The chosen depth is what will actually encode: a hand-typed command line when the user owns
+        it, otherwise the combo's pending value (the resolver no longer rewrites it, so the two
+        agree). A partial handle surface (the probe tests' stands) simply skips the warning.
+        """
+        encoder_handles = getattr(getattr(self, "page_handles", None), "encoder", None)
+        combo = getattr(encoder_handles, "video_pixel_format", None)
+        if combo is None:
+            return
+        try:
+            helper = getattr(combo, "_pixel_format_depth_warning", None)
+            if helper is None:
+                helper = ComboDepthWarning(combo)
+                combo._pixel_format_depth_warning = helper
+            switch = getattr(encoder_handles, "pixel_format_depth_warning", None)
+            if switch is not None:
+                enabled = bool(switch.isChecked())
+            else:
+                enabled = str(self.settings.settings.get("pixel_format_depth_warning", "True")) == "True"
+            chosen_depth = None
+            if getattr(self, "encoder_command_user", False):
+                field = getattr(encoder_handles, "EncoderCommand", None)
+                if field is not None:
+                    facts = describe_encode(field.text())
+                    if facts.known:
+                        chosen_depth = facts.bit_depth
+            if chosen_depth is None:
+                label = combo.currentText()
+                chosen_depth = source_bit_depth(PIXEL_FORMAT_ITEMS.get(label, label))
+            labels = [combo.itemText(index) for index in range(combo.count())]
+            helper.refresh(depth_warning_state(
+                source_format=self._source_facts.pixel_format,
+                chosen_depth=chosen_depth,
+                item_labels=labels,
+                enabled=enabled,
+            ))
+        except Exception:
+            # A stand without the combo's full surface must not take the command builder down.
+            return
+
     def _sync_encoder_chevron(self) -> None:
         """The encoder rows' arrows go pale while the command is the user's, not theirs.
 
@@ -586,6 +629,7 @@ class SettingsTab:
         # The pane's claim follows the ownership flag, not the next settings change: a typed command line is what
         # runs from this keystroke on.
         self.publishEncoderSource()
+        self._sync_pixel_format_depth_warning()
         self.parent.updateVideoGUIText()  # type: ignore[attr-defined]
 
     def onVideoEncoderChanged(self) -> None:
@@ -732,6 +776,7 @@ class SettingsTab:
             self.color_primaries = self.encode_facts.color_primaries or self.color_primaries
             self.color_transfer = self.encode_facts.color_transfer or self.color_transfer
         self.publishEncoderSource()
+        self._sync_pixel_format_depth_warning()
         self.parent.updateVideoGUIText()  # type: ignore[attr-defined]
 
     def takeBackEncoderCommand(self) -> None:
@@ -832,6 +877,12 @@ class SettingsTab:
         self.page_handles.render_settings.auto_hdr_mode.stateChanged.connect(
             self.regenerateEncoderCommand
         )
+        # The depth-warning switch restates the warning at once (pending, like every row: the
+        # frame follows the checkbox the user just moved, Apply only persists it).
+        depth_warning_switch = getattr(
+            self.page_handles.encoder, "pixel_format_depth_warning", None)
+        if depth_warning_switch is not None:
+            depth_warning_switch.stateChanged.connect(self.regenerateEncoderCommand)
         self.page_handles.encoder.video_quality.currentIndexChanged.connect(
             self.regenerateEncoderCommand
         )
@@ -962,6 +1013,10 @@ class SettingsTab:
             ControlFact("temporal_reuse", ph.general.frameReuse, _checked),
             ControlFact("temporal_reuse_statistic", ph.general.celReuse, _coarse),
         ]
+        depth_warning_switch = getattr(ph.encoder, "pixel_format_depth_warning", None)
+        if depth_warning_switch is not None:
+            facts.append(ControlFact(
+                "pixel_format_depth_warning", depth_warning_switch, _checked))
         # The three RVE Settings rows the shell builds (face, scale, look). They are settings like every other row:
         # pending until Apply, applied by the effects there. They live on the page object, not `page_handles`.
         tab = self._app_settings_tab()
@@ -1024,6 +1079,9 @@ class SettingsTab:
             for control, was_blocked in blocked:
                 control.blockSignals(was_blocked)
         self._report_scale_readout()
+        # Restore is also Discard: the derived warning must follow the restored rows, not the
+        # pending edits they replaced (updateFFMpegCommand does not run on the discard path).
+        self._sync_pixel_format_depth_warning()
         self.report_setting_mirror("restore")
 
     def _restore_settings_into_controls(self, *, normalize: bool = False) -> None:
@@ -1070,6 +1128,11 @@ class SettingsTab:
         self.page_handles.encoder.video_pixel_format.setCurrentText(
             self.settings.settings["video_pixel_format"]
         )
+        depth_warning_switch = getattr(
+            self.page_handles.encoder, "pixel_format_depth_warning", None)
+        if depth_warning_switch is not None:
+            depth_warning_switch.setChecked(
+                str(self.settings.settings.get("pixel_format_depth_warning", "True")) == "True")
         self.page_handles.download.pytorch_version.setCurrentText(
             self.settings.settings["pytorch_version"]
         )

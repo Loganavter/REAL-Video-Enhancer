@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayou
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # The page builds the toolkit's own controls: `Text` where the Designer had a `QLabel`, `ComboBox` where it had a
 # `QComboBox`, `CustomLineEdit` where it had a `QLineEdit`. Nothing here needs a Qt-shaped compatibility adapter.
-from sli_ui_toolkit.widgets import ComboBox, CustomLineEdit, OverlayScrollArea, SurfacePanel, Text
+from sli_ui_toolkit.widgets import CheckBox, ComboBox, CustomLineEdit, OverlayScrollArea, SurfacePanel, Text
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from src.ui.widgets.combo_width import cap_combo_to_row
 from ..text.typography import apply, BODY_PT, GROUP_TITLE_PT
@@ -44,6 +44,20 @@ ENCODER_COMMAND_MIN_WIDTH = 200
 
 #: The one entry a codec without a speed control shows: its own state, not a preset the user could pick.
 NO_SPEED_LABEL = "—"
+
+
+def _row_checkbox(parent) -> CheckBox:
+    """A toolkit `CheckBox` shaped for an RVE settings row (the same statement as the other pages').
+
+    The row size is released (the standalone control is a fixed square) and a click is re-spelled as
+    `stateChanged`, which the glue binds - see `render_settings._row_checkbox` for the full rationale.
+    """
+    box = CheckBox(parent=parent)
+    box.setMinimumSize(0, 0)
+    box.setMaximumSize(16777215, 16777215)
+    box.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+    box.toggled.connect(lambda checked: box.stateChanged.emit(2 if checked else 0))
+    return box
 
 
 def encoder_codec(encoder_combo) -> str:
@@ -405,6 +419,24 @@ class EncoderOptionsPage:
         self.video_pixel_format.setMinimumSize(QSize(0, 0))
         self.horizontalLayout_35.addWidget(self.video_pixel_format)
         self.verticalLayout_26.addWidget(self.widget_21)
+        # The depth-warning switch, directly under the row it governs: the warning's own tooltip
+        # sends the user here to turn it off, so the off-switch belongs in sight of the warning.
+        # A layout, not a wrapper widget (the bare-wrapper ratchet counts containers, not rows).
+        self.pixelFormatDepthWarningLayout = QHBoxLayout()
+        self.pixelFormatDepthWarningLayout.setObjectName(u"pixelFormatDepthWarningLayout")
+        self.pixelFormatDepthWarningLabel = Text(parent=self.widget_15)
+        self.pixelFormatDepthWarningLabel.setObjectName(u"pixelFormatDepthWarningLabel")
+        apply(self.pixelFormatDepthWarningLabel, BODY_PT)
+        self.pixelFormatDepthWarningLayout.addWidget(self.pixelFormatDepthWarningLabel)
+        self.pixelFormatDepthWarningLayout.addStretch(1)
+        self.pixel_format_depth_warning = _row_checkbox(self.widget_15)
+        self.pixel_format_depth_warning.setObjectName(u"pixel_format_depth_warning")
+        warn_policy = QSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        warn_policy.setHorizontalStretch(0)
+        warn_policy.setVerticalStretch(0)
+        self.pixel_format_depth_warning.setSizePolicy(warn_policy)
+        self.pixelFormatDepthWarningLayout.addWidget(self.pixel_format_depth_warning)
+        self.verticalLayout_26.addLayout(self.pixelFormatDepthWarningLayout)
         self.verticalLayout_40.addWidget(self.widget_15)
         self.verticalSpacer_2 = QSpacerItem(20, 50000, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         self.verticalLayout_40.addItem(self.verticalSpacer_2)
@@ -416,6 +448,7 @@ class EncoderOptionsPage:
             EncoderCommand=self.EncoderCommand,
             video_container=self.video_container,
             video_pixel_format=self.video_pixel_format,
+            pixel_format_depth_warning=self.pixel_format_depth_warning,
             video_quality=self.video_quality,
             video_encoder_speed=self.video_encoder_speed,
             encoderSettings=self.encoderSettings,
@@ -546,4 +579,19 @@ class EncoderOptionsPage:
             '- yuv422p: In between 420p and 444p. (mkv, mov, mp4)',
             '- yuv444p: Keeps the most information. (mkv, mov, mp4)',
             '- yuv 420/422/444 p10le: 10 bit version of each. (MKV and MP4 containers only) (mkv, mov, mp4)'
+        ))
+        # The depth warning restates this tooltip with its warning inside it (the overlay helper on
+        # the combo), so a language switch hands the helper the new base text instead of losing
+        # the warning until the next encoder change.
+        depth_warning = getattr(self.video_pixel_format, "_pixel_format_depth_warning", None)
+        if depth_warning is not None:
+            depth_warning.set_base_tooltip(self.video_pixel_format.toolTip())
+        self.pixelFormatDepthWarningLabel.setText(QCoreApplication.translate(
+            "MainWindow", u"Warn If Pixel Depth Is Below Source", None))
+        self.pixel_format_depth_warning.setText("")
+        self.pixel_format_depth_warning.setToolTip(i18n.tooltip(
+            'Pixel Format Depth Warning:',
+            '- When the chosen format is shallower than the source video, the Video Pixel Format '
+            'field gets a red border and the format matching the source is highlighted in its list.',
+            '- Turn this off if you deliberately encode at a lower bit depth.'
         ))
