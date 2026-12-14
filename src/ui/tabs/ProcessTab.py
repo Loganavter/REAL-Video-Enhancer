@@ -4301,9 +4301,9 @@ class ProcessTab:
         """
         self._ensure_job().hold_at_start(display_fed=display_fed)
 
-    def _start_live_tail(self, path: str) -> None:
+    def _start_live_tail(self, path: str, *, reset_press: bool = True) -> None:
         """Ask for the live tail; the body and its state moved to `TailBridge.start` (phase 5b-3)."""
-        self._tail_bridge.start(path)
+        self._tail_bridge.start(path, reset_press=reset_press)
 
     def _on_live_tail_edge(self) -> None:
         """The live tail froze on its last picture because the render has nothing more: show it as PAUSED.

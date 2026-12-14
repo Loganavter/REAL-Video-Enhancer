@@ -241,10 +241,12 @@ def test_an_export_press_starts_the_tail_on_the_file_the_renderer_wrote():
     """A press during an export has no tail until someone asks for one: the press does.
 
     Measured 2026-12-13: the tail was created only by Play, so a scrub during an export had no file route at all and
-    the pane kept a stale frame although the mkv already held the asked moment.
+    the pane kept a stale frame although the mkv already held the asked moment. The tail start is NOT a job change for
+    the press that asked for it (live 2026-12-14: `seek abandoned reason=job-changed` on the press's own tail).
     """
     tail = SimpleNamespace(produced_seconds=0.0, seeks=[], seek=lambda target: tail.seeks.append(float(target)))
-    started: list[str] = []
+    started: list[tuple] = []
+    session = _Session()
 
     def ensure() -> None:
         tab._live_tail = tail
@@ -253,15 +255,19 @@ def test_an_export_press_starts_the_tail_on_the_file_the_renderer_wrote():
         currentRenderOptions=SimpleNamespace(outputPath="/tmp/out/clip.mkv"),
         renderProcess=_Process(alive=True),
         _clip_duration=lambda owner=None: 30.0,
-        _start_live_tail=lambda path: started.append(path),
+        _start_live_tail=lambda path, **kw: started.append((path, kw)),
         _ensure_live_tail=ensure,
+        _press_session=lambda: session,
         _result_generation=0,
     )
 
     assert seek.on_preview_seek(tab, 0.25) is True
 
-    assert started == ["/tmp/out/clip.mkv"], "the press starts the one reader that can answer it"
+    assert started == [("/tmp/out/clip.mkv", {"reset_press": False})], (
+        "the press starts the one reader that can answer it and is not reset as a job change")
     assert tail.seeks == pytest.approx([7.5]), "and asks it for the moment, not for the render's newest frame"
+    assert session.watches == pytest.approx([7.5]), "the watch names the time the tail was asked for"
+    assert session.tickets[-1].route == "tail"
 
 
 def test_an_mp4_export_press_keeps_the_last_frame_and_says_why():

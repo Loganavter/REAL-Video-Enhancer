@@ -109,7 +109,7 @@ ALLOWED_PAGE_READS: dict[str, frozenset[str]] = {
         "_preview_duration", "_preview_paused", "_preview_playback_path", "_preview_playhead",
         "_queue_item_is_the_job", "_queue_pane_decoder", "_queue_pane_output", "_queue_pane_path",
         "_display_seek_pending", "_queue_pane_position", "_seek_fast_frame", "_seek_pressed_at",
-        "_shadow_loan_asked", "_shadow_loan_closed", "_shadow_observe", "_source_fill", "_write_display_wanted",
+        "_shadow_loan_asked", "_shadow_loan_closed", "_source_fill", "_write_display_wanted",
         "currentFrame", "fps",
         "isPreview", "max_value",
         "page_handles", "renderProcess", "videoFrameCount",

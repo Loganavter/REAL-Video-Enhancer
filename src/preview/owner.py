@@ -135,9 +135,11 @@ def owner_of(inputs: PreviewInputs) -> Owner:
             # No block, nothing to show through it.
             may_paint = False
         elif not inputs.is_preview:
-            # An export: the feed owns the pane unless a PLAYING tail is the timeline. A held export has no tail, so the
-            # one-frame loan is untouched.
-            may_paint = not (inputs.has_tail and not inputs.paused)
+            # An export: the feed owns the pane only while NO tail exists. A tail - playing or held - is the timeline
+            # and the pane's painter: a press during an export starts one (seek.py) and answers from the growing file.
+            # Naming the feed whenever a tail existed while paused dropped every tail frame and left the seek snapping
+            # back (live 2026-12-14: `pane frames dropped_kind=6 painted=0`, `scrub snapback why=ask-not-shown`).
+            may_paint = not inputs.has_tail
         else:
             # A preview: the tail is the painter, except for exactly the frame a strip press asked the block for.
             may_paint = inputs.seek_pending

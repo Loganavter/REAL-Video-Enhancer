@@ -33,8 +33,6 @@ from __future__ import annotations
 import os
 import time
 
-from ..engine import OwnerNamed, Source
-from ..shadow import MismatchView
 from ..transport import telemetry
 from ..transport.decode import forward_walk_is_cheap
 from ..inputs import inputs_of
@@ -160,28 +158,6 @@ def _announce_close(tab, why: str) -> None:
         return                  # a page double with no presenter seam: there is no engine to tell
     except Exception:
         pass                    # a diagnostic beside the ask must never change the ask
-
-
-def name_display_painter(tab) -> None:
-    """Tell the engine that the display block is the pane's painter for the ask just written (rule 8, D2).
-
-    A preview whose tail was never started (or could not be built) still has a usable block, and a press inside the
-    produced band is served by it (`owner.may_paint` gives the feed exactly that one frame). The engine's own name,
-    however, is the block (`JobStarted`), and the 100 ms owner tick may have named the EMPTY pane since - so the
-    answer to this ask can arrive before the next tick names the feed again, and is refused for its source. The ask
-    is the moment the painter becomes certain, so the ask names it. An action that names nothing would make the
-    refusal the engine's silence, which is exactly the "press does nothing" this wave closes.
-
-    `MismatchView()` is the honest report: this is a fact the page announces, not a verdict to compare (`OwnerNamed`
-    is skipped by the shadow's comparisons for the same reason).
-    """
-    observe = getattr(tab, "_shadow_observe", None)
-    if not callable(observe):
-        return
-    try:
-        observe(OwnerNamed(source=Source.FEED), MismatchView())
-    except Exception:
-        pass                    # a diagnostic beside the press must never change the press
 
 
 def ping_source_half(tab, seconds: float) -> None:
@@ -572,7 +548,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
         ensure_tail = _page_field(tab, "_ensure_live_tail", None)
         if path and _streamable_output(path) and callable(start_tail):
             try:
-                start_tail(path)
+                start_tail(path, reset_press=False)
                 if callable(ensure_tail):
                     ensure_tail()
                 live = _page_field(tab, "_live_tail", None)
@@ -584,7 +560,8 @@ def on_preview_seek(tab, fraction: float) -> bool:
             if live is not None:
                 target = float(target_s) if target_s is not None else fraction * float(clip)
                 bump_generation()
-                name_display_painter(tab)
+                ping_source_half(tab, target)
+                tab._press_session().watch(target)
                 live.seek(target)
                 ticket.decide(route="tail", answerable=True)
                 _log(f"seek: tail started on the export's own file and asked for {target:.3f}s "

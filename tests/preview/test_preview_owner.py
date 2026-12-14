@@ -243,6 +243,13 @@ TABLE = (
         True, False, True,
     ),
     (
+        "a held export with a block AND a held tail (a seek starts it): the tail paints the frame it sought",
+        _snap(display_attached=True, display=_Reader(), has_tail=True, tail=object(),
+              is_preview=False, paused=True, rendering=True),
+        PreviewBackendKind.LIVE_TAIL,
+        False, False, True,
+    ),
+    (
         "nothing at all: no block, no owner, no render",
         _snap(),
         PreviewBackendKind.NONE,

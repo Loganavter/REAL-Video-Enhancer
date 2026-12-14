@@ -278,7 +278,7 @@ class TailBridge(_FileFollower):
     loop on the GUI tick, once per job.
     """
 
-    def start(self, path: str) -> None:
+    def start(self, path: str, *, reset_press: bool = True) -> None:
         """Ask for the live tail; the pane's own GUI tick creates it.
 
         This is the live preview: the renderer pays nothing for it (it writes the file anyway), the pane decodes what
@@ -286,6 +286,10 @@ class TailBridge(_FileFollower):
 
         The call is a JOB change (or the user pressing Play, which supersedes a press as well): an open ticket from the
         previous picture is closed here, so ``_result_playhead`` can never answer with the old job's ``target_s``.
+        A SEEK that starts the tail on its own press passes ``reset_press=False``: the press being served is the one
+        that asked for the tail, and closing it here abandoned it as ``job-changed`` before its frame arrived
+        (live 2026-12-14: `seek abandoned press=1 route=undecided reason=job-changed`, then `seek decide press=1
+        route=tail` on the closed ticket).
 
         It is called from the render's worker (``threading.Thread``, ProcessTab.py:429) - a thread with no Qt event
         loop. A ``QTimer`` built here never fires, and a signal connected here is queued to a thread that never runs
@@ -294,7 +298,8 @@ class TailBridge(_FileFollower):
         present in the code). So this only records the request; ``ensure`` runs on the GUI thread from
         ``updateProcessTab``, which is the pane's 100 ms clock.
         """
-        self._call("_reset_press_for_job")
+        if reset_press:
+            self._call("_reset_press_for_job")
         self.stop()
         self._set("_live_tail_path", str(path))
         self._set("_live_tail_wanted", True)

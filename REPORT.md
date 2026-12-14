@@ -451,7 +451,7 @@ After the wave the field has ONE writer and two assignment sites in the whole tr
 
 | site | writes | announces to the engine |
 |---|---|---|
-| `src/preview/use_cases/seek.py:114` (`set_display_ask`) | `True` (a press arms the ask, then names its generation) and `False` (an answer, a new job's loan, a clear, a transport toggle) | `LoanAsked` (open, with the generation) / `LoanClosed` (close) - one fact, one announcement; the ASKED moment moved to `_preview_asked_moment` without moving this write surface |
+| `src/preview/use_cases/seek.py:112` (`set_display_ask`) | `True` (a press arms the ask, then names its generation) and `False` (an answer, a new job's loan, a clear, a transport toggle) | `LoanAsked` (open, with the generation) / `LoanClosed` (close) - one fact, one announcement; the ASKED moment moved to `_preview_asked_moment` without moving this write surface |
 | `src/preview/display_bridge.py:82` | `False` (the constructor's default: a fresh block has no ask) | nothing - a block that has never been asked cannot close an ask |
 
 The four closes and the open all call `set_display_ask`; none of them touches the field. `ProcessTab._admit_picture`
