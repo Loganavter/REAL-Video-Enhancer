@@ -325,6 +325,7 @@ class ComboDepthWarning(QObject):
                     try:
                         sync()
                     except Exception:
+                        # Best-effort toolkit sync: a combo without its own tooltip path keeps the base text.
                         pass
         self._applied_tooltip = None
 
@@ -336,6 +337,7 @@ class ComboDepthWarning(QObject):
             try:
                 return bool(is_editing())
             except Exception:
+                # The fallback below reads the combo's own flag; a raising toolkit probe must not break the refresh.
                 pass
         return bool(getattr(self._combo, "_expanded", False))
 
@@ -391,6 +393,7 @@ class ComboDepthWarning(QObject):
                 if callable(sync):
                     sync()
         except Exception:
+            # The slot may already be pooled or deleted; clearing its tip is best-effort by design.
             pass
 
     def _hide_row(self) -> None:
@@ -435,4 +438,5 @@ class ComboDepthWarning(QObject):
             if slot.toolTip() != self._recommended_text():
                 slot.setToolTip(self._recommended_text())
         except Exception:
+            # The wash already marks the row; a toolkit slot that refuses a tooltip must not stop the refresh.
             pass

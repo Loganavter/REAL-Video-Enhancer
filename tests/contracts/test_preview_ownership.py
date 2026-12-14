@@ -9,13 +9,12 @@ The checker is receiver-aware on purpose. A name grep over `src/` finds `_result
 roles:
 
 * `tab._result_generation` in `use_cases/job.py` - the page's FACT, written by its one mint;
-* `self._result_generation` in `render_job.py:127` - the canonical STORAGE, written at construction;
-* `self._result_generation` in `widgets/video_preview.py:247,440` - the widget's own painted-generation CACHE;
-* `_result_generation = _job_field(...)` in `ProcessTab.py:1703` - a descriptor that only delegates.
+* `self._result_generation` in `src/jobs/render_job.py:127` - the canonical STORAGE, written at construction;
+* `_result_generation = _job_field(...)` in `src/ui/tabs/ProcessTab.py:1726` - a descriptor that only delegates.
 
+The widget's own cache was renamed `_painted_generation` (W5b), so it is not a spelling of this fact any more.
 Only the first is a decision-time writer of the fact. The others are distinct receivers, each named in the
-allowlist with a site and a reason, and the widget's two are there only until a follow-up (W5) renames the field
-to `_painted_generation`. A second writer on the fact's own receiver, or an undocumented same-name write on any
+allowlist with a site and a reason. A second writer on the fact's own receiver, or an undocumented same-name write on any
 other receiver, is a finding. `setattr(host, "<fact>", ...)` and the repo's `_set_host("<fact>", ...)` wrapper
 are counted as stores, not ignored as reads. So are the two bridge wrappers `_set("<fact>", ...)` and
 `_host_set("<fact>", ...)`: both spell the fact as a string, both write the host in the shipped (host-backed) mode,
@@ -477,7 +476,7 @@ def test_the_three_generation_spellings_are_discovered_as_distinct_receivers():
     assert at("src.jobs.render_job", 127).receiver == "class:RenderJobController"
     # The widget's own cache was renamed `_painted_generation` (W5b), so the fourth spelling is gone from this fact:
     # what remains is the page's write, the canonical storage and the delegating descriptor.
-    assert at("src.ui.tabs.ProcessTab", 1718).receiver == "descriptor:ProcessTab"
+    assert at("src.ui.tabs.ProcessTab", 1726).receiver == "descriptor:ProcessTab"
     page_writers = {write.module for write in sites
                     if write.receiver == "page" and not write.construction and not write.descriptor}
     assert page_writers == {"src.preview.use_cases.job"}, page_writers

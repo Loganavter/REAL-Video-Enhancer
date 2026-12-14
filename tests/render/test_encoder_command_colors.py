@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from src.media.GenerateFFMpegCommand import FFMpegCommand
+from src.models import VideoEncoderCatalog as catalog
 
 PAGE = Path(__file__).resolve().parents[2] / "src" / "ui" / "pages" / "encoder_options.py"
 
@@ -33,27 +34,18 @@ DECLARED = ("bt2020nc", "bt2020", "smpte2084")  # colour_space, primaries, trans
 
 
 def _encoders_the_row_offers() -> list[str]:
-    """Every value the settings row's encoder combo carries, read from the page itself.
+    """Every encoder the settings row offers, read from the page's own population path.
 
-    Read with `ast` so the pin follows the row instead of a second hand-kept list (the same choice
-    `test_video_encoder_catalog.py` makes). A row that stops naming its items fails here loudly.
+    The row is built from `catalog.ENCODERS.values()`, so the offered set is the catalog's ffmpeg
+    names. Read with `ast` so the pin follows the row instead of a second hand-kept list (the same
+    choice `test_video_encoder_catalog.py` makes). A row that stops naming its items fails here loudly.
     """
-    found: list[str] = []
-    for node in ast.walk(ast.parse(PAGE.read_text(encoding="utf-8"))):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        if getattr(func, "attr", "") != "setItemText":
-            continue
-        if getattr(getattr(func, "value", None), "attr", "") != "encoder":
-            continue
-        if len(node.args) < 2:
-            continue
-        text = node.args[1]
-        if isinstance(text, ast.Constant) and isinstance(text.value, str):
-            found.append(text.value)
-    assert found, "encoderOptions no longer names its encoders in `self.encoder.setItemText`; move this pin"
-    return found
+    source = PAGE.read_text(encoding="utf-8")
+    assert "catalog.ENCODERS.values()" in source, (
+        "encoderOptions no longer populates its row from the catalog; move this pin")
+    assert any(
+        isinstance(node, ast.Attribute) and node.attr == "ENCODERS" for node in ast.walk(ast.parse(source)))
+    return [spec.ffmpeg_name for spec in catalog.ENCODERS.values()]
 
 
 OFFERED = _encoders_the_row_offers()

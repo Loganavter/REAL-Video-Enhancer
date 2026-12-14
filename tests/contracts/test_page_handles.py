@@ -105,16 +105,33 @@ def _constructions() -> dict[str, tuple[Path, ast.Call]]:
     return found
 
 
+def _target_names(target: ast.AST) -> set[str]:
+    """`self.<name>` names in one assignment target, descending into tuple/list unpacking."""
+    if isinstance(target, ast.Attribute):
+        if isinstance(target.value, ast.Name) and target.value.id == "self":
+            return {target.attr}
+        return set()
+    if isinstance(target, (ast.Tuple, ast.List)):
+        names: set[str] = set()
+        for element in target.elts:
+            names |= _target_names(element)
+        return names
+    return set()
+
+
 def _self_assignments(path: Path) -> set[str]:
-    """`self.<name> = ...` names in a module, AS A WHOLE (the page class is the only owner)."""
+    """`self.<name> = ...` names in a module, AS A WHOLE (the page class is the only owner).
+
+    Unpacking counts: `self.row, self.label, self.encoder = self._encoder_row(...)` assigns all three.
+    """
     tree = ast.parse(path.read_text(encoding="utf-8"))
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
             for target in node.targets:
-                if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) \
-                        and target.value.id == "self":
-                    names.add(target.attr)
+                names |= _target_names(target)
+        elif isinstance(node, ast.AnnAssign):
+            names |= _target_names(node.target)
     return names
 
 
