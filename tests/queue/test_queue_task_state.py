@@ -303,6 +303,9 @@ def test_the_card_elapsed_is_the_current_task_clock_not_the_pass_clock(language,
     # the frozen card describes the job that just ended - its OWN duration, not the pass's
     page.set_run_status(status="Idle", elapsed="7:10:05")
     assert page.infoElapsed.text().startswith("0:10:0"), page.infoElapsed.text()
+    assert "0:10:00 left" not in page.infoRemainingLine.text(), (
+        f"a finished task kept the mid-render ETA: {page.infoRemainingLine.text()!r}")
+    assert page.infoRemainingLine.text() == "100% · 0:00:00 left", page.infoRemainingLine.text()
 
     queue.mark_rendering(second)
     page.set_run_status(frame=0, total=48, percent=0, eta="", fps="",

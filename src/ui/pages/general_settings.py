@@ -2958,6 +2958,9 @@ class GeneralSettingsPage:
                     fps = fps_number(rate)
                 elapsed = self._task_elapsed_text(state)
                 percent = 100.0 * state.percent()
+                # The tick's last ETA is the mid-render estimate and must not stay beside a terminal percent
+                # (`100% · 0:07:56 left` on a job that ended early, measured 2026-12-14).
+                eta = "0:00:00" if status == "done" and percent >= 100.0 else u"\u2014"
         self.infoProgress.setRange(0, max(1, total))
         self.infoProgress.setValue(frame if total else 0)
         # Whole percent: the frame counter beside it carries the precision, and `%g` printed five decimals

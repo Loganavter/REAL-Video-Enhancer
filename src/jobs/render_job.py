@@ -448,6 +448,7 @@ class RenderJobController(QObject):
             #: count against this one's bound (they are not in `renderLogLines` any more).
             self._set_host("_log_status_rows", [])
             render_failure = ""
+            expected_frames: int | None = None
             self._set_host("_backend_last_error", "")
             self._set_host("_backend_reason", "")
             # The backend's raw stream, kept in its own file: the tab filter decides what a person reads, this keeps
@@ -469,6 +470,13 @@ class RenderJobController(QObject):
                     if terminal_log is not None:
                         terminal_log.write(line)
                     line = str(line.strip())
+                    if line.startswith("Total Output Frames:") or line.startswith("BACKEND: Total Output Frames:"):
+                        # The renderer's OWN denominator for this job (it already accounts for the interpolation
+                        # factor and any segment trim). Kept for the end-of-job completeness check below.
+                        try:
+                            expected_frames = int(line.rsplit(":", 1)[1].strip())
+                        except (IndexError, ValueError):
+                            pass
                     if line.startswith("Using Device:"):
                         # The engine-build history is keyed per GPU, and this is the one line that names it.
                         self._set_host("_gpu_name", line.split(":", 1)[1].strip())
@@ -527,6 +535,25 @@ class RenderJobController(QObject):
             if stopped:
                 render_failure = ""
             ok = job_ok(code, render_failure) and not stopped
+            if ok and expected_frames:
+                # A clean exit code is not a finished clip: the reader treats a dead ffmpeg or a short read as EOF,
+                # so a render that stopped at 6377 of 9752 frames exited 0 with no error line, the queue row said
+                # Finished 100% and the card printed `frame 6377 / 9752` beside it (measured 2026-12-14 on the
+                # owner's denoise render: the output file held 6377 packets, 265.888 s of 406.74 s). Judge the
+                # pass by the frames the renderer actually wrote against its own stated total.
+                frames = None
+                try:
+                    status = self.display().status()
+                    if isinstance(status, dict):
+                        frames = status.get("frames_rendered")
+                except Exception:
+                    frames = None
+                if not isinstance(frames, int):
+                    frames = self._host_field("currentFrame", None)
+                if isinstance(frames, int) and frames < int(expected_frames):
+                    ok = False
+                    render_failure = f"renderer stopped after {frames} of {int(expected_frames)} frames"
+                    host.setStatus("Failed")
             if not ok and not stopped and not render_failure:
                 # The MEANING of the code, not the number: `-15` is "killed by SIGTERM (stopped from outside - on this
                 # machine that is usually the memory killer)", and the backend's own last error line follows it.

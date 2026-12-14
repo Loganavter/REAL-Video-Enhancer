@@ -470,6 +470,34 @@ def test_a_failed_pass_names_the_cause_in_one_popup(monkeypatch):
 # --- row 3: the generation rises at landing sites only -----------------------------------------------
 
 
+class _ShortPopen(_Popen):
+    """A backend that stated the full total, then exited 0 after fewer frames (its reader stopped early)."""
+
+    def __init__(self, command, **kwargs) -> None:
+        super().__init__(command, **kwargs)
+        lines = iter([
+            "BACKEND: Total Output Frames: 9752\n",
+            "BACKEND: Time to complete render: 4.0\n",
+        ])
+        self.stdout = SimpleNamespace(readline=lambda: next(lines, ""))
+
+
+def test_a_clean_exit_short_of_the_stated_total_is_failed_not_finished(monkeypatch):
+    """A zero exit code is not a finished clip: the row must fail when fewer frames than the backend stated landed.
+
+    Measured 2026-12-14 on a denoise render: the reader treated a dead pipe as EOF, the backend exited 0, the queue
+    row said `Finished 100%` and the card printed `frame 6377 / 9752`; the output file held 6377 packets (265.888 s
+    of 406.74 s). The worker now compares the last rendered frame count against the renderer's own stated total.
+    """
+    monkeypatch.setattr(render_job.subprocess, "Popen", _ShortPopen)
+    controller, host = _job()
+    host.currentFrame = 6377
+    queue = _Queue([_row()])
+    controller.worker(queue)
+    assert queue.finished and queue.finished[0][1] is False, f"an incomplete render was marked finished: {queue.finished}"
+    assert queue.finished[0][2] == "renderer stopped after 6377 of 9752 frames"
+
+
 def test_the_gpu_yield_setting_reaches_the_backend_environment(monkeypatch):
     """The Advanced tab's `gpu_yield_percent` becomes the child's `RVE_GPU_YIELD_PERCENT`; 0 adds nothing.
 
