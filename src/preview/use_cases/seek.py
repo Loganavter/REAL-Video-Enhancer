@@ -486,7 +486,7 @@ def on_preview_seek(tab, fraction: float) -> bool:
     past_tail = (live is not None and target_s is not None and tail_edge > 0.0
                  and float(target_s) > tail_edge + tail_tolerance)
     if (bool(getattr(tab, "isPreview", False))
-            and owner.may_seek_any
+            and (owner.may_seek_any or live is not None)
             and (live is None or fraction > produced + 1e-6 or past_tail)):
         # The renderer has not written that moment, so there is no frame to read and the pane paints the UNPROCESSED
         # screen (the grey band's plate). It used to ask the renderer for one frame here - a model pass inside the

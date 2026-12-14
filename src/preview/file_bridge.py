@@ -309,11 +309,11 @@ class TailBridge(_FileFollower):
         from .transport.tail import LiveTailThread
 
         try:
-            box = self._call("_pane_display_box")
-            # YUV420 planes, not RGB24: the pane uploads three plane textures and the shader converts. The 10-bit
-            # arm is the preview file's own format; `pixel_format="yuv420p"` is the 8-bit fallback if R16 sampling
-            # is unusable on the host's RHI backend.
-            tail = LiveTailThread(path, paused=self.paused(), target_size=box,
+            # The tail decodes at the FILE's native size, not the pane's fit box: a pane-box frame (500x374 for a
+            # 1440x1080 output) made the 1:1 and 5x views upsample the pane-sized picture, which reads as a constant
+            # smear even when the target/pan are exact (live finding 2026-12-14). The shader downsamples at fit and
+            # samples the native picture at 1:1/5x; BlinkTable's canvas uploads 1:1 for the same reason.
+            tail = LiveTailThread(path, paused=self.paused(), target_size=None,
                                   pixel_format="yuv420p10le")
             # The live tail is a RESULT: it follows the render's own output. Its INSTANCE id is issued here, where
             # the tail is born, and never changes. A frame a replaced tail emitted before the successor existed is
@@ -458,15 +458,17 @@ class FileBridge(_FileFollower):
             # CONTENT time: this decoder reads the render's OWN output, whose container timeline starts at the
             # encoder's B-frame delay (0.083 s on the owner's clip) while its first frame is the source's first.
             # Without this the pane's times, its strip and the LMB compare are all two frames late.
-            # Capped to the pane's box, like the queue decoder: the pane cannot show more than that, and a 2880x2160
-            # frame costs 24.9 MB of pack + a 33 MB RGBA upload per picture - the cost that kept the paint at ~9 fps
-            # while the decoder delivered 24 (measured 2026-11-25).
+            # Native-size frames (the preview output), not the pane's fit box: a 500x374 frame made the 1:1 and 5x
+            # views upsample the pane-sized picture, which reads as a constant smear even when the target and pan are
+            # exact (live finding 2026-12-14). The fit view downsamples in the shader; 1:1/5x samples the native
+            # picture. The 2880x2160 cost measured on 2026-11-25 (24.9 MB pack + 33 MB upload, ~9 fps) is the price
+            # of the 1:1 contract; the decode tier is recorded in the device-pixel target plan.
             # One frame per tick: this decoder runs on the GUI thread, so a burst of due frames lands as several
             # `set_frame` calls before Qt paints ONCE - the pane then shows only the last of the burst and skips the
             # rest (measured: 96 frames delivered, 66 painted, every second picture lost). One per tick leaves the
             # event loop a paint between frames.
             decoder = VideoDecoder(pixel_format="yuv420p10le", content_time=True,
-                                   max_size=self._call("_pane_display_box"), max_frames_per_tick=1)
+                                   max_size=None, max_frames_per_tick=1)
             decoder.frame_ready.connect(
                 lambda frame, decoder=decoder: (self._stamp(frame, decoder),
                                                 self._call("_on_preview_frame", frame, source=FILE,

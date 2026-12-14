@@ -2559,6 +2559,14 @@ class ProcessTab:
         general = self.page_handles.general if general is None else general
         settings = self.settings if settings is None else settings
 
+        # The render's plan is the QUEUED item's RenderOptions; the live widgets are the draft for the next Add.
+        # Reading the live widgets alone made a Denoise switched on after the item was added look like the queued
+        # render would run it (live finding 2026-12-14: ribbon Denoise, queue item "Upscale 2x").
+        selected = self._selected_queue_options()
+        if selected is not None:
+            return PipelineFacts.from_render_options(
+                selected, self._model_tables(selected.backend), settings)
+
         def chosen(checkbox, combo) -> str:
             """The model a stage will run, or "" when it will not run at all.
 
@@ -2613,6 +2621,28 @@ class ProcessTab:
             ensemble=ensemble,
             dynamic_flow=dynamic_flow,
         )
+
+    def _selected_queue_options(self):
+        """The RenderOptions of the selected queue row, or None: the render's plan, not the live draft."""
+        queue = getattr(getattr(self, "parent", None), "renderQueue", None)
+        page = getattr(self, "page_handles", None)
+        table = getattr(getattr(page, "queue", None), "renderQueueListWidget", None)
+        if queue is None or table is None:
+            return None
+        row = table.currentRow()
+        jobs = queue.getQueue()
+        if 0 <= row < len(jobs):
+            return jobs[row]
+        return None
+
+    @staticmethod
+    def _model_tables(backend: str):
+        """The backend's model tables for the file -> display-name mapping; empty when unavailable."""
+        try:
+            from ..use_cases.models import getModels
+            return getModels(backend)
+        except Exception:
+            return ()
 
     @staticmethod
     def _model_native_scale(backend: str, model: str) -> int | None:
@@ -3860,6 +3890,10 @@ class ProcessTab:
         if now - float(stats["at"]) < 1.0:
             return
         stats["at"] = now
+        # Single mode has no second half; the fill stands down (`supply.compare_fill`), so a per-second line here said
+        # "asks=0" for a whole run and read as a broken supply (live log 2026-12-14). The report belongs to a compare.
+        if not self._compare_mode_active():
+            return
         register = getattr(self, "_source_register", None)
         held = len(register) if register is not None else 0
         by_origin = register.counts() if register is not None else {}
@@ -5417,6 +5451,8 @@ class ProcessTab:
     def _on_queue_row_changed(self, row: int) -> None:
         """A queue row was selected (a click, or the list's own selection move): that file goes on the pane."""
         self._ensure_queue().on_row_changed(row)
+        # The ribbon states the SELECTED item's plan; a selection move must repaint it, not wait for a widget change.
+        self._schedule_pipeline_refresh()
         # The field may have filled while the queue tab was already current: the engine hears the new painter here.
         self._shadow_owner_named()
 

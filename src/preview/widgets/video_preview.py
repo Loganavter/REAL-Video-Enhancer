@@ -1993,17 +1993,12 @@ class VideoPreviewSurface(QRhiWidget):
                             index=None if index is None else int(index), image=image)
 
     def _scene_rect_scale(self, target) -> tuple[float, float]:
-        """Per-axis widget-pixels -> the units `PreviewRenderer._scissor` expects, for a FIXED color buffer.
+        """Per-axis widget-pixels -> the units `PreviewRenderer._scissor` expects.
 
         Every rect the scene carries is in widget pixels, and `_scissor` multiplies by `scene.dpr` to reach
-        framebuffer pixels - true while the buffer is `widget size * dpr`. The buffer is now fixed to the picture's own
-        pixel size, so the composite scales it onto the widget's quad; a FRACTION of the pane survives that scale
-        (the mvp divides by the widget's size and the HUD shader by its viewport, so both are already correct), but a
-        scissor is a raw rectangle and must be stated in the buffer's pixels. Handing the rects pre-scaled keeps the
-        renderer's `* dpr` contract intact: rect' * dpr = rect * buffer / widget, per axis.
-
-        A renderer-side `PreviewScene` field (a per-axis `scissor_scale`) is the honest interface for this; it does not
-        exist yet and `preview_renderer.py` is outside this cell's scope, so the conversion lives here.
+        framebuffer pixels - true while the buffer is `widget size * dpr`. The target now follows the widget
+        (`_sync_fixed_color_buffer`), so the scale is 1; the conversion stays the one point a target that is not
+        `widget * dpr` would need.
         """
         pixels = target.pixelSize()
         width = max(1.0, float(self.width()))
@@ -2151,70 +2146,34 @@ class VideoPreviewSurface(QRhiWidget):
         """
         return self._has_picture() or self._pair.painted() is not None
 
-    def _content_pixel_size(self) -> QSize | None:
-        """The renderer's real output size in pixels - the color buffer's fixed size, never the widget's.
-
-        The number is the RENDERER's, in this order: the result texture's own pixel size (the one `_ensure_texture`
-        sets), the descriptor of a planes picture (a YUV frame has three plane textures and no RGBA one), and only
-        before the resources exist (the very first frame, or a platform without QRhi) the size the renderer will build
-        that texture at. `None` means "no picture yet": the buffer keeps following the widget, so the empty pane still
-        paints its plate at the widget's size.
-
-        `PreviewRenderer._texture` is read directly because the renderer has no public accessor and
-        `preview_renderer.py` is outside this cell's scope; the access is guarded, so a renderer that renames the
-        attribute degrades to the descriptor size instead of raising.
-        """
-        if self._frame is not None and not self._frame.isNull():
-            return QSize(self._frame.size())
-        if self._planes_size is not None:
-            return QSize(int(self._planes_size[0]), int(self._planes_size[1]))
-        texture = getattr(self._renderer, "_texture", None)
-        if texture is not None:
-            size = texture.pixelSize()
-            if not size.isEmpty():
-                return QSize(size)
-        return None
-
     def _sync_fixed_color_buffer(self) -> None:
-        """Pin the QRhi color buffer to the picture's own pixel size (a null QSize = follow the widget).
+        """Follow the widget: the QRhi target is the widget's DEVICE surface.
 
-        Why this is structural and not cosmetic: `QRhiWidgetPrivate::ensureTexture` derives the buffer's size from
-        `q->size() * devicePixelRatio()` unless a fixed size is set, and `initialize()` is invoked exactly when that
-        size CHANGED (Qt 6.12 `qrhiwidget.cpp`: `needsInit` is set by the rebuild branch only). A splitter drag resizes
-        this pane once per pixel, so an unfixed buffer re-creates the color texture, its depth/stencil buffer, its render
-        target and every SRB/pipeline hanging off it at every step: measured on this tree with a real QRhi (Xvfb,
-        llvmpipe, a 1920x1080 picture), one 60-step unfrozen drag made **60 `initialize()` calls**, and the same drag
-        with the size pinned made **0**. With the size fixed, a widget resize finds
-        `colorTexture->pixelSize() == newSize` and no rebuild branch is entered at all.
+        The picture is a texture at its own pixel size; the 1:1/5x camera is expressed in the widget target (every
+        scene rect is widget pixels). A target pinned to the picture size makes Qt composite that buffer onto the
+        widget's quad - a smooth downscale of the picture, which reads as a constant smear even when the pan itself is
+        integer (live finding 2026-12-14: a 1440x1080 buffer in a 500x374 pane at 1:1, 8583x6437 at 5.96x; the 5x
+        target was downscaled to the same 500x374 quad, so it neither cropped nor showed source pixels). BlinkTable's
+        canvas target is `target.pixelSize()`, the widget's device surface; this is the same contract.
 
-        The wall clock is an honest no-op here: 1363 ms before against 1344 ms after for that gesture. The rebuild is
-        ~0.3 ms on this backend and the gesture's time is the settings reflow, which the tab bracket already removes
-        from a pressed drag (684 ms with 1 call). So this buys the structural guarantee - a resize of the pane can
-        never re-enter the rebuild, on any pane size, in the unfrozen path a programmatic `setSizes` or a window resize
-        takes - not a faster splitter. That is what the harness measurement records.
-
-        The picture is not moved or scaled by this: the scene's geometry is expressed as fractions of the pane (the
-        mvp divides by the widget's size, the HUD shader by its viewport) and Qt composites the buffer onto the
-        widget's quad, so the same fractions land on the same screen pixels. The one consumer that works in raw
-        framebuffer pixels is the scissor, and `_scene_rect_scale` converts for it.
-
-        A renderer with no picture gets `QSize()` (the documented default), never a guessed size: a fixed 1920x1080
-        would stretch a 320x180 source onto the pane's 16:9 quad and paint it at the wrong scale.
+        Cost: the target now follows a splitter drag, so `initialize()` runs on each resize. The earlier
+        picture-sized pin bought 0 rebuilds for a 60-step drag but at the price above; the splitter re-measure is
+        recorded in the device-pixel target plan. A renderer with no picture keeps the empty-pane plate at the
+        widget's size.
         """
         if not hasattr(self, "setFixedColorBufferSize"):
-            return  # PySide6 older than the property's Qt release: keep following the widget.
-        size = self._content_pixel_size()
-        fixed = QSize() if size is None else size
-        if self.fixedColorBufferSize() != fixed:
-            self.setFixedColorBufferSize(fixed)
+            return  # PySide6 older than the property's Qt release: the widget already follows.
+        if self.fixedColorBufferSize() != QSize():
+            self.setFixedColorBufferSize(QSize())
 
     def initialize(self, command_buffer) -> None:  # noqa: N802 - Qt spelling
         """Start the telemetry session, then hand the resource lifetime to the renderer.
 
         Qt calls `initialize()`/`releaseResources()` on every resize of a buffer that FOLLOWS the widget (the backing
-        target is reallocated at the new pixel size), not only on a real context change - and stops doing so once
-        `setFixedColorBufferSize` pins it (`_sync_fixed_color_buffer`). The renderer's rule for that is unchanged: the
-        same RHI keeps its resources and re-uploads the standing pictures, a new one releases and rebuilds. Releasing
+        target is reallocated at the new pixel size), not only on a real context change. The buffer now follows the
+        widget (`_sync_fixed_color_buffer`), so a splitter resize re-enters here; the renderer's rule for that is
+        unchanged: the same RHI keeps its resources and re-uploads the standing pictures, a new one releases and
+        rebuilds. Releasing
         here unconditionally is the "the preview turns transparent at any sneeze" defect - the frame texture dies with
         the resource set, a resize does not mark it dirty, and a paused render never sends another frame. This side
         owns the session line and the no-RHI fallback message because both describe the widget, not the resources.

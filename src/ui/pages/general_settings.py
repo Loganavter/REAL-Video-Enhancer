@@ -463,6 +463,57 @@ class PipelineFacts:
     ensemble: bool = False
     dynamic_flow: bool = False
 
+    @classmethod
+    def from_render_options(cls, options, tables=(), settings=None):
+        """The QUEUED plan, as the ribbon states it: the `RenderOptions` the backend command is built from.
+
+        The live widgets are the draft for the NEXT queue item; an item already in the queue is a snapshot. The ribbon
+        must read the selected item's plan, or "what the render will do" is read off a checkbox that was changed after
+        the item was added (live finding 2026-12-14: Denoise ON in the ribbon, "Upscale 2x" in the queued item).
+        """
+        import os as _os
+
+        def label(file: str | None) -> str:
+            if not file:
+                return ""
+            base = _os.path.basename(str(file))
+            for table in tables:
+                for name, entry in (table or {}).items():
+                    files = entry if isinstance(entry, (tuple, list)) else (entry,)
+                    if any(_os.path.basename(str(f)) == base for f in files):
+                        return str(name)
+            return base
+
+        stages = (
+            PipelineStage("Interpolate", bool(options.interpolateModelFile),
+                          label(options.interpolateModelFile), options.interpolateTimes),
+            PipelineStage("Decompress", bool(options.decompressModelFile),
+                          label(options.decompressModelFile)),
+            PipelineStage("Denoise", bool(options.denoiseModelFile), label(options.denoiseModelFile)),
+            PipelineStage("Deblur", bool(options.deblurModelFile), label(options.deblurModelFile)),
+            PipelineStage("Upscale", bool(options.upscaleModelFile),
+                          label(options.upscaleModelFile), options.overrideUpscaleScale,
+                          options.modelScale),
+        )
+        stored = getattr(settings, "settings", {}) or {}
+        allowed = getattr(settings, "allowedSettings", {}) or {}
+        preset = str(stored.get("quality_preset", "best"))
+        if preset not in allowed.get("quality_preset", (preset,)):
+            preset = "best"
+        reuse = str(stored.get("temporal_reuse", "True")) != "False"
+        by_cel = reuse and str(stored.get("temporal_reuse_statistic", "mean_abs")) == "coarse"
+        return cls(
+            stages=stages,
+            backend=str(options.backend or "").split(" ")[0].strip().lower(),
+            preset=preset,
+            reuse=reuse,
+            by_cel=by_cel,
+            slomo=bool(getattr(options, "sloMoMode", False)),
+            ensemble=bool(getattr(options, "ensemble", False)),
+            dynamic_flow=bool(getattr(options, "dynamicScaleOpticalFlow",
+                                      getattr(options, "dyanmicScaleOpticalFlow", False))),
+        )
+
 
 def ribbon_columns_for(available: int, minimum: int, arrow: int, stages: int) -> int:
     """How many stages fit side by side in ``available`` px at ``minimum`` per stage - the ribbon's reflow decision.
