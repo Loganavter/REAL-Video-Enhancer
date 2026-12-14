@@ -383,7 +383,7 @@ class MainWindowShell:
         try:
             from sli_ui_toolkit.widgets import install_scrollbar_policy
 
-            print(f"[window] toolkit scrollbar policy: {install_scrollbar_policy()}", flush=True)
+            install_scrollbar_policy()
         except Exception as _policy_exc:
             print(f"[window] scrollbar policy failed: {type(_policy_exc).__name__}: {_policy_exc}", flush=True)
         # The saved interface face, applied before a single page exists: every widget resolves its font through

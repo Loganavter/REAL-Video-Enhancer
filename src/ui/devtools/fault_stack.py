@@ -78,5 +78,4 @@ def install(directory: str | None = None) -> str | None:
         return None
     faulthandler.register(signal.SIGUSR1, file=handle, all_threads=True, chain=False)
     setattr(sys, INSTALLED_ATTR, True)
-    print(f"[stack] kill -USR1 {os.getpid()} dumps every thread's Python stack to {path}", flush=True)
     return path
