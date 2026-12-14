@@ -153,19 +153,42 @@ def test_magnified_views_sample_nearest_and_fitted_ones_do_not(surface):
     assert surface.samples_nearest() is True, "exactly 1:1 is a source pixel per screen pixel"
 
 
-def test_panning_samples_linear_and_release_returns_to_nearest(surface):
-    """A fractional pan through Nearest makes whole pixels pop; the moving view is linear, the rest is crisp."""
-    surface.set_zoom(2.0)
-    assert surface.samples_nearest() is True
-    assert surface.scene_nearest() is True, "at rest the magnified view keeps the crisp sampler"
-    surface._panning = True
-    assert surface.scene_nearest() is False, "the picture moving under the hand must not sample nearest"
-    surface._panning = False
-    assert surface.scene_nearest() is True, "release returns to nearest"
+def test_a_fractional_pan_lands_on_the_device_pixel_grid(surface):
+    """A NEAREST pan is stable because the drawn phase is rigid, not because the filter changes mid-gesture.
 
-    surface.reset_view()               # a fitted/minified view is linear either way
-    assert surface.samples_nearest() is False
-    assert surface.scene_nearest() is False
+    BlinkTable's live canvas pans a float uniform over a static bbox with a hardcoded NEAREST sampler and no
+    per-gesture blending; what keeps nearest from popping there is that the drawn picture only ever moves in whole
+    device pixels. The pane now does the same: `_frame_rect()` snaps the DRAWN pan to the 1/dpr lattice while the raw
+    `_pan` keeps the fraction, so the next event continues instead of being rounded away. Breaks it: a raw fractional
+    phase handed to a nearest sampler (the pop commit bbbf0cb2 masked with linear-while-panning), a snapped
+    ACCUMULATOR (a slow drag sticks), or a sampler that switches under the hand.
+    """
+    import types as _types
+
+    surface.set_zoom(2.0)
+    dpr = max(1.0, float(surface.devicePixelRatioF() or 1.0))
+    step = 1.0 / dpr
+    rest = surface._frame_rect()
+
+    surface.pan_motion(step * 0.25, step * 0.25)
+    drawn = surface._frame_rect()
+    assert surface.samples_nearest() is True, "a magnified view stays nearest while it is panned"
+    assert drawn.left() == pytest.approx(rest.left()), "a quarter of a device step draws the same picture"
+    assert drawn.top() == pytest.approx(rest.top())
+    assert surface._pan[0] == pytest.approx(step * 0.25), "the raw accumulator keeps the fraction"
+    assert surface._pan[1] == pytest.approx(step * 0.25)
+
+    # The pass hands the renderer the RESTING sampler: there is no per-gesture filter to switch back from on release.
+    target = _types.SimpleNamespace(pixelSize=lambda: QSize(surface.width(), surface.height()))
+    scene = surface._preview_scene(target)
+    assert scene.nearest is True, "the pan runs on the same nearest sampler as the resting view"
+
+    surface.pan_motion(step * 0.75, step * 0.75)      # raw: one whole device step
+    stepped = surface._frame_rect()
+    assert stepped.left() - rest.left() == pytest.approx(step), "and the next event moves one device step"
+    assert stepped.top() - rest.top() == pytest.approx(step)
+    assert stepped.left() * dpr == pytest.approx(round(stepped.left() * dpr)), "the drawn phase is on the 1/dpr grid"
+    assert stepped.top() * dpr == pytest.approx(round(stepped.top() * dpr))
 
 
 def test_a_left_drag_pans_and_KEEPS_the_compare_on(surface):

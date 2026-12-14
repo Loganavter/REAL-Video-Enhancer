@@ -740,6 +740,36 @@ def test_pan_motions_accumulate_and_one_pass_applies_all_of_them(qapp):
     assert pane._apply_pending_pan() is False, "a second pass with nothing pending applies nothing"
 
 
+def test_a_sub_step_drag_does_not_move_the_picture_before_one_device_step(qapp):
+    """A slow drag is a stream of sub-pixel events; the drawn picture waits for a whole device pixel and keeps the rest.
+
+    The pan's stability is the device-pixel lattice (`_snapped_pan`), not a filter switch: a nearest tap cannot answer
+    a fractional phase, so the drawn box moves in whole physical pixels while the raw `_pan` accumulates every
+    fraction. Breaks it: a snapped ACCUMULATOR (the residual is lost and a slow drag never moves) or a raw fractional
+    phase drawn through nearest (the pixel pop commit bbbf0cb2 masked with linear-while-panning).
+    """
+    pane = VideoPreviewSurface()
+    pane.resize(400, 300)
+    pane.set_result(ResultPicture(moment=0.0, picture=_picture("#204060", (64, 48)), generation=0))
+    pane.reset_view(actual_size=True)
+    pane._zoom = 8.0                             # room to move: 1:1 of a 64x48 picture clamps to zero
+    pane._pan = [0.0, 0.0]
+
+    dpr = max(1.0, float(pane.devicePixelRatioF() or 1.0))
+    step = 1.0 / dpr
+    rest = pane._frame_rect()
+
+    pane.pan_by(step * 0.2, 0.0)
+    pane.pan_by(step * 0.2, 0.0)
+    assert pane._frame_rect().left() == pytest.approx(rest.left()), (
+        "two sub-step events, still short of half a device pixel: the drawn picture has not moved")
+    assert pane._pan[0] == pytest.approx(step * 0.4), "the raw pan keeps both residuals"
+
+    pane.pan_by(step * 0.6, 0.0)                 # the accumulated delta reaches one whole device step
+    assert pane._frame_rect().left() - rest.left() == pytest.approx(step), (
+        "and the picture moves exactly one device pixel, not two and not a fraction")
+
+
 def test_a_pan_the_clamp_ate_is_reported_by_the_accumulator_too(qapp):
     """The clamp still speaks after coalescing: a fitted picture accumulates, then applies to nothing."""
     pane = VideoPreviewSurface()
