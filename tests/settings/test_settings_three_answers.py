@@ -211,8 +211,9 @@ def _file_values(path: Path) -> dict[str, str]:
 # --- F4: a restore that cannot reach a row is reported, not papered over ------------------------------------------
 
 def test_a_restore_that_cannot_reach_a_row_is_named_and_logged(qapp, tmp_path, monkeypatch):
-    """`precision=float16` on a card without half support and `tensorrt_optimization_level=0` (the store allows 0,
-    the combo starts at 1) are the audit's two live examples of a control that cannot show its stored value."""
+    """`precision=float16` on a card without half support and `tensorrt_optimization_level=0` (the store allows a
+    numeric level, the combo holds only `auto`) are the audit's two live examples of a control that cannot show its
+    stored value."""
     from src.ui.tabs import SettingsTab as settings_tab_module
 
     logged: list[str] = []
@@ -225,7 +226,7 @@ def test_a_restore_that_cannot_reach_a_row_is_named_and_logged(qapp, tmp_path, m
 
     mismatches = tab.setting_mirror_mismatches()
     assert ("precision", "float16", "float32") in mismatches, mismatches
-    assert ("tensorrt_optimization_level", "0", "2") in mismatches, mismatches
+    assert ("tensorrt_optimization_level", "0", "auto") in mismatches, mismatches
 
     # The comparator reports; it does not "fix" either side. The two silent repairs are what the audit blames.
     assert store.settings["precision"] == "float16", "the store was rewritten to match a widget"

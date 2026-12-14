@@ -541,13 +541,12 @@ def test_a_press_on_the_queue_item_seeks_it(app=None):
     # a press that lands nowhere must not move the map either.
 
 
-def test_the_finished_preview_decoder_is_capped_to_the_pane_box(fake_decoder):
-    """The preview PLAYBACK reads the render's 4K output; it must decode at the box the pane can show.
+def test_the_finished_preview_decoder_reads_native_frames_for_zoom(fake_decoder):
+    """The preview PLAYBACK reads the render's own resolution: the pane's 1:1 and 5x views sample the native picture.
 
-    Measured live 2026-11-25: the finished playback delivered 24 frames/s but the pane painted only ~9/s, and the
-    picture jumped two to three frames per paint. A 2880x2160 frame costs 24.9 MB to pack and 33 MB to convert to
-    RGBA and upload; at the pane's box the same frame costs 1.8 MB. The queue decoder has carried this cap since it
-    existed - the playback path was the one that did not.
+    Measured 2026-12-14: a pane-box frame (500x374 for a 1440x1080 output) read as a constant smear in the 1:1 and 5x
+    views because those views upsample the decoded frame; the shader downsamples at fit instead. The queue decoder
+    keeps its pane-box cap (no zoom there); the playback decoder explicitly asks for native frames.
     """
     tab = _tab(paused=True)
     tab._stop_preview_playback = lambda: None
@@ -557,8 +556,8 @@ def test_the_finished_preview_decoder_is_capped_to_the_pane_box(fake_decoder):
     tab._start_preview_playback("/out/preview.mkv")
 
     decoder = fake_decoder.instances[-1]
-    assert decoder.kwargs.get("max_size") == (960, 540), (
-        "the playback decoder must be capped to the pane's box, not the file's 4K resolution")
+    assert decoder.kwargs.get("max_size") is None, (
+        "the playback decoder must keep the output's native frames for 1:1 / zoomed views")
     assert decoder.kwargs.get("max_frames_per_tick") == 1, (
         "one frame per tick: on the GUI thread a burst is painted once and the rest are lost")
     assert decoder.kwargs.get("content_time") is True, "a rendered output is read in content time"
