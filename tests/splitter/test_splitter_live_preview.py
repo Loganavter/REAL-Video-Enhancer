@@ -30,7 +30,6 @@ if "resources_rc" not in sys.modules:
 
 from src.ui.layout.layout_policy import BODY_INSET_PX, PANE_FLOOR_PX  # noqa: E402
 from src.ui.pages.general_settings import (  # noqa: E402
-    INFO_ARROW_COLUMN_PX,
     INFO_STAGE_ORDER,
     ribbon_columns_for,
 )
@@ -159,11 +158,9 @@ def _ribbon_state(page) -> dict:
     disagree with the one the card's Resize delivered.
     """
     general = page.generalSettings_page
-    margins = general.infoRibbonLayout.contentsMargins()
-    available = general._ribbon_width_px() - margins.left() - margins.right()
-    # Every cell owns its chevron column now, so the decision charges the text floor plus that column per stage (no
-    # shared chevron between two neighbours: the page calls the decision with arrow=0).
-    cell = general._ribbon_minimum_px() + scaled_px(INFO_ARROW_COLUMN_PX)
+    available = general._ribbon_available_px(general._ribbon_width_px())
+    # The stage cells are their text floor now (the node dots live on the continuous track, no chevron column).
+    cell = general._ribbon_minimum_px()
     expected = ribbon_columns_for(available, max(1, cell), 0, len(INFO_STAGE_ORDER))
     return {"available": available, "expected": expected, "columns": general._ribbon_columns,
             "rebuilds": general._ribbon_rebuilds}

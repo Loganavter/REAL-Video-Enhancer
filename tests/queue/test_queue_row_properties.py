@@ -147,26 +147,26 @@ def test_the_pipeline_line_prints_the_override_the_render_will_use(qapp):
     """
     queued_at_2x = _job(overrideUpscaleScale=2)
     assert (queue_row_properties(queued_at_2x)
-            == "Interpolate 2x (interp.pth), Upscale 2x (upscale.pth), MKV"), (
+            == "Interpolate 2x (interp.pth) → Upscale 2x (upscale.pth) · MKV"), (
         "the row prints the model's native 4x while the job renders at 2x")
 
     native_4x = _job(overrideUpscaleScale=None)
     assert (queue_row_properties(native_4x)
-            == "Interpolate 2x (interp.pth), Upscale 4x (upscale.pth), MKV"), (
+            == "Interpolate 2x (interp.pth) → Upscale 4x (upscale.pth) · MKV"), (
         "with no override the model's own factor is the job's factor")
 
     _table, _queue, row, _job_ = _table_row(qapp, overrideUpscaleScale=2)
     assert (row.row_text().props
-            == "Interpolate 2x (interp.pth), Upscale 2x (upscale.pth), MKV"), (
+            == "Interpolate 2x (interp.pth) → Upscale 2x (upscale.pth) · MKV"), (
         "the live row still states the model's placeholder instead of the queued 2x")
 
 
 def test_a_zero_or_missing_override_falls_back_to_the_native_factor():
     """An override of 0/None means "the model's own scale is the request" - `render_command` omits the flag then."""
     assert (queue_row_properties(_job(overrideUpscaleScale=0))
-            == "Interpolate 2x (interp.pth), Upscale 4x (upscale.pth), MKV")
+            == "Interpolate 2x (interp.pth) → Upscale 4x (upscale.pth) · MKV")
     assert (queue_row_properties(_job(overrideUpscaleScale=None, modelScale=2))
-            == "Interpolate 2x (interp.pth), Upscale 2x (upscale.pth), MKV")
+            == "Interpolate 2x (interp.pth) → Upscale 2x (upscale.pth) · MKV")
 
 
 def test_the_properties_tooltip_names_the_model_file_the_job_will_run(qapp):
@@ -178,7 +178,7 @@ def test_the_properties_tooltip_names_the_model_file_the_job_will_run(qapp):
     job = _job(overrideUpscaleScale=2, upscaleModelFile="D:/models/Futsuu-Anime-Compact.pth")
     text = queue_row_text(job)
 
-    assert text.props == "Interpolate 2x (interp.pth), Upscale 2x (Futsuu-Anime-Compact.pth), MKV", text.props
+    assert text.props == "Interpolate 2x (interp.pth) → Upscale 2x (Futsuu-Anime-Compact.pth) · MKV", text.props
     facts = dict(text.region_tooltips)
     assert "(Futsuu-Anime-Compact.pth)" in facts[QUEUE_REGION_PROPS], facts
 
@@ -570,9 +570,9 @@ def test_every_stage_that_runs_names_its_own_model():
     """
     text = queue_row_text(_job_with_models())
 
-    assert text.props == ("Denoise (drunet_color.pth), Deblur (deblur-anime.pth), "
-                          "Interpolate 2x (rife-4.25.pth), Upscale 2x (2x-Futsuu-Anime(1).pth), MKV"), text.props
-    assert text.props_short == "Denoise, Deblur, Interpolate 2x, Upscale 2x, MKV", text.props_short
+    assert text.props == ("Denoise (drunet_color.pth) → Deblur (deblur-anime.pth) → "
+                          "Interpolate 2x (rife-4.25.pth) → Upscale 2x (2x-Futsuu-Anime(1).pth) · MKV"), text.props
+    assert text.props_short == "Denoise → Deblur → Interpolate 2x → Upscale 2x · MKV", text.props_short
     facts = dict(text.region_tooltips)
     assert facts[QUEUE_REGION_PROPS] == text.props, "the tooltip states the full line, models included"
 
@@ -585,7 +585,7 @@ def test_the_model_names_fall_back_when_even_cut_names_do_not_fit(qapp):
     """
     table, _queue, row, _job_ = _table_row(qapp, width=480, **_job_with_models().__dict__)
     painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]
-    assert painted == ["Denoise, Deblur, Interpolate 2x, Upscale 2x, MKV"], (
+    assert painted == ["Denoise → Deblur → Interpolate 2x → Upscale 2x · MKV"], (
         f"a narrow column painted the model names anyway: {painted}")
     assert "2x-Futsuu-Anime(1).pth" in row.tooltip_for_region(QUEUE_REGION_PROPS), (
         "the tooltip must still name the model the row could not print")
@@ -606,8 +606,8 @@ def test_model_names_are_elided_one_by_one_when_the_column_is_tight(qapp):
     assert len(painted) == 1, painted
     line = painted[0]
     assert "Denoise (drunet_color)" in line, f"the first model was cut although it fits whole: {line!r}"
-    assert "Deblur (deblur-a…)" in line, f"the model the width ran out on was not elided: {line!r}"
-    assert "Interpolate 2x, Upscale 2x, MKV" in line, f"later stages/container lost: {line!r}"
+    assert "Deblur (de…)" in line, f"the model the width ran out on was not elided: {line!r}"
+    assert "Interpolate 2x → Upscale 2x · MKV" in line, f"later stages/container lost: {line!r}"
     assert ".pth" not in line, f"the painted line still spends width on extensions: {line!r}"
     assert _props_line_fits(line, row._props_column_width(), row._metrics.meta_font), (
         f"the fitted line does not fit its column ({row._props_column_width()}px): {line!r}")
@@ -621,5 +621,5 @@ def test_a_wide_column_paints_the_model_names(qapp):
     """
     table, _queue, row, _job_ = _table_row(qapp, width=1600, **_job_with_models().__dict__)
     painted = [row_.text for row_ in row.region_rows(QUEUE_REGION_PROPS)]
-    assert painted == ["Denoise (drunet_color), Deblur (deblur-anime), "
-                       "Interpolate 2x (rife-4.25), Upscale 2x (2x-Futsuu-Anime(1)), MKV"], painted
+    assert painted == ["Denoise (drunet_color) → Deblur (deblur-anime) → "
+                       "Interpolate 2x (rife-4.25) → Upscale 2x (2x-Futsuu-Anime(1)) · MKV"], painted

@@ -428,18 +428,22 @@ def test_the_ribbons_bottom_rule_is_gone_with_its_height(language, qapp):
               if item is not None and isinstance(item.widget(), SurfacePanel)]
     assert not [plate for plate in plates if plate.background_token() == "separator.color"], (
         "a `separator.color` surface is still in the plan card's layout - that is the underlined bottom")
-    # The card holds the ribbon host and then the clip block - there is no third row between them, and the ribbon is
-    # the card's LAST painted band (the owner's screenshot marked the line under it).
+    # The card holds the frame-chain strip and then the clip block - there is no third row between them, and the
+    # strip is the card's LAST painted band (the owner's screenshot marked the line under it).
     assert [layout.itemAt(index).widget() for index in range(layout.count())] == [
-        page.infoRibbonHost, page.infoFactsCard], "the ribbon is not the card's last band any more"
+        page.infoRibbonStrip, page.infoFactsCard], "the ribbon strip is not the card's last band any more"
+    assert page.infoRibbonStrip.background_token() == "dialog.background"
+    assert page.infoRibbonStrip.isAncestorOf(page.infoRibbonHost)
+    assert page.infoRibbonStrip.isAncestorOf(page.infoRibbonInAnchor)
+    assert page.infoRibbonStrip.isAncestorOf(page.infoRibbonOutAnchor)
 
-    # The minimum height is the ribbon's own: the rule's hairline term is not kept as dead space, and the ribbon did
-    # not shrink to pay for the removal. Measured with the clip block hidden - the idle pane, where the ribbon IS the
+    # The minimum height is the strip's own: the rule's hairline term is not kept as dead space, and the ribbon did
+    # not shrink to pay for the removal. Measured with the clip block hidden - the idle pane, where the strip IS the
     # card's whole content.
     assert not page.infoFilled.isVisible()
     assert page.infoRibbonHost.minimumHeight() > 0
-    assert card.minimumHeight() == page.infoRibbonHost.minimumHeight(), (
-        f"the card reserves {card.minimumHeight() - page.infoRibbonHost.minimumHeight()} px more than its ribbon - "
+    assert card.minimumHeight() == page.infoRibbonStrip.minimumHeight(), (
+        f"the card reserves {card.minimumHeight() - page.infoRibbonStrip.minimumHeight()} px more than its strip - "
         "the deleted rule's hairline is still in the minimum height")
 
 

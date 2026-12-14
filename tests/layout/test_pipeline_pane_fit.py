@@ -131,7 +131,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
     from PySide6.QtWidgets import QSizePolicy
 
     from src.ui.text import i18n
-    from src.ui.pages.general_settings import (INFO_ARROW_COLUMN_PX, INFO_RIBBON_BAND_ROWS, INFO_RIBBON_TEXT_ROW,
+    from src.ui.pages.general_settings import (INFO_RIBBON_BAND_ROWS, INFO_RIBBON_TEXT_ROW,
                                                INFO_STAGE_MIN_PX, INFO_STAGE_ORDER, ribbon_columns_for)
 
     shell, window, page = _shell(qapp, 1.0)
@@ -167,12 +167,13 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
         assert card_during < 448, f"the card kept the press width mid-drag: {card_during} px"
         assert page.bottomMenuSubContainer.width() == column
 
-        # The decision's per-stage cost is the text floor PLUS the chevron the cell owns now (the page passes arrow=0:
-        # there is no shared chevron between two neighbours any more).
-        cell_px = INFO_STAGE_MIN_PX + INFO_ARROW_COLUMN_PX
+        # The decision's per-stage cost is the text floor (no chevron column any more: the node dots live on the
+        # continuous track); the available width is what is left after the strip padding, anchors and gaps.
+        cell_px = INFO_STAGE_MIN_PX
         # The card's OWN width, not the column's: the column's insets are ~52 px, and the decision reads the card.
-        expected = ribbon_columns_for(card_during - 24, cell_px, 0, len(INFO_STAGE_ORDER))
-        assert expected == 3, f"the policy answers {expected} columns for a {card_during - 24} px ribbon"
+        available_during = general._ribbon_available_px(card_during)
+        expected = ribbon_columns_for(available_during, cell_px, 0, len(INFO_STAGE_ORDER))
+        assert expected == 2, f"the policy answers {expected} columns for {available_during} px of ribbon width"
         assert general._ribbon_columns == expected, (
             f"the card is {card_during} px wide but the ribbon still lays out {general._ribbon_columns} stages per row")
         assert general.infoStages["Deblur"]["button"].parentWidget() is general.infoRibbonHost
@@ -191,7 +192,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
             "the one the drag already showed")
         assert card_px < 448, f"the card kept the press width after the release: {card_px}"
         assert general._ribbon_columns == ribbon_columns_for(
-            card_px - 24, cell_px, 0, len(INFO_STAGE_ORDER)), (
+            general._ribbon_available_px(card_px), cell_px, 0, len(INFO_STAGE_ORDER)), (
             f"the {card_px} px card kept the {general._ribbon_columns}-stage row")
         assert general._ribbon_columns == expected, "the release lost the reflow"
         for key, _share in INFO_STAGE_ORDER:

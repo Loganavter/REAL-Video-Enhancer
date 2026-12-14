@@ -728,9 +728,16 @@ def queue_row_stage_words(job: Any, translate: Callable[[str], str] | None = Non
     return words
 
 
+#: The properties line is a CHAIN (same grammar as the ribbon's frame track): stages separated by an arrow, the
+#: output container set off by a middle dot. A comma list read as two parallel processes; `→` says the stages run
+#: in order inside one pass.
+QUEUE_PROPS_STAGE_SEP = " \u2192 "
+QUEUE_PROPS_CONTAINER_SEP = " \u00b7 "
+
+
 def queue_row_properties(job: Any, translate: Callable[[str], str] | None = None, *,
                          models: bool = True) -> str:
-    """The pipeline the job will run plus its output container - `Upscale 2x (m.pth), Deblur, MKV`.
+    """The pipeline the job will run plus its output container - `Denoise (drunet_color.pth) → Upscale 2x (m.pth) · MKV`.
 
     `models=True` names every stage's model file, which is what the row paints when it fits and what its tooltip always
     states; `models=False` is the short form the row falls back to when the names do not fit the column - stage names,
@@ -739,9 +746,10 @@ def queue_row_properties(job: Any, translate: Callable[[str], str] | None = None
     """
     words = queue_row_stage_words(job, translate, models=models)
     suffix = os.path.splitext(str(getattr(job, "outputPath", "") or ""))[1].lstrip(".").upper()
+    stages = QUEUE_PROPS_STAGE_SEP.join(words)
     if suffix:
-        words.append(suffix)
-    return ", ".join(words)
+        return f"{stages}{QUEUE_PROPS_CONTAINER_SEP}{suffix}" if stages else suffix
+    return stages
 
 
 def queue_row_status(job: Any, state: Any, *, translate: Callable[[str], str] | None = None) -> tuple[str, str]:
@@ -1372,47 +1380,87 @@ def _props_line_fits(text: str, width: int, font_px: int) -> bool:
     return metrics.horizontalAdvance(str(text)) <= max(0, width - 2)
 
 
-def _props_segments(full: str) -> list[tuple[str, str | None]]:
-    """Split a full properties line into `(head, model|None)` segments.
-
-    Segments are the `, `-joined stage words of `queue_row_properties` plus
-    the container; a split only counts outside parentheses, so a model file
-    named like `2x-Futsuu-Anime(1).pth` stays one segment. The model is the
-    parenthesised file after the stage head (`Upscale 2x (m.pth)`); a
-    segment without one (a bare stage, the container) is fixed text.
-    """
-    segments: list[str] = []
+def _split_top_level(text: str, separator: str) -> list[str]:
+    """Split `text` on `separator` outside parentheses (a model file can contain ` (1) `-style parentheses)."""
+    parts: list[str] = []
     depth = 0
     start = 0
     index = 0
-    while index < len(full):
-        char = full[index]
+    while index < len(text):
+        char = text[index]
         if char == "(":
             depth += 1
         elif char == ")":
             depth = max(0, depth - 1)
-        elif depth == 0 and full.startswith(", ", index):
-            segments.append(full[start:index])
-            index += 2
+        elif depth == 0 and text.startswith(separator, index):
+            parts.append(text[start:index])
+            index += len(separator)
             start = index
             continue
         index += 1
-    segments.append(full[start:])
+    parts.append(text[start:])
+    return parts
 
+
+def _rfind_top_level(text: str, separator: str) -> int:
+    """Index of the last `separator` outside parentheses, or -1."""
+    depth = 0
+    found = -1
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0 and text.startswith(separator, index):
+            found = index
+            index += len(separator)
+            continue
+        index += 1
+    return found
+
+
+def _props_parts(full: str) -> tuple[list[tuple[str, str | None]], str | None]:
+    """Split `Stage (model) → Stage (model) · MKV` into `([(head, model|None), ...], container|None)`.
+
+    The separator is the arrow (`QUEUE_PROPS_STAGE_SEP`) outside parentheses, so a model file named like
+    `2x-Futsuu-Anime(1).pth` stays one segment. The container after the last middle dot is fixed text. A bare stage
+    or the container has `model=None`.
+    """
+    text = str(full or "")
+    container = None
+    cut = _rfind_top_level(text, QUEUE_PROPS_CONTAINER_SEP)
+    if cut >= 0:
+        container = text[cut + len(QUEUE_PROPS_CONTAINER_SEP):].strip() or None
+        text = text[:cut]
     parsed: list[tuple[str, str | None]] = []
-    for segment in segments:
+    for segment in _split_top_level(text, QUEUE_PROPS_STAGE_SEP):
+        segment = segment.strip()
+        if not segment:
+            continue
         open_at = segment.find(" (")
         if open_at > 0 and segment.endswith(")"):
             parsed.append((segment[:open_at], segment[open_at + 2:-1]))
         else:
             parsed.append((segment, None))
-    return parsed
+    return parsed, container
+
+
+def _props_join(stage_parts: list[str], container: str | None) -> str:
+    """Reassemble a properties line with the one chain grammar (`→` between stages, `·` before the container)."""
+    stages = QUEUE_PROPS_STAGE_SEP.join(part for part in stage_parts if part)
+    if container:
+        return f"{stages}{QUEUE_PROPS_CONTAINER_SEP}{container}" if stages else container
+    return stages
 
 
 def _strip_model_extensions(full: str) -> str:
     """`full` with each model file's extension cut (`2x-AniScale.pth` -> `2x-AniScale`), stages untouched."""
-    return ", ".join(f"{head} ({os.path.splitext(name)[0]})" if name is not None else head
-                     for head, name in _props_segments(full))
+    stages, container = _props_parts(full)
+    parts = [f"{head} ({os.path.splitext(name)[0]})" if name is not None else head
+             for head, name in stages]
+    return _props_join(parts, container)
 
 
 def _fit_props_line(full: str, width: int, font_px: int) -> str | None:
@@ -1423,8 +1471,8 @@ def _fit_props_line(full: str, width: int, font_px: int) -> str | None:
     names used to vanish into the short form. Every stage keeps its name
     (factor included) and the container. The width is spent in order: a
     model that fits whole keeps its full name untouched, only the one the
-    budget runs out on is elided (`Deblur (nafnet_gopro1x), Upscale 2x
-    (2x-AniS…), MKV`), and stages after it lose their model (not even the
+    budget runs out on is elided (`Deblur (nafnet_gopro1x) → Upscale 2x
+    (2x-AniS…) · MKV`), and stages after it lose their model (not even the
     ellipsis fits) while keeping their stage word. `None` when the stage
     words alone do not fit - the caller falls back to the short form then.
     """
@@ -1443,18 +1491,19 @@ def _fit_props_line(full: str, width: int, font_px: int) -> str | None:
     available = max(0, width - 2)  # the same 2px slack as `_props_line_fits`
     # The painted line drops the model files' extension (`2x-AniScale.pth` -> `2x-AniScale`): the tooltip keeps
     # the full file name, the cell does not spend its width on `.pth` (2026-12-13).
-    segments = [(head, os.path.splitext(name)[0] if name else None)
-                for head, name in _props_segments(full)]
-    if not any(name is not None for _head, name in segments):
+    stages, container = _props_parts(full)
+    if not any(name is not None for _head, name in stages):
         return full
 
     def assemble(shown: list[str | None]) -> str:
         parts = [f"{head} ({name})" if name is not None else head
-                 for (head, _model), name in zip(segments, shown)]
-        return ", ".join(parts)
+                 for (head, _model), name in zip(stages, shown)]
+        return _props_join(parts, container)
 
     ellipsis_w = fm.horizontalAdvance("…")
-    fixed = assemble([("" if name is not None else None) for _head, name in segments])
+    # The fixed cost keeps each model's parentheses too (`Head ()`); budgeting only the bare words made the greedy
+    # pass overshoot and return None for every width between the short form and the full line.
+    fixed = _props_join([f"{head} ()" if model is not None else head for head, model in stages], container)
     budget = available - fm.horizontalAdvance(fixed)
     if budget < ellipsis_w:
         return None
@@ -1463,16 +1512,17 @@ def _fit_props_line(full: str, width: int, font_px: int) -> str | None:
     # remaining budget runs out on is elided, and stages after it lose their model entirely.
     shown: list[str | None] = []
     remaining = budget
-    for _head, name in segments:
+    for _head, name in stages:
         if name is None:
             shown.append(None)
             continue
-        advance = fm.horizontalAdvance(name)
+        clean = os.path.splitext(name)[0]
+        advance = fm.horizontalAdvance(clean)
         if advance <= remaining:
-            shown.append(name)
+            shown.append(clean)
             remaining -= advance
         elif remaining >= ellipsis_w:
-            shown.append(fm.elidedText(name, Qt.TextElideMode.ElideRight, remaining))
+            shown.append(fm.elidedText(clean, Qt.TextElideMode.ElideRight, remaining))
             remaining = 0
         else:
             shown.append(None)

@@ -37,6 +37,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("PySide6")
+from PySide6.QtGui import QColor
 pytest.importorskip("sli_ui_toolkit")
 
 if "resources_rc" not in sys.modules:
@@ -59,6 +60,8 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_STAGE_ORDER,
+    INFO_STAGE_TILE_IDS,
+    STAGE_ACCENTS,
     GeneralSettingsPage,
     PipelineFacts,
     PipelineStage,
@@ -161,9 +164,41 @@ def test_the_ribbon_names_the_enabled_stages_in_render_order(language, qapp):
         "Deblur": ("Deblur", "off", ""),
         "Upscale": ("Upscale", "2x-Futsuu-Anime(1).pth", "scale ×2"),
     }
-    # The rail is the mockup's on/off statement: accent for a stage that runs, the hairline token for one that does not.
-    assert _rail(page, "Interpolate") == _token("accent")
+    # The track is the frame chain's on/off statement: the stage's own accent for one that runs, the hairline token
+    # for one that does not. Every stage carries a 2-region Button (rows + track) and no chevron region.
+    assert _rail(page, "Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]])
     assert _rail(page, "Deblur") == _token("separator.color")
+    for key, _share in INFO_STAGE_ORDER:
+        button = page.infoStages[key]["button"]
+        assert [region.id for region in button.regions()] == ["main", "rail"], key
+        assert button.region("rail").path_fn is not None, f"{key}'s track is not an explicit path"
+    assert page.infoStageRows["Denoise"][1].color == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Denoise"]]), (
+        "the enabled stage's value row wears its own accent")
+    assert page.infoStageRows["Deblur"][1].color == _token("label.text.muted")
+
+
+def test_the_frame_anchor_states_the_output_frame_count_and_icons(language, qapp):
+    """The left anchor's count is the clip's OUTPUT frame total; no clip -> no fabricated count.
+
+    The chain's frame-loop notation is data, not a sentence: `×N` under the film/loop glyph. The media-value stream
+    hands `Frame Count:` as `(input, output)`, so the loop count is the output side (the pictures the renderer walks).
+    """
+    page = _page(qapp)
+    page.set_pipeline(CONFIGURED)
+    _settle(qapp)
+    assert page.infoRibbonFrameCount.text() == "", "idle plan must not fabricate a frame count"
+    assert page.infoRibbonInIcon.has_pixmap() and page.infoRibbonOutIcon.has_pixmap()
+    assert page.infoRibbonStrip.background_token() == "dialog.background"
+
+    page.set_video_info({"Frame Count:": ("9752", "9752")})
+    _settle(qapp)
+    assert page.infoRibbonFrameCount.text() == "×9,752", page.infoRibbonFrameCount.text()
+    page.set_video_info({"Frame Count:": ("493", "986")})
+    _settle(qapp)
+    assert page.infoRibbonFrameCount.text() == "×986", "the output side is the chain's loop count"
+    page.set_video_info(None)
+    _settle(qapp)
+    assert page.infoRibbonFrameCount.text() == ""
 
 
 def test_switching_a_stage_off_drops_its_parameter(language, qapp):

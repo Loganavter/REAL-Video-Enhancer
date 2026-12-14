@@ -14,9 +14,9 @@ import os
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import (QCoreApplication, QElapsedTimer, QEvent, QObject, QRectF, QSettings,
+from PySide6.QtCore import (QCoreApplication, QElapsedTimer, QEvent, QObject, QPointF, QRectF, QSettings,
     QSize, QStandardPaths, Qt, QTimer)
-from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainterPath, QShortcut
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QGridLayout, QHBoxLayout,
     QSizePolicy, QSpacerItem, QStyle, QVBoxLayout, QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
@@ -26,7 +26,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent
 from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, ComboBox, CustomLineEdit, DoubleSpinBox,
-    OverlayScrollArea, ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
+    ImageLabel, OverlayScrollArea, ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
 from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.widgets.tile_preview import TilePreview
@@ -142,44 +142,31 @@ INFO_QUEUE_PIN_TOOLTIP = "Open the Render Queue tab"
 #: "all" is a catalogue KEY, not the painted word: the Russian locale states its own text for it.
 INFO_QUEUE_PIN_LABEL = "all"
 
-#: The pipeline ribbon's own DESIGN geometry (variant A), read off the mockup's own rules: `::before{margin-bottom:8px}`
-#: under the rail, and the 12 px column the chevron sits in. The gaps INSIDE a stage (name->value 4, value->sub 2) are
-#: the stage Button's own row gap now - one widget paints all three lines, so this page cannot state them separately.
-#: `INFO_VALUE_GAP_PX` still exists because the queue card below reuses its 4 px.
-INFO_RAIL_HEIGHT_PX = 2
-INFO_RAIL_GAP_PX = 8
+#: The frame-chain ribbon's own DESIGN geometry: a 16 px track band (continuous line, node dot, active underline), a
+#: 4 px gap to the three text rows, and the frame anchors left/right of the stages inside the strip. The gaps INSIDE a
+#: stage (name->value 4, value->sub 2) are the stage Button's own row gap - one widget paints all three lines, so this
+#: page cannot state them separately. `INFO_VALUE_GAP_PX` still exists because the queue card below reuses its 4 px.
+INFO_TRACK_HEIGHT_PX = 16
+INFO_TRACK_GAP_PX = 4
+INFO_TRACK_LINE_PX = 2
+INFO_TRACK_DOT_RADIUS_PX = 4
+INFO_TRACK_DOT_X_PX = 5
+INFO_TRACK_UNDERLINE_PX = 2
 INFO_VALUE_GAP_PX = 4
-INFO_ARROW_COLUMN_PX = 12
+INFO_RIBBON_STRIP_PAD_PX = 8
+INFO_RIBBON_STRIP_GAP_PX = 6
+INFO_RIBBON_STRIP_RADIUS_PX = 8
+INFO_RIBBON_ANCHOR_IN_PX = 56
+INFO_RIBBON_ANCHOR_OUT_PX = 24
+INFO_RIBBON_ANCHOR_ICON_IN_PX = 26
+INFO_RIBBON_ANCHOR_ICON_OUT_PX = 22
 
-#: The narrowest a stage's TEXT may average before the ribbon reflows to another row, in DESIGN px: the shipped 485 px
-#: card gives five stages 413 px of text (485 - 2 x 12 inset - 4 x 12 chevron), i.e. 82 px each - so 82 is not a guess,
-#: it is what the shipped design already grants one of five stages, and the shipped window therefore never reflows.
-#:
-#: The captions say the same number is enough. Measured offscreen at factor 1.0 (the app's own fonts, `CAPTION_PT`):
-#: Interpolate 78, Decompress 86, Denoise 60, Deblur 52, Upscale 58 - 334 px of caption for five stages, i.e.
-#: (334 + 5 x 8 padding) / 5 = 74.8 px of average demand, and the shipped card's own cells come out 87/94/86/60/86,
-#: 8 px of headroom at the tightest. At the smallest supported factor (0.75, the app-side floor) the same captions
-#: measure 63/68/48/42/47 against a floor of 62, and five of them still fit the 485 px card's 431 px flex - the floor
-#: moves with the factor instead of reflowing the shipped window at a small one.
-#:
-#: Why an average and not a per-stage maximum: the shares are unequal by design (Deblur takes 9/58 and is the
-#: narrowest stage at 60 px in the shipped card against a 52 px caption), so a per-stage floor cannot hold five on the
-#: shipped width at all.
-#:
-#: The floor is compared against the RIBBON HOST's width, which is NOT the card it sits in: the host is 448 px inside
-#: the shipped 500 px column and, after its own margins, ~428 px of usable row. Five WHOLE names need the measured
-#: 86 + 94 + 68 + 60 + 66 = 374 px of text plus a chevron per cell = 434 px, so the shipped window is 6 px short of a
-#: one-row arrangement that does not elide anything - which is why the ribbon reflows to 4+1 there, with every name
-#: whole (measured cells 97/93/72/63/72). That is the honest answer to "как минимум этапы складывались друг над
-#: другом, когда по ширине ужимают": the alternative would be five slivers with "Decompr…" in one of them.
-#:
-#: WHAT THE CELL OWNS (owner + supervisor steer, 2026-12-02): 82 is TEXT. The chevron is a region INSIDE every stage's
-#: cell now, so every cell spends `INFO_ARROW_COLUMN_PX` (12) on it and `_reflow_ribbon` charges 82 + 12 = 94 px per
-#: stage (`ribbon_columns_for(available, 94, 0, ...)`) instead of the old 82 plus a 12 px column shared between two
-#: neighbours. The floor therefore moved: one row of five needs 470 px of usable width (a 494 px card) where it needed
-#: 458 (482 before); four need 376 (400 vs 388), three 282 (306 vs 294) and two 188 (212 vs 200). At the app's shipped
-#: 448 px host (424 usable) both models answer 4+1, so the shipped look does not move; the difference shows only at the
-#: boundary widths, where the new answer is one stage earlier - the cost of not shrinking the text column silently.
+#: The narrowest a stage's TEXT may average before the ribbon reflows to another row, in DESIGN px. Measured offscreen
+#: at factor 1.0 (the app's own fonts, `CAPTION_PT`): Interpolate 78, Decompress 86, Denoise 60, Deblur 52, Upscale 58
+#: - 334 px of caption for five stages; 82 px is the average floor the card's shipped column grants one of five stages
+#: once the strip padding, the frame anchors and the grid gaps are subtracted (`_ribbon_available_px`). The shares in
+#: `INFO_STAGE_ORDER` are unequal by design and ride the stage widths, so the reflow floor stays a per-stage average.
+INFO_STAGE_MIN_PX = 82
 INFO_STAGE_MIN_PX = 82
 
 #: The stage cell's caption size in DESIGN px: `CAPTION_PT` is a point size (the toolkit `Text` path resolves it through
@@ -187,43 +174,34 @@ INFO_STAGE_MIN_PX = 82
 #: Text labels painted at factor 1.0 before the cell became one Button.
 INFO_STAGE_FONT_PX = label_px(CAPTION_PT)
 
-#: A ribbon band is ONE widget per stage: the stage's Button carries the WHOLE cell - its 2 px rail, its rail gap, its
-#: three rows and its chevron - as REGIONS (`ButtonRegion.rect_fn`), so a band is the button row and the gutter between
-#: two bands (`INFO_RIBBON_BAND_ROWS`). Owner, 2026-12-02, on the screenshot of the Upscale cell: *"в кнопку надо было
-#: всю раскладку внести, включая горизонтальную линию и стрелки"* - the ghost plate covered only the three rows, so the
-#: rail above it and the chevron beside it read as separate furniture. The old band was rail / rail gap / button /
-#: gutter (four grid rows) plus a separate 12 px chevron COLUMN between two stages; both are inside the cell now.
+#: A ribbon band is ONE widget per stage: the stage's Button carries the WHOLE cell - its track band, its gap and its
+#: three text rows - as REGIONS (`ButtonRegion.rect_fn`), so a band is the button row and the gutter between two bands
+#: (`INFO_RIBBON_BAND_ROWS`). The old band was rail / rail gap / button / gutter (four grid rows) plus a separate
+#: chevron COLUMN between two stages; all of it is inside the cell now (the track replaced the chevron columns).
 INFO_RIBBON_TEXT_ROW = 0
 INFO_RIBBON_GUTTER_ROW = 1
 INFO_RIBBON_BAND_ROWS = 2
 
-#: One stage's Button is three regions, the same three on EVERY stage - the chevron is a per-cell glyph now, not a
-#: separator between two cells, so a row end carries one too. `main` is FIRST on purpose: the toolkit paints a
-#: `group=` as ONE fill (the first member's background is the united group rect, the siblings' fills are empty), so the
-#: plate - the hover wash the owner's screenshot shows - is `main`'s, over the whole cell, while the rail and the
-#: chevron only draw their own content. Hover is mirrored across the group, so a pointer on ANY of the three lights it.
+#: One stage's Button is TWO regions: `main` carries the three rows and the hover plate, `rail` is the track region
+#: whose explicit path draws the continuous connecting line, its node dot and the active stage's underline. `main` is
+#: FIRST so the toolkit's `group=` fill belongs to it; `rail`'s `path_fn` is the documented exception that paints its
+#: own shapes inside the same hover group. Hover is mirrored across both regions, so a pointer anywhere on the cell
+#: lights the same plate.
 INFO_STAGE_MAIN_REGION = "main"
 INFO_STAGE_RAIL_REGION = "rail"
-INFO_STAGE_CHEVRON_REGION = "chevron"
-#: The hover group the three regions share: one cell, one hover surface (`region_states` reports HOVERED on all three).
+#: The hover group the two regions share: one cell, one hover surface (`region_states` reports HOVERED on both).
 INFO_STAGE_HOVER_GROUP = "stage"
-#: The chevron's glyph - the mockup's `›`, painted in the muted colour (a catalogue word, so it never translates).
-_CHEVRON_GLYPH = u"\u203a"
-#: The DESIGN gap between two ribbon bands (`INFO_RAIL_GAP_PX` inside a band): a stage stacked under another needs to
-#: read as its own row, not as a fourth line of the one above.
+#: The DESIGN gap between two ribbon bands: a stage stacked under another needs to read as its own row, not as a
+#: fourth line of the one above.
 INFO_ROW_GAP_PX = 10
 
 #: The five stages in the order the renderer runs them, each with the share of the ribbon's width it takes. The upscale
 #: stage carries the longest value (a model name plus its scale), so it keeps room for a name that elides by design.
 #: The names are catalogue KEYS (`i18n.translate`), never painted text.
 #: (stage key, column share). The shares follow the LABEL width, not the stage's importance: they are measured, not
-#: guessed. At the shipped 485 px card the card's own 24 px of inset and one 12 px chevron per cell leave 401 px of text,
-#: and the captions at factor 1.0 measure Interpolate 78, Decompress 86, Denoise 60, Deblur 52 and Upscale 58 (plus a
-#: model file name, which elides by design). Measured offscreen on the pre-cell tree (chevrons as separate columns) the
-#: five stage columns came out 87/94/86/60/86 px - 8 px of headroom at the tightest, so every name was painted whole;
-#: the cell-owned chevron spends those 12 px inside each cell, which is the shift `INFO_STAGE_MIN_PX` records. The
-#: pre-reflow tree's 13/13/9/9/14 gave the 86 px "Decompress" an 83 px cell: it painted "Decompr…" on the shipped
-#: window, the cut the owner's screenshot shows.
+#: guessed. At factor 1.0 the captions measure Interpolate 78, Decompress 86, Denoise 60, Deblur 52 and Upscale 58
+#: (plus a model file name, which elides by design); the 13/14/10/9/12 shares keep every caption whole on the shipped
+#: column and let a reflowed band keep its labels when the strip splits into 4+1 or 3+2.
 INFO_STAGE_ORDER = (("Interpolate", 13), ("Decompress", 14), ("Denoise", 10), ("Deblur", 9), ("Upscale", 12))
 
 #: The ribbon's stage key -> the deck's tile id: the one seam between the two catalogues, stated as data. The keys are
@@ -525,9 +503,8 @@ def ribbon_columns_for(available: int, minimum: int, arrow: int, stages: int) ->
     calls it on every pixel of a drag, and a decision that needs a widget measured would make the drag the expensive
     part. An unresolved width (0 - the first layout pass) answers the shipped one-row design.
 
-    This page passes ``arrow=0`` and ``minimum = INFO_STAGE_MIN_PX + INFO_ARROW_COLUMN_PX``: the chevron is a region
-    inside every stage's own cell now, so it is charged per stage rather than per separation. The formula is unchanged;
-    what changed is which cost the caller folds into ``minimum``.
+    This page passes ``arrow=0`` and ``minimum = INFO_STAGE_MIN_PX``: the stage cells sit side by side on the
+    continuous track with no chevron column between them, so the cell cost is its text floor alone.
     """
     if stages <= 0:
         return 1
@@ -541,7 +518,7 @@ def ribbon_row_spans(count: int, slots: int) -> tuple[tuple[int, int], ...]:
     """The grid columns each of ``count`` stages spans on ONE ribbon row, flush at both edges.
 
     The grid has one stage slot per stage on its widest row (``slots``) and one column per slot: a stage IS one widget
-    now (rail, rows and chevron are its regions), so there is no chevron column between two slots any more. A row that
+    now (track band and rows are its regions), so no extra chevron column sits between two slots. A row that
     holds fewer stages than the grid has slots lets every stage keep one slot and hands the leftover to the TAIL stage,
     so the row starts flush at column 0 and ends flush on the ribbon's right edge. Only the short last band is ever
     shorter than ``slots`` (the rows above it are full), and the tail is the stage that carries a model name in its
@@ -558,47 +535,129 @@ def ribbon_row_spans(count: int, slots: int) -> tuple[tuple[int, int], ...]:
     return tuple(spans)
 
 
-def stage_rail_px() -> int:
-    """The rail's painted height at the factor in force - at least 1 px, so a 0.75 factor still paints a line."""
-    return max(1, scaled_px(INFO_RAIL_HEIGHT_PX))
+def stage_track_height_px() -> int:
+    """The height of the track band above the stage rows: line, node dot and the active underline live here."""
+    return max(1, scaled_px(INFO_TRACK_HEIGHT_PX))
 
 
 def stage_rail_rect(rect: QRectF) -> QRectF:
-    """The on/off line across the cell's TOP edge: the strip of the button that says whether the stage runs."""
-    return QRectF(rect.left(), rect.top(), rect.width(), stage_rail_px())
+    """The track region's own rect: the whole cell, so the hover group's united fill covers every pixel.
 
-
-def stage_rail_path(rect: QRectF) -> QPainterPath:
-    """The rail as an explicit PATH, which is how it keeps its own fill inside the cell's hover group.
-
-    The toolkit paints a `group=` as ONE fill: the first member's background is the UNITED group rect and every
-    sibling's fill path is empty (that is what keeps a capsule seamless). A region with a `path_fn` is the documented
-    exception - it always paints the path it declares - so the rail can state the accent/separator line and still be a
-    member of the group the hover mirrors across. Without it the plate would own the rail's pixels too and the line
-    would vanish under the group's background.
+    The painted shapes are the explicit `path_fn` path (`stage_track_path`), not this rectangle: the toolkit fills a
+    region that declares a path with that path, and hit-testing uses the same path. The full-cell rect here is what
+    the group's united fill (the page's hover plate) reads from the first member.
     """
-    path = QPainterPath()
-    path.addRect(stage_rail_rect(rect))
-    return path
+    return QRectF(rect)
+
+
+def stage_track_path(active: bool):
+    """Return the explicit track path for a stage: connecting line + node dot (+ underline when enabled)."""
+    def path_fn(rect: QRectF) -> QPainterPath:
+        path = QPainterPath()
+        path.setFillRule(Qt.FillRule.WindingFill)
+        top = rect.top()
+        band = float(stage_track_height_px())
+        center_y = top + band / 2.0
+        line_h = max(1, scaled_px(INFO_TRACK_LINE_PX))
+        path.addRect(QRectF(rect.left(), center_y - line_h / 2.0, rect.width(), line_h))
+        radius = max(1.5, float(scaled_px(INFO_TRACK_DOT_RADIUS_PX)))
+        dot_x = rect.left() + max(radius + 1.0, float(scaled_px(INFO_TRACK_DOT_X_PX)))
+        path.addEllipse(QPointF(dot_x, center_y), radius, radius)
+        if active:
+            bar_h = max(1, scaled_px(INFO_TRACK_UNDERLINE_PX))
+            inset = max(2, scaled_px(6))
+            width = max(0.0, rect.width() - inset)
+            if width > 0.0:
+                path.addRoundedRect(QRectF(rect.left(), rect.bottom() - bar_h, width, bar_h),
+                                    bar_h / 2.0, bar_h / 2.0)
+        return path
+    return path_fn
 
 
 def stage_main_rect(rect: QRectF) -> QRectF:
-    """Everything under the rail and left of the chevron column - the cell's plate and the three rows it carries."""
-    top = rect.top() + stage_rail_px()
-    return QRectF(rect.left(), top, max(0.0, rect.width() - scaled_px(INFO_ARROW_COLUMN_PX)),
-                  max(0.0, rect.height() - stage_rail_px()))
+    """Everything below the track band and its gap: the cell's plate and the three text rows (full width, no chevron)."""
+    top = rect.top() + stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX))
+    return QRectF(rect.left(), top, max(0.0, rect.width()),
+                  max(0.0, rect.bottom() - top))
 
 
-def stage_chevron_rect(rect: QRectF) -> QRectF:
-    """The chevron column: the cell's right edge, from under the rail to its bottom.
+def ribbon_anchor_pixmap(kind: str, ink: QColor, plate: QColor, width: int, height: int,
+                         dpr: float = 1.0) -> QPixmap:
+    """A tiny self-drawn film-frame icon for the chain's input/output anchors.
 
-    EVERY cell has one (owner, 2026-12-02): the chevron stopped being a separator that sat BETWEEN two cells and became
-    a per-cell glyph - the last stage of a 4+1 row ends with its own, and so does a stage alone on its band. There is
-    therefore no row-end variant of this rect and no zero-width one: the region is the same on all five stages.
+    Drawn here instead of loading the bundled SVG so it works under the test stub too (resources_rc is a stub in the
+    test tree) and so the loop badge and the check overlay are one crisp glyph. `ink`/`plate` are resolved by the
+    caller per theme; nothing module-level caches a QColor (theme-read-at-build gate).
     """
-    column = scaled_px(INFO_ARROW_COLUMN_PX)
-    top = rect.top() + stage_rail_px()
-    return QRectF(rect.left() + rect.width() - column, top, column, max(0.0, rect.height() - stage_rail_px()))
+    dpr = max(1.0, float(dpr or 1.0))
+    logical_w, logical_h = max(1, int(width)), max(1, int(height))
+    pixmap = QPixmap(int(round(logical_w * dpr)), int(round(logical_h * dpr)))
+    pixmap.fill(Qt.GlobalColor.transparent)
+    pixmap.setDevicePixelRatio(dpr)
+    p = QPainter(pixmap)
+    try:
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.scale(dpr, dpr)
+        design_w, design_h = (30.0, 26.0) if kind == "in" else (24.0, 24.0)
+        p.scale(logical_w / design_w, logical_h / design_h)
+        pen = QPen(QColor(ink))
+        pen.setWidthF(1.6)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if kind == "in":
+            frame = QRectF(2.5, 5.0, 22.0, 16.0)
+            p.drawRoundedRect(frame, 2.8, 2.8)
+            p.drawLine(QPointF(7.5, 5.0), QPointF(7.5, 21.0))
+            p.drawLine(QPointF(19.5, 5.0), QPointF(19.5, 21.0))
+            # Small loop badge over the top-right corner: a filled disc in the plate colour + a circular arrow.
+            center = QPointF(22.7, 5.8)
+            badge_r = 5.4
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(plate))
+            p.drawEllipse(center, badge_r, badge_r)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            loop_pen = QPen(QColor(ink))
+            loop_pen.setWidthF(1.35)
+            loop_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(loop_pen)
+            arc_rect = QRectF(center.x() - 3.1, center.y() - 3.1, 6.2, 6.2)
+            p.drawArc(arc_rect, 55 * 16, 265 * 16)
+            # Arrowhead at the arc end (angle 55 degrees, Qt's counter-clockwise convention).
+            import math
+            end_angle = math.radians(55.0)
+            ex = center.x() + 3.1 * math.cos(end_angle)
+            ey = center.y() - 3.1 * math.sin(end_angle)
+            head = QPainterPath()
+            head.moveTo(ex + 0.9, ey - 1.9)
+            head.lineTo(ex + 1.1, ey + 1.0)
+            head.lineTo(ex - 1.8, ey + 0.2)
+            head.closeSubpath()
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(ink))
+            p.drawPath(head)
+        else:
+            frame = QRectF(2.0, 5.5, 20.0, 14.0)
+            p.drawRoundedRect(frame, 2.5, 2.5)
+            p.drawLine(QPointF(6.5, 5.5), QPointF(6.5, 19.5))
+            p.drawLine(QPointF(17.5, 5.5), QPointF(17.5, 19.5))
+            # Output check badge at the bottom-right corner.
+            center = QPointF(18.0, 17.6)
+            badge_r = 4.6
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(plate))
+            p.drawEllipse(center, badge_r, badge_r)
+            check_pen = QPen(QColor(ink))
+            check_pen.setWidthF(1.5)
+            check_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            check_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(check_pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPolyline([QPointF(15.7, 17.7), QPointF(17.5, 19.4), QPointF(20.4, 15.8)])
+    finally:
+        p.end()
+    return pixmap
 
 
 class _ThemeRepaintRelay(QObject):
@@ -670,8 +729,8 @@ class _RibbonStageHoverFilter(QObject):
     `bare` is the right variant for these cells - it paints no fill in any state, which is what stopped the toolkit's
     ghost washing a plate over all five at once (2026-12-02) - but a cell still has to answer the pointer (owner,
     2026-12-04: *"нужно у этих 5ти кнопко вернуть ховер"*). So the wash is stated by the page instead of a variant:
-    Enter paints this cell's `main` region (the group's fill is the united cell rect, so the rail gap and the chevron
-    come with it), Leave restores the exact colour the region carried before the pointer arrived.
+    Enter paints this cell's `main` region (the group's fill is the united cell rect, so the track band comes with
+    it), Leave restores the exact colour the region carried before the pointer arrived.
 
     ONE object per cell, parented to the page widget like `_ThemeRepaintRelay`/`_RibbonReflowFilter`, so Qt
     disconnects it when the page goes. It is built once with the cell - never per repaint, never per event.
@@ -1682,28 +1741,76 @@ class GeneralSettingsPage:
         scale_layout(pipeline_layout, margins=(0, 0, 0, 0))
         scale_layout(pipeline_layout, spacing=0)
 
-        ribbon_host = QWidget(self.infoPipelineCard)
-        # The host is the ribbon's width: the grid fills it, and its Resize is what tells the page the column moved.
+        # The chain strip: a darker inset band inside the plan card. A frame anchor (frame + loop badge + ×N) sits
+        # left, the five stage cells on their continuous track fill the middle, an output-frame anchor closes the
+        # right end. The anchors and the strip are built here; `_render_ribbon_anchor` paints the frame count and
+        # theme-coloured pixmaps on every pane pass.
+        self.infoRibbonStrip = SurfacePanel(self.infoPipelineCard, background_token="dialog.background",
+                                            radius=scaled_px(INFO_RIBBON_STRIP_RADIUS_PX))
+        self.infoRibbonStrip.setObjectName("videoInfoRibbonStrip")
+        self.infoRibbonStripLayout = QHBoxLayout(self.infoRibbonStrip)
+        scale_layout(self.infoRibbonStripLayout,
+                     margins=(INFO_RIBBON_STRIP_PAD_PX, INFO_RIBBON_STRIP_PAD_PX,
+                              INFO_RIBBON_STRIP_PAD_PX, INFO_RIBBON_STRIP_PAD_PX))
+        self.infoRibbonStripLayout.setSpacing(scaled_px(INFO_RIBBON_STRIP_GAP_PX))
+
+        self.infoRibbonInAnchor = QWidget(self.infoRibbonStrip)
+        self.infoRibbonInAnchor.setObjectName("videoInfoRibbonInAnchor")
+        self.infoRibbonInAnchor.setFixedWidth(scaled_px(INFO_RIBBON_ANCHOR_IN_PX))
+        self.infoRibbonInAnchorLayout = QVBoxLayout(self.infoRibbonInAnchor)
+        scale_layout(self.infoRibbonInAnchorLayout, margins=(0, 0, 0, 0))
+        self.infoRibbonInAnchorLayout.setSpacing(1)
+        self.infoRibbonInAnchorLayout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        self.infoRibbonInIcon = ImageLabel(self.infoRibbonInAnchor, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.infoRibbonInIcon.setObjectName("videoInfoRibbonInIcon")
+        self.infoRibbonInIcon.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.infoRibbonInIcon.setFixedSize(scaled_px(INFO_RIBBON_ANCHOR_ICON_IN_PX),
+                                           scaled_px(INFO_RIBBON_ANCHOR_ICON_IN_PX))
+        self.infoRibbonFrameCount = Text(self.infoRibbonInAnchor, color_token="label.text.muted",
+                                         alignment=Qt.AlignmentFlag.AlignCenter)
+        self.infoRibbonFrameCount.setObjectName("videoInfoRibbonFrameCount")
+        apply(self.infoRibbonFrameCount, CAPTION_PT, family=INFO_MONO_FAMILY)
+        self.infoRibbonFrameCount.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.infoRibbonInAnchorLayout.addWidget(self.infoRibbonInIcon, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.infoRibbonInAnchorLayout.addWidget(self.infoRibbonFrameCount, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.infoRibbonStripLayout.addWidget(self.infoRibbonInAnchor, 0, Qt.AlignmentFlag.AlignTop)
+
+        ribbon_host = QWidget(self.infoRibbonStrip)
+        # The grid host is the stage area between the two anchors.
         self.infoRibbonHost = ribbon_host
+        self.infoRibbonStripLayout.addWidget(ribbon_host, 1)
+
+        self.infoRibbonOutAnchor = QWidget(self.infoRibbonStrip)
+        self.infoRibbonOutAnchor.setObjectName("videoInfoRibbonOutAnchor")
+        self.infoRibbonOutAnchor.setFixedWidth(scaled_px(INFO_RIBBON_ANCHOR_OUT_PX))
+        self.infoRibbonOutAnchorLayout = QVBoxLayout(self.infoRibbonOutAnchor)
+        scale_layout(self.infoRibbonOutAnchorLayout, margins=(0, 0, 0, 0))
+        self.infoRibbonOutAnchorLayout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+        self.infoRibbonOutIcon = ImageLabel(self.infoRibbonOutAnchor, alignment=Qt.AlignmentFlag.AlignRight)
+        self.infoRibbonOutIcon.setObjectName("videoInfoRibbonOutIcon")
+        self.infoRibbonOutIcon.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.infoRibbonOutIcon.setFixedSize(scaled_px(INFO_RIBBON_ANCHOR_ICON_OUT_PX),
+                                            scaled_px(INFO_RIBBON_ANCHOR_ICON_OUT_PX))
+        self.infoRibbonOutAnchorLayout.addWidget(self.infoRibbonOutIcon, 0, Qt.AlignmentFlag.AlignRight)
+        self.infoRibbonStripLayout.addWidget(self.infoRibbonOutAnchor, 0, Qt.AlignmentFlag.AlignBottom)
         # A GRID with ONE cell per stage: a band is the stage's Button and the gutter under it. Everything INSIDE the
-        # cell - the 2 px rail, its 8 px gap, the three rows and the chevron column - is a REGION of that one Button,
-        # so the plate the pointer lights is the cell and not the three rows (`QSpacerItem` may not come back to this
-        # page - `tests/test_toolkit_native.py::test_no_new_spacer_items`). Every stage shares the same rows,
-        # so two stage names can never sit at different heights.
+        # cell - the 16 px track band with its line/node/active underline, the 4 px gap, and the three rows - is a
+        # REGION of that one Button, so the plate the pointer lights is the cell and not the three rows (`QSpacerItem`
+        # may not come back to this page - `tests/test_toolkit_native.py::test_no_new_spacer_items`). Every stage
+        # shares the same rows, so two stage names can never sit at different heights.
         self.infoRibbonLayout = QGridLayout(ribbon_host)
         scale_layout(self.infoRibbonLayout, margins=(0, 0, 0, 0))
         self.infoRibbonLayout.setHorizontalSpacing(0)
         self.infoRibbonLayout.setVerticalSpacing(0)
-        #: stage key -> `{"button": Button}` - ONE widget per stage, whose three REGIONS paint the rail, the three rows
-        #: and the chevron (`INFO_STAGE_*_REGION`). Kept keyed by stage because a repaint re-states the button's rows,
-        #: the rail's colour and the chevron's column, all of which belong to that one control now.
+        #: stage key -> `{"button": Button}` - ONE widget per stage, whose two REGIONS paint the track (line, node
+        #: dot, active underline) and the three rows (`INFO_STAGE_*_REGION`). Kept keyed by stage because a repaint
+        #: re-states the button's rows, the track's colour/path and the stage's accent.
         self.infoStages: dict[str, dict] = {}
+        #: stage key -> the enabled flag the track path was last built for (so the path is rebuilt only on a move).
+        self._infoStageEnabled: dict[str, bool] = {}
         #: stage key -> the `ButtonRow`s the button currently carries, i.e. exactly what is painted. Kept beside the
         #: widgets because a Button has no public rows getter and a repaint is the only place the words are resolved.
         self.infoStageRows: dict[str, list[ButtonRow]] = {}
-        #: The muted colour the chevrons were last painted with. A `ButtonRow.color` is a QColor taken once, so a
-        #: palette move has to restate the glyph - and only when the colour actually moved.
-        self._infoChevronColorKey: str | None = None
         #: How many stages per ribbon row the current arrangement holds, and the `(stages per row, width class)` it was
         #: chosen at. The width class is the per-stage minimum resolved at the factor in force, so a drag at one factor
         #: costs one rebuild per column boundary while a factor change re-arranges once (all its design numbers move).
@@ -1758,6 +1865,7 @@ class GeneralSettingsPage:
             button.clicked.connect(
                 lambda tile_id=INFO_STAGE_TILE_IDS[stage_key]: self._toggle_stage_card(tile_id))
             self.infoStages[stage_key] = {"button": button}
+        self._render_ribbon_anchor()
         # The shipped arrangement, placed before any width exists; the first Resize re-arranges it if the column cannot
         # hold five (a page built in a narrow window starts stacked instead of flashing five slivers).
         self._rebuild_ribbon(self._ribbon_columns)
@@ -1771,7 +1879,7 @@ class GeneralSettingsPage:
         from sli_ui_toolkit.theme import ThemeManager
         self._theme_relay = _ThemeRepaintRelay(self)
         ThemeManager.get_instance().theme_changed.connect(self._theme_relay.refresh)
-        pipeline_layout.addWidget(ribbon_host)
+        pipeline_layout.addWidget(self.infoRibbonStrip)
 
         self.videoInfoLayout.addWidget(self.infoPipelineCard)
 
@@ -2405,35 +2513,22 @@ class GeneralSettingsPage:
         self._propagate_geometry(self.infoFilled)
 
     def _stage_regions(self) -> list[ButtonRegion]:
-        """The three regions one stage's Button is made of, in paint order.
+        """The two regions one stage's Button is made of, in paint order.
 
         `main` is FIRST because the toolkit paints a `group=` as a single fill: the first member's background is the
         united group rect (the whole cell) and its siblings' fills are empty, so the plate - the wash the owner's
-        screenshot shows - belongs to the rows region and covers the rail gap and the chevron column with it. The rail
-        states its own colour through `path_fn` (the one region kind that always paints itself), `bg_locked` so a hover
-        never repaints the on/off line as a plate; the chevron paints its glyph and nothing else. All three are the same
-        on every stage: the chevron is the cell's own, so a row end is no different from any other cell.
+        screenshot shows - belongs to the rows region and covers the track band as well. The rail/track region states
+        its own colour through `path_fn` (the one region kind that always paints itself), `bg_locked` so a hover never
+        repaints the track as a plate. Both regions are the same on every stage.
         """
-        muted = self._muted_color()
         return [
             ButtonRegion(id=INFO_STAGE_MAIN_REGION, rect_fn=stage_main_rect, rows=[],
                          group=INFO_STAGE_HOVER_GROUP),
-            ButtonRegion(id=INFO_STAGE_RAIL_REGION, rect_fn=stage_rail_rect, path_fn=stage_rail_path,
+            ButtonRegion(id=INFO_STAGE_RAIL_REGION, rect_fn=stage_rail_rect, path_fn=stage_track_path(False),
                          bg_locked=True, override_bg_color=self._token_color("separator.color"),
                          group=INFO_STAGE_HOVER_GROUP),
-            ButtonRegion(id=INFO_STAGE_CHEVRON_REGION, rect_fn=stage_chevron_rect,
-                         rows=self._chevron_rows(muted), group=INFO_STAGE_HOVER_GROUP),
         ]
 
-    @staticmethod
-    def _chevron_rows(muted: QColor | None) -> list[ButtonRow]:
-        """The chevron's glyph as a ROW: a region has no text colour of its own, and a row takes the muted QColor.
-
-        A `Text(color_token=...)` followed the palette by itself; the cell is one Button now, so the glyph is a row like
-        the three the cell paints and `_render_pipeline` restates it when the theme moves (`_CHEVRON_GLYPH`).
-        """
-        return [ButtonRow(text=_CHEVRON_GLYPH, size=INFO_STAGE_FONT_PX, color=muted,
-                          h_align=Qt.AlignmentFlag.AlignHCenter)]
 
     @staticmethod
     def _token_color(token: str) -> QColor | None:
@@ -2458,8 +2553,8 @@ class GeneralSettingsPage:
         """Wash ONE cell under the pointer; clear every sibling and restore this one on the way out.
 
         `bare` paints no fill, so the plate is the page's statement: `main` carries the `override_bg_color`, and because
-        the three regions share one `group=` the toolkit paints that fill as the UNITED cell rect - the rail gap and the
-        chevron come with the rows. Only the pointed-at cell may carry it: entering a cell clears the others (a missed
+        the two regions share one `group=` the toolkit paints that fill as the UNITED cell rect - the track band comes
+        with the rows. Only the pointed-at cell may carry it: entering a cell clears the others (a missed
         `Leave` cannot leave a plate behind), and leaving restores exactly the colour `main` had before the pointer
         arrived (`_stage_hover_restore`, `None` at rest).
         """
@@ -2505,19 +2600,19 @@ class GeneralSettingsPage:
         self.pipelineDeck.toggle(tile_id)
 
     def _render_pipeline(self, language: str | None = None) -> None:
-        """Paint the ribbon and its footer from the stored facts - the only writer of the plan's text.
+        """Paint the frame-chain ribbon from the stored facts - the only writer of its text, tracks and anchor.
 
         Every stage the plan does not name is drawn in its OFF form (muted, `off`), because the ribbon's job is to show
         the whole path: a reader must see that Decompress sits between interpolation and denoise even when it does not
         run. An enabled stage states its own parameter - and only its own, so switching one off cannot leave its old
-        model or factor on screen.
-
-        A stage is ONE `Button` carrying the whole cell as three regions, so this pass re-states the button's ROWS
-        (`main`), its on/off line (`rail`, an exact colour now - a region has no token to follow) and its chevron
-        (`chevron`, muted, restated only when the palette moved). `infoStageRows` keeps the row list it painted, which
-        is what the tests and a future reader can ask without reaching into the widget's private state.
+        model or factor on screen. The active stage carries its own accent on the track's node dot/line/underline and
+        on its value row; the frame anchor on the left states the loop count (`×N`) and the output anchor closes the
+        chain on the right.
         """
         facts = self._pipeline
+        # The anchor and its frame count belong to the pane state, not to a plan: restate them even before any
+        # pipeline facts have arrived (the card can be visible for a loaded clip with no plan yet).
+        self._render_ribbon_anchor()
         # The card is visible when it has ANYTHING to say: the plan, or the clip's own facts. The clip block lives
         # inside it now, so hiding the card with "no plan stated yet" would take a loaded clip's facts off screen -
         # `_render_video_info` owns the card's visibility, this pass only paints what it has.
@@ -2526,32 +2621,33 @@ class GeneralSettingsPage:
 
         muted = self._muted_color()
         cell_height = self._stage_cell_height()
-        chevron_key = muted.name() if muted is not None else None
-        chevron_moved = chevron_key != self._infoChevronColorKey
-        self._infoChevronColorKey = chevron_key
-        chevron_rows = self._chevron_rows(muted)
         by_key = {stage.key: stage for stage in facts.stages}
         for key, widgets in self.infoStages.items():
             stage = by_key.get(key) or PipelineStage(key=key)
             button = widgets["button"]
-            rail_color = self._token_color("accent" if stage.enabled else "separator.color")
-            # The rail's colour is an exact QColor (a region cannot follow a token), so it is restated only when the
-            # state or the palette actually moved it.
+            accent = self._stage_accent_color(key)
+            rail_color = accent if stage.enabled else self._token_color("separator.color")
+            # The rail/track colour is an exact QColor (a region cannot follow a token), so it is restated only when
+            # the state or the palette actually moved it.
             if rail_color is not None and button.region(INFO_STAGE_RAIL_REGION).override_bg_color != rail_color:
                 button.update_region(INFO_STAGE_RAIL_REGION, override_bg_color=rail_color)
-            if chevron_moved:
-                button.update_region(INFO_STAGE_CHEVRON_REGION, rows=chevron_rows)
+            if self._infoStageEnabled.get(key) != bool(stage.enabled):
+                # The explicit path carries the active underline only when the stage runs.
+                button.update_region(INFO_STAGE_RAIL_REGION, path_fn=stage_track_path(bool(stage.enabled)))
+                self._infoStageEnabled[key] = bool(stage.enabled)
             if stage.enabled:
                 value, sub = self._stage_state(stage, language)
             else:
                 value, sub = i18n.translate("off", language), ""
-            # An off stage paints name and value muted; the sub line is the muted column at every state.
+            # An off stage paints name and value muted; the sub line is the muted column at every state; an enabled
+            # stage's value takes its stage accent (the same colour as its track node and deck tile).
             stage_color = None if stage.enabled else muted
+            value_color = accent if stage.enabled else muted
             rows = [
                 ButtonRow(text=i18n.translate(key, language), size=INFO_STAGE_FONT_PX, elide=True,
                           h_align=Qt.AlignmentFlag.AlignLeft, color=stage_color),
                 ButtonRow(text=value, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignLeft,
-                          family=MONO_ROLE, color=stage_color),
+                          family=MONO_ROLE, color=value_color),
                 ButtonRow(text=sub, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignLeft,
                           family=MONO_ROLE, color=muted),
             ]
@@ -2559,7 +2655,8 @@ class GeneralSettingsPage:
             # `update_region` rebuilds the region list (it keeps the runtime state by region id, so a hover survives a
             # repaint) - the rows are replaced in place rather than through `setRows`, which only knows `_main`.
             button.update_region(INFO_STAGE_MAIN_REGION, rows=rows)
-            # The measured height is re-stated so the cell keeps fitting its rows: the rail, its gap and the rows.
+            # The measured height is re-stated so the cell keeps fitting its rows: the track band, its gap and the
+            # rows.
             button.setFixedHeight(cell_height)
             # The ONE button carries the stage's hover: the three lines used to share a tooltip because each was a
             # widget; now the button is the region a pointer can enter, so it is also the region that explains it.
@@ -2578,8 +2675,8 @@ class GeneralSettingsPage:
                 deck_tile = self.pipelineDeck.tile(tile_id)
                 if deck_tile is not None:
                     deck_tile.set_hover_facts(tooltip)
-                    # The rail's add control names itself in the page's language: a 24 px glyph over artwork has no
-                    # other label (owner, 2026-12-07: "сделай на кнопке тултип, типа «add»").
+                    # The rail's add control names itself in the page's language (2026-12-07): a 24 px glyph over the
+                    # artwork has no other label; the Russian catalogue entry carries the same translation.
                     control = deck_tile.add_control()
                     if control is not None:
                         control.setToolTip(i18n.translate("Add", language))
@@ -2587,6 +2684,45 @@ class GeneralSettingsPage:
         # A language switch only repaints text: the stage names can change width, so the count is recomputed through
         # the one reflow path - and rebuilt only if the column could hold a different number of stages now.
         self._reflow_ribbon()
+
+    def _stage_accent_color(self, key: str) -> QColor:
+        """The stage's accent from the deck tile's own table; falls back to the theme accent when unknown."""
+        tile_id = INFO_STAGE_TILE_IDS.get(key)
+        value = STAGE_ACCENTS.get(tile_id or "")
+        return QColor(value) if value else (self._token_color("accent") or QColor(255, 255, 255))
+
+    def _render_ribbon_anchor(self) -> None:
+        """State the frame-chain anchors: the frame count (`×N`) and the theme-tinted film/loop/check glyphs."""
+        video_values = getattr(self, "_video_values", None)
+        frames = 0
+        if video_values:
+            frames_in, frames_out = video_values.get("Frame Count:", ("", ""))
+            raw = str(frames_out or frames_in or "").strip()
+            try:
+                frames = int(float(raw)) if raw else 0
+            except (TypeError, ValueError):
+                frames = 0
+        count_widget = getattr(self, "infoRibbonFrameCount", None)
+        if count_widget is not None:
+            count_widget.setText(f"\u00d7{frames:,}" if frames > 0 else "")
+        in_icon = getattr(self, "infoRibbonInIcon", None)
+        out_icon = getattr(self, "infoRibbonOutIcon", None)
+        if in_icon is None or out_icon is None:
+            return
+        ink = self._token_color("label.text.muted") or QColor(140, 150, 165)
+        plate = (self._token_color("dialog.background") or self._token_color("surface.list")
+                 or QColor(31, 35, 42))
+        screen = QGuiApplication.primaryScreen()
+        dpr = float(screen.devicePixelRatio()) if screen is not None else 1.0
+        key = (ink.rgba(), plate.rgba(), in_icon.width(), in_icon.height(),
+               out_icon.width(), out_icon.height(), dpr)
+        if getattr(self, "_ribbon_anchor_icon_key", None) == key:
+            return
+        self._ribbon_anchor_icon_key = key
+        in_icon.setPixmap(ribbon_anchor_pixmap("in", ink, plate, max(1, in_icon.width()),
+                                               max(1, in_icon.height()), dpr))
+        out_icon.setPixmap(ribbon_anchor_pixmap("out", ink, plate, max(1, out_icon.width()),
+                                                max(1, out_icon.height()), dpr))
 
     @staticmethod
     def _muted_color():
@@ -2627,11 +2763,8 @@ class GeneralSettingsPage:
         return RowsContent(rows=rows, compact=True).measure_height(0)
 
     def _stage_cell_height(self) -> int:
-        """The height of the WHOLE cell: the rail's 2 px, the 8 px gap under it and the rows.
-
-        One widget paints all of it now, so this is the button's height - the rail used to be a grid row of its own.
-        """
-        return stage_rail_px() + max(0, scaled_px(INFO_RAIL_GAP_PX)) + self._stage_rows_height()
+        """The height of the WHOLE cell: the track band (16 px), its gap (4 px) and the three text rows."""
+        return stage_track_height_px() + max(0, scaled_px(INFO_TRACK_GAP_PX)) + self._stage_rows_height()
 
     def _ribbon_minimum_px(self) -> int:
         """The width class: the narrowest a stage may average before the ribbon takes another row, at the live factor."""
@@ -2648,6 +2781,28 @@ class GeneralSettingsPage:
         arrangement is kept until the first real layout pass.
         """
         return max(0, self.infoPipelineCard.width())
+
+    def _ribbon_available_px(self, width: int | None = None) -> int:
+        """The width the stage grid actually gets: the card minus the strip padding, both anchors and the gaps."""
+        effective = self._ribbon_width_px() if width is None else int(width)
+        if effective <= 0:
+            return 0
+        strip_layout = getattr(self, "infoRibbonStripLayout", None)
+        if strip_layout is not None:
+            margins = strip_layout.contentsMargins()
+            spacing = int(strip_layout.spacing())
+            left, right = margins.left(), margins.right()
+        else:
+            left = right = spacing = 0
+        in_anchor = getattr(self, "infoRibbonInAnchor", None)
+        out_anchor = getattr(self, "infoRibbonOutAnchor", None)
+        in_w = in_anchor.width() if in_anchor is not None else scaled_px(INFO_RIBBON_ANCHOR_IN_PX)
+        out_w = out_anchor.width() if out_anchor is not None else scaled_px(INFO_RIBBON_ANCHOR_OUT_PX)
+        grid = getattr(self, "infoRibbonLayout", None)
+        gm = grid.contentsMargins() if grid is not None and hasattr(grid, "contentsMargins") else None
+        grid_margins = (gm.left() + gm.right()) if gm is not None else 0
+        # Three items in the strip layout (in-anchor, grid host, out-anchor) -> two gaps between them.
+        return max(0, int(effective) - left - right - int(in_w) - int(out_w) - 2 * spacing - grid_margins)
 
     def _reflow_ribbon(self, width: int | None = None) -> bool:
         """Re-arrange the ribbon only when the number of stages a row can hold changed.
@@ -2670,19 +2825,16 @@ class GeneralSettingsPage:
         prof = self._split_profile
         started = prof.mark() if (prof is not None and prof.step >= 0) else None
         try:
-            margins = self.infoRibbonLayout.contentsMargins()
             effective = self._ribbon_width_px() if width is None else width
-            available = effective - margins.left() - margins.right()
+            available = self._ribbon_available_px(effective)
             minimum = self._ribbon_minimum_px()
             if not self._ribbon_width_known or available < minimum:
                 # No real width has been resolved yet: a freshly built child answers a ~100 px placeholder, which would
                 # otherwise stack five stages one per row before the first layout. Keep the shipped design instead.
                 return False
-            # Every cell spends INFO_ARROW_COLUMN_PX on its OWN chevron now, so the per-stage cost the decision charges
-            # is the text floor PLUS that column, and there is no shared chevron left to charge between neighbours
-            # (the `arrow` argument of `ribbon_columns_for` is 0 for this page - see `INFO_STAGE_MIN_PX`).
-            chevron = scaled_px(INFO_ARROW_COLUMN_PX)
-            columns = ribbon_columns_for(available, minimum + chevron, 0, len(INFO_STAGE_ORDER))
+            # The cells are their text width plus no chevron column any more (the node dots live on the continuous
+            # track), so the per-stage cost the decision charges is exactly the text floor.
+            columns = ribbon_columns_for(available, minimum, 0, len(INFO_STAGE_ORDER))
             if (columns, minimum) == self._ribbon_reflow_key:
                 return False
             if columns == self._ribbon_columns:
@@ -2704,14 +2856,12 @@ class GeneralSettingsPage:
     def _rebuild_ribbon(self, columns: int) -> None:
         """Place the five stages ``columns`` per ribbon row - the arrangement's ONE writer.
 
-        The grid has one column per stage slot now (the chevron is the cell's own right column, not a grid column), so
-        the widest row fills the ribbon exactly and a shorter last row lets its stages span the leftover slots
-        (`ribbon_row_spans`) - the row starts flush at column 0 and ends flush on the right edge. A band is the
-        stage's Button and the gutter under it.
+        The grid has one column per stage slot, so the widest row fills the ribbon exactly and a shorter last row lets
+        its stages span the leftover slots (`ribbon_row_spans`) - the row starts flush at column 0 and ends flush on
+        the right edge. A band is the stage's Button and the gutter under it.
 
-        Every cell carries its OWN chevron, on every row and at every row end (the chevron is a per-cell glyph now,
-        not a separator between two cells), so the arrangement places the buttons and nothing else: no arrow widgets to
-        hide, no column to reserve, and no stage whose regions differ from its neighbour's.
+        Every cell carries the same two regions (rows + track), so the arrangement places the buttons and nothing
+        else: no arrow widgets to hide, no column to reserve, and no stage whose regions differ from its neighbour's.
 
         The column WEIGHTS are part of the arrangement too: every slot keeps the design's per-stage share
         (13/14/10/9/12, measured off the caption widths), at the shipped width AND after a reflow. Equal slots used to
@@ -2753,9 +2903,16 @@ class GeneralSettingsPage:
         the remaining band's.)
         """
         layout = self.infoRibbonLayout
-        inset = scaled_px(INFO_CARD_INSET_PX)
-        layout.setContentsMargins(inset, inset, inset, 0)
+        layout.setContentsMargins(0, 0, 0, 0)
         cell_height = self._stage_cell_height()
+        in_anchor = getattr(self, "infoRibbonInAnchor", None)
+        out_anchor = getattr(self, "infoRibbonOutAnchor", None)
+        if in_anchor is not None:
+            in_anchor.setFixedHeight(cell_height)
+            in_anchor.setFixedWidth(scaled_px(INFO_RIBBON_ANCHOR_IN_PX))
+        if out_anchor is not None:
+            out_anchor.setFixedHeight(cell_height)
+            out_anchor.setFixedWidth(scaled_px(INFO_RIBBON_ANCHOR_OUT_PX))
         for widgets in self.infoStages.values():
             # The height is the rail, its gap and the rows' measured need, not a scaled design constant: the old cell
             # pinned the name/value/sub rows and clipped an 18 px glyph into a 13 px box at 1.0 (measured 13/20/27 px
@@ -2775,11 +2932,19 @@ class GeneralSettingsPage:
         # last block take the squeeze. A restore to one band lowers the minimum back.
         gutter_px = max(0, scaled_px(INFO_ROW_GAP_PX))
         content = bands * cell_height + max(0, bands - 1) * gutter_px
-        host_min = inset + content
-        self.infoRibbonHost.setMinimumHeight(host_min)
+        strip_layout = getattr(self, "infoRibbonStripLayout", None)
+        if strip_layout is not None:
+            sm = strip_layout.contentsMargins()
+            strip_pad = sm.top() + sm.bottom()
+        else:
+            strip_pad = 0
+        host_min = strip_pad + content
+        self.infoRibbonHost.setMinimumHeight(content)
+        strip = getattr(self, "infoRibbonStrip", None)
+        if strip is not None:
+            strip.setMinimumHeight(host_min)
         # No hairline under the ribbon any more (owner, 2026-12-04: *"И убрать в самом низу этого виджета подчеркивание
-        # горизонтальное"*): the rule's own height used to be ADDED to the card's minimum, so the card would now leave a
-        # phantom gap under the last band if it were kept. The card's minimum is the host's, exactly.
+        # горизонтальное"*): the card's minimum is its content's, exactly.
         self.infoPipelineCard.setMinimumHeight(host_min)
         # Every column the grid has ever held is reset first: Qt never shrinks a QGridLayout's column count, so a grid
         # that has been through a 5-stage arrangement still carries its columns 8 and 9 - and a leftover 14/58 stretch
@@ -3061,9 +3226,8 @@ class GeneralSettingsPage:
         self.infoQueueRows.set_visible_rows(INFO_QUEUE_ROWS)
         self._apply_queue_row_colors()
 
-        # The plan's ribbon: one Button per stage now - its rail, the 8 px gap under it, the three rows and the chevron
-        # are that cell's own regions, so this pass only moves the grid's margins, the cell height and the shares
-        # (`_apply_ribbon_rows`).
+        # The plan's frame-chain ribbon: one Button per stage - its track band and the three rows are that cell's own
+        # regions, so this pass only moves the strip's geometry, the cell height and the shares (`_apply_ribbon_rows`).
         self._apply_ribbon_rows()
         self._reflow_ribbon()
 
