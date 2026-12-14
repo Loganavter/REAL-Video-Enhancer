@@ -161,7 +161,7 @@ def test_the_row_the_card_the_log_and_the_summary_state_the_core_rate(language, 
     number = task_rate(state)
     assert number == PUBLISHED_RATE
     assert cell == fps_text(PUBLISHED_RATE), cell
-    assert card == "24", card
+    assert card == "24.0", card
     assert f"{PUBLISHED_RATE:.1f} fps" in log, log
     assert f"at {fps_text(PUBLISHED_RATE)}" in summary, summary
 
@@ -234,10 +234,10 @@ def test_the_tick_publishes_the_core_rate_and_the_card_paints_the_provider(langu
     assert (state.fps, state.eta_seconds, state.progress) == (24.0, 90.0, 0.5)
 
     # the card's tuple reads the core value, not `self.fps` (the int copy)
-    assert tab._run_card_values()[4] == "24"
+    assert tab._run_card_values()[4] == "24.0"
 
     tab._update_run_card()
-    assert page.infoFps.text() == "24", page.infoFps.text()
+    assert page.infoFps.text() == "24.0", page.infoFps.text()
     # the plate's clock is the TASK's five seconds, not the pass's ten minutes
     assert page.infoElapsed.text().startswith("0:00:05"), page.infoElapsed.text()
     assert "0:10:00" not in page.infoElapsed.text()

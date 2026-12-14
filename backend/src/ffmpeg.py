@@ -141,7 +141,7 @@ class InformationWriteOut:
         i = 0
         while not self.stop:
             if self.framesRendered > 0:
-                fps = round(self.framesRendered / (time.time() - self.startTime))
+                fps = round(self.framesRendered / (time.time() - self.startTime), 1)
                 eta = self.calculateETA(framesRendered=self.framesRendered)
                 message = f"FPS: {fps} Current Frame: {self.framesRendered} ETA: {eta}"
                 if i == 0:

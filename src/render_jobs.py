@@ -103,11 +103,11 @@ def task_rate(state) -> float:
 
 
 def fps_number(value) -> str:
-    """The rate's bare number, the run card's spelling (`24`, `23.4`): the card's label carries the unit."""
+    """The rate's bare number, the run card's spelling (`24.0`, `23.4`): always one decimal; the label carries the unit."""
     rate = max(0.0, float(value or 0.0))
     if rate <= 0:
         return ""
-    return f"{min(rate, 99.9):g}"
+    return f"{min(rate, 99.9):.1f}"
 
 
 def fps_text(value) -> str:

@@ -116,7 +116,9 @@ INFO_RUN_ITEM_GAP_PX = 10
 #: The gap between the fps label and its number inside the pill (design px).
 INFO_FPS_LABEL_GAP_PX = 6
 #: Digits the fps number's column always reserves: a render that climbs 9 -> 10 -> 100 must not move the plate.
-INFO_FPS_DIGITS = 3
+INFO_FPS_DIGITS = 4
+#: The widest the run card's fps number can be (capped at 99.9 and always one decimal); the plate reserves THIS.
+INFO_FPS_RESERVE = "99.9"
 INFO_ACTION_GAP_PX = 6
 INFO_TAG_INSET_X_PX = 6
 INFO_TAG_INSET_Y_PX = 3
@@ -2992,7 +2994,7 @@ class GeneralSettingsPage:
         from PySide6.QtGui import QFontMetrics
 
         metrics = QFontMetrics(self.infoFps.font())
-        return metrics.horizontalAdvance("9" * max(1, INFO_FPS_DIGITS))
+        return metrics.horizontalAdvance(INFO_FPS_RESERVE)
 
     def _fps_plate_width_px(self) -> int:
         """The plate's own width: its label, the gap, the reserved digits and its two insets - and nothing else.

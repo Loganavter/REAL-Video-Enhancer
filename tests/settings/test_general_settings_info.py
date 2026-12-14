@@ -276,7 +276,7 @@ def test_the_tick_feeds_the_run_card_and_idle_returns_it_to_the_placeholder(lang
     assert page.infoRemainingLine.text() == "9% · 0:00:23 left"
     assert (page.infoProgress.minimum(), page.infoProgress.maximum()) == (0, 493)
     assert page.infoProgress.value() == 44
-    assert page.infoFps.text() == "19"
+    assert page.infoFps.text() == "19.0"
     assert page.infoFpsLabel.text() == "fps", "the label stays in the plate, the number alone moves"
     # The number's column reserves THREE digits from the first paint (2026-12-02), so a render climbing into
     # three digits cannot widen the plate or shift the status beside it.
@@ -321,15 +321,15 @@ def test_the_fps_plate_does_not_move_when_the_number_grows(language, qapp):
 
     page = _page(qapp)
     _settle(qapp)
-    three = QFontMetrics(page.infoFps.font()).horizontalAdvance("999")
+    reserve = QFontMetrics(page.infoFps.font()).horizontalAdvance("99.9")
 
     widths = []
-    for fps in ("9", "19", "100", "1000"):
+    for fps in ("9.0", "19.0", "100.0", "99.9"):
         page.set_run_status(fps=fps, status="Rendering")
         _settle(qapp)
         assert page.infoFps.text() == fps
         widths.append(page.infoFpsPlate.width())
-        assert page.infoFps.width() >= three, f"the number's column shrank below three digits at {fps!r}"
+        assert page.infoFps.width() >= reserve, f"the number's column shrank below the reserve at {fps!r}"
 
     assert len(set(widths)) == 1, f"the plate resized as the number grew: {widths}"
     # And the label is always on the left of the number, never behind it.
@@ -614,8 +614,8 @@ def test_the_fps_plate_is_as_wide_as_its_label_and_three_digits(language, qapp):
     assert abs(page.infoFpsPlate.width() - expected) <= 2, (
         f"the plate is {page.infoFpsPlate.width()} px wide where its pieces need {expected}: it is absorbing the row's "
         "spare width")
-    # ... and the number's three-digit reserve is what makes the width stable, not the plate growing.
-    assert page.infoFps.minimumWidth() == QFontMetrics(page.infoFps.font()).horizontalAdvance("999")
+    # ... and the number's reserve (one decimal, capped at 99.9) is what makes the width stable, not the plate growing.
+    assert page.infoFps.minimumWidth() == QFontMetrics(page.infoFps.font()).horizontalAdvance("99.9")
 
 
 def test_the_pipeline_is_a_deck_of_five_stages(qapp):

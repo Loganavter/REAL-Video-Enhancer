@@ -1485,7 +1485,9 @@ class Render:
                 if int(frames_rendered) != getattr(self, "_fps_frames_at", None):
                     elapsed = time() - info.startTime
                     if elapsed > 0:
-                        self._fps_value = float(round(frames_rendered / elapsed))
+                        # Keep the FRACTION: the card and the queue cell format one decimal, and rounding here made
+                        # that decimal a fake `.0` (measured 2026-12-14: backend rounded 7.4 -> 7.0 in the status block).
+                        self._fps_value = float(frames_rendered) / float(elapsed)
                         self._fps_frames_at = int(frames_rendered)
                 fps = float(getattr(self, "_fps_value", 0.0))
         changes = {

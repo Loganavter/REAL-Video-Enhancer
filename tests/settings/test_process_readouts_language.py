@@ -198,7 +198,7 @@ def test_the_tick_leaves_no_label_and_still_feeds_the_card(qapp):
     for name in REMOVED:
         assert not hasattr(page, name), f"the tick rebuilt the removed readout {name}"
     values = tab._run_card_values()
-    assert values[:6] == (44, 493, 9, "00:01:23", "42", "Rendering"), values
+    assert values[:6] == (44, 493, 9, "00:01:23", "42.0", "Rendering"), values
     # The tick handed that tuple to the card's owner (reached through the shell), unchanged by the removal.
     assert tab._run_card_state == values
 
