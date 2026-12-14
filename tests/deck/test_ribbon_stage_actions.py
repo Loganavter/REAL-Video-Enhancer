@@ -434,7 +434,7 @@ def test_the_ribbons_bottom_rule_is_gone_with_its_height(language, qapp):
         page.infoRibbonStrip, page.infoFactsCard], "the ribbon strip is not the card's last band any more"
     assert page.infoRibbonStrip.background_token() == "dialog.background"
     assert page.infoRibbonStrip.isAncestorOf(page.infoRibbonHost)
-    assert page.infoRibbonStrip.isAncestorOf(page.infoRibbonInAnchor)
+    assert not hasattr(page, "infoRibbonInAnchor")
     assert not hasattr(page, "infoRibbonOutAnchor")
 
     # The minimum height is the strip's own: the rule's hairline term is not kept as dead space, and the ribbon did

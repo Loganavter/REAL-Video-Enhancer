@@ -176,7 +176,7 @@ def test_a_narrow_splitter_reflows_the_actual_card_not_the_page_scrollbar(qapp, 
         available_during = general._ribbon_available_px(card_during)
         expected = ribbon_columns_for(available_during, cell_px, scaled_px(INFO_RIBBON_BUTTON_GAP_PX),
                                       len(INFO_STAGE_ORDER))
-        assert expected == 2, f"the policy answers {expected} columns for {available_during} px of ribbon width"
+        assert expected == 3, f"the policy answers {expected} columns for {available_during} px of ribbon width"
         assert general._ribbon_columns == expected, (
             f"the card is {card_during} px wide but the ribbon still lays out {general._ribbon_columns} stages per row")
         assert general.infoStages["Deblur"]["button"].parentWidget() is general.infoRibbonHost

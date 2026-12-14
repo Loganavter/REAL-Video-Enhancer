@@ -62,9 +62,7 @@ from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_RIBBON_BUTTON_GAP_PX,
     INFO_STAGE_ORDER,
-    INFO_STAGE_TILE_IDS,
     INFO_STAGE_TRACK_TOKEN,
-    STAGE_ACCENTS,
     GeneralSettingsPage,
     PipelineFacts,
     PipelineStage,
@@ -132,12 +130,8 @@ def _text(widget) -> str:
 
 
 def _rail(page, key: str):
-    """The stage cell's on/off line as painted: the `rail` region's exact colour.
-
-    The rail is a REGION of the stage's one Button now (2026-12-02: the whole cell is one control), so it
-    carries a QColor rather than a `SurfacePanel`'s token - `_render_pipeline` re-resolves it from the theme.
-    """
-    return page.infoStages[key]["button"].region("accent").override_bg_color
+    """The stage cell's neutral rail/dot colour as painted (the `rail` region's exact QColor)."""
+    return page.infoStages[key]["button"].region("rail").override_bg_color
 
 
 def _token(name: str):
@@ -168,50 +162,34 @@ def test_the_ribbon_names_the_enabled_stages_in_render_order(language, qapp):
         "Deblur": ("Deblur", "off", ""),
         "Upscale": ("Upscale", "2x-Futsuu-Anime(1).pth", "scale ×2"),
     }
-    # The accent region is the frame chain's on/off statement: the stage's own accent for one that runs, the hairline
-    # token for one that does not; the rail line itself stays neutral. Every stage carries a 3-region Button
-    # (rows + neutral line + accent ring/dot/underline) and no chevron region.
-    assert _rail(page, "Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]])
+    # The rail is neutral for every stage - on/off alike - and uses the track token, not the hover wash. Every stage
+    # carries a 2-region Button (rows + neutral rail with its centred dot) and no chevron/accent region.
+    assert _rail(page, "Interpolate") == _token(INFO_STAGE_TRACK_TOKEN)
     assert _rail(page, "Deblur") == _token(INFO_STAGE_TRACK_TOKEN)
     assert _token(INFO_STAGE_TRACK_TOKEN) != _token("list_item.background.hover"), (
         "the track line must not reuse the hover wash token")
     for key, _share in INFO_STAGE_ORDER:
         button = page.infoStages[key]["button"]
-        assert [region.id for region in button.regions()] == ["main", "rail", "accent"], key
+        assert [region.id for region in button.regions()] == ["main", "rail"], key
         assert button.region("rail").path_fn is not None, f"{key}'s track is not an explicit path"
-        assert button.region("accent").path_fn is not None, f"{key}'s accent ring/dot is not an explicit path"
         assert button.region("rail").override_bg_color == _token(INFO_STAGE_TRACK_TOKEN), (
             f"{key}'s neutral track line is tinted")
-    assert page.infoStageRows["Denoise"][1].color == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Denoise"]]), (
-        "the enabled stage's value row wears its own accent")
+    assert page.infoStageRows["Denoise"][1].color is None, (
+        "the enabled stage's value is normal ink, not a permanent accent highlight")
     assert page.infoStageRows["Deblur"][1].color == _token("label.text.muted")
 
 
-def test_the_frame_anchor_states_the_output_frame_count(language, qapp):
-    """The left anchor's count is the clip's OUTPUT frame total; no clip -> no fabricated count.
-
-    The chain's frame-count notation is data, not a sentence: `×N` at the left edge. The media-value stream hands
-    `Frame Count:` as `(input, output)`, so the loop count is the output side (the pictures the renderer walks).
-    """
+def test_the_ribbon_has_no_frame_anchor_or_count(language, qapp):
+    """The ribbon is only the five stage cells: no frame pictograms, no frame-count label, no left gutter."""
     page = _page(qapp)
     page.set_pipeline(CONFIGURED)
     _settle(qapp)
-    assert page.infoRibbonFrameCount.text() == "", "idle plan must not fabricate a frame count"
-    assert not hasattr(page, "infoRibbonInIcon") and not hasattr(page, "infoRibbonOutIcon")
-    assert not hasattr(page, "infoRibbonOutAnchor"), "no frame pictogram anchor sits right of the columns"
+    for attr in ("infoRibbonInAnchor", "infoRibbonOutAnchor", "infoRibbonFrameCount",
+                 "infoRibbonInIcon", "infoRibbonOutIcon"):
+        assert not hasattr(page, attr), f"{attr} is still part of the ribbon"
     assert page.infoRibbonStrip.background_token() == "dialog.background"
-
-    page.set_video_info({"Frame Count:": ("9752", "9752")})
-    _settle(qapp)
-    assert page.infoRibbonFrameCount.text() == "×9,752", page.infoRibbonFrameCount.text()
-    page.set_video_info({"Frame Count:": ("493", "986")})
-    _settle(qapp)
-    assert page.infoRibbonFrameCount.text() == "×986", "the output side is the chain's loop count"
-    page.set_video_info(None)
-    _settle(qapp)
-    assert page.infoRibbonFrameCount.text() == ""
-
-
+    assert page.infoRibbonHost.x() == page.infoRibbonStripLayout.contentsMargins().left(), (
+        "a left gutter is reserved before the stage cells")
 
 def test_the_ribbon_anchor_geometry_follows_a_live_scale_change(language, qapp):
     """The strip radius follows `UiScale.scale_changed`, like every other design number here."""
@@ -224,6 +202,7 @@ def test_the_ribbon_anchor_geometry_follows_a_live_scale_change(language, qapp):
     try:
         UiScale.get_instance().set_factor(1.0)
         page = _page(qapp)
+        page.set_pipeline(CONFIGURED)
         _settle(qapp)
         scale.set_factor(1.5)
         _settle(qapp)
