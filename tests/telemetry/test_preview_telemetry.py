@@ -220,6 +220,34 @@ def test_the_file_gets_a_session_header_and_flushed_lines(monkeypatch, tmp_path)
     assert handle is not None and handle.closed is False or True   # flushed while open; closed by the process
 
 
+def test_a_new_session_erases_the_previous_preview_log(monkeypatch, tmp_path):
+    """One file per session: the first write of a process erases the old log and the `.1` an older rotation left."""
+    target = tmp_path / "preview.log"
+    target.write_text("old session\n", encoding="utf-8")
+    (tmp_path / "preview.log.1").write_text("old rotation\n", encoding="utf-8")
+    monkeypatch.setenv(telemetry.FILE_ENV_NAME, str(target))
+    monkeypatch.delenv(telemetry.ENV_NAME, raising=False)
+    telemetry.set_writer(None)
+    telemetry._open_file = None
+    telemetry._opened_path = None
+    telemetry._session_paths.discard(str(target))
+    try:
+        telemetry.event("hold on", playhead="1.500")
+        telemetry.event("hold off", why="release")
+    finally:
+        handle, telemetry._open_file = telemetry._open_file, None
+        if handle is not None:
+            handle.close()
+        telemetry._opened_path = None
+
+    text = target.read_text(encoding="utf-8")
+    assert text.startswith("# preview telemetry session "), text[:80]
+    assert "old session" not in text, "the previous session's lines survived the reset"
+    assert not (tmp_path / "preview.log.1").exists(), "the old size generation survived the reset"
+    assert "preview: hold on playhead=1.500" in text
+    assert "preview: hold off" in text, "a later write in the same run appends"
+
+
 def test_nothing_reaches_the_app_log(monkeypatch, tmp_path):
     """The pane's numbers must not appear in `log.txt` - that file belongs to the app, and this is a separate record."""
     import sys

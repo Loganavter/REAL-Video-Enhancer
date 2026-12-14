@@ -32,8 +32,9 @@ widget's per-pass draw callback, independently of the line's dedupe (the rendere
 which has no draw callback).
 
 The lines go to the pane's OWN file - `preview-log.txt` next to the app's `log.txt` (or `RVE_PREVIEW_LOG_FILE`) -
-one line per record, flushed as it is written, with a header per process so two sessions cannot be mistaken for one.
-That file is the thing to paste into a report; the app's `log.txt` stays clean.
+one line per record, flushed as it is written. The file belongs to ONE session: the first write of a process erases the
+previous run's file (and its `.1`) and writes a session header. That file is the thing to paste into a report; the
+app's `log.txt` stays clean.
 
 The lines are `key=value` tokens separated by spaces. A value that carries a space, a quote or a backslash is
 double-quoted and escaped (`reason="queue-decode-failed: boom happened"`), and a newline in a value is written as the
@@ -83,6 +84,9 @@ _writer: Callable[[str, str], None] | None = None
 _clock: Callable[[], float] = time.monotonic
 _open_file = None
 _opened_path: str | None = None
+#: Paths this PROCESS has already started a session file for. The first open erases the previous session's file (and
+#: the `.1` a size rotation left); later writes append within this run.
+_session_paths: set[str] = set()
 
 
 def level() -> int:
@@ -150,9 +154,10 @@ def _rotate_if_oversized(path: str) -> bool:
 def _handle():
     """The append handle, opened on first use; a directory that cannot be opened falls back to the console.
 
-    The size check is on the WRITE path (here, before the already-open early return): the check used to sit after it,
-    so a session that kept the handle open could never reach the rotation and grew the file forever. One crossing
-    rotates once (`preview-log.txt` -> `preview-log.txt.1`) and the new file gets its own session header below.
+    The FIRST open of a process is the session boundary: the previous run's file and its `.1` are erased, and the new
+    file is created empty with the session header below. Later writes append. The size check stays on the write path
+    (before the already-open early return): a long session that keeps the handle open still rotates once at
+    `ROTATE_BYTES`, and that `.1` belongs to THIS session.
     """
     global _open_file, _opened_path
 
@@ -165,11 +170,21 @@ def _handle():
             pass
         _open_file = None
         _opened_path = None
-    _rotate_if_oversized(path)      # every write: cold start AND an already-open handle
+    first = _open_file is None and path not in _session_paths
+    if first:
+        _session_paths.add(path)
+        try:
+            from ...log_rotation import reset
+
+            reset(path)
+        except Exception:
+            pass                    # a read-only tree still gets a fresh attempt from the open below
+    elif _open_file is not None:
+        _rotate_if_oversized(path)  # every write of an open handle: the long-session guard
     if _open_file is not None:
         return _open_file
     try:
-        _open_file = open(path, "a", encoding="utf-8")
+        _open_file = open(path, "w" if first else "a", encoding="utf-8")
         _opened_path = path
         import datetime
 

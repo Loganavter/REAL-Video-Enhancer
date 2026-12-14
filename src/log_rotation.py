@@ -1,47 +1,47 @@
-"""Keep the last N runs of the app log instead of only one.
+"""One log per session: a new run erases the previous run's file.
 
-Why this exists (2026-11-25): `log.txt` used to be truncated at import, and the first fix kept exactly ONE previous run
-(`log.prev.txt`). Two harness runs 33 s apart then rotated the only backend seek breakdown of a session out of existence
-and a measurement landed on air. The seek profile needs the run that just happened AND the one before it, because a
-rebuild is often what made it misbehave.
+Measured 2026-12-14: the app logs had grown into multi-session files - a 29 MB `preview-log.txt` beside a 33 MB
+`preview-log.txt.1`, and `log.txt` with `.prev`/`.prev2` generations - so the session under investigation was buried
+under runs nobody was reading. A log belongs to ONE session: `reset()` removes the active file and every generation the
+old rotation policy left (`*.prev*`, `*.1`, ...), and the caller opens a fresh one. Within a process the callers keep
+appending; only a session boundary resets.
 
-Pure filesystem, no imports from the app: the module is called once at `src/Util.py` import time and tested on its own.
+Pure filesystem, no imports from the app: `src/Util.py` calls it at import time, and the terminal/preview writers call it
+on their first open of a process. A path that cannot be removed is left alone - a read-only tree must not stop the app.
 """
 
 from __future__ import annotations
 
-import os
 import pathlib
 
 
-def rotate(path: str | pathlib.Path, *, generations: int = 2) -> list[pathlib.Path]:
-    """Shift `path` into `path+'.prev'`, `path+'.prev2'`, ... and leave `path` missing for the caller to recreate.
+def _generation_paths(source: pathlib.Path) -> list[pathlib.Path]:
+    """``source`` and the files an older rotation left beside it: ``name.prev*`` and ``name.<digits>``."""
+    siblings: list[pathlib.Path] = []
+    try:
+        candidates = source.parent.glob(source.name + ".*")
+    except OSError:
+        return [source]
+    for candidate in candidates:
+        suffix = candidate.name[len(source.name) + 1:]
+        if suffix.startswith("prev") or suffix.isdigit():
+            siblings.append(candidate)
+    return [source, *sorted(siblings)]
 
-    Returns the files it moved, newest first. A missing or empty `path` moves nothing: an empty log (a run that died
-    before its first line) is not worth a generation.
+
+def reset(path: str | pathlib.Path) -> list[pathlib.Path]:
+    """Erase the previous session: remove ``path`` and its generations; return what was removed.
+
+    A missing file is a no-op. Removing the ACTIVE file (not emptying it) means the caller's first open creates a new
+    inode, so a writer that still holds the old handle cannot append yesterday's lines to today's file.
     """
-    source = pathlib.Path(path)
-    keep = max(1, int(generations))
-    moved: list[pathlib.Path] = []
-    try:
-        if not source.exists() or source.stat().st_size == 0:
-            return moved
-    except OSError:
-        return moved
-    # Oldest first: the last generation falls off the end.
-    for index in range(keep - 1, 0, -1):
-        older = source.with_name(f"{source.name}.prev{'' if index == 1 else index}")
-        newer = source.with_name(f"{source.name}.prev{'' if index == 0 else index + 1}")
-        if older.exists():
-            try:
-                os.replace(older, newer)
-                moved.append(newer)
-            except OSError:
-                pass
-    previous = source.with_name(f"{source.name}.prev")
-    try:
-        os.replace(source, previous)
-        moved.append(previous)
-    except OSError:
-        pass
-    return moved
+    removed: list[pathlib.Path] = []
+    for candidate in _generation_paths(pathlib.Path(path)):
+        try:
+            candidate.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            continue
+        removed.append(candidate)
+    return removed

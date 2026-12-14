@@ -7,8 +7,9 @@ app's file), but it left a hole the other way: once the window closed, the backe
 lines were gone, and several diagnoses in this session had to be reconstructed from the pane's telemetry alone.
 
 This file mirrors the stream verbatim. It is raw on purpose: the tab's filter decides what a PERSON reads, while a
-forensic reader wants the line the backend actually printed. Rotation keeps two runs, the same as `log.txt`, for the
-same reason: the run that misbehaved is usually the previous one.
+forensic reader wants the line the backend actually printed. The file belongs to ONE session: the first `TerminalLog`
+of a process erases the previous session's stream (and the `.prev*` generations an older policy left); later jobs in the
+same run append to it.
 """
 
 from __future__ import annotations
@@ -17,16 +18,15 @@ import datetime
 import os
 import pathlib
 
-from ...log_rotation import rotate
+from ...log_rotation import reset
 
 #: Beside the app's `log.txt` (the process CWD is the app root for every entry point this tree has).
 FILE_NAME = "logs-terminal.txt"
 
-#: Paths already rotated by THIS process. A `TerminalLog` is constructed once per render job, and rotating on every
-#: construction moved the previous job's stream into `.prev2` and then out of the two generations entirely - four jobs
-#: in one run destroyed the first job's evidence (telemetry audit 2026-11-27, 5.9). Rotation is about RUNS, which is
-#: what this module's docstring promises ("keeps two runs, the same as log.txt"); jobs append to the run's file.
-_ROTATED: set[str] = set()
+#: Paths already reset by THIS process. A `TerminalLog` is constructed once per render job; erasing on every
+#: construction would destroy the first job's stream when the second one starts. The erasure is about SESSIONS (one
+#: process), so the first construction resets and later jobs append to the run's file.
+_RESET: set[str] = set()
 
 #: Env override, like the pane's telemetry file.
 ENV_NAME = "RVE_TERMINAL_LOG_FILE"
@@ -38,19 +38,19 @@ def log_path() -> pathlib.Path:
 
 
 class TerminalLog:
-    """Append-only mirror of one render's backend stream; rotates the previous runs out of the way on open."""
+    """Append-only mirror of one render's backend stream; erases the previous session's file on the first open."""
 
-    def __init__(self, path: str | pathlib.Path | None = None, *, generations: int = 2) -> None:
+    def __init__(self, path: str | pathlib.Path | None = None) -> None:
         self.path = pathlib.Path(path) if path is not None else log_path()
         self._handle = None
         self._wrote_header = False
         key = str(self.path.resolve())
-        if key not in _ROTATED:
+        if key not in _RESET:
             try:
-                rotate(self.path, generations=generations)
+                reset(self.path)
             except Exception:
                 pass                                # a read-only tree still gets the stream on stderr
-            _ROTATED.add(key)
+            _RESET.add(key)
         try:
             self._handle = open(self.path, "a", encoding="utf-8")
         except OSError as exc:

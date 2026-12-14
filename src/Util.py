@@ -232,21 +232,17 @@ def log(message: str, level: str = "info"):
         print(f"An error occurred while logging: {e}", file=sys.stderr)
 
 
-#: Keep the last TWO runs instead of erasing them. `log.txt` used to be truncated here, so the backend's `seek:` lines
-#: and the pane's own decisions of the run that just misbehaved were gone by the time anyone could read them -
-#: measured 2026-11-24: the owner's `log.txt` held 147 bytes (two lines) while `preview-log.txt` had three hours of
-#: history, because only the latter appends. One generation proved too few on 2026-11-25: two harness runs 33 s apart
-#: rotated the only backend seek breakdown of a session away, so the profile was measured on air.
+#: ONE session per file: the previous run's log is erased at import, including the `.prev*` generations an older
+#: policy kept. Measured 2026-12-14: a session's `log.txt` sat beside `.prev`/`.prev2` from other runs, and the reader
+#: had to guess which one the investigation was about. The erasure belongs INSIDE the guard: a read-only tree keeps the
+#: old file rather than failing to start.
 _LOG_PATH = os.path.join(CWD, "log.txt")
 try:
-    from .log_rotation import rotate
+    from .log_rotation import reset
 
-    # The rotation and the truncation follow `RVE_LOG_FILE` too: a test run from the checkout used to rotate the
-    # owner's `log.txt` away at import, which is the one file a seek investigation needs.
-    rotate(log_file(), generations=2)
-    # The truncation belongs INSIDE the guard: if the rotate failed (a read-only tree, a full disk) the old log is the
-    # only copy left, and opening it "w" outside the except would erase the evidence the rotate failed to preserve -
-    # and raise during `src.Util`'s import, at that (telemetry audit 2026-11-27, 5.9).
+    # The reset follows `RVE_LOG_FILE` too: a test run from the checkout must reset its own file, never the owner's.
+    reset(log_file())
+    # Recreate the file even when this session writes no line: readers and the control surface expect it to exist.
     with open(log_file(), "w"):
         pass
 except Exception:

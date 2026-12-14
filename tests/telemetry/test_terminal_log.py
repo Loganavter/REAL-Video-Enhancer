@@ -1,4 +1,4 @@
-"""The backend's terminal stream is kept in its own file, verbatim, with the previous runs rotated.
+"""The backend's terminal stream is kept in its own file, verbatim, one session per file.
 
 Why (measured 2026-11-25): the backend's records go to the Logs
 tab, not to `log.txt` - a deliberate split, but it left no file to read after the window closed, and several
@@ -19,7 +19,7 @@ from src.ui.render.terminal_log import TerminalLog  # noqa: E402
 
 def test_the_stream_is_mirrored_verbatim_with_one_header(tmp_path):
     path = tmp_path / "logs-terminal.txt"
-    writer = TerminalLog(path, generations=2)
+    writer = TerminalLog(path)
     writer.write("BACKEND: seek: displayed the frame at 8.105s (frame pts 8.136s)\n")
     writer.write("   spaces kept inside\n")
     writer.close()
@@ -34,33 +34,35 @@ def test_the_stream_is_mirrored_verbatim_with_one_header(tmp_path):
 def test_an_empty_job_does_not_push_the_previous_stream_out(tmp_path):
     """A render that never starts opens the log and writes nothing; it must cost nothing either.
 
-    Rotation happens once per PROCESS now, so the second open is another job of the same run: nothing moves, and the
-    line stays where a reader looks for it. (A new run that writes nothing moving the previous one out is `rotate`'s
-    own rule, pinned in `test_log_rotation.py`.)
+    The reset happens once per PROCESS, so the second open is another job of the same run: nothing is erased, and the
+    line stays where a reader looks for it.
     """
     path = tmp_path / "logs-terminal.txt"
-    first = TerminalLog(path, generations=2)
+    first = TerminalLog(path)
     first.write("run 1 line")
     first.close()
 
-    unused = TerminalLog(path, generations=2)      # opened, nothing written (a render that never started)
+    unused = TerminalLog(path)      # opened, nothing written (a render that never started)
     unused.close()
 
     assert "run 1 line" in path.read_text(encoding="utf-8"), "the evidence is still in the run's file"
 
 
-def test_two_runs_are_kept(tmp_path, monkeypatch):
-    """Two RUNS keep two generations. A second `TerminalLog` in the same process is another JOB of the same run and
-    must not rotate - four jobs in one run used to push the first job's stream out (telemetry audit 2026-11-27) - so a
-    test that simulates two runs resets the per-process state, which is what a process boundary does."""
+def test_a_new_run_erases_the_previous_stream(tmp_path, monkeypatch):
+    """Two RUNS do not keep two generations: the second process erases the first run's stream.
+
+    A test that simulates two runs resets the per-process state, which is what a process boundary does.
+    """
     from src.ui.render import terminal_log as module
 
     path = tmp_path / "logs-terminal.txt"
     for index in (1, 2):
-        monkeypatch.setattr(module, "_ROTATED", set())        # a new process = a new run
-        writer = TerminalLog(path, generations=2)
+        monkeypatch.setattr(module, "_RESET", set())        # a new process = a new run
+        writer = TerminalLog(path)
         writer.write(f"run {index} line")
         writer.close()
 
-    assert "run 2 line" in path.read_text(encoding="utf-8")
-    assert "run 1 line" in (tmp_path / "logs-terminal.txt.prev").read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    assert "run 2 line" in text
+    assert "run 1 line" not in text, "the previous session's stream survived the reset"
+    assert not (tmp_path / "logs-terminal.txt.prev").exists(), "no previous generation is kept"
