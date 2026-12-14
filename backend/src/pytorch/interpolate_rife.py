@@ -271,7 +271,7 @@ class InterpolateRifeTorch(BaseInterpolate):
             if self.trt_optimization_level == "auto":
                 from .trt_level_adapter import resolve_level
 
-                resolved = resolve_level("auto", interpolateArch)
+                resolved = resolve_level("auto", interpolateArch, None, self.width, self.height)
                 log(f"TensorRT optimization level auto -> {resolved} for {interpolateArch}")
                 self.trt_optimization_level = resolved
             from .tensor_rt_handler import TorchTensorRTHandler

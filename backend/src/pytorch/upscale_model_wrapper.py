@@ -273,6 +273,10 @@ class UpscaleModelWrapper:
         forgets to record one, which the adapter treats as an unknown architecture.
         """
         return self.__arch_name
+
+    def get_param_count(self) -> int:
+        """Parameters in the loaded graph - the level adapter's config-size signal."""
+        return sum(p.numel() for p in self.__model.parameters())
     
     def get_scale(self):
         return self.__scale

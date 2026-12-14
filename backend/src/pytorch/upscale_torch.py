@@ -284,11 +284,15 @@ class UpscalePytorch:
             if self.backend == "tensorrt":
                 self.tensorrt_example_inputs = (self.upscale_model_wrapper.get_dummy_input(self.pad_w, self.pad_h),) # gotta make a tuple cause im dumb.
                 if self.trt_optimization_level == "auto":
-                    from .trt_level_adapter import resolve_level
+                    from .trt_level_adapter import predict_build5_s, resolve_level
 
-                    resolved = resolve_level("auto", self.upscale_model_wrapper.get_arch_name())
-                    log(f"TensorRT optimization level auto -> {resolved} "
-                        f"for {self.upscale_model_wrapper.get_arch_name()}")
+                    arch_name = self.upscale_model_wrapper.get_arch_name()
+                    params = self.upscale_model_wrapper.get_param_count()
+                    resolved = resolve_level("auto", arch_name, params, self.pad_w, self.pad_h)
+                    predicted = predict_build5_s(arch_name, params, self.pad_w, self.pad_h)
+                    log(f"TensorRT optimization level auto -> {resolved} for {arch_name} "
+                        f"({self.pad_w}x{self.pad_h}, predicted level-5 build "
+                        f"{'unknown' if predicted is None else f'{predicted:.0f}s'})")
                     self.trt_optimization_level = resolved
                 from .tensor_rt_handler import TorchTensorRTHandler
 
