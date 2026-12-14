@@ -74,8 +74,9 @@ class _Pane:
         return 1.0
 
 
-def _tab(*, paused: bool = True, moment: float | None = None) -> tuple[ProcessTab, _Pane, list]:
-    """An export page whose pane is fed by the display feed, with the block's asks recorded instead of written."""
+def _tab(*, paused: bool = True, moment: float | None = None,
+         live_tail: bool = False) -> tuple[ProcessTab, _Pane, list]:
+    """An export page whose pane is fed by the display feed, with the tail's seeks recorded instead of written."""
     pane = _Pane(moment)
     tab = object.__new__(ProcessTab)
     tab.page_handles = SimpleNamespace(proc=SimpleNamespace(previewLabel=pane))
@@ -91,19 +92,19 @@ def _tab(*, paused: bool = True, moment: float | None = None) -> tuple[ProcessTa
     tab.max_value = 1000.0
     tab.currentFrame = 200.0                    # 20 % produced: 20 s of a 100 s clip
     tab._clip_duration = lambda owner=None: CLIP_SECONDS
-    asks: list = []
-
-    def ask(fraction, hold=True):
-        asks.append((float(fraction), bool(hold)))
-        return True
-
-    tab._display_bridge = SimpleNamespace(announce_box=lambda box: None, ask=ask)
+    seeks: list = []
+    tail = SimpleNamespace(seek=lambda seconds, **kw: seeks.append(
+        (float(seconds), bool(kw.get("attempt_past_edge", False)))))
+    tab._display_bridge = SimpleNamespace(announce_box=lambda box: None, ask=lambda fraction, hold=True: True)
     tab._display = SimpleNamespace(attached=True)
-    tab._live_tail = None
+    tab._live_tail = tail if live_tail else None
     tab._preview_decoder = None
     tab._display_seek_pending = False
     tab._pane_panning = False
-    return tab, pane, asks
+    mints: list = []
+    tab._mints = mints
+    tab._next_result_generation = lambda: (mints.append(1), 7)[1]
+    return tab, pane, seeks
 
 
 def test_a_press_past_the_band_parks_the_moment_it_asked_for():
@@ -120,41 +121,87 @@ def test_a_press_past_the_band_parks_the_moment_it_asked_for():
 
 def test_the_parked_moment_is_not_read_again_while_the_render_has_not_reached_it():
     """The unproduced region is the dark plate on purpose (2026-12-08): asking there would decode what does not exist."""
-    tab, _pane, asks = _tab()
+    tab, _pane, seeks = _tab(live_tail=True)
     tab._show_unprocessed(42.0)                 # 20 s produced, 42 s parked
 
     tab._reask_parked_moment()
 
-    assert asks == [], "the block was asked for a moment the render has not produced"
+    assert seeks == [], "the tail was asked for a moment the render has not produced"
 
 
 def test_the_parked_moment_is_asked_again_the_moment_production_reaches_it():
-    """The frame exists once the render passes the time; the held pane gets no stream, so the tick asks for it."""
-    tab, _pane, asks = _tab()
+    """The frame exists once the render passes the time; the held pane gets no stream, so the tick re-reads it.
+
+    The re-read goes through the LIVE TAIL reading the growing output file, not through the removed on-demand display
+    ask: the old path answered "nothing to ask" three times and the dark plate stood forever (live 2026-12-14).
+    `attempt_past_edge` is required because a held tail stops polling, so its published edge is behind the writer.
+    """
+    tab, _pane, seeks = _tab(live_tail=True)
     tab._show_unprocessed(42.0)
     tab.currentFrame = 421.0                    # 42.1 % produced: the edge has just passed 42 s
 
     tab._reask_parked_moment()
 
-    assert asks == [(pytest.approx(0.42), True)], (
-        f"one ask for the parked moment (42 s of 100 s), held, got {asks}")
+    assert seeks == [(pytest.approx(42.0), True)], (
+        f"one tail seek at the parked moment, past the stale edge, got {seeks}")
+    assert tab._mints == [1], "a served re-read mints the generation like every served seek"
+
+
+def test_a_parked_moment_without_a_tail_starts_one_on_the_output_file():
+    """The tail may not exist yet when the press parked; the recovery opens it on the render's output path."""
+    tab, _pane, seeks = _tab()
+    started: list = []
+    tail = SimpleNamespace(seek=lambda seconds, **kw: seeks.append(
+        (float(seconds), bool(kw.get("attempt_past_edge", False)))))
+
+    def start(path, *, reset_press=True):
+        started.append((str(path), bool(reset_press)))
+
+    def ensure():
+        if started and tab._live_tail is None:
+            tab._live_tail = tail
+
+    tab._start_live_tail = start
+    tab._ensure_live_tail = ensure
+    tab._show_unprocessed(42.0)
+    tab.currentFrame = 421.0
+
+    tab._reask_parked_moment()
+
+    assert started == [("/out/clip.mkv", False)], (
+        f"the tail starts on the output file without dropping the parked state, got {started}")
+    assert seeks == [(pytest.approx(42.0), True)], f"the new tail is asked for the parked moment, got {seeks}"
+
+
+def test_a_parked_moment_never_asks_a_non_streamable_output():
+    """An MP4 grows without a readable index until close; the plate is honest there, not a seek that can never answer."""
+    tab, _pane, seeks = _tab(live_tail=True)
+    tab.currentRenderOptions = SimpleNamespace(inputFile="/in/clip.mov", outputPath="/out/clip.mp4")
+    tab._live_tail = None
+    tab._show_unprocessed(42.0)
+    tab.currentFrame = 421.0
+
+    tab._reask_parked_moment()
+
+    assert seeks == [], f"a growing MP4 cannot answer a tail seek, got {seeks}"
+    assert getattr(tab, "_parked_moment", None) == pytest.approx(42.0)
 
 
 def test_one_ask_holds_the_tick_off_until_its_own_deadline():
     """The pane's watch is 1.5 s: a second ask inside that window would supersede the first one's answer."""
-    tab, _pane, asks = _tab()
+    tab, _pane, seeks = _tab(live_tail=True)
     tab._show_unprocessed(42.0)
     tab.currentFrame = 421.0
 
     tab._reask_parked_moment()
     tab._reask_parked_moment()
 
-    assert len(asks) == 1, f"the tick asked twice for one frame: {asks}"
+    assert len(seeks) == 1, f"the tick asked twice for one frame: {seeks}"
 
 
 def test_the_asks_are_bounded_and_then_the_plate_stands():
     """A renderer that cannot answer must not be asked for ever: three tries, then the plate is the honest picture."""
-    tab, _pane, asks = _tab()
+    tab, _pane, seeks = _tab(live_tail=True)
     tab._show_unprocessed(42.0)
     tab.currentFrame = 421.0
 
@@ -162,12 +209,12 @@ def test_the_asks_are_bounded_and_then_the_plate_stands():
         tab._parked_asked_at = 0.0              # every retry window elapsed
         tab._reask_parked_moment()
 
-    assert len(asks) == tab.PARKED_ASKS, f"asks must stop at {tab.PARKED_ASKS}, got {len(asks)}"
+    assert len(seeks) == tab.PARKED_ASKS, f"asks must stop at {tab.PARKED_ASKS}, got {len(seeks)}"
 
 
 def test_the_parked_state_ends_when_the_picture_arrives():
     """A picture at-or-after the parked moment is the answer: the waiting is over and no ask is made."""
-    tab, pane, asks = _tab()
+    tab, pane, seeks = _tab(live_tail=True)
     tab._show_unprocessed(42.0)
     pane._moment = 42.0                         # the block answered and the pane painted that frame
     tab.currentFrame = 421.0
@@ -175,23 +222,23 @@ def test_the_parked_state_ends_when_the_picture_arrives():
     tab._reask_parked_moment()
 
     assert getattr(tab, "_parked_moment", None) is None, "a painted moment must end the wait"
-    assert asks == [], "a picture on screen is not a reason to ask the block again"
+    assert seeks == [], "a picture on screen is not a reason to ask the block again"
 
 
 def test_a_playing_pane_is_never_asked_for_a_frame_it_receives():
     """A following pane gets the frames from the stream; the parked re-read is for the HELD pane only."""
-    tab, _pane, asks = _tab(paused=False)
+    tab, _pane, seeks = _tab(paused=False, live_tail=True)
     tab._show_unprocessed(42.0)
     tab.currentFrame = 421.0
 
     tab._reask_parked_moment()
 
-    assert asks == [], "a playing pane was asked for a still it already receives"
+    assert seeks == [], "a playing pane was asked for a still it already receives"
 
 
 def test_a_new_press_supersedes_the_parked_moment():
     """Another press parks somewhere else; the old plate must not be asked for afterwards."""
-    tab, _pane, asks = _tab()
+    tab, _pane, seeks = _tab()
     tab._show_unprocessed(42.0)
     tab.max_value = 1000.0
     tab.currentFrame = 421.0
@@ -200,13 +247,13 @@ def test_a_new_press_supersedes_the_parked_moment():
 
     assert getattr(tab, "_parked_moment", None) == pytest.approx(50.0), (
         "the new press parks on ITS moment")
-    assert all(fraction == pytest.approx(0.5) for fraction, _hold in asks), (
-        f"only the new moment may be asked for, got {asks}")
+    assert seeks == [], (
+        f"the new press parks its own moment; the old one is not read again, got {seeks}")
 
 
 def test_a_cleared_pane_forgets_the_parked_moment():
     """The empty field (a stop, nothing selected) has no moment to wait for."""
-    tab, _pane, _asks = _tab()
+    tab, _pane, _seeks = _tab()
     tab._show_unprocessed(42.0)
 
     tab._clear_pane()
@@ -221,13 +268,13 @@ def test_an_open_press_owns_the_ask_and_its_record():
     that window makes the block answer a request nothing will close - the log then reads `seek abandoned` while the
     picture actually arrived.
     """
-    tab, _pane, asks = _tab()
+    tab, _pane, seeks = _tab(live_tail=True)
     tab._show_unprocessed(42.0)
     tab.currentFrame = 421.0
     tab._press = type("_Ticket", (), {"open": True, "decide": lambda self, **_kw: self})()
 
     tab._reask_parked_moment()
 
-    assert asks == [], "the tick asked while a press was still open"
+    assert seeks == [], "the tick asked while a press was still open"
     assert getattr(tab, "_parked_moment", None) == pytest.approx(42.0), (
         "the moment stays parked: the press's own deadline ends before the next ask")

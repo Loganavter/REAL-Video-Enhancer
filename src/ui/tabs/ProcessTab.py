@@ -4412,13 +4412,15 @@ class ProcessTab:
         return self._produced_for_band(owner.kind, duration, fraction=band, rendering=True)
 
     def _reask_parked_moment(self) -> None:
-        """A parked pane asks again once the render has PRODUCED the moment it stands on.
+        """A parked pane re-reads the moment once the render has PRODUCED it.
 
         The dark plate is honest while the time is unproduced; once it is produced the pane is the only thing still
         showing the placeholder, because a held pane is fed nothing (measured 2026-12-10: the render passed the moment,
-        the frame existed in the stream, and the pane kept the plate until the strip was pressed again). The 100 ms tick
-        is the only clock a held pane has, so the re-read lives here: one ask when the produced edge reaches the parked
-        moment, at most `PARKED_ASKS` of them, `PARKED_RETRY_S` apart.
+        the frame existed in the file, and the pane kept the plate until the strip was pressed again). The 100 ms tick
+        is the only clock a held pane has, so the recovery lives here: one seek of the live tail reading the growing
+        output file when the produced edge reaches the parked moment, at most `PARKED_ASKS` of them, `PARKED_RETRY_S`
+        apart. The removed on-demand display ask answered "nothing to ask" here and left the plate forever (live
+        2026-12-14: `the render reached 24.400s; asking for that frame again ... nothing to ask` x3).
         """
         moment = getattr(self, "_parked_moment", None)
         if moment is None:
@@ -4448,12 +4450,64 @@ class ProcessTab:
         now = time.monotonic()
         if now - float(getattr(self, "_parked_asked_at", 0.0) or 0.0) < self.PARKED_RETRY_S:
             return
-        fraction = max(0.0, min(1.0, float(moment) / duration))
-        sent = bool(self._request_display_seek(fraction, hold=True))
+        sent = self._reread_parked_moment(moment)
         self._parked_asked_at = now
         self._parked_asks = asks + 1
-        log(f"preview: the render reached {float(moment):.3f}s; asking for that frame again "
-            f"(ask {self._parked_asks} of {self.PARKED_ASKS}, {'sent' if sent else 'nothing to ask'})")
+        log(f"preview: the render reached {float(moment):.3f}s; reading that frame from the output file "
+            f"(ask {self._parked_asks} of {self.PARKED_ASKS}, {'sent' if sent else 'nothing to read'})")
+
+    def _reread_parked_moment(self, moment: float) -> bool:
+        """Read the now-produced parked moment from the render's output file through the live tail.
+
+        A seek past the produced edge shows the plate before the output-file route is known (the tail may not even
+        exist yet); when the render reaches that moment, nothing decodes on demand any more (`request_display_seek`
+        returns False by design), so the recovery must open/seek the tail - the same reader a press uses. The tail's
+        published edge can be behind the renderer's band on a held pane, so the ask goes with `attempt_past_edge`.
+        """
+        live = getattr(self, "_live_tail", None)
+        if live is None:
+            options = getattr(self, "currentRenderOptions", None)
+            path = str(getattr(options, "outputPath", "") or "")
+            process = getattr(self, "renderProcess", None)
+            if not path or process is None or process.poll() is not None:
+                return False
+            try:
+                streamable = bool(seek._streamable_output(path))
+            except Exception:
+                streamable = False
+            if not streamable:
+                return False
+            try:
+                self._start_live_tail(path, reset_press=False)
+                self._ensure_live_tail()
+            except Exception as error:
+                log(f"preview: could not start the tail for the parked moment ({error})")
+                return False
+            live = getattr(self, "_live_tail", None)
+        if live is None:
+            return False
+        try:
+            self._next_result_generation()
+        except Exception as error:
+            log(f"preview: could not mint the parked moment's generation ({error})")
+            return False
+        try:
+            seek.ping_source_half(self, float(moment))
+        except Exception:
+            pass
+        try:
+            live.seek(float(moment), attempt_past_edge=True)
+        except TypeError:
+            # A harness double with the old one-argument seek: the closest it can answer.
+            try:
+                live.seek(float(moment))
+            except Exception as error:
+                log(f"preview: could not ask the tail for the parked moment ({error})")
+                return False
+        except Exception as error:
+            log(f"preview: could not ask the tail for the parked moment ({error})")
+            return False
+        return True
 
     def _show_stopped_job_input(self) -> bool:
         """Put the stopped job's INPUT on the pane - the whole clip, in the original - and answer whether it is there.
