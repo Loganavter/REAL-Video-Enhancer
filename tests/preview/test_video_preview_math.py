@@ -546,6 +546,38 @@ class _Clock:
         return self.now
 
 
+def test_switching_between_single_and_sbs_keeps_zoom_relative_to_fit(surface):
+    """Zoom is kept relative to the view rect's fit, never as one number shared across modes.
+
+    The single view fits the whole pane and sbs fits the right HALF, so the same absolute source-pixel factor is twice
+    the magnification relative to fit in sbs. Measured 2026-12-14: 1:1 in sbs then single left the picture at half
+    the relative magnification. A mode switch now rescales the factor by new_fit / old_fit; a fitted view stays fitted.
+    """
+    image = QImage(1600, 900, QImage.Format.Format_RGBA8888)
+    image.fill(QColor("#204060"))
+    surface.set_frame(image)
+    surface.set_original(image.copy())
+    surface.reset_view()
+    single_fit = surface._fit_scale()
+    surface.set_view_mode("sbs")
+    sbs_fit = surface._fit_scale()
+    assert sbs_fit == pytest.approx(single_fit / 2.0), "sbs gives the result half the pane width"
+
+    surface.set_zoom(1.0)
+    assert surface.zoom() == pytest.approx(1.0)
+    surface.set_view_mode("single")
+    assert surface.zoom() == pytest.approx(single_fit / sbs_fit), (
+        "the relative zoom survives the mode switch")
+    assert surface._frame_rect().width() == pytest.approx(1600 * surface.zoom())
+    surface.set_view_mode("sbs")
+    assert surface.zoom() == pytest.approx(1.0)
+
+    surface.reset_view()
+    surface.set_view_mode("single")
+    assert surface.zoom_is_fit() is True
+    assert surface.zoom() == pytest.approx(surface._fit_scale())
+
+
 def test_a_wheel_nudge_from_fit_steps_from_the_fitted_scale(surface):
     """A trackpad nudge from Fit is one proportional step from the drawn scale, not a jump to 1:1.
 

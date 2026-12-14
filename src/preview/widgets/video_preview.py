@@ -931,8 +931,23 @@ class VideoPreviewSurface(QRhiWidget):
             raise ValueError(f"unknown view mode {mode!r}: expected one of {', '.join(VIEW_MODES)}")
         if mode == self._view_mode:
             return
+        # The view rect flips between the whole pane (single/split) and the RIGHT HALF (sbs with a pair), so its fit
+        # scale halves or doubles. Zoom is a source-pixel scale, so keeping the number made the same picture read as
+        # half the magnification relative to fit: 1:1 in sbs (4x the half's fit) landed on 2x the single fit - the
+        # owner's "100% zoom in sbs is 50% in single, half-way back from fit" (2026-12-14). Carry the RELATIVE zoom
+        # (factor / fit) across the mode switch; a fitted view stays fitted, and a resize keeps its absolute factor.
+        old_fit = float(self._fit_scale())
+        old_zoom = float(self.zoom())
         self._view_mode = mode
         telemetry.event("view", mode=self._view_mode)
+        new_fit = float(self._fit_scale())
+        if not self._zoom_is_fit and old_fit > 0.0 and new_fit > 0.0:
+            ratio = new_fit / old_fit
+            if abs(ratio - 1.0) > 1e-9:
+                self._zoom *= ratio
+                self._zoom_target *= ratio
+                self._pan[0] *= ratio
+                self._pan[1] *= ratio
         # No divider outside `split`: drop the fade's clock and its timer instead of repainting for nothing.
         self._stop_divider_fade(reset=True)
         # Leaving "single" ends a flash: the source becomes the standing pane instead of a held picture.
@@ -948,6 +963,8 @@ class VideoPreviewSurface(QRhiWidget):
         # a zoomed one keeps its factor and has its pan clamped (measured 2026-12-08: sbs 2x pan 150, then single,
         # drew the picture 150 px in from the left).
         self._resettle_view()
+        if abs(float(self.zoom()) - old_zoom) > 1e-9:
+            self.zoomChanged.emit(float(self.zoom()))
         if mode != "single":
             self._request_standing_original(reason="mode")
         # RE-FEED the renderer, do not just ask for a repaint: a mode change made while the job that owned the pictures
