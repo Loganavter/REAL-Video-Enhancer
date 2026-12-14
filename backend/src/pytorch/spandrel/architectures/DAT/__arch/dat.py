@@ -949,9 +949,9 @@ class DAT(nn.Module):
         self.img_range = img_range
         if in_chans == 3:
             rgb_mean = (0.4488, 0.4371, 0.4040)
-            self.mean = torch.Tensor(rgb_mean).view(1, 3, 1, 1)
+            self.register_buffer('mean', torch.Tensor(rgb_mean).view(1, 3, 1, 1), persistent=False)
         else:
-            self.mean = torch.zeros(1, 1, 1, 1)
+            self.register_buffer('mean', torch.zeros(1, 1, 1, 1), persistent=False)
         self.upscale = upscale
         self.upsampler = upsampler
 
@@ -1053,7 +1053,6 @@ class DAT(nn.Module):
         """
         Input: x: (B, C, H, W)
         """
-        self.mean = self.mean.type_as(x)
         x = (x - self.mean) * self.img_range
 
         if self.upsampler == "pixelshuffle":

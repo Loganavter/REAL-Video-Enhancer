@@ -256,6 +256,12 @@ class UpscaleModelWrapper:
         self.__inference_mode = None
         self.__arch_name = None
         self.load_model()
+        # Spandrel hands back train-mode modules and nothing here ever switched them off:
+        # harmless for the LayerNorm-only architectures, fatal for DAT, whose BatchNorm2d
+        # layers refuse a 1x1 feature map in train mode ("Expected more than 1 value per
+        # channel when training") - the precision probe at 64x64 died there and the wrapper
+        # never constructed. Inference is eval; say so once, here.
+        self.__model.eval()
         self.set_precision(self.__precision)
         self.__test_model_precision()
 
@@ -352,7 +358,11 @@ class UpscaleModelWrapper:
             except Exception as e:
                 log(f"Model precision {self.__precision} not supported, falling back to float32: {e}")
                 self.set_precision(torch.float32)
-                self.__test_inference(test_input)
+                # The probe input was minted at the requested precision; without recreating it
+                # the fallback probe compares an fp16 input against fp32 weights and dies on the
+                # dtype mismatch instead of answering whether fp32 works (DAT hit exactly this).
+                self.__test_inference(
+                    torch.randn(1, 3, 64, 64).to(self.__device, dtype=torch.float32))
     
     def get_dummy_input(self, width: int, height: int) -> torch.Tensor:
         assert self.__dummy_input_pre_channels is not None, "Dummy input pre channels not set."
