@@ -67,11 +67,20 @@ pytest.importorskip("sli_ui_toolkit")
 from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QMouseEvent  # noqa: E402
 
+from src.sidecar_paths import report_path_for_output  # noqa: E402
 from src.ui.render.RenderQueue import JobState  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
 sys.path[:] = _ORIGINAL_SYS_PATH
+
+
+@pytest.fixture(autouse=True)
+def _reports_dir(tmp_path, monkeypatch):
+    """Run reports live in the service reports folder: point it at this test's tmp tree."""
+    from src import sidecar_paths
+
+    monkeypatch.setattr(sidecar_paths, "REPORTS_PATH", str(tmp_path / "reports"))
 
 
 @pytest.fixture(autouse=True)
@@ -427,7 +436,9 @@ def _dialog(tmp_path: Path):
     output = tmp_path / "clip_2x.mp4"
     output.write_bytes(b"y" * 1536)
     series = _series()
-    (tmp_path / "clip_2x.report.json").write_text(
+    _report = Path(report_path_for_output(str(output)))
+    _report.parent.mkdir(parents=True, exist_ok=True)
+    _report.write_text(
         json.dumps({
             "run": {"output": str(output), "frames": 240},
             "settings": {"quality_preset": "best"},

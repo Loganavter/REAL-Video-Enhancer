@@ -252,6 +252,9 @@ class Render:
         # turns it into records, so "it got slower" becomes a number with a commit and a card instead
         # of a memory. None = do not write one.
         report_path: str | None = None,
+        # Source-PTS sidecar path (the frontend computes it in its service reports folder);
+        # None = beside the output, the direct-backend-run behaviour.
+        srcpts_path: str | None = None,
         quality_preset: str = "best",
     ):
         # Phase bookkeeping for this JOB: once-per-job lines and the progress window are per
@@ -521,7 +524,8 @@ class Render:
         #: file while the render is still writing (see `_note_written_pts`).
         self._names_handle = None
         #: The SOURCE time of every picture this render WRITES, in output order (duplicates included). Written next to
-        #: the output as `<output>.srcpts`: the export is CFR, so the file's own PTS cannot say which source moment a
+        #: the service reports folder (path passed by the frontend; beside the output only without
+        #: one): the export is CFR, so the file's own PTS cannot say which source moment a
         #: held picture carries, and the compare needs exactly that number to pair the halves
         #: (`src/ui/video/frame_names.py` reads it).
         self.readBuffer = FFmpegRead(  # input width
@@ -596,6 +600,8 @@ class Render:
         )
 
         self.reportPath = report_path
+        self.srcptsPath = srcpts_path
+        self._names_path = None
         # The pane's block: sized by the GUI, written only while the pane asks. Building it is cheap -
         # no GPU work happens until the first frame is actually published (utils/DisplayStager.py).
         self.displayEvery = max(1, int(os.environ.get("RVE_DISPLAY_EVERY", "1") or 1))
@@ -1419,6 +1425,8 @@ class Render:
         try:
             import json
             report = self._run_report()
+            _report_dir = os.path.dirname(os.path.abspath(self.reportPath))
+            os.makedirs(_report_dir, exist_ok=True)
             with open(self.reportPath, "w") as handle:
                 json.dump(report, handle, indent=2)
             log(f"run report: {self.reportPath}")
@@ -1596,9 +1604,12 @@ class Render:
         try:
             if self._names_handle is None:
                 out = str(getattr(getattr(self, "writeBuffer", None), "outputFile", "") or "")
-                if not out:
+                if not out and not self.srcptsPath:
                     return
-                self._names_handle = open(out + ".srcpts", "w", encoding="utf-8")
+                self._names_path = self.srcptsPath or (out + ".srcpts")
+                _names_dir = os.path.dirname(os.path.abspath(self._names_path))
+                os.makedirs(_names_dir, exist_ok=True)
+                self._names_handle = open(self._names_path, "w", encoding="utf-8")
             self._names_handle.write("" if value is None else f"{float(value):.6f}")
             self._names_handle.write("\n")
             self._names_handle.flush()
@@ -2042,8 +2053,7 @@ class Render:
             if self._names_handle is not None:
                 self._names_handle.close()
                 self._names_handle = None
-                _out = str(getattr(self.writeBuffer, "outputFile", "") or "")
-                log(f"frame names: {len(self._out_src_pts)} pictures named by their source time -> {_out}.srcpts")
+                log(f"frame names: {len(self._out_src_pts)} pictures named by their source time -> {self._names_path}")
         except Exception as exc:
             log(f"frame names: not closed ({exc})")
         self._close_encoder_and_settle(frames_rendered)

@@ -61,6 +61,7 @@ pytest.importorskip("PySide6")
 from src.ui.tabs.ProcessTab import queue_menu_entries, queue_properties_target  # noqa: E402
 from src.ui.render.RenderQueue import JobState, RenderQueue  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
+from src.sidecar_paths import report_path_for_output  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
 sys.path[:] = _ORIGINAL_SYS_PATH
@@ -70,6 +71,14 @@ sys.path[:] = _ORIGINAL_SYS_PATH
 def _application(qapp):
     """The suite's one ``QApplication``: a ``QDialog`` cannot be constructed without it (Qt aborts, it does not raise)."""
     return qapp
+
+
+@pytest.fixture(autouse=True)
+def _reports_dir(tmp_path, monkeypatch):
+    """Run reports live in the service reports folder: point it at this test's tmp tree."""
+    from src import sidecar_paths
+
+    monkeypatch.setattr(sidecar_paths, "REPORTS_PATH", str(tmp_path / "reports"))
 
 
 #: An input header exactly as ffmpeg printed it for a plain SDR mp4 (`-hide_banner -i`, 2026-11-24 on this machine).
@@ -668,7 +677,8 @@ def test_the_run_report_rows_are_labelled_with_the_report_file(tmp_path):
     path = tmp_path / "clip.mp4"
     path.write_bytes(b"x" * 10)
     output = tmp_path / "clip_2x.mp4"
-    report_path = tmp_path / "clip_2x.report.json"
+    report_path = Path(report_path_for_output(str(output)))
+    report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps({
         "provenance": {"commit": "abc123"},
         "run": {"input": str(path), "output": str(output), "frames": 240},
@@ -688,8 +698,8 @@ def test_the_run_report_rows_are_labelled_with_the_report_file(tmp_path):
 
     assert rows["Per-frame cost"].value == "35.1 ms/frame"
     assert rows["Run report"].value == str(report_path)
-    assert "clip_2x.report.json" in _section(rve, "From the run report — clip_2x.report.json").title
-    report_rows = _rows(_section(rve, "From the run report — clip_2x.report.json"))
+    assert report_path.name in _section(rve, f"From the run report — {report_path.name}").title
+    report_rows = _rows(_section(rve, f"From the run report — {report_path.name}"))
     assert report_rows["Temporal reuse threshold"].value == "3.5"
     assert report_rows["Max chain"].value == "2"
     assert report_rows["Statistic"].value == "median"
@@ -710,7 +720,7 @@ def test_without_a_report_the_report_rows_are_em_dashes_with_the_reason(tmp_path
     properties = properties_module.build_queue_properties(job, probe=_probe(_MEASURED))
     rve = _tab(properties, "RVE")
     report_section = _section(rve, "From the run report")
-    assert "clip_2x.report.json" in report_section.rows[0].reason
+    assert Path(report_path_for_output(job.outputPath)).name in report_section.rows[0].reason
     for row in report_section.rows:
         assert row.value == ""
         assert row.display_value == "—"

@@ -5,7 +5,9 @@ fails loudly; it is that the order of a flag or one of the fifteen settings it r
 starts. So the two lists below are a capture of the OLD method's output, taken before the first edit, by executing
 the source at commit eb966ae1 (`git show HEAD:src/ui/tabs/ProcessTab.py`, the `build_command` function body) against fixed
 options, fixed paths and a fixed settings mapping. They were not produced by the new module - a golden computed by the
-code under test proves nothing.
+code under test proves nothing. One deliberate divergence from that capture: the run report and the source-PTS
+sidecar moved to the service reports folder (2026-12-14), so their expected values come from `sidecar_paths` and
+the command gained the `--srcpts` flag beside `--report`.
 
 No Qt and no display: `RenderOptions` is the real dataclass (`src/ui/render/RenderQueue.py` imports Qt only for typing), the
 paths are a `RenderPaths` and the settings are a mapping with the two attributes the builder reads.
@@ -21,6 +23,7 @@ import pytest
 # The repo root and `backend/` are on `sys.path` through `tests/conftest.py`; a test that needs
 # `src.*` or `backend.src.*` does not build its own path any more.
 
+from src.sidecar_paths import report_path_for_output, srcpts_path_for_output
 from src.ui.render.RenderQueue import RenderOptions
 from src.ui.render.render_command import RenderPaths, build_command
 
@@ -85,7 +88,9 @@ MINIMAL = ['/opt/rve/python/bin/python',
  '--precision',
  'float16',
  '--report',
- '/out/clip.report.json',
+ report_path_for_output('/out/clip.mkv'),
+ '--srcpts',
+ srcpts_path_for_output('/out/clip.mkv'),
  '--custom_encoder',
  ' None ',
  '--tensorrt_opt_profile',
@@ -120,7 +125,9 @@ EVERYTHING = ['/opt/rve/python/bin/python',
  '--precision',
  'float16',
  '--report',
- '/out/clip.report.json',
+ report_path_for_output('/out/clip.mkv'),
+ '--srcpts',
+ srcpts_path_for_output('/out/clip.mkv'),
  '--custom_encoder',
  ' None ',
  '--tensorrt_opt_profile',

@@ -26,6 +26,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from ...sidecar_paths import report_path_for_output, srcpts_path_for_output
+
 
 @dataclass(frozen=True)
 class RenderPaths:
@@ -120,10 +122,13 @@ def build_command(render_options, settings, is_overwrite: bool = False, paths: R
         f"{render_options.backend}",
         "--precision",
         f"{settings.settings['precision']}",
-        # the run report is written next to the output, always: it is what makes "it got slower" a
-        # number with a commit and a card (python3 -m harness.ingest <report>)
+        # the run report + source-PTS sidecar live in the service reports folder, not beside the
+        # output (sidecar_paths): the folder the user ships stays clean, and the report is what
+        # makes "it got slower" a number with a commit and a card (python3 -m harness.ingest <report>)
         "--report",
-        f"{os.path.splitext(render_options.outputPath)[0]}.report.json",
+        report_path_for_output(render_options.outputPath),
+        "--srcpts",
+        srcpts_path_for_output(render_options.outputPath),
         "--custom_encoder",
         f" {render_options.encoderCommand} ",
         "--tensorrt_opt_profile",

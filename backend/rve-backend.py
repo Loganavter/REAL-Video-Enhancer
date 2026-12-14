@@ -269,6 +269,7 @@ class HandleApplication:
             temporal_reuse=bool(self.args.temporal_reuse and not self.args.no_temporal_reuse),
             temporal_reuse_correction=not getattr(self.args, "no_temporal_reuse_correction", False),
             report_path=getattr(self.args, "report", None),
+            srcpts_path=getattr(self.args, "srcpts", None),
             temporal_reuse_threshold=self.args.temporal_reuse_threshold,
             temporal_reuse_statistic=self.args.temporal_reuse_statistic,
             temporal_reuse_max_block_mean=self.args.temporal_reuse_max_block_mean,
@@ -622,6 +623,13 @@ class HandleApplication:
             help="Write a machine-readable run report (settings, per-stage ms/frame, reuse statistics, and the "
                  "commit/card/versions it ran on) to this path. `python3 -m harness.ingest <report>` turns it into "
                  "records, so a slowdown can be compared across commits instead of remembered.",
+            default=None,
+            type=str,
+        )
+        parser.add_argument(
+            "--srcpts",
+            help="Where to write the source-PTS sidecar (one source time per output frame; the preview's "
+                 "tail/compare pair frames by it). Default: beside the output file.",
             default=None,
             type=str,
         )

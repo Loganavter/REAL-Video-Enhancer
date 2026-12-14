@@ -32,7 +32,7 @@ range" is a measurement, "assume tv" is not. Every probe has a hard timeout, so 
 window forever; there is no background thread because the window is a one-shot read of a local file.
 
 The RVE tab is not probed: it is the queue item's own record (``RenderOptions`` + ``JobState``) and, when one exists
-next to the output, the run report (``<output>.report.json``). The report is the only honest source for "what this run
+in the service reports folder, the run report. The report is the only honest source for "what this run
 cost" and "which settings it actually used" - the live settings can differ from what a past run used, so without a
 report those rows are em dashes, not the live values. The tab's **Result** section names the run's outcome (Finished /
 Failed / Rendering / Not yet started) and, for a failure, the reason the queue recorded: a finished item is the one a
@@ -68,6 +68,7 @@ from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from .toolkit_dialogs import TOOLKIT_AVAILABLE, ToolkitDialog, _action_row, _tk_button
+from ...sidecar_paths import report_path_for_output
 from ..layout.layout_metrics import scale_layout
 
 if TOOLKIT_AVAILABLE:  # pragma: no branch - the toolkit is what the window is made of
@@ -996,21 +997,21 @@ def probe_video_file(
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# The run report: what a finished run actually cost, beside the output
+# The run report: what a finished run actually cost, in the service reports folder
 # --------------------------------------------------------------------------------------------------------------------
 def run_report_path(job) -> str:
-    """Where `render_command` writes the report: ``<output without extension>.report.json``."""
+    """Where `render_command` writes the report: the service reports folder, keyed by output path."""
     output = str(getattr(job, "outputPath", "") or "")
-    return f"{os.path.splitext(output)[0]}.report.json" if output else ""
+    return report_path_for_output(output) if output else ""
 
 
 def read_run_report(job) -> tuple:
-    """``(document, path, reason)``: the run report beside the output, or ``(None, path, why)``."""
+    """``(document, path, reason)``: the run report for this job's output, or ``(None, path, why)``."""
     path = run_report_path(job)
     if not path:
         return None, "", "the queue item carries no output path, so no run report can exist"
     if not os.path.isfile(path):
-        return None, path, f"no run report beside the output ({path} is not there)"
+        return None, path, f"no run report for this output ({path} is not there)"
     try:
         with open(path, "r", encoding="utf-8") as handle:
             document = json.load(handle)
@@ -1370,7 +1371,7 @@ def _timestamps_section(job, report) -> PropertySection:
             reason=(
                 "this run report records no per-frame total"
                 if report is not None
-                else "no run report beside the output records what a frame cost this run"
+                else "no run report for this output records what a frame cost this run"
             ),
         ))
     else:

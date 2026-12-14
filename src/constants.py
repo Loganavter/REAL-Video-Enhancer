@@ -103,6 +103,8 @@ LIBS_NAME = "_internal" if PLATFORM == "win32" else "lib"
 # dirs
 MODELS_PATH = os.path.join(CWD, "models")
 CUSTOM_MODELS_PATH = os.path.join(CWD, "custom_models")
+# Render sidecars (run report, source-PTS list) live in the service reports folder - see
+# src/sidecar_paths.py, the one owner of their naming.
 BACKEND_PATH = "/app/bin/backend" if IS_FLATPAK else os.path.join(CWD, "backend")
 TEMP_DOWNLOAD_PATH = os.path.join(CWD, "temp")
 # exes

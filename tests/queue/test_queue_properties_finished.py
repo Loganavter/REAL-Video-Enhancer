@@ -52,6 +52,7 @@ if "resources_rc" not in sys.modules:  # a test tree has no compiled resource bl
 
 pytest.importorskip("PySide6")
 
+from src.sidecar_paths import report_path_for_output  # noqa: E402
 from src.ui.render.RenderQueue import JobState  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
 
@@ -63,6 +64,14 @@ sys.path[:] = _ORIGINAL_SYS_PATH
 def _application(qapp):
     """The suite's one ``QApplication``: a ``QDialog`` cannot be constructed without it (Qt aborts, it does not raise)."""
     return qapp
+
+
+@pytest.fixture(autouse=True)
+def _reports_dir(tmp_path, monkeypatch):
+    """Run reports live in the service reports folder: point it at this test's tmp tree."""
+    from src import sidecar_paths
+
+    monkeypatch.setattr(sidecar_paths, "REPORTS_PATH", str(tmp_path / "reports"))
 
 
 #: The wall-clock stamps the fake run used; the visibility assertions compare against the rendered form.
@@ -130,7 +139,8 @@ def _open_dialog(job):
 
 
 def _write_report(output: Path, **settings) -> Path:
-    report = output.with_name(f"{output.stem}.report.json")
+    report = Path(report_path_for_output(str(output)))
+    report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps({
         "run": {"output": str(output), "frames": 240},
         "settings": settings,

@@ -16,10 +16,19 @@ import pytest
 from src.preview.transport.frame_names import SIDECAR_SUFFIX, names_path, read_names, write_names
 
 
-def test_the_sidecar_lives_beside_the_output_and_round_trips(tmp_path):
+@pytest.fixture(autouse=True)
+def _sidecars_live_in_the_tmp_service_folder(tmp_path, monkeypatch):
+    """The sidecar lives in the service reports folder, never beside the test's fake output."""
+    from src import sidecar_paths
+
+    monkeypatch.setattr(sidecar_paths, "REPORTS_PATH", str(tmp_path / "reports"))
+
+
+def test_the_sidecar_lives_in_the_service_folder_and_round_trips(tmp_path):
     output = str(tmp_path / "clip.mkv")
     path = write_names(output, [0.0, 0.042, 20.520833, 20.520833, 20.604167])
-    assert path == output + SIDECAR_SUFFIX == names_path(output)
+    assert path == names_path(output) and path.endswith(SIDECAR_SUFFIX)
+    assert not (tmp_path / "clip.mkv.srcpts").exists(), "the sidecar leaked beside the output"
     assert read_names(output) == pytest.approx([0.0, 0.042, 20.520833, 20.520833, 20.604167])
 
 

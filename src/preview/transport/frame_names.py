@@ -7,9 +7,11 @@ frame on the muxer's own 24 fps grid (`k/24`), while the compare's source half i
 the two names drifted two frames apart and the pair was refused, which read as "no source frame for the last frame".
 
 The renderer knows the answer: `Frame.pts` is the source presentation time of every picture it writes, duplicates
-included. It writes that list next to the output (`<output>.srcpts`, one float per line, in OUTPUT order), and the tail
-and the finished-file decoder name frames from it when it is there. Nothing else changes: a name is still a name, the
-pair gate is still the pane's half-frame rule - only the number it compares is the picture's OWN source time.
+included. It writes that list into the service reports folder (`sidecar_paths.srcpts_path_for_output`, one float per line,
+in OUTPUT order), and the tail and the finished-file decoder name frames from it when it is there. A moved or
+renamed output loses the pairing (the run report goes the same way) - the readers then fall back to container PTS.
+Nothing else changes: a name is still a name, the pair gate is still the pane's half-frame rule - only the number it
+compares is the picture's OWN source time.
 
 Format: plain text, one `%.6f` per line, no header, no index - the line NUMBER is the output frame ordinal (0-based).
 A missing or short file is not an error: the readers fall back to the container's PTS, which is what they did before.
@@ -17,24 +19,29 @@ A missing or short file is not an error: the readers fall back to the container'
 
 from __future__ import annotations
 
+from ...sidecar_paths import srcpts_path_for_output
+
 __all__ = ["SIDECAR_SUFFIX", "read_names", "write_names", "names_path"]
 
-#: Appended to the output file's name: `clip.mkv` -> `clip.mkv.srcpts`.
+#: The sidecar's suffix (kept for callers/tests that recognise the file by ending).
 SIDECAR_SUFFIX = ".srcpts"
 
 
 def names_path(output_file: str) -> str:
-    """Where the source-time list for `output_file` lives."""
-    return f"{output_file}{SIDECAR_SUFFIX}"
+    """Where the source-time list for `output_file` lives (the service reports folder)."""
+    return srcpts_path_for_output(output_file)
 
 
 def write_names(output_file: str, names) -> str | None:
     """Write one source time per output frame; returns the path, or None when nothing was written."""
+    import os
+
     values = [float(v) for v in names if v is not None]
     if not values:
         return None
     path = names_path(output_file)
     try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
             for value in values:
                 handle.write(f"{value:.6f}\n")
