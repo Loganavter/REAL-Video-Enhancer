@@ -498,6 +498,33 @@ def test_a_clean_exit_short_of_the_stated_total_is_failed_not_finished(monkeypat
     assert queue.finished[0][2] == "renderer stopped after 6377 of 9752 frames"
 
 
+def test_one_start_renders_every_pending_row_in_the_queue(monkeypatch):
+    """The pass takes the live queue one row at a time: a second pending row starts after the first ends.
+
+    The log of run (5) at 2026-12-14 showed one backend process for one pending row; this pins the loop itself so
+    "it stopped after the first job" can never be a silent worker-loop exit. Rows queued mid-run are covered by
+    tests/queue/test_render_queue_add_during_run.py.
+    """
+    spawned: list = []
+
+    class _CountingPopen(_Popen):
+        def __init__(self, command, **kwargs) -> None:
+            super().__init__(command, **kwargs)
+            spawned.append(list(command))
+
+    monkeypatch.setattr(render_job.subprocess, "Popen", _CountingPopen)
+    controller, host = _job()
+    first, second = _row("a.mkv"), _row("b.mkv")
+    queue = _Queue([first, second])
+
+    controller.worker(queue)
+
+    assert len(spawned) == 2, f"the pass did not start the second pending row: {spawned}"
+    assert [entry[0] for entry in queue.finished] == [first, second]
+    assert all(entry[1] for entry in queue.finished), queue.finished
+    assert "onRenderCompletion" in host.calls
+
+
 def test_the_gpu_yield_setting_reaches_the_backend_environment(monkeypatch):
     """The Advanced tab's `gpu_yield_percent` becomes the child's `RVE_GPU_YIELD_PERCENT`; 0 adds nothing.
 
