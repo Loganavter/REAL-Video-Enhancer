@@ -937,26 +937,27 @@ if __name__ == "__main__":
                 _segments.append(sys.argv[_index + 1])
     threading.Thread(target=watch_parent, args=(tuple(_segments),), name="parent-watchdog", daemon=True).start()
 
-    def _wait_worker_threads(grace: float = 900.0) -> None:
-        """Wait for the NON-DAEMON threads, which is the one thing `os._exit` skips.
+    def _wait_worker_threads() -> None:
+        """Wait for EVERY non-daemon worker thread until it finishes - no timeout.
 
-        Interpreter finalization joins those threads before it tears objects down; skipping finalization to dodge the
-        `gc_collect_main` crash also skipped the join, so a backend whose render runs on a worker thread was cut off
-        a second after it printed `BACKEND: Rendering` - exit 0, a 791-byte container header, no frames, no report
-        (measured 2026-12-08). The join is bounded so a wedged worker still ends the process deterministically.
+        The join exists because `os._exit` skips interpreter finalization, which is the only thing that would
+        otherwise wait for the render/reader/writer threads. A bounded join used to cut long renders off at exactly
+        the bound: the old `grace=900.0` exited 0 after 15 minutes mid-render, leaving an output file with the frames
+        written so far (measured 2026-12-14: two denoise+upscale renders stopped at 6377/9752 and 6574/9752 frames,
+        15:06 wall each, no error in the backend stream, exit code 0). The render loop's own guard handles failures;
+        a legitimate render can run for hours, so this waits until the threads are gone.
         """
-        deadline = time.monotonic() + grace
         current = threading.current_thread()
-        for thread in list(threading.enumerate()):
-            if thread is current or thread.daemon or not thread.is_alive():
-                continue
-            left = deadline - time.monotonic()
-            if left <= 0:
+        while True:
+            pending = [thread for thread in threading.enumerate()
+                       if thread is not current and not thread.daemon and thread.is_alive()]
+            if not pending:
                 return
-            try:
-                thread.join(left)
-            except Exception:
-                pass
+            for thread in pending:
+                try:
+                    thread.join()
+                except Exception:
+                    pass
 
     def _exit_after_flush(code: int) -> "NoReturn":
         """Leave without running CPython's finalization.
