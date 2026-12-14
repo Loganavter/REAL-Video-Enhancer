@@ -118,11 +118,6 @@ class RenderSettingsPage:
         self.tensorrt_optimization_level.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         cap_combo_to_row(self.tensorrt_optimization_level)
         self.tensorrt_optimization_level.addItem("")
-        self.tensorrt_optimization_level.addItem("")
-        self.tensorrt_optimization_level.addItem("")
-        self.tensorrt_optimization_level.addItem("")
-        self.tensorrt_optimization_level.addItem("")
-        self.tensorrt_optimization_level.addItem("")
         self.tensorrt_optimization_level.setObjectName(u"tensorrt_optimization_level")
         self.tensorRTOptLevelSettingsContainer.addWidget(self.tensorrt_optimization_level)
         self.verticalLayout_12.addLayout(self.tensorRTOptLevelSettingsContainer)
@@ -205,7 +200,7 @@ class RenderSettingsPage:
         self._settingsFiller = QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         self.verticalLayout_12.addItem(self._settingsFiller)
         self.verticalLayout_22.addWidget(self.renderSettingsContainer)
-        self.tensorrt_optimization_level.setCurrentIndex(2)
+        self.tensorrt_optimization_level.setCurrentIndex(0)
         self._handles = RenderSettingsHandles(
             precision=self.precision,
             tensorrt_optimization_level=self.tensorrt_optimization_level,
@@ -271,11 +266,6 @@ class RenderSettingsPage:
         self.precision.setItemText(2, u"float32")
         self.label_15.setText(QCoreApplication.translate("MainWindow", u"TensorRT Optimization Level", None))
         self.tensorrt_optimization_level.setItemText(0, u"auto")
-        self.tensorrt_optimization_level.setItemText(1, QCoreApplication.translate("MainWindow", u"1", None))
-        self.tensorrt_optimization_level.setItemText(2, QCoreApplication.translate("MainWindow", u"2", None))
-        self.tensorrt_optimization_level.setItemText(3, QCoreApplication.translate("MainWindow", u"3", None))
-        self.tensorrt_optimization_level.setItemText(4, QCoreApplication.translate("MainWindow", u"4", None))
-        self.tensorrt_optimization_level.setItemText(5, QCoreApplication.translate("MainWindow", u"5", None))
         self.label_88.setText(QCoreApplication.translate("MainWindow", u"Auto HDR Mode", None))
         self.auto_hdr_mode.setText("")
         self.label_84.setText(QCoreApplication.translate("MainWindow", u"TensorRT Dynamic Engine", None))

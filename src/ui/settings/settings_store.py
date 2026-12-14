@@ -354,7 +354,7 @@ class Settings:
         self.allowedSettings = {
             "encoder_command": "ANY",
             "precision": ("auto", "float32", "float16"),
-            "tensorrt_optimization_level": ("auto", "0", "1", "2", "3", "4", "5"),
+            "tensorrt_optimization_level": ("auto",),
             "dynamic_tensorrt_engine": ("True", "False"),
             "encoder": (
                 "libx264",
