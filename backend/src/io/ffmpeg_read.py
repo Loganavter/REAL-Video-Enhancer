@@ -94,6 +94,10 @@ class FFmpegRead(ReadBuffer):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if self.stamp_pts else subprocess.DEVNULL,
         )
+        #: Last few non-`showinfo` stderr lines: an input-reader failure used to be invisible (the drain thread kept
+        #: only `pts_time` lines, and a dead reader read as plain EOF - the backend then exited 0 after 6377 of 9752
+        #: frames, measured 2026-12-14). Kept for the failure message when the reader exits non-zero.
+        self._stderr_tail: list[str] = []
         self.readQueue = queue.Queue(maxsize=25)
         self._pts_queue = None
         self._pts_thread = None
@@ -165,14 +169,24 @@ class FFmpegRead(ReadBuffer):
     def _drain_pts(self) -> None:
         """One `pts_time` per pipe frame, in order; the sentinel None ends the stream (EOF or a dead process)."""
         stream = self.readProcess.stderr
+        tail = getattr(self, "_stderr_tail", None)
+        if tail is None:
+            tail = self._stderr_tail = []
         try:
             for line in iter(stream.readline, b""):
-                match = self._PTS_TIME.search(line.decode("utf-8", "replace"))
+                text = line.decode("utf-8", "replace").strip()
+                match = self._PTS_TIME.search(text)
                 if match is not None:
                     self._pts_queue.put(float(match.group(1)))
+                elif text and "Parsed_showinfo" not in text:
+                    tail.append(text)
+                    del tail[:-8]
         except Exception:
             pass
         self._pts_queue.put(None)
+        if tail:
+            for text in tail[-4:]:
+                log(f"input reader stderr: {text}")
 
     def _take_pts(self) -> float | None:
         """The next frame's source time; None when the stream ended or the line never came."""
@@ -216,6 +230,22 @@ class FFmpegRead(ReadBuffer):
                 # Paired AFTER the chunk was read: the line is buffered or imminent (stderr runs ahead), never late.
                 frame.pts = self._take_pts()
             self.readQueue.put(frame)
+        # A SHORT STREAM IS NOT A FINISHED RENDER: `read_frame()` returns None for both clean EOF and a reader that
+        # died (short pipe read). A dead ffmpeg used to end the render quietly with exit 0 - the app then called
+        # 6377 of 9752 frames "Finished 100%" (measured 2026-12-14). Surface a non-zero reader exit as a real failure
+        # with the reader's own last stderr line, so the renderer fails loudly instead of reporting a short clip.
+        code = self.readProcess.poll()
+        if code is None:
+            try:
+                code = self.readProcess.wait(timeout=2.0)
+            except Exception:
+                code = None
+        if code not in (None, 0):
+            tail = getattr(self, "_stderr_tail", None) or []
+            detail = tail[-1] if tail else "no reader stderr"
+            message = f"input reader ffmpeg exited with code {code}: {detail}"
+            log(message)
+            raise RuntimeError(message)
         self.readQueue.put(None)
 
     def get(self) -> Frame:
