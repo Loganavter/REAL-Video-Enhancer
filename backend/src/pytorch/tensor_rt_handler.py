@@ -93,16 +93,25 @@ class TorchTensorRTHandler:
         model_parent_path: str,
         max_aux_streams: int | None = None,
         debug: bool = False,
-        trt_optimization_level: int = 5,
+        trt_optimization_level: int | str = 5,
         trt_workspace_size: int = 0,
-        
+
     ):
         self.tensorrt_version = trt.__version__  # can just grab version from here instead of importing trt and torch trt in all related files
         self.torch_tensorrt_version = torch_tensorrt.__version__
 
         self.trt_workspace_size = trt_workspace_size
         self.max_aux_streams = max_aux_streams
-        self.optimization_level = trt_optimization_level
+        if isinstance(trt_optimization_level, str) and not trt_optimization_level.isdigit():
+            # "auto" is resolved by the lane constructors (they know the detected architecture)
+            # before any engine name is built; reaching the builder unresolved means a caller
+            # path forgot - take the adapter's fallback rather than feeding TRT a string.
+            from .trt_level_adapter import FALLBACK_LEVEL
+
+            log(f"TensorRT optimization level {trt_optimization_level!r} reached the builder "
+                f"unresolved; using fallback {FALLBACK_LEVEL}")
+            trt_optimization_level = FALLBACK_LEVEL
+        self.optimization_level = int(trt_optimization_level)
         self.debug = debug
         self.model_parent_path = model_parent_path
         # clear previous tensorrt models

@@ -368,9 +368,10 @@ class HandleApplication:
         )
         parser.add_argument(
             "--tensorrt_opt_profile",
-            help="sets tensorrt optimization profile for model, (1/2/3/4/5, default=5)",
-            type=int,
-            default=5,
+            help="sets tensorrt optimization profile for model, (auto/0/1/2/3/4/5, default=auto: "
+                 "per-architecture choice from the measured level map)",
+            choices=["auto", "0", "1", "2", "3", "4", "5"],
+            default="auto",
         )
         parser.add_argument(
             "--tensorrt_dynamic_shapes",

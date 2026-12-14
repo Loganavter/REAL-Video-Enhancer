@@ -69,6 +69,7 @@ EXPECTED_COMBOS = frozenset(PREVIOUSLY_COMPRESSED) | frozenset({
     "video_quality",
     "video_container",
     "video_pixel_format",
+    "video_tune",
     "language",
     "font_family",
     "precision",

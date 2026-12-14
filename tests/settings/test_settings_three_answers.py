@@ -225,7 +225,7 @@ def test_a_restore_that_cannot_reach_a_row_is_named_and_logged(qapp, tmp_path, m
 
     mismatches = tab.setting_mirror_mismatches()
     assert ("precision", "float16", "float32") in mismatches, mismatches
-    assert ("tensorrt_optimization_level", "0", "3") in mismatches, mismatches
+    assert ("tensorrt_optimization_level", "0", "2") in mismatches, mismatches
 
     # The comparator reports; it does not "fix" either side. The two silent repairs are what the audit blames.
     assert store.settings["precision"] == "float16", "the store was rewritten to match a widget"

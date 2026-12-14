@@ -34,7 +34,7 @@ class InterpolateRifeTorch(BaseInterpolate):
         drba:bool = False,
         gpu_id: int = 0,
         # trt options
-        trt_optimization_level: int = 5,
+        trt_optimization_level: int | str = "auto",
         hdr_mode: bool = False,
         trt_static_shape: bool = False,
         
@@ -268,6 +268,12 @@ class InterpolateRifeTorch(BaseInterpolate):
         if self.backend == "tensorrt":
             import tensorrt # import just in case of error
             import torch_tensorrt
+            if self.trt_optimization_level == "auto":
+                from .trt_level_adapter import resolve_level
+
+                resolved = resolve_level("auto", interpolateArch)
+                log(f"TensorRT optimization level auto -> {resolved} for {interpolateArch}")
+                self.trt_optimization_level = resolved
             from .tensor_rt_handler import TorchTensorRTHandler
 
             trtHandler = TorchTensorRTHandler(

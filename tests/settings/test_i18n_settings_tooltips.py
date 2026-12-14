@@ -36,7 +36,7 @@ _HERE = Path(__file__).resolve()
 #: carries. 4 (Output Settings) + 7 (Render Settings) + 2 (RVE Settings, incl. the pixel-format
 #: depth-warning switch) + 4 (Advanced) on the settings page, 4 (Encoder Options) on the process
 #: page = 21 documents, plus the
-#: GPU-yield combo added 2026-12-07 = 22; plus the two plain-text tooltips asserted below = 24 tooltips.
+#: GPU-yield combo added 2026-12-07 = 22; the tune row = 23; plus the two plain-text tooltips asserted below = 25.
 CATALOGUE_TOOLTIPS = {
     "outputSettings": {
         "scene_change_detection_enabled": "Scene Change Detection Enabled:",
@@ -62,6 +62,7 @@ CATALOGUE_TOOLTIPS = {
         "video_encoder_speed": "Encoder Speed:",
         "video_container": "Video Container",
         "video_pixel_format": "Pixel Format",
+        "video_tune": "Video Tune:",
     },
     "advancedSettings": {
         "benchmarkModeCheckBox": "Perform processing without outputing new video.",
@@ -73,7 +74,7 @@ CATALOGUE_TOOLTIPS = {
 }
 
 #: Every tooltip this file expects on the five pages, including the two plain-text ones.
-EXPECTED_TOTAL = 24
+EXPECTED_TOTAL = 25
 
 
 @pytest.fixture()
@@ -154,8 +155,8 @@ def test_every_catalogue_tooltip_on_the_settings_tabs_follows_the_switch(languag
         assert {page: sorted(documents) for page, documents in before.items()} == {
             page: sorted(expected) for page, expected in CATALOGUE_TOOLTIPS.items()
         }
-        assert sum(len(documents) for documents in before.values()) == 22, (
-            "expected 22 catalogue-document tooltips on the five settings pages")
+        assert sum(len(documents) for documents in before.values()) == 23, (
+            "expected 23 catalogue-document tooltips on the five settings pages")
         for page, expected in CATALOGUE_TOOLTIPS.items():
             for name, english in expected.items():
                 assert english in before[page][name], (
@@ -191,7 +192,7 @@ def test_every_catalogue_tooltip_on_the_settings_tabs_follows_the_switch(languag
 
 
 def test_the_plain_text_tooltips_on_the_settings_tabs_follow_the_switch(language, qapp):
-    """The two tooltips that are not `i18n.tooltip(...)` documents; together with the 22 above that is 24."""
+    """The two tooltips that are not `i18n.tooltip(...)` documents; together with the 23 above that is 25."""
     from PySide6.QtWidgets import QWidget
 
     shell, window = _build_shell(qapp)

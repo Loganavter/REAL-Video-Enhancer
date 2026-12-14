@@ -206,7 +206,7 @@ class Render:
         status_state_id: str | None = None,
         sceneDetectMethod: str = "pyscenedetect",
         sceneDetectSensitivity: float = 3.0,
-        trt_optimization_level: int = 5,
+        trt_optimization_level: int | str = "auto",
         trt_dynamic_shapes: bool = False,
         override_upscale_scale: int | None = None,
         UHD_mode: bool = False,

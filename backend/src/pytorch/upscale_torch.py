@@ -107,7 +107,7 @@ class UpscalePytorch:
         override_upscale_scale: int | None = None,
         # trt options
         trt_workspace_size: int = 0,
-        trt_optimization_level: int = 5,
+        trt_optimization_level: int | str = "auto",
         trt_tiling_level: str = "full",
         trt_timing_iters: int = 8,
         trt_streams: int = 1,
@@ -283,6 +283,13 @@ class UpscalePytorch:
 
             if self.backend == "tensorrt":
                 self.tensorrt_example_inputs = (self.upscale_model_wrapper.get_dummy_input(self.pad_w, self.pad_h),) # gotta make a tuple cause im dumb.
+                if self.trt_optimization_level == "auto":
+                    from .trt_level_adapter import resolve_level
+
+                    resolved = resolve_level("auto", self.upscale_model_wrapper.get_arch_name())
+                    log(f"TensorRT optimization level auto -> {resolved} "
+                        f"for {self.upscale_model_wrapper.get_arch_name()}")
+                    self.trt_optimization_level = resolved
                 from .tensor_rt_handler import TorchTensorRTHandler
 
                 trtHandler = TorchTensorRTHandler(

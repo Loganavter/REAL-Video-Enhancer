@@ -254,6 +254,7 @@ class UpscaleModelWrapper:
         self.__channels = 3
         self.__head_pad = 0
         self.__inference_mode = None
+        self.__arch_name = None
         self.load_model()
         self.set_precision(self.__precision)
         self.__test_model_precision()
@@ -264,6 +265,14 @@ class UpscaleModelWrapper:
 
     def get_model(self):
         return self.__model
+
+    def get_arch_name(self):
+        """The detected architecture name (spandrel descriptor, or the fallback loader's).
+
+        The level adapter keys its automatic choice on this; None only if a future loader
+        forgets to record one, which the adapter treats as an unknown architecture.
+        """
+        return self.__arch_name
     
     def get_scale(self):
         return self.__scale
@@ -358,6 +367,7 @@ class UpscaleModelWrapper:
                 assert isinstance(model, ImageModelDescriptor)
                 # what the descriptor claims; the probe below is what the model does
                 self.__scale = model.scale
+                self.__arch_name = model.architecture.name
                 model = model.model
                 self.__model = model
                 self.__model, self.__head_pad = pad_head_channels(self.__model)
@@ -370,6 +380,7 @@ class UpscaleModelWrapper:
                 try:
                     model = AnimeSR()
                     # dummy attributes
+                    self.__arch_name = "AnimeSR"
                     self.__scale = 4
                     state_dict = torch.load(self.__model_path, map_location=self.__device)
                     model.load_state_dict(state_dict=state_dict)
@@ -385,6 +396,7 @@ class UpscaleModelWrapper:
                         # The stride comes from the checkpoint's upsampler weights (see
                         # tspan_scale_from_state_dict); 2 is only the construction default for a
                         # checkpoint that does not carry them, and the probe below decides.
+                        self.__arch_name = "TemporalSPAN"
                         self.__scale = tspan_scale_from_state_dict(payload) or 2
                         self.__dummy_input_pre_channels = [1, 5,]
                         model = TemporalSPAN(upscale=self.__scale)

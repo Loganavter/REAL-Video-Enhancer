@@ -264,7 +264,7 @@ class Settings:
         output_folder_default = default_output_folder
         self.defaultSettings = {
             "precision": "auto",
-            "tensorrt_optimization_level": "5",
+            "tensorrt_optimization_level": "auto",
             "dynamic_tensorrt_engine": "False",
             "encoder": "libx264",
             "video_encoder_speed": "medium",
@@ -354,7 +354,7 @@ class Settings:
         self.allowedSettings = {
             "encoder_command": "ANY",
             "precision": ("auto", "float32", "float16"),
-            "tensorrt_optimization_level": ("0", "1", "2", "3", "4", "5"),
+            "tensorrt_optimization_level": ("auto", "0", "1", "2", "3", "4", "5"),
             "dynamic_tensorrt_engine": ("True", "False"),
             "encoder": (
                 "libx264",

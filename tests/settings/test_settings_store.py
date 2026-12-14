@@ -42,7 +42,7 @@ from src.ui.settings.settings_store import Settings
 #: (`src/ui/pages/proc_page.py` writes them on a drag, `preview_split` validates them). Empty means "never dragged" -
 #: the page then applies the design split: the policy's column in `side`, the 16:9 band above the column in `stack`.
 SETTINGS_BYTES = ('precision,auto\n'
- 'tensorrt_optimization_level,5\n'
+ 'tensorrt_optimization_level,auto\n'
  'dynamic_tensorrt_engine,False\n'
  'encoder,libx264\n'
  'video_encoder_speed,medium\n'
