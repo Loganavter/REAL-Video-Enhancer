@@ -27,8 +27,8 @@ Three probes, all read-only, all at open time, cheapest first:
   only when the bundled interpreter (``python/python/bin/python3``) and the backend script are installed, which they
   are not in a source checkout.
 
-Anything none of them answered is an em dash with the reason printed next to it: "the file does not declare a colour
-range" is a measurement, "assume tv" is not. Every probe has a hard timeout, so a dead network input cannot hang the
+Anything none of them answered is a bare em dash, never a plausible default ("assume tv" is not a measurement). Every
+probe has a hard timeout, so a dead network input cannot hang the
 window forever; there is no background thread because the window is a one-shot read of a local file.
 
 The RVE tab is not probed: it is the queue item's own record (``RenderOptions`` + ``JobState``) and, when one exists
@@ -38,7 +38,7 @@ report those rows are em dashes, not the live values. The tab's **Result** secti
 Failed / Rendering / Not yet started) and, for a failure, the reason the queue recorded: a finished item is the one a
 user opens this window to inspect, and the timestamps alone never said whether the run succeeded. The Files section
 reads the output's size from disk the same way it reads the input's, so a run that has not written its output yet
-shows an em dash with a reason rather than ``0 B``.
+shows an em dash rather than ``0 B``.
 
 The report's speed is a CURVE, not an average (owner, 2026-11-28: *"а в чем великий смысл тут у колонки Phases?
 Показали бы уж лучше какой-нибудь график обработки"*). The tab paints ``report["fps_series"]`` - the backend's sparse
@@ -49,7 +49,7 @@ section, directly under the chart. The y top is the windows' 95th percentile (on
 16-fps run), so a sample can sit ABOVE the axis: it is drawn on a thin marked ceiling band under the top border and
 its spans are dashed - the curve visibly leaves the scale instead of running into the edge and being cut flat there,
 and the crosshair still reports that sample's own rate. A report written before that series existed shows one
-"Processing speed" row with the reason, exactly like every other unmeasured fact here.
+"Processing speed" row, exactly like every other unmeasured fact here.
 """
 
 from __future__ import annotations
@@ -110,9 +110,9 @@ VIDEO_FIELDS = (
     "color_range",
 )
 
-#: Why a field is empty when the probe itself has nothing more specific to say. These strings are shown to the user
-#: next to the em dash, so they state what was looked at, not what might be assumed. Deliberately source-neutral: the
-#: caption says which probe answered, so a reason must not claim ffmpeg read a file MediaInfo read.
+#: Why a field is empty when the probe itself has nothing more specific to say. The window paints a bare em dash, so
+#: these strings are the model's record of what was looked at, not what might be assumed. Deliberately source-neutral:
+#: the caption says which probe answered, so a reason must not claim ffmpeg read a file MediaInfo read.
 DEFAULT_REASONS = {
     "container": "the file does not declare a container format",
     "codec": "no probe reported a video codec for this file",
@@ -217,10 +217,7 @@ class QueueProperties:
             for section in tab.sections:
                 lines.extend(["", section.title])
                 for row in section.rows:
-                    value = row.display_value
-                    if not row.value and row.reason:
-                        value = f"{value} ({row.reason})"
-                    lines.append(f"{row.label}: {value}")
+                    lines.append(f"{row.label}: {row.display_value}")
         return "\n".join(lines)
 
 
@@ -557,7 +554,7 @@ def parse_mediainfo_json(document) -> tuple:
     """``(video_fields, audio_streams, text_streams)`` from one MediaInfo JSON document.
 
     Only what the document declares is returned: no key means MediaInfo printed nothing for it, and the window
-    renders that as an em dash with a reason. ``ColorSpace`` ("YUV") is the colour MODEL, not the matrix, so the
+    renders that as an em dash. ``ColorSpace`` ("YUV") is the colour MODEL, not the matrix, so the
     colour-space row is filled from ``matrix_coefficients`` only.
     """
     fields: dict = {}
@@ -619,7 +616,7 @@ def parse_input_header(text: str) -> dict:
     """The fields one ``ffmpeg -i`` header states, keyed by :data:`VIDEO_FIELDS`, or ``{}`` when it states none.
 
     Only what is printed is returned: no key means ffmpeg printed nothing for it, and the window renders that as an
-    em dash with a reason. ``unknown`` inside the colour triple is the same "nothing" (`bt2020nc/unknown/unknown` is
+    em dash. ``unknown`` inside the colour triple is the same "nothing" (`bt2020nc/unknown/unknown` is
     a colour space with no declared primaries or transfer, not the primaries named "unknown").
     """
     fields: dict = {}
@@ -1081,7 +1078,7 @@ def _display_name(path: str) -> str:
 def _reason(probe: ProbeResult, key: str) -> str:
     """Why ``key`` is empty: the probe's own words, else the window's default for that field.
 
-    A row must never render a bare em dash: "it is empty" is not an answer a user can act on.
+    A row always renders a bare em dash; the reason stays on the model as the record of what was looked at.
     """
     return probe.reasons.get(key) or DEFAULT_REASONS.get(key, "no probe reported this field")
 
@@ -1578,11 +1575,11 @@ def build_property_blocks(properties: QueueProperties, tab: PropertiesTab) -> tu
 
 
 def _row_cells(row: PropertyRow):
-    """``(label, value)`` cells for one row. A missing value carries its reason beside the dash, in italics."""
-    value_spans = [InlineSpan(InlineKind.TEXT, row.display_value)]
-    if not row.value and row.reason:
-        value_spans.append(InlineSpan(InlineKind.ITALIC, f"  {row.reason}"))
-    return ((InlineSpan(InlineKind.BOLD, row.label),), tuple(value_spans))
+    """``(label, value)`` cells for one row. A missing value is the bare em dash and nothing else."""
+    return (
+        (InlineSpan(InlineKind.BOLD, row.label),),
+        (InlineSpan(InlineKind.TEXT, row.display_value),),
+    )
 
 
 # --------------------------------------------------------------------------------------------------------------------

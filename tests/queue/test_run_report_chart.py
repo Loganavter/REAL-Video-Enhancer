@@ -13,7 +13,7 @@ report:
 (a) the ``Phases (ms/frame)`` row is GONE from the document, while the report's other rows stay;
 (b) the chart exists on the RVE tab, is visible, and its size is the design box resolved through ``scaled_px``;
 (c) painting it to a QImage draws the theme's ACCENT - measured by sampling pixels, not by "it did not raise";
-(d) a report without the series (every report written before this change) prints one reason row and builds no chart;
+(d) a report without the series (every report written before this change) shows an em dash row and builds no chart;
 (e) the chart carries NO tooltip: the per-phase averages the row used to show are the first RVE section (a
     document caption under the chart) and therefore part of Copy all.
 
@@ -70,6 +70,7 @@ from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 
 from src.ui.render.RenderQueue import JobState  # noqa: E402
 from src.ui.dialogs import queue_properties as properties_module  # noqa: E402
+from src.sidecar_paths import report_path_for_output  # noqa: E402
 
 # Leave the suite's path order as it was (the app modules are imported and bound now).
 sys.path[:] = _ORIGINAL_SYS_PATH
@@ -86,6 +87,14 @@ def _application(qapp):
 
     toolkit_theme.install(qapp)
     return qapp
+
+
+@pytest.fixture(autouse=True)
+def _reports_dir(tmp_path, monkeypatch):
+    """Run reports live in the service reports folder: point it at this test's tmp tree."""
+    from src import sidecar_paths
+
+    monkeypatch.setattr(sidecar_paths, "REPORTS_PATH", str(tmp_path / "reports"))
 
 
 ADDED_WALL = 1_766_000_000.0
@@ -150,7 +159,8 @@ def _probe(_path: str):
 
 
 def _write_report(output: Path, *, series=None, **settings) -> Path:
-    report = output.with_name(f"{output.stem}.report.json")
+    report = Path(report_path_for_output(str(output)))
+    report.parent.mkdir(parents=True, exist_ok=True)
     document = {
         "run": {"output": str(output), "frames": 240},
         "settings": {"quality_preset": "best", "temporal_reuse_statistic": "median", **settings},
@@ -257,13 +267,13 @@ def test_painting_the_chart_draws_the_accent_line(tmp_path, qapp):
 # --- (d) an old report says why there is no curve -----------------------------------------------------
 
 
-def test_a_report_without_a_series_prints_the_reason_and_builds_no_chart(tmp_path):
+def test_a_report_without_a_series_shows_a_dash_and_builds_no_chart(tmp_path):
     dialog = _open(_item(tmp_path, series=None))
     try:
         text = dialog.plain_text()
         assert "Phases (ms/frame)" not in text
         assert "Processing speed: —" in text, "an old report must say the curve is missing, not draw an empty one"
-        assert "records no per-frame speed series" in text
+        assert "records no per-frame speed series" not in text, "the window does not print the reason next to the dash"
         assert dialog.chart is None
         assert "RVE" not in dialog.charts
         # The rest of the report is still read from that old report.

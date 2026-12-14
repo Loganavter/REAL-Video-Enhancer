@@ -12,7 +12,7 @@ What is pinned here, with no media, no ffmpeg decode, no GPU and no window:
     were selected with it;
 (c) the two tabs exist, are toolkit ``TopTabHost`` pages, and switch;
 (d) MediaInfo's JSON and the ffmpeg fallback fill the SAME rows, and the caption names which probe answered;
-(e) a field neither probe answered is an em dash with its reason next to it (never a plausible default);
+(e) a field neither probe answered is a bare em dash (never a plausible default and never a caption beside it);
 (f) the RVE tab reports the queue's own record: timestamps (em dashes for an entry that never ran), models by file
     name with absent ones omitted, the coefficients, and the run report's numbers with its file name;
 (g) the window is built from toolkit controls only - no stock ``QLabel``/``QTableWidget``/``QTextEdit``, no QSS;
@@ -518,6 +518,22 @@ def test_a_field_the_probe_could_not_answer_is_an_em_dash_with_its_reason(tmp_pa
     assert rows["Colour range"].value == "", "a missing measurement is not a value"
     assert rows["Colour range"].display_value == properties_module.EM_DASH == "—"
     assert rows["Colour range"].reason == "the file does not declare a colour range"
+
+
+def test_a_missing_value_paints_and_copies_only_the_em_dash(tmp_path):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"x" * 1536)
+    reason = "the file does not declare a colour range"
+    properties = properties_module.build_queue_properties(
+        _job(str(path)), probe=_probe(_MEASURED, {"color_range": reason})
+    )
+    label_cell, value_cell = properties_module._row_cells(
+        _rows(_tab(properties, "MediaInfo"))["Colour range"]
+    )
+    assert [span.text for span in value_cell] == [properties_module.EM_DASH], "no caption beside the dash"
+    text = properties.as_plain_text()
+    assert "Colour range: —" in text
+    assert reason not in text, "Copy all carries the value, not the probe's prose"
 
 
 def test_the_handler_builds_the_window_from_the_first_selected_row(tmp_path, monkeypatch):
