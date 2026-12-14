@@ -5121,6 +5121,13 @@ class ProcessTab:
         # экране можно зажать пустое место и курсор реально сменится" + "убирать обводку ... показывать в превью ещё
         # нечего").
         has_picture = bool(has_frame or owners or rendering)
+        source_preview = bool(self._engine_source_preview())
+        # A pair is not "a source snapshot is decoded on the pane right now". A streaming render writes the SOURCE
+        # time of every output frame into the .srcpts sidecar as it goes (backend/src/render_video.py:1608), so the
+        # source half is obtainable for any written result while inference runs - the compare modes belong on screen
+        # THEN, not only after a source frame happens to be painted. Only a pane whose result has not been written
+        # (the unprocessed queue item) or one playing the item's own input has nothing to compare.
+        has_pair = bool(has_picture and float(produced) > 0.0 and not source_preview)
         playing = bool(not self._preview_paused and has_picture)
         try:
             mode = str(pane.view_mode()) if callable(getattr(pane, "view_mode", None)) else "single"
@@ -5194,13 +5201,14 @@ class ProcessTab:
             # The transport clamps with the verdict's `askable_s`, the same number the ceiling input carried.
             seek_ceiling=reach,
             mode=mode,
+            has_pair=has_pair,
             zoom=zoom,
             zoom_fit=bool(getattr(self, "_preview_zoom_fit", True)),
             failed=failed,
             # The queue item is being played as its own SOURCE (nothing renders): the plate and the disabled transport
             # belong to the moments that do not exist while a run writes, not to a file nobody has touched. The
             # ENGINE's copy is read here (wave W4c2): the page announced the fact once, this push.
-            source_preview=self._engine_source_preview(),
+            source_preview=source_preview,
             # … and the phase is the ENGINE's answer to those facts, not a second derivation here (wave W4c1).
             phase=self._engine_phase(),
             # … and so is the PLATE (rule 10): FORMAT the same verdict the band and ceiling came from, so a failed

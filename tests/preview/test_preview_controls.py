@@ -445,8 +445,32 @@ def controls(pane):
     widget = PreviewControls(pane, pane=pane)
     widget.set_state(PreviewState(phase=PreviewPhase.READY, duration=20.563, produced=12.4,
                                   playhead=4.171, source_frames=493, frames_done=100,
-                                  output_frames=495, fps=24.0, picture=True))
+                                  output_frames=495, fps=24.0, picture=True, has_pair=True))
     return widget
+
+
+def test_compare_modes_leave_when_the_cell_has_no_pair(controls, pane):
+    """A picture is not a pair: the WHOLE comparison group leaves when the cell has no second half.
+
+    An inference running is not a pair either: the 2026-12-14 live log had `run=running` with `pair_commits=0` and
+    every draw `half=result` - no source frame was ever paired at the shown moment. The group is a choice about two
+    halves, so `single` goes with `sbs`/`split`; zoom, which is about the one picture that IS there, stays.
+    """
+    from src.preview.verbs import can_run
+
+    controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=10.0, produced=5.0, playhead=1.0,
+                                    picture=True, has_pair=False))
+    for spec_id in ("mode_single", "mode_sbs", "mode_split"):
+        assert controls.button(spec_id).isHidden() is True, spec_id
+    assert controls._group_panels["view_mode"].isHidden() is True, "the empty capsule must not survive"  # noqa: SLF001
+    assert controls.button("zoom_in").isHidden() is False, "zoom belongs to the one picture on screen"
+    assert controls.top_bar.isVisible() is True
+    assert can_run(PreviewCommand.SET_MODE, controls._state, "sbs") is False  # noqa: SLF001
+    seen: list[tuple[object, object]] = []
+    controls.commandRequested.connect(lambda command, value: seen.append((command, value)))
+    QTest.keyClick(pane, Qt.Key.Key_2)
+    QTest.keyClick(pane, Qt.Key.Key_3)
+    assert seen == [], "a keyboard shortcut must not bypass the hidden modes"
 
 
 def test_the_top_groups_leave_with_the_picture(controls):
@@ -1452,6 +1476,26 @@ def test_the_page_selects_no_backend_without_an_owner(controls):
     assert controller.state().backend is PreviewBackendKind.NONE
     assert isinstance(controller.backend(), NoBackend)
     assert controller.state().phase is PreviewPhase.IDLE     # a stub pane with no frame
+
+
+def test_the_page_reports_a_pair_while_inference_writes_output(controls):
+    """A streaming render writes every output frame's SOURCE time; that is a pair, before any source is painted.
+
+    Measured 2026-12-14: the live log had `run=running`, `produced=31.6` and `pair_commits=0` (no source snapshot on
+    screen), yet the backend's `.srcpts` sidecar named the written frames' source moments. Hiding the comparison group
+    on `pair_commits=0` was judging the file by the pane; the group stays while output is being written.
+    """
+    controller = PreviewController(FakeSurface())
+    page = _fake_page(controls.parentWidget(), controller)
+    page.renderProcess = types.SimpleNamespace(poll=lambda: None)
+    page._live_tail = types.SimpleNamespace()
+    page._push_preview_state()
+    assert controller.state().produced > 0
+    assert controller.state().has_pair is True
+
+    page.currentFrame = 0          # nothing written yet: input only, no result to compare
+    page._push_preview_state()
+    assert controller.state().has_pair is False
 
 
 def test_the_page_reports_a_finished_file_backend(controls):

@@ -115,7 +115,8 @@ def preview_page(qapp):
 
     controls = PreviewControls(builder.previewLabel, pane=builder.previewLabel)
     controls.set_state(PreviewState(phase=PreviewPhase.READY, duration=20.0, produced=10.0, playhead=4.0,
-                                    source_frames=480, frames_done=120, output_frames=480, fps=24.0))
+                                    source_frames=480, frames_done=120, output_frames=480, fps=24.0,
+                                    has_pair=True))
     _settle(qapp)
     controls._place()          # the overlay's own placement pass (a pane resize does this in the window)
 

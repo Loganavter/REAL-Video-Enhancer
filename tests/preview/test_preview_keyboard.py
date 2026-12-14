@@ -24,7 +24,7 @@ from src.preview.state import PreviewCommand, PreviewPhase, PreviewState
 PANE = (520, 320)
 #: 4.171 s into a 20.563 s clip: every seek lands on a number the test can state, and a 10 s jump still fits.
 READY = PreviewState(phase=PreviewPhase.READY, duration=20.563, produced=20.0, playhead=4.171, played=4.171,
-                     fps=24.0)
+                     fps=24.0, has_pair=True)
 
 
 def _app():

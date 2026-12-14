@@ -85,18 +85,21 @@ ACTIONS: tuple[ActionSpec, ...] = (
         id="mode_single", command=PreviewCommand.SET_MODE, value="single", tip="Single picture (1)",
         icon=icon("square"), icon_size=20, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="1",
+        visible_when=lambda s: s.has_pair,
         checked_when=lambda s: s.mode == "single",
     ),
     ActionSpec(
         id="mode_sbs", command=PreviewCommand.SET_MODE, value="sbs", tip="Side by side: source | result (2)",
         icon=icon("columns"), icon_size=20, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="2",
+        visible_when=lambda s: s.has_pair,
         checked_when=lambda s: s.mode == "sbs",
     ),
     ActionSpec(
         id="mode_split", command=PreviewCommand.SET_MODE, value="split", tip="Split: source left of the divider (3)",
         icon=icon("divide-square"), icon_size=20, checkable=True, group="view_mode", variant="ghost", bar=TOP, size=(30, 30), priority=70,
         shortcut="3",
+        visible_when=lambda s: s.has_pair,
         checked_when=lambda s: s.mode == "split",
     ),
     ActionSpec(

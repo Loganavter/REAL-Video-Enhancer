@@ -112,6 +112,12 @@ def verdict(verb: PreviewCommand | str, state: PreviewState, value: object = Non
     if command in PICTURE_VERBS:
         if not state.has_picture():
             return Verdict(False, "no-picture", "no picture on the pane")
+        if command is PreviewCommand.SET_MODE and str(value or "") in ("sbs", "split"):
+            # A two-half view is a claim about a PAIR, not about the picture alone. With no source frame the cell has
+            # no other half: the menu, the shortcut and the control channel must all refuse the same switch the bar
+            # hides (measured 2026-12-14).
+            if not bool(state.has_pair):
+                return Verdict(False, "no-pair", "no source frame to pair in this cell")
         return _ALLOW
     if command in WINDOW_VERBS:
         return _ALLOW

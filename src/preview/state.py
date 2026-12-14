@@ -92,6 +92,11 @@ class PreviewState:
     zoom_fit: bool = True
     zoom: float = 1.0
     compare: bool = False
+    #: The result on this pane has a source half to compare: a written output frame whose source time is known
+    #: (the streaming `.srcpts` sidecar names it while inference runs), not merely a source snapshot that happens to
+    #: be painted at this instant. With no written result - the unprocessed queue item, or a source being previewed
+    #: on its own - the compare group leaves instead of offering a layout with an empty half (2026-12-14).
+    has_pair: bool = False
     playhead: float = 0.0
     #: A FRAME IS ON THE SCREEN NOW (`pane.has_frame()`), as opposed to `has_picture()`'s "a host can answer". The bar's
     #: claims follow this one: an empty pane has no mode to ring (owner, 2026-11-26).

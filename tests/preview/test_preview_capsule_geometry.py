@@ -91,7 +91,7 @@ def _build(state: PreviewState | None = None, *, size: tuple[int, int] = PANE_SI
     pane.show()          # a hidden widget receives no resize event, and the bars follow the pane's size
     controls = PreviewControls(pane, pane=pane)
     controls.set_state(state or PreviewState(phase=PreviewPhase.READY, duration=20.0, produced=10.0,
-                                             playhead=4.0))
+                                             playhead=4.0, has_pair=True))
     return controls
 
 
@@ -174,12 +174,12 @@ def test_only_the_checked_mode_is_MARKED_and_nothing_wears_a_ring(controls):
         return worn
 
     controls.set_state(PreviewState(phase=PreviewPhase.READY, mode="split", duration=10.0, produced=5.0,
-                                    playhead=1.0, picture=True))
+                                    playhead=1.0, picture=True, has_pair=True))
     assert controls.button("mode_split").isChecked()
     assert marked() == ["mode_split"]
 
     controls.set_state(PreviewState(phase=PreviewPhase.READY, mode="sbs", duration=10.0, produced=5.0,
-                                    playhead=1.0, picture=True))
+                                    playhead=1.0, picture=True, has_pair=True))
     assert marked() == ["mode_sbs"], "the previous mode must lose the mark"
 
     controls.set_state(PreviewState())

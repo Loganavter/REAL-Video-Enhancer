@@ -1007,8 +1007,20 @@ class PreviewControls(QWidget):
             return
         for spec in self._top_specs():
             self._buttons[spec.id].setVisible(visible_for(spec, self._state))
-        for panel in self._group_panels.values():
-            panel.setVisible(True)
+        for name, panel in self._group_panels.items():
+            # A group whose every member has left (the whole view-mode capsule on a cell with no pair) leaves with
+            # them: an empty plate is a control group for nothing. The zoom capsule stays.
+            members = [self._buttons[spec_id] for spec_id in self._group_specs[name]]
+            any_visible = any(not button.isHidden() for button in members)
+            panel.setVisible(any_visible)
+            if not any_visible:
+                continue
+            # A member whose `visible_when` changed invalidates the capsule's layout; without an explicit re-fit the
+            # plate kept the width it had when its buttons were hidden (measured 2026-12-14).
+            row = panel.layout()
+            if row is not None:
+                row.invalidate()
+            panel.adjustSize()
         self._hidden_top = []
         needed = self.top_bar.sizeHint().width()
         if needed <= available:
