@@ -253,6 +253,67 @@ def test_leaving_with_nothing_pending_asks_nothing(qapp, tmp_path, monkeypatch):
     assert page.tabWidget.currentIndex() == 1
 
 
+def _click_second_strip_tab(page) -> None:
+    """A real user-gesture switch: the tab button's own click, not setCurrentIndex."""
+    page.tabWidget.tab_bar._tabs[1].button.click()
+
+
+def test_a_click_asks_before_the_switch_and_stay_never_leaves(qapp, tmp_path, monkeypatch):
+    """The prompt runs while the OLD tab is still current; Stay refuses the gesture outright.
+
+    Regression: the guard used to sit on currentChanged, so a mouse switch landed on the new
+    page first (flicker), asked there, and Stay reverted the index afterwards.
+    """
+    from src.ui.tabs import SettingsTab as settings_tab_module
+
+    tab, store, page, _window = _tab(qapp, tmp_path, monkeypatch)
+    _toggle_preview(page)
+    seen_at_ask: list[int] = []
+
+    def fake(*_args, **_kwargs):
+        seen_at_ask.append(page.tabWidget.currentIndex())
+        return "stay"
+
+    monkeypatch.setattr(settings_tab_module, "ask_unsaved_settings", fake)
+
+    _click_second_strip_tab(page)
+
+    assert seen_at_ask == [0], "the prompt must be asked before the switch, on the old tab"
+    assert page.tabWidget.currentIndex() == 0, "Stay switched anyway"
+    assert tab.is_dirty(), "Stay dropped the pending edit"
+
+
+def test_a_click_apply_writes_then_switches(qapp, tmp_path, monkeypatch):
+    tab, store, page, _window = _tab(qapp, tmp_path, monkeypatch)
+    path = Path(store.settingsFile)
+    applied = _values(path)["preview_enabled"]
+    _toggle_preview(page)
+    _answers(monkeypatch, ["apply"])
+
+    _click_second_strip_tab(page)
+
+    assert page.tabWidget.currentIndex() == 1, "Apply did not let the click switch"
+    assert _values(path)["preview_enabled"] == ("False" if applied == "True" else "True")
+    assert not tab.is_dirty()
+
+
+def test_a_click_discard_switches_without_a_write(qapp, tmp_path, monkeypatch):
+    tab, store, page, _window = _tab(qapp, tmp_path, monkeypatch)
+    path = Path(store.settingsFile)
+    box = page.rve_settings_page._handles.preview_enabled
+    applied = box.isChecked()
+    _toggle_preview(page)
+    before = path.read_bytes()
+    _answers(monkeypatch, ["discard"])
+
+    _click_second_strip_tab(page)
+
+    assert page.tabWidget.currentIndex() == 1, "Discard did not let the click switch"
+    assert path.read_bytes() == before, "Discard wrote the discarded edit"
+    assert box.isChecked() == applied, "Discard left the control showing the discarded value"
+    assert not tab.is_dirty()
+
+
 # -- Reset: defaults once, widgets re-seeded, Apply disabled -------------------------------------------------------
 
 def test_reset_settings_writes_the_defaults_reseeds_and_disables_apply(qapp, tmp_path, monkeypatch):

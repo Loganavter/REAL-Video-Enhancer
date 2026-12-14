@@ -378,6 +378,10 @@ class SettingsTab:
         self._settings_tab_host = self.parent.shell.settingsPage_page.tabWidget  # type: ignore[attr-defined]
         self._settings_tab_index = self._settings_tab_host.currentIndex()
         self._settings_tab_host.currentChanged.connect(self._on_settings_tab_changed)
+        # The guard asks BEFORE a click/activation switches (the host consults it while the old
+        # tab is still current); the currentChanged handler below remains the backstop for
+        # programmatic switches, which bypass the guard by design.
+        self._settings_tab_host.set_tab_change_guard(self._settings_tab_change_guard)
 
     def _app_settings_tab(self):
         """The RVE Settings page object, which owns the three rows `page_handles` does not name (face/scale/look)."""
@@ -566,12 +570,14 @@ class SettingsTab:
         return None
 
     def _on_settings_tab_changed(self, index: int) -> None:
-        """Ask before leaving the settings strips with pending edits, and honour the answer.
+        """Backstop for PROGRAMMATIC strip switches (the gesture guard asks before those).
 
         The guard covers the settings page's OWN strip (RVE Settings / Output Settings / Render Settings / Advanced /
-        Logs), not the app's nav rail. `stay` reverts the index with a re-entry guard so the revert cannot ask again;
-        `discard` drops the draft and pushes the applied values back into the controls through the same blocked-signal
-        restore `connectSettingText` uses; `apply` commits first and then lets the new tab stand.
+        Logs), not the app's nav rail. User gestures are vetted by `_settings_tab_change_guard` while the old tab
+        is still current and never reach here dirty; a programmatic `setCurrentIndex` bypasses the guard by design,
+        so this handler still asks after the fact: `stay` reverts the index with a re-entry guard so the revert cannot
+        ask again; `discard` drops the draft through `_discard_pending`; `apply` commits first and then lets the new
+        tab stand.
         """
         if self._settings_tab_guard_busy or index == self._settings_tab_index:
             return
@@ -593,13 +599,40 @@ class SettingsTab:
         if answer == UNSAVED_APPLY:
             self.applySettings()
         else:
-            # Discard changes nothing in the store: the widgets are seeded from it again with signals blocked.
-            self.connectSettingText()
-            self._restore_output_path()
-            self._restore_encoder_command()
-            self.updateFFMpegCommand()
-            self._refresh_apply_state()
+            self._discard_pending()
         self._settings_tab_index = index
+
+    def _discard_pending(self) -> None:
+        """Drop the draft: widgets are seeded from the store again with signals blocked.
+
+        Changes nothing in the store and writes nothing; the fogged command-line ownership is
+        restored by `_restore_encoder_command` (see there).
+        """
+        self.connectSettingText()
+        self._restore_output_path()
+        self._restore_encoder_command()
+        self.updateFFMpegCommand()
+        self._refresh_apply_state()
+
+    def _settings_tab_change_guard(self, index: int) -> bool:
+        """Ask before a click/activation leaves the strip, while the OLD tab is still current.
+
+        Stay refuses the switch outright - no flicker to the new page and back, which the
+        after-the-fact revert in `_on_settings_tab_changed` produced for every mouse switch.
+        Apply/Discard settle the pending edits here and let the gesture proceed; the
+        currentChanged backstop then sees a clean form and simply records the new index.
+        """
+        if self._settings_tab_guard_busy or index == self._settings_tab_index or not self.is_dirty():
+            return True
+        log(f"settings: leaving the strip with pending changes {sorted(self.pending_changes())}")
+        answer = self._ask_unsaved_settings()
+        if answer == UNSAVED_STAY:
+            return False
+        if answer == UNSAVED_APPLY:
+            self.applySettings()
+        else:
+            self._discard_pending()
+        return True
 
     def _restore_encoder_command(self) -> None:
         """Discard's command-line half: the restore above cannot reach a taken-back command.
