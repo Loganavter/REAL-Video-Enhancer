@@ -81,6 +81,28 @@ def test_the_sink_follows_the_arbiter_verdict_not_a_second_decision(monkeypatch)
 # -- the funnel keeps the declaration ----------------------------------------------------------------------
 
 
+def test_a_successor_instance_paints_over_the_held_picture_and_a_superseded_one_does_not():
+    """A decoder reopened for the same item is a NEWER instance, not a foreign one.
+
+    The held picture carries the instance of the decoder it replaced (the queue reopens its decoder on a Fit<->zoom
+    box change, and a row change builds a new one). Instance ids are monotonic, so the successor must paint; the
+    superseded decoder's queued frame must still be refused after the successor has painted.
+    """
+    commits: list = []
+    sink = PreviewSink(active_source=lambda: QUEUE, current_serial=lambda: 1,
+                       commit=lambda moment, image, gen: commits.append((moment, gen)))
+    old = FrameRef(QUEUE, 1, pts=0.0, origin="INPUT", instance_id=11)
+    successor = FrameRef(QUEUE, 2, pts=0.0, origin="INPUT", instance_id=12)
+    late_old = FrameRef(QUEUE, 3, pts=0.0, origin="INPUT", instance_id=11)
+
+    assert sink.present(QUEUE, frame=old, commit=lambda: commits.append("old")) is True
+    assert sink.present(QUEUE, frame=successor, commit=lambda: commits.append("new")) is True, (
+        "the replacement decoder's frame is not foreign to the picture the old decoder left on the pane")
+    assert sink.present(QUEUE, frame=late_old, commit=lambda: commits.append("late")) is False, (
+        "a superseded decoder's queued frame painted over its successor")
+    assert commits == ["old", "new"]
+
+
 def test_an_input_through_the_funnel_is_admitted_with_a_stale_serial():
     """A real `FrameRef` from `_pane_result` carries INPUT/7, and the stale serial is written, not fenced."""
     from src.ui.tabs.ProcessTab import _pane_result

@@ -267,9 +267,11 @@ class PreviewSink(QObject):
         """The ten named inputs `arbiter.decide_frame` reads - no fact derived from another fact's NAME.
 
         `painter` is the page's active source. `instance_matches` starts from the name the pane owns and, when both
-        sides declare one, from the producing instance against the last ACCEPTED picture's - a replaced instance is
-        foreign even though the source name survived. `epoch_matches` is a RESULT's serial against the page's epoch;
-        for INPUT the epoch is written as a record and never read as a fence.
+        sides declare one, from the producing instance against the last ACCEPTED picture's. Instance ids are issued
+        monotonically and never reused (`frame_key.next_instance_id`), so a LOWER id is a superseded producer and a
+        HIGHER id is its successor: a replacement decoder must paint over the held picture, while a queued frame from
+        the decoder it replaced is refused. `epoch_matches` is a RESULT's serial against the page's epoch; for INPUT
+        the epoch is written as a record and never read as a fence.
 
         The page's existing `decide` (when a host supplied one) is read here as the TRANSPORT facts - gesture, empty
         field, source, epoch, moment - so a pan named by the page still reaches the ONE arbiter as a FACT, not as a
@@ -280,8 +282,10 @@ class PreviewSink(QObject):
         held = self._held
         held_instance = getattr(held, "instance_id", None) if held is not None else None
         source_ok = source == active
+        # Ids grow with every construction and are never reused, so `>=` accepts the successor that replaced the
+        # held picture while still refusing the queued frame of an older, superseded producer (`<`).
         instance_ok = source_ok and (instance is None or held_instance is None
-                                     or int(instance) == int(held_instance))
+                                     or int(instance) >= int(held_instance))
         epoch_ok = ((current is None or int(picture.epoch) == int(current))
                     if origin == "RESULT" else True)
         facts = {
