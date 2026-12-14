@@ -20,7 +20,9 @@ REPORTS_PATH = os.path.join(
 
 
 def _sidecar_path(output_path: str, suffix: str) -> str:
-    absolute = os.path.abspath(output_path)
+    # normcase: identity on POSIX, lowercases + unifies separators on Windows, where the same
+    # output spelled with a different case must still find its sidecar.
+    absolute = os.path.normcase(os.path.abspath(output_path))
     stem = os.path.splitext(os.path.basename(absolute))[0] or "output"
     digest = hashlib.sha1(absolute.encode("utf-8")).hexdigest()[:8]
     return os.path.join(REPORTS_PATH, f"{stem}-{digest}{suffix}")
