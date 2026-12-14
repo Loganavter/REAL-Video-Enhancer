@@ -2711,21 +2711,49 @@ class ProcessTab:
                 combo.setCurrentIndex(index)
 
     def refreshModels(self) -> bool:
-        """Read the models tree again and rebuild every model list, without a restart.
+        """Start a BACKGROUND re-read of the models tree; True once a job is running.
 
         The ONE refresh entry the import buttons call: `ModelHandler.rescanCustomModels` owns the tree read and
         `populateModels` owns the fill, so no page lists the catalogue itself and there is no second merge.
-        A scan that changed nothing leaves the lists untouched (a cancelled or failed import, a re-imported name).
+        The scan used to run on the GUI thread - and every uncached model in it cost a bundled-interpreter
+        probe subprocess (torch import, seconds each), freezing the window on every first import. It now runs
+        on the thread pool (the fast-seek one-shot's idiom: QThreadPool + a zero-timer hop back on a widget
+        context); the lists are rebuilt only when the scan lands, and a scan that changed nothing leaves them
+        exactly as they were (a cancelled or failed import, a re-imported name). A second import while a scan
+        is in flight queues one more pass instead of overlapping cache writes.
         """
+        if getattr(self, "_models_refreshing", False):
+            self._models_refresh_pending = True
+            return True
+        self._models_refreshing = True
+        from PySide6.QtCore import QThreadPool, QRunnable, QTimer
+
         from ...models.ModelHandler import rescanCustomModels
 
-        if not rescanCustomModels():
-            return False
-        self.populateModels(self.page_handles.general.backendComboBox.currentText(), preserve_selection=True)
-        # The imported name is now in the tables `getCurrentRenderOptions` indexes when the render starts; the card's
-        # facts and the pane's plan follow the same change.
-        self.parent.updateVideoGUIDetails()
+        context = self.page_handles.general.upscaleModelComboBox
+
+        class _Rescan(QRunnable):
+            def run(inner) -> None:  # pragma: no cover - a worker hop, exercised by the import tests
+                try:
+                    changed = rescanCustomModels()
+                except Exception:
+                    changed = False
+                QTimer.singleShot(0, context, lambda: self._after_models_rescanned(changed))
+
+        QThreadPool.globalInstance().start(_Rescan())
         return True
+
+    def _after_models_rescanned(self, changed: bool) -> None:
+        """The scan landed (GUI thread): rebuild the lists only when the catalogue actually changed."""
+        self._models_refreshing = False
+        if changed:
+            self.populateModels(self.page_handles.general.backendComboBox.currentText(), preserve_selection=True)
+            # The imported name is now in the tables `getCurrentRenderOptions` indexes when the render starts; the card's
+            # facts and the pane's plan follow the same change.
+            self.parent.updateVideoGUIDetails()
+        if getattr(self, "_models_refresh_pending", False):
+            self._models_refresh_pending = False
+            self.refreshModels()
 
     def _importCustomModel(self, format: str) -> None:
         """The upscale card's two import buttons: one dialog, then the lists in place.

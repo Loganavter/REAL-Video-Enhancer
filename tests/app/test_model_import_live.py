@@ -85,6 +85,7 @@ class _Glue:
     populateModels = ProcessTab.populateModels
     prefer_scale_matched_model = ProcessTab.prefer_scale_matched_model
     refreshModels = ProcessTab.refreshModels
+    _after_models_rescanned = ProcessTab._after_models_rescanned
     _importCustomModel = ProcessTab._importCustomModel
 
 
@@ -141,6 +142,10 @@ def models_tree(tmp_path, monkeypatch):
     # A scan never spawns the bundled interpreter in a test: a fake `.pth` would cost a torch import per file, and the
     # measurement itself is pinned by `test_a_custom_model_scale_is_probed_once_and_cached`.
     monkeypatch.setattr(ModelHandler, "_probe_model_scale", lambda path: (0, ""))
+    import os as _os
+
+    monkeypatch.setattr(ModelHandler, "_probe_model_scales",
+                        lambda paths: {_os.path.realpath(p): (0, "") for p in paths})
     previous = dict(ModelHandler.totalModels)
     ModelHandler.rescanCustomModels()
     try:
@@ -158,6 +163,14 @@ def _import(tree: Path, name: str = IMPORTED, payload: bytes = b"not a real chec
 
 def _texts(combo) -> tuple[str, ...]:
     return tuple(combo.itemText(index) for index in range(combo.count()))
+
+
+def _settle_refresh(qapp, glue) -> None:
+    """Wait for the background re-scan to land (its completion hops back on a zero timer)."""
+    deadline = time.time() + 30
+    while getattr(glue, "_models_refreshing", False) and time.time() < deadline:
+        qapp.processEvents()
+    qapp.processEvents()
 
 
 # --- 1. one re-scan, in place ------------------------------------------------------------------------------------
@@ -200,7 +213,7 @@ def test_no_other_module_lists_the_models_tree():
 # --- 2. the import: once, selected, and read by the render -------------------------------------------------------
 
 
-def test_an_imported_model_appears_once_and_keeps_the_selection(glue, page, models_tree):
+def test_an_imported_model_appears_once_and_keeps_the_selection(qapp, glue, page, models_tree):
     """The combo gains ONE entry, the model the user was on stays chosen, and the new one can be picked."""
     glue.populateModels(BACKEND)
     combo = page._handles.upscaleModelComboBox
@@ -209,7 +222,8 @@ def test_an_imported_model_appears_once_and_keeps_the_selection(glue, page, mode
     combo.setCurrentIndex(1)
 
     _import(models_tree)
-    assert glue.refreshModels() is True
+    glue.refreshModels()
+    _settle_refresh(qapp, glue)
 
     entries = _texts(combo)
     assert entries.count(IMPORTED) == 1, f"{IMPORTED} is listed {entries.count(IMPORTED)} times"
@@ -219,7 +233,7 @@ def test_an_imported_model_appears_once_and_keeps_the_selection(glue, page, mode
     assert combo.currentText() == IMPORTED
 
 
-def test_the_new_model_reaches_the_options_the_render_reads(glue, page, models_tree):
+def test_the_new_model_reaches_the_options_the_render_reads(qapp, glue, page, models_tree):
     """`getCurrentRenderOptions` is the shipped method, extracted by AST and bound to a stand-in window.
 
     This is the end of the chain the report cares about: the selection is not merely painted - it is the name the
@@ -229,6 +243,7 @@ def test_the_new_model_reaches_the_options_the_render_reads(glue, page, models_t
     glue.populateModels(BACKEND)
     _import(models_tree)
     glue.refreshModels()
+    _settle_refresh(qapp, glue)
 
     combo = page._handles.upscaleModelComboBox
     combo.setCurrentIndex(combo.findText(IMPORTED))
@@ -303,7 +318,7 @@ def _render_window(page) -> SimpleNamespace:
 # --- 3. nothing changed on disk, nothing changed on screen --------------------------------------------------------
 
 
-def test_a_cancelled_import_leaves_every_list_exactly_as_it_was(glue, page, models_tree):
+def test_a_cancelled_import_leaves_every_list_exactly_as_it_was(qapp, glue, page, models_tree):
     """The dialog's "cancel" is the ordinary failed import: no file, so no rebuild and no repaint."""
     glue.populateModels(BACKEND)
     combos = (
@@ -316,6 +331,7 @@ def test_a_cancelled_import_leaves_every_list_exactly_as_it_was(glue, page, mode
     before = [(combo, _texts(combo), combo.currentText()) for combo in combos]
 
     glue._importCustomModel("pytorch")           # the stand-in writes nothing: the user cancelled
+    _settle_refresh(qapp, glue)
 
     assert glue.parent.imported == ["pytorch"], "the button still goes through the window's one dialog"
     for combo, texts, current in before:
@@ -324,18 +340,22 @@ def test_a_cancelled_import_leaves_every_list_exactly_as_it_was(glue, page, mode
     assert glue.parent.details_updates == 0, "a cancelled import repainted the card for nothing"
 
 
-def test_a_duplicate_import_is_listed_once_and_changes_nothing(glue, page, models_tree):
+def test_a_duplicate_import_is_listed_once_and_changes_nothing(qapp, glue, page, models_tree):
     """Importing a name the catalogue already has is a no-op: one entry, same lists, same selection."""
     glue.populateModels(BACKEND)
     _import(models_tree)
-    assert glue.refreshModels() is True
+    glue.refreshModels()
+    _settle_refresh(qapp, glue)
     combo = page._handles.upscaleModelComboBox
     combo.setCurrentIndex(combo.findText(IMPORTED))
     texts = _texts(combo)
     current = combo.currentText()
+    details_before = glue.parent.details_updates
 
     _import(models_tree)                         # the same filename again, the same tree
-    assert glue.refreshModels() is False, "a duplicate import rebuilt the lists"
+    glue.refreshModels()
+    _settle_refresh(qapp, glue)
+    assert glue.parent.details_updates == details_before, "a duplicate import rebuilt the lists"
     assert _texts(combo) == texts
     assert _texts(combo).count(IMPORTED) == 1
     assert combo.currentText() == current
@@ -344,32 +364,38 @@ def test_a_duplicate_import_is_listed_once_and_changes_nothing(glue, page, model
 # --- 4. the cost of the refresh on a large tree -------------------------------------------------------------------
 
 
-def test_the_refresh_is_bounded_on_a_large_models_tree(glue, page, models_tree, capsys):
+def test_the_refresh_is_bounded_on_a_large_models_tree(qapp, glue, page, models_tree, capsys):
     """A large tree must not block the GUI thread for a visible time.
 
-    The tree is 400 entries (200 `.pth` files, 200 NCNN directories) - far more than any real custom-models folder -
-    and the number below is the whole user-visible refresh: the scan, the in-place publish and the five combo
-    rebuilds. It is printed so `DONE.md` can quote it instead of this file restating a measurement.
+    The tree is 400 entries (200 `.pth` files, 200 NCNN directories) - far more than any real custom-models folder.
+    The scan itself (with its probes) runs on the thread pool now; what is measured here is the GUI-thread cost
+    of STARTING a refresh, printed so `DONE.md` can quote it instead of this file restating a measurement.
     """
     for index in range(200):
         (models_tree / f"bulk_{index:03d}.pth").write_bytes(b"x")
         (models_tree / f"bulk_ncnn_{index:03d}").mkdir()
     glue.populateModels(BACKEND)
-    assert glue.refreshModels() is True, "the fixture tree is not in the catalogue"
+    glue.refreshModels()
+    _settle_refresh(qapp, glue)
+    details = glue.parent.details_updates
 
     started = time.perf_counter()
-    changed = glue.refreshModels()
+    glue.refreshModels()
     elapsed = time.perf_counter() - started
+    _settle_refresh(qapp, glue)
 
-    print(f"refresh of a 400-entry tree: {elapsed * 1000:.1f} ms")
-    assert changed is False, "the second scan of an unchanged tree must not rebuild"
+    print(f"refresh start on a 400-entry tree: {elapsed * 1000:.1f} ms (the scan itself runs in the background)")
+    assert elapsed < 0.5, f"starting the refresh blocked the GUI thread for {elapsed:.2f} s"
+    assert glue.parent.details_updates == details, "the second scan of an unchanged tree must not rebuild"
     imported = _import(models_tree, name="late_import_4x.pth")
     assert imported.exists()
     started = time.perf_counter()
-    assert glue.refreshModels() is True
+    glue.refreshModels()
     elapsed = time.perf_counter() - started
-    print(f"refresh after one added model on a 400-entry tree: {elapsed * 1000:.1f} ms")
-    assert elapsed < 0.5, f"the refresh blocked the GUI thread for {elapsed:.2f} s"
+    _settle_refresh(qapp, glue)
+    print(f"refresh start after one added model on a 400-entry tree: {elapsed * 1000:.1f} ms")
+    assert elapsed < 0.5, f"starting the refresh blocked the GUI thread for {elapsed:.2f} s"
+    assert "late_import_4x.pth" in _texts(page._handles.upscaleModelComboBox)
 
 
 def test_a_custom_model_scale_is_probed_once_and_cached(models_tree, monkeypatch):
@@ -451,6 +477,8 @@ def test_one_reader_answers_what_a_model_IS(models_tree, monkeypatch):
     with open(model_path, "wb") as handle:
         handle.write(b"not a real model")
     monkeypatch.setattr(ModelHandler, "_probe_model_scale", lambda path: (2, ""))
+    monkeypatch.setattr(ModelHandler, "_probe_model_scales",
+                        lambda paths: {os.path.realpath(p): (2, "") for p in paths})
     ModelHandler.rescanCustomModels()
     measured = ModelHandler.model_facts("upscale", "2x-Futsuu-Anime(1).pth", "pytorch (cuda)")
     assert measured is not None and measured.source == "probe" and measured.scale == 2
@@ -460,6 +488,8 @@ def test_one_reader_answers_what_a_model_IS(models_tree, monkeypatch):
     with open(unknown_path, "wb") as handle:
         handle.write(b"not a model")
     monkeypatch.setattr(ModelHandler, "_probe_model_scale", lambda path: (0, "UnsupportedModelError: ?"))
+    monkeypatch.setattr(ModelHandler, "_probe_model_scales",
+                        lambda paths: {os.path.realpath(p): (0, "UnsupportedModelError: ?") for p in paths})
     ModelHandler.rescanCustomModels()
     unknown = ModelHandler.model_facts("upscale", "mystery.pth", "pytorch (cuda)")
     assert unknown is not None and unknown.source == "unknown" and unknown.scale == 0

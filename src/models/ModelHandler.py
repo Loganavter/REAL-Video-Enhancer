@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 from dataclasses import dataclass
 
 from ..Util import createDirectory, log, errorAndLog
@@ -675,14 +676,39 @@ def scanCustomModels(root: str | None = None) -> tuple[dict, dict]:
     except OSError as exc:                    # an unreadable tree keeps the catalogue it already has
         log(f"Could not read the custom models directory {directory}: {exc}")
         return pytorch_entries, ncnn_entries
+    # Two passes: collect the entries first, then measure every UNCACHED file in ONE probe
+    # subprocess. The per-file probe pays a full bundled-interpreter start (torch import,
+    # measured 2.3 s) EACH - on a GUI-thread rescan that is the import freeze users feel after
+    # every dropped-in model. The cache answers the unchanged tree in-process.
+    pending: list[tuple[str, str, bool]] = []  # (name, realpath, is_ncnn)
     for model in names:
         model_path = os.path.join(directory, model)
         if not os.path.exists(model_path):
             continue
         if not os.path.isfile(model_path):
-            ncnn_entries[model] = (model, model, _custom_model_scale(model, model_path), "custom")
+            pending.append((model, os.path.realpath(model_path), True))
         if model.endswith(".pth") or model.endswith(".safetensors"):
-            pytorch_entries[model] = (model, model, _custom_model_scale(model, model_path), "custom")
+            pending.append((model, os.path.realpath(model_path), False))
+    scales: dict[str, int] = {}
+    missing: list[str] = []
+    for _name, model_path, _is_ncnn in pending:
+        if model_path in scales or model_path in missing:
+            continue
+        cached = _cached_model_scale(model_path)
+        if cached is None:
+            missing.append(model_path)
+        else:
+            scales[model_path] = cached
+    if missing:
+        for model_path, (scale, detail) in _probe_model_scales(missing).items():
+            scales[model_path] = scale
+            _remember_model_scale(model_path, scale)
+            if scale <= 0 and detail:
+                log(f"Model scale of {os.path.basename(model_path)}: {detail}")
+        _flush_scale_cache()
+    for model, model_path, is_ncnn in pending:
+        entry = (model, model, scales.get(model_path, 0), "custom")
+        (ncnn_entries if is_ncnn else pytorch_entries)[model] = entry
     return pytorch_entries, ncnn_entries
 
 
@@ -747,17 +773,36 @@ def _scale_stamp(path: str) -> tuple[int, int] | None:
     return int(getattr(info, "st_mtime_ns", 0) or 0), int(getattr(info, "st_size", 0) or 0)
 
 
+_SCALE_CACHE: dict | None = None
+_SCALE_CACHE_LOCK = threading.RLock()
+_SCALE_CACHE_DIRTY = False
+
+
+def _scale_cache() -> dict:
+    """The scale cache, read from disk ONCE per process and then kept in memory.
+
+    The per-file helpers used to re-read and re-write the whole JSON on every lookup, so a scan
+    of N uncached models paid N full parses (and N interpreter starts for the probes). The file
+    format is unchanged; the lock is an RLock because the remember/flush helpers nest inside it.
+    """
+    global _SCALE_CACHE
+    with _SCALE_CACHE_LOCK:
+        if _SCALE_CACHE is None:
+            try:
+                with open(_scale_cache_path(), "r", encoding="utf-8") as handle:
+                    loaded = json.load(handle)
+                _SCALE_CACHE = loaded if isinstance(loaded, dict) else {}
+            except Exception:
+                _SCALE_CACHE = {}
+        return _SCALE_CACHE
+
+
 def _cached_model_scale(path: str) -> int | None:
     """The scale measured for exactly this file's current bytes, or None when the cache holds no answer for it."""
     stamp = _scale_stamp(path)
     if stamp is None:
         return None
-    try:
-        with open(_scale_cache_path(), "r", encoding="utf-8") as handle:
-            cache = json.load(handle)
-    except Exception:
-        return None
-    entry = cache.get(os.path.realpath(path)) if isinstance(cache, dict) else None
+    entry = _scale_cache().get(os.path.realpath(path))
     if not isinstance(entry, dict) or list(entry.get("stamp") or []) != list(stamp):
         return None
     try:
@@ -767,24 +812,35 @@ def _cached_model_scale(path: str) -> int | None:
     return scale if 0 <= scale <= 8 else None
 
 
-def _store_model_scale(path: str, scale: int) -> None:
+def _remember_model_scale(path: str, scale: int) -> None:
+    """Record one measured scale in the in-memory cache (flushed by `_flush_scale_cache`)."""
+    global _SCALE_CACHE_DIRTY
     stamp = _scale_stamp(path)
     if stamp is None:
         return
-    cache_path = _scale_cache_path()
-    try:
-        with open(cache_path, "r", encoding="utf-8") as handle:
-            cache = json.load(handle)
-        if not isinstance(cache, dict):
-            cache = {}
-    except Exception:
-        cache = {}
-    cache[os.path.realpath(path)] = {"stamp": list(stamp), "scale": int(scale)}
-    try:
-        with open(cache_path, "w", encoding="utf-8") as handle:
-            json.dump(cache, handle, indent=1, sort_keys=True)
-    except Exception as exc:                              # a read-only tree keeps the answer for this run only
-        log(f"Could not write the model scale cache {cache_path}: {exc}")
+    with _SCALE_CACHE_LOCK:
+        _scale_cache()[os.path.realpath(path)] = {"stamp": list(stamp), "scale": int(scale)}
+        _SCALE_CACHE_DIRTY = True
+
+
+def _flush_scale_cache() -> None:
+    """Write the in-memory cache back IF it changed - once per scan, not once per file."""
+    global _SCALE_CACHE_DIRTY
+    with _SCALE_CACHE_LOCK:
+        if not _SCALE_CACHE_DIRTY:
+            return
+        cache_path = _scale_cache_path()
+        try:
+            with open(cache_path, "w", encoding="utf-8") as handle:
+                json.dump(_scale_cache(), handle, indent=1, sort_keys=True)
+            _SCALE_CACHE_DIRTY = False
+        except Exception as exc:                              # a read-only tree keeps the answer for this run only
+            log(f"Could not write the model scale cache {cache_path}: {exc}")
+
+
+def _store_model_scale(path: str, scale: int) -> None:
+    _remember_model_scale(path, scale)
+    _flush_scale_cache()
 
 
 def _probe_model_scale(path: str) -> tuple[int, str]:
@@ -821,6 +877,70 @@ def _probe_model_scale(path: str) -> tuple[int, str]:
     if scale <= 0:
         return 0, str(answer.get("error") or "the loader named no scale")
     return (scale if scale <= 8 else 0), ""
+
+
+#: The batched probe: one bundled-interpreter start for every missing file (the per-file probe
+#: above pays a torch import, measured 2.3 s warm, PER file - the import freeze users feel).
+_SCALE_PROBE_BATCH = r"""
+import json, os, sys
+root = sys.argv[1]
+sys.path.insert(0, os.path.join(root, "backend", "src", "pytorch"))
+try:
+    from spandrel import ModelLoader
+except Exception as exc:
+    for path in sys.argv[2:]:
+        print(json.dumps({"path": path, "scale": 0, "error": "probe import: %s: %s" % (type(exc).__name__, exc)}), flush=True)
+    sys.exit(0)
+for path in sys.argv[2:]:
+    try:
+        descriptor = ModelLoader().load_from_file(path)
+        print(json.dumps({"path": path, "scale": int(getattr(descriptor, "scale", 0) or 0)}), flush=True)
+    except Exception as exc:
+        print(json.dumps({"path": path, "scale": 0, "error": "%s: %s" % (type(exc).__name__, exc)}), flush=True)
+"""
+
+
+def _probe_model_scales(paths: list[str]) -> dict[str, tuple[int, str]]:
+    """`{path: (scale, detail)}` for every path, from ONE bundled-interpreter subprocess."""
+    import subprocess
+
+    from ..constants import CWD, PYTHON_EXECUTABLE_PATH
+
+    if not paths:
+        return {}
+    if not os.path.isfile(PYTHON_EXECUTABLE_PATH):
+        return {p: (0, "the bundled interpreter is not installed (a source checkout cannot load a model)")
+                for p in paths}
+    try:
+        completed = subprocess.run(
+            [PYTHON_EXECUTABLE_PATH, "-c", _SCALE_PROBE_BATCH, CWD, *[os.path.realpath(p) for p in paths]],
+            capture_output=True, text=True, timeout=180 + 120 * len(paths),
+        )
+    except Exception as exc:
+        return {p: (0, f"the probe did not run ({type(exc).__name__}: {exc})") for p in paths}
+    tail = (completed.stderr or "").strip().splitlines()[-1:] or ["no output"]
+    answers: dict[str, tuple[int, str]] = {}
+    for line in (completed.stdout or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            answer = json.loads(line)
+        except ValueError:
+            continue
+        path = answer.get("path")
+        if not isinstance(path, str):
+            continue
+        try:
+            scale = int(answer.get("scale", 0) or 0)
+        except (TypeError, ValueError):
+            scale = 0
+        if scale <= 0:
+            answers[path] = (0, str(answer.get("error") or "the loader named no scale"))
+        else:
+            answers[path] = (scale if scale <= 8 else 0, "")
+    return {os.path.realpath(p): answers.get(os.path.realpath(p), (0, f"the probe answered nothing ({tail[0]})"))
+            for p in paths}
 
 
 @dataclass(frozen=True)
