@@ -13,10 +13,29 @@ transport all import this without pulling Qt into modules their tests exercise h
 """
 import hashlib
 import os
+import sys
 
-REPORTS_PATH = os.path.join(
-    os.path.expanduser(os.environ.get("XDG_CACHE_HOME", "~/.cache")),
-    "real-video-enhancer", "reports")
+
+def _default_reports_path() -> str:
+    """The service cache root, per-OS (mirrors BlinkTable's app_paths rule, without Qt).
+
+    XDG_CACHE_HOME wins everywhere when set; otherwise the OS cache home: ~/.cache on Linux,
+    ~/Library/Caches on macOS, %LOCALAPPDATA% (else ~/AppData/Local) on Windows.
+    """
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    if xdg:
+        return os.path.join(xdg, "real-video-enhancer", "reports")
+    if sys.platform == "darwin":
+        base = os.path.expanduser(os.path.join("~", "Library", "Caches"))
+    elif sys.platform.startswith("win"):
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser(
+            os.path.join("~", "AppData", "Local"))
+    else:
+        base = os.path.expanduser("~/.cache")
+    return os.path.join(base, "real-video-enhancer", "reports")
+
+
+REPORTS_PATH = _default_reports_path()
 
 
 def _sidecar_path(output_path: str, suffix: str) -> str:
