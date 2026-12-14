@@ -19,7 +19,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from sli_ui_toolkit.widgets import Button, ComboBox, OverlayScrollArea, SurfacePanel, Text
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from src.ui.widgets.combo_width import cap_combo_to_row
-from ..text.typography import apply, DISPLAY_PT
+from ..text.typography import apply, BODY_PT, DISPLAY_PT
 from ..layout.scale_follower import ScaleFollower
 from src.ui.pages.handles import DownloadPageHandles
 from ..text import i18n
@@ -333,6 +333,14 @@ class DownloadPagePage:
         self.scrollArea_2.setWidget(self.scrollAreaWidgetContents_2)
         self.verticalLayout_11.addWidget(self.scrollArea_2)
         self.gridLayout_5.addWidget(self.backendSelectContainer, 1, 0, 1, 1)
+        # Body text at the app's body size: these labels were never applied, so they sat at the
+        # toolkit Text default (12 design px, the CONTROL size) while every other page's body
+        # text is BODY_PT - descriptions a third smaller for no reason (font audit, 2026-12-14).
+        for _body_label in (
+            self.label_6, self.label_8, self.label_10, self.label_25,
+            self.label_28, self.label_53, self.label_65, self.label_67,
+        ):
+            apply(_body_label, BODY_PT)
         # The page pass needs a QObject to walk; the relay is that object and forwards
         # `retranslate(lang)` to this builder (`src/ui/text/i18n.py`).
         i18n.bind_page(self, self.downloadPage)

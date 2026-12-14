@@ -244,19 +244,16 @@ def test_a_live_factor_change_moves_the_log_row(qapp, scale_state):
 
 @pytest.mark.parametrize("factor", sorted(CHANGELOG_DEFAULT_PX))
 def test_the_changelog_body_uses_the_scaled_document_font(qapp, scale_state, factor):
-    """No inline point size: the block takes the document font, which follows the factor once."""
+    """No inline point size: the block takes the document font, which follows the factor once.
+
+    The toolkit canvas retired its QTextDocument surface (`_rich`) for the block engine; the
+    document body font now lands in the canvas's `_body_pixel_size` (see `set_rich_font`).
+    """
     page = _home(scale_state, factor)
     engine = page.changeLogText.label.canvas()
-    document = engine._rich.document()
 
-    assert document.defaultFont().pixelSize() == CHANGELOG_DEFAULT_PX[factor]
-
-    cursor = QTextCursor(document)
-    cursor.movePosition(QTextCursor.MoveOperation.Start)
-    block_font = cursor.charFormat().font()
-    assert block_font.pointSizeF() == pytest.approx(-1.0), (
-        "an inline font-size is absolute in Qt's rich-text engine; this block must inherit the document font")
-    assert block_font.pixelSize() in (-1, CHANGELOG_DEFAULT_PX[factor])
+    assert engine._body_pixel_size == CHANGELOG_DEFAULT_PX[factor], (
+        "the changelog body must inherit the scaled document font, not an inline absolute size")
 
 
 def test_the_log_pane_html_carries_no_absolute_font_size(qapp, scale_state, monkeypatch):

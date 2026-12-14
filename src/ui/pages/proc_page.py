@@ -709,6 +709,7 @@ class ProcPagePage:
         self.verticalLayout_37.setObjectName(u"verticalLayout_37")
         self.label_9 = Text(parent=self.widget_30)
         self.label_9.setObjectName(u"label_9")
+        apply(self.label_9)
         self.verticalLayout_37.addWidget(self.label_9)
         # `single_step=0.1` is the toolkit field's "clamp and round to the display precision" semantic (its `setValue`
         # SNAPS to `single_step`, which at the default 1.0 would turn 3.5 into 3.0); `decimals=2` is what the Designer's
@@ -719,6 +720,7 @@ class ProcPagePage:
         self.verticalLayout_37.addWidget(self.startTimeSpinBox)
         self.label_52 = Text(parent=self.widget_30)
         self.label_52.setObjectName(u"label_52")
+        apply(self.label_52)
         self.verticalLayout_37.addWidget(self.label_52)
         self.endTimeSpinBox = DoubleSpinBox(self.widget_30, single_step=0.1, decimals=2, show_step_buttons=True,
                                             step_button_width=20, field_height=29, alignment=SPIN_ALIGNMENT)

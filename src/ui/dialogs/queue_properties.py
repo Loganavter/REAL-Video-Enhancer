@@ -1599,7 +1599,7 @@ FPS_CHART_RIGHT_PX = 10
 FPS_CHART_TOP_PX = 10
 FPS_CHART_BOTTOM_PX = 18
 #: The tick labels' size and the curve's stroke, in DESIGN px.
-FPS_CHART_LABEL_PX = 9
+FPS_CHART_LABEL_PX = 12
 FPS_CHART_LINE_PX = 2
 #: The crosshair: marker radius, the gap between the pointer and the readout, and the readout's inner padding.
 FPS_CHART_CURSOR_RADIUS_PX = 3
