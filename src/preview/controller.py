@@ -31,7 +31,6 @@ from .engine import phase_of, plate_of
 from .session import PreviewSession
 from .state import (
     MAX_ZOOM,
-    MIN_ZOOM,
     VIEW_MODES,
     PreviewBackendKind,
     PreviewCommand,
@@ -257,10 +256,13 @@ class PreviewController(QObject):
         self.refresh()
 
     def _on_zoom_in(self, state: PreviewState, value: object) -> None:
-        self._apply_zoom(state, min(MAX_ZOOM, max(MIN_ZOOM, state.zoom) * ZOOM_STEP), fit=False)
+        # Step from the DRAWN scale: when the frame is fitted at 0.15 a floor at 1:1 made the first button press a
+        # 7x crop (measured 2026-12-14). The pane owns the floor and snaps a step that reaches the whole frame back
+        # to Fit; the controller only bounds the ceiling.
+        self._apply_zoom(state, min(MAX_ZOOM, state.zoom * ZOOM_STEP), fit=False)
 
     def _on_zoom_out(self, state: PreviewState, value: object) -> None:
-        self._apply_zoom(state, max(MIN_ZOOM, state.zoom / ZOOM_STEP), fit=False)
+        self._apply_zoom(state, state.zoom / ZOOM_STEP, fit=False)
 
     def _on_zoom_fit(self, state: PreviewState, value: object) -> None:
         self._apply_zoom(state, state.zoom, fit=True)

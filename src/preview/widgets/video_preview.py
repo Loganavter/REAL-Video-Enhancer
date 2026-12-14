@@ -1208,7 +1208,9 @@ class VideoPreviewSurface(QRhiWidget):
         base = self._fit_scale() if self._zoom_is_fit else getattr(self, "_zoom_target", self._zoom)
         target = base * factor
         self.set_zoom(target, around=QRectF(anchor, QSize(1, 1)))
-        self.zoomChanged.emit(self._zoom)
+        # The DRAWN scale: a step that reached the fit floor snapped back to the Fit view, whose stored `_zoom` is
+        # 1.0 while the picture is drawn at the fit factor (measured 2026-12-14).
+        self.zoomChanged.emit(self.zoom())
         event.accept()
 
     def _plate_sheet(self, name: str) -> str:
@@ -1476,7 +1478,7 @@ class VideoPreviewSurface(QRhiWidget):
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt spelling
         self.reset_view()
-        self.zoomChanged.emit(self._zoom)
+        self.zoomChanged.emit(self.zoom())
         event.accept()
 
     def _on_theme_changed(self) -> None:
@@ -1527,36 +1529,39 @@ class VideoPreviewSurface(QRhiWidget):
         return self._zoom
 
     def _min_zoom(self) -> float:
-        """The wheel's floor: 1:1, never below native.
+        """The manual floor: 1:1 for a frame that fits at or above native, else the whole-frame fit.
 
-        A manual zoom is an inspection of the picture's own pixels, so shrinking it below native (a 55 % "zoom") reads
-        as the control doing the opposite of its name; Fit is the separate whole-frame view that may draw below 1:1
-        (measured 2026-12-14). The floor is 1:1 even when the source is SMALLER than the pane and its fit scale is
-        above it: the 1:1 verb must stay reachable there (measured 2026-12-10: a 1440x1080 source in a 1570x1286 pane
-        fits at 1.09, and a floor at the fit answered 1.09 to a 1.0 request).
+        Frames are now handed to the pane at their own size, so a 2880x2160 result in a ~420 px pane fits at ~0.15.
+        Flooring every manual step at 1:1 put the whole frame a factor of seven away from the wheel: in the owner's
+        session 270 wheel-out notches all answered `zoom=1.000 fit=0` and only the Fit button could show the picture
+        (measured 2026-12-14). The floor is `min(1:1, fit)`: a manual step can walk back to the whole frame, never past
+        it into gutters, and 1:1 stays reachable when the frame is SMALLER than the pane (fit > 1.0).
         """
-        return float(MIN_ZOOM)
+        return min(MIN_ZOOM, float(self._fit_scale()))
 
     def set_zoom(self, zoom: float, *, around: QRectF | None = None, exact: bool = False) -> None:
         """Set the zoom factor, clamped to [1:1, 8]; `around` keeps that rect (the cursor area) put.
 
-        The factor is a SOURCE-pixel scale, so 1.0 means one frame pixel per screen pixel. A manual step never goes
-        below 1:1: Fit is the whole-frame view and may draw below it, but an ordinary wheel/button step stays at or
-        above native. From Fit on a large source, a wheel-in lands on 1:1 and a wheel-out is a no-op (Fit is already
-        the widest view); from Fit on a source smaller than the pane, the step continues from the fit scale.
-
-        `exact=True` is a DELIBERATE view, not a wheel step: the value is taken as asked within the absolute range,
-        because the 1:1 verb has to be able to leave a fit ABOVE 1 (measured 2026-12-10: a 1440x1080 source in a
-        1570x1286 pane fits at 1.09, and a floor at the fit answered 1.09 to a 1.0 request).
+        The factor is a SOURCE-pixel scale, so 1.0 means one frame pixel per pane pixel. A manual step never goes
+        past the whole frame: for a large source the floor is the fit scale and a step that reaches it becomes the
+        Fit view again, so the wheel can walk all the way back; for a source smaller than the pane the floor is 1:1,
+        which keeps the actual-size step reachable below a fit above 1. `exact=True` is a DELIBERATE view (the 1:1
+        verb), taken as asked within the absolute [1:1, 8] range.
         """
         requested = float(zoom)
-        if not exact and self._zoom_is_fit:
-            fit = float(self._fit_scale())
-            if requested < fit and fit <= MIN_ZOOM:
-                # The fitted view is the whole frame at or below native; there is no zoom-out below it. Staying fitted
-                # is the honest answer: a wheel-out must not jump the picture UP to 1:1.
-                return
-            requested = max(MIN_ZOOM, requested)
+        fit = float(self._fit_scale())
+        if not exact:
+            if fit <= MIN_ZOOM:
+                if requested <= fit:
+                    # Back at the whole-frame view: leave the FIT flag on so a later resize keeps the picture fitted.
+                    if self._zoom_is_fit:
+                        return
+                    self.reset_view()
+                    self.zoomChanged.emit(float(self._fit_scale()))
+                    return
+            elif self._zoom_is_fit:
+                # A frame SMALLER than the pane fits above native: a 1:1 request must leave Fit at exactly 1:1.
+                requested = max(MIN_ZOOM, requested)
         target = min(MAX_ZOOM, max(MIN_ZOOM, requested)) if exact else \
             max(self._min_zoom(), min(MAX_ZOOM, requested))
         self._zoom_target = target

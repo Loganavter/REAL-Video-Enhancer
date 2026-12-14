@@ -76,11 +76,13 @@ def test_zoom_is_clamped_and_anchored_at_the_cursor(surface):
     assert surface.zoom() == pytest.approx(8.0), "the ceiling is 8x"
     surface.reset_view()
     surface.set_zoom(0.0001)
-    assert surface.zoom_is_fit() is True, (
-        "a wheel-out at Fit keeps the whole-frame view; the manual floor is 1:1, not the fit scale")
+    assert surface.zoom_is_fit() is True, "a wheel-out at Fit keeps the whole-frame view"
+    assert surface.zoom() == pytest.approx(surface._fit_scale()), (
+        "a manual zoom can walk back to the fit, but never past it into gutters")
     surface.set_zoom(2.0)
     surface.set_zoom(0.0001)
-    assert surface.zoom() == pytest.approx(1.0), "a manual zoom never goes below 1:1"
+    assert surface.zoom_is_fit() is True and surface.zoom() == pytest.approx(surface._fit_scale()), (
+        "a manual zoom never goes past the whole-frame view")
     surface.reset_view()
     surface.set_zoom(2.0, around=QRectF(QPointF(0, 0), QSize(1, 1)))
     after = surface._frame_rect()
@@ -544,13 +546,12 @@ class _Clock:
         return self.now
 
 
-def test_a_wheel_nudge_from_fit_lands_on_one_to_one(surface):
-    """The manual range starts at 1:1; Fit is the whole-frame view below it.
+def test_a_wheel_nudge_from_fit_steps_from_the_fitted_scale(surface):
+    """A trackpad nudge from Fit is one proportional step from the drawn scale, not a jump to 1:1.
 
-    The earlier rule stepped FROM the fitted scale: a 1920x1440 picture in a 504-wide pane fitted at ~0.26, so a
-    16-unit trackpad nudge moved the view to ~0.27 - a "zoom" still four times below the source. The manual range is
-    [1:1, 8x] now (measured 2026-12-14): a wheel-in from Fit lands on 1:1, and a wheel-out at Fit keeps the fitted
-    view, because there is no manual zoom below it.
+    With native frames a 1920x1440 picture in a 504-wide pane fits at ~0.26; flooring the wheel at 1:1 made a
+    16-unit nudge a 4x crop and 270 wheel-out notches no-ops (measured 2026-12-14). A nudge now moves by its own
+    magnitude from the fit scale, and a nudge out returns to the whole-frame view.
     """
     from PySide6.QtCore import QPoint, QPointF
     from PySide6.QtGui import QWheelEvent
@@ -568,8 +569,8 @@ def test_a_wheel_nudge_from_fit_lands_on_one_to_one(surface):
     surface.wheelEvent(wheel_in)
 
     assert surface.zoom_is_fit() is False, "a manual zoom-in must leave the fitted view"
-    assert surface.zoom() == pytest.approx(1.0), (
-        f"the first manual step from Fit must be 1:1, got {surface.zoom()} from {fitted}")
+    assert surface.zoom() == pytest.approx(fitted * wheel_zoom_factor(16), rel=1e-6), (
+        f"one nudge from Fit must scale by its own factor, got {surface.zoom()} from {fitted}")
 
     surface.reset_view()
     assert surface.zoom() == pytest.approx(fitted, rel=0.01), "Fit restores the fitted view"
@@ -668,18 +669,25 @@ def test_one_to_one_is_reachable_when_the_source_is_smaller_than_the_pane():
     assert (round(rect.width()), round(rect.height())) == (1440, 1080), (
         "1:1 must draw the frame at its own pixel size (with gutters, which is what 1:1 means for a small source)")
 
-    # A frame BIGGER than the pane: a wheel-out at Fit stays the whole-frame view; a manual step never goes below 1:1.
+    # A frame BIGGER than the pane: a wheel-out at Fit stays the whole-frame view, and a manual zoom from 1.5 can
+    # walk all the way back to it instead of stopping at 1:1 (measured 2026-12-14: native frames fit at ~0.15).
     widget.resize(640, 400)
     widget.reset_view()
     widget.set_zoom(0.01)
     assert widget.zoom_is_fit() is True, "a wheel-out at Fit must not jump the picture up to 1:1"
     widget.set_zoom(1.5)
     widget.set_zoom(0.01)
-    assert widget.zoom() == pytest.approx(1.0), "a manual zoom never goes below 1:1"
+    assert widget.zoom_is_fit() is True, "a manual zoom-out that reaches the fit becomes the Fit view"
+    assert widget.zoom() == pytest.approx(widget._fit_scale())
 
 
-def test_a_zoom_in_from_fit_on_a_large_source_lands_on_one_to_one():
-    """Fit may draw below native; the first manual zoom-in leaves it at 100%, never at 60%."""
+def test_a_zoom_in_from_fit_steps_from_the_fit_scale_and_one_to_one_stays_exact():
+    """A frame fitted far below 1:1 must zoom in from that scale, not jump to 1:1 in one notch.
+
+    Native DPR frames made the old floor wrong: a 2880x2160 result in a 417x632 pane fits at 0.145, so a wheel-in
+    asked for 0.16 and got 1.0 (a 7x crop), and 270 wheel-out notches answered 1.000 while the picture stayed cropped
+    (measured 2026-12-14). The wheel now walks from the fitted scale; actual size remains an EXACT verb.
+    """
     _app = QApplication.instance() or QApplication([])
     widget = VideoPreviewSurface()
     widget.resize(640, 400)
@@ -690,11 +698,17 @@ def test_a_zoom_in_from_fit_on_a_large_source_lands_on_one_to_one():
     widget.reset_view()
     fit = widget._fit_scale()
     assert fit < 1.0, f"this case needs a source bigger than the pane, fit was {fit}"
-    # What one wheel-in notch asks from the fitted base (factor 1.1): the applied range starts at 1:1.
     widget.set_zoom(fit * 1.1)
-    assert widget.zoom_is_fit() is False, "a zoom-in must leave the fitted view"
-    assert widget.zoom() == pytest.approx(1.0), "the first manual zoom-in is 1:1, not a sub-native factor"
+    assert widget.zoom_is_fit() is False, "a zoom-in leaves the fitted view"
+    assert widget.zoom() == pytest.approx(fit * 1.1), "one notch from Fit is one notch, not 1:1"
 
-    # From 1:1 the same wheel still moves down: the floor is a floor, not a latch.
-    widget.set_zoom(1.0 / 1.1)
-    assert widget.zoom() == pytest.approx(1.0), "a zoom-out at the floor stays at 1:1"
+    widget.set_zoom(widget.zoom() * 1.1)
+    assert widget.zoom() == pytest.approx(fit * 1.21), "the wheel keeps stepping from the drawn scale"
+
+    widget.set_zoom(1.0, exact=True)
+    assert widget.zoom() == pytest.approx(1.0), "the actual-size verb still reaches native exactly"
+
+    for _ in range(12):
+        widget.set_zoom(widget.zoom() / 1.1)
+    assert widget.zoom_is_fit() is True, "wheeling out from 1:1 returns to the whole-frame view"
+    assert widget.zoom() == pytest.approx(fit)
