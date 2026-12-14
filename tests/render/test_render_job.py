@@ -439,7 +439,7 @@ def test_finish_stops_the_painters_freezes_the_card_and_hands_over_in_that_order
     assert host._bridge.cleared == 1, "the pending seek was not dropped with the block"
 
     # THE CARD KEEPS THE RUN'S LAST NUMBERS, with the honest state word (never a stale `Rendering`).
-    assert controller._run_card_final == (493, 493, 100, "", "24", "Idle", "0:12:34"), (
+    assert controller._run_card_final == (493, 493, 100, "", "24.0", "Idle", "0:12:34"), (
         f"the finished card lost the run's numbers: {controller._run_card_final!r}")
     assert host._render_started_mono is None, "the render clock outlived the pass"
     assert host.page_handles.general.inputFileText.enabled is True

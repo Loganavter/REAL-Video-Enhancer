@@ -40,6 +40,7 @@ from ..preview.port import PreviewHostPort
 from ..preview.shadow import MismatchView, ShadowEngine
 from ..preview.state import PreviewBackendKind
 from ..preview.use_cases import job
+from ..render_jobs import fps_number
 
 __all__ = ["PassVerdict", "RenderJobController", "job_ok", "pane_keeps_its_frame", "pass_verdict"]
 
@@ -233,13 +234,15 @@ class RenderJobController(QObject):
         percent = int(round(100.0 * frame / total)) if total else 0
         elapsed = format_eta(max(0.0, time.monotonic() - started)) if started is not None else "0:00:00"
         eta = self._host_field("eta", 0)
-        fps = self._host_field("fps", 0)
+        # The card's ONE fps spelling (`24.0`, not the int copy `self.fps`): the finished job froze `24` while the
+        # live tick printed `24.0`, so the decimal vanished the moment the pass ended (measured 2026-12-14).
+        fps = fps_number(self._host_field("fps_value", 0.0) or self._host_field("fps", 0))
         self._run_card_final = (
             frame,
             total,
             percent,
             str(eta) if eta else "",
-            str(fps) if fps else "",
+            fps,
             str(status),
             elapsed,
         )

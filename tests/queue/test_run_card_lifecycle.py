@@ -183,7 +183,7 @@ def test_a_finished_job_leaves_its_last_numbers_on_the_card(language, qapp):
     assert page.infoFrameLine.text().endswith(f"{TOTAL_FRAMES} / {TOTAL_FRAMES}"), (
         f"a finished job's frame counter was thrown away: {page.infoFrameLine.text()!r}")
     assert "100%" in page.infoRemainingLine.text(), page.infoRemainingLine.text()
-    assert page.infoFps.text() == "24", f"the final rate was lost: {page.infoFps.text()!r}"
+    assert page.infoFps.text() == "24.0", f"the final rate was lost: {page.infoFps.text()!r}"
     assert "0:12:34" in page.infoElapsed.text(), (
         f"the total elapsed was lost: {page.infoElapsed.text()!r}")
     assert page.infoStatus.text() == "", (
@@ -232,7 +232,7 @@ def test_the_completion_path_keeps_the_final_rate_for_the_card(language, qapp):
     assert tab.fps == 24, "the completion path threw the final rate away before the card could freeze it"
 
     tab._freeze_run_card("Idle")
-    assert page.infoFps.text() == "24", f"the finished card lost the final rate: {page.infoFps.text()!r}"
+    assert page.infoFps.text() == "24.0", f"the finished card lost the final rate: {page.infoFps.text()!r}"
     assert page.infoFrameLine.text().endswith(f"{TOTAL_FRAMES} / {TOTAL_FRAMES}")
     assert "100%" in page.infoRemainingLine.text()
 
