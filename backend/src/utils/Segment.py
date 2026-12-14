@@ -3,6 +3,20 @@
 from __future__ import annotations
 
 
+def read_bounds(start_time, end_time):
+    """The (start, end) bounds a render hands its reader and writer.
+
+    A whole-file render has NO end bound. The renderer used to synthesize one from
+    `OpenCVInfo.get_duration_seconds()` = `CAP_PROP_FRAME_COUNT / get_fps()`, and `get_fps()` is rounded to two
+    decimals: 9752 frames / 23.98 = 406.672 s while the real 24000/1001 stream lasts 406.740 s and its last frame
+    starts at 406.698 s. The `-t 406.672227` reader then dropped that last frame, so a clean render wrote 9751 of
+    9752 pictures and the completeness check failed it (measured 2026-12-14 on `Untitled1.mov`). An unbounded read
+    streams to EOF and sees every decodable frame; an explicit trim still passes its own end_time through.
+    """
+    start = 0 if start_time is None else start_time
+    return start, end_time
+
+
 def segment_args(start_time, end_time) -> list[str]:
     """The ffmpeg arguments that bound a read to ``[start_time, end_time]``.
 

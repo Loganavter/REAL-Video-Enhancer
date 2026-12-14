@@ -338,10 +338,11 @@ class Render:
         if not videoInfo.is_valid_video:
             log("Input video is not valid!")
         
-        if start_time is None:
-            start_time = 0
-        if end_time is None:
-            end_time = videoInfo.get_duration_seconds()
+        # A whole-file render has no end bound: the old synthesized `end_time` was
+        # `CAP_PROP_FRAME_COUNT / rounded_fps` (9752 / 23.98 = 406.672 s for a 406.740 s stream) and its `-t` cut the
+        # last frame off (measured 2026-12-14: 9751 of 9752 frames, clean exit failed by the completeness check).
+        from .utils.Segment import read_bounds
+        start_time, end_time = read_bounds(start_time, end_time)
 
         self.width, self.height = videoInfo.get_width_x_height()
         self.originalWidth = self.width

@@ -21,7 +21,7 @@ BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-from src.utils.Segment import audio_trim_filter, segment_args  # noqa: E402
+from src.utils.Segment import audio_trim_filter, read_bounds, segment_args  # noqa: E402
 
 FFMPEG = os.path.join(os.path.dirname(BACKEND_DIR), "bin", "ffmpeg")
 
@@ -36,6 +36,23 @@ FFMPEG = os.path.join(os.path.dirname(BACKEND_DIR), "bin", "ffmpeg")
 ])
 def test_segment_args(start, end, expected):
     assert segment_args(start, end) == expected
+
+
+@pytest.mark.parametrize("start,end,expected", [
+    (None, None, (0, None)),          # whole file: NO synthesized end bound
+    (0, None, (0, None)),
+    (None, 8, (0, 8)),                # an explicit end is kept as given
+    (1.5, 9.25, (1.5, 9.25)),
+])
+def test_read_bounds_never_invents_an_end_bound(start, end, expected):
+    """A full-file render streams to EOF: a synthesized end from `frames / rounded_fps` cut the last frame off.
+
+    Measured 2026-12-14: `Untitled1.mov` (9752 packets, 24000/1001 fps, last frame PTS 406.698 s) got
+    `-t 406.672227` from 9752 / 23.98; the reader emitted 9751 pictures and the clean render was failed as short.
+    """
+    assert read_bounds(start, end) == expected
+    start_out, end_out = read_bounds(start, end)
+    assert segment_args(start_out, end_out) == ([] if end is None else segment_args(start, end))
 
 
 def _make_clip(path, seconds=4, fps=25, size="160x120"):
