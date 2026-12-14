@@ -28,7 +28,7 @@ The contracts pinned here, and why each is a behaviour rather than a shape:
   byte-identical - and the grid is not rebuilt (the counter does not move).
 
 The minimum per stage is stated once (`INFO_STAGE_MIN_PX = 82`); the decision is pure arithmetic over
-`_ribbon_available_px` (card minus strip padding, both anchors and gaps) and is pinned by
+`_ribbon_available_px` (card minus strip padding, the frame-count anchor and gap) and is pinned by
 `test_the_column_arithmetic_reflows_at_the_stated_minimum`.
 
 Runs offscreen only. What needs a window: the LOOK of a 3+2 band (the chevron between the two stages of a short last
@@ -63,7 +63,6 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_RIBBON_ANCHOR_IN_PX,
-    INFO_RIBBON_ANCHOR_OUT_PX,
     INFO_RIBBON_BAND_ROWS,
     INFO_RIBBON_STRIP_GAP_PX,
     INFO_RIBBON_STRIP_PAD_PX,
@@ -71,6 +70,7 @@ from src.ui.pages.general_settings import (  # noqa: E402
     INFO_ROW_GAP_PX,
     INFO_STAGE_MIN_PX,
     INFO_STAGE_ORDER,
+    INFO_STAGE_TRACK_TOKEN,
     INFO_STAGE_TOOLTIP_MODEL_CHARS,
     INFO_TRACK_DOT_X_PX,
     INFO_TRACK_HEIGHT_PX,
@@ -276,15 +276,16 @@ def test_the_shipped_column_keeps_one_row_of_five_with_every_name_whole(language
         assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
 
     # The chain's track replaces the per-cell chevron: every cell carries the rows, the neutral rail and the stage's
-    # accent region (ring/dot + active underline), and the frame anchors stay on both ends.
+    # accent region (ring/dot + active underline), the frame-count anchor stays on the left, and no frame
+    # pictograms sit beside the columns.
     for key, _share in INFO_STAGE_ORDER:
         button = page.infoStages[key]["button"]
         assert [region.id for region in button.regions()] == [MAIN_REGION, RAIL_REGION, ACCENT_REGION]
         assert button.region(RAIL_REGION).path_fn is not None
         assert button.region(ACCENT_REGION).path_fn is not None
-    assert page.infoRibbonInAnchor.isVisible() and page.infoRibbonOutAnchor.isVisible()
+    assert page.infoRibbonInAnchor.isVisible()
     assert page.infoRibbonInAnchor.width() == scaled_px(INFO_RIBBON_ANCHOR_IN_PX)
-    assert page.infoRibbonOutAnchor.width() == scaled_px(INFO_RIBBON_ANCHOR_OUT_PX)
+    assert not hasattr(page, "infoRibbonOutAnchor"), "the right frame pictogram anchor is gone"
     # The cell is the track band, its gap and the rows now - one widget, so its height is the whole band.
     assert page.infoStages["Upscale"]["button"].height() == page._stage_cell_height()
 
@@ -324,8 +325,9 @@ def test_a_narrow_column_stacks_the_stages_and_grows_the_ribbon(language, qapp):
         assert needed <= _text_width(page, key), (
             f"{key}'s caption needs {needed} px and its narrowed cell gives it {_text_width(page, key)} px")
 
-    # Both frame anchors stay visible beside the stacked bands.
-    assert page.infoRibbonInAnchor.isVisible() and page.infoRibbonOutAnchor.isVisible()
+    # The frame-count anchor stays visible beside the stacked bands; no right pictogram anchor.
+    assert page.infoRibbonInAnchor.isVisible()
+    assert not hasattr(page, "infoRibbonOutAnchor")
 
     # The height is the extra band, not a repainted row: the second band's cell and the gutter between the bands.
     narrow_height = page.infoRibbonLayout.geometry().height()
@@ -444,7 +446,7 @@ def test_the_narrow_card_keeps_every_name_whole(language, qapp):
     has to keep the design's per-stage shares so the longest name always gets its width. One pixel under the 3-column
     floor the ribbon takes a band, and there the 2-column row is wide enough for the same names.
     """
-    for card in (370, 340):
+    for card in (370, 320):
         page = _page(qapp)
         _at(page, qapp, card)
         available = page._ribbon_available_px(page._ribbon_width_px())
@@ -459,7 +461,7 @@ def test_the_narrow_card_keeps_every_name_whole(language, qapp):
                 f"{key}'s caption needs {needed} px and its {card} px card gave it {_text_width(page, key)} px")
             assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
     page = _page(qapp)
-    _at(page, qapp, 340)
+    _at(page, qapp, 320)
     assert _bands(page) == [["Interpolate", "Decompress"], ["Denoise", "Deblur"], ["Upscale"]], (
         "under the 3-column floor the ribbon must stack, not elide")
 
@@ -575,16 +577,16 @@ def test_a_hover_plates_the_cell_under_the_pointer_only(language, qapp):
 
 
 def test_the_column_arithmetic_reflows_at_the_stated_minimum():
-    """The decision is pure arithmetic: 82 px of text per stage, minus the strip padding, both anchors and the gaps."""
+    """The decision is pure arithmetic: 82 px of text per stage, minus the strip padding, the count anchor and gap."""
     stages = len(INFO_STAGE_ORDER)
     cell = INFO_STAGE_MIN_PX
     assert cell == 82
 
-    # The overhead the frame anchors and strip padding take from the card before any stage is placed:
-    # 2*8 strip padding + 56 input anchor + 24 output anchor + 2*6 gaps = 108 px of the card's width.
-    overhead = (2 * INFO_RIBBON_STRIP_PAD_PX + INFO_RIBBON_ANCHOR_IN_PX + INFO_RIBBON_ANCHOR_OUT_PX
-                + 2 * INFO_RIBBON_STRIP_GAP_PX)
-    assert overhead == 108
+    # The overhead the frame-count anchor and strip padding take from the card before any stage is placed:
+    # 2*8 strip padding + 56 frame-count anchor + 1*6 gap = 78 px of the card's width (the two pictogram anchors
+    # and their extra gap are gone).
+    overhead = (2 * INFO_RIBBON_STRIP_PAD_PX + INFO_RIBBON_ANCHOR_IN_PX + INFO_RIBBON_STRIP_GAP_PX)
+    assert overhead == 78
 
     # The five-wide fixture: five cells at the floor fit one row, and one pixel less does not.
     shipped_inner = SHIPPED_PX - overhead
@@ -764,13 +766,13 @@ def test_the_off_stage_rows_resolve_their_colour_from_the_live_theme(language, q
 
 
 def test_the_rail_states_the_live_theme_colour(language, qapp):
-    """The accent region carries the stage's fixed accent when on, the separator token when off; the rail line is
-    always the neutral separator token.
+    """The accent region carries the stage's fixed accent when on, the track token when off; the rail line is always
+    the neutral track token (not the hover wash).
 
     A `Text(color_token=...)` followed the palette by itself; a region's `override_bg_color` is a QColor taken once, so
     the paint pass restates it - and this pins that it does: the off stages' ring and the neutral line follow
-    `separator.color` across a theme switch, while the enabled stages keep their own stage accent (the same colour as
-    their deck tile).
+    `INFO_STAGE_TRACK_TOKEN` across a theme switch, while the enabled stages keep their own stage accent (the same
+    colour as their deck tile).
     """
     from PySide6.QtGui import QColor
 
@@ -779,7 +781,8 @@ def test_the_rail_states_the_live_theme_colour(language, qapp):
     from src.ui.pages.general_settings import INFO_STAGE_TILE_IDS, STAGE_ACCENTS
 
     theme = ThemeManager.get_instance()
-    separator_before = theme.try_get_color("separator.color")
+    track_before = theme.try_get_color(INFO_STAGE_TRACK_TOKEN)
+    hover_token = theme.try_get_color("list_item.background.hover")
     page = _page(qapp)
 
     def rail(key: str):
@@ -789,12 +792,15 @@ def test_the_rail_states_the_live_theme_colour(language, qapp):
         return page.infoStages[key]["button"].region(ACCENT_REGION).override_bg_color
 
     try:
+        assert track_before is not None and hover_token is not None
+        assert track_before.name() != hover_token.name(), (
+            "the track token collapsed onto the hover wash - the line read as the hover plate")
         assert accent("Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]]), (
             "an enabled stage's accent region is not its stage accent")
-        assert accent("Deblur") == separator_before, "an off stage's ring is not the hairline token"
-        assert rail("Interpolate") == separator_before and rail("Deblur") == separator_before, (
+        assert accent("Deblur") == track_before, "an off stage's ring is not the track token"
+        assert rail("Interpolate") == track_before and rail("Deblur") == track_before, (
             "the continuous track line must stay neutral for every stage")
-        theme.set_color("separator.color", QColor("#0000ff"))
+        theme.set_color(INFO_STAGE_TRACK_TOKEN, QColor("#0000ff"))
         _settle(qapp)
         assert accent("Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]]), (
             "the enabled accent changed its stage accent across a theme switch")
@@ -802,6 +808,6 @@ def test_the_rail_states_the_live_theme_colour(language, qapp):
         assert rail("Interpolate").name() == "#0000ff" and rail("Deblur").name() == "#0000ff", (
             "the neutral track line kept a stale colour across a theme switch")
     finally:
-        if separator_before is not None:
-            theme.set_color("separator.color", separator_before)
+        if track_before is not None:
+            theme.set_color(INFO_STAGE_TRACK_TOKEN, track_before)
         _settle(qapp)
