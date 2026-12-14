@@ -9,6 +9,10 @@ TensorRT 10.12 / fp16, levels 3 vs 5, same-session interleaved rounds) says:
   the 32nf12nb config 904 s / 1549 s / 122 s. Compact builds measured <=101 s at every shape.
 - SPAN (both configs), DRUNet, DnCNN, PLKSR, OmniSR and RIFE 4.6 gain ~0% (DRUNet @1920x1080:
   +0.0% for a 206 s -> 2161 s build). SCUNet @854x480 measured 83% SLOWER at level 5.
+- Level 4 measured once outside the map sessions (ESRGAN 64nf23nb @854x480: build 1019 s,
+  427 ms/call - against level 3's 198 s / 525 ms and level 5's 1693 s / 417 ms in-session):
+  most of level 5's gain at 60% of its build cost, still over the budget at frame shapes, so
+  the adapter does not use it yet; revisit if the budget rises.
 - DAT and SwinIR do not build through the shipped path at all (wrapper/export failures), so no
   level applies to them today.
 
