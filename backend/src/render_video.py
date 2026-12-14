@@ -640,6 +640,11 @@ class Render:
 
         # created together with the gate, below; None means a reused frame is emitted verbatim
         self.temporalCorrection = None
+        # Default before the gate block: the restoration path (denoise/deblur/decompress) reads the gate's
+        # scene-cut/depth facts even when no gate was created (a stage that is not the upscale-only case), and a
+        # missing attribute crashed the render thread with `'Render' object has no attribute 'temporalReuse'`
+        # (live 2026-12-14, denoise DRUNET + 2x-AnsiScale). `getattr(None, ...)` answers the same defaults.
+        self.temporalReuse = None
         self.temporalReuseCorrection = bool(temporal_reuse_correction)
         # always present: the render loop asks about it on every frame, including runs with
         # --no_temporal_reuse where no gate is created (missing it crashed the render thread).
