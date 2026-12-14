@@ -614,6 +614,19 @@ def test_model_names_are_elided_one_by_one_when_the_column_is_tight(qapp):
     assert "2x-Futsuu-Anime(1).pth" in row.tooltip_for_region(QUEUE_REGION_PROPS)
 
 
+def test_the_fitted_line_never_paints_a_bare_ellipsis_model(qapp):
+    """A tight column drops a model whose name would render as only `(…)` - no empty-parenthesis artifact."""
+    from src.ui.queue.queue_rows import QueueRowMetrics, _fit_props_line, queue_row_properties
+
+    job = _job_with_models()
+    full = queue_row_properties(job)
+    font = QueueRowMetrics.resolve().meta_font
+    for width in range(250, 700, 6):
+        fitted = _fit_props_line(full, width, font)
+        if fitted is not None:
+            assert "(…)" not in fitted, f"a {width}px column painted a bare ellipsis model: {fitted!r}"
+
+
 def test_a_wide_column_paints_the_model_names(qapp):
     """The other side: when the column holds the full line, the row prints it - the names are not reserved for hover.
 

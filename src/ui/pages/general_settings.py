@@ -10,13 +10,14 @@ counts that gate records.
 from __future__ import annotations
 
 import json
+import math
 import os
 
 from dataclasses import dataclass
 
 from PySide6.QtCore import (QCoreApplication, QElapsedTimer, QEvent, QObject, QPointF, QRectF, QSettings,
     QSize, QStandardPaths, Qt, QTimer)
-from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QGridLayout, QHBoxLayout,
     QSizePolicy, QSpacerItem, QStyle, QVBoxLayout, QWidget)
 import resources_rc  # noqa: F401 - registers the compiled Qt resources
@@ -26,7 +27,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px
 from sli_ui_toolkit.ui.widgets.buttons.content import RowsContent
 from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, ComboBox, CustomLineEdit, DoubleSpinBox,
-    ImageLabel, OverlayScrollArea, ProgressBar, SurfacePanel, SurfaceScrollArea, Text)
+    OverlayScrollArea, ProgressBar, SurfacePanel, SurfaceScrollArea, Text, ThemedWidget)
 from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.widgets.tile_preview import TilePreview
@@ -155,6 +156,7 @@ INFO_TRACK_UNDERLINE_PX = 2
 INFO_VALUE_GAP_PX = 4
 INFO_RIBBON_STRIP_PAD_PX = 8
 INFO_RIBBON_STRIP_GAP_PX = 6
+INFO_RIBBON_ANCHOR_GAP_PX = 1
 INFO_RIBBON_STRIP_RADIUS_PX = 8
 INFO_RIBBON_ANCHOR_IN_PX = 56
 INFO_RIBBON_ANCHOR_OUT_PX = 24
@@ -182,14 +184,15 @@ INFO_RIBBON_TEXT_ROW = 0
 INFO_RIBBON_GUTTER_ROW = 1
 INFO_RIBBON_BAND_ROWS = 2
 
-#: One stage's Button is TWO regions: `main` carries the three rows and the hover plate, `rail` is the track region
-#: whose explicit path draws the continuous connecting line, its node dot and the active stage's underline. `main` is
-#: FIRST so the toolkit's `group=` fill belongs to it; `rail`'s `path_fn` is the documented exception that paints its
-#: own shapes inside the same hover group. Hover is mirrored across both regions, so a pointer anywhere on the cell
-#: lights the same plate.
+#: One stage's Button is THREE regions: `main` carries the three rows and the hover plate, `rail` is the neutral
+#: connecting line, and `accent` carries the stage's ring/dot and active underline. `main` is FIRST so the toolkit's
+#: `group=` fill belongs to it; `rail` and `accent` use the documented `path_fn` exception to paint their own shapes
+#: inside the same hover group. Hover is mirrored across all three regions, so a pointer anywhere on the cell lights
+#: the same plate.
 INFO_STAGE_MAIN_REGION = "main"
 INFO_STAGE_RAIL_REGION = "rail"
-#: The hover group the two regions share: one cell, one hover surface (`region_states` reports HOVERED on both).
+INFO_STAGE_ACCENT_REGION = "accent"
+#: The hover group the regions share: one cell, one hover surface (`region_states` reports HOVERED on all three).
 INFO_STAGE_HOVER_GROUP = "stage"
 #: The DESIGN gap between two ribbon bands: a stage stacked under another needs to read as its own row, not as a
 #: fourth line of the one above.
@@ -550,26 +553,44 @@ def stage_rail_rect(rect: QRectF) -> QRectF:
     return QRectF(rect)
 
 
-def stage_track_path(active: bool):
-    """Return the explicit track path for a stage: connecting line + node dot (+ underline when enabled)."""
+def stage_track_path():
+    """The neutral connecting line across one stage cell (the track is one continuous line, never per-stage tint)."""
     def path_fn(rect: QRectF) -> QPainterPath:
         path = QPainterPath()
-        path.setFillRule(Qt.FillRule.WindingFill)
-        top = rect.top()
         band = float(stage_track_height_px())
-        center_y = top + band / 2.0
+        center_y = rect.top() + band / 2.0
         line_h = max(1, scaled_px(INFO_TRACK_LINE_PX))
         path.addRect(QRectF(rect.left(), center_y - line_h / 2.0, rect.width(), line_h))
+        return path
+    return path_fn
+
+
+def stage_accent_path(enabled: bool):
+    """The stage's own track mark: a hollow ring when off, a filled node dot and active underline when on.
+
+    Kept in its own region so the continuous line stays neutral: a single path could not carry two colours, and
+    building the ring from odd-even ellipses inside the line path would punch a hole where the line crosses it.
+    """
+    def path_fn(rect: QRectF) -> QPainterPath:
+        path = QPainterPath()
+        band = float(stage_track_height_px())
+        center_y = rect.top() + band / 2.0
         radius = max(1.5, float(scaled_px(INFO_TRACK_DOT_RADIUS_PX)))
         dot_x = rect.left() + max(radius + 1.0, float(scaled_px(INFO_TRACK_DOT_X_PX)))
+        if not enabled:
+            path.setFillRule(Qt.FillRule.OddEvenFill)
+            path.addEllipse(QPointF(dot_x, center_y), radius, radius)
+            inner = max(1.0, radius * 0.58)
+            path.addEllipse(QPointF(dot_x, center_y), inner, inner)
+            return path
+        path.setFillRule(Qt.FillRule.WindingFill)
         path.addEllipse(QPointF(dot_x, center_y), radius, radius)
-        if active:
-            bar_h = max(1, scaled_px(INFO_TRACK_UNDERLINE_PX))
-            inset = max(2, scaled_px(6))
-            width = max(0.0, rect.width() - inset)
-            if width > 0.0:
-                path.addRoundedRect(QRectF(rect.left(), rect.bottom() - bar_h, width, bar_h),
-                                    bar_h / 2.0, bar_h / 2.0)
+        bar_h = max(1, scaled_px(INFO_TRACK_UNDERLINE_PX))
+        inset = max(2, scaled_px(6))
+        width = max(0.0, rect.width() - inset)
+        if width > 0.0:
+            path.addRoundedRect(QRectF(rect.left(), rect.bottom() - bar_h, width, bar_h),
+                                bar_h / 2.0, bar_h / 2.0)
         return path
     return path_fn
 
@@ -581,84 +602,96 @@ def stage_main_rect(rect: QRectF) -> QRectF:
                   max(0.0, rect.bottom() - top))
 
 
-def ribbon_anchor_pixmap(kind: str, ink: QColor, plate: QColor, width: int, height: int,
-                         dpr: float = 1.0) -> QPixmap:
-    """A tiny self-drawn film-frame icon for the chain's input/output anchors.
+class _RibbonAnchorGlyph(ThemedWidget, QWidget):
+    """A vector film-frame glyph for the chain's input/output anchors.
 
-    Drawn here instead of loading the bundled SVG so it works under the test stub too (resources_rc is a stub in the
-    test tree) and so the loop badge and the check overlay are one crisp glyph. `ink`/`plate` are resolved by the
-    caller per theme; nothing module-level caches a QColor (theme-read-at-build gate).
+    Painted as vector paths in the widget's own LOGICAL coordinates, so Qt's painter applies the device ratio once:
+    there is no raster allocated here, no DPR read, and the glyph stays crisp on HiDPI and at every UI scale (the
+    toolkit's DPR contract). `ThemedWidget` subscribes to `theme_changed`; the ink and the knockout plate are resolved
+    from the live palette on every paint, so a theme switch needs no repaint handler of its own.
     """
-    dpr = max(1.0, float(dpr or 1.0))
-    logical_w, logical_h = max(1, int(width)), max(1, int(height))
-    pixmap = QPixmap(int(round(logical_w * dpr)), int(round(logical_h * dpr)))
-    pixmap.fill(Qt.GlobalColor.transparent)
-    pixmap.setDevicePixelRatio(dpr)
-    p = QPainter(pixmap)
-    try:
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        p.scale(dpr, dpr)
-        design_w, design_h = (30.0, 26.0) if kind == "in" else (24.0, 24.0)
-        p.scale(logical_w / design_w, logical_h / design_h)
-        pen = QPen(QColor(ink))
-        pen.setWidthF(1.6)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        if kind == "in":
-            frame = QRectF(2.5, 5.0, 22.0, 16.0)
-            p.drawRoundedRect(frame, 2.8, 2.8)
-            p.drawLine(QPointF(7.5, 5.0), QPointF(7.5, 21.0))
-            p.drawLine(QPointF(19.5, 5.0), QPointF(19.5, 21.0))
-            # Small loop badge over the top-right corner: a filled disc in the plate colour + a circular arrow.
-            center = QPointF(22.7, 5.8)
-            badge_r = 5.4
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(plate))
-            p.drawEllipse(center, badge_r, badge_r)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            loop_pen = QPen(QColor(ink))
-            loop_pen.setWidthF(1.35)
-            loop_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(loop_pen)
-            arc_rect = QRectF(center.x() - 3.1, center.y() - 3.1, 6.2, 6.2)
-            p.drawArc(arc_rect, 55 * 16, 265 * 16)
-            # Arrowhead at the arc end (angle 55 degrees, Qt's counter-clockwise convention).
-            import math
-            end_angle = math.radians(55.0)
-            ex = center.x() + 3.1 * math.cos(end_angle)
-            ey = center.y() - 3.1 * math.sin(end_angle)
-            head = QPainterPath()
-            head.moveTo(ex + 0.9, ey - 1.9)
-            head.lineTo(ex + 1.1, ey + 1.0)
-            head.lineTo(ex - 1.8, ey + 0.2)
-            head.closeSubpath()
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(ink))
-            p.drawPath(head)
-        else:
-            frame = QRectF(2.0, 5.5, 20.0, 14.0)
-            p.drawRoundedRect(frame, 2.5, 2.5)
-            p.drawLine(QPointF(6.5, 5.5), QPointF(6.5, 19.5))
-            p.drawLine(QPointF(17.5, 5.5), QPointF(17.5, 19.5))
-            # Output check badge at the bottom-right corner.
-            center = QPointF(18.0, 17.6)
-            badge_r = 4.6
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(plate))
-            p.drawEllipse(center, badge_r, badge_r)
-            check_pen = QPen(QColor(ink))
-            check_pen.setWidthF(1.5)
-            check_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            check_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            p.setPen(check_pen)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPolyline([QPointF(15.7, 17.7), QPointF(17.5, 19.4), QPointF(20.4, 15.8)])
-    finally:
-        p.end()
-    return pixmap
 
+    #: Design box each glyph is drawn in (`in` is a little wider than the output's).
+    _DESIGN_IN = 26.0
+    _DESIGN_OUT = 24.0
+
+    def __init__(self, parent: QWidget, kind: str) -> None:
+        self.kind = "in" if kind == "in" else "out"
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt API
+        rect = self.rect()
+        if rect.width() <= 0 or rect.height() <= 0:
+            return
+        tm = self._theme_manager
+        ink = tm.try_get_color("label.text.muted") or QColor(140, 150, 165)
+        plate = tm.try_get_color("dialog.background") or QColor(31, 35, 42)
+        design = self._DESIGN_IN if self.kind == "in" else self._DESIGN_OUT
+        scale = min(rect.width(), rect.height()) / design
+        painter = QPainter(self)
+        if not painter.isActive():
+            return
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.translate((rect.width() - design * scale) / 2.0, (rect.height() - design * scale) / 2.0)
+            painter.scale(scale, scale)
+            pen = QPen(QColor(ink))
+            pen.setWidthF(1.8)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            if self.kind == "in":
+                frame = QRectF(1.8, 5.0, 19.4, 14.0)
+                painter.drawRoundedRect(frame, 2.6, 2.6)
+                painter.drawLine(QPointF(6.4, 5.0), QPointF(6.4, 19.0))
+                painter.drawLine(QPointF(16.6, 5.0), QPointF(16.6, 19.0))
+                center = QPointF(20.6, 5.6)
+                badge_r = 4.7
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(plate))
+                painter.drawEllipse(center, badge_r, badge_r)
+                loop_pen = QPen(QColor(ink))
+                loop_pen.setWidthF(1.45)
+                loop_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                painter.setPen(loop_pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                arc_r = 2.9
+                painter.drawArc(QRectF(center.x() - arc_r, center.y() - arc_r, arc_r * 2.0, arc_r * 2.0),
+                                55 * 16, 265 * 16)
+                end_angle = math.radians(55.0)
+                ex = center.x() + arc_r * math.cos(end_angle)
+                ey = center.y() - arc_r * math.sin(end_angle)
+                head = QPainterPath()
+                head.moveTo(ex + 0.8, ey - 1.7)
+                head.lineTo(ex + 1.0, ey + 0.9)
+                head.lineTo(ex - 1.6, ey + 0.2)
+                head.closeSubpath()
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(ink))
+                painter.drawPath(head)
+            else:
+                frame = QRectF(1.8, 4.2, 18.4, 13.6)
+                painter.drawRoundedRect(frame, 2.5, 2.5)
+                painter.drawLine(QPointF(6.2, 4.2), QPointF(6.2, 17.8))
+                painter.drawLine(QPointF(15.8, 4.2), QPointF(15.8, 17.8))
+                center = QPointF(18.6, 17.0)
+                badge_r = 4.6
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(plate))
+                painter.drawEllipse(center, badge_r, badge_r)
+                check_pen = QPen(QColor(ink))
+                check_pen.setWidthF(1.6)
+                check_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                check_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                painter.setPen(check_pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawPolyline([QPointF(16.2, 17.0), QPointF(17.8, 18.6), QPointF(20.6, 15.4)])
+        finally:
+            painter.end()
 
 class _ThemeRepaintRelay(QObject):
     """Repaint the stage rows when the palette moves, and die with the page's widget.
@@ -1751,19 +1784,18 @@ class GeneralSettingsPage:
         self.infoRibbonStripLayout = QHBoxLayout(self.infoRibbonStrip)
         scale_layout(self.infoRibbonStripLayout,
                      margins=(INFO_RIBBON_STRIP_PAD_PX, INFO_RIBBON_STRIP_PAD_PX,
-                              INFO_RIBBON_STRIP_PAD_PX, INFO_RIBBON_STRIP_PAD_PX))
-        self.infoRibbonStripLayout.setSpacing(scaled_px(INFO_RIBBON_STRIP_GAP_PX))
+                              INFO_RIBBON_STRIP_PAD_PX, INFO_RIBBON_STRIP_PAD_PX),
+                     spacing=INFO_RIBBON_STRIP_GAP_PX)
 
         self.infoRibbonInAnchor = QWidget(self.infoRibbonStrip)
         self.infoRibbonInAnchor.setObjectName("videoInfoRibbonInAnchor")
         self.infoRibbonInAnchor.setFixedWidth(scaled_px(INFO_RIBBON_ANCHOR_IN_PX))
         self.infoRibbonInAnchorLayout = QVBoxLayout(self.infoRibbonInAnchor)
-        scale_layout(self.infoRibbonInAnchorLayout, margins=(0, 0, 0, 0))
-        self.infoRibbonInAnchorLayout.setSpacing(1)
+        scale_layout(self.infoRibbonInAnchorLayout, margins=(0, 0, 0, 0),
+                     spacing=INFO_RIBBON_ANCHOR_GAP_PX)
         self.infoRibbonInAnchorLayout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
-        self.infoRibbonInIcon = ImageLabel(self.infoRibbonInAnchor, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.infoRibbonInIcon = _RibbonAnchorGlyph(self.infoRibbonInAnchor, "in")
         self.infoRibbonInIcon.setObjectName("videoInfoRibbonInIcon")
-        self.infoRibbonInIcon.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.infoRibbonInIcon.setFixedSize(scaled_px(INFO_RIBBON_ANCHOR_ICON_IN_PX),
                                            scaled_px(INFO_RIBBON_ANCHOR_ICON_IN_PX))
         self.infoRibbonFrameCount = Text(self.infoRibbonInAnchor, color_token="label.text.muted",
@@ -1784,11 +1816,11 @@ class GeneralSettingsPage:
         self.infoRibbonOutAnchor.setObjectName("videoInfoRibbonOutAnchor")
         self.infoRibbonOutAnchor.setFixedWidth(scaled_px(INFO_RIBBON_ANCHOR_OUT_PX))
         self.infoRibbonOutAnchorLayout = QVBoxLayout(self.infoRibbonOutAnchor)
-        scale_layout(self.infoRibbonOutAnchorLayout, margins=(0, 0, 0, 0))
+        scale_layout(self.infoRibbonOutAnchorLayout, margins=(0, 0, 0, 0),
+                     spacing=INFO_RIBBON_ANCHOR_GAP_PX)
         self.infoRibbonOutAnchorLayout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
-        self.infoRibbonOutIcon = ImageLabel(self.infoRibbonOutAnchor, alignment=Qt.AlignmentFlag.AlignRight)
+        self.infoRibbonOutIcon = _RibbonAnchorGlyph(self.infoRibbonOutAnchor, "out")
         self.infoRibbonOutIcon.setObjectName("videoInfoRibbonOutIcon")
-        self.infoRibbonOutIcon.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.infoRibbonOutIcon.setFixedSize(scaled_px(INFO_RIBBON_ANCHOR_ICON_OUT_PX),
                                             scaled_px(INFO_RIBBON_ANCHOR_ICON_OUT_PX))
         self.infoRibbonOutAnchorLayout.addWidget(self.infoRibbonOutIcon, 0, Qt.AlignmentFlag.AlignRight)
@@ -1841,7 +1873,7 @@ class GeneralSettingsPage:
             # state; the hover is the PAGE's now (`_RibbonStageHoverFilter`): one cell under the pointer, never five.
             button = Button(parent=ribbon_host, variant=BARE_VARIANT, size=(0, 0),
                             content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                            regions=self._stage_regions())
+                            regions=self._stage_regions(stage_key))
             button.setObjectName(f"videoInfoStage{stage_key}")
             button.setSizePolicy(narrow)
             button.setMinimumWidth(0)
@@ -2512,20 +2544,25 @@ class GeneralSettingsPage:
         # old hint (measured 2026-12-11: the pane stayed 419 px with a 171 px hint until the next event loop turn).
         self._propagate_geometry(self.infoFilled)
 
-    def _stage_regions(self) -> list[ButtonRegion]:
-        """The two regions one stage's Button is made of, in paint order.
+    def _stage_regions(self, stage_key: str) -> list[ButtonRegion]:
+        """The three regions one stage's Button is made of, in paint order.
 
         `main` is FIRST because the toolkit paints a `group=` as a single fill: the first member's background is the
         united group rect (the whole cell) and its siblings' fills are empty, so the plate - the wash the owner's
-        screenshot shows - belongs to the rows region and covers the track band as well. The rail/track region states
-        its own colour through `path_fn` (the one region kind that always paints itself), `bg_locked` so a hover never
-        repaints the track as a plate. Both regions are the same on every stage.
+        screenshot shows - belongs to the rows region and covers the track band as well. The rail (the neutral
+        connecting line) and the accent (the stage's ring/dot and active underline) state their own colours through
+        `path_fn` - the one region kind that always paints itself - with `bg_locked` so a hover never repaints the
+        track as a plate. All three regions are the same on every stage.
         """
+        separator = self._token_color("separator.color")
         return [
             ButtonRegion(id=INFO_STAGE_MAIN_REGION, rect_fn=stage_main_rect, rows=[],
                          group=INFO_STAGE_HOVER_GROUP),
-            ButtonRegion(id=INFO_STAGE_RAIL_REGION, rect_fn=stage_rail_rect, path_fn=stage_track_path(False),
-                         bg_locked=True, override_bg_color=self._token_color("separator.color"),
+            ButtonRegion(id=INFO_STAGE_RAIL_REGION, rect_fn=stage_rail_rect, path_fn=stage_track_path(),
+                         bg_locked=True, override_bg_color=separator,
+                         group=INFO_STAGE_HOVER_GROUP),
+            ButtonRegion(id=INFO_STAGE_ACCENT_REGION, rect_fn=stage_rail_rect, path_fn=stage_accent_path(False),
+                         bg_locked=True, override_bg_color=separator,
                          group=INFO_STAGE_HOVER_GROUP),
         ]
 
@@ -2553,7 +2590,7 @@ class GeneralSettingsPage:
         """Wash ONE cell under the pointer; clear every sibling and restore this one on the way out.
 
         `bare` paints no fill, so the plate is the page's statement: `main` carries the `override_bg_color`, and because
-        the two regions share one `group=` the toolkit paints that fill as the UNITED cell rect - the track band comes
+        the three regions share one `group=` the toolkit paints that fill as the UNITED cell rect - the track band comes
         with the rows. Only the pointed-at cell may carry it: entering a cell clears the others (a missed
         `Leave` cannot leave a plate behind), and leaving restores exactly the colour `main` had before the pointer
         arrived (`_stage_hover_restore`, `None` at rest).
@@ -2620,20 +2657,26 @@ class GeneralSettingsPage:
             return
 
         muted = self._muted_color()
+        separator = self._token_color("separator.color")
         cell_height = self._stage_cell_height()
         by_key = {stage.key: stage for stage in facts.stages}
         for key, widgets in self.infoStages.items():
             stage = by_key.get(key) or PipelineStage(key=key)
             button = widgets["button"]
             accent = self._stage_accent_color(key)
-            rail_color = accent if stage.enabled else self._token_color("separator.color")
-            # The rail/track colour is an exact QColor (a region cannot follow a token), so it is restated only when
-            # the state or the palette actually moved it.
-            if rail_color is not None and button.region(INFO_STAGE_RAIL_REGION).override_bg_color != rail_color:
-                button.update_region(INFO_STAGE_RAIL_REGION, override_bg_color=rail_color)
+            # The neutral track line is always the separator token; the accent region carries the stage's own hue
+            # when it runs and the hollow muted ring when it does not. Region colours are exact QColors, so they
+            # are restated only when the state or the palette actually moved them.
+            if (separator is not None
+                    and button.region(INFO_STAGE_RAIL_REGION).override_bg_color != separator):
+                button.update_region(INFO_STAGE_RAIL_REGION, override_bg_color=separator)
+            accent_color = accent if stage.enabled else separator
+            if (accent_color is not None
+                    and button.region(INFO_STAGE_ACCENT_REGION).override_bg_color != accent_color):
+                button.update_region(INFO_STAGE_ACCENT_REGION, override_bg_color=accent_color)
             if self._infoStageEnabled.get(key) != bool(stage.enabled):
-                # The explicit path carries the active underline only when the stage runs.
-                button.update_region(INFO_STAGE_RAIL_REGION, path_fn=stage_track_path(bool(stage.enabled)))
+                # The accent path is a hollow ring for an off stage and a filled dot + underline for a running one.
+                button.update_region(INFO_STAGE_ACCENT_REGION, path_fn=stage_accent_path(bool(stage.enabled)))
                 self._infoStageEnabled[key] = bool(stage.enabled)
             if stage.enabled:
                 value, sub = self._stage_state(stage, language)
@@ -2692,7 +2735,7 @@ class GeneralSettingsPage:
         return QColor(value) if value else (self._token_color("accent") or QColor(255, 255, 255))
 
     def _render_ribbon_anchor(self) -> None:
-        """State the frame-chain anchors: the frame count (`×N`) and the theme-tinted film/loop/check glyphs."""
+        """State the frame-chain anchor count (`×N`); the glyphs are vector widgets that paint from the live theme."""
         video_values = getattr(self, "_video_values", None)
         frames = 0
         if video_values:
@@ -2705,24 +2748,6 @@ class GeneralSettingsPage:
         count_widget = getattr(self, "infoRibbonFrameCount", None)
         if count_widget is not None:
             count_widget.setText(f"\u00d7{frames:,}" if frames > 0 else "")
-        in_icon = getattr(self, "infoRibbonInIcon", None)
-        out_icon = getattr(self, "infoRibbonOutIcon", None)
-        if in_icon is None or out_icon is None:
-            return
-        ink = self._token_color("label.text.muted") or QColor(140, 150, 165)
-        plate = (self._token_color("dialog.background") or self._token_color("surface.list")
-                 or QColor(31, 35, 42))
-        screen = QGuiApplication.primaryScreen()
-        dpr = float(screen.devicePixelRatio()) if screen is not None else 1.0
-        key = (ink.rgba(), plate.rgba(), in_icon.width(), in_icon.height(),
-               out_icon.width(), out_icon.height(), dpr)
-        if getattr(self, "_ribbon_anchor_icon_key", None) == key:
-            return
-        self._ribbon_anchor_icon_key = key
-        in_icon.setPixmap(ribbon_anchor_pixmap("in", ink, plate, max(1, in_icon.width()),
-                                               max(1, in_icon.height()), dpr))
-        out_icon.setPixmap(ribbon_anchor_pixmap("out", ink, plate, max(1, out_icon.width()),
-                                                max(1, out_icon.height()), dpr))
 
     @staticmethod
     def _muted_color():
@@ -2860,7 +2885,7 @@ class GeneralSettingsPage:
         its stages span the leftover slots (`ribbon_row_spans`) - the row starts flush at column 0 and ends flush on
         the right edge. A band is the stage's Button and the gutter under it.
 
-        Every cell carries the same two regions (rows + track), so the arrangement places the buttons and nothing
+        Every cell carries the same three regions (rows + neutral line + accent), so the arrangement places the buttons and nothing
         else: no arrow widgets to hide, no column to reserve, and no stage whose regions differ from its neighbour's.
 
         The column WEIGHTS are part of the arrangement too: every slot keeps the design's per-stage share
@@ -3191,6 +3216,11 @@ class GeneralSettingsPage:
         # radius. Only a card this page built is its to round.
         # ONE card now: the facts block is a plain widget inside the plan card, so only the card has a plate to round.
         self.infoPipelineCard.set_radius(radius)
+        self.infoRibbonStrip.set_radius(scaled_px(INFO_RIBBON_STRIP_RADIUS_PX))
+        self.infoRibbonInIcon.setFixedSize(scaled_px(INFO_RIBBON_ANCHOR_ICON_IN_PX),
+                                           scaled_px(INFO_RIBBON_ANCHOR_ICON_IN_PX))
+        self.infoRibbonOutIcon.setFixedSize(scaled_px(INFO_RIBBON_ANCHOR_ICON_OUT_PX),
+                                            scaled_px(INFO_RIBBON_ANCHOR_ICON_OUT_PX))
         if self._run_card_host is None:
             self.infoRunCard.set_radius(radius)
         self.infoTransitionLayout.setContentsMargins(inset, inset, inset, inset)

@@ -1522,7 +1522,13 @@ def _fit_props_line(full: str, width: int, font_px: int) -> str | None:
             shown.append(clean)
             remaining -= advance
         elif remaining >= ellipsis_w:
-            shown.append(fm.elidedText(clean, Qt.TextElideMode.ElideRight, remaining))
+            # Do not paint a bare `(…)` when only the ellipsis fits: drop the model file instead, keeping the stage
+            # word clean (the tooltip still states the whole line).
+            elided = fm.elidedText(clean, Qt.TextElideMode.ElideRight, remaining)
+            if elided and elided != "…":
+                shown.append(elided)
+            else:
+                shown.append(None)
             remaining = 0
         else:
             shown.append(None)

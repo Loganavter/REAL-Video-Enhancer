@@ -17,8 +17,9 @@ The contracts pinned here, and why each is a behaviour rather than a shape:
   The cell wears `bare` (no variant fill in any state), so the plate under the pointer is the PAGE's, stated on Enter
   and cleared on Leave (2026-12-04). Asserted on the button's own painted pixels (`QWidget.grab()` renders offscreen
   through the painter pipeline; only the QRhi preview does not).
-* **the track replaces the chevrons.** Every cell has the same two regions (`main`, `rail`), the rail's `path_fn`
-  draws the connecting line, node dot and active underline, and no cell carries a chevron glyph or column.
+* **the track replaces the chevrons.** Every cell has the same three regions (`main`, `rail`, `accent`): the
+  rail's `path_fn` draws the neutral connecting line, the accent's draws the ring/dot and active underline, and no
+  cell carries a chevron glyph or column.
 * **shrinking and restoring leaves no residue.** Back at the shipped width it is one row again with the same
   arrangement a fresh build has: no stale cell, no dead height left behind by the band that went.
 * **a splitter drag is not a per-pixel rebuild.** The rebuild counter moves once per column boundary crossed, not once
@@ -105,8 +106,8 @@ NARROW_PX = 380
 PARTS = ("button",)
 #: The three rows inside a stage Button, in paint order.
 NAME_ROW, VALUE_ROW, SUB_ROW = 0, 1, 2
-#: The two parts of the cell, in the order `_stage_regions` builds them.
-MAIN_REGION, RAIL_REGION = "main", "rail"
+#: The three parts of the cell, in the order `_stage_regions` builds them.
+MAIN_REGION, RAIL_REGION, ACCENT_REGION = "main", "rail", "accent"
 
 
 @pytest.fixture()
@@ -274,12 +275,13 @@ def test_the_shipped_column_keeps_one_row_of_five_with_every_name_whole(language
             f"{key}'s caption needs {needed} px and its cell gives it {_text_width(page, key)} px")
         assert page.infoStageRows[key][NAME_ROW].elide, f"{key}'s name row cannot elide"
 
-    # The chain's track replaces the per-cell chevron: every cell carries the two regions, the track path runs
-    # across the cell, and the frame anchors stay on both ends.
+    # The chain's track replaces the per-cell chevron: every cell carries the rows, the neutral rail and the stage's
+    # accent region (ring/dot + active underline), and the frame anchors stay on both ends.
     for key, _share in INFO_STAGE_ORDER:
         button = page.infoStages[key]["button"]
-        assert [region.id for region in button.regions()] == [MAIN_REGION, RAIL_REGION]
+        assert [region.id for region in button.regions()] == [MAIN_REGION, RAIL_REGION, ACCENT_REGION]
         assert button.region(RAIL_REGION).path_fn is not None
+        assert button.region(ACCENT_REGION).path_fn is not None
     assert page.infoRibbonInAnchor.isVisible() and page.infoRibbonOutAnchor.isVisible()
     assert page.infoRibbonInAnchor.width() == scaled_px(INFO_RIBBON_ANCHOR_IN_PX)
     assert page.infoRibbonOutAnchor.width() == scaled_px(INFO_RIBBON_ANCHOR_OUT_PX)
@@ -540,12 +542,12 @@ def test_a_hover_plates_the_cell_under_the_pointer_only(language, qapp):
     assert rest["rows"] != rest["rail"], "the track dot and the plate must be distinguishable at rest"
 
     # The toolkit's own hover still lands on its region and lights the group - and `bare` moves no pixel by itself.
-    for part, point in (("rail", dot_point), ("main", QPointF(main.right() - 6, main.center().y()))):
+    for part, point in (("accent", dot_point), ("main", QPointF(main.right() - 6, main.center().y()))):
         assert _hover(page, "Interpolate", point) == part, f"the pointer on the {part} did not land on its region"
         _settle(qapp)
         assert _pixels(page, "Interpolate") == rest, (
             f"the `bare` variant painted a plate from its own hover state (the {part})")
-        states = {region: button.region_states(region) for region in (RAIL_REGION, MAIN_REGION)}
+        states = {region: button.region_states(region) for region in (MAIN_REGION, RAIL_REGION, ACCENT_REGION)}
         for region, held in states.items():
             assert any(state.name == "HOVERED" for state in held), (
                 f"a hover on the {part} left the {region} region unlit: {sorted(s.name for s in held)}")
@@ -566,10 +568,10 @@ def test_a_hover_plates_the_cell_under_the_pointer_only(language, qapp):
     _settle(qapp)
     assert _pixels(page, "Interpolate") == rest, "the pointer left the cell and the plate stayed behind"
 
-    # Every stage is built the same way: the two regions, in the one hover group.
+    # Every stage is built the same way: the three regions, in the one hover group.
     for key, _share in INFO_STAGE_ORDER:
         widget = page.infoStages[key]["button"]
-        assert [region.id for region in widget.regions()] == [MAIN_REGION, RAIL_REGION]
+        assert [region.id for region in widget.regions()] == [MAIN_REGION, RAIL_REGION, ACCENT_REGION]
 
 
 def test_the_column_arithmetic_reflows_at_the_stated_minimum():
@@ -762,11 +764,13 @@ def test_the_off_stage_rows_resolve_their_colour_from_the_live_theme(language, q
 
 
 def test_the_rail_states_the_live_theme_colour(language, qapp):
-    """The enabled track carries the stage's fixed accent; the off track follows the theme's separator token.
+    """The accent region carries the stage's fixed accent when on, the separator token when off; the rail line is
+    always the neutral separator token.
 
     A `Text(color_token=...)` followed the palette by itself; a region's `override_bg_color` is a QColor taken once, so
-    the paint pass restates it - and this pins that it does: the off stages' track follows `separator.color` across a
-    theme switch, while the enabled stages keep their own stage accent (the same colour as their deck tile).
+    the paint pass restates it - and this pins that it does: the off stages' ring and the neutral line follow
+    `separator.color` across a theme switch, while the enabled stages keep their own stage accent (the same colour as
+    their deck tile).
     """
     from PySide6.QtGui import QColor
 
@@ -781,15 +785,22 @@ def test_the_rail_states_the_live_theme_colour(language, qapp):
     def rail(key: str):
         return page.infoStages[key]["button"].region(RAIL_REGION).override_bg_color
 
+    def accent(key: str):
+        return page.infoStages[key]["button"].region(ACCENT_REGION).override_bg_color
+
     try:
-        assert rail("Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]]), (
-            "an enabled stage's track is not its stage accent")
-        assert rail("Deblur") == separator_before, "an off stage's track is not the hairline token"
+        assert accent("Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]]), (
+            "an enabled stage's accent region is not its stage accent")
+        assert accent("Deblur") == separator_before, "an off stage's ring is not the hairline token"
+        assert rail("Interpolate") == separator_before and rail("Deblur") == separator_before, (
+            "the continuous track line must stay neutral for every stage")
         theme.set_color("separator.color", QColor("#0000ff"))
         _settle(qapp)
-        assert rail("Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]]), (
-            "the enabled track changed its stage accent across a theme switch")
-        assert rail("Deblur").name() == "#0000ff", "the off track kept a stale colour across a theme switch"
+        assert accent("Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]]), (
+            "the enabled accent changed its stage accent across a theme switch")
+        assert accent("Deblur").name() == "#0000ff", "the off ring kept a stale colour across a theme switch"
+        assert rail("Interpolate").name() == "#0000ff" and rail("Deblur").name() == "#0000ff", (
+            "the neutral track line kept a stale colour across a theme switch")
     finally:
         if separator_before is not None:
             theme.set_color("separator.color", separator_before)

@@ -57,6 +57,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
             setattr(_module, _attr, _value)
         sys.modules[_name] = _module
 
+from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_STAGE_ORDER,
@@ -65,6 +66,7 @@ from src.ui.pages.general_settings import (  # noqa: E402
     GeneralSettingsPage,
     PipelineFacts,
     PipelineStage,
+    ribbon_columns_for,
 )
 
 #: A configured pipeline: interpolation, denoise and a 2x upscale model, with decompress and deblur off. The model
@@ -133,7 +135,7 @@ def _rail(page, key: str):
     The rail is a REGION of the stage's one Button now (2026-12-02: the whole cell is one control), so it
     carries a QColor rather than a `SurfacePanel`'s token - `_render_pipeline` re-resolves it from the theme.
     """
-    return page.infoStages[key]["button"].region("rail").override_bg_color
+    return page.infoStages[key]["button"].region("accent").override_bg_color
 
 
 def _token(name: str):
@@ -164,14 +166,18 @@ def test_the_ribbon_names_the_enabled_stages_in_render_order(language, qapp):
         "Deblur": ("Deblur", "off", ""),
         "Upscale": ("Upscale", "2x-Futsuu-Anime(1).pth", "scale ×2"),
     }
-    # The track is the frame chain's on/off statement: the stage's own accent for one that runs, the hairline token
-    # for one that does not. Every stage carries a 2-region Button (rows + track) and no chevron region.
+    # The accent region is the frame chain's on/off statement: the stage's own accent for one that runs, the hairline
+    # token for one that does not; the rail line itself stays neutral. Every stage carries a 3-region Button
+    # (rows + neutral line + accent ring/dot/underline) and no chevron region.
     assert _rail(page, "Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]])
     assert _rail(page, "Deblur") == _token("separator.color")
     for key, _share in INFO_STAGE_ORDER:
         button = page.infoStages[key]["button"]
-        assert [region.id for region in button.regions()] == ["main", "rail"], key
+        assert [region.id for region in button.regions()] == ["main", "rail", "accent"], key
         assert button.region("rail").path_fn is not None, f"{key}'s track is not an explicit path"
+        assert button.region("accent").path_fn is not None, f"{key}'s accent ring/dot is not an explicit path"
+        assert button.region("rail").override_bg_color == _token("separator.color"), (
+            f"{key}'s neutral track line is tinted")
     assert page.infoStageRows["Denoise"][1].color == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Denoise"]]), (
         "the enabled stage's value row wears its own accent")
     assert page.infoStageRows["Deblur"][1].color == _token("label.text.muted")
@@ -187,7 +193,8 @@ def test_the_frame_anchor_states_the_output_frame_count_and_icons(language, qapp
     page.set_pipeline(CONFIGURED)
     _settle(qapp)
     assert page.infoRibbonFrameCount.text() == "", "idle plan must not fabricate a frame count"
-    assert page.infoRibbonInIcon.has_pixmap() and page.infoRibbonOutIcon.has_pixmap()
+    assert (page.infoRibbonInIcon.kind, page.infoRibbonOutIcon.kind) == ("in", "out")
+    assert page.infoRibbonInIcon.isVisible() and page.infoRibbonOutIcon.isVisible()
     assert page.infoRibbonStrip.background_token() == "dialog.background"
 
     page.set_video_info({"Frame Count:": ("9752", "9752")})
@@ -200,6 +207,64 @@ def test_the_frame_anchor_states_the_output_frame_count_and_icons(language, qapp
     _settle(qapp)
     assert page.infoRibbonFrameCount.text() == ""
 
+
+
+def test_the_anchor_glyphs_paint_vector_at_device_ratio_two(language, qapp):
+    """The film/loop and film/check glyphs are vector widgets: at 2x device ratio they still cover their whole box.
+
+    Regression for the first implementation, which rasterized a QPixmap tagged with the ratio and then scaled the
+    painter by the ratio again: the glyph painted at 2x its box and was clipped to its top-left quarter on HiDPI.
+    Painting the widget into a DPR-tagged image must place ink near the far corner (the loop/check badge), not stop
+    at half the logical box.
+    """
+    from PySide6.QtCore import QPoint, QRect, Qt
+    from PySide6.QtGui import QImage, QPainter
+
+    page = _page(qapp)
+    page.set_pipeline(CONFIGURED)
+    _settle(qapp)
+    for glyph, corner in ((page.infoRibbonInIcon, (24, 4)), (page.infoRibbonOutIcon, (19, 18))):
+        size = glyph.width()
+        image = QImage(size * 2, size * 2, QImage.Format.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(2.0)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        try:
+            glyph.render(painter, QPoint(0, 0), QRect(0, 0, size, size))
+        finally:
+            painter.end()
+        # Sample the design's badge corner in logical px -> device px 2x: with the old double-scaled raster the
+        # bottom-right quadrant was empty because the content stopped at the top-left quarter.
+        x, y = int(corner[0] * size / (26.0 if glyph.kind == "in" else 24.0)), int(corner[1] * size / (26.0 if glyph.kind == "in" else 24.0))
+        found = any(image.pixelColor(int(x * 2 + dx), int(y * 2 + dy)).alpha() > 0
+                    for dx in range(-4, 5) for dy in range(-4, 5))
+        assert found, f"the {glyph.kind} anchor glyph has no ink at its badge corner at DPR 2"
+
+
+def test_the_ribbon_anchor_geometry_follows_a_live_scale_change(language, qapp):
+    """The strip radius and glyph boxes follow `UiScale.scale_changed`, like every other design number here."""
+    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+
+    from src.ui.pages.general_settings import (INFO_RIBBON_ANCHOR_ICON_IN_PX, INFO_RIBBON_ANCHOR_ICON_OUT_PX,
+                                               INFO_RIBBON_STRIP_RADIUS_PX)
+
+    scale = UiScale.get_instance()
+    before = scale.factor()
+    try:
+        UiScale.get_instance().set_factor(1.0)
+        page = _page(qapp)
+        _settle(qapp)
+        scale.set_factor(1.5)
+        _settle(qapp)
+        assert page.infoRibbonStrip.radius() == scaled_px(INFO_RIBBON_STRIP_RADIUS_PX)
+        assert page.infoRibbonInIcon.width() == scaled_px(INFO_RIBBON_ANCHOR_ICON_IN_PX)
+        assert page.infoRibbonOutIcon.height() == scaled_px(INFO_RIBBON_ANCHOR_ICON_OUT_PX)
+        # The reflow decision still agrees with the live layout after the factor moved every design number.
+        assert page._ribbon_columns == ribbon_columns_for(
+            page._ribbon_available_px(page._ribbon_width_px()), page._ribbon_minimum_px(), 0, len(INFO_STAGE_ORDER))
+    finally:
+        scale.set_factor(before)
+        _settle(qapp)
 
 def test_switching_a_stage_off_drops_its_parameter(language, qapp):
     """Turn deblur and upscale off: their models and the upscale factor must leave the ribbon with them."""
