@@ -153,6 +153,21 @@ def test_magnified_views_sample_nearest_and_fitted_ones_do_not(surface):
     assert surface.samples_nearest() is True, "exactly 1:1 is a source pixel per screen pixel"
 
 
+def test_panning_samples_linear_and_release_returns_to_nearest(surface):
+    """A fractional pan through Nearest makes whole pixels pop; the moving view is linear, the rest is crisp."""
+    surface.set_zoom(2.0)
+    assert surface.samples_nearest() is True
+    assert surface.scene_nearest() is True, "at rest the magnified view keeps the crisp sampler"
+    surface._panning = True
+    assert surface.scene_nearest() is False, "the picture moving under the hand must not sample nearest"
+    surface._panning = False
+    assert surface.scene_nearest() is True, "release returns to nearest"
+
+    surface.reset_view()               # a fitted/minified view is linear either way
+    assert surface.samples_nearest() is False
+    assert surface.scene_nearest() is False
+
+
 def test_a_left_drag_pans_and_KEEPS_the_compare_on(surface):
     """Panning is on the LEFT button, and the compare stays on while it runs (2026-11-25).
 

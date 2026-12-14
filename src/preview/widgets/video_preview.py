@@ -1499,14 +1499,28 @@ class VideoPreviewSurface(QRhiWidget):
     # -- view ------------------------------------------------------------
 
     def samples_nearest(self) -> bool:
-        """Whether the view is magnified (or exactly 1:1) and therefore sampled with `Nearest`.
+        """Whether the view is magnified (or exactly 1:1) and therefore sampled with `Nearest` AT REST.
 
         Magnification is where the owner wants crisp source pixels; below 1 the linear sampler averages, because
         nearest-neighbour MINIFICATION is aliasing, not sharpness. The FIT view draws at `_fit_scale()`, not at
         `_zoom`, so it is the effective scale that decides - a fit of a frame SMALLER than the pane does magnify.
+
+        This is the RESTING rule. The pass asks `scene_nearest()`: a fractional pan through a nearest sampler makes
+        whole pixels pop as the sample grid crosses texel centres, so the moving picture is sampled linearly.
         """
         scale = self._fit_scale() if self._zoom_is_fit else float(self._zoom)
         return samples_nearest_for(scale)
+
+    def scene_nearest(self) -> bool:
+        """The sampler for THIS pass: linear while the picture is moving under the hand, nearest at rest.
+
+        A pan is fractional (the mouse reports subpixel positions), and `Nearest` has no subpixel answer: as the quad
+        crosses a texel centre the sampled pixel flips to its neighbour, which reads as the picture's pixels shaking
+        while it is dragged. Linear interpolates between those centres, so the motion is continuous; on release the
+        view returns to the crisp nearest sampler. The scale still decides the RESTING filter - a zoomed view is
+        nearest, a fitted/minified one is linear - so this only relaxes the filter during the gesture.
+        """
+        return bool(self.samples_nearest() and not self._panning)
 
     def zoom_is_fit(self) -> bool:
         """Whether the view is the FITTED one - the host mirrors this instead of assuming the last wheel left the fit."""
@@ -1575,7 +1589,7 @@ class VideoPreviewSurface(QRhiWidget):
         self._zoom_is_fit = False
         # After the flag flips: the line used to print the PREVIOUS state (`fit=1` on a zoom that just left fit).
         telemetry.event("zoom", zoom=f"{self._zoom:.3f}", fit=int(self._zoom_is_fit),
-                        nearest=int(self.samples_nearest()))
+                        nearest=int(self.scene_nearest()))
         self._clamp_pan()
         self.update()
         # The host hears EVERY deliberate zoom, not only the wheel: `1:1` and the zoom buttons reach the pane through
@@ -2016,7 +2030,7 @@ class VideoPreviewSurface(QRhiWidget):
             result_mvp=tuple(self._mvp_floats(self._frame_rect())),
             original_mvp=None if source is None else tuple(self._mvp_floats(self._original_rect())),
             tint=tuple(self._tint),
-            nearest=self.samples_nearest(),
+            nearest=self.scene_nearest(),
             result_rect=self._scaled_rect(self._frame_rect(), scale),
             result_clip=self._scaled_rect(self._view_rect(), scale),
             original_clip=self._scaled_rect(self._original_clip_rect(), scale),
