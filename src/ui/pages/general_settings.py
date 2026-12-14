@@ -142,7 +142,7 @@ INFO_QUEUE_PIN_TOOLTIP = "Open the Render Queue tab"
 #: "all" is a catalogue KEY, not the painted word: the Russian locale states its own text for it.
 INFO_QUEUE_PIN_LABEL = "all"
 
-#: The frame-chain ribbon's own DESIGN geometry: a 16 px track band (continuous line, node dot, active underline), a
+#: The frame-chain ribbon's own DESIGN geometry: a 16 px track band (neutral line, centred node dot, active underline), a
 #: 4 px gap to the three text rows, and the frame-count anchor left of the stages inside the strip. The gaps INSIDE a
 #: stage (name->value 4, value->sub 2) are the stage Button's own row gap - one widget paints all three lines, so this
 #: page cannot state them separately. `INFO_VALUE_GAP_PX` still exists because the queue card below reuses its 4 px.
@@ -150,8 +150,8 @@ INFO_TRACK_HEIGHT_PX = 16
 INFO_TRACK_GAP_PX = 4
 INFO_TRACK_LINE_PX = 2
 INFO_TRACK_DOT_RADIUS_PX = 4
-INFO_TRACK_DOT_X_PX = 5
 INFO_TRACK_UNDERLINE_PX = 2
+INFO_RIBBON_BUTTON_GAP_PX = 8
 INFO_VALUE_GAP_PX = 4
 INFO_RIBBON_STRIP_PAD_PX = 8
 INFO_RIBBON_STRIP_GAP_PX = 6
@@ -506,7 +506,7 @@ def ribbon_columns_for(available: int, minimum: int, arrow: int, stages: int) ->
     part. An unresolved width (0 - the first layout pass) answers the shipped one-row design.
 
     This page passes ``arrow=0`` and ``minimum = INFO_STAGE_MIN_PX``: the stage cells sit side by side on the
-    continuous track with no chevron column between them, so the cell cost is its text floor alone.
+    neutral track with no chevron column between them, so the cell cost is its text floor plus the inter-button gap.
     """
     if stages <= 0:
         return 1
@@ -553,7 +553,7 @@ def stage_rail_rect(rect: QRectF) -> QRectF:
 
 
 def stage_track_path():
-    """The neutral connecting line across one stage cell (the track is one continuous line, never per-stage tint)."""
+    """The neutral connecting line across one stage cell (never per-stage tinted; the inter-button gap separates cells)."""
     def path_fn(rect: QRectF) -> QPainterPath:
         path = QPainterPath()
         band = float(stage_track_height_px())
@@ -567,7 +567,7 @@ def stage_track_path():
 def stage_accent_path(enabled: bool):
     """The stage's own track mark: a hollow ring when off, a filled node dot and active underline when on.
 
-    Kept in its own region so the continuous line stays neutral: a single path could not carry two colours, and
+    Kept in its own region so the neutral line stays neutral: a single path could not carry two colours, and
     building the ring from odd-even ellipses inside the line path would punch a hole where the line crosses it.
     """
     def path_fn(rect: QRectF) -> QPainterPath:
@@ -575,7 +575,8 @@ def stage_accent_path(enabled: bool):
         band = float(stage_track_height_px())
         center_y = rect.top() + band / 2.0
         radius = max(1.5, float(scaled_px(INFO_TRACK_DOT_RADIUS_PX)))
-        dot_x = rect.left() + max(radius + 1.0, float(scaled_px(INFO_TRACK_DOT_X_PX)))
+        # The node sits at the centre of its own stage button/track segment, not at the left edge.
+        dot_x = rect.center().x()
         if not enabled:
             path.setFillRule(Qt.FillRule.OddEvenFill)
             path.addEllipse(QPointF(dot_x, center_y), radius, radius)
@@ -588,7 +589,7 @@ def stage_accent_path(enabled: bool):
         inset = max(2, scaled_px(6))
         width = max(0.0, rect.width() - inset)
         if width > 0.0:
-            path.addRoundedRect(QRectF(rect.left(), rect.bottom() - bar_h, width, bar_h),
+            path.addRoundedRect(QRectF(rect.left() + inset / 2.0, rect.bottom() - bar_h, width, bar_h),
                                 bar_h / 2.0, bar_h / 2.0)
         return path
     return path_fn
@@ -1683,7 +1684,7 @@ class GeneralSettingsPage:
         scale_layout(pipeline_layout, spacing=0)
 
         # The chain strip: a darker inset band inside the plan card. The frame count (`×N`) sits at the left edge and
-        # the five stage cells on their continuous track fill the rest; the frame pictograms are intentionally absent.
+        # the five stage cells (gapped, with a centred dot each) fill the rest; the frame pictograms are absent.
         self.infoRibbonStrip = SurfacePanel(self.infoPipelineCard, background_token="dialog.background",
                                             radius=scaled_px(INFO_RIBBON_STRIP_RADIUS_PX))
         self.infoRibbonStrip.setObjectName("videoInfoRibbonStrip")
@@ -1719,7 +1720,7 @@ class GeneralSettingsPage:
         # shares the same rows, so two stage names can never sit at different heights.
         self.infoRibbonLayout = QGridLayout(ribbon_host)
         scale_layout(self.infoRibbonLayout, margins=(0, 0, 0, 0))
-        self.infoRibbonLayout.setHorizontalSpacing(0)
+        self.infoRibbonLayout.setHorizontalSpacing(scaled_px(INFO_RIBBON_BUTTON_GAP_PX))
         self.infoRibbonLayout.setVerticalSpacing(0)
         #: stage key -> `{"button": Button}` - ONE widget per stage, whose two REGIONS paint the track (line, node
         #: dot, active underline) and the three rows (`INFO_STAGE_*_REGION`). Kept keyed by stage because a repaint
@@ -1734,7 +1735,7 @@ class GeneralSettingsPage:
         #: chosen at. The width class is the per-stage minimum resolved at the factor in force, so a drag at one factor
         #: costs one rebuild per column boundary while a factor change re-arranges once (all its design numbers move).
         self._ribbon_columns = len(INFO_STAGE_ORDER)
-        self._ribbon_reflow_key: tuple[int, int] | None = None
+        self._ribbon_reflow_key: tuple[int, int, int] | None = None
         #: Whether a real width has been resolved yet. A newly built child has a placeholder geometry (100 px) and the
         #: page is built before it is laid out, so until the host's first Resize the arrangement stays the shipped one
         #: instead of stacking five stages in a width that means nothing.
@@ -2741,20 +2742,21 @@ class GeneralSettingsPage:
                 # No real width has been resolved yet: a freshly built child answers a ~100 px placeholder, which would
                 # otherwise stack five stages one per row before the first layout. Keep the shipped design instead.
                 return False
-            # The cells are their text width plus no chevron column any more (the node dots live on the continuous
-            # track), so the per-stage cost the decision charges is exactly the text floor.
-            columns = ribbon_columns_for(available, minimum, 0, len(INFO_STAGE_ORDER))
-            if (columns, minimum) == self._ribbon_reflow_key:
+            # The cells cost their text floor plus the horizontal gap between two buttons (the track dots live on
+            # each cell's own centred track segment; no chevron column any more).
+            gap = scaled_px(INFO_RIBBON_BUTTON_GAP_PX)
+            columns = ribbon_columns_for(available, minimum, gap, len(INFO_STAGE_ORDER))
+            if (columns, minimum, gap) == self._ribbon_reflow_key:
                 return False
             if columns == self._ribbon_columns:
-                self._ribbon_reflow_key = (columns, minimum)
+                self._ribbon_reflow_key = (columns, minimum, gap)
                 return False
             if self._ribbon_rebuilding:
                 # A rebuild is laying out the grid right now and may itself deliver a Resize. Do not cache a key whose
                 # arrangement was never written - the next call recomputes it from the finished layout.
                 return False
             self._rebuild_ribbon(columns)
-            self._ribbon_reflow_key = (columns, minimum)
+            self._ribbon_reflow_key = (columns, minimum, gap)
             return True
         finally:
             # One `ribbon_reflow` line per step at most: a rebuild's own Resize, the pin release and the strip's
@@ -2813,6 +2815,7 @@ class GeneralSettingsPage:
         """
         layout = self.infoRibbonLayout
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setHorizontalSpacing(scaled_px(INFO_RIBBON_BUTTON_GAP_PX))
         cell_height = self._stage_cell_height()
         in_anchor = getattr(self, "infoRibbonInAnchor", None)
         if in_anchor is not None:

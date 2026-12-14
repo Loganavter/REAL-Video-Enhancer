@@ -2,7 +2,8 @@
 
 The ribbon is a frame-chain strip: two fixed anchors (input frame + loop count `×N`, output frame) around ONE
 `QGridLayout` row of five stage Buttons. Each stage cell is ONE widget carrying TWO regions (`main` = three text rows
-and the hover plate, `rail` = the continuous track, node dot and active underline); the per-cell chevrons are gone
+and the hover plate, `rail` = the neutral track line, `accent` = the centred node ring/dot and active underline);
+per-cell chevrons are gone
 and the cell costs only its text floor (`INFO_STAGE_MIN_PX = 82`), not 82 + a chevron column.
 
 The contracts pinned here, and why each is a behaviour rather than a shape:
@@ -64,6 +65,7 @@ from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
     INFO_RIBBON_ANCHOR_IN_PX,
     INFO_RIBBON_BAND_ROWS,
+    INFO_RIBBON_BUTTON_GAP_PX,
     INFO_RIBBON_STRIP_GAP_PX,
     INFO_RIBBON_STRIP_PAD_PX,
     INFO_RIBBON_TEXT_ROW,
@@ -72,7 +74,6 @@ from src.ui.pages.general_settings import (  # noqa: E402
     INFO_STAGE_ORDER,
     INFO_STAGE_TRACK_TOKEN,
     INFO_STAGE_TOOLTIP_MODEL_CHARS,
-    INFO_TRACK_DOT_X_PX,
     INFO_TRACK_HEIGHT_PX,
     GeneralSettingsPage,
     PipelineFacts,
@@ -192,9 +193,9 @@ def _text_width(page, key: str) -> float:
 
 
 def _dot_point(page, key: str):
-    """The node dot's centre in the stage cell's own coordinates."""
+    """The node dot's centre in the stage cell's own coordinates (centred on the button's track segment)."""
     band = scaled_px(INFO_TRACK_HEIGHT_PX)
-    return (min(scaled_px(INFO_TRACK_DOT_X_PX), 10), band / 2.0)
+    return (page.infoStages[key]["button"].width() / 2.0, band / 2.0)
 
 
 def _bands(page) -> list[list[str]]:
@@ -286,6 +287,13 @@ def test_the_shipped_column_keeps_one_row_of_five_with_every_name_whole(language
     assert page.infoRibbonInAnchor.isVisible()
     assert page.infoRibbonInAnchor.width() == scaled_px(INFO_RIBBON_ANCHOR_IN_PX)
     assert not hasattr(page, "infoRibbonOutAnchor"), "the right frame pictogram anchor is gone"
+    # Adjacent stage buttons are separated by the design gap (not packed flush against each other).
+    gap = scaled_px(INFO_RIBBON_BUTTON_GAP_PX)
+    assert page.infoRibbonLayout.horizontalSpacing() == gap
+    buttons = [page.infoStages[key]["button"] for key, _share in INFO_STAGE_ORDER]
+    for left, right in zip(buttons, buttons[1:]):
+        assert right.x() - (left.x() + left.width()) == gap, (
+            f"{left.objectName()} and {right.objectName()} sit {right.x() - (left.x() + left.width())} px apart")
     # The cell is the track band, its gap and the rows now - one widget, so its height is the whole band.
     assert page.infoStages["Upscale"]["button"].height() == page._stage_cell_height()
 
@@ -450,7 +458,8 @@ def test_the_narrow_card_keeps_every_name_whole(language, qapp):
         page = _page(qapp)
         _at(page, qapp, card)
         available = page._ribbon_available_px(page._ribbon_width_px())
-        expected = ribbon_columns_for(available, scaled_px(INFO_STAGE_MIN_PX), 0, len(INFO_STAGE_ORDER))
+        expected = ribbon_columns_for(available, scaled_px(INFO_STAGE_MIN_PX),
+                                          scaled_px(INFO_RIBBON_BUTTON_GAP_PX), len(INFO_STAGE_ORDER))
         assert expected == (3 if card >= 370 else 2), (
             f"the fixture cards must land on 3 and 2 stages per row, got {expected} at {card} px")
         assert page._ribbon_columns == expected, (
@@ -588,22 +597,27 @@ def test_the_column_arithmetic_reflows_at_the_stated_minimum():
     overhead = (2 * INFO_RIBBON_STRIP_PAD_PX + INFO_RIBBON_ANCHOR_IN_PX + INFO_RIBBON_STRIP_GAP_PX)
     assert overhead == 78
 
-    # The five-wide fixture: five cells at the floor fit one row, and one pixel less does not.
+    gap = INFO_RIBBON_BUTTON_GAP_PX
+    assert gap == 8
+    five_cost = stages * cell + (stages - 1) * gap
+    three_cost = 3 * cell + 2 * gap
+
+    # The five-wide fixture: five cells at the floor plus the four button gaps fit one row, and one pixel less does not.
     shipped_inner = SHIPPED_PX - overhead
-    assert shipped_inner >= stages * cell
-    assert ribbon_columns_for(shipped_inner, cell, 0, stages) == 5
-    assert ribbon_columns_for(stages * cell, cell, 0, stages) == 5
-    assert ribbon_columns_for(stages * cell - 1, cell, 0, stages) == 4
+    assert shipped_inner >= five_cost
+    assert ribbon_columns_for(shipped_inner, cell, gap, stages) == 5
+    assert ribbon_columns_for(five_cost, cell, gap, stages) == 5
+    assert ribbon_columns_for(five_cost - 1, cell, gap, stages) == 4
 
     # The narrowed column: 3 per row (3+2), then 2 under the 3-column floor.
     narrow_inner = NARROW_PX - overhead
-    assert ribbon_columns_for(narrow_inner, cell, 0, stages) == 3
-    assert ribbon_columns_for(3 * cell, cell, 0, stages) == 3
-    assert ribbon_columns_for(3 * cell - 1, cell, 0, stages) == 2
+    assert ribbon_columns_for(narrow_inner, cell, gap, stages) == 3
+    assert ribbon_columns_for(three_cost, cell, gap, stages) == 3
+    assert ribbon_columns_for(three_cost - 1, cell, gap, stages) == 2
 
     # No width resolved yet (the first layout pass) or no room at all: the shipped one-row design, never zero.
-    assert ribbon_columns_for(0, cell, 0, stages) == stages
-    assert ribbon_columns_for(1, cell, 0, stages) == 1
+    assert ribbon_columns_for(0, cell, gap, stages) == stages
+    assert ribbon_columns_for(1, cell, gap, stages) == 1
 
     # Spans fill a row exactly: the first stage at column 0, the last ending on the ribbon's right edge.
     for count in range(1, stages + 1):
@@ -799,7 +813,7 @@ def test_the_rail_states_the_live_theme_colour(language, qapp):
             "an enabled stage's accent region is not its stage accent")
         assert accent("Deblur") == track_before, "an off stage's ring is not the track token"
         assert rail("Interpolate") == track_before and rail("Deblur") == track_before, (
-            "the continuous track line must stay neutral for every stage")
+            "the neutral track line must stay neutral for every stage")
         theme.set_color(INFO_STAGE_TRACK_TOKEN, QColor("#0000ff"))
         _settle(qapp)
         assert accent("Interpolate") == QColor(STAGE_ACCENTS[INFO_STAGE_TILE_IDS["Interpolate"]]), (

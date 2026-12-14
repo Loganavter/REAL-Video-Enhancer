@@ -60,6 +60,7 @@ for _name, _attrs in (("cpuinfo", {"get_cpu_info": lambda *a, **k: {}}),
 from sli_ui_toolkit.ui.managers.ui_scale import scaled_px  # noqa: E402
 from src.ui.text import i18n
 from src.ui.pages.general_settings import (  # noqa: E402
+    INFO_RIBBON_BUTTON_GAP_PX,
     INFO_STAGE_ORDER,
     INFO_STAGE_TILE_IDS,
     INFO_STAGE_TRACK_TOKEN,
@@ -229,7 +230,8 @@ def test_the_ribbon_anchor_geometry_follows_a_live_scale_change(language, qapp):
         assert page.infoRibbonStrip.radius() == scaled_px(INFO_RIBBON_STRIP_RADIUS_PX)
         # The reflow decision still agrees with the live layout after the factor moved every design number.
         assert page._ribbon_columns == ribbon_columns_for(
-            page._ribbon_available_px(page._ribbon_width_px()), page._ribbon_minimum_px(), 0, len(INFO_STAGE_ORDER))
+            page._ribbon_available_px(page._ribbon_width_px()), page._ribbon_minimum_px(),
+            scaled_px(INFO_RIBBON_BUTTON_GAP_PX), len(INFO_STAGE_ORDER))
     finally:
         scale.set_factor(before)
         _settle(qapp)

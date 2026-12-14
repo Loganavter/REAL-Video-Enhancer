@@ -30,6 +30,7 @@ if "resources_rc" not in sys.modules:
 
 from src.ui.layout.layout_policy import BODY_INSET_PX, PANE_FLOOR_PX  # noqa: E402
 from src.ui.pages.general_settings import (  # noqa: E402
+    INFO_RIBBON_BUTTON_GAP_PX,
     INFO_STAGE_ORDER,
     ribbon_columns_for,
 )
@@ -161,7 +162,8 @@ def _ribbon_state(page) -> dict:
     available = general._ribbon_available_px(general._ribbon_width_px())
     # The stage cells are their text floor now (the node dots live on the continuous track, no chevron column).
     cell = general._ribbon_minimum_px()
-    expected = ribbon_columns_for(available, max(1, cell), 0, len(INFO_STAGE_ORDER))
+    expected = ribbon_columns_for(available, max(1, cell), scaled_px(INFO_RIBBON_BUTTON_GAP_PX),
+                                   len(INFO_STAGE_ORDER))
     return {"available": available, "expected": expected, "columns": general._ribbon_columns,
             "rebuilds": general._ribbon_rebuilds}
 
