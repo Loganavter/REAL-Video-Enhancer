@@ -9,7 +9,7 @@ The checker is receiver-aware on purpose. A name grep over `src/` finds `_result
 roles:
 
 * `tab._result_generation` in `use_cases/job.py` - the page's FACT, written by its one mint;
-* `self._result_generation` in `src/jobs/render_job.py:127` - the canonical STORAGE, written at construction;
+* `self._result_generation` in `src/jobs/render_job.py:128` - the canonical STORAGE, written at construction;
 * `_result_generation = _job_field(...)` in `src/ui/tabs/ProcessTab.py:1726` - a descriptor that only delegates.
 
 The widget's own cache was renamed `_painted_generation` (W5b), so it is not a spelling of this fact any more.
@@ -473,7 +473,7 @@ def test_the_three_generation_spellings_are_discovered_as_distinct_receivers():
         return next(write for write in sites if write.module == module and write.line == line)
 
     assert at("src.preview.use_cases.job", 52).receiver == "page"
-    assert at("src.jobs.render_job", 127).receiver == "class:RenderJobController"
+    assert at("src.jobs.render_job", 128).receiver == "class:RenderJobController"
     # The widget's own cache was renamed `_painted_generation` (W5b), so the fourth spelling is gone from this fact:
     # what remains is the page's write, the canonical storage and the delegating descriptor.
     assert at("src.ui.tabs.ProcessTab", 1726).receiver == "descriptor:ProcessTab"
