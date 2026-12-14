@@ -76,8 +76,11 @@ def test_zoom_is_clamped_and_anchored_at_the_cursor(surface):
     assert surface.zoom() == pytest.approx(8.0), "the ceiling is 8x"
     surface.reset_view()
     surface.set_zoom(0.0001)
-    assert surface.zoom() == pytest.approx(surface._fit_scale(), rel=1e-6), (
-        "the wheel's floor is the fit scale: any smaller would leave gutters")
+    assert surface.zoom_is_fit() is True, (
+        "a wheel-out at Fit keeps the whole-frame view; the manual floor is 1:1, not the fit scale")
+    surface.set_zoom(2.0)
+    surface.set_zoom(0.0001)
+    assert surface.zoom() == pytest.approx(1.0), "a manual zoom never goes below 1:1"
     surface.reset_view()
     surface.set_zoom(2.0, around=QRectF(QPointF(0, 0), QSize(1, 1)))
     after = surface._frame_rect()
@@ -503,12 +506,13 @@ class _Clock:
         return self.now
 
 
-def test_one_wheel_nudge_steps_from_the_fitted_scale_not_from_one_to_one(surface):
-    """(2026-11-26) 
+def test_a_wheel_nudge_from_fit_lands_on_one_to_one(surface):
+    """The manual range starts at 1:1; Fit is the whole-frame view below it.
 
-    The first wheel step multiplied the STORED factor (1.0) instead of the scale the picture is drawn at: a 1920x1440
-    payload in a 504-wide pane is fitted at ~0.26, so ONE 16-unit nudge from a trackpad - 1.3 % of a notch - jumped the
-    view to ~1.0, i.e. a ~4x crop, and it stayed there. A notch must step FROM what is on screen.
+    The earlier rule stepped FROM the fitted scale: a 1920x1440 picture in a 504-wide pane fitted at ~0.26, so a
+    16-unit trackpad nudge moved the view to ~0.27 - a "zoom" still four times below the source. The manual range is
+    [1:1, 8x] now (measured 2026-12-14): a wheel-in from Fit lands on 1:1, and a wheel-out at Fit keeps the fitted
+    view, because there is no manual zoom below it.
     """
     from PySide6.QtCore import QPoint, QPointF
     from PySide6.QtGui import QWheelEvent
@@ -520,18 +524,23 @@ def test_one_wheel_nudge_steps_from_the_fitted_scale_not_from_one_to_one(surface
     fitted = surface.zoom()
     assert fitted < 0.5, f"a 1920-wide picture in a {surface.width()}-wide pane is fitted well below 1: {fitted}"
 
-    event = QWheelEvent(QPointF(100.0, 200.0), QPointF(100.0, 200.0), QPoint(0, 0), QPoint(0, 16),
-                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
-                        Qt.ScrollPhase.NoScrollPhase, False)
-    surface.wheelEvent(event)
+    wheel_in = QWheelEvent(QPointF(100.0, 200.0), QPointF(100.0, 200.0), QPoint(0, 0), QPoint(0, 16),
+                           Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                           Qt.ScrollPhase.NoScrollPhase, False)
+    surface.wheelEvent(wheel_in)
 
-    stepped = surface.zoom()
-    assert stepped == pytest.approx(fitted * 1.1 ** (16 / 120.0), rel=0.03), (
-        f"a 16-unit nudge must be ~1% from the fitted scale, got {stepped} from {fitted}")
-    assert stepped < 1.0, f"a nudge must not jump to 1:1 (the 4x crop): {stepped}"
+    assert surface.zoom_is_fit() is False, "a manual zoom-in must leave the fitted view"
+    assert surface.zoom() == pytest.approx(1.0), (
+        f"the first manual step from Fit must be 1:1, got {surface.zoom()} from {fitted}")
 
     surface.reset_view()
     assert surface.zoom() == pytest.approx(fitted, rel=0.01), "Fit restores the fitted view"
+    wheel_out = QWheelEvent(QPointF(100.0, 200.0), QPointF(100.0, 200.0), QPoint(0, 0), QPoint(0, -16),
+                            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                            Qt.ScrollPhase.NoScrollPhase, False)
+    surface.wheelEvent(wheel_out)
+    assert surface.zoom_is_fit() is True, "a wheel-out at Fit must keep the whole-frame view"
+    assert surface.zoom() == pytest.approx(fitted, rel=0.01)
 
 
 def test_a_seek_never_pairs_the_new_result_with_the_old_moment(surface):
@@ -596,11 +605,11 @@ def test_an_empty_publication_does_not_clear_the_result_half(surface):
 
 
 def test_one_to_one_is_reachable_when_the_source_is_smaller_than_the_pane():
-    """A frame smaller than the pane fits ABOVE 1:1, and the wheel's floor used to clamp the 1:1 verb back onto the fit.
+    """A frame smaller than the pane fits ABOVE 1:1, and the manual floor is 1:1 (Fit stays the whole-frame view).
 
     Measured 2026-12-10: a 1440x1080 source in a 1570x1286 pane fits at 1.09, so `set_zoom(1.0)` was clamped to the fit
-    and the button did nothing at all - it read as a second Fit. The floor is the smaller of the fit and 1:1 now: a
-    wheel still cannot leave the whole frame visible, and the deliberate actual-size view is reachable.
+    and the button did nothing at all - it read as a second Fit. The floor is 1:1 now: the deliberate actual-size view
+    is reachable, and a wheel-out at Fit on a frame bigger than the pane does not jump the picture up to 1:1.
     """
     _app = QApplication.instance() or QApplication([])
     widget = VideoPreviewSurface()
@@ -621,8 +630,33 @@ def test_one_to_one_is_reachable_when_the_source_is_smaller_than_the_pane():
     assert (round(rect.width()), round(rect.height())) == (1440, 1080), (
         "1:1 must draw the frame at its own pixel size (with gutters, which is what 1:1 means for a small source)")
 
-    # The floor still does its first job: a frame BIGGER than the pane cannot be zoomed out past the whole frame.
+    # A frame BIGGER than the pane: a wheel-out at Fit stays the whole-frame view; a manual step never goes below 1:1.
     widget.resize(640, 400)
     widget.reset_view()
     widget.set_zoom(0.01)
-    assert widget.zoom() == pytest.approx(widget._fit_scale(), rel=1e-6)
+    assert widget.zoom_is_fit() is True, "a wheel-out at Fit must not jump the picture up to 1:1"
+    widget.set_zoom(1.5)
+    widget.set_zoom(0.01)
+    assert widget.zoom() == pytest.approx(1.0), "a manual zoom never goes below 1:1"
+
+
+def test_a_zoom_in_from_fit_on_a_large_source_lands_on_one_to_one():
+    """Fit may draw below native; the first manual zoom-in leaves it at 100%, never at 60%."""
+    _app = QApplication.instance() or QApplication([])
+    widget = VideoPreviewSurface()
+    widget.resize(640, 400)
+    image = QImage(1440, 1080, QImage.Format.Format_RGBA8888)
+    image.fill(QColor("#204060"))
+    widget.set_frame(image)
+
+    widget.reset_view()
+    fit = widget._fit_scale()
+    assert fit < 1.0, f"this case needs a source bigger than the pane, fit was {fit}"
+    # What one wheel-in notch asks from the fitted base (factor 1.1): the applied range starts at 1:1.
+    widget.set_zoom(fit * 1.1)
+    assert widget.zoom_is_fit() is False, "a zoom-in must leave the fitted view"
+    assert widget.zoom() == pytest.approx(1.0), "the first manual zoom-in is 1:1, not a sub-native factor"
+
+    # From 1:1 the same wheel still moves down: the floor is a floor, not a latch.
+    widget.set_zoom(1.0 / 1.1)
+    assert widget.zoom() == pytest.approx(1.0), "a zoom-out at the floor stays at 1:1"

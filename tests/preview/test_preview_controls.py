@@ -286,7 +286,8 @@ def test_the_zoom_row():
     controller.dispatch(PreviewCommand.ZOOM_FIT)
     assert controller.state().zoom_fit is True
     controller.dispatch(PreviewCommand.ZOOM_OUT)
-    assert controller.state().zoom == pytest.approx(1.0 / 1.25)
+    assert controller.state().zoom == pytest.approx(1.0), (
+        "the manual floor is 1:1; Fit is the whole-frame view below it, and a zoom-out does not leave that range")
     assert [name for name, _ in surface.calls] == ["zoom", "zoom", "zoom", "zoom"]
 
 

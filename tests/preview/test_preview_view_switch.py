@@ -56,26 +56,28 @@ def surface():
 def test_a_zoomed_sbs_view_keeps_its_factor_and_is_clamped_to_the_new_view(surface):
     """The reported side-gutter case at the arithmetic level: the factor is kept, the pan is not.
 
-    Red before the fix: `set_view_mode("single")` left `_pan[0] = 150` although the 1600 px picture at 0.5 exactly
-    fills the 800 px pane, so `_frame_rect()` started at x = 150 and put a gutter on the left.
+    Red before the fix: `set_view_mode("single")` kept a pan the new view could not hold, so `_frame_rect()`
+    started off-centre and put a gutter on the left. The manual zoom floor is 1:1, so this case stands at 1.0
+    (the old 0.5 was below native) and pans past the whole pane's 400 px maximum.
     """
     surface.set_original(_picture("#804020"))
     surface.set_view_mode("sbs")
     surface.reset_view()
-    sbs_fit = surface.zoom()
-    assert sbs_fit == pytest.approx(surface._fit_scale())
-    surface.set_zoom(sbs_fit * 2.0)                 # in `single` this factor IS the fit
+    assert surface.zoom() == pytest.approx(surface._fit_scale())
+    surface.set_zoom(1.0)                            # the manual floor; the single view can pan at most 400 px
     factor = surface.zoom()
-    surface.pan_by(150.0, 0.0)
-    assert surface._pan[0] == pytest.approx(150.0), "the half-sized view allowed this pan"
+    surface.pan_by(500.0, 0.0)
+    assert surface._pan[0] == pytest.approx(500.0), "the half-sized view allowed this pan"
 
     surface.set_view_mode("single")
 
     assert surface.zoom() == pytest.approx(factor), "a zoomed view keeps its factor across a mode switch"
-    assert surface.zoom() == pytest.approx(surface._fit_scale()), "here the kept factor equals the new fit"
-    assert surface._pan[0] == pytest.approx(0.0, abs=0.5), f"and the pan is clamped: {surface._pan}"
+    assert surface._pan[0] == pytest.approx(400.0, abs=0.5), f"and the pan is clamped: {surface._pan}"
     rect = surface._frame_rect()
-    assert rect.left() >= -0.5 and rect.right() <= surface.width() + 0.5, f"the picture stays inside the pane: {rect}"
+    # At 1:1 the 1600 px picture is wider than the 800 px pane, so it overflows by design; what the mode switch must
+    # not leave behind is a pan the new view cannot hold. Pan 400 puts the picture's left edge at the pane's left edge.
+    assert rect.left() == pytest.approx(0.0, abs=0.5), f"the clamped pan starts the picture at the pane edge: {rect}"
+    assert rect.width() == pytest.approx(1600.0, abs=1.0), "the zoom factor is kept: 1:1 draws 1600 px wide"
 
 
 def test_the_pair_leaving_the_screen_re_clamps_the_pan(surface):

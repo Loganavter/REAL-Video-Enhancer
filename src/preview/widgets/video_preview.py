@@ -1523,27 +1523,38 @@ class VideoPreviewSurface(QRhiWidget):
         return self._zoom
 
     def _min_zoom(self) -> float:
-        """The wheel's floor: the whole frame visible, or 1:1 when that is SMALLER (a frame smaller than the pane).
+        """The wheel's floor: 1:1, never below native.
 
-        A source smaller than the pane fits at a scale ABOVE 1, and a floor at the fit scale made the 1:1 verb
-        unreachable: `set_zoom(1.0)` clamped to the fit and the picture did not move at all - the button read as a
-        second Fit (measured 2026-12-10: a 1440x1080 source in a 1570x1286 pane fits at 1.09, and 1:1 answered 1.09).
-        1:1 is a legitimate view and it has gutters by definition, so the floor is the smaller of the two.
+        A manual zoom is an inspection of the picture's own pixels, so shrinking it below native (a 55 % "zoom") reads
+        as the control doing the opposite of its name; Fit is the separate whole-frame view that may draw below 1:1
+        (measured 2026-12-14). The floor is 1:1 even when the source is SMALLER than the pane and its fit scale is
+        above it: the 1:1 verb must stay reachable there (measured 2026-12-10: a 1440x1080 source in a 1570x1286 pane
+        fits at 1.09, and a floor at the fit answered 1.09 to a 1.0 request).
         """
-        return max(1e-6, min(float(self._fit_scale()), 1.0))
+        return float(MIN_ZOOM)
 
     def set_zoom(self, zoom: float, *, around: QRectF | None = None, exact: bool = False) -> None:
-        """Set the zoom factor, clamped to [floor, 8]; `around` keeps that rect (the cursor area) put.
+        """Set the zoom factor, clamped to [1:1, 8]; `around` keeps that rect (the cursor area) put.
 
-        The factor is a SOURCE-pixel scale, so 1.0 means one frame pixel per screen pixel; on a large frame inside a
-        small pane `fit` is below 1 and the range is [fit, 8].
+        The factor is a SOURCE-pixel scale, so 1.0 means one frame pixel per screen pixel. A manual step never goes
+        below 1:1: Fit is the whole-frame view and may draw below it, but an ordinary wheel/button step stays at or
+        above native. From Fit on a large source, a wheel-in lands on 1:1 and a wheel-out is a no-op (Fit is already
+        the widest view); from Fit on a source smaller than the pane, the step continues from the fit scale.
 
-        `exact=True` is a DELIBERATE view, not a wheel step: the value is taken as asked (only the absolute zoom range
-        applies), because the floor exists to keep the whole frame visible while nudging, and the 1:1 verb has to be
-        able to leave the fit - including below it on a device-pixel-ratio screen, where one source pixel per DEVICE
-        pixel is `1/dpr` of a layout pixel (measured 2026-12-10).
+        `exact=True` is a DELIBERATE view, not a wheel step: the value is taken as asked within the absolute range,
+        because the 1:1 verb has to be able to leave a fit ABOVE 1 (measured 2026-12-10: a 1440x1080 source in a
+        1570x1286 pane fits at 1.09, and a floor at the fit answered 1.09 to a 1.0 request).
         """
-        target = min(MAX_ZOOM, float(zoom)) if exact else max(self._min_zoom(), min(MAX_ZOOM, float(zoom)))
+        requested = float(zoom)
+        if not exact and self._zoom_is_fit:
+            fit = float(self._fit_scale())
+            if requested < fit and fit <= MIN_ZOOM:
+                # The fitted view is the whole frame at or below native; there is no zoom-out below it. Staying fitted
+                # is the honest answer: a wheel-out must not jump the picture UP to 1:1.
+                return
+            requested = max(MIN_ZOOM, requested)
+        target = min(MAX_ZOOM, max(MIN_ZOOM, requested)) if exact else \
+            max(self._min_zoom(), min(MAX_ZOOM, requested))
         self._zoom_target = target
         # CONTINUOUS on purpose: the step size is the wheel's, not the ladder's. `samples_nearest` decides the filter
         # instead - crisp at whole factors, linear between them (a little soft, never ragged, never a 100 % jump).

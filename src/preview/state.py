@@ -73,7 +73,10 @@ class PreviewCommand(Enum):
 
 
 VIEW_MODES = ("single", "sbs", "split")
-MIN_ZOOM = 0.02
+#: The MANUAL zoom floor: 1:1. Fit is a separate view (the whole frame) and may draw below this on a large source;
+#: a deliberate zoom step never does, because a zoom below native reads as shrinking the picture rather than
+#: inspecting it (measured 2026-12-14).
+MIN_ZOOM = 1.0
 MAX_ZOOM = 8.0
 
 
