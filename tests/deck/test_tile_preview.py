@@ -700,3 +700,24 @@ def test_the_page_hands_its_language_to_both_preview_lists(qapp):
     finally:
         i18n.configure_i18n(before)
 
+
+def test_the_corner_radius_is_the_hosts_to_state(qapp):
+    """The deck states each slot's radius (face 16, header 12 design px); the paint must follow.
+
+    At factor 1.0 the pixel (4, 3) sits ~1 px outside a 16 px arc (centre 16,16) and ~0.7 px
+    inside a 12 px one (centre 12,12) - a header preview still cutting at 16 left a dark
+    crescent of the deck's well inside its corners.
+    """
+    from sli_ui_toolkit.ui.managers.ui_scale import UiScale
+
+    scale = UiScale.get_instance()
+    previous = scale.factor()
+    scale.set_factor(1.0)
+    try:
+        tile = _tile("deblur")
+        assert _render(tile).pixelColor(4, 3).alpha() < 90, "the default 16 px arc must mostly exclude (4, 3)"
+        tile.set_corner_radius(12)
+        assert _render(tile).pixelColor(4, 3).alpha() > 170, "the stated 12 px arc must mostly include (4, 3)"
+    finally:
+        scale.set_factor(previous)
+

@@ -165,6 +165,10 @@ class TilePreview(QWidget):
         self._hovered = False
         self._accent = QColor(*_DEFAULT_ACCENT_RGB)
         self._plate = QColor(*_PLATE_RGB)
+        #: Corner radius in DESIGN px; the deck restates it per slot (face 16, header 12) - a
+        #: mismatch against the deck's well radius leaves a dark crescent of well showing inside
+        #: this widget's own arc at the corners (measured on the header slot, 2026-12-14).
+        self._corner_radius_design = 16
         #: Paint alpha, driven by the tile deck's handover crossfade (`set_paint_alpha`) - the picture fades in its
         #: OWN painting, so no offscreen effect is involved and the rounded mask stays intact.
         self._paint_alpha = 1.0
@@ -380,6 +384,17 @@ class TilePreview(QWidget):
         self._accent = QColor(colour)
         self.update()
 
+    def set_corner_radius(self, design_px: int) -> None:
+        """The hosting deck states its slot radius (face 16 design px, header 12); default 16.
+
+        Duck-typed by the deck: a hosted preview without this setter keeps its own radius.
+        """
+        radius = max(0, int(design_px))
+        if radius == self._corner_radius_design:
+            return
+        self._corner_radius_design = radius
+        self.update()
+
     def set_paint_alpha(self, alpha: float) -> None:
         """Fade the whole picture (plate included) without an offscreen effect.
 
@@ -445,7 +460,7 @@ class TilePreview(QWidget):
             # instead of leaving the plate up forever.
             self._frame_pixmap = self._movie.currentPixmap()
         frame = self._frame_pixmap
-        radius = float(scaled_px(16))
+        radius = float(scaled_px(self._corner_radius_design))
         path = QPainterPath()
         path.addRoundedRect(rect, radius, radius)
         # The PLATE is rounded too: filling the whole rect first paints the square corners the tile then shows.
