@@ -1749,7 +1749,7 @@ class GeneralSettingsPage:
             # it - so a ghost hover washed a plate over all five cells under the pointer. `bare` paints no fill in any
             # state; the hover is the PAGE's now (`_RibbonStageHoverFilter`): one cell under the pointer, never five.
             button = Button(parent=ribbon_host, variant=BARE_VARIANT, size=(0, 0),
-                            content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                            content_align=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
                             regions=self._stage_regions(stage_key))
             button.setObjectName(f"videoInfoStage{stage_key}")
             button.setSizePolicy(narrow)
@@ -2558,10 +2558,10 @@ class GeneralSettingsPage:
             value_color = accent if stage.enabled else muted
             rows = [
                 ButtonRow(text=i18n.translate(key, language), size=INFO_STAGE_FONT_PX, elide=True,
-                          h_align=Qt.AlignmentFlag.AlignLeft, color=stage_color),
-                ButtonRow(text=value, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignLeft,
+                          h_align=Qt.AlignmentFlag.AlignHCenter, color=stage_color),
+                ButtonRow(text=value, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignHCenter,
                           family=MONO_ROLE, color=value_color),
-                ButtonRow(text=sub, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignLeft,
+                ButtonRow(text=sub, size=INFO_STAGE_FONT_PX, elide=True, h_align=Qt.AlignmentFlag.AlignHCenter,
                           family=MONO_ROLE, color=muted),
             ]
             self.infoStageRows[key] = rows
