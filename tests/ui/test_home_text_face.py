@@ -2,7 +2,7 @@
 
 2026-11-28 (screenshot of the home page): the changelog pane on the left did not follow the app's typography at
 all, and the system-information pane beside it was a different size. Measured cause: both are `RichTextView`, whose
-body is a `Text(mode="document")` sized through `setTextPixelSize`/`setFontPointSize` - `apply()` (the app's one way to
+body is a `Text(mode="rich")` sized through `setTextPixelSize`/`setFontPointSize` - `apply()` (the app's one way to
 set a font) pins a toolkit `Text`'s OWN size and never reaches that body, so `apply(systemInfoText, GROUP_TITLE_PT)`
 was a no-op AND the wrong size if it had worked, while `changeLogText` had no call at all.
 
