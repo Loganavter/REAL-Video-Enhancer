@@ -38,13 +38,14 @@ the tests all read - one answer for one question.
 from __future__ import annotations
 
 import dataclasses
+import html as _html
 import os
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Callable
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QRegion
+from PySide6.QtGui import QColor, QGuiApplication, QRegion
 from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
 from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
 from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea
@@ -504,7 +505,7 @@ class QueueRowText:
     props: str = ""
     #: The same pipeline without the model files: what the row paints when the full line does not fit its column.
     props_short: str = ""
-    #: Accent hex per stage in `props` order (the overlay painter colours the leading dots with these).
+    #: Accent hex per stage in `props` order (the HTML properties cell colours each leading dot with these).
     props_accents: tuple[str, ...] = ()
     path: str = ""
     status_top: str = ""
@@ -735,9 +736,9 @@ def queue_row_stage_words(job: Any, translate: Callable[[str], str] | None = Non
     return [word for _key, word in queue_row_stage_entries(job, translate, models=models)]
 
 
-#: The properties line: each stage entry carries a coloured dot on its LEFT (the overlay painter colours the dot
-#: glyph from `QueueRowText.props_accents`), entries are separated by plain spaces - no arrows - and the output
-#: container is set off by a middle dot.
+#: The properties line: each stage entry carries a coloured dot on its LEFT (the HTML cell wraps the dot
+#: glyph in a span coloured from `QueueRowText.props_accents`), entries are separated by plain spaces - no arrows -
+#: and the output container is set off by a middle dot.
 QUEUE_PROPS_DOT = "\u25cf"
 QUEUE_PROPS_ITEM_GAP = "  "
 QUEUE_PROPS_CONTAINER_SEP = " \u00b7 "
@@ -1554,6 +1555,22 @@ def _fit_props_line(full: str, width: int, font_px: int) -> str | None:
     return fitted if fm.horizontalAdvance(fitted) <= available else None
 
 
+def _props_html(line: str, accents: tuple[str, ...]) -> str | None:
+    """Inline HTML for the stage-marked properties line: each `●` becomes an accent-coloured span."""
+    if QUEUE_PROPS_DOT not in line or not accents:
+        return None
+    parts = line.split(QUEUE_PROPS_DOT)
+    out = [_html.escape(parts[0])]
+    for index, part in enumerate(parts[1:]):
+        accent = accents[index] if index < len(accents) else ""
+        if accent:
+            out.append(f'<span style="color:{accent}">{QUEUE_PROPS_DOT}</span>')
+        else:
+            out.append(QUEUE_PROPS_DOT)
+        out.append(_html.escape(part))
+    return "".join(out)
+
+
 def _props_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowColors,
                 width: int | None = None) -> list[ButtonRow]:
     """The pipeline line, over the path inside the properties column.
@@ -1578,7 +1595,8 @@ def _props_rows(text: QueueRowText, metrics: QueueRowMetrics, colors: QueueRowCo
             line = fitted
         elif text.props_short:
             line = text.props_short
-    return [ButtonRow(text=line, size=metrics.meta_font, elide=True, ratio=1.0,
+    return [ButtonRow(text=line, html=_props_html(line, text.props_accents),
+                      size=metrics.meta_font, elide=True, ratio=1.0,
                       h_align=Qt.AlignmentFlag.AlignLeft, color=colors.muted)]
 
 
@@ -1799,8 +1817,7 @@ class QueueRowButton(Button):
         ]
         super().__init__(parent=parent, variant=BARE_VARIANT, size=(0, metrics.height), content_padding=0.0,
                          content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         corner_radius=QUEUE_ROW_RADIUS_PX, regions=regions,
-                         overlay_painter=self._paint_props_dots)
+                         corner_radius=QUEUE_ROW_RADIUS_PX, regions=regions)
         # A stable name per row: the control channel is point-free where it can be, and a live probe has to address
         # ONE row to read its hover/regions (`hover:queueRow0@x,y`, `probe:` over the inventory). Named after the
         # model position, never the title, so a restate keeps the same widget answerable.
@@ -1850,13 +1867,8 @@ class QueueRowButton(Button):
 
     def _rows_for(self, region_id: str):
         text, metrics, colors = self._text, self._metrics, self._colors
-        if region_id == QUEUE_REGION_PROPS:
-            rows = _props_rows(text, metrics, colors, self._props_column_width())
-            # The overlay painter (dots) reads the exact line painted and must re-measure when it changes.
-            self._props_painted = rows
-            self._props_dot_cache = None
-            return rows
         return {
+            QUEUE_REGION_PROPS: lambda: _props_rows(text, metrics, colors, self._props_column_width()),
             QUEUE_REGION_TITLE: lambda: _title_rows(text, metrics, colors, self._title_column_width()),
             QUEUE_REGION_PATH: lambda: _path_rows(text, metrics, colors),
             QUEUE_REGION_STATUS: lambda: _status_rows(text, metrics, colors),
@@ -1898,73 +1910,6 @@ class QueueRowButton(Button):
         for region_id, fields in self._restate_changes(force=True).items():
             changes.setdefault(region_id, {}).update(fields)
         self._replace_regions(changes)
-
-    def _props_dot_points(self) -> list[tuple[float, float, float, str]]:
-        """`(x, y, radius, colour)` for every stage dot on the painted properties line (widget coordinates).
-
-        The `ButtonRow` paints the line (including a neutral dot glyph left of each stage); this overlay recolours
-        those dots with the stage accents. Positions come from the painted line's own font metrics, cached until the
-        line / column width / font moves.
-        """
-        rows = getattr(self, "_props_painted", None)
-        if not rows:
-            return []
-        try:
-            rect = self.region_rect(QUEUE_REGION_PROPS)
-        except Exception:  # pragma: no cover - a row double without a region map
-            return []
-        if rect.width() <= 0 or rect.height() <= 0:
-            return []
-        line = rows[0].text or ""
-        accents = getattr(self._text, "props_accents", ()) or ()
-        if QUEUE_PROPS_DOT not in line or not accents:
-            return []
-        font_px = int(self._metrics.meta_font)
-        key = (line, accents, font_px)
-        cached = getattr(self, "_props_dot_cache", None)
-        if cached is None or cached[0] != key:
-            try:
-                from PySide6.QtGui import QFontMetrics
-
-                from sli_ui_toolkit.ui.managers.ui_font import ui_font
-
-                fm = QFontMetrics(ui_font(pixel_size=font_px))
-            except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
-                return []
-            radius = max(2.0, font_px * 0.32)
-            offsets: list[tuple[float, float, str]] = []
-            stage_index = 0
-            search_from = 0
-            while True:
-                index = line.find(QUEUE_PROPS_DOT, search_from)
-                if index < 0:
-                    break
-                # Center the circle on the marker glyph's advance box.
-                before = fm.horizontalAdvance(line[:index])
-                glyph_w = fm.horizontalAdvance(QUEUE_PROPS_DOT)
-                accent = accents[stage_index] if stage_index < len(accents) else ""
-                if accent:
-                    offsets.append((before + glyph_w / 2.0, radius, accent))
-                stage_index += 1
-                search_from = index + 1
-            cached = (key, offsets)
-            self._props_dot_cache = cached
-        return [(rect.left() + ox, rect.center().y(), radius, accent)
-                for ox, radius, accent in cached[1]]
-
-    def _paint_props_dots(self, painter, ctx, tm) -> None:  # noqa: ARG002 - toolkit overlay callback signature
-        dots = self._props_dot_points()
-        if not dots:
-            return
-        painter.save()
-        try:
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            painter.setPen(Qt.PenStyle.NoPen)
-            for x, y, radius, accent in dots:
-                painter.setBrush(QColor(accent))
-                painter.drawEllipse(QPointF(x, y), radius, radius)
-        finally:
-            painter.restore()
 
     def _props_column_width(self) -> int:
         """The properties column's live width, or 0 before the row has one (then the full line is kept unmeasured)."""

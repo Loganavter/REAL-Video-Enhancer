@@ -616,22 +616,27 @@ def test_model_names_are_elided_one_by_one_when_the_column_is_tight(qapp):
 
 
 def test_stage_dots_are_coloured_on_the_left_without_arrows(qapp):
-    """Each stage entry starts with its accent-coloured dot (overlay), and the line carries no arrow separator."""
+    """Each stage entry starts with an HTML accent-coloured dot span, and the line carries no arrow separator."""
     from src.ui.theme.stage_accents import stage_accent
 
     table, _queue, row, _job_ = _table_row(qapp, width=1400, **_job_with_models().__dict__)
-    line = row.region_rows(QUEUE_REGION_PROPS)[0].text
+    painted = row.region_rows(QUEUE_REGION_PROPS)[0]
+    line = painted.text
     assert "\u2192" not in line, "the arrow separator is gone"
     assert line.startswith("\u25cf "), line
     expected = tuple(stage_accent(k) for k in ("Denoise", "Deblur", "Interpolate", "Upscale"))
     assert row.row_text().props_accents == expected
-    points = row._props_dot_points()
-    assert [accent for _x, _y, _r, accent in points] == list(expected)
+    assert painted.html is not None
+    for accent in expected:
+        assert f'<span style="color:{accent}">\u25cf</span>' in painted.html, painted.html
     image = row.grab().toImage()
-    for x, y, _r, accent in points:
-        colour = image.pixelColor(int(round(x)), int(round(y)))
-        assert colour.name().lower() == accent.lower(), (
-            f"the dot at ({x:.0f},{y:.0f}) is {colour.name()}, not the stage accent {accent}")
+    seen = {
+        image.pixelColor(x, y).name().lower()
+        for y in range(image.height())
+        for x in range(image.width())
+    }
+    for accent in expected:
+        assert accent.lower() in seen, f"the rendered row has no {accent} stage dot"
 
 
 def test_the_fitted_line_never_paints_a_bare_ellipsis_model(qapp):
