@@ -42,6 +42,9 @@ def tab_style() -> TabStyle:
         selected_text_contrast=TAB_TEXT_BAR,
         tab_inset=TAB_INSET,
         painted_width_extra=0,
+        # The RVE light look's control hairline (the app's `_SurfaceBorderFilter` gave every surface Button it).
+        outline_token="button.dialog.default.border",
+        outline_theme="light",
     )
 
 

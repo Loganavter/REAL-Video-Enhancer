@@ -265,6 +265,57 @@ def test_a_width_only_resize_reuses_hints_and_does_not_reink(qapp):
         window.close()
 
 
+def test_the_painted_strip_keeps_the_light_hairline_and_rounded_chip(qapp):
+    """The RVE light look's control hairline and all-corner chip shape survive the painted path."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QWidget
+    from sli_ui_toolkit.theme import ThemeManager
+    from sli_ui_toolkit.widgets import TopTabHost
+    from src.ui.theme import toolkit_boot, toolkit_theme
+    from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_style
+
+    toolkit_boot.ensure()
+    tm = ThemeManager.get_instance()
+    previous = tm.get_current_theme()
+    style = overflow_style(tab_style())
+    try:
+        for theme in ("light", "dark"):
+            toolkit_theme.install(qapp, theme)
+            for _ in range(4):
+                qapp.processEvents()
+            host = TopTabHost(tab_height=TAB_HEIGHT, pane_radius=0, pane_inset=(10, 5, 10, 5),
+                              chrome_inset=0, tab_radius=4, pane_fill_token=None,
+                              painted_tabs=True, tab_style=style)
+            host.resize(500, 90)
+            host.addTab(QWidget(), "General")
+            host.addTab(QWidget(), "Encoder Options")
+            host.show()
+            for _ in range(8):
+                qapp.processEvents()
+            bar = host.tabBar()
+            bar.setCurrentIndex(0)
+            rect = bar.tabRect(0)
+            image = QImage(bar.size(), QImage.Format.Format_ARGB32)
+            image.fill(0)
+            bar.render(image)
+            plate = QColor(tm.get_color("button.dialog.default.background.pressed")).name()
+            top = image.pixelColor(QPoint(rect.center().x(), rect.top())).name()
+            if theme == "light":
+                hairline = QColor(tm.get_color("button.dialog.default.border")).name()
+                assert top == hairline, "the light strip lost RVE's control hairline"
+            else:
+                assert top == plate, "the light-only hairline leaked into the dark strip"
+            assert image.pixelColor(QPoint(rect.left(), rect.bottom())).name() != plate, (
+                "the painted chip squares its bottom corners instead of staying a rounded chip")
+            host.close()
+            host.deleteLater()
+            for _ in range(4):
+                qapp.processEvents()
+    finally:
+        toolkit_theme.install(qapp, previous)
+
+
 def test_the_selected_plate_is_the_strips_own_token(qapp):
     """A theme that restyles `TabStyle.selected_token` restyles the selected tab - the host's token, not a fixed one."""
     from dataclasses import replace
