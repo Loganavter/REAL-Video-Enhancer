@@ -252,14 +252,16 @@ def test_a_strip_answers_for_its_tabs_and_not_for_replaced_ones(qapp, theme, tmp
             host = getattr(page, attr)
             strip = page._tab_strip
             bar = host.tab_bar
+            assert bar.painted_tabs, f"{type(page).__name__}: the strip must use the painted-tab path"
             live = [w for w in bar.findChildren(QWidget) if type(w).__name__ == "Button"]
-            assert len(live) == host.count(), (
-                f"{type(page).__name__}: {len(live)} buttons on the strip for {host.count()} tabs")
+            assert live == [], (
+                f"{type(page).__name__}: {len(live)} per-tab child Button widgets remain on the painted strip")
             fit = strip.strip_fit()
-            expected = sum(button.sizeHint().width() for button in live) + fit.gap
-            assert fit.needed == expected, (
-                f"{type(page).__name__}: the strip answers for {fit.needed - expected} px of buttons that are not "
-                f"on it ({fit.needed} vs {expected})")
+            expected = sum(bar.tabSizeHint(index).width() for index in range(host.count())) + fit.gap
+            assert fit.needed == expected == bar.required_width(), (
+                f"{type(page).__name__}: the strip answers {fit.needed} px for {host.count()} tabs "
+                f"(expected {expected}, bar {bar.required_width()})")
+            assert len(fit.widths) == host.count()
         finally:
             root.close()
 

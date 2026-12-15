@@ -160,10 +160,12 @@ def _settings(qapp, nav_cleanup):
 
 
 def _tab_button(host):
+    """The strip's single keyboard focus stop: the painted bar itself (no per-tab child buttons)."""
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QWidget
 
-    return [w for w in host.tab_bar.findChildren(QWidget) if w.focusPolicy() & Qt.FocusPolicy.StrongFocus][0]
+    bar = host.tab_bar
+    assert bar.focusPolicy() & Qt.FocusPolicy.StrongFocus
+    return bar
 
 
 # --- General: one ordered section, nested islands, every control once -------------------------------------
@@ -351,7 +353,7 @@ def test_process_strip_row_down_enters_body_and_up_returns(qapp, nav_cleanup):
     assert host.currentIndex() == 0, "arriving in the body must not switch tabs"
 
     QTest.keyClick(focused, Qt.Key.Key_Up)
-    assert host.tab_bar.isAncestorOf(_focus()), "Up from the body's first row must return to the strip"
+    assert _focus() is host.tab_bar, "Up from the body's first row must return to the painted strip"
     assert host.currentIndex() == 0, "returning to the strip must not switch tabs"
 
 
@@ -385,45 +387,33 @@ def test_switching_tab_changes_the_same_sections_rows(qapp, nav_cleanup):
 
 
 def test_tab_bar_keys_still_move_activate_and_request_close(qapp, nav_cleanup):
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QSignalBlocker, Qt
     from PySide6.QtTest import QTest
     from sli_ui_toolkit.ui.managers.nav_graph import focus_reason
 
     page = _proc(qapp, nav_cleanup)
     host = page.processSettingsContainer
-    buttons = _tab_buttons(host)
-    assert len(buttons) >= 3
+    bar = host.tab_bar
+    assert bar.painted_tabs, "the process strip uses the painted-tab path"
+    assert host.count() >= 3
 
-    buttons[0].setFocus(focus_reason())
-    QTest.keyClick(buttons[0], Qt.Key.Key_Right)
-    focused = _focus()
-    assert focused in buttons[1:], f"Right did not move across the tabs: {_label(focused)}"
+    bar.setFocus(focus_reason())
+    QTest.keyClick(bar, Qt.Key.Key_Right)
+    assert bar._focused_index == 1, "Right must move the painted focus cursor across the tabs"
+    assert host.currentIndex() == 0, "moving focus must not switch the current page"
 
-    # Enter on a focused tab button is the bar's ONE activation path (Button emits clicked -> _on_tab_clicked).
-    QTest.keyClick(focused, Qt.Key.Key_Return)
-    assert host.currentIndex() == buttons.index(focused), "Enter did not activate the focused tab"
+    QTest.keyClick(bar, Qt.Key.Key_Return)
+    assert host.currentIndex() == 1, "Enter did not activate the focused tab"
 
     before = host.currentIndex()
     requested: list[int] = []
-    host.tab_bar.tabCloseRequested.connect(requested.append)
-    # Drive the bar's own Delete filter directly and BLOCK the host's relayed signal: an unhandled close request in
-    # the shared QApplication event loop corrupts a LATER test in this process (measured: -q full suite died in a
-    # toolkit event-filter chain after this test). The wiring under test is the bar filter itself.
-    from PySide6.QtCore import QEvent, QSignalBlocker
-    from PySide6.QtGui import QKeyEvent
-
-    event = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Delete, Qt.KeyboardModifier.NoModifier)
+    bar.tabCloseRequested.connect(requested.append)
+    # BLOCK the host's relayed signal: an unhandled close request in the shared QApplication event loop corrupts a
+    # LATER test in this process (measured: -q full suite died in a toolkit event-filter chain after this test).
     with QSignalBlocker(host):
-        assert host.tab_bar.eventFilter(_focus(), event) is True
+        QTest.keyClick(bar, Qt.Key.Key_Delete)
     assert requested == [before], f"Delete did not request the focused tab's close: {requested}"
-    host.tab_bar.tabCloseRequested.disconnect(requested.append)
-
-
-def _tab_buttons(host):
-    from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QWidget
-
-    return [w for w in host.tab_bar.findChildren(QWidget) if w.focusPolicy() & Qt.FocusPolicy.StrongFocus]
+    bar.tabCloseRequested.disconnect(requested.append)
 
 
 # --- Settings: strip row, active tab rows, reset button ------------------------------------------------------

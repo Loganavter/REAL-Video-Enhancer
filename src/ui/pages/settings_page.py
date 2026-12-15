@@ -18,7 +18,7 @@ import resources_rc  # noqa: F401 - registers the compiled Qt resources
 # paints through the widget style (so the page QSS styled them) while these paint themselves and read theme tokens.
 # `Button` is the toolkit's `QPushButton`; the page imports no compatibility adapter.
 from sli_ui_toolkit.widgets import Button, SurfacePanel, SurfaceScrollArea, TopTabHost
-from src.ui.pages.proc_page import TabButtonFactory, TabStripHost, overflow_style
+from src.ui.pages.proc_page import TabStripHost, overflow_style
 from src.ui.widgets.tab_strip import TAB_HEIGHT, tab_style
 from src.ui.pages.handles import SettingsPageHandles
 from ..text import i18n
@@ -112,14 +112,13 @@ class SettingsPagePage:
         # Designer's tab is `padding: 6px` around a 12 pt line, i.e. 29 px tall, and its pane is a square transparent
         # box (`QTabWidget::pane { background: transparent }`, no radius), so `pane_radius=0` instead of the toolkit's
         # rounded 10 px pane (which would also inset the content by 10 px a side).
-        # The same strip as the process page: one style and one button factory live in `src/ui/widgets/tab_strip.py`,
-        # so the two cannot drift into two looks again. The overflow row's policy and the strip's host half live with
-        # the process page's strip (`overflow_style`, `TabStripHost`) for the same reason - one answer for both.
+        # The same painted strip as the process page: one style lives in `src/ui/widgets/tab_strip.py`, so the two
+        # cannot drift into two looks again. The overflow row's policy and the strip's host half live with the process
+        # page's strip (`overflow_style`, `TabStripHost`) for the same reason - one answer for both.
         strip_style = overflow_style(tab_style())
-        strip_buttons = TabButtonFactory()
         self.tabWidget = TopTabHost(self.scrollAreaWidgetContents, tab_height=TAB_HEIGHT, pane_radius=0,
                                    pane_inset=(10, 5, 10, 5), chrome_inset=0, tab_radius=8,
-                                   pane_fill_token=None, tab_factory=strip_buttons, tab_style=strip_style)
+                                   pane_fill_token=None, painted_tabs=True, tab_style=strip_style)
         self.tabWidget.setObjectName(u"tabWidget")
         # Strip order (owner, 2026-12-04): RVE Settings, Output Settings, Render Settings, Advanced. The Advanced page
         # moved here from the process page's strip; it keeps its builder, widget and object names, so every control and
@@ -183,7 +182,7 @@ class SettingsPagePage:
         self.scrollArea.setWidget(self.scrollAreaWidgetContents)
         self.verticalLayout_14.addWidget(self.scrollArea)
         self.tabWidget.setCurrentIndex(0)
-        self._tab_strip = TabStripHost(self.tabWidget, strip_style, strip_buttons)
+        self._tab_strip = TabStripHost(self.tabWidget, strip_style)
         self._handles = SettingsPageHandles(
             resetSettingsBtn=self.resetSettingsBtn,
             applySettingsBtn=self.applySettingsBtn,

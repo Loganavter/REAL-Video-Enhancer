@@ -330,11 +330,10 @@ def test_the_russian_strip_overflows_and_the_host_carries_the_last_tab(qapp, pro
         # And it reaches: the far end puts the last label whole inside the bar.
         bar.set_scroll_offset(bar.required_width() - bar.width())
         _settle(qapp)
-        buttons = page._tab_strip._factory.buttons
-        last = buttons[-1]
-        offset = bar.scroll_offset()
-        assert last.x() >= offset and last.x() + last.width() <= offset + bar.width(), (
-            "the last tab is not whole at the far end of the strip")
+        assert bar.painted_tabs, "the process strip uses the painted-tab path (no child tab Buttons)"
+        last = bar.tabRect(host.count() - 1)
+        assert last.left() >= 0 and last.left() + last.width() <= bar.width(), (
+            f"the last tab is not whole at the far end of the strip: {last.getRect()} in bar {bar.width()}")
 
         # The audit's honesty: a bar narrower than its strip is scrollable by design, not clipped.
         clipped = [line for line in audit(window) if "CLIPPED" in line and "TopTabBar" in line]

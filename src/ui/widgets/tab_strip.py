@@ -1,9 +1,8 @@
-"""RVE's tab strips: one factory and one style, shared by every page that has tabs.
+"""RVE's tab strips: one style, shared by every page that has tabs.
 
-The pages used to build the host differently - the process page with a `TabStyle`, the settings page with the toolkit's
-defaults - so the two strips drifted into two looks (a flat button strip on one, a clipped folder tab on the other).
-Both now state the same thing here, and both hand the button to the toolkit through `tab_factory` (the host's half of
-`TopTabHost`): a strip-level knob was the wrong place for a per-button look.
+The process and settings pages paint their strips with the toolkit's painted-tab path (`painted_tabs=True`, no per-tab
+child Button widgets); `TabStyle` states their plates, inks and geometry. `tab_button`/`TabButtonFactory` remain the
+child-button compatibility path for the queue-properties dialog and the legacy strip tests.
 """
 
 from __future__ import annotations
@@ -19,18 +18,30 @@ TAB_INSET = 4
 
 
 def tab_style() -> TabStyle:
-    """The one strip style: flat buttons, a plate on the selected tab, a gap under the strip."""
+    """The one strip style: flat buttons, a plate on the selected tab, a gap under the strip.
+
+    The pages paint this strip in the toolkit's painted-tab path (no child tab Buttons); the style states both
+    plates (resting/selected/hover) and the readable selected-ink guard so that path matches the child-button look.
+    """
     return TabStyle(
         flat=True,
         border=False,
         gap=8,
-        min_width=88,
+        # The old host-built Button never applied a minimum width; keep painted natural widths identical.
+        min_width=1,
         padding=12,
         spacing=4,
         radius=8,
         scroll_policy=Qt.ScrollBarPolicy.ScrollBarAsNeeded,
         reserve_scroll_row=True,
         selected_token="button.dialog.default.background.pressed",
+        resting_token=TAB_RESTING_PLATE_TOKEN,
+        hover_token="button.dialog.default.background.hover",
+        selected_text_token=TAB_SELECTED_INK_TOKEN,
+        selected_text_fallback_token=TAB_INK_TOKEN,
+        selected_text_contrast=TAB_TEXT_BAR,
+        tab_inset=TAB_INSET,
+        painted_width_extra=0,
     )
 
 

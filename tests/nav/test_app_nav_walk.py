@@ -112,9 +112,9 @@ def page(qapp):
 def _first_tab_button(root) -> QWidget:
     host = root.findChild(QWidget, "processSettingsContainer")
     assert host is not None, "the process page must have its tab host"
-    buttons = [w for w in host.tab_bar.findChildren(QWidget) if accepts_keyboard_focus(w)]
-    assert buttons, "the tab bar must expose focusable tab buttons"
-    return buttons[0]
+    bar = host.tab_bar
+    assert accepts_keyboard_focus(bar), "the painted tab bar itself is the strip's keyboard stop"
+    return bar
 
 
 def _walk(root, key, presses: int) -> list[tuple[str, int]]:

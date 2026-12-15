@@ -222,11 +222,12 @@ def overflow_style(style):
 
 
 class TabButtonFactory:
-    """The shared tab-button look, remembering the buttons it built.
+    """Legacy child-button tab look, remembering the buttons it built.
 
-    `TopTabBar` exposes no per-tab button (its `TabItem` carries text and data only), and the host's own factory is
-    the one place that sees what it builds - so the host keeps them, in tab order, for the geometry answer and for
-    the selected plate.
+    The process and settings pages now use the toolkit's painted-tab path (no per-tab buttons); this factory stays
+    the child-button fallback for the queue-properties dialog and the compatibility strip tests. The host's own
+    factory is the one place that sees what it builds - so the host keeps them, in tab order, for the geometry
+    answer and for the selected plate.
 
     A strip is built once *per button the bar keeps*, but a host that inserts a tab at the front (`insertTab`) makes the
     bar clear and rebuild its row: the discarded buttons stay in this list with no parent while the live ones are
@@ -300,22 +301,23 @@ class _RoundedClip(QObject):
 class TabStripHost(QObject):
     """The host half of a `TopTabHost`'s strip: measure it, expose its overflow, paint the selection from a token.
 
-    Three things the toolkit leaves to the host, done in one place so the process and settings strips cannot drift:
+    Works for both the painted-tab path (the pages: geometry via `TopTabBar.tabRect`/`tabSizeHint`, plates/ink
+    via `TabStyle`) and the legacy child-button path (factory buttons + host overrides):
 
     * **the answer** - `strip_fit()` reports whether the labels fit and how much does not (`fit_tab_strip`);
-    * **reach** - any resize re-measures; a strip that overflows keeps the SELECTED tab scrolled into view, and a
-      strip that fits drops any stale offset (a widened window must not leave the first tabs pushed out);
-    * **the selection's colour** - the plate is the host's `TabStyle.selected_token`, resolved at paint time, so a
-      theme restyles the selected tab without touching this page. The toolkit paints a host-built button from its
-      own variant token (and recolours only the tab's TEXT from `accent`), so the plate is the host's to state.
+    * **reach** - a resize checks the cached need against the new width (never remeasuring hints per pixel); an
+      overflowing strip keeps the SELECTED tab in view and a strip that fits drops any stale offset;
+    * **the selection's colour** - child mode: the host sets each button's plate/ink from tokens with the readable
+      guard; painted mode: `TabStyle`'s resting/hover/selected tokens and contrast fallback own it in the bar.
     """
 
-    def __init__(self, host, style, factory: TabButtonFactory) -> None:
+    def __init__(self, host, style, factory: TabButtonFactory | None = None) -> None:
         super().__init__(host)
         self._host = host
         self._style = style
         self._factory = factory
         self._bar = host.tabBar()
+        self._painted = bool(getattr(self._bar, "painted_tabs", False))
         # Natural tab hints/gap only change with labels, font, scale or theme - not with bar width. Cached so a drag
         # resize only compares the cached need against the new width instead of measuring every button every pixel.
         self._fit_hints: tuple[int, ...] | None = None
@@ -341,8 +343,13 @@ class TabStripHost(QObject):
     # -- the answer -------------------------------------------------------------------------------
 
     def _measure_fit(self) -> tuple[tuple[int, ...], int]:
-        """Read the live button hints once and cache the strip's natural width and gap."""
-        hints = tuple(max(0, int(button.sizeHint().width())) for button in self._factory.live())
+        """Read the live hints once and cache the strip's natural width and gap."""
+        if self._painted:
+            hints = tuple(max(0, int(self._bar.tabSizeHint(index).width()))
+                          for index in range(self._bar.count()))
+        else:
+            hints = tuple(max(0, int(button.sizeHint().width()))
+                          for button in self._factory.live())
         # The gap is what the bar needs on top of those buttons - its own margins and the spacing between tabs,
         # reported by the bar itself so no number is duplicated here.
         gap = max(0, int(self._bar.required_width()) - sum(hints))
@@ -381,14 +388,22 @@ class TabStripHost(QObject):
 
     def reveal(self, index: int) -> None:
         """Scroll the strip so tab ``index`` is whole inside the bar, if the strip is offset at all."""
-        buttons = self._factory.live()
-        if not 0 <= index < len(buttons):
-            return
-        button = buttons[index]
-        left = button.x()
-        right = left + button.width()
         offset = self._bar.scroll_offset()
         width = self._bar.width()
+        if self._painted:
+            if not 0 <= index < self._bar.count():
+                return
+            rect = self._bar.tabRect(index)
+            # `tabRect` is already offset by the current scroll (the painted rect sits where it paints).
+            left = rect.x() + offset
+            right = left + rect.width()
+        else:
+            buttons = self._factory.live()
+            if not 0 <= index < len(buttons):
+                return
+            button = buttons[index]
+            left = button.x()
+            right = left + button.width()
         if left < offset:
             self._bar.set_scroll_offset(left)
         elif right > offset + width:
@@ -421,6 +436,9 @@ class TabStripHost(QObject):
         word in the colour of the chip, whatever a palette says - the defect the Settings strip showed in the light
         theme.
         """
+        if self._painted:
+            return  # the toolkit's painted path resolves its own token plates/ink (style states them)
+
         from PySide6.QtGui import QColor
 
         from src.ui.widgets.tab_strip import (TAB_INK_TOKEN, TAB_RESTING_PLATE_TOKEN, TAB_SELECTED_INK_TOKEN,
@@ -857,9 +875,8 @@ class ProcPagePage:
         # design px, so five labels do not fit at a raised factor (and at 1.0 in a long translation), and an affordance
         # that waits for the pointer is not one.
         strip_style = overflow_style(tab_style())
-        strip_buttons = TabButtonFactory()
         self.processSettingsContainer = TopTabHost(self.widget_2, tab_height=TAB_HEIGHT, pane_radius=0, pane_inset=(10, 5, 10, 5),
-            tab_factory=strip_buttons,
+            painted_tabs=True,
             tab_style=strip_style,
             chrome_inset=0, tab_radius=4, pane_fill_token=None)
         self.processSettingsContainer.setObjectName(u"processSettingsContainer")
@@ -1071,7 +1088,7 @@ class ProcPagePage:
         # The strip's host half (see `TabStripHost`): measures the labels, exposes an overflow the user can reach,
         # and paints the selected plate from the host's token. It must come after the labels are set, or it would
         # measure placeholders; `retranslate()` below re-runs `refresh()` for the final texts.
-        self._tab_strip = TabStripHost(self.processSettingsContainer, strip_style, strip_buttons)
+        self._tab_strip = TabStripHost(self.processSettingsContainer, strip_style)
         # The glue's typed edge over this page's own chrome (the tabs have their own groups). Required fields: a
         # missing widget is a TypeError here, not a silent `None` at first render.
         self._handles = ProcPageHandles(
