@@ -1,6 +1,5 @@
 import os
 
-import requests
 from PySide6 import QtCore
 
 from ...Util import openLink
@@ -10,6 +9,9 @@ RELEASES_URL = "https://api.github.com/repos/tntwise/real-video-enhancer/release
 #: Not under TEMP_DOWNLOAD_PATH: the exit dialog wipes that folder, which made every start the first start.
 CHANGELOG_CACHE = os.path.join(os.path.expanduser("~"), ".cache", "REAL-Video-Enhancer", "changelog_cache.md")
 SHIPPED_CHANGELOG = os.path.join(CWD, "CHANGELOG.md")
+#: Leave the first frame alone: the notes are a background refresh for the NEXT start, and starting the
+#: request during window construction stole GIL time from the page warm-up (measured 2026-12-16).
+NOTES_FETCH_DELAY_MS = 1000
 
 
 def read_notes(path: str) -> str:
@@ -27,6 +29,8 @@ def fetch_release_notes(timeout: float = 10.0) -> str:
     show, so a rate limit, an offline start or a slow link must not reach the window.
     """
     try:
+        import requests
+
         response = requests.get(RELEASES_URL, timeout=timeout)
         releases = response.json()
         if not isinstance(releases, list) or not releases:
@@ -58,6 +62,7 @@ class HomeTab:
         #: The typed page surface (`window.page_handles`); the window no longer copies page widgets onto itself.
         self.page_handles = parent.page_handles
         self._fetcher = None
+        self._notes_stopped = False
         self.QConnect()
 
     def getChangelog(self) -> str:
@@ -99,6 +104,11 @@ class HomeTab:
         panel = self.page_handles.home.changeLogText
         panel.setVisible(True)
         panel.setMarkdown(self.getChangelog() or "_No release notes bundled._")
+        QtCore.QTimer.singleShot(NOTES_FETCH_DELAY_MS, self._start_notes_fetch)
+
+    def _start_notes_fetch(self) -> None:
+        if self._notes_stopped:
+            return
         self._fetcher = NotesFetcher(self.parent)
         self._fetcher.fetched.connect(self.applyFetchedNotes)
         self._fetcher.start()
@@ -111,6 +121,7 @@ class HomeTab:
         the object die under its own thread. This waits for it (the request carries a timeout of its own, so the wait is
         bounded), and is safe to call when the fetch already finished or never started.
         """
+        self._notes_stopped = True
         fetcher = getattr(self, "_fetcher", None)
         if fetcher is None:
             return

@@ -253,10 +253,8 @@ class MainWindow(QMainWindow):
         end_time = time.time()
         log("Dependency download time: " + str(end_time - start_time))
         
-        start_time = time.time()
-        startup_io.update_available_dependencies()
-        end_time = time.time()
-        log("Dependency update time: " + str(end_time - start_time))
+        # The version probes spawn two subprocesses; do them once the window is up instead of delaying it.
+        QTimer.singleShot(1000, self, self._check_dependency_updates)
 
         start_time = time.time()
         self.backends, self.fullOutput = startup_io.available_backends(backendHandler)
@@ -1572,6 +1570,15 @@ class MainWindow(QMainWindow):
             return
         output_path_io.apply_chosen(general, self._outputDerivation(outputFolder), self.settings)
 
+    def _check_dependency_updates(self):
+        start_time = time.time()
+        try:
+            startup_io.update_available_dependencies()
+        except Exception as _update_exc:
+            log(f"dependency update check failed: {_update_exc}")
+        end_time = time.time()
+        log("Dependency update time: " + str(end_time - start_time))
+
     def shutdown(self):
         """Every exit path ends here: `app.quit()` never delivers `closeEvent`.
 
@@ -1744,46 +1751,32 @@ def main(file_to_open=None):
     except Exception as _nav_exc:
         log(f"[nav] graph install failed: {_nav_exc}")
 
-    # Paint the whole tree ONCE offscreen before the window is mapped: this warms the toolkit's text layout, style
-    # application and the deferred re-layout, so the frame the window manager presents is already complete. Cheap
-    # (one full render) and it does not depend on guessing how many event-loop turns a WM needs.
+    # Polishing before the window exists prepares the palette/stylesheet pass; the first paint itself happens on show
+    # (the earlier pre-show `window.grab()` cost ~0.3 s here and had to be discarded when show painted again). Hidden
+    # stack pages are warmed after that first frame exists - see the chunked pass after the drain below (measured
+    # 2026-12-16: grabbing all 29 stack pages before show cost ~0.7 s of launch latency with no visible benefit until a
+    # switch).
     window.ensurePolished()
 
-    # Warm EVERY page of every stack, not just the current one. A QStackedWidget lays a page out the first time it is
-    # shown, and the toolkit settles its text engine and control style on that same first paint - so each page arrived
-    # with one empty frame when the user switched to it (owner report: "every content page, text ones included"). One
-    # offscreen render per page, before the window is mapped, pays that cost invisibly: `grab()` renders a hidden widget.
-    def _warm_widget(widget) -> None:
-        """Render a widget and every page of every stack below it, then recurse into those pages.
-
-        Recursive on purpose: an inner stack's non-current pages are not painted when its parent page is grabbed, so a
-        single pass over `findChildren(QStackedWidget)` leaves the nested tabs cold (a settings tab was exactly that).
-        """
-        if widget is None:
-            return
-        widget.ensurePolished()
-        widget.grab()
+    def _collect_hidden_pages(widget, pages, seen_stacks) -> None:
+        """Collect every page of every stack under `widget` (inner stacks recurse; each stack is visited once)."""
         for stack in widget.findChildren(QStackedWidget):
+            if id(stack) in seen_stacks:
+                continue
+            seen_stacks.add(id(stack))
             current = stack.currentIndex()
             for index in range(stack.count()):
                 page = stack.widget(index)
-                if page is None:
-                    continue
-                page.ensurePolished()
-                page.grab()
-                _warm_widget(page)
+                if page is not None:
+                    pages.append(page)
+                    _collect_hidden_pages(page, pages, seen_stacks)
             stack.setCurrentIndex(current)
 
     _stamp("pages polished")
-    # The warm pass grabs widgets, and a grab PAINTS them. A `QRhiWidget` painted before its top-level has a platform
-    # window cannot get an RHI: Qt prints `QRhiWidget: No QRhi`, emits renderFailed and - measured on headless weston
-    # 2026-11-23 - draws nothing, so a pane painted in this window is literally transparent afterwards. Creating the
-    # window (without showing it) before the warm pass gives the grab a backingstore to paint into.
+    # Create the native window before show() so the first paint has a backingstore/RHI surface; the real paint and
+    # settle happen in the drain turns below.
     window.create()
     _stamp("window created")
-    _warm_widget(window)
-    window.grab()
-    _stamp("first frame warmed")
     # One call, one state - `show()` after `showFullScreen()` asks the platform for a NORMAL window again, and
     # QtWayland/GNOME can end up with a state/frame that disagrees with the surface geometry.
     #
@@ -1809,6 +1802,34 @@ def main(file_to_open=None):
     _stamp("first frame drained")
     app.processEvents()
     _stamp("post-drain turn done")
+
+    # Warm every remaining stack page AFTER the first frame: a QStackedWidget lays a page out the first time it is
+    # shown, and the toolkit settles its text engine/control style on that same first paint, so a cold page showed
+    # one empty frame on switch (owner report). One grab per event-loop turn keeps the work off the visible launch
+    # path and lets input between pages; the visible page was already painted before show.
+    _warm_pages: list[object] = []
+    _collect_hidden_pages(window, _warm_pages, set())
+    _warm_index = 0
+
+    def _warm_next_page() -> None:
+        nonlocal _warm_index
+        if _warm_index >= len(_warm_pages):
+            _stamp("stack pages warmed")
+            return
+        page = _warm_pages[_warm_index]
+        _warm_index += 1
+        try:
+            page.ensurePolished()
+            page.grab()
+        except RuntimeError:
+            pass
+        if _warm_index < len(_warm_pages):
+            QTimer.singleShot(0, _warm_next_page)
+        else:
+            _stamp("stack pages warmed")
+
+    QTimer.singleShot(0, _warm_next_page)
+
     # `aboutToQuit` fires for every way the loop ends; `closeEvent` only for a window close, and the control surface (and
     # any `app.quit()`) bypasses it. Without this the backend render process survived the window and held the GPU.
     app.aboutToQuit.connect(window.shutdown)

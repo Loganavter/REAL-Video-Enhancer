@@ -40,7 +40,6 @@ import re
 import subprocess
 import sys
 
-import requests
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QIcon
@@ -205,6 +204,8 @@ class DownloadAndReportToQTThread(QThread):
 
     def run(self):
         try:
+            import requests
+
             response = requests.get(self.link, stream=True)
             log("Downloading: " + self.link)
             if "Content-Length" in response.headers:

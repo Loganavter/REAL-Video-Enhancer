@@ -1,15 +1,10 @@
 import os
-import requests
 import stat
-import tarfile
 import subprocess
 import shutil
 import platform
 import psutil
-import cpuinfo
 import distro
-import webbrowser
-import zipfile
 import sys
 
 from .constants import CWD, PLATFORM, HOME_PATH, CPU_ARCH
@@ -51,6 +46,8 @@ class FileHandler:
         dir_path = os.path.dirname(os.path.realpath(file))
         os.chdir(dir_path)
         log("Extracting: " + file)
+        import zipfile
+
         with zipfile.ZipFile(file, "r") as f:
             f.extractall(outputDirectory)
         removeFile(file)
@@ -267,6 +264,8 @@ def networkCheck(hostname="https://raw.githubusercontent.com") -> bool:
     checks network availability against a url, default url: raw.githubusercontent.com
     """
     try:
+        import requests
+
         _ = requests.head(hostname, timeout=1)
         return True
     except Exception as e:
@@ -343,8 +342,12 @@ def getCPUInfo() -> str:
                             return line.split(":", 1)[1].strip()
             except OSError:
                 pass
+            import cpuinfo
+
             return cpuinfo.get_cpu_info()["brand_raw"]
         else:
+            import cpuinfo
+
             return cpuinfo.get_cpu_info()["brand_raw"]
     except Exception as e:
         log(f"An error occurred while getting CPU information: {e}")
@@ -416,6 +419,8 @@ def extractTarGZ(file):
     dir_path = os.path.dirname(os.path.realpath(file))
     os.chdir(dir_path)
     log("Extracting: " + file)
+    import tarfile
+
     with tarfile.open(file, "r:gz") as f:
         f.extractall()
     removeFile(file)
@@ -429,6 +434,8 @@ def openLink(link: str):
     :param link: The link to open.
     :type link: str
     """
+    import webbrowser
+
     webbrowser.open(link)
 
 
