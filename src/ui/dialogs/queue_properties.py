@@ -2033,9 +2033,9 @@ class QueuePropertiesDialog(ToolkitDialog):
                 self.charts[tab.title] = chart
                 self.chart = chart
             scroll = OverlayScrollArea(page, reserve_scrollbar_space=False, corner_radius=0)
-            # `Text(mode="document")` is the toolkit's painted document: one surface that owns selection across all
+            # `Text(mode="rich")` is the toolkit's painted document: one surface that owns selection across all
             # the tables, which is why the rows are blocks and not one widget per line.
-            document = Text(mode="document", parent=scroll)
+            document = Text(mode="rich", parent=scroll)
             document.set_panel_fill(True)
             document.set_blocks(build_property_blocks(self.properties, tab))
             scroll.setWidget(document)
