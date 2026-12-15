@@ -11,7 +11,10 @@ running clock thread instead of dropping it.
 from __future__ import annotations
 
 import ast
+import os
 import pathlib
+import subprocess
+import sys
 
 from PySide6.QtWidgets import QApplication
 import pytest
@@ -100,3 +103,46 @@ def test_stop_notes_fetch_is_silent_when_the_fetch_already_finished(qapp):
     assert fetcher.interrupted is False, "nothing to interrupt when the thread is done"
     assert fetcher.waited is None
     assert page._fetcher is None
+
+
+def test_the_entrypoint_installs_sigint_quit_before_the_event_loop():
+    source = (ROOT / "REAL-Video-Enhancer.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    main = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "main")
+    calls = [node for node in ast.walk(main) if isinstance(node, ast.Call)]
+    install_lines = [node.lineno for node in calls if "install_sigint_quit" in ast.unparse(node)]
+    exec_lines = [node.lineno for node in calls if ast.unparse(node).endswith("app.exec()")]
+    assert install_lines and exec_lines, "main() lost its SIGINT install or its app.exec() call"
+    assert min(install_lines) < min(exec_lines), "SIGINT handler must be installed before app.exec()"
+
+
+def test_ctrl_c_quits_the_qt_event_loop_without_keyboard_interrupt():
+    """A real SIGINT delivered while Qt owns the loop must exit cleanly through app.quit()."""
+    probe = (
+        "import os, signal, sys\n"
+        "from PySide6.QtCore import QTimer\n"
+        "from PySide6.QtWidgets import QApplication\n"
+        "from src.ui.use_cases.startup import install_sigint_quit\n"
+        "app = QApplication([])\n"
+        "seen = []\n"
+        "app.aboutToQuit.connect(lambda: seen.append('quit'))\n"
+        "install_sigint_quit(app)\n"
+        "QTimer.singleShot(100, lambda: os.kill(os.getpid(), signal.SIGINT))\n"
+        "QTimer.singleShot(3000, lambda: (print('TIMEOUT', flush=True), app.exit(99)))\n"
+        "code = app.exec()\n"
+        "print(f'code={code} quit={bool(seen)}', flush=True)\n"
+        "sys.exit(0 if code == 0 and seen else 1)\n"
+    )
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONDONTWRITEBYTECODE": "1"}
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=str(ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+    assert "code=0 quit=True" in result.stdout, result.stdout
+    assert "KeyboardInterrupt" not in result.stdout + result.stderr
+    assert "TIMEOUT" not in result.stdout

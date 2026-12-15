@@ -114,6 +114,30 @@ def parse_backend_report(full_output: str) -> BackendReport:
     )
 
 
+def install_sigint_quit(app, *, interval_ms: int = 200) -> None:
+    """Make Ctrl+C quit the Qt event loop cleanly instead of raising inside a Python callback.
+
+    Python only delivers SIGINT between bytecode instructions. While Qt blocks in C++, the default handler
+    waits until some Python code wakes up - often inside an eventFilter, where the resulting
+    KeyboardInterrupt is printed by PySide and swallowed, so the event loop keeps running (measured
+    2026-12-15). Install a handler that calls ``app.quit()`` and a short wake timer so the pending signal is
+    serviced even while the event loop is otherwise idle. ``aboutToQuit`` then runs the window's shutdown.
+    """
+    import signal
+
+    from PySide6.QtCore import QTimer
+
+    previous = signal.getsignal(signal.SIGINT)
+    signal.signal(signal.SIGINT, lambda *_args: app.quit())
+    wake = QTimer(app)
+    wake.setInterval(int(interval_ms))
+    wake.timeout.connect(lambda: None)
+    wake.start()
+    # Keep the Python wrapper alive next to its C++ parent for the life of the application.
+    app._sigint_wake_timer = wake
+    app._previous_sigint_handler = previous
+
+
 def _dependency_types() -> Sequence[type]:
     """The app's dependency classes, in definition order - the order the window used to iterate."""
     from ...integrations.DownloadDeps import Dependency

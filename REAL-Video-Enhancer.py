@@ -1812,6 +1812,7 @@ def main(file_to_open=None):
     # `aboutToQuit` fires for every way the loop ends; `closeEvent` only for a window close, and the control surface (and
     # any `app.quit()`) bypasses it. Without this the backend render process survived the window and held the GPU.
     app.aboutToQuit.connect(window.shutdown)
+    startup_io.install_sigint_quit(app)
     sys.exit(app.exec())
 
 
