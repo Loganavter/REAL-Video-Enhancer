@@ -199,7 +199,6 @@ class RenderSettingsHandles:
     """The Render Settings tab (`src/ui/pages/render_settings.py`)."""
 
     precision: "ComboBox"
-    tensorrt_optimization_level: "ComboBox"
     auto_hdr_mode: "CheckBox"
     dynamic_tensorrt_engine: "CheckBox"
     uhd_mode: "CheckBox"

@@ -73,7 +73,6 @@ EXPECTED_COMBOS = frozenset(PREVIOUSLY_COMPRESSED) | frozenset({
     "language",
     "font_family",
     "precision",
-    "tensorrt_optimization_level",
     "scene_change_detection_method",
     "pytorch_backend",
     "pytorch_version",
@@ -194,5 +193,28 @@ def test_the_general_tabs_six_formerly_squashed_fields_are_named(qapp, restore_u
                 "capped it with its own row instead of the toolkit's combobox height"
             )
             assert combo.height() >= combo.minimumSizeHint().height()
+    finally:
+        window.close()
+
+
+def test_no_shipped_combobox_offers_only_a_single_choice(qapp, restore_ui_scale):
+    """A combobox whose list holds one option is a label wearing a dropdown arrow.
+
+    The auto-only TensorRT level kept a one-item combo after its options were reduced to `auto` (measured
+    2026-12-15); the control is removed instead. Include the deck's parentless stage panels, which the page walk
+    cannot see until a tile first opens, so a single-option control inside a stage card cannot hide from this gate.
+    Empty combos are allowed: the model/version rows are filled by their list producers after the shell builds.
+    """
+    shell, window, combos = _shell(qapp, 1.0)
+    try:
+        general = shell.procPage_page.generalSettings_page
+        for tile in general.pipelineDeck.tiles():
+            panel = tile.panel()
+            if panel is not None:
+                _collect(panel, combos)
+        single = {name: combo.itemText(0) for name, combo in combos.items() if combo.count() == 1}
+        assert not single, (
+            "a combobox with exactly one option is not a control: remove the row or give it a real choice; "
+            + ", ".join(f"{name}={text!r}" for name, text in sorted(single.items())))
     finally:
         window.close()

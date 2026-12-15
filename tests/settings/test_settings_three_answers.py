@@ -211,9 +211,8 @@ def _file_values(path: Path) -> dict[str, str]:
 # --- F4: a restore that cannot reach a row is reported, not papered over ------------------------------------------
 
 def test_a_restore_that_cannot_reach_a_row_is_named_and_logged(qapp, tmp_path, monkeypatch):
-    """`precision=float16` on a card without half support and `tensorrt_optimization_level=0` (the store allows a
-    numeric level, the combo holds only `auto`) are the audit's two live examples of a control that cannot show its
-    stored value."""
+    """`precision=float16` on a card without half support and an out-of-range scene threshold are two controls that
+    cannot show their stored values; the removed TensorRT optimization row no longer appears in the mirror at all."""
     from src.ui.tabs import SettingsTab as settings_tab_module
 
     logged: list[str] = []
@@ -221,22 +220,23 @@ def test_a_restore_that_cannot_reach_a_row_is_named_and_logged(qapp, tmp_path, m
     tab, store, _general = _glue(
         qapp, tmp_path, monkeypatch,
         half_precision=False,
-        stored_values={"precision": "float16", "tensorrt_optimization_level": "0"},
+        stored_values={"precision": "float16", "scene_change_detection_threshold": "99"},
     )
 
     mismatches = tab.setting_mirror_mismatches()
     assert ("precision", "float16", "float32") in mismatches, mismatches
-    assert ("tensorrt_optimization_level", "0", "auto") in mismatches, mismatches
+    assert ("scene_change_detection_threshold", "99", "10.0") in mismatches, mismatches
+    assert not any(key == "tensorrt_optimization_level" for key, _stored, _shown in mismatches), mismatches
 
     # The comparator reports; it does not "fix" either side. The two silent repairs are what the audit blames.
     assert store.settings["precision"] == "float16", "the store was rewritten to match a widget"
-    assert store.settings["tensorrt_optimization_level"] == "0"
+    assert store.settings["scene_change_detection_threshold"] == "99"
     assert _file_values(tmp_path / "settings.txt")["precision"] == "float16"
 
     # One named warning per disagreement, and the same list the test just read.
     warnings = [line for line in logged if "settings mirror mismatch" in line]
     assert any("precision" in line for line in warnings), logged
-    assert any("tensorrt_optimization_level" in line for line in warnings), logged
+    assert any("scene_change_detection_threshold" in line for line in warnings), logged
 
 
 def test_a_restore_that_lands_leaves_no_disagreement(qapp, tmp_path, monkeypatch):

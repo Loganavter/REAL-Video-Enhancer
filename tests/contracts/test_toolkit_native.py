@@ -54,7 +54,8 @@ KNOWN_GENERATED_NAMES: dict[str, int] = {
     # order; `encoderLabel_3`, `output_folder_location`, `outputFileLocationContianer` and `horizontalLayout_19` go
     # with it. Deliberate lowering measured on the source, nothing replaced the names.
     "output_settings.py": 16,
-    "render_settings.py": 14,
+    # 14 -> 13 (2026-12-15): the auto-only TensorRT optimization row (`label_15`) was removed from the page.
+    "render_settings.py": 13,
     "rve_settings.py": 8,
     "logs_page.py": 1,
     # 31 -> 17 (2026-12-13): the six encoder-option rows are built by `_encoder_row`

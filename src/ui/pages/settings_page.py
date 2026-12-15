@@ -224,7 +224,6 @@ class SettingsPagePage:
         if page is self.renderSettings:
             return [
                 self.render_settings_page.precision,
-                self.render_settings_page.tensorrt_optimization_level,
                 self.render_settings_page.auto_hdr_mode,
                 self.render_settings_page.dynamic_tensorrt_engine,
                 self.render_settings_page.uhd_mode,

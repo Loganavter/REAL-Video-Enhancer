@@ -108,19 +108,6 @@ class RenderSettingsPage:
         self.precision.setObjectName(u"precision")
         self.precisionSettingsContainer.addWidget(self.precision)
         self.verticalLayout_12.addLayout(self.precisionSettingsContainer)
-        self.tensorRTOptLevelSettingsContainer = QHBoxLayout()
-        self.tensorRTOptLevelSettingsContainer.setObjectName(u"tensorRTOptLevelSettingsContainer")
-        self.label_15 = Text(parent=self.renderSettingsContainer)
-        self.label_15.setObjectName(u"label_15")
-        apply(self.label_15, BODY_PT)
-        self.tensorRTOptLevelSettingsContainer.addWidget(self.label_15)
-        self.tensorrt_optimization_level = ComboBox(self.renderSettingsContainer)
-        self.tensorrt_optimization_level.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        cap_combo_to_row(self.tensorrt_optimization_level)
-        self.tensorrt_optimization_level.addItem("")
-        self.tensorrt_optimization_level.setObjectName(u"tensorrt_optimization_level")
-        self.tensorRTOptLevelSettingsContainer.addWidget(self.tensorrt_optimization_level)
-        self.verticalLayout_12.addLayout(self.tensorRTOptLevelSettingsContainer)
         self.horizontalLayout_67 = QHBoxLayout()
         self.horizontalLayout_67.setObjectName(u"horizontalLayout_67")
         self.label_88 = Text(parent=self.renderSettingsContainer)
@@ -200,10 +187,8 @@ class RenderSettingsPage:
         self._settingsFiller = QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         self.verticalLayout_12.addItem(self._settingsFiller)
         self.verticalLayout_22.addWidget(self.renderSettingsContainer)
-        self.tensorrt_optimization_level.setCurrentIndex(0)
         self._handles = RenderSettingsHandles(
             precision=self.precision,
-            tensorrt_optimization_level=self.tensorrt_optimization_level,
             auto_hdr_mode=self.auto_hdr_mode,
             dynamic_tensorrt_engine=self.dynamic_tensorrt_engine,
             uhd_mode=self.uhd_mode,
@@ -253,7 +238,7 @@ class RenderSettingsPage:
     def _apply_scale(self) -> None:
         """Resolve this page's design gap at the factor in force now (never at import)."""
         gap = scaled_px(ROW_GAP_PX)
-        for layout in (self.precisionSettingsContainer, self.tensorRTOptLevelSettingsContainer,
+        for layout in (self.precisionSettingsContainer,
                        self.horizontalLayout_67, self.tensorRTOptLevelSettingsContainer_3,
                        self.precisionSettingsContainer_2, self.precisionSettingsContainer_4,
                        self.precisionSettingsContainer_3):
@@ -264,8 +249,6 @@ class RenderSettingsPage:
         self.precision.setItemText(0, u"auto")
         self.precision.setItemText(1, u"float16")
         self.precision.setItemText(2, u"float32")
-        self.label_15.setText(QCoreApplication.translate("MainWindow", u"TensorRT Optimization Level", None))
-        self.tensorrt_optimization_level.setItemText(0, u"auto")
         self.label_88.setText(QCoreApplication.translate("MainWindow", u"Auto HDR Mode", None))
         self.auto_hdr_mode.setText("")
         self.label_84.setText(QCoreApplication.translate("MainWindow", u"TensorRT Dynamic Engine", None))
@@ -282,11 +265,6 @@ class RenderSettingsPage:
             '- Auto: Defaults to float16 if the GPU is supported (RTX 20 series and up)',
             '- Float16: Faster inference and less VRAM usage.',
             '- Float32: Slower inference and more VRAM usage, supported on more GPUS.'
-        ))
-        self.tensorrt_optimization_level.setToolTip(i18n.tooltip(
-            'TensorRT Optimization Level:',
-            '- Lower means less optimization, but faster engine generation time.',
-            '- Higher means more optimization, but slower engine generation time.'
         ))
         self.auto_hdr_mode.setToolTip(i18n.tooltip(
             'Auto HDR Mode',

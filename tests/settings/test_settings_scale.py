@@ -216,11 +216,27 @@ def test_tab_2_rows_and_gaps_follow_the_factor(qapp, factor):
 def test_tab_3_gaps_follow_the_factor(qapp, factor):
     tab3 = _tab3(qapp, factor)
 
-    for layout in (tab3.precisionSettingsContainer, tab3.tensorRTOptLevelSettingsContainer,
+    for layout in (tab3.precisionSettingsContainer,
                    tab3.horizontalLayout_67, tab3.tensorRTOptLevelSettingsContainer_3,
                    tab3.precisionSettingsContainer_2, tab3.precisionSettingsContainer_4,
                    tab3.precisionSettingsContainer_3):
         assert layout.spacing() == ROW_GAP[factor]
+
+
+def test_render_settings_has_no_tensorrt_optimization_level_row(qapp):
+    """The auto-only TensorRT level is no longer a choice, so its label and single-item combo left the page."""
+    from PySide6.QtWidgets import QWidget
+    from sli_ui_toolkit.widgets import ComboBox, Text
+
+    tab3 = _tab3(qapp, 1.0)
+    assert tab3.precision is not None and tab3.dynamic_tensorrt_engine is not None
+    for attribute in ("tensorrt_optimization_level", "tensorRTOptLevelSettingsContainer", "label_15"):
+        assert not hasattr(tab3, attribute), f"the removed control attribute {attribute} is still built"
+    assert tab3.renderSettings.findChild(QWidget, "tensorrt_optimization_level") is None
+    assert not any(combo.objectName() == "tensorrt_optimization_level"
+                   for combo in tab3.renderSettings.findChildren(ComboBox))
+    labels = [label.text() for label in tab3.renderSettings.findChildren(Text)]
+    assert "TensorRT Optimization Level" not in labels
 
 
 # --- the video-info pane's blocks --------------------------------------------------------------------------------

@@ -1227,7 +1227,6 @@ class SettingsTab:
         ph = self.page_handles
         facts = [
             ControlFact("precision", ph.render_settings.precision, _text),
-            ControlFact("tensorrt_optimization_level", ph.render_settings.tensorrt_optimization_level, _text),
             ControlFact("encoder", ph.encoder.encoder, _data_or_text),
             ControlFact("preview_enabled", ph.app_settings.preview_enabled, _checked),
             ControlFact("discord_rich_presence", ph.app_settings.discord_rich_presence, _checked),
@@ -1331,9 +1330,6 @@ class SettingsTab:
     def _restore_settings_into_controls(self, *, normalize: bool = False) -> None:
         """The restore's body: one statement per row, exactly the rows `_control_facts` compares."""
         self.page_handles.render_settings.precision.setCurrentText(self.settings.settings["precision"])
-        self.page_handles.render_settings.tensorrt_optimization_level.setCurrentText(
-            self.settings.settings["tensorrt_optimization_level"]
-        )
         # By data, not text: the row shows ffmpeg names, the store carries catalog tokens.
         _encoder_combo = self.page_handles.encoder.encoder
         _encoder_index = _encoder_combo.findData(self.settings.settings["encoder"])
