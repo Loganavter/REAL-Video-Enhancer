@@ -316,6 +316,12 @@ class TabStripHost(QObject):
         self._style = style
         self._factory = factory
         self._bar = host.tabBar()
+        # Natural tab hints/gap only change with labels, font, scale or theme - not with bar width. Cached so a drag
+        # resize only compares the cached need against the new width instead of measuring every button every pixel.
+        self._fit_hints: tuple[int, ...] | None = None
+        self._fit_gap = 0
+        self._selection_key = None
+        self._last_index: int | None = None
         self._bar.installEventFilter(self)
         host.currentChanged.connect(self._on_current_changed)
         # The BAR's own signal too: `TopTabBar.setCurrentIndex` writes each tab's ink (`_sync_tab_chrome`) and only then
@@ -334,23 +340,43 @@ class TabStripHost(QObject):
 
     # -- the answer -------------------------------------------------------------------------------
 
-    def strip_fit(self) -> TabStripFit:
-        """This strip, measured now: the buttons' natural hints and everything around them."""
-        hints = [button.sizeHint().width() for button in self._factory.live()]
+    def _measure_fit(self) -> tuple[tuple[int, ...], int]:
+        """Read the live button hints once and cache the strip's natural width and gap."""
+        hints = tuple(max(0, int(button.sizeHint().width())) for button in self._factory.live())
         # The gap is what the bar needs on top of those buttons - its own margins and the spacing between tabs,
         # reported by the bar itself so no number is duplicated here.
-        gap = max(0, self._bar.required_width() - sum(hints))
+        gap = max(0, int(self._bar.required_width()) - sum(hints))
+        self._fit_hints = hints
+        self._fit_gap = gap
+        return hints, gap
+
+    def _cached_fit(self, *, recompute: bool) -> TabStripFit:
+        if recompute or self._fit_hints is None:
+            hints, gap = self._measure_fit()
+        else:
+            hints, gap = self._fit_hints, self._fit_gap
         return fit_tab_strip(hints, self._bar.width(), gap=gap)
+
+    def strip_fit(self) -> TabStripFit:
+        """This strip, measured now: the buttons' natural hints and everything around them."""
+        return self._cached_fit(recompute=True)
 
     # -- reach ------------------------------------------------------------------------------------
 
-    def refresh(self, *_args) -> None:
-        """Re-measure after anything that changes widths: resize, theme, a new selection."""
-        fit = self.strip_fit()
+    def _apply_geometry(self, fit: TabStripFit) -> None:
         if fit.fits:
-            self._bar.set_scroll_offset(0)
+            if self._bar.scroll_offset() != 0:
+                self._bar.set_scroll_offset(0)
         else:
             self.reveal(self._host.currentIndex())
+
+    def _refresh_geometry(self, *_args) -> None:
+        """A width-only change: reuse cached natural widths and do not re-ink the buttons."""
+        self._apply_geometry(self._cached_fit(recompute=False))
+
+    def refresh(self, *_args) -> None:
+        """Re-measure after anything that changes widths/theme/labels, then re-ink the selection."""
+        self._apply_geometry(self._cached_fit(recompute=True))
         self._paint_selection()
 
     def reveal(self, index: int) -> None:
@@ -369,12 +395,17 @@ class TabStripHost(QObject):
             self._bar.set_scroll_offset(right - width)
 
     def _on_current_changed(self, index: int) -> None:
-        self.reveal(index)
+        # The host and the bar both emit for one switch; the host listens to both so its guarded ink wins the order.
+        # The second signal is the same selection, so skip it rather than re-apply every button's overrides twice.
+        if index == self._last_index:
+            return
+        self._last_index = index
+        self._apply_geometry(self._cached_fit(recompute=False))
         self._paint_selection()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt API
         if watched is self._bar and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
-            self.refresh()
+            self._refresh_geometry()
         return super().eventFilter(watched, event)
 
     # -- the selection's colour -------------------------------------------------------------------
@@ -410,7 +441,17 @@ class TabStripHost(QObject):
         except Exception:
             plate_colour = resting_plate = resting_ink = selected_ink = None
         current = self._host.currentIndex()
-        for index, button in enumerate(self._factory.live()):
+        buttons = self._factory.live()
+        selection_key = (
+            current,
+            tuple(id(button) for button in buttons),
+            tuple(None if colour is None else int(colour.rgba())
+                  for colour in (plate_colour, resting_plate, resting_ink, selected_ink)),
+        )
+        if selection_key == self._selection_key:
+            return
+        self._selection_key = selection_key
+        for index, button in enumerate(buttons):
             selected = index == current
             # `set_override_bg_color` is the toolkit's exact-base-fill spelling: the selected tab's plate is the host's
             # token, read now rather than frozen at build time.

@@ -213,6 +213,58 @@ def _plate(button):
     return colour.name() if colour is not None else None
 
 
+def test_a_width_only_resize_reuses_hints_and_does_not_reink(qapp):
+    """Dragging the column resizes the bar every pixel; only the available width changes.
+
+    The natural hints and the gap are label/font/theme facts, and the selection ink depends on the current tab and
+    palette - neither changes on a width resize. A width-only resize must reuse the cached measurement, reset the
+    strip offset when it fits again, and leave the tab buttons alone rather than calling set_override_bg_color/
+    setForegroundColor on every pixel.
+    """
+    host, strip, _factory, window = _build_strip(qapp, 300)
+    try:
+        bar = host.tabBar()
+        host.setCurrentIndex(host.count() - 1)
+        for _ in range(6):
+            qapp.processEvents()
+        assert bar.scroll_offset() > 0, "the narrow strip must scroll the selected last tab into view"
+
+        calls = {"measure": 0, "ink": 0}
+        real_measure = strip._measure_fit
+        real_ink = strip._paint_selection
+
+        def measure():
+            calls["measure"] += 1
+            return real_measure()
+
+        def ink():
+            calls["ink"] += 1
+            return real_ink()
+
+        strip._measure_fit = measure
+        strip._paint_selection = ink
+
+        window.resize(502, 300)
+        for _ in range(6):
+            qapp.processEvents()
+
+        assert strip._cached_fit(recompute=False).fits
+        assert bar.scroll_offset() == 0, "a widened strip must drop its stale offset"
+        assert calls["measure"] == 0, "a width-only resize remeasured every button hint"
+        assert calls["ink"] == 0, "a width-only resize re-inked the tab buttons"
+
+        host.setCurrentIndex(0)
+        for _ in range(4):
+            qapp.processEvents()
+        assert calls["measure"] == 0, "a selection change does not change natural widths"
+        assert calls["ink"] == 1, "a selection change must re-ink once (host + bar signals are deduplicated)"
+
+        strip.refresh()
+        assert calls["measure"] == 1, "an explicit refresh must re-measure widths"
+    finally:
+        window.close()
+
+
 def test_the_selected_plate_is_the_strips_own_token(qapp):
     """A theme that restyles `TabStyle.selected_token` restyles the selected tab - the host's token, not a fixed one."""
     from dataclasses import replace
