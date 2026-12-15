@@ -1607,7 +1607,7 @@ class MainWindow(QMainWindow):
 
         from src.ui.dialogs.toolkit_dialogs import confirm
 
-        if confirm(self, "Are you sure you want to exit?"):
+        if getattr(self, "_skip_close_confirmation", False) or confirm(self, "Are you sure you want to exit?"):
             # Remember the size/position/state at the moment the window actually closes, read from the live window
             # (`src/ui/shell/window.py` owns the clamp on the way back in). Saved before `shutdown()` because that is
             # the last moment the window still has its real geometry.
@@ -1812,7 +1812,7 @@ def main(file_to_open=None):
     # `aboutToQuit` fires for every way the loop ends; `closeEvent` only for a window close, and the control surface (and
     # any `app.quit()`) bypasses it. Without this the backend render process survived the window and held the GPU.
     app.aboutToQuit.connect(window.shutdown)
-    startup_io.install_sigint_quit(app)
+    startup_io.install_sigint_quit(app, window=window)
     sys.exit(app.exec())
 
 

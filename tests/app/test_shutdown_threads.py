@@ -121,16 +121,24 @@ def test_ctrl_c_quits_the_qt_event_loop_without_keyboard_interrupt():
     probe = (
         "import os, signal, sys\n"
         "from PySide6.QtCore import QTimer\n"
-        "from PySide6.QtWidgets import QApplication\n"
+        "from PySide6.QtWidgets import QApplication, QWidget\n"
         "from src.ui.use_cases.startup import install_sigint_quit\n"
         "app = QApplication([])\n"
         "seen = []\n"
+        "class Window(QWidget):\n"
+        "    def closeEvent(self, event):\n"
+        "        if not getattr(self, '_skip_close_confirmation', False):\n"
+        "            print('CONFIRMATION', flush=True)\n"
+        "        seen.append('close')\n"
+        "        super().closeEvent(event)\n"
+        "window = Window()\n"
+        "window.show()\n"
         "app.aboutToQuit.connect(lambda: seen.append('quit'))\n"
-        "install_sigint_quit(app)\n"
+        "install_sigint_quit(app, window=window)\n"
         "QTimer.singleShot(100, lambda: os.kill(os.getpid(), signal.SIGINT))\n"
         "QTimer.singleShot(3000, lambda: (print('TIMEOUT', flush=True), app.exit(99)))\n"
         "code = app.exec()\n"
-        "print(f'code={code} quit={bool(seen)}', flush=True)\n"
+        "print('code=%d quit=%s close=%s' % (code, 'quit' in seen, 'close' in seen), flush=True)\n"
         "sys.exit(0 if code == 0 and seen else 1)\n"
     )
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONDONTWRITEBYTECODE": "1"}
@@ -143,6 +151,7 @@ def test_ctrl_c_quits_the_qt_event_loop_without_keyboard_interrupt():
         timeout=30,
     )
     assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-    assert "code=0 quit=True" in result.stdout, result.stdout
+    assert "code=0 quit=True close=True" in result.stdout, result.stdout
+    assert "CONFIRMATION" not in result.stdout, "Ctrl+C must not stop at the exit confirmation"
     assert "KeyboardInterrupt" not in result.stdout + result.stderr
     assert "TIMEOUT" not in result.stdout
