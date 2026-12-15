@@ -30,7 +30,7 @@ from sli_ui_toolkit.widgets import (Button, ButtonRegion, ButtonRow, CheckBox, C
 from src.ui.widgets.combo_height import COMBO_HEIGHT_PX, apply_combo_height
 from src.ui.widgets.combo_width import cap_combo_to_row
 from src.ui.widgets.tile_preview import TilePreview
-from ..text.typography import apply, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
+from ..text.typography import apply, apply_control_fonts, BODY_PT, CAPTION_PT, GROUP_TITLE_PT, label_px
 from ..queue.queue_rows import (QueueRowMetrics, queue_row_colors, render_queue)
 from ..render.render_jobs import fps_number, task_rate
 from src.ui.pages.handles import GeneralSettingsHandles
@@ -1404,6 +1404,14 @@ class GeneralSettingsPage:
             # A page without the deck (a harness double) keeps the block on the page rather than losing it.
             self.verticalLayout_32.addWidget(self.qualityPresetContainer)
         self._upscale_reuse_card = reuse_card
+        # The deck keeps each stage panel parentless until first open, so the window-wide control-font walk never sees
+        # these controls; once attached under the page's 12 pt body container they would inherit 16 px and look one
+        # step larger than the identical controls outside the card. Pin each panel's toolkit controls here with the
+        # same window rule; UiFont.apply keeps them on the live scale/family path after the reparent.
+        for tile in self.pipelineDeck.tiles():
+            panel = tile.panel()
+            if panel is not None:
+                apply_control_fonts(panel)
         self.widget_25 = QWidget(self.scrollAreaWidgetContents_4)
         self.widget_25.setObjectName(u"widget_25")
         self.horizontalLayout_40 = QHBoxLayout(self.widget_25)

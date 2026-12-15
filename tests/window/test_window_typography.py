@@ -162,6 +162,49 @@ def test_a_live_scale_change_reaches_the_built_window_and_comes_back(qapp, facto
         window.close()
 
 
+def test_controls_inside_opened_stage_cards_keep_the_control_scale(qapp, factor_state):
+    """Opening a stage card must not leave its toolkit controls at the 16 px body cascade.
+
+    A `DeckTile` keeps its host panel parentless until the first open, so the window-wide
+    `apply_control_fonts` walk never sees the card's controls; once attached under the page's
+    `BODY_PT` container they inherit 16 px while the controls outside stay pinned to 12 px.
+    """
+    builder, window = _shell(qapp, 1.0)
+    try:
+        general = builder.procPage_page.generalSettings_page
+        general.pipelineDeck.set_animated(False)
+        general.pipelineDeck.open("upscale")
+        _settle(qapp)
+        inside = (
+            general.selectPytorchCustomModel,
+            general.upscaleModelComboBox,
+            general.upscaleCheckBox,
+            general.frameReuse,
+        )
+        for widget in inside:
+            assert _px(widget) == CONTROL_PX, (
+                f"{widget.objectName()} inside the opened card resolves to {_px(widget)} px, not the "
+                f"control scale {CONTROL_PX} px")
+        assert _px(general.inputFileSelectButton) == CONTROL_PX
+        assert (
+            general.inputFileSelectButton.sizeHint().height()
+            == general.selectPytorchCustomModel.sizeHint().height()
+        ), "the card button's hint grew one font step above the identical button outside the card"
+
+        factor_state.set_factor(2.0)
+        _settle(qapp)
+        scaled = UiScale.get_instance()
+        for widget in inside:
+            assert _px(widget) == scaled.scaled_px(CONTROL_PX), (
+                f"{widget.objectName()} inside the card did not follow the live scale to 2.0")
+        factor_state.set_factor(1.0)
+        _settle(qapp)
+        for widget in inside:
+            assert _px(widget) == CONTROL_PX
+    finally:
+        window.close()
+
+
 # --- the family axis of the same path ------------------------------------------------------------------------
 
 
