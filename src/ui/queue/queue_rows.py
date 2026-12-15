@@ -44,7 +44,7 @@ from types import SimpleNamespace
 from typing import Any, Callable
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QRegion
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QRegion
 from PySide6.QtWidgets import QFrame, QSizePolicy, QVBoxLayout, QWidget
 from sli_ui_toolkit.ui.widgets.overlays.marquee_state import MarqueeBandWidget, MarqueeState
 from sli_ui_toolkit.widgets import Button, ButtonRegion, ButtonRow, SurfaceScrollArea
@@ -56,6 +56,7 @@ from . import queue_trace
 from ..theme.toolkit_theme import BARE_VARIANT
 from ..layout.layout_metrics import scale_layout
 from ..theme.icons import themed_icon, themed_lazy
+from ..theme.stage_accents import stage_accent
 
 # -- the row's design geometry (DESIGN px; resolved through `scaled_px` at build/scale time) ---------------------
 #: The row: two text lines and a thumbnail, so the height is the thumb plus the row's own 4 px air top and bottom.
@@ -503,6 +504,8 @@ class QueueRowText:
     props: str = ""
     #: The same pipeline without the model files: what the row paints when the full line does not fit its column.
     props_short: str = ""
+    #: Accent hex per stage in `props` order (the overlay painter colours the leading dots with these).
+    props_accents: tuple[str, ...] = ()
     path: str = ""
     status_top: str = ""
     status_bottom: str = ""
@@ -693,64 +696,72 @@ def queue_row_effective_scale(job: Any) -> int:
     return max(1, _as_int(getattr(job, "modelScale", 1)) or 1)
 
 
-def queue_row_stage_words(job: Any, translate: Callable[[str], str] | None = None, *,
-                          models: bool = True) -> list[str]:
-    """The row's pipeline as words: every stage that will run, its factor, and - when `models` - its model FILE.
+def queue_row_stage_entries(job: Any, translate: Callable[[str], str] | None = None, *,
+                            models: bool = True) -> list[tuple[str, str]]:
+    """The row's pipeline as `(stage_key, word)` entries, in render order.
 
-    One builder for both forms, so the short line can never drift from the full one: the row paints the variant that
-    fits and the tooltip always states the full one. `models=False` answers stage names and factors only.
-
-    Every word is a catalogue key the ribbon already uses (`Upscale`, `Interpolate`, ...), so the row cannot invent a
-    vocabulary of its own. A model is named by its FILE, not by a table caption: two entries can share an "Upscale 4x"
-    label and only the file says which one will run (defect 12, measured 2026-12-08) - and the row used to name the
-    upscaler alone, so Denoise and Deblur ran unnamed while the pane said they were on (reported 2026-12-11). The
-    upscale factor is the job's EFFECTIVE one (`queue_row_effective_scale`): the override it carries when it has one,
-    the model's native factor otherwise.
+    The stage_key is the catalogue key (`Denoise`, `Upscale`, ...); the word carries the stage name, its factor and -
+    when `models` - its model file. One builder for both forms, so the short line can never drift from the full one:
+    the row paints the variant that fits and the tooltip always states the full one. `models=False` answers stage
+    names and factors only. A model is named by its FILE, not by a table caption: two entries can share an
+    "Upscale 4x" label and only the file says which one will run (defect 12, measured 2026-12-08) - and the row used
+    to name the upscaler alone, so Denoise and Deblur ran unnamed while the pane said they were on (reported
+    2026-12-11). The upscale factor is the job's EFFECTIVE one (`queue_row_effective_scale`).
     """
     tr = translate or (lambda text: text)
 
-    def named(stage: str, path: Any, extra: str = "") -> str:
+    def named(stage: str, path: Any, extra: str = "") -> tuple[str, str]:
         word = f"{tr(stage)}{extra}"
-        return f"{word} ({_model_file_name(path)})" if models and path else word
+        return stage, (f"{word} ({_model_file_name(path)})" if models and path else word)
 
-    words: list[str] = []
+    entries: list[tuple[str, str]] = []
     if getattr(job, "decompressModelFile", None):
-        words.append(named("Decompress", job.decompressModelFile))
+        entries.append(named("Decompress", job.decompressModelFile))
     if getattr(job, "denoiseModelFile", None):
-        words.append(named("Denoise", job.denoiseModelFile))
+        entries.append(named("Denoise", job.denoiseModelFile))
     if getattr(job, "deblurModelFile", None):
-        words.append(named("Deblur", job.deblurModelFile))
+        entries.append(named("Deblur", job.deblurModelFile))
     times = max(1, _as_int(getattr(job, "interpolateTimes", 1)) or 1)
     if getattr(job, "interpolateModelFile", None):
-        words.append(named("Interpolate", job.interpolateModelFile, f" {times}x"))
+        entries.append(named("Interpolate", job.interpolateModelFile, f" {times}x"))
     if getattr(job, "upscaleModelFile", None):
-        words.append(named("Upscale", job.upscaleModelFile, f" {queue_row_effective_scale(job)}x"))
-    return words
+        entries.append(named("Upscale", job.upscaleModelFile, f" {queue_row_effective_scale(job)}x"))
+    return entries
 
 
-#: The properties line is a CHAIN (same grammar as the ribbon's frame track): stages separated by an arrow, the
-#: output container set off by a middle dot. A comma list read as two parallel processes; `→` says the stages run
-#: in order inside one pass.
-QUEUE_PROPS_STAGE_SEP = " \u2192 "
+def queue_row_stage_words(job: Any, translate: Callable[[str], str] | None = None, *,
+                          models: bool = True) -> list[str]:
+    """The row's pipeline as words (the text half of `queue_row_stage_entries`)."""
+    return [word for _key, word in queue_row_stage_entries(job, translate, models=models)]
+
+
+#: The properties line: each stage entry carries a coloured dot on its LEFT (the overlay painter colours the dot
+#: glyph from `QueueRowText.props_accents`), entries are separated by plain spaces - no arrows - and the output
+#: container is set off by a middle dot.
+QUEUE_PROPS_DOT = "\u25cf"
+QUEUE_PROPS_ITEM_GAP = "  "
 QUEUE_PROPS_CONTAINER_SEP = " \u00b7 "
+
+
+def _properties_line(words: list[str], job: Any) -> str:
+    suffix = os.path.splitext(str(getattr(job, "outputPath", "") or ""))[1].lstrip(".").upper()
+    stages = QUEUE_PROPS_ITEM_GAP.join(f"{QUEUE_PROPS_DOT} {word}" for word in words)
+    if suffix:
+        return f"{stages}{QUEUE_PROPS_CONTAINER_SEP}{suffix}" if stages else suffix
+    return stages
 
 
 def queue_row_properties(job: Any, translate: Callable[[str], str] | None = None, *,
                          models: bool = True) -> str:
-    """The pipeline the job will run plus its output container - `Denoise (drunet_color.pth) → Upscale 2x (m.pth) · MKV`.
+    """The pipeline the job will run plus its output container:
+    `● Denoise (drunet_color.pth)  ● Upscale 2x (m.pth) · MKV`.
 
     `models=True` names every stage's model file, which is what the row paints when it fits and what its tooltip always
     states; `models=False` is the short form the row falls back to when the names do not fit the column - stage names,
     factors and the container, no model files (2026-12-11: the line elided a model mid-name instead).
     The container is the outcome file's own suffix, uppercased, and is simply absent when the output path has none.
     """
-    words = queue_row_stage_words(job, translate, models=models)
-    suffix = os.path.splitext(str(getattr(job, "outputPath", "") or ""))[1].lstrip(".").upper()
-    stages = QUEUE_PROPS_STAGE_SEP.join(words)
-    if suffix:
-        return f"{stages}{QUEUE_PROPS_CONTAINER_SEP}{suffix}" if stages else suffix
-    return stages
-
+    return _properties_line(queue_row_stage_words(job, translate, models=models), job)
 
 def queue_row_status(job: Any, state: Any, *, translate: Callable[[str], str] | None = None) -> tuple[str, str]:
     """`(time, word)` for the status column - the time the job states, and WHAT happened under it.
@@ -810,11 +821,15 @@ def queue_row_text(job: Any, *, untitled: str = QUEUE_UNTITLED, translate: Calla
     if state is not None and getattr(state, "status", "pending") not in ("pending", "cancelled"):
         # A cancelled job's bar is not a measurement of anything current: the chip is absent, like a pending row's.
         percent = f"{percentage(state)}%"
+    entries = queue_row_stage_entries(job, translate)
+    short_words = [word for _key, word in queue_row_stage_entries(job, translate, models=False)]
+    accents = tuple(stage_accent(key) or "" for key, _word in entries)
     text = QueueRowText(
         title=queue_row_title(job, untitled),
         meta=queue_row_meta(job),
-        props=queue_row_properties(job, translate),
-        props_short=queue_row_properties(job, translate, models=False),
+        props=_properties_line([word for _key, word in entries], job),
+        props_short=_properties_line(short_words, job),
+        props_accents=accents,
         path=path,
         status_top=top,
         status_bottom=bottom,
@@ -1422,9 +1437,9 @@ def _rfind_top_level(text: str, separator: str) -> int:
 
 
 def _props_parts(full: str) -> tuple[list[tuple[str, str | None]], str | None]:
-    """Split `Stage (model) → Stage (model) · MKV` into `([(head, model|None), ...], container|None)`.
+    """Split `● Stage (model)  ● Stage (model) · MKV` into `([(head, model|None), ...], container|None)`.
 
-    The separator is the arrow (`QUEUE_PROPS_STAGE_SEP`) outside parentheses, so a model file named like
+    Stages are separated by the dot marker (`QUEUE_PROPS_DOT`) outside parentheses, so a model file named like
     `2x-Futsuu-Anime(1).pth` stays one segment. The container after the last middle dot is fixed text. A bare stage
     or the container has `model=None`.
     """
@@ -1435,7 +1450,7 @@ def _props_parts(full: str) -> tuple[list[tuple[str, str | None]], str | None]:
         container = text[cut + len(QUEUE_PROPS_CONTAINER_SEP):].strip() or None
         text = text[:cut]
     parsed: list[tuple[str, str | None]] = []
-    for segment in _split_top_level(text, QUEUE_PROPS_STAGE_SEP):
+    for segment in _split_top_level(text, QUEUE_PROPS_DOT):
         segment = segment.strip()
         if not segment:
             continue
@@ -1448,8 +1463,10 @@ def _props_parts(full: str) -> tuple[list[tuple[str, str | None]], str | None]:
 
 
 def _props_join(stage_parts: list[str], container: str | None) -> str:
-    """Reassemble a properties line with the one chain grammar (`→` between stages, `·` before the container)."""
-    stages = QUEUE_PROPS_STAGE_SEP.join(part for part in stage_parts if part)
+    """Reassemble a properties line with the dot grammar (dot left of every stage, `·` before the container)."""
+    stages = QUEUE_PROPS_ITEM_GAP.join(
+        f"{QUEUE_PROPS_DOT} {part}" for part in stage_parts if part
+    )
     if container:
         return f"{stages}{QUEUE_PROPS_CONTAINER_SEP}{container}" if stages else container
     return stages
@@ -1471,7 +1488,7 @@ def _fit_props_line(full: str, width: int, font_px: int) -> str | None:
     names used to vanish into the short form. Every stage keeps its name
     (factor included) and the container. The width is spent in order: a
     model that fits whole keeps its full name untouched, only the one the
-    budget runs out on is elided (`Deblur (nafnet_gopro1x) → Upscale 2x
+    budget runs out on is elided (`● Deblur (nafnet_gopro1x)  ● Upscale 2x
     (2x-AniS…) · MKV`), and stages after it lose their model (not even the
     ellipsis fits) while keeping their stage word. `None` when the stage
     words alone do not fit - the caller falls back to the short form then.
@@ -1782,7 +1799,8 @@ class QueueRowButton(Button):
         ]
         super().__init__(parent=parent, variant=BARE_VARIANT, size=(0, metrics.height), content_padding=0.0,
                          content_align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         corner_radius=QUEUE_ROW_RADIUS_PX, regions=regions)
+                         corner_radius=QUEUE_ROW_RADIUS_PX, regions=regions,
+                         overlay_painter=self._paint_props_dots)
         # A stable name per row: the control channel is point-free where it can be, and a live probe has to address
         # ONE row to read its hover/regions (`hover:queueRow0@x,y`, `probe:` over the inventory). Named after the
         # model position, never the title, so a restate keeps the same widget answerable.
@@ -1832,9 +1850,14 @@ class QueueRowButton(Button):
 
     def _rows_for(self, region_id: str):
         text, metrics, colors = self._text, self._metrics, self._colors
+        if region_id == QUEUE_REGION_PROPS:
+            rows = _props_rows(text, metrics, colors, self._props_column_width())
+            # The overlay painter (dots) reads the exact line painted and must re-measure when it changes.
+            self._props_painted = rows
+            self._props_dot_cache = None
+            return rows
         return {
             QUEUE_REGION_TITLE: lambda: _title_rows(text, metrics, colors, self._title_column_width()),
-            QUEUE_REGION_PROPS: lambda: _props_rows(text, metrics, colors, self._props_column_width()),
             QUEUE_REGION_PATH: lambda: _path_rows(text, metrics, colors),
             QUEUE_REGION_STATUS: lambda: _status_rows(text, metrics, colors),
             QUEUE_REGION_BADGE: lambda: _badge_rows(text, metrics, colors),
@@ -1875,6 +1898,73 @@ class QueueRowButton(Button):
         for region_id, fields in self._restate_changes(force=True).items():
             changes.setdefault(region_id, {}).update(fields)
         self._replace_regions(changes)
+
+    def _props_dot_points(self) -> list[tuple[float, float, float, str]]:
+        """`(x, y, radius, colour)` for every stage dot on the painted properties line (widget coordinates).
+
+        The `ButtonRow` paints the line (including a neutral dot glyph left of each stage); this overlay recolours
+        those dots with the stage accents. Positions come from the painted line's own font metrics, cached until the
+        line / column width / font moves.
+        """
+        rows = getattr(self, "_props_painted", None)
+        if not rows:
+            return []
+        try:
+            rect = self.region_rect(QUEUE_REGION_PROPS)
+        except Exception:  # pragma: no cover - a row double without a region map
+            return []
+        if rect.width() <= 0 or rect.height() <= 0:
+            return []
+        line = rows[0].text or ""
+        accents = getattr(self._text, "props_accents", ()) or ()
+        if QUEUE_PROPS_DOT not in line or not accents:
+            return []
+        font_px = int(self._metrics.meta_font)
+        key = (line, accents, font_px)
+        cached = getattr(self, "_props_dot_cache", None)
+        if cached is None or cached[0] != key:
+            try:
+                from PySide6.QtGui import QFontMetrics
+
+                from sli_ui_toolkit.ui.managers.ui_font import ui_font
+
+                fm = QFontMetrics(ui_font(pixel_size=font_px))
+            except Exception:  # pragma: no cover - no Qt font under a stubbed toolkit
+                return []
+            radius = max(2.0, font_px * 0.32)
+            offsets: list[tuple[float, float, str]] = []
+            stage_index = 0
+            search_from = 0
+            while True:
+                index = line.find(QUEUE_PROPS_DOT, search_from)
+                if index < 0:
+                    break
+                # Center the circle on the marker glyph's advance box.
+                before = fm.horizontalAdvance(line[:index])
+                glyph_w = fm.horizontalAdvance(QUEUE_PROPS_DOT)
+                accent = accents[stage_index] if stage_index < len(accents) else ""
+                if accent:
+                    offsets.append((before + glyph_w / 2.0, radius, accent))
+                stage_index += 1
+                search_from = index + 1
+            cached = (key, offsets)
+            self._props_dot_cache = cached
+        return [(rect.left() + ox, rect.center().y(), radius, accent)
+                for ox, radius, accent in cached[1]]
+
+    def _paint_props_dots(self, painter, ctx, tm) -> None:  # noqa: ARG002 - toolkit overlay callback signature
+        dots = self._props_dot_points()
+        if not dots:
+            return
+        painter.save()
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            for x, y, radius, accent in dots:
+                painter.setBrush(QColor(accent))
+                painter.drawEllipse(QPointF(x, y), radius, radius)
+        finally:
+            painter.restore()
 
     def _props_column_width(self) -> int:
         """The properties column's live width, or 0 before the row has one (then the full line is kept unmeasured)."""
